@@ -219,6 +219,45 @@ const sameLines = (a: string, b: string) =>
   JSON.stringify(a.split("\n").filter(Boolean).sort()) ===
   JSON.stringify(b.split("\n").filter(Boolean).sort());
 
+const BIG = `# Anur
+
+## GTM
+
+### Ship First Version
+
+#### 0. Which Product
+
+#### 1. Who to Give It To
+
+#### 2. Messaging
+
+### Pilot
+
+#### B2B Plan
+
+## Product P1
+
+### 1. Visual
+
+#### Use-Cases
+
+#### Defensibility
+
+### 2. Decision Capture
+
+#### Competitive
+
+### Core P0
+
+#### Critical Bugs
+
+#### Merge Decisions
+
+## Later
+
+Someday.
+`;
+
 export const MAP_SCENARIOS: Scenario[] = [
   {
     name: "map-brainstorm",
@@ -948,6 +987,259 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       await s.key("Meta+z");
       check("undo", (await s.file()) === start, "One undo puts the page back", h2s(await s.file()));
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
+    name: "map-delete-after-add",
+    about:
+      "A section added on the map, then the empty one above it deleted at once: it goes; one with text says so",
+    folder: {
+      open: "Plan.md",
+      files: { "Plan.md": "# Plan\n\n## One\n\n## Keep\n\nSome text.\n" },
+    },
+    async run(s, check) {
+      const press = (k: string) => s.win.keyboard.press(k);
+      for (let round = 0; round < 3; round++) {
+        // Framed afresh: a section added and kept below shifts the view each round.
+        await s.click(".map-tool", "Fit");
+        await s.win.locator(".map-box", { hasText: "One" }).first().click();
+        await press("Enter");
+        await s.win.waitForTimeout(300);
+        await s.win.keyboard.type(`Two${String(round)}`);
+        // At once, as a quick person does: name it, pick the one above, delete.
+        await press("Enter");
+        await s.win.locator(".map-box", { hasText: "One" }).first().click();
+        await press("Backspace");
+        await s.win.waitForTimeout(800);
+        const t = await s.file();
+        check(
+          `deleted-${String(round)}`,
+          !t.includes("## One") && t.includes(`## Two${String(round)}`) && t.includes("Some text."),
+          "The empty section above goes; the new one and the rest stay",
+          h2s(t),
+        );
+        const notes = await s.win.evaluate(() =>
+          document.body.innerText.includes("has text or sections under it"),
+        );
+        check(`no-note-${String(round)}`, !notes, 'No "has text" note for an empty section');
+        // Back as it was for the next round.
+        const reset = t.replace(`## Two${String(round)}`, "## One");
+        await writeFile(path.join(s.space, "Plan.md"), reset);
+        await s.win.waitForTimeout(1500);
+      }
+      const before = await s.file();
+      await s.win.locator(".map-box", { hasText: "Keep" }).first().click();
+      await press("Backspace");
+      await s.win.waitForTimeout(800);
+      check(
+        "keeps-text",
+        (await s.file()) === before,
+        "A section with text isn't deleted from the map",
+      );
+      const said = await s.win.evaluate(() =>
+        document.body.innerText.includes("has text or sections under it"),
+      );
+      check("says-why", said, "It says why: remove it on the page");
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
+    name: "map-tidy-kept",
+    about: "Tidy, then another doc and back: the map stays tidied",
+    folder: {
+      open: "Roadmap.md",
+      files: { "Roadmap.md": ROADMAP, "Other.md": "# Other\n\n## A\n" },
+    },
+    async run(s, check) {
+      const rel = (r: Rect | undefined) =>
+        r ? { x: Math.round(r.x - r.tx), y: Math.round(r.y - r.ty) } : null;
+      const at = async () =>
+        Object.fromEntries((await sectionRects(s)).map((r) => [r.name, rel(r)]));
+      const laid = await at();
+      const later = (await sectionRects(s)).find((r) => r.name === "Later");
+      if (!later) {
+        check("later", false, "Later is on the map");
+        return;
+      }
+      await dragTo(s, later, -220, later.y + 30);
+      await s.win.mouse.move(5, 5);
+      check("moved", JSON.stringify(await at()) !== JSON.stringify(laid), "The drag moved a box");
+      await s.click(".map-tool", "Tidy");
+      await s.win.waitForTimeout(3000);
+      const tidied = await at();
+      const same = (x: typeof laid, y: typeof laid) =>
+        Object.keys(y).every((k) => {
+          const p = x[k];
+          const q = y[k];
+          return !!p && !!q && Math.abs(p.x - q.x) <= 2 && Math.abs(p.y - q.y) <= 2;
+        });
+      check("tidied", same(tidied, laid), "Tidy lays it out afresh", tidied);
+      const open = (p: string) =>
+        s.win.evaluate((path) => {
+          window.dispatchEvent(
+            new CustomEvent("anur:open-path", { detail: { path, heading: null } }),
+          );
+        }, p);
+      await open("Other.md");
+      await s.win.waitForTimeout(2000);
+      await open("Roadmap.md");
+      await s.win.waitForTimeout(3000);
+      await s.shot("back");
+      const back = await at();
+      check("kept", same(back, laid), "Back on the doc, the map is still tidied", { back, laid });
+      await s.click(".segment", "Page");
+      await s.click(".segment", "Map");
+      await s.win.waitForTimeout(2000);
+      const again = await at();
+      check("kept-page", same(again, laid), "After Page and back, still tidied", again);
+    },
+  },
+  {
+    name: "map-add-in-place",
+    about:
+      "Enter on a section in a full map: the new one goes right below it, and the boxes below make room",
+    folder: { open: "Anur.md", files: { "Anur.md": BIG } },
+    async run(s, check) {
+      await s.win.waitForTimeout(2500);
+      const before = await sectionRects(s);
+      const msg = before.find((r) => r.name === "2. Messaging");
+      if (!msg) {
+        check(
+          "messaging",
+          false,
+          "2. Messaging is on the map",
+          before.map((r) => r.name),
+        );
+        return;
+      }
+      await s.win.locator(".map-box", { hasText: "2. Messaging" }).first().click();
+      await s.win.keyboard.press("Enter");
+      await s.win.waitForTimeout(300);
+      await s.win.keyboard.type("3. Pricing");
+      await s.win.keyboard.press("Enter");
+      await s.win.mouse.move(5, 5);
+      await s.win.waitForTimeout(2500);
+      await s.shot("added");
+      const after = await sectionRects(s);
+      const made = after.find((r) => r.name === "3. Pricing");
+      const msgNow = after.find((r) => r.name === "2. Messaging");
+      check(
+        "below-sibling",
+        !!made &&
+          !!msgNow &&
+          Math.abs(made.x - msgNow.x) < 4 &&
+          made.y > msgNow.y &&
+          made.y - msgNow.y < msgNow.h * 2.2,
+        "The new section sits right below 2. Messaging",
+        made && msgNow && { dx: Math.round(made.x - msgNow.x), dy: Math.round(made.y - msgNow.y) },
+      );
+      const above = [
+        "0. Which Product",
+        "1. Who to Give It To",
+        "2. Messaging",
+        "Ship First Version",
+        "GTM",
+      ];
+      const moved = above.filter((n) => {
+        const a = before.find((r) => r.name === n);
+        const b = after.find((r) => r.name === n);
+        return (
+          !a ||
+          !b ||
+          Math.abs(a.y - a.ty - (b.y - b.ty)) > 2 ||
+          Math.abs(a.x - a.tx - (b.x - b.tx)) > 2
+        );
+      });
+      const rel = (n: string, l: Rect[]) => {
+        const r = l.find((x) => x.name === n);
+        return r ? [Math.round(r.x - r.tx), Math.round(r.y - r.ty)] : null;
+      };
+      check(
+        "above-stays",
+        moved.length === 0,
+        "The boxes above it stay where they were",
+        moved.map(
+          (n) => `${n}: ${JSON.stringify(rel(n, before))} → ${JSON.stringify(rel(n, after))}`,
+        ),
+      );
+      const all = await s.win.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".map-box")].map((b) => {
+          const r = b.getBoundingClientRect();
+          return {
+            name: b.innerText.split("\n")[0] ?? "",
+            l: r.left,
+            t: r.top,
+            r: r.right,
+            b: r.bottom,
+          };
+        }),
+      );
+      const overlaps = all.flatMap((a, i) =>
+        all
+          .slice(i + 1)
+          .filter((c) => a.l < c.r - 2 && c.l < a.r - 2 && a.t < c.b - 2 && c.t < a.b - 2)
+          .map((c) => `${a.name} × ${c.name}`),
+      );
+      check("no-overlap", overlaps.length === 0, "Nothing covers anything", overlaps);
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
+    name: "use-shows-at-once",
+    about: "Add all and Keep show at once: the cards, the page and the map don't wait on the app",
+    folder: { open: "Roadmap.md", files: { "Roadmap.md": ROADMAP } },
+    async run(s, check) {
+      await s.select("Later");
+      await s.ask(
+        "What parts should Later have? Give me three parts that can all belong, to add as sections.",
+      );
+      const add = s.win.locator(".think-more", { hasText: "Add all" });
+      if ((await add.count()) === 0) {
+        check("offered", false, "Parts offered with Add all");
+        return;
+      }
+      await add.first().click();
+      await s.win.waitForTimeout(150);
+      const shown = await s.win.evaluate(() => ({
+        inDoc: [...document.querySelectorAll(".think-offer.used")].length,
+        all: [...document.querySelectorAll(".think-offer")].length,
+      }));
+      check("cards-at-once", shown.inDoc >= 3, "Within 0.15 s every part says In the doc", shown);
+      const titles = await s.win.evaluate(() =>
+        [...document.querySelectorAll(".think-offer.used .think-offer-name")].map((e) =>
+          e.textContent.trim(),
+        ),
+      );
+      const boxes = (await sectionRects(s)).map((r) => r.name);
+      const onMap = titles.filter((t) => boxes.includes(t));
+      check(
+        "map-at-once",
+        titles.length > 0 && onMap.length === titles.length,
+        "Within 0.15 s each is a box on the map",
+        { titles, onMap },
+      );
+      await s.win.waitForTimeout(2000);
+      const file = await s.file();
+      check(
+        "in-file",
+        titles.every((t) => file.includes(`### ${t}`)),
+        "Each is a section in the doc",
+        titles,
+      );
+
+      await s.ask(
+        "Maybe these parts should become Linear issues later? Not sure yet: note it as a decision for me to keep or not.",
+      );
+      const keep = s.win.locator(".think-offer-actions .think-button.primary", { hasText: "Keep" });
+      if ((await keep.count()) === 0) {
+        check("proposed", false, "A decision is proposed with Keep");
+        return;
+      }
+      await keep.last().click();
+      await s.win.waitForTimeout(150);
+      const kept = await s.win.evaluate(() => document.querySelectorAll(".think-decided").length);
+      check("keep-at-once", kept >= 1, "Within 0.15 s the decision shows as kept", kept);
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },

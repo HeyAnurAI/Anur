@@ -1,3 +1,6 @@
+import type { SectionTree } from "@anur/core";
+import { keysOf } from "./map-boxes.ts";
+
 /**
  * A section moved among its siblings, as reordering it on the map does: its
  * heading, text and subsections go before another sibling, or after the
@@ -47,4 +50,14 @@ export function positionAmong(
   const rest = kids.filter((k) => k !== index);
   if (place.before !== null) return rest.indexOf(place.before);
   return place.after === null ? -1 : rest.indexOf(place.after) + 1;
+}
+
+/**
+ * Where section `index` of `was`, a tree a moment old, is in `now`: by its
+ * heading path and which of that name it is; null when it's gone.
+ */
+export function sameIn(was: SectionTree, now: SectionTree, index: number): number | null {
+  const key = keysOf(was)[index];
+  const at = key === undefined ? -1 : keysOf(now).indexOf(key);
+  return at < 0 ? null : at;
 }

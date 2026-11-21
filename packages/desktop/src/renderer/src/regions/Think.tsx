@@ -898,6 +898,25 @@ export function Think({
       : {};
 
   /** A picked option goes into the page, where ⌘Z takes it back; the thread remembers the pick. */
+  /** An option just put in the doc shows as used at once; the thread's own record follows. */
+  const shownUsed = (thread: string, option: string) => {
+    setThreads((ts) =>
+      ts.map((th) =>
+        th.id !== thread
+          ? th
+          : {
+              ...th,
+              items: th.items.map((i) =>
+                i.kind !== "options" || !i.options.some((o) => o.id === option)
+                  ? i
+                  : i.several
+                    ? { ...i, added: i.added.includes(option) ? i.added : [...i.added, option] }
+                    : { ...i, used: option },
+              ),
+            },
+      ),
+    );
+  };
   const useOption = (
     t: ThreadView,
     option: { id: string; title: string; text: string },
@@ -942,6 +961,7 @@ export function Think({
         setError("This thread's section is gone, so the option has nowhere to go.");
         return;
       }
+      shownUsed(t.id, option.id);
       void anur.call("thread:use-option", {
         thread: t.id,
         path: docPath,
@@ -975,6 +995,7 @@ export function Think({
       setError("This thread's section is gone, so the option has nowhere to go.");
       return;
     }
+    shownUsed(t.id, option.id);
     void anur.call("thread:use-option", {
       thread: t.id,
       path: docPath,

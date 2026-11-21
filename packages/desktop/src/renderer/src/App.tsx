@@ -6,7 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settled } from "./editor/pending-saves.ts";
 import { freeName, renamed } from "./layout/file-tree.ts";
-import { moveSibling, positionAmong } from "./layout/section-move.ts";
+import { moveSibling, positionAmong, sameIn } from "./layout/section-move.ts";
+import { bodyOf } from "./regions/Markdown.tsx";
 import type { FileActions } from "./regions/FileTree.tsx";
 import type { FileNotice } from "./regions/Regions.tsx";
 import { isDrawing, isViewable } from "./layout/file-tree.ts";
@@ -901,15 +902,28 @@ export function App() {
     thinkOn(null);
   }, [thinkOn]);
   /**
+   * The page's sections as its text is now, for an edit made on the map: the
+   * map's tree can be a moment behind the last edit, and its ranges with it.
+   */
+  const sectionsAsTyped = useCallback(() => {
+    const v = view.current;
+    if (!v || !sections) return null;
+    const text = v.state.doc.toString();
+    const now = buildSectionTree(text, { fileName: doc?.path.split("/").pop() ?? "" });
+    return { v, text, now, at: (index: number) => sameIn(sections, now, index) };
+  }, [sections, doc]);
+  /**
    * A section added on the map: a heading one level under `parent`, after
    * everything already under it. Returns its heading path.
    */
   const addSection = useCallback(
     (parent: number, name: string): string[] | null => {
-      const v = view.current;
-      const p = sections?.sections[parent];
-      if (!v || !p) return null;
-      const sibling = p.children.map((c) => sections.sections[c]).find(Boolean);
+      const fresh = sectionsAsTyped();
+      const pi = fresh?.at(parent) ?? null;
+      const p = pi === null ? undefined : fresh?.now.sections[pi];
+      if (!fresh || !p) return null;
+      const { v, now } = fresh;
+      const sibling = p.children.map((c) => now.sections[c]).find(Boolean);
       const level = sibling ? sibling.level : Math.max(2, p.level + 1);
       // Markdown has six heading levels: under a sixth, a heading would land beside it.
       if (level > 6) return null;
@@ -922,7 +936,7 @@ export function App() {
       v.dispatch({ changes: { from: at, insert }, userEvent: "input.map" });
       return [...p.path, name];
     },
-    [sections],
+    [sectionsAsTyped],
   );
   // Back from the map, the page opens at the section picked there.
   const lastView = useRef(centerView);
@@ -974,9 +988,11 @@ export function App() {
    */
   const renameSection = useCallback(
     (index: number, name: string) => {
-      const v = view.current;
-      const s = sections?.sections[index];
-      if (!v || !s) return;
+      const fresh = sectionsAsTyped();
+      const si = fresh?.at(index) ?? null;
+      const s = si === null ? undefined : fresh?.now.sections[si];
+      if (!fresh || !s) return;
+      const { v } = fresh;
       const clean = name.replace(/\s+/g, " ").trim();
       if (!s.headingRange) {
         // A doc with no title yet: the name becomes its first line.
@@ -1005,41 +1021,45 @@ export function App() {
       }
       void fileActions.move([{ from: selected, to }]);
     },
-    [sections, selected, fileActions, folder, tell],
+    [sectionsAsTyped, selected, fileActions, folder, tell],
   );
   /** A section reordered on the map: its text moves among its siblings, as one undoable edit. */
   const moveSection = useCallback(
     (index: number, place: { before: number | null; after: number | null }) => {
-      const v = view.current;
-      if (!v || !sections) return;
-      // Ranges from the text as it is now; the map's tree may be a keystroke behind.
-      const text = v.state.doc.toString();
-      const now = buildSectionTree(text, { fileName: sections.sections[0]?.path[0] ?? "" });
-      const same = (i: number | null) =>
-        i === null ||
-        now.sections[i]?.path.join("\u0000") === sections.sections[i]?.path.join("\u0000");
-      if (!same(index) || !same(place.before) || !same(place.after)) return;
-      const parent = now.sections.find((p) => p.children.includes(index));
+      const fresh = sectionsAsTyped();
+      if (!fresh) return;
+      const { v, text, now } = fresh;
+      const i = fresh.at(index);
+      const before = place.before === null ? null : fresh.at(place.before);
+      const after = place.after === null ? null : fresh.at(place.after);
+      if (i === null || (place.before !== null && before === null)) return;
+      if (place.after !== null && after === null) return;
+      const parent = now.sections.find((p) => p.children.includes(i));
       if (!parent) return;
       const kids = parent.children;
       const spans = kids.map((k) => now.sections[k]?.subtreeRange ?? { from: 0, to: 0 });
-      const edit = moveSibling(text, spans, kids.indexOf(index), positionAmong(kids, index, place));
+      const to = positionAmong(kids, i, { before, after });
+      const edit = moveSibling(text, spans, kids.indexOf(i), to);
       if (edit) v.dispatch({ changes: edit, userEvent: "input.map" });
     },
-    [sections],
+    [sectionsAsTyped],
   );
+  /** A section deleted on the map, as one undoable edit; with `onlyIfEmpty`, only one with nothing in it. */
   const deleteSection = useCallback(
-    (index: number) => {
-      const v = view.current;
-      const s = sections?.sections[index];
-      if (!v || !s?.headingRange || index === 0) return false;
-      v.dispatch({
+    (index: number, onlyIfEmpty = false): "deleted" | "not-empty" | "failed" => {
+      const fresh = sectionsAsTyped();
+      const i = fresh?.at(index) ?? null;
+      const s = i === null ? undefined : fresh?.now.sections[i];
+      if (!fresh || !s?.headingRange || i === 0) return "failed";
+      const empty = s.children.length === 0 && !bodyOf(fresh.text, s).trim();
+      if (onlyIfEmpty && !empty) return "not-empty";
+      fresh.v.dispatch({
         changes: { from: s.headingRange.from, to: s.subtreeRange.to },
         userEvent: "delete.map",
       });
-      return true;
+      return "deleted";
     },
-    [sections],
+    [sectionsAsTyped],
   );
   const undoOnPage = useCallback(() => {
     if (view.current) undoEdit(view.current);

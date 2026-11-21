@@ -77,8 +77,8 @@ export function MapView({
   onSelect: (index: number) => void;
   /** Add a section named `name` under the section at `parent`; returns its heading path. */
   onAddSection: (parent: number, name: string) => string[] | null;
-  /** Delete the section at `index` with everything under it; false when it can't be. */
-  onDelete: (index: number) => boolean;
+  /** Delete the section at `index` with everything under it; with `onlyIfEmpty`, only an empty one. */
+  onDelete: (index: number, onlyIfEmpty?: boolean) => "deleted" | "not-empty" | "failed";
   /** Rename the section at `index`: its heading in the doc changes, so the page follows. */
   onRename: (index: number, name: string) => void;
   /** Move the section at `index` among its siblings, so the page reads as the map does. */
@@ -303,6 +303,8 @@ export function MapView({
   }, [note]);
   const textNow = useRef(docText);
   textNow.current = docText;
+  /** Counts each move, Tidy or undo of places, so a read asked before one is stale. */
+  const placedN = useRef(0);
 
   /** Pen strokes on this map (every device's), and what the pen is doing. */
   const [ink, setInk] = useState<InkStroke[]>([]);
@@ -325,11 +327,13 @@ export function MapView({
     let current = true;
     const keys = keysOf(tree);
     startupMark("map asked for its IDs");
+    const asked = placedN.current;
     void anur.call("map:read", { path: docPath, text: textNow.current() }).then((r) => {
       startupMark("map got its IDs");
       if (!current) return;
       setIds(new Map(r.ids.map((id, i) => [keys[i] ?? id, id])));
-      setMoved(r.positions);
+      // A move or Tidy since it was asked is newer than what it read.
+      if (placedN.current === asked) setMoved(r.positions);
       setLoaded(true);
     });
     return () => {
@@ -481,31 +485,43 @@ export function MapView({
       return;
     }
     const keep: Record<string, Pos> = {};
-    const placed: Box[] = [];
     for (const b of sections) {
       const was = drawnAt.current.get(b.id);
-      if (was && gliding.current.has(b.id)) placed.push(b);
-      else if (was) {
-        if (Math.abs(was.x - b.x) > 0.5 || Math.abs(was.y - b.y) > 0.5) keep[b.id] = was;
-        placed.push({ ...b, ...(keep[b.id] ?? {}) });
-      }
+      if (!was || gliding.current.has(b.id)) continue;
+      if (Math.abs(was.x - b.x) > 0.5 || Math.abs(was.y - b.y) > 0.5) keep[b.id] = was;
     }
-    const clash = (a: Box, x: number, y: number) =>
-      placed.some(
-        (o) => Math.abs(o.x - x) < (o.w + a.w) / 2 + 12 && Math.abs(o.y - y) < (o.h + a.h) / 2 + 8,
-      );
-    for (const b of sections) {
-      if (drawnAt.current.has(b.id)) continue;
-      let y = b.y;
-      for (let n = 0; n < 60 && clash(b, b.x, y); n++) y += b.h + 12;
-      if (y !== b.y) keep[b.id] = { x: b.x, y };
-      placed.push({ ...b, y });
+    // A new section goes by a neighbour as drawn (its sibling above, else below, else its
+    // parent), as far off it as the layout puts it; what's in the way makes room.
+    const fresh = sections.filter((b) => !drawnAt.current.has(b.id));
+    for (const b of fresh) {
+      const kin = sections.filter((o) => o.parent === b.parent && o.side === b.side && o !== b);
+      const drawn = (o: Box) => drawnAt.current.has(o.id);
+      const above = kin
+        .filter((o) => o.index < b.index && drawn(o))
+        .sort((x, y) => y.index - x.index)[0];
+      const below = kin
+        .filter((o) => o.index > b.index && drawn(o))
+        .sort((x, y) => x.index - y.index)[0];
+      const anchor = above ?? below ?? sections.find((o) => o.id === b.parent && drawn(o));
+      const at = anchor ? (keep[anchor.id] ?? drawnAt.current.get(anchor.id)) : undefined;
+      if (!anchor || !at) continue;
+      // Clear of the sibling it sits by, by the room-making's own gap, so nothing there moves.
+      const clear = (anchor.h + b.h) / 2 + 12;
+      const dy =
+        anchor === above
+          ? Math.max(b.y - anchor.y, clear)
+          : anchor === below
+            ? Math.min(b.y - anchor.y, -clear)
+            : b.y - anchor.y;
+      const to = { x: at.x + b.x - anchor.x, y: at.y + dy };
+      if (Math.abs(to.x - b.x) > 0.5 || Math.abs(to.y - b.y) > 0.5) keep[b.id] = to;
     }
     // Cards arriving on a section: the sections in their way slide apart.
     const clusters = clustersOf(boxes, keep);
-    const grew = new Set(
-      clusters.filter((c) => (sizes.current.get(c.id) ?? Infinity) < sizeOf(c)).map((c) => c.id),
-    );
+    const grew = new Set([
+      ...clusters.filter((c) => (sizes.current.get(c.id) ?? Infinity) < sizeOf(c)).map((c) => c.id),
+      ...fresh.map((b) => b.id),
+    ]);
     sizes.current = new Map(clusters.map((c) => [c.id, sizeOf(c)]));
     const slides: Record<string, Pos> = {};
     for (const [id, dy] of grew.size > 0 ? makeRoom(clusters, grew) : []) {
@@ -514,7 +530,7 @@ export function MapView({
     }
     drawnAt.current = new Map(sections.map((b) => [b.id, keep[b.id] ?? { x: b.x, y: b.y }]));
     if (Object.keys(keep).length > 0) setMoved((m) => ({ ...m, ...keep }));
-    if (Object.keys({ ...keep, ...slides }).length > 0) save({ ...keep, ...slides });
+    if (Object.keys({ ...keep, ...slides }).length > 0) save({ ...keep, ...slides }, "keep");
     for (const [id, to] of Object.entries(slides)) glide(id, drawnAt.current.get(id) ?? to, to);
   }, [boxes, loaded, drag]);
 
@@ -811,14 +827,15 @@ export function MapView({
   }, []);
 
   const save = useCallback(
-    (positions: Record<string, Pos | null>) => {
-      void anur.call("map:save", { path: docPath, text: textNow.current(), positions });
+    (positions: Record<string, Pos | null>, why: "move" | "tidy" | "undo" | "keep") => {
+      void anur.call("map:save", { path: docPath, text: textNow.current(), positions, why });
     },
     [docPath],
   );
 
   /** Put boxes at `positions` (null: back in the layout), as one step to undo. */
-  const place = (positions: Record<string, Pos | null>) => {
+  const place = (positions: Record<string, Pos | null>, why: "move" | "tidy" | "undo" = "move") => {
+    placedN.current++;
     relayout.current = true;
     setMoved((m) => {
       const next = { ...m };
@@ -828,12 +845,12 @@ export function MapView({
       }
       return next;
     });
-    save(positions);
+    save(positions, why);
   };
-  const moveBoxes = (positions: Record<string, Pos | null>, doc = false) => {
+  const moveBoxes = (positions: Record<string, Pos | null>, doc = false, tidy = false) => {
     const before = Object.fromEntries(Object.keys(positions).map((id) => [id, moved[id] ?? null]));
     record({ kind: "moves", before, after: positions, doc });
-    place(positions);
+    place(positions, tidy ? "tidy" : "move");
   };
   const undo = () => {
     const step = done.current.pop();
@@ -842,7 +859,7 @@ export function MapView({
       return;
     }
     undone.current.push(step);
-    if (step.kind === "moves") place(step.before);
+    if (step.kind === "moves") place(step.before, "undo");
     if (step.kind !== "moves" || step.doc) onUndo();
   };
   const redo = () => {
@@ -852,7 +869,7 @@ export function MapView({
       return;
     }
     done.current.push(step);
-    if (step.kind === "moves") place(step.after);
+    if (step.kind === "moves") place(step.after, "undo");
     if (step.kind !== "moves" || step.doc) onRedo();
   };
 
@@ -1156,18 +1173,15 @@ export function MapView({
       e.preventDefault();
       const s = tree.sections[selected];
       if (!s || selected === 0) return;
-      const empty =
-        !tree.sections.some((x) => x.parent === selected) && !bodyOf(docText(), s).trim();
-      if (!empty) {
+      // Empty or not is read from the page as it is now, not the map's tree.
+      const done = onDelete(selected, true);
+      if (done === "not-empty")
         setNote(
           `${s.path.at(-1) ?? "This section"} has text or sections under it: remove it on the page`,
         );
-        return;
-      }
-      const parent = s.parent ?? 0;
-      if (onDelete(selected)) {
+      if (done === "deleted") {
         record({ kind: "doc" });
-        onSelect(parent);
+        onSelect(s.parent ?? 0);
       }
       return;
     }
@@ -1618,7 +1632,7 @@ export function MapView({
                         setRenaming(null);
                         setFreshIndex(null);
                         // A section a key just made, left as it was: taken back out.
-                        if (fresh && onDelete(b.index)) {
+                        if (fresh && onDelete(b.index) === "deleted") {
                           record({ kind: "doc" });
                           onSelect(tree.sections[b.index]?.parent ?? 0);
                         }
@@ -2085,7 +2099,7 @@ export function MapView({
           title="Lay the map out afresh; boxes otherwise stay where they are"
           disabled={Object.keys(moved).length === 0}
           onClick={() => {
-            moveBoxes(Object.fromEntries(Object.keys(moved).map((id) => [id, null])));
+            moveBoxes(Object.fromEntries(Object.keys(moved).map((id) => [id, null])), false, true);
           }}
         >
           Tidy

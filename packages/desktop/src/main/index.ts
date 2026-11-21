@@ -99,6 +99,7 @@ import { suggestMatch } from "./folder/orphans.ts";
 import { notePerson, peopleIn, personName } from "./folder/people.ts";
 import { Plugins } from "./plugins/plugins.ts";
 import { inICloud } from "./folder/icloud.ts";
+import { inOrder } from "./folder/in-order.ts";
 import { CommittedDecisions, personIn } from "./committed-decisions.ts";
 import { publicRepoFor } from "./public-repo.ts";
 import { writeShim } from "./pre-commit-shim.ts";
@@ -1139,6 +1140,9 @@ async function newFolder(win: BrowserWindow): Promise<OpenOutcome | { kind: "can
   return outcome;
 }
 
+/** A doc map's saves and reads, in the order asked. */
+const mapInOrder = inOrder();
+
 const handlers: { [C in Channel]: Handler<C> } = {
   "app:info": () => ({
     name: app.getName(),
@@ -2088,12 +2092,15 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     const ids = folder ? versionsFor(folder) : null;
     if (!folder || !ids || !device || !folder.docs.includes(doc)) return { ids: [], positions: {} };
-    const at = await ids.locate(doc, text);
-    if (!at) return { ids: [], positions: {} };
-    return {
-      ids: at.ids,
-      positions: await new MapLayouts(homeDir(folder.path, ids, doc), device).read(at.doc),
-    };
+    const me = device;
+    return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
+      const at = await ids.locate(doc, text);
+      if (!at) return { ids: [], positions: {} };
+      return {
+        ids: at.ids,
+        positions: await new MapLayouts(homeDir(folder.path, ids, doc), me).read(at.doc),
+      };
+    });
   },
   "map:ink": async ({ path: doc, text }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -2113,14 +2120,25 @@ const handlers: { [C in Channel]: Handler<C> } = {
     await new MapInk(homeDir(folder.path, ids, doc), device).change(at.doc, add, erase);
     return { ok: true };
   },
-  "map:save": async ({ path: doc, text, positions }, { webContentsId }) => {
+  "map:save": async ({ path: doc, text, positions, why }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const ids = folder ? versionsFor(folder) : null;
     if (!folder || !ids || !device || !folder.docs.includes(doc)) return { ok: false };
-    const at = await ids.locate(doc, text);
-    if (!at) return { ok: false };
-    await new MapLayouts(homeDir(folder.path, ids, doc), device).write(at.doc, positions);
-    return { ok: true };
+    const me = device;
+    return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
+      const at = await ids.locate(doc, text);
+      if (!at) return { ok: false };
+      await new MapLayouts(homeDir(folder.path, ids, doc), me).write(at.doc, positions);
+      const cleared = Object.values(positions).filter((p) => p === null).length;
+      // Which step saved which places, to trace a map that comes back laid out differently.
+      if (why)
+        logLine(
+          "info",
+          "map",
+          `${doc}: ${String(Object.keys(positions).length - cleared)} placed, ${String(cleared)} cleared (${why})`,
+        );
+      return { ok: true };
+    });
   },
   "agent:status": async ({ connect, agent }) => {
     const id = agent ?? appSettings.get().defaultAgent;
