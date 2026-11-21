@@ -15,8 +15,7 @@ import {
 import type { PreviewView, ThreadView } from "../../../shared/ipc-contract.ts";
 import type { BoxStatus } from "./box-status.ts";
 import { changeSummary } from "./change-summary.ts";
-import { ownOffsets } from "./map-moves.ts";
-import { sectionOf } from "./map-room.ts";
+import { offsetsOf } from "./map-moves.ts";
 import { sidesSeen, withNames } from "./map-sides.ts";
 import { actionWaits } from "../regions/action-waits.ts";
 
@@ -235,6 +234,7 @@ export type MapInput = {
   docText: () => string;
   /** The side each branch was on, so a Use never swaps the map round (30.35). */
   sidesKept: ReadonlyMap<string, -1 | 1>;
+  /** How far the person moved each box from where the layout puts it. */
   moved: Readonly<Record<string, Pos>>;
   drag: { id: string; dx: number; dy: number } | null;
   /** Hears the sides as drawn now, for the next layout. */
@@ -679,44 +679,15 @@ export function mapBoxes({
       ...(p.side === 0 && own < p.w ? { laneCentred: true } : {}),
     });
   }
-  // A moved box sits where it was put; its threads move with it.
+  // Each box sits where the layout puts it, moved by its own offset and every
+  // parent's: a dragged branch carries everything under it.
   const byId = new Map(out.map((b) => [b.id, b]));
-  for (const b of out) {
-    const own = sectionOf(b, byId)?.id ?? null;
-    const anchor = own ? byId.get(own) : undefined;
-    const put = own ? (drag?.id === own ? null : moved[own]) : undefined;
-    const dragging = drag && own === drag.id ? drag : null;
-    if (!anchor) continue;
-    const dx = (put ? put.x - anchor.x : 0) + (dragging ? dragging.dx : 0);
-    const dy = (put ? put.y - anchor.y : 0) + (dragging ? dragging.dy : 0);
-    if (b.kind !== "section") {
-      b.x += dx;
-      b.y += dy;
-      if (dx !== 0 || dy !== 0) b.shifted = true;
-    }
-  }
-  // A choice, thread or edit dragged on its own (30.35) carries what hangs off it.
-  const own = ownOffsets(out, moved, drag);
-  for (const [id, d] of own) {
-    const b = byId.get(id);
-    if (!b) continue;
-    b.x += d.dx;
-    b.y += d.dy;
-    b.shifted = true;
-  }
-  for (const b of out) {
-    if (b.kind !== "section") continue;
-    const put = moved[b.id];
-    if (put) {
-      if (put.x !== b.x || put.y !== b.y) b.shifted = true;
-      b.x = put.x;
-      b.y = put.y;
-    }
-    if (drag?.id === b.id) {
-      b.x += drag.dx;
-      b.y += drag.dy;
-      b.shifted = true;
-    }
+  for (const [id, d] of offsetsOf(out, moved, drag)) {
+    const box = byId.get(id);
+    if (!box) continue;
+    box.x += d.dx;
+    box.y += d.dy;
+    box.shifted = true;
   }
   return out;
 }

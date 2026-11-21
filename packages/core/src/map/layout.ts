@@ -174,12 +174,37 @@ export function mindLayout(
 }
 
 /**
- * `docs/<doc>/layout/<device>.json`: where a person put boxes, by section
- * ID, in map units. Across devices the newest file wins.
+ * `docs/<doc>/layout/<device>.offsets.json`: how far people moved boxes from
+ * where the layout puts them, by box ID, in map units. Shared: for each box
+ * the newest entry on any device wins, and a cleared one (Tidy) puts the box
+ * back in the layout. Each device writes only its own file, so Git never
+ * merges two people's edits to one.
  */
-export const MapLayoutFile = z.object({
-  at: z.iso.datetime({ precision: 3 }),
+const At = z.iso.datetime({ precision: 3 });
+export const MapOffsetsFile = z.object({
+  v: z.literal(2),
   dev: DeviceId,
-  positions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
+  boxes: z.record(
+    z.string(),
+    z.union([
+      z.object({ at: At, x: z.number(), y: z.number() }).strict(),
+      z.object({ at: At, cleared: z.literal(true) }).strict(),
+    ]),
+  ),
 });
-export type MapLayoutFile = z.infer<typeof MapLayoutFile>;
+export type MapOffsetsFile = z.infer<typeof MapOffsetsFile>;
+
+/** Each box's offset across devices' files: the newest entry wins; a cleared one leaves none. */
+export function mergeOffsets(
+  files: readonly MapOffsetsFile[],
+): Record<string, { x: number; y: number }> {
+  const newest = new Map<string, MapOffsetsFile["boxes"][string]>();
+  for (const f of files)
+    for (const [id, e] of Object.entries(f.boxes)) {
+      const had = newest.get(id);
+      if (!had || had.at < e.at) newest.set(id, e);
+    }
+  const out: Record<string, { x: number; y: number }> = {};
+  for (const [id, e] of newest) if ("x" in e) out[id] = { x: e.x, y: e.y };
+  return out;
+}

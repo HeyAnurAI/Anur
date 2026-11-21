@@ -7,7 +7,6 @@ import { flushSync } from "react-dom";
 import { settled } from "./editor/pending-saves.ts";
 import { freeName, renamed } from "./layout/file-tree.ts";
 import { moveSibling, positionAmong, sameIn } from "./layout/section-move.ts";
-import { bodyOf } from "./regions/Markdown.tsx";
 import type { FileActions } from "./regions/FileTree.tsx";
 import type { FileNotice } from "./regions/Regions.tsx";
 import { isDrawing, isViewable } from "./layout/file-tree.ts";
@@ -1048,15 +1047,13 @@ export function App() {
     },
     [sectionsAsTyped],
   );
-  /** A section deleted on the map, as one undoable edit; with `onlyIfEmpty`, only one with nothing in it. */
+  /** A section deleted on the map with everything under it, as one undoable edit. */
   const deleteSection = useCallback(
-    (index: number, onlyIfEmpty = false): "deleted" | "not-empty" | "failed" => {
+    (index: number): "deleted" | "failed" => {
       const fresh = sectionsAsTyped();
       const i = fresh?.at(index) ?? null;
       const s = i === null ? undefined : fresh?.now.sections[i];
       if (!fresh || !s?.headingRange || i === 0) return "failed";
-      const empty = s.children.length === 0 && !bodyOf(fresh.text, s).trim();
-      if (onlyIfEmpty && !empty) return "not-empty";
       fresh.v.dispatch({
         changes: { from: s.headingRange.from, to: s.subtreeRange.to },
         userEvent: "delete.map",

@@ -1,20 +1,20 @@
 /**
- * How far each box that isn't a section has been dragged on its own (30.35):
- * its own offset plus every parent's up to its section, so a dragged choice
- * carries what hangs off it. Sections are placed absolutely, elsewhere.
+ * How far each box is moved from where the layout puts it: its own offset
+ * plus every parent's, so a dragged section carries its subsections, threads
+ * and choices, and a dragged choice what hangs off it. A drag in progress
+ * adds to the box being dragged.
  */
-export function ownOffsets(
-  boxes: readonly { id: string; kind: string; parent?: string | null }[],
+export function offsetsOf(
+  boxes: readonly { id: string; parent?: string | null }[],
   moved: Readonly<Record<string, { x: number; y: number }>>,
   drag: { id: string; dx: number; dy: number } | null,
 ): Map<string, { dx: number; dy: number }> {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const out = new Map<string, { dx: number; dy: number }>();
   for (const b of boxes) {
-    if (b.kind === "section") continue;
     let dx = 0;
     let dy = 0;
-    for (let at: (typeof boxes)[number] | undefined = b; at && at.kind !== "section";) {
+    for (let at: (typeof boxes)[number] | undefined = b; at;) {
       const m = moved[at.id];
       if (m) {
         dx += m.x;

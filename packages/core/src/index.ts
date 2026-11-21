@@ -183,7 +183,8 @@ export {
   type BundleRule,
 } from "./context/index.ts";
 export {
-  MapLayoutFile,
+  MapOffsetsFile,
+  mergeOffsets,
   boxSize,
   keptSides,
   mindLayout,

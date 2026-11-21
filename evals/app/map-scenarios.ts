@@ -195,8 +195,13 @@ const sectionRects = (s: Session): Promise<Rect[]> =>
       }),
   );
 
-/** Drag a box by its middle to put its top at `top` (screen), checking the line on the way. */
-async function dragTo(s: Session, r: Rect, dx: number, top: number): Promise<boolean> {
+/** Drag a box by its middle to put its top at `top` (screen); the drop line seen on the way, if any. */
+async function dragTo(
+  s: Session,
+  r: Rect,
+  dx: number,
+  top: number,
+): Promise<{ x: number; y: number; w: number } | null> {
   const from = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
   await s.win.mouse.move(from.x, from.y);
   await s.win.mouse.down();
@@ -207,7 +212,11 @@ async function dragTo(s: Session, r: Rect, dx: number, top: number): Promise<boo
       from.y + ((to.y - from.y) * i) / 12,
     );
   await s.win.waitForTimeout(200);
-  const line = (await s.win.locator(".map-drop-line").count()) > 0;
+  const line = await s.win.evaluate(() => {
+    const e = document.querySelector(".map-drop-line");
+    const b = e?.getBoundingClientRect();
+    return b ? { x: b.x, y: b.y + b.height / 2, w: b.width } : null;
+  });
   await s.win.mouse.up();
   await s.win.waitForTimeout(1500);
   return line;
@@ -768,16 +777,52 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       if (!top || !low || col.length < 2) return;
 
+      // Measured just before each drag: the view can still settle after opening.
+      const now = async (name: string) => (await sectionRects(s)).find((r) => r.name === name);
       // Sideways only: crosses nothing, so the page stays.
-      const line0 = await dragTo(s, top, 140, top.y);
-      check("sideways-no-line", !line0, "Dragging sideways shows no drop line");
+      const topNow = (await now(top.name)) ?? top;
+      // Outward, away from the title.
+      await dragTo(s, topNow, topNow.x < topNow.tx ? -140 : 140, topNow.y);
       check(
         "sideways-same",
         (await s.file()) === start,
         "Dragging sideways leaves the page as it was",
       );
 
-      const line = await dragTo(s, low, 0, top.y - top.h - 12);
+      // Far to the side, past its siblings: a free move, so the page stays and the box with it.
+      const lowFree = (await now(low.name)) ?? low;
+      const out = lowFree.x < lowFree.tx ? -300 : 300;
+      await dragTo(s, lowFree, out, lowFree.y - lowFree.h * 3);
+      await s.win.mouse.move(5, 5);
+      await s.win.waitForTimeout(800);
+      const freeAt = await now(low.name);
+      check("free-same", (await s.file()) === start, "…and the page keeps its order");
+      check(
+        "free-stays",
+        !!freeAt &&
+          Math.abs(freeAt.x - (lowFree.x + out)) < 8 &&
+          Math.abs(freeAt.y - (lowFree.y - lowFree.h * 3)) < 8,
+        "…and the box stays where it was dropped",
+        freeAt && [
+          Math.round(freeAt.x - lowFree.x - out),
+          Math.round(freeAt.y - (lowFree.y - lowFree.h * 3)),
+        ],
+      );
+      await s.key("Meta+z");
+
+      const lowAt = (await now(low.name)) ?? low;
+      const topAt = (await now(top.name)) ?? top;
+      const titleBefore = [lowAt.tx, lowAt.ty];
+      const line = await dragTo(s, lowAt, 0, topAt.y - topAt.h - 12);
+      const titleAfter = await now(top.name);
+      check(
+        "view-still",
+        !!titleAfter &&
+          Math.abs(titleAfter.tx - (titleBefore[0] ?? 0)) < 2 &&
+          Math.abs(titleAfter.ty - (titleBefore[1] ?? 0)) < 2,
+        "The view holds still after the person's own reorder",
+        titleAfter && [titleAfter.tx, titleAfter.ty, ...titleBefore],
+      );
       await s.win.mouse.move(5, 5);
       await s.win.waitForTimeout(1500);
       await s.shot("reordered");
@@ -802,7 +847,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       check("no-overlap", overlaps.length === 0, "No box covers another after the move", overlaps);
       const after = await s.file();
       const order = h2s(after);
-      check("line", line, "A line shows where it lands while dragging");
+      check("no-line", !line, "No line shows while dragging");
       check(
         "page-moved",
         order.indexOf(low.name) === order.indexOf(top.name) - 1,
@@ -818,14 +863,18 @@ export const MAP_SCENARIOS: Scenario[] = [
         "Now keeps its subsections under it",
       );
       const rel = (r: Rect | undefined) => (r ? { x: r.x - r.tx, y: r.y - r.ty } : null);
-      const want = top.y - top.h - 12 - top.ty;
+      await s.win.waitForTimeout(500);
       const dropped = rel((await sectionRects(s)).find((r) => r.name === low.name));
       const side = rel((await sectionRects(s)).find((r) => r.name === top.name));
       check(
-        "stays-put",
-        !!dropped && Math.abs(dropped.y - want) < 16,
-        "The box stays where it was dropped",
-        dropped && Math.round(dropped.y - want),
+        "slots-in",
+        !!dropped &&
+          !!side &&
+          Math.abs(dropped.x - (low.x - low.tx)) < 4 &&
+          dropped.y < side.y &&
+          side.y - dropped.y < 90,
+        "The box slides into its new slot, just above the one it now comes before",
+        { dropped, before: side },
       );
       await s.key("Meta+z");
       check(
@@ -993,7 +1042,7 @@ export const MAP_SCENARIOS: Scenario[] = [
   {
     name: "map-delete-after-add",
     about:
-      "A section added on the map, then the empty one above it deleted at once: it goes; one with text says so",
+      "A section added on the map, then the one above it deleted at once; one with text goes too, and undoes",
     folder: {
       open: "Plan.md",
       files: { "Plan.md": "# Plan\n\n## One\n\n## Keep\n\nSome text.\n" },
@@ -1028,19 +1077,25 @@ export const MAP_SCENARIOS: Scenario[] = [
         await writeFile(path.join(s.space, "Plan.md"), reset);
         await s.win.waitForTimeout(1500);
       }
+      // One with text goes too, as in XMind, and ⌘Z brings it back.
       const before = await s.file();
       await s.win.locator(".map-box", { hasText: "Keep" }).first().click();
       await press("Backspace");
-      await s.win.waitForTimeout(800);
+      await s.win.waitForTimeout(1500);
+      const gone = await s.file();
       check(
-        "keeps-text",
-        (await s.file()) === before,
-        "A section with text isn't deleted from the map",
+        "deletes-text",
+        !gone.includes("## Keep") && !gone.includes("Some text."),
+        "A section with text is deleted from the map, its text with it",
+        h2s(gone),
       );
-      const said = await s.win.evaluate(() =>
-        document.body.innerText.includes("has text or sections under it"),
+      const said = await s.win.evaluate(
+        () => document.querySelector(".map-note")?.textContent ?? "",
       );
-      check("says-why", said, "It says why: remove it on the page");
+      check("no-note", !said, "No message about it", said);
+      await press("Meta+z");
+      await s.win.waitForTimeout(1500);
+      check("undo-back", (await s.file()) === before, "⌘Z brings it back, text and all");
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },
@@ -1134,34 +1189,18 @@ export const MAP_SCENARIOS: Scenario[] = [
         "The new section sits right below 2. Messaging",
         made && msgNow && { dx: Math.round(made.x - msgNow.x), dy: Math.round(made.y - msgNow.y) },
       );
-      const above = [
-        "0. Which Product",
-        "1. Who to Give It To",
-        "2. Messaging",
-        "Ship First Version",
-        "GTM",
-      ];
-      const moved = above.filter((n) => {
-        const a = before.find((r) => r.name === n);
-        const b = after.find((r) => r.name === n);
-        return (
-          !a ||
-          !b ||
-          Math.abs(a.y - a.ty - (b.y - b.ty)) > 2 ||
-          Math.abs(a.x - a.tx - (b.x - b.tx)) > 2
-        );
-      });
-      const rel = (n: string, l: Rect[]) => {
-        const r = l.find((x) => x.name === n);
-        return r ? [Math.round(r.x - r.tx), Math.round(r.y - r.ty)] : null;
-      };
+      // Centred under its parent: the siblings above may slide, but keep their column and order.
+      const kin = ["0. Which Product", "1. Who to Give It To", "2. Messaging", "3. Pricing"].map(
+        (n) => after.find((r) => r.name === n),
+      );
       check(
-        "above-stays",
-        moved.length === 0,
-        "The boxes above it stay where they were",
-        moved.map(
-          (n) => `${n}: ${JSON.stringify(rel(n, before))} → ${JSON.stringify(rel(n, after))}`,
+        "siblings-in-order",
+        kin.every(
+          (r, i) =>
+            !!r && Math.abs(r.x - (kin[0]?.x ?? 0)) < 4 && (i === 0 || r.y > (kin[i - 1]?.y ?? 0)),
         ),
+        "The siblings stay in one column, in order, the new one last",
+        kin.map((r) => r && [Math.round(r.x - r.tx), Math.round(r.y - r.ty)]),
       );
       const all = await s.win.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>(".map-box")].map((b) => {

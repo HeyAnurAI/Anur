@@ -8,7 +8,7 @@ describe("the .anur/ layout", () => {
     expect(anurPaths.settings("dev1")).toBe("settings/dev1.json");
     expect(anurPaths.deletedSnapshots("dev1")).toBe("snapshots/deleted/dev1.jsonl");
     expect(anurPaths.ids("d1", "dev1")).toBe("docs/d1/ids/dev1.jsonl");
-    expect(anurPaths.layout("d1", "dev1")).toBe("docs/d1/layout/dev1.json");
+    expect(anurPaths.layout("d1", "dev1")).toBe("docs/d1/layout/dev1.offsets.json");
     expect(anurPaths.thread("d1", "t1", "dev1")).toBe("docs/d1/threads/t1/dev1.jsonl");
     expect(anurPaths.inputs("d1", "dev1")).toBe("docs/d1/inputs/dev1.jsonl");
     expect(anurPaths.preview("d1", "dev1", "p1")).toBe("docs/d1/previews/dev1/p1.json");
