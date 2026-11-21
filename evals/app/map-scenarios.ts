@@ -1003,4 +1003,55 @@ export const MAP_SCENARIOS: Scenario[] = [
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },
+  {
+    name: "map-tidy-kept",
+    about: "Tidy, then another doc and back: the map stays tidied",
+    folder: {
+      open: "Roadmap.md",
+      files: { "Roadmap.md": ROADMAP, "Other.md": "# Other\n\n## A\n" },
+    },
+    async run(s, check) {
+      const rel = (r: Rect | undefined) =>
+        r ? { x: Math.round(r.x - r.tx), y: Math.round(r.y - r.ty) } : null;
+      const at = async () =>
+        Object.fromEntries((await sectionRects(s)).map((r) => [r.name, rel(r)]));
+      const laid = await at();
+      const later = (await sectionRects(s)).find((r) => r.name === "Later");
+      if (!later) {
+        check("later", false, "Later is on the map");
+        return;
+      }
+      await dragTo(s, later, -220, later.y + 30);
+      await s.win.mouse.move(5, 5);
+      check("moved", JSON.stringify(await at()) !== JSON.stringify(laid), "The drag moved a box");
+      await s.click(".map-tool", "Tidy");
+      await s.win.waitForTimeout(3000);
+      const tidied = await at();
+      const same = (x: typeof laid, y: typeof laid) =>
+        Object.keys(y).every((k) => {
+          const p = x[k];
+          const q = y[k];
+          return !!p && !!q && Math.abs(p.x - q.x) <= 2 && Math.abs(p.y - q.y) <= 2;
+        });
+      check("tidied", same(tidied, laid), "Tidy lays it out afresh", tidied);
+      const open = (p: string) =>
+        s.win.evaluate((path) => {
+          window.dispatchEvent(
+            new CustomEvent("anur:open-path", { detail: { path, heading: null } }),
+          );
+        }, p);
+      await open("Other.md");
+      await s.win.waitForTimeout(2000);
+      await open("Roadmap.md");
+      await s.win.waitForTimeout(3000);
+      await s.shot("back");
+      const back = await at();
+      check("kept", same(back, laid), "Back on the doc, the map is still tidied", { back, laid });
+      await s.click(".segment", "Page");
+      await s.click(".segment", "Map");
+      await s.win.waitForTimeout(2000);
+      const again = await at();
+      check("kept-page", same(again, laid), "After Page and back, still tidied", again);
+    },
+  },
 ];

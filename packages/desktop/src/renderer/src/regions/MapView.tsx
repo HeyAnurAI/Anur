@@ -303,6 +303,8 @@ export function MapView({
   }, [note]);
   const textNow = useRef(docText);
   textNow.current = docText;
+  /** Counts each move, Tidy or undo of places, so a read asked before one is stale. */
+  const placedN = useRef(0);
 
   /** Pen strokes on this map (every device's), and what the pen is doing. */
   const [ink, setInk] = useState<InkStroke[]>([]);
@@ -325,11 +327,13 @@ export function MapView({
     let current = true;
     const keys = keysOf(tree);
     startupMark("map asked for its IDs");
+    const asked = placedN.current;
     void anur.call("map:read", { path: docPath, text: textNow.current() }).then((r) => {
       startupMark("map got its IDs");
       if (!current) return;
       setIds(new Map(r.ids.map((id, i) => [keys[i] ?? id, id])));
-      setMoved(r.positions);
+      // A move or Tidy since it was asked is newer than what it read.
+      if (placedN.current === asked) setMoved(r.positions);
       setLoaded(true);
     });
     return () => {
@@ -819,6 +823,7 @@ export function MapView({
 
   /** Put boxes at `positions` (null: back in the layout), as one step to undo. */
   const place = (positions: Record<string, Pos | null>) => {
+    placedN.current++;
     relayout.current = true;
     setMoved((m) => {
       const next = { ...m };
