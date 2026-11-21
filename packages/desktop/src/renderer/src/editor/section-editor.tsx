@@ -8,6 +8,7 @@ import { markdownEditing } from "./editing.ts";
 import type { ClickedLink } from "./link-click.ts";
 import { knownDocs, livePreview } from "./live-preview/live-preview.ts";
 import { livePreviewTheme } from "./live-preview/style.ts";
+import { selection } from "./theme.ts";
 import { pageUpdates } from "./page-updates.ts";
 import { bodyRange, type Range } from "./section-range.ts";
 
@@ -33,6 +34,8 @@ const sectionTheme = EditorView.theme({
   ".cm-content": { padding: "0", caretColor: "var(--blue)", flex: "1 1 0", minWidth: "0" },
   ".cm-line": { padding: "0" },
   ".cm-cursor": { borderLeftColor: "var(--blue)" },
+  // As on the page, so a selection shows on a callout too.
+  ".cm-selectionBackground, ::selection": selection,
   ".cm-placeholder": { color: "var(--graphite)" },
 });
 
