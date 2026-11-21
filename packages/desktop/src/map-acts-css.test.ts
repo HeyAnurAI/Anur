@@ -1,4 +1,4 @@
-// 30.32: Use and Explore on a choice, Build and Check on a section, in a
+// 30.32: Use and Explore on a choice, Do it and Fact-check on a section, in a
 // toolbar on the box's edge. Showing it must never resize the box, or the
 // map would shift under the pointer as it moves.
 import { readFileSync } from "node:fs";
@@ -7,8 +7,10 @@ import { describe, expect, it } from "vitest";
 describe("the toolbar on a box", () => {
   const css = readFileSync(new URL("./renderer/src/app.css", import.meta.url), "utf8");
   const rule = (sel: string) =>
-    new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ??
-    "";
+    // The rule for exactly `sel`, at a line's start: not one that ends with it.
+    new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(
+      css,
+    )?.[1] ?? "";
 
   it("floats on the box's edge, so showing it never grows the box", () => {
     expect(rule(".map-acts")).toMatch(/position:\s*absolute/);
@@ -22,7 +24,7 @@ describe("the toolbar on a box", () => {
       ".map-box:hover > .map-acts",
     ])
       expect(css).toContain(sel);
-    // A section is always selected: its Build and Check would never go away.
+    // A section is always selected: its Do it and Fact-check would never go away.
     expect(css).not.toContain(".map-box.selected > .map-acts");
   });
 });
