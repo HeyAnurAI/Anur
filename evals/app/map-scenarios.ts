@@ -554,12 +554,12 @@ export const MAP_SCENARIOS: Scenario[] = [
   },
   {
     name: "actions-check",
-    about: "Check this section flags the one claim its linked notes contradict, and only that one",
+    about: "Fact-check flags the one claim its linked notes contradict, and only that one",
     folder: FOLDER,
     async run(s, check) {
       const start = await s.file();
       await s.select("Risks");
-      await s.click("aside.right-sidebar button", "Check this section");
+      await s.click("aside.right-sidebar .think-actions button", "Fact-check");
       await s.idle();
       await s.shot("checked");
       const claims = (await s.lines("docs"))
@@ -1511,6 +1511,65 @@ export const MAP_SCENARIOS: Scenario[] = [
         tidy,
       );
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
+    name: "map-first-words",
+    about:
+      "The map's actions read Do it and Fact-check, on the box and in Think; Think asks about the box by name",
+    folder: {
+      open: "Launch.md",
+      files: { "Launch.md": "# Launch Plan\n\n## Growth\n\nMore signups.\n\n## Pricing\n" },
+    },
+    async run(s, check) {
+      await s.select("Growth");
+      await s.win.locator(".map-box", { hasText: "Growth" }).first().hover();
+      await s.win.waitForTimeout(600);
+      await s.shot("words");
+      const seen = await s.win.evaluate(() => ({
+        pill: [...document.querySelectorAll<HTMLElement>(".map-act")].map((b) => [
+          b.textContent.trim(),
+          b.title,
+        ]),
+        think: [...document.querySelectorAll<HTMLElement>(".think-actions button")].map((b) => [
+          b.textContent.trim(),
+          b.title,
+        ]),
+        ask:
+          document.querySelector<HTMLTextAreaElement>("aside.right-sidebar textarea")
+            ?.placeholder ?? "",
+        hints: document.querySelector(".map-keys")?.textContent ?? "",
+        empty: document.querySelector(".map-hint")?.textContent ?? "",
+      }));
+      const names = (l: string[][]) => l.map((x) => x[0]);
+      check(
+        "pill",
+        seen.pill.length >= 2 &&
+          names(seen.pill).every((n, i) => n === (i % 2 === 0 ? "Do it" : "Fact-check")),
+        "The box's pill reads Do it and Fact-check",
+        seen.pill,
+      );
+      check(
+        "pill-tips",
+        seen.pill.every((x) => (x[1] ?? "").length > 10),
+        "…each with a tooltip",
+        seen.pill,
+      );
+      check(
+        "think",
+        JSON.stringify(names(seen.think)) === '["Do it","Fact-check"]',
+        "Think offers Do it and Fact-check too",
+        seen.think,
+      );
+      check("ask", seen.ask === "Ask about Growth…", "Think asks about the box by name", seen.ask);
+      check(
+        "hints",
+        /add under/.test(seen.hints) &&
+          /add below/.test(seen.hints) &&
+          !/section/.test(seen.hints + seen.empty),
+        "The hints say add under and add below, and none says section",
+        [seen.hints, seen.empty],
+      );
     },
   },
 ];

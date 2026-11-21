@@ -44,7 +44,11 @@ export function GroupedThreads({
   );
 }
 
-export const PURPOSE = { build: "Build", check: "Check" } as const;
+export const PURPOSE = { build: "Do it", check: "Fact-check" } as const;
+/** What each does, as their tooltips say. */
+export const DO_TIP = "The agent does what this box says, with its own tools";
+export const FACT_TIP =
+  "Checks what this box says against your notes and sources, changing nothing";
 
 /** A thread's title, tagged Build or Check when it's an action (15.7). */
 export function ThreadName({ thread }: { thread: ThreadView }) {

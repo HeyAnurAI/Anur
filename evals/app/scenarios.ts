@@ -241,7 +241,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     name: "plans",
-    about: "Three planned actions with Run all, then two more run by Build this section",
+    about: "Three planned actions with Run all, then two more run by Do it",
     async run(s, check) {
       await s.newThread("Launch steps");
       await s.ask(
@@ -284,13 +284,13 @@ export const SCENARIOS: readonly Scenario[] = [
       );
       await s.click("aside.right-sidebar .think-back", /.*/);
       const builds = (await s.threads()).filter((t) => t.purpose === "build").length;
-      await s.click("aside.right-sidebar button", "Build this section");
+      await s.click("aside.right-sidebar .think-actions button", "Do it");
       await s.idle();
       await s.shot("built");
       check(
         "build-runs-plan",
         (await s.pills()).some((p) => /5 done/.test(p)),
-        "Build this section runs the section's planned actions",
+        "Do it runs the section's planned actions",
         await s.pills(),
       );
       const after = (await s.threads()).filter((t) => t.purpose === "build");

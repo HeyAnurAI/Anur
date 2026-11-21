@@ -32,7 +32,7 @@ export const TOUR: readonly TourStep[] = [
   },
   {
     title: "Add with Tab and Enter",
-    text: "Pick a box: Tab adds one under it, Enter one beside it. Double-click a box to rename it.",
+    text: "Pick a box: Tab adds one under it, Enter one just below it. Double-click a box to rename it.",
     target: ".map",
     fallback: ".center",
     side: "left",
@@ -48,9 +48,9 @@ export const TOUR: readonly TourStep[] = [
     panel: "right",
   },
   {
-    title: "Build and check from the map",
+    title: "Do it and fact-check from the map",
     feature: "actions",
-    text: "Build this section has the agent do what the box says, with its own tools. Check this section tests its claims. The work hangs under the box.",
+    text: "Do it has the agent do what the box says, with its own tools. Fact-check tests what it says against your notes and sources. The work hangs under the box.",
     target: ".think-actions",
     fallback: ".right-sidebar",
     side: "left",

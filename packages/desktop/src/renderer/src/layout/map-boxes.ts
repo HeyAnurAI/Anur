@@ -312,7 +312,8 @@ export function mapBoxes({
         lane.push({
           key: tid,
           state: t.action.state,
-          title: t.title.replace(/^(Build|Check)( this section)?:?\s*/i, "") || t.title,
+          title:
+            t.title.replace(/^(Build|Check|Do it|Fact-check)( this section)?:?\s*/i, "") || t.title,
           thread: t,
           detail: t.action.detail,
           ask: t.action.ask,
