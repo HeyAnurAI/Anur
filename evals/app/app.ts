@@ -64,6 +64,7 @@ type ThreadLite = {
   title: string;
   busy: boolean;
   purpose: string | null;
+  path?: string[] | null;
   action?: { state: string } | null;
   items: { kind: string; role?: string; text?: string; title?: string }[];
 };

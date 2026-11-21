@@ -1572,4 +1572,144 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
     },
   },
+  {
+    name: "map-move-paste",
+    about:
+      "A box moved to another parent by drag or cut and paste, threads and all; copy pastes a branch at the right level; one undo each",
+    folder: {
+      open: "Plan.md",
+      files: {
+        "Plan.md":
+          "# Plan\n\n## Growth\n\nGrow it.\n\n### Referrals\n\nAsk friends.\n\n### Ads\n\n## Pricing\n\n### Free\n\n## Risks\n",
+      },
+    },
+    async run(s, check) {
+      const outline = (t: string) =>
+        [...t.matchAll(/^(#{1,6}) (.+)$/gm)].map((m) => `${m[1] ?? ""} ${m[2] ?? ""}`);
+      const pick = async (name: string) => {
+        // Off any hover card first, as a person's pointer moves on.
+        await s.win.mouse.move(5, 5);
+        await s.win.waitForTimeout(500);
+        await s.win.locator(".map-box", { hasText: name }).first().click();
+        await s.win.waitForTimeout(300);
+      };
+      const keys = async (combo: string) => {
+        await s.win.keyboard.press(combo);
+        await s.win.waitForTimeout(1500);
+      };
+      // A thread on Referrals, to see it follow the move.
+      await s.startWith("Referrals", "In one line: who refers best? No options, no edits.");
+      await s.win.mouse.move(5, 5);
+
+      await pick("Referrals");
+      await keys("Meta+x");
+      const dim = await s.win.locator(".map-box.cut").count();
+      check("cut-dims", dim === 1, "⌘X dims the box until it's pasted", dim);
+      await pick("Risks");
+      await keys("Meta+v");
+      let t = await s.file();
+      check(
+        "cut-moved",
+        JSON.stringify(outline(t)) ===
+          JSON.stringify([
+            "# Plan",
+            "## Growth",
+            "### Ads",
+            "## Pricing",
+            "### Free",
+            "## Risks",
+            "### Referrals",
+          ]),
+        "⌘V moves it under Risks, with its text",
+        outline(t),
+      );
+      check("cut-text", t.includes("Ask friends."), "…its text with it");
+      const th = (await s.threads())[0];
+      check(
+        "thread-follows",
+        JSON.stringify(th?.path ?? null) === JSON.stringify(["Plan", "Risks", "Referrals"]),
+        "Its thread goes with it",
+        th?.path,
+      );
+
+      // Drag Ads onto Pricing.
+      const rects = await sectionRects(s);
+      const ads = rects.find((r) => r.name === "Ads");
+      const pricing = rects.find((r) => r.name === "Pricing");
+      let ring = 0;
+      if (ads && pricing) {
+        const from = { x: ads.x + ads.w / 2, y: ads.y + ads.h / 2 };
+        const to = { x: pricing.x + pricing.w / 2, y: pricing.y + pricing.h / 2 };
+        await s.win.mouse.move(from.x, from.y);
+        await s.win.mouse.down();
+        for (let i = 1; i <= 12; i++)
+          await s.win.mouse.move(
+            from.x + ((to.x - from.x) * i) / 12,
+            from.y + ((to.y - from.y) * i) / 12,
+          );
+        await s.win.waitForTimeout(200);
+        ring = await s.win.locator(".map-box.drop-into").count();
+        await s.win.mouse.up();
+        await s.win.waitForTimeout(1500);
+      }
+      t = await s.file();
+      check("ring", ring === 1, "The box it would go under is ringed while dragging", ring);
+      check(
+        "drag-moved",
+        JSON.stringify(outline(t)) ===
+          JSON.stringify([
+            "# Plan",
+            "## Growth",
+            "## Pricing",
+            "### Free",
+            "### Ads",
+            "## Risks",
+            "### Referrals",
+          ]),
+        "Dropped onto Pricing, Ads goes under it",
+        outline(t),
+      );
+
+      // Copy Pricing (with Free and Ads) under Growth.
+      const beforePaste = t;
+      await pick("Pricing");
+      await keys("Meta+c");
+      await pick("Growth");
+      await keys("Meta+v");
+      t = await s.file();
+      check(
+        "copy-pasted",
+        JSON.stringify(outline(t).slice(0, 5)) ===
+          JSON.stringify(["# Plan", "## Growth", "### Pricing", "#### Free", "#### Ads"]) &&
+          outline(t).filter((l) => l === "## Pricing").length === 1,
+        "⌘C then ⌘V puts a copy under Growth at its level; the original stays",
+        outline(t),
+      );
+      await keys("Meta+z");
+      check(
+        "undo-paste",
+        (await s.file()) === beforePaste,
+        "One ⌘Z takes the paste back",
+        outline(await s.file()),
+      );
+
+      // Refused: into its own branch. Then Esc lets a cut go.
+      await pick("Pricing");
+      await keys("Meta+x");
+      await pick("Free");
+      await keys("Meta+v");
+      const said = await s.win.evaluate(
+        () => document.querySelector(".map-note")?.textContent ?? "",
+      );
+      check(
+        "refused",
+        /inside itself/.test(said) && (await s.file()) === beforePaste,
+        "Pasting a box into itself is refused, saying why",
+        said,
+      );
+      await keys("Escape");
+      check("esc", (await s.win.locator(".map-box.cut").count()) === 0, "Esc lets the cut go");
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
 ];

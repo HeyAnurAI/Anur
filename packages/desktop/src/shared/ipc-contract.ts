@@ -1155,6 +1155,11 @@ export const ipcContract = {
     response: z.object({ ok: z.boolean() }),
   },
   /** Files copied in Finder, or in Anur, as full paths. */
+  /** The clipboard's text, as the map pastes it as boxes. */
+  "clipboard:read-text": {
+    request: z.object({}).strict(),
+    response: z.object({ text: z.string() }),
+  },
   "clipboard:read-files": {
     request: z.object({}).strict(),
     response: z.object({ paths: z.array(z.string()) }),

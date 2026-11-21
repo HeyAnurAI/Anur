@@ -2014,6 +2014,12 @@ const handlers: { [C in Channel]: Handler<C> } = {
     await shell.openExternal(url);
     return { ok: true };
   },
+  "clipboard:read-text": async () => {
+    for (const item of await systemClipboard.read())
+      if (item.types.includes("text/plain"))
+        return { text: await (await item.getType("text/plain")).text() };
+    return { text: "" };
+  },
   "clipboard:read-files": async () => {
     // Finder puts each copied file on the clipboard as an item of its own.
     const paths = new Set<string>();

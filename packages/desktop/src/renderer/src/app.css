@@ -2747,6 +2747,18 @@ body.resizing * {
   outline: none;
 }
 
+/* The box a dragged one would go under. */
+.map-box.drop-into {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 4px var(--blue-wash);
+}
+
+/* Cut with ⌘X, until ⌘V puts it somewhere. */
+.map-box.cut {
+  opacity: 0.45;
+  border-style: dashed;
+}
+
 .map-box.dragging {
   cursor: grabbing;
   box-shadow: 0 6px 18px var(--shadow);
