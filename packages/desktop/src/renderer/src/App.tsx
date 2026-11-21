@@ -7,6 +7,7 @@ import { flushSync } from "react-dom";
 import { settled } from "./editor/pending-saves.ts";
 import { freeName, renamed } from "./layout/file-tree.ts";
 import { moveSibling, positionAmong, sameIn } from "./layout/section-move.ts";
+import { branchText, moveUnder, pasteUnder } from "./layout/section-branch.ts";
 import type { FileActions } from "./regions/FileTree.tsx";
 import type { FileNotice } from "./regions/Regions.tsx";
 import { isDrawing, isViewable } from "./layout/file-tree.ts";
@@ -1057,6 +1058,42 @@ export function App() {
     },
     [sectionsAsTyped],
   );
+  /** A section moved under another on the map, with everything under it: one edit, so one undo. */
+  const moveSectionUnder = useCallback(
+    (index: number, parent: number): string | null => {
+      const fresh = sectionsAsTyped();
+      const i = fresh?.at(index) ?? null;
+      const p = fresh?.at(parent) ?? null;
+      if (!fresh || i === null || p === null) return "That box is gone";
+      const r = moveUnder(fresh.text, fresh.now, i, p);
+      if ("refused" in r) return r.refused;
+      if (r.length) fresh.v.dispatch({ changes: r, userEvent: "input.map" });
+      return null;
+    },
+    [sectionsAsTyped],
+  );
+  /** A section with everything under it, as Markdown, for the clipboard. */
+  const copySection = useCallback(
+    (index: number): string => {
+      const fresh = sectionsAsTyped();
+      const i = fresh?.at(index) ?? null;
+      return fresh && i !== null ? branchText(fresh.text, fresh.now, i) : "";
+    },
+    [sectionsAsTyped],
+  );
+  /** Markdown or text pasted on the map, under the section at `parent`. */
+  const pasteSection = useCallback(
+    (parent: number, md: string): string | null => {
+      const fresh = sectionsAsTyped();
+      const p = fresh?.at(parent) ?? null;
+      if (!fresh || p === null) return "That box is gone";
+      const r = pasteUnder(fresh.text, fresh.now, p, md);
+      if ("refused" in r) return r.refused;
+      fresh.v.dispatch({ changes: r, userEvent: "input.map" });
+      return null;
+    },
+    [sectionsAsTyped],
+  );
   /** A section deleted on the map with everything under it, as one undoable edit. */
   const deleteSection = useCallback(
     (index: number): "deleted" | "failed" => {
@@ -1599,6 +1636,9 @@ export function App() {
               onDelete={deleteSection}
               onRename={renameSection}
               onMoveSection={moveSection}
+              onMoveUnder={moveSectionUnder}
+              onCopyBranch={copySection}
+              onPasteBranch={pasteSection}
               page={pageView}
               onOpenLink={openLinkInSection}
               notify={tell}

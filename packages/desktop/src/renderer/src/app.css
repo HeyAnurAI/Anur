@@ -2698,6 +2698,12 @@ body.resizing * {
   stroke-linecap: round;
 }
 
+/* A dragged box's line to the box it would go under. */
+.map-edge.joining {
+  stroke: var(--blue);
+  stroke-width: 2.5;
+}
+
 .map-edge.thread {
   stroke: var(--slate);
   stroke-opacity: 0.7;
@@ -2747,10 +2753,45 @@ body.resizing * {
   outline: none;
 }
 
+/* The box a dragged one would go under. */
+.map-box.drop-into {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 4px var(--blue-wash);
+}
+
+/* Cut with ⌘X, until ⌘V puts it somewhere. */
+.map-box.cut {
+  opacity: 0.45;
+  border-style: dashed;
+}
+
 .map-box.dragging {
   cursor: grabbing;
   box-shadow: 0 6px 18px var(--shadow);
-  z-index: 2;
+  z-index: 4;
+}
+
+/* Where a dragged box would go under another: a dashed copy in that slot. */
+.map-box.ghost {
+  border: 1.5px dashed var(--blue);
+  background: color-mix(in srgb, var(--blue-wash) 60%, var(--sheet));
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* The dragged box while its copy shows where it'll go. */
+.map-box.faded {
+  opacity: 0.12;
+}
+
+/* No Do it or Fact-check on a box being dragged. */
+.map-box.dragging .map-acts {
+  display: none;
+}
+
+/* The dragged branch's lines, above the other boxes until it's dropped. */
+.map-edges.lifted {
+  z-index: 3;
 }
 
 .map-box-head {

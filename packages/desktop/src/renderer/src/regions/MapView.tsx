@@ -60,6 +60,9 @@ export function MapView({
   onDelete,
   onRename,
   onMoveSection,
+  onMoveUnder,
+  onCopyBranch,
+  onPasteBranch,
   page,
   onOpenLink,
   notify,
@@ -87,6 +90,12 @@ export function MapView({
   onRename: (index: number, name: string) => void;
   /** Move the section at `index` among its siblings, so the page reads as the map does. */
   onMoveSection: (index: number, place: { before: number | null; after: number | null }) => void;
+  /** Move the section at `index` with everything under it to be `parent`'s last child; why not, if refused. */
+  onMoveUnder: (index: number, parent: number) => string | null;
+  /** The section at `index` with everything under it, as Markdown. */
+  onCopyBranch: (index: number) => string;
+  /** Paste Markdown or text under the section at `parent`; why not, if refused. */
+  onPasteBranch: (parent: number, md: string) => string | null;
   /** The page's editor: a section's text typed in its hover card is typed there. */
   page: () => EditorView | null;
   /** Opens a link clicked in a hover card's text; ⌘-click opens it in a new tab. */
@@ -158,6 +167,10 @@ export function MapView({
   /** The pointer is over the map: nothing moves the view on its own while it is (30.40). */
   const pointerIn = useRef(false);
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
+  /** The box a dragged section would go under, ringed while it's over it. */
+  const [dropInto, setDropInto] = useState<string | null>(null);
+  /** A section cut with ⌘X: it moves, threads and all, where ⌘V is pressed. */
+  const [cutId, setCutId] = useState<string | null>(null);
   /** Naming a new box: where it goes, and its parent when it was drawn from a box. */
   const [makingDrawing, setMakingDrawing] = useState(false);
   /** Hand-drawn, as Excalidraw draws, when picked in Settings → Appearance. */
@@ -878,6 +891,25 @@ export function MapView({
     );
   };
 
+  /** The section box a dragged one's centre is over, outside its own branch. */
+  const intoBox = (b: Box, x: number, y: number): Box | null => {
+    const byIdNow = new Map(boxes.map((o) => [o.id, o]));
+    const inBranch = (o: Box) => {
+      for (let at: Box | undefined = o; at; at = at.parent ? byIdNow.get(at.parent) : undefined)
+        if (at.id === b.id) return true;
+      return false;
+    };
+    return (
+      boxes.find(
+        (o) =>
+          o.kind === "section" &&
+          !inBranch(o) &&
+          Math.abs(x - o.x) < o.w / 2 &&
+          Math.abs(y - o.y) < o.h / 2,
+      ) ?? null
+    );
+  };
+
   // A box: click selects it, drag moves it anywhere.
   const onBoxDown = (e: React.PointerEvent, b: Box) => {
     if (e.button !== 0) return;
@@ -972,15 +1004,25 @@ export function MapView({
       if (!moving && Math.hypot(dx, dy) < 3) return;
       moving = true;
       setDrag({ id: b.id, dx, dy });
+      setDropInto(writable ? (intoBox(b, b.x + dx, b.y + dy)?.id ?? null) : null);
     };
     // On the window, as for a handle: a box drawn again mid-drag still hears the let-go.
     const up = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       setDrag(null);
+      setDropInto(null);
       if (!moving) return;
       const dx = (ev.clientX - start.x) / z;
       const dy = (ev.clientY - start.y) / z;
+      // Dropped onto another box: it goes under it, with everything under it.
+      const into = writable ? intoBox(b, b.x + dx, b.y + dy) : null;
+      if (into) {
+        const why = onMoveUnder(b.index, into.index);
+        if (why) setNote(why);
+        else moveBoxes({ [b.id]: null }, true);
+        return;
+      }
       const drop = writable ? dropSlot(boxes, b.id, b.y + dy, b.x + dx) : null;
       // Reordered, it slides into its new slot; else it keeps how far it was moved.
       const was = moved[b.id] ?? { x: 0, y: 0 };
@@ -1053,6 +1095,40 @@ export function MapView({
       return;
     }
     const mod = e.metaKey || e.ctrlKey;
+    const key = e.key.toLowerCase();
+    // Cut, copy and paste a box with everything under it, as in XMind.
+    if (mod && (key === "c" || key === "x") && writable) {
+      const s = tree.sections[selected];
+      if (!s) return;
+      e.preventDefault();
+      void anur.call("clipboard:write", { text: onCopyBranch(selected) });
+      setCutId(key === "x" && selected !== 0 ? idOf(selected) : null);
+      return;
+    }
+    if (mod && key === "v" && writable) {
+      e.preventDefault();
+      const cut = cutId ? boxes.find((o) => o.id === cutId && o.kind === "section") : undefined;
+      if (cut) {
+        const why = onMoveUnder(cut.index, selected);
+        if (why) setNote(why);
+        else {
+          record({ kind: "doc" });
+          setCutId(null);
+        }
+        return;
+      }
+      void anur.call("clipboard:read-text", {}).then(({ text }) => {
+        const why = onPasteBranch(selected, text);
+        if (why) setNote(why);
+        else record({ kind: "doc" });
+      });
+      return;
+    }
+    if (e.key === "Escape" && cutId) {
+      e.preventDefault();
+      setCutId(null);
+      return;
+    }
     if (mod && e.key.toLowerCase() === "z") {
       e.preventDefault();
       if (e.shiftKey) redo();
@@ -1260,33 +1336,64 @@ export function MapView({
       ></path>,
     ];
   };
-  const edges = boxes.flatMap((b) => {
-    const p = b.parent ? byId.get(b.parent) : undefined;
-    if (!p) return [];
-    // Sideways, as the mind map branches; from the parent's bottom to the
-    // child's top, a soft S, when a moved box sits above or below it.
+  // The dragged box and all under it, drawn above the rest, lines too, until dropped.
+  const lifted = new Set<string>();
+  if (drag)
+    for (const b of boxes)
+      for (let at: Box | undefined = b; at; at = at.parent ? byId.get(at.parent) : undefined)
+        if (at.id === drag.id) {
+          lifted.add(b.id);
+          break;
+        }
+  type Shape = { x: number; y: number; w: number; h: number };
+  /** A line from parent to child: sideways, as the mind map branches; a soft S
+   * from the parent's bottom to the child's top when one sits above or below. */
+  const pathOf = (p: Shape, b: Shape) => {
     const beside = Math.abs(b.x - p.x) > (b.w + p.w) / 2;
     const below = !beside && b.y - b.h / 2 >= p.y + p.h / 2;
     const above = !beside && b.y + b.h / 2 <= p.y - p.h / 2;
-    let d: string;
     if (below || above) {
       const dir = below ? 1 : -1;
       const y1 = p.y + (dir * p.h) / 2;
       const y2 = b.y - (dir * b.h) / 2;
       const mid = (y1 + y2) / 2;
-      d = `M ${String(p.x)} ${String(y1)} C ${String(p.x)} ${String(mid)}, ${String(b.x)} ${String(mid)}, ${String(b.x)} ${String(y2)}`;
-    } else {
-      const side = b.x >= p.x ? 1 : -1;
-      const x1 = p.x + (side * p.w) / 2;
-      const x2 = b.x - (side * b.w) / 2;
-      const mid = (x1 + x2) / 2;
-      d = `M ${String(x1)} ${String(p.y)} C ${String(mid)} ${String(p.y)}, ${String(mid)} ${String(b.y)}, ${String(x2)} ${String(b.y)}`;
+      return `M ${String(p.x)} ${String(y1)} C ${String(p.x)} ${String(mid)}, ${String(b.x)} ${String(mid)}, ${String(b.x)} ${String(y2)}`;
     }
+    const side = b.x >= p.x ? 1 : -1;
+    const x1 = p.x + (side * p.w) / 2;
+    const x2 = b.x - (side * b.w) / 2;
+    const mid = (x1 + x2) / 2;
+    return `M ${String(x1)} ${String(p.y)} C ${String(mid)} ${String(p.y)}, ${String(mid)} ${String(b.y)}, ${String(x2)} ${String(b.y)}`;
+  };
+  // Dragged over a box it would go under: a dashed copy shows in the slot it
+  // would take beside that box, joined to it, so neither is hidden by the drag.
+  const dragged = drag ? byId.get(drag.id) : undefined;
+  const target = dropInto ? byId.get(dropInto) : undefined;
+  const ghost = (() => {
+    if (!dragged || !target) return null;
+    const side = target.side === 0 ? (dragged.x < target.x ? -1 : 1) : target.side;
+    const kids = boxes.filter(
+      (o) => o.kind === "section" && o.parent === target.id && o.id !== dragged.id,
+    );
+    const last = kids.filter((o) => o.side === side || target.side !== 0).at(-1);
+    const y = last ? last.y + last.h / 2 + 18 + dragged.h / 2 : target.y;
+    const x = last ? last.x : target.x + side * (target.w / 2 + 72 + dragged.w / 2);
+    return { x, y, w: dragged.w, h: dragged.h, heading: dragged.heading };
+  })();
+  const edgeOf = (b: Box) => {
+    const p = b.parent ? byId.get(b.parent) : undefined;
+    if (!p || (ghost && b.id === drag?.id)) return [];
+    const d = pathOf(p, b);
     return [
       ...line(b.id, b.kind === "section" ? "map-edge" : "map-edge thread", d),
       ...threadHit(b, p, d),
     ];
-  });
+  };
+  const edges = boxes.filter((b) => !lifted.has(b.id)).flatMap(edgeOf);
+  const liftedEdges = [
+    ...boxes.filter((b) => lifted.has(b.id)).flatMap(edgeOf),
+    ...(ghost && target ? line("joining", "map-edge joining", pathOf(target, ghost)) : []),
+  ];
 
   return (
     <div
@@ -1319,6 +1426,21 @@ export function MapView({
           visibility: view ? "visible" : "hidden",
         }}
       >
+        {liftedEdges.length ? <svg className="map-edges lifted">{liftedEdges}</svg> : null}
+        {ghost ? (
+          <div
+            className="map-box ghost"
+            aria-hidden="true"
+            style={{
+              left: ghost.x - ghost.w / 2,
+              top: ghost.y - ghost.h / 2,
+              width: ghost.w,
+              height: ghost.h,
+            }}
+          >
+            <span className="map-box-name">{ghost.heading}</span>
+          </div>
+        ) : null}
         <svg className="map-edges">
           {edges}
           {/* A new section on its way: the same soft line as the rest, dashed until it's named. */}
@@ -1519,7 +1641,7 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.index === selected ? " selected" : ""}${drag?.id === b.id ? " dragging" : ""}${openLinks === b.id ? " links-open" : ""}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.index === selected ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${ghost && lifted.has(b.id) ? " faded" : ""}${openLinks === b.id ? " links-open" : ""}${dropInto === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
