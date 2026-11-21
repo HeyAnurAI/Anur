@@ -219,6 +219,45 @@ const sameLines = (a: string, b: string) =>
   JSON.stringify(a.split("\n").filter(Boolean).sort()) ===
   JSON.stringify(b.split("\n").filter(Boolean).sort());
 
+const BIG = `# Anur
+
+## GTM
+
+### Ship First Version
+
+#### 0. Which Product
+
+#### 1. Who to Give It To
+
+#### 2. Messaging
+
+### Pilot
+
+#### B2B Plan
+
+## Product P1
+
+### 1. Visual
+
+#### Use-Cases
+
+#### Defensibility
+
+### 2. Decision Capture
+
+#### Competitive
+
+### Core P0
+
+#### Critical Bugs
+
+#### Merge Decisions
+
+## Later
+
+Someday.
+`;
+
 export const MAP_SCENARIOS: Scenario[] = [
   {
     name: "map-brainstorm",
@@ -962,6 +1001,8 @@ export const MAP_SCENARIOS: Scenario[] = [
     async run(s, check) {
       const press = (k: string) => s.win.keyboard.press(k);
       for (let round = 0; round < 3; round++) {
+        // Framed afresh: a section added and kept below shifts the view each round.
+        await s.click(".map-tool", "Fit");
         await s.win.locator(".map-box", { hasText: "One" }).first().click();
         await press("Enter");
         await s.win.waitForTimeout(300);
@@ -1052,6 +1093,96 @@ export const MAP_SCENARIOS: Scenario[] = [
       await s.win.waitForTimeout(2000);
       const again = await at();
       check("kept-page", same(again, laid), "After Page and back, still tidied", again);
+    },
+  },
+  {
+    name: "map-add-in-place",
+    about:
+      "Enter on a section in a full map: the new one goes right below it, and the boxes below make room",
+    folder: { open: "Anur.md", files: { "Anur.md": BIG } },
+    async run(s, check) {
+      await s.win.waitForTimeout(2500);
+      const before = await sectionRects(s);
+      const msg = before.find((r) => r.name === "2. Messaging");
+      if (!msg) {
+        check(
+          "messaging",
+          false,
+          "2. Messaging is on the map",
+          before.map((r) => r.name),
+        );
+        return;
+      }
+      await s.win.locator(".map-box", { hasText: "2. Messaging" }).first().click();
+      await s.win.keyboard.press("Enter");
+      await s.win.waitForTimeout(300);
+      await s.win.keyboard.type("3. Pricing");
+      await s.win.keyboard.press("Enter");
+      await s.win.mouse.move(5, 5);
+      await s.win.waitForTimeout(2500);
+      await s.shot("added");
+      const after = await sectionRects(s);
+      const made = after.find((r) => r.name === "3. Pricing");
+      const msgNow = after.find((r) => r.name === "2. Messaging");
+      check(
+        "below-sibling",
+        !!made &&
+          !!msgNow &&
+          Math.abs(made.x - msgNow.x) < 4 &&
+          made.y > msgNow.y &&
+          made.y - msgNow.y < msgNow.h * 2.2,
+        "The new section sits right below 2. Messaging",
+        made && msgNow && { dx: Math.round(made.x - msgNow.x), dy: Math.round(made.y - msgNow.y) },
+      );
+      const above = [
+        "0. Which Product",
+        "1. Who to Give It To",
+        "2. Messaging",
+        "Ship First Version",
+        "GTM",
+      ];
+      const moved = above.filter((n) => {
+        const a = before.find((r) => r.name === n);
+        const b = after.find((r) => r.name === n);
+        return (
+          !a ||
+          !b ||
+          Math.abs(a.y - a.ty - (b.y - b.ty)) > 2 ||
+          Math.abs(a.x - a.tx - (b.x - b.tx)) > 2
+        );
+      });
+      const rel = (n: string, l: Rect[]) => {
+        const r = l.find((x) => x.name === n);
+        return r ? [Math.round(r.x - r.tx), Math.round(r.y - r.ty)] : null;
+      };
+      check(
+        "above-stays",
+        moved.length === 0,
+        "The boxes above it stay where they were",
+        moved.map(
+          (n) => `${n}: ${JSON.stringify(rel(n, before))} → ${JSON.stringify(rel(n, after))}`,
+        ),
+      );
+      const all = await s.win.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".map-box")].map((b) => {
+          const r = b.getBoundingClientRect();
+          return {
+            name: b.innerText.split("\n")[0] ?? "",
+            l: r.left,
+            t: r.top,
+            r: r.right,
+            b: r.bottom,
+          };
+        }),
+      );
+      const overlaps = all.flatMap((a, i) =>
+        all
+          .slice(i + 1)
+          .filter((c) => a.l < c.r - 2 && c.l < a.r - 2 && a.t < c.b - 2 && c.t < a.b - 2)
+          .map((c) => `${a.name} × ${c.name}`),
+      );
+      check("no-overlap", overlaps.length === 0, "Nothing covers anything", overlaps);
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },
 ];

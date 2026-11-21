@@ -485,31 +485,43 @@ export function MapView({
       return;
     }
     const keep: Record<string, Pos> = {};
-    const placed: Box[] = [];
     for (const b of sections) {
       const was = drawnAt.current.get(b.id);
-      if (was && gliding.current.has(b.id)) placed.push(b);
-      else if (was) {
-        if (Math.abs(was.x - b.x) > 0.5 || Math.abs(was.y - b.y) > 0.5) keep[b.id] = was;
-        placed.push({ ...b, ...(keep[b.id] ?? {}) });
-      }
+      if (!was || gliding.current.has(b.id)) continue;
+      if (Math.abs(was.x - b.x) > 0.5 || Math.abs(was.y - b.y) > 0.5) keep[b.id] = was;
     }
-    const clash = (a: Box, x: number, y: number) =>
-      placed.some(
-        (o) => Math.abs(o.x - x) < (o.w + a.w) / 2 + 12 && Math.abs(o.y - y) < (o.h + a.h) / 2 + 8,
-      );
-    for (const b of sections) {
-      if (drawnAt.current.has(b.id)) continue;
-      let y = b.y;
-      for (let n = 0; n < 60 && clash(b, b.x, y); n++) y += b.h + 12;
-      if (y !== b.y) keep[b.id] = { x: b.x, y };
-      placed.push({ ...b, y });
+    // A new section goes by a neighbour as drawn (its sibling above, else below, else its
+    // parent), as far off it as the layout puts it; what's in the way makes room.
+    const fresh = sections.filter((b) => !drawnAt.current.has(b.id));
+    for (const b of fresh) {
+      const kin = sections.filter((o) => o.parent === b.parent && o.side === b.side && o !== b);
+      const drawn = (o: Box) => drawnAt.current.has(o.id);
+      const above = kin
+        .filter((o) => o.index < b.index && drawn(o))
+        .sort((x, y) => y.index - x.index)[0];
+      const below = kin
+        .filter((o) => o.index > b.index && drawn(o))
+        .sort((x, y) => x.index - y.index)[0];
+      const anchor = above ?? below ?? sections.find((o) => o.id === b.parent && drawn(o));
+      const at = anchor ? (keep[anchor.id] ?? drawnAt.current.get(anchor.id)) : undefined;
+      if (!anchor || !at) continue;
+      // Clear of the sibling it sits by, by the room-making's own gap, so nothing there moves.
+      const clear = (anchor.h + b.h) / 2 + 12;
+      const dy =
+        anchor === above
+          ? Math.max(b.y - anchor.y, clear)
+          : anchor === below
+            ? Math.min(b.y - anchor.y, -clear)
+            : b.y - anchor.y;
+      const to = { x: at.x + b.x - anchor.x, y: at.y + dy };
+      if (Math.abs(to.x - b.x) > 0.5 || Math.abs(to.y - b.y) > 0.5) keep[b.id] = to;
     }
     // Cards arriving on a section: the sections in their way slide apart.
     const clusters = clustersOf(boxes, keep);
-    const grew = new Set(
-      clusters.filter((c) => (sizes.current.get(c.id) ?? Infinity) < sizeOf(c)).map((c) => c.id),
-    );
+    const grew = new Set([
+      ...clusters.filter((c) => (sizes.current.get(c.id) ?? Infinity) < sizeOf(c)).map((c) => c.id),
+      ...fresh.map((b) => b.id),
+    ]);
     sizes.current = new Map(clusters.map((c) => [c.id, sizeOf(c)]));
     const slides: Record<string, Pos> = {};
     for (const [id, dy] of grew.size > 0 ? makeRoom(clusters, grew) : []) {
