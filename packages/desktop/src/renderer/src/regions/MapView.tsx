@@ -77,8 +77,8 @@ export function MapView({
   onSelect: (index: number) => void;
   /** Add a section named `name` under the section at `parent`; returns its heading path. */
   onAddSection: (parent: number, name: string) => string[] | null;
-  /** Delete the section at `index` with everything under it; with `onlyIfEmpty`, only an empty one. */
-  onDelete: (index: number, onlyIfEmpty?: boolean) => "deleted" | "not-empty" | "failed";
+  /** Delete the section at `index` with everything under it, as one undoable edit. */
+  onDelete: (index: number) => "deleted" | "failed";
   /** Rename the section at `index`: its heading in the doc changes, so the page follows. */
   onRename: (index: number, name: string) => void;
   /** Move the section at `index` among its siblings, so the page reads as the map does. */
@@ -1061,8 +1061,7 @@ export function MapView({
       }
       return;
     }
-    // Backspace or Delete: only an empty section goes from the map; one with
-    // text or sections under it is removed on the page, where its words show.
+    // Backspace or Delete: a section goes with everything under it, as in XMind; ⌘Z brings it back.
     if ((e.key === "Backspace" || e.key === "Delete") && picked.current) {
       e.preventDefault();
       const thread = threads.find((t) => t.id === picked.current);
@@ -1090,15 +1089,11 @@ export function MapView({
       e.preventDefault();
       const s = tree.sections[selected];
       if (!s || selected === 0) return;
-      // Empty or not is read from the page as it is now, not the map's tree.
-      const done = onDelete(selected, true);
-      if (done === "not-empty")
-        setNote(
-          `${s.path.at(-1) ?? "This section"} has text or sections under it: remove it on the page`,
-        );
-      if (done === "deleted") {
+      if (onDelete(selected) === "deleted") {
         record({ kind: "doc" });
         onSelect(s.parent ?? 0);
+        // The focused box is gone: the map keeps the keys, so ⌘Z brings it back.
+        host.current?.focus();
       }
       return;
     }
@@ -2059,7 +2054,7 @@ const KEYS: readonly (readonly [string, string])[] = [
   ["Tab", "a section under it"],
   ["Enter", "one beside it"],
   ["Double-click", "rename"],
-  ["⌫", "remove an empty one"],
+  ["⌫", "delete"],
   ["← → ↑ ↓", "move"],
 ];
 const KEYS_SEEN = "anur.map.keysSeen";

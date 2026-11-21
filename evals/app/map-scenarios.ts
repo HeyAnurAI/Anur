@@ -1035,7 +1035,7 @@ export const MAP_SCENARIOS: Scenario[] = [
   {
     name: "map-delete-after-add",
     about:
-      "A section added on the map, then the empty one above it deleted at once: it goes; one with text says so",
+      "A section added on the map, then the one above it deleted at once; one with text goes too, and undoes",
     folder: {
       open: "Plan.md",
       files: { "Plan.md": "# Plan\n\n## One\n\n## Keep\n\nSome text.\n" },
@@ -1070,19 +1070,25 @@ export const MAP_SCENARIOS: Scenario[] = [
         await writeFile(path.join(s.space, "Plan.md"), reset);
         await s.win.waitForTimeout(1500);
       }
+      // One with text goes too, as in XMind, and ⌘Z brings it back.
       const before = await s.file();
       await s.win.locator(".map-box", { hasText: "Keep" }).first().click();
       await press("Backspace");
-      await s.win.waitForTimeout(800);
+      await s.win.waitForTimeout(1500);
+      const gone = await s.file();
       check(
-        "keeps-text",
-        (await s.file()) === before,
-        "A section with text isn't deleted from the map",
+        "deletes-text",
+        !gone.includes("## Keep") && !gone.includes("Some text."),
+        "A section with text is deleted from the map, its text with it",
+        h2s(gone),
       );
-      const said = await s.win.evaluate(() =>
-        document.body.innerText.includes("has text or sections under it"),
+      const said = await s.win.evaluate(
+        () => document.querySelector(".map-note")?.textContent ?? "",
       );
-      check("says-why", said, "It says why: remove it on the page");
+      check("no-note", !said, "No message about it", said);
+      await press("Meta+z");
+      await s.win.waitForTimeout(1500);
+      check("undo-back", (await s.file()) === before, "⌘Z brings it back, text and all");
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },
