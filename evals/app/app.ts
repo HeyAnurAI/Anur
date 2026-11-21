@@ -25,7 +25,11 @@ interface Page {
   evaluate<R>(fn: () => R | Promise<R>): Promise<R>;
   evaluate<R, A>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R>;
   keyboard: { press(key: string): Promise<void> };
-  mouse: { move(x: number, y: number): Promise<void> };
+  mouse: {
+    move(x: number, y: number): Promise<void>;
+    down(): Promise<void>;
+    up(): Promise<void>;
+  };
   on(event: "console", f: (m: { type(): string; text(): string }) => void): void;
   on(event: "pageerror", f: (e: Error) => void): void;
 }

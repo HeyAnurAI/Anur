@@ -2747,6 +2747,27 @@ body.resizing * {
   outline: none;
 }
 
+/* Where a dragged section lands among its siblings, in the page as on the map. */
+.map-drop-line {
+  position: absolute;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--blue);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.map-drop-line::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
 .map-box.dragging {
   cursor: grabbing;
   box-shadow: 0 6px 18px var(--shadow);

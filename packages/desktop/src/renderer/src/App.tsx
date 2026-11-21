@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settled } from "./editor/pending-saves.ts";
 import { freeName, renamed } from "./layout/file-tree.ts";
+import { moveSibling, positionAmong } from "./layout/section-move.ts";
 import type { FileActions } from "./regions/FileTree.tsx";
 import type { FileNotice } from "./regions/Regions.tsx";
 import { isDrawing, isViewable } from "./layout/file-tree.ts";
@@ -1006,6 +1007,27 @@ export function App() {
     },
     [sections, selected, fileActions, folder, tell],
   );
+  /** A section reordered on the map: its text moves among its siblings, as one undoable edit. */
+  const moveSection = useCallback(
+    (index: number, place: { before: number | null; after: number | null }) => {
+      const v = view.current;
+      if (!v || !sections) return;
+      // Ranges from the text as it is now; the map's tree may be a keystroke behind.
+      const text = v.state.doc.toString();
+      const now = buildSectionTree(text, { fileName: sections.sections[0]?.path[0] ?? "" });
+      const same = (i: number | null) =>
+        i === null ||
+        now.sections[i]?.path.join("\u0000") === sections.sections[i]?.path.join("\u0000");
+      if (!same(index) || !same(place.before) || !same(place.after)) return;
+      const parent = now.sections.find((p) => p.children.includes(index));
+      if (!parent) return;
+      const kids = parent.children;
+      const spans = kids.map((k) => now.sections[k]?.subtreeRange ?? { from: 0, to: 0 });
+      const edit = moveSibling(text, spans, kids.indexOf(index), positionAmong(kids, index, place));
+      if (edit) v.dispatch({ changes: edit, userEvent: "input.map" });
+    },
+    [sections],
+  );
   const deleteSection = useCallback(
     (index: number) => {
       const v = view.current;
@@ -1545,6 +1567,7 @@ export function App() {
               onAddSection={addSection}
               onDelete={deleteSection}
               onRename={renameSection}
+              onMoveSection={moveSection}
               page={pageView}
               onOpenLink={openLinkInSection}
               notify={tell}

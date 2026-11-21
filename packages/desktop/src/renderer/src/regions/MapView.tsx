@@ -13,6 +13,7 @@ import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { choiceActs } from "../layout/map-acts.ts";
 import { clustersOf, makeRoom, sizeOf } from "../layout/map-room.ts";
+import { dropSlot, type Drop } from "../layout/map-reorder.ts";
 import { keysOf, mapBoxes, type ActionState, type Box, type Pos } from "../layout/map-boxes.ts";
 import { mapSkeleton } from "../layout/map-drawing.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
@@ -58,6 +59,7 @@ export function MapView({
   onAddSection,
   onDelete,
   onRename,
+  onMoveSection,
   page,
   onOpenLink,
   notify,
@@ -79,6 +81,8 @@ export function MapView({
   onDelete: (index: number) => boolean;
   /** Rename the section at `index`: its heading in the doc changes, so the page follows. */
   onRename: (index: number, name: string) => void;
+  /** Move the section at `index` among its siblings, so the page reads as the map does. */
+  onMoveSection: (index: number, place: { before: number | null; after: number | null }) => void;
   /** The page's editor: a section's text typed in its hover card is typed there. */
   page: () => EditorView | null;
   /** Opens a link clicked in a hover card's text; ⌘-click opens it in a new tab. */
@@ -150,6 +154,7 @@ export function MapView({
   /** The pointer is over the map: nothing moves the view on its own while it is (30.40). */
   const pointerIn = useRef(false);
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
+  const [dropLine, setDropLine] = useState<Drop["line"] | null>(null);
   /** Naming a new box: where it goes, and its parent when it was drawn from a box. */
   const [makingDrawing, setMakingDrawing] = useState(false);
   /** Hand-drawn, as Excalidraw draws, when picked in Settings → Appearance. */
@@ -222,7 +227,13 @@ export function MapView({
    * for its edits to the file, which the page's history undoes.
    */
   type Step =
-    | { kind: "moves"; before: Record<string, Pos | null>; after: Record<string, Pos | null> }
+    | {
+        kind: "moves";
+        before: Record<string, Pos | null>;
+        after: Record<string, Pos | null>;
+        /** A reorder: the page's edit goes with the move, as one step. */
+        doc?: boolean;
+      }
     | { kind: "doc" };
   const done = useRef<Step[]>([]);
   const undone = useRef<Step[]>([]);
@@ -819,9 +830,9 @@ export function MapView({
     });
     save(positions);
   };
-  const moveBoxes = (positions: Record<string, Pos | null>) => {
+  const moveBoxes = (positions: Record<string, Pos | null>, doc = false) => {
     const before = Object.fromEntries(Object.keys(positions).map((id) => [id, moved[id] ?? null]));
-    record({ kind: "moves", before, after: positions });
+    record({ kind: "moves", before, after: positions, doc });
     place(positions);
   };
   const undo = () => {
@@ -832,7 +843,7 @@ export function MapView({
     }
     undone.current.push(step);
     if (step.kind === "moves") place(step.before);
-    else onUndo();
+    if (step.kind !== "moves" || step.doc) onUndo();
   };
   const redo = () => {
     const step = undone.current.pop();
@@ -842,7 +853,7 @@ export function MapView({
     }
     done.current.push(step);
     if (step.kind === "moves") place(step.after);
-    else onRedo();
+    if (step.kind !== "moves" || step.doc) onRedo();
   };
 
   // Background: drag to pan.
@@ -1002,15 +1013,19 @@ export function MapView({
       if (!moving && Math.hypot(dx, dy) < 3) return;
       moving = true;
       setDrag({ id: b.id, dx, dy });
+      setDropLine(writable ? (dropSlot(boxes, b.id, b.y + dy)?.line ?? null) : null);
     };
     // On the window, as for a handle: a box drawn again mid-drag still hears the let-go.
     const up = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       setDrag(null);
+      setDropLine(null);
       if (!moving) return;
       const at = { x: b.x + (ev.clientX - start.x) / z, y: b.y + (ev.clientY - start.y) / z };
-      moveBoxes({ [b.id]: at });
+      const drop = writable ? dropSlot(boxes, b.id, at.y) : null;
+      moveBoxes({ [b.id]: at }, !!drop);
+      if (drop) onMoveSection(b.index, drop);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -1364,6 +1379,16 @@ export function MapView({
               })()
             : null}
         </svg>
+        {dropLine && (
+          <div
+            className="map-drop-line"
+            style={{
+              left: dropLine.x - 6,
+              top: dropLine.y - 1.5,
+              width: dropLine.w + 12,
+            }}
+          />
+        )}
         {boxes.map((b) =>
           b.fold ? (
             <button
