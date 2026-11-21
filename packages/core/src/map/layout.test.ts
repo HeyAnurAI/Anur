@@ -26,9 +26,9 @@ describe("the mind map", () => {
     expect(placed.get("t")).toMatchObject({ x: 0, y: 0, side: 0 });
     expect(["a", "b"].map((id) => placed.get(id)?.side)).toEqual([1, 1]);
     expect(["c", "d"].map((id) => placed.get(id)?.side)).toEqual([-1, -1]);
-    // Read top down on each side; a child sits further out than its parent.
+    // Read clockwise: the right side top down, the left bottom up; a child sits further out.
     expect(placed.get("a")?.y ?? 0).toBeLessThan(placed.get("b")?.y ?? 0);
-    expect(placed.get("c")?.y ?? 0).toBeLessThan(placed.get("d")?.y ?? 0);
+    expect(placed.get("d")?.y ?? 0).toBeLessThan(placed.get("c")?.y ?? 0);
     expect(placed.get("a1")?.x ?? 0).toBeGreaterThan(placed.get("a")?.x ?? 0);
     expect(placed.get("a1")?.y).toBe(placed.get("a")?.y);
   });
@@ -49,8 +49,8 @@ describe("the mind map's sides", () => {
     expect(["a", "b"].map((id) => next.get(id)?.side)).toEqual(
       ["a", "b"].map((id) => kept.get(id)),
     );
-    // The new box goes to the side holding less: here they're even, so right.
-    expect(next.get("c")?.side).toBe(1);
+    // The new box takes the side of the one before it on the page.
+    expect(next.get("c")?.side).toBe(kept.get("b"));
   });
 });
 
@@ -86,11 +86,12 @@ describe("sides kept when a box changes hands (30.35)", () => {
       box("s:window", "title"),
       box("f:3days", "s:window"),
     ];
-    // Keeping only the title's own children, as before 30.35, swaps a branch over.
+    // Even keeping only the title's own children, the new section takes the
+    // side of the one before it on the page, so it can't swap over.
     const onlyOwn = new Map(
       [...seen].filter(([id]) => after.some((n) => n.id === id && n.parent === "title")),
     );
-    expect(mindLayout(after, onlyOwn).get("s:window")?.side).not.toBe(first.get("o:3days")?.side);
+    expect(mindLayout(after, onlyOwn).get("s:window")?.side).toBe(first.get("o:3days")?.side);
     // Kept from the boxes under each branch, nothing moves sides.
     const second = mindLayout(after, keptSides(after, seen));
     expect(second.get("s:window")?.side).toBe(first.get("o:3days")?.side);

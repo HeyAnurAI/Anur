@@ -917,10 +917,11 @@ export function App() {
   }, [sections, doc]);
   /**
    * A section added on the map: a heading one level under `parent`, after
-   * everything already under it. Returns its heading path.
+   * everything already under it, or just after or before the sibling `by`
+   * names. Returns its heading path.
    */
   const addSection = useCallback(
-    (parent: number, name: string): string[] | null => {
+    (parent: number, name: string, by?: { sibling: number; before: boolean }): string[] | null => {
       const fresh = sectionsAsTyped();
       const pi = fresh?.at(parent) ?? null;
       const p = pi === null ? undefined : fresh?.now.sections[pi];
@@ -930,12 +931,21 @@ export function App() {
       const level = sibling ? sibling.level : Math.max(2, p.level + 1);
       // Markdown has six heading levels: under a sixth, a heading would land beside it.
       if (level > 6) return null;
-      const at = p.subtreeRange.to;
+      const si = by ? fresh.at(by.sibling) : null;
+      const near = si === null ? undefined : now.sections[si];
+      const heading = `${"#".repeat(level)} ${name}`;
+      // Before a sibling: at its heading, the new one's own blank line after it.
+      if (by?.before && near?.headingRange && near.parent === pi) {
+        const from = near.headingRange.from;
+        v.dispatch({ changes: { from, insert: `${heading}\n\n` }, userEvent: "input.map" });
+        return [...p.path, name];
+      }
+      const at = near && near.parent === pi ? near.subtreeRange.to : p.subtreeRange.to;
       const before = v.state.doc.sliceString(Math.max(0, at - 2), at);
       const lead =
         at === 0 ? "" : before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
       const tail = at < v.state.doc.length ? "\n\n" : "\n";
-      const insert = `${lead}${"#".repeat(level)} ${name}${tail}`;
+      const insert = `${lead}${heading}${tail}`;
       v.dispatch({ changes: { from: at, insert }, userEvent: "input.map" });
       return [...p.path, name];
     },

@@ -75,8 +75,12 @@ export function MapView({
   /** The section shown in Think, by index. */
   selected: number;
   onSelect: (index: number) => void;
-  /** Add a section named `name` under the section at `parent`; returns its heading path. */
-  onAddSection: (parent: number, name: string) => string[] | null;
+  /** Add a section named `name` under `parent`, last or by a sibling; returns its heading path. */
+  onAddSection: (
+    parent: number,
+    name: string,
+    by?: { sibling: number; before: boolean },
+  ) => string[] | null;
   /** Delete the section at `index` with everything under it, as one undoable edit. */
   onDelete: (index: number) => "deleted" | "failed";
   /** Rename the section at `index`: its heading in the doc changes, so the page follows. */
@@ -280,6 +284,8 @@ export function MapView({
   const placeNew = useRef<{ path: string[]; at: Pos } | null>(null);
   /** The side each box under the title sits on in the mind map, so adding one moves no other. */
   const sidesKept = useRef(new Map<string, -1 | 1>());
+  /** Each Tidy: the layout runs again with no sides kept. */
+  const [tidied, setTidied] = useState(0);
   /** When the person last clicked a box: the map doesn't then pan away to boxes that reappear. */
   const clickedAt = useRef(0);
   /** Fit was pressed: the next framing shows the whole map, however small. */
@@ -322,15 +328,27 @@ export function MapView({
 
   // Section IDs and saved positions, read again when the headings change.
   const headings = tree.sections.map((s) => s.path.join("\u0000")).join("\u0001");
+  /** The sections' keys and levels as the IDs were last read for them. */
+  const readFor = useRef<{ keys: string[]; levels: string }>({ keys: [], levels: "" });
   useEffect(() => {
     let current = true;
     const keys = keysOf(tree);
+    const levels = tree.sections.map((x) => x.level).join(",");
     startupMark("map asked for its IDs");
     const asked = placedN.current;
     void anur.call("map:read", { path: docPath, text: textNow.current() }).then((r) => {
       startupMark("map got its IDs");
       if (!current) return;
       setIds(new Map(r.ids.map((id, i) => [keys[i] ?? id, id])));
+      readFor.current = { keys, levels };
+      // A section made before it had an ID keeps the side it was given.
+      r.ids.forEach((id, i) => {
+        const temp = `new:${keys[i] ?? ""}`;
+        const side = sidesKept.current.get(temp);
+        if (side === undefined) return;
+        sidesKept.current.delete(temp);
+        if (!sidesKept.current.has(id)) sidesKept.current.set(id, side);
+      });
       // A move or Tidy since it was asked is newer than what it read.
       if (placedN.current === asked) setMoved(r.positions);
       setLoaded(true);
@@ -374,12 +392,19 @@ export function MapView({
   }, [docPath, headings]);
 
   const keys = useMemo(() => keysOf(tree), [tree]);
+  // Only renamed since the IDs were read (same sections, same levels): each
+  // keeps its ID by place until the next read, so no box is new for a moment.
+  const renamedOnly = useMemo(
+    () => tree.sections.map((x) => x.level).join(",") === readFor.current.levels,
+    [tree, ids],
+  );
   const idOf = useCallback(
     (index: number) => {
       const key = keys[index] ?? String(index);
-      return ids.get(key) ?? `new:${key}`;
+      const byPlace = renamedOnly ? ids.get(readFor.current.keys[index] ?? "") : undefined;
+      return ids.get(key) ?? byPlace ?? `new:${key}`;
     },
-    [ids, keys],
+    [ids, keys, renamedOnly],
   );
 
   // The layout: sections, with each section's threads as its nearest children.
@@ -415,7 +440,8 @@ export function MapView({
         moved,
         drag,
         keepSides: (sides) => {
-          sidesKept.current = sides;
+          // Added to what's known, never replacing it: a box missing for a moment keeps its side.
+          sidesKept.current = new Map([...sidesKept.current, ...sides]);
         },
       }),
     // docText and writable are read as they are when something else changes, as before.
@@ -432,6 +458,7 @@ export function MapView({
       unfolded,
       laneOpen,
       fontsIn,
+      tidied,
     ],
   );
 
@@ -957,6 +984,8 @@ export function MapView({
       const drop = writable ? dropSlot(boxes, b.id, b.y + dy, b.x + dx) : null;
       // Reordered, it slides into its new slot; else it keeps how far it was moved.
       const was = moved[b.id] ?? { x: 0, y: 0 };
+      // Dropped among those on the other side, it changes sides.
+      if (drop?.side) sidesKept.current.set(b.id, drop.side);
       moveBoxes({ [b.id]: drop ? null : { x: was.x + dx, y: was.y + dy } }, !!drop);
       if (drop) onMoveSection(b.index, drop);
     };
@@ -1051,10 +1080,21 @@ export function MapView({
       );
       let name = "New section";
       for (let n = 2; taken.has(name); n++) name = `New section ${String(n)}`;
-      const path = onAddSection(parent, name);
+      // Enter: just below the one picked. On the left the title's sections read
+      // bottom up (clockwise), so below it there is before it on the page.
+      const side = byId.get(idOf(selected))?.side ?? 1;
+      const titleLevel = here.parent === 0;
+      const by =
+        e.key === "Enter" && here.parent !== null
+          ? { sibling: selected, before: titleLevel && side === -1 }
+          : undefined;
+      const path = onAddSection(parent, name, by);
       if (path) {
         record({ kind: "doc" });
         freshNew.current = { path, armed: true };
+        // On the side of the one picked, even where the page turns from one side to the other.
+        if (titleLevel && e.key === "Enter" && side !== 0)
+          sidesKept.current.set(`new:${path.join("\u0000")}\u00010`, side);
       }
       return;
     }
@@ -1996,9 +2036,11 @@ export function MapView({
         <button
           type="button"
           className="map-tool"
-          title="Lay the map out afresh; boxes otherwise stay where they are"
-          disabled={Object.keys(moved).length === 0}
+          title="Lay the map out afresh, its sides evened out; boxes otherwise stay where they are"
           onClick={() => {
+            // Sides even out again, the page's start on the right.
+            sidesKept.current = new Map();
+            setTidied((n) => n + 1);
             moveBoxes(Object.fromEntries(Object.keys(moved).map((id) => [id, null])), false, true);
           }}
         >
