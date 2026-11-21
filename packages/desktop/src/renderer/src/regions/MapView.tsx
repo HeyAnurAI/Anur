@@ -1336,33 +1336,64 @@ export function MapView({
       ></path>,
     ];
   };
-  const edges = boxes.flatMap((b) => {
-    const p = b.parent ? byId.get(b.parent) : undefined;
-    if (!p) return [];
-    // Sideways, as the mind map branches; from the parent's bottom to the
-    // child's top, a soft S, when a moved box sits above or below it.
+  // The dragged box and all under it, drawn above the rest, lines too, until dropped.
+  const lifted = new Set<string>();
+  if (drag)
+    for (const b of boxes)
+      for (let at: Box | undefined = b; at; at = at.parent ? byId.get(at.parent) : undefined)
+        if (at.id === drag.id) {
+          lifted.add(b.id);
+          break;
+        }
+  type Shape = { x: number; y: number; w: number; h: number };
+  /** A line from parent to child: sideways, as the mind map branches; a soft S
+   * from the parent's bottom to the child's top when one sits above or below. */
+  const pathOf = (p: Shape, b: Shape) => {
     const beside = Math.abs(b.x - p.x) > (b.w + p.w) / 2;
     const below = !beside && b.y - b.h / 2 >= p.y + p.h / 2;
     const above = !beside && b.y + b.h / 2 <= p.y - p.h / 2;
-    let d: string;
     if (below || above) {
       const dir = below ? 1 : -1;
       const y1 = p.y + (dir * p.h) / 2;
       const y2 = b.y - (dir * b.h) / 2;
       const mid = (y1 + y2) / 2;
-      d = `M ${String(p.x)} ${String(y1)} C ${String(p.x)} ${String(mid)}, ${String(b.x)} ${String(mid)}, ${String(b.x)} ${String(y2)}`;
-    } else {
-      const side = b.x >= p.x ? 1 : -1;
-      const x1 = p.x + (side * p.w) / 2;
-      const x2 = b.x - (side * b.w) / 2;
-      const mid = (x1 + x2) / 2;
-      d = `M ${String(x1)} ${String(p.y)} C ${String(mid)} ${String(p.y)}, ${String(mid)} ${String(b.y)}, ${String(x2)} ${String(b.y)}`;
+      return `M ${String(p.x)} ${String(y1)} C ${String(p.x)} ${String(mid)}, ${String(b.x)} ${String(mid)}, ${String(b.x)} ${String(y2)}`;
     }
+    const side = b.x >= p.x ? 1 : -1;
+    const x1 = p.x + (side * p.w) / 2;
+    const x2 = b.x - (side * b.w) / 2;
+    const mid = (x1 + x2) / 2;
+    return `M ${String(x1)} ${String(p.y)} C ${String(mid)} ${String(p.y)}, ${String(mid)} ${String(b.y)}, ${String(x2)} ${String(b.y)}`;
+  };
+  // Dragged over a box it would go under: a dashed copy shows in the slot it
+  // would take beside that box, joined to it, so neither is hidden by the drag.
+  const dragged = drag ? byId.get(drag.id) : undefined;
+  const target = dropInto ? byId.get(dropInto) : undefined;
+  const ghost = (() => {
+    if (!dragged || !target) return null;
+    const side = target.side === 0 ? (dragged.x < target.x ? -1 : 1) : target.side;
+    const kids = boxes.filter(
+      (o) => o.kind === "section" && o.parent === target.id && o.id !== dragged.id,
+    );
+    const last = kids.filter((o) => o.side === side || target.side !== 0).at(-1);
+    const y = last ? last.y + last.h / 2 + 18 + dragged.h / 2 : target.y;
+    const x = last ? last.x : target.x + side * (target.w / 2 + 72 + dragged.w / 2);
+    return { x, y, w: dragged.w, h: dragged.h, heading: dragged.heading };
+  })();
+  const edgeOf = (b: Box) => {
+    const p = b.parent ? byId.get(b.parent) : undefined;
+    if (!p || (ghost && b.id === drag?.id)) return [];
+    const d = pathOf(p, b);
     return [
       ...line(b.id, b.kind === "section" ? "map-edge" : "map-edge thread", d),
       ...threadHit(b, p, d),
     ];
-  });
+  };
+  const edges = boxes.filter((b) => !lifted.has(b.id)).flatMap(edgeOf);
+  const liftedEdges = [
+    ...boxes.filter((b) => lifted.has(b.id)).flatMap(edgeOf),
+    ...(ghost && target ? line("joining", "map-edge joining", pathOf(target, ghost)) : []),
+  ];
 
   return (
     <div
@@ -1395,6 +1426,21 @@ export function MapView({
           visibility: view ? "visible" : "hidden",
         }}
       >
+        {liftedEdges.length ? <svg className="map-edges lifted">{liftedEdges}</svg> : null}
+        {ghost ? (
+          <div
+            className="map-box ghost"
+            aria-hidden="true"
+            style={{
+              left: ghost.x - ghost.w / 2,
+              top: ghost.y - ghost.h / 2,
+              width: ghost.w,
+              height: ghost.h,
+            }}
+          >
+            <span className="map-box-name">{ghost.heading}</span>
+          </div>
+        ) : null}
         <svg className="map-edges">
           {edges}
           {/* A new section on its way: the same soft line as the rest, dashed until it's named. */}
@@ -1595,7 +1641,7 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.index === selected ? " selected" : ""}${drag?.id === b.id ? " dragging" : ""}${openLinks === b.id ? " links-open" : ""}${dropInto === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.index === selected ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${ghost && lifted.has(b.id) ? " faded" : ""}${openLinks === b.id ? " links-open" : ""}${dropInto === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {

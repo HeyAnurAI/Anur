@@ -1637,6 +1637,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       const ads = rects.find((r) => r.name === "Ads");
       const pricing = rects.find((r) => r.name === "Pricing");
       let ring = 0;
+      let joined = 0;
       if (ads && pricing) {
         const from = { x: ads.x + ads.w / 2, y: ads.y + ads.h / 2 };
         const to = { x: pricing.x + pricing.w / 2, y: pricing.y + pricing.h / 2 };
@@ -1649,11 +1650,21 @@ export const MAP_SCENARIOS: Scenario[] = [
           );
         await s.win.waitForTimeout(200);
         ring = await s.win.locator(".map-box.drop-into").count();
+        joined =
+          (await s.win.locator(".map-edges.lifted .map-edge.joining").count()) +
+          (await s.win.locator(".map-box.ghost").count());
+        await s.shot("joining");
         await s.win.mouse.up();
         await s.win.waitForTimeout(1500);
       }
       t = await s.file();
       check("ring", ring === 1, "The box it would go under is ringed while dragging", ring);
+      check(
+        "joined",
+        joined === 2,
+        "…with a dashed copy in the slot it'll take, joined to it by a blue line",
+        joined,
+      );
       check(
         "drag-moved",
         JSON.stringify(outline(t)) ===
