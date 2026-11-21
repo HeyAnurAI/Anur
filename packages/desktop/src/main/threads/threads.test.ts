@@ -189,14 +189,17 @@ describe("Threads", () => {
     expect(next?.type === "prompt" && next.text).toContain("The host passed its tests.");
   });
 
-  it("refuses a second message while a reply is running", async () => {
-    const { threads: t } = await setup();
+  it("sends a second message once the running reply ends, instead of refusing it", async () => {
+    const { threads: t, sent, reply } = await setup();
     const r = await t.start("plan.md", DOC, risks, "First?");
     if (r.kind !== "started") throw new Error(r.reason);
-    expect(await t.send(r.thread.id, "plan.md", DOC, "Again?")).toEqual({
-      kind: "refused",
-      reason: "Wait for the reply, or stop it first.",
-    });
+    const second = t.send(r.thread.id, "plan.md", DOC, "Again?");
+    await new Promise((done) => setTimeout(done, 20));
+    expect(sent.filter((m) => m.type === "prompt")).toHaveLength(1);
+    await reply(r.thread.id, "One.");
+    expect(await second).toEqual({ kind: "sent" });
+    const last = sent.filter((m) => m.type === "prompt").at(-1);
+    expect(last?.type === "prompt" && last.text).toBe("Again?");
   });
 
   it("rebuilds a thread whose session can't be resumed, from its bundle and chat", async () => {

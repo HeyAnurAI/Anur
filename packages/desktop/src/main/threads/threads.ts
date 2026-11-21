@@ -276,6 +276,8 @@ const newTurnId = () => `u${randomBytes(6).toString("hex")}`;
 
 export class Threads {
   private readonly live = new Map<string, Live>();
+  /** Sends waiting for a thread's running turn to end, by thread. */
+  private readonly afterTurn = new Map<string, (() => void)[]>();
   /** Each thread's messages from the agent, handled one after another, in the order sent. */
   private readonly fromHost = new Map<string, Promise<void>>();
   /** Work started without waiting for it: a thread's view refreshed after a change. */
@@ -1009,6 +1011,11 @@ export class Threads {
     /** What the thread shows as the person's message, when Anur wrote the one sent (an action). */
     shown?: string,
   ): Promise<{ kind: "sent" } | { kind: "refused"; reason: string }> {
+    // One sent while a reply runs goes once it ends, never refused.
+    while (this.live.get(thread)?.turn)
+      await new Promise<void>((done) => {
+        this.afterTurn.set(thread, [...(this.afterTurn.get(thread) ?? []), done]);
+      });
     const at = await this.d.locate(rel, text);
     if (!at) return { kind: "refused", reason: "Resolve the doc's merge conflict first." };
     const doc = knownDoc ?? at.doc;
@@ -1016,7 +1023,8 @@ export class Threads {
     const start = lines.find((l) => l.kind === "thread");
     if (!start) return { kind: "refused", reason: "That thread isn't in this doc." };
     let live = this.live.get(thread);
-    if (live?.turn) return { kind: "refused", reason: "Wait for the reply, or stop it first." };
+    // Another send took the turn meanwhile: this one waits its turn again.
+    if (live?.turn) return this.send(thread, rel, text, message, knownDoc, exploring, shown);
     live ??= {
       threadId: thread,
       doc,
@@ -1395,6 +1403,9 @@ export class Threads {
     );
     live.turn = null;
     live.pending = null;
+    const waiting = this.afterTurn.get(thread) ?? [];
+    this.afterTurn.delete(thread);
+    for (const go of waiting) go();
     this.watchCopies(thread, live);
     await this.refresh(live.rel, live.docText, thread);
     // A push, by hand or through Git, leaves this turn's last lines (and by hand, .anur/) behind.
