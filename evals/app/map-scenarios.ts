@@ -781,9 +781,41 @@ export const MAP_SCENARIOS: Scenario[] = [
         "Dragging sideways leaves the page as it was",
       );
 
+      // Far to the side, past its siblings: a free move, so the page stays and the box with it.
+      const lowFree = (await now(low.name)) ?? low;
+      const out = lowFree.x < lowFree.tx ? -300 : 300;
+      const freeLine = await dragTo(s, lowFree, out, lowFree.y - lowFree.h * 3);
+      await s.win.mouse.move(5, 5);
+      await s.win.waitForTimeout(800);
+      const freeAt = await now(low.name);
+      check("free-no-line", !freeLine, "Dragged away from its column, no drop line shows");
+      check("free-same", (await s.file()) === start, "…and the page keeps its order");
+      check(
+        "free-stays",
+        !!freeAt &&
+          Math.abs(freeAt.x - (lowFree.x + out)) < 8 &&
+          Math.abs(freeAt.y - (lowFree.y - lowFree.h * 3)) < 8,
+        "…and the box stays where it was dropped",
+        freeAt && [
+          Math.round(freeAt.x - lowFree.x - out),
+          Math.round(freeAt.y - (lowFree.y - lowFree.h * 3)),
+        ],
+      );
+      await s.key("Meta+z");
+
       const lowAt = (await now(low.name)) ?? low;
       const topAt = (await now(top.name)) ?? top;
+      const titleBefore = [lowAt.tx, lowAt.ty];
       const line = await dragTo(s, lowAt, 0, topAt.y - topAt.h - 12);
+      const titleAfter = await now(top.name);
+      check(
+        "view-still",
+        !!titleAfter &&
+          Math.abs(titleAfter.tx - (titleBefore[0] ?? 0)) < 2 &&
+          Math.abs(titleAfter.ty - (titleBefore[1] ?? 0)) < 2,
+        "The view holds still after the person's own reorder",
+        titleAfter && [titleAfter.tx, titleAfter.ty, ...titleBefore],
+      );
       await s.win.mouse.move(5, 5);
       await s.win.waitForTimeout(1500);
       await s.shot("reordered");

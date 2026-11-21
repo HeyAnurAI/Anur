@@ -45,4 +45,11 @@ describe("where a dragged section lands", () => {
     expect(dropSlot(boxes, "t", 0)).toBeNull();
     expect(dropSlot(boxes, "th", 500)).toBeNull();
   });
+
+  it("is a free move, not a reorder, when dropped away from the siblings' column", () => {
+    expect(dropSlot(boxes, "risks", 30, 300)).toMatchObject({ before: 2 });
+    expect(dropSlot(boxes, "risks", 30, 300 + 159)).toMatchObject({ before: 2 });
+    expect(dropSlot(boxes, "risks", 30, 300 + 160)).toBeNull();
+    expect(dropSlot(boxes, "risks", 30, 300 - 400)).toBeNull();
+  });
 });

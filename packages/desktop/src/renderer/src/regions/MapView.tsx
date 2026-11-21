@@ -593,12 +593,14 @@ export function MapView({
   // or renamed, the box the person has selected stays where it is on screen:
   // the map moves around it, never it under the pointer (30.40).
   const anchorAt = useRef<{ id: string; x: number; y: number } | null>(null);
+  /** Until when the layout moves because of the person's own drag, Tidy or undo: the view holds still. */
+  const ownMoveUntil = useRef(0);
   useLayoutEffect(() => {
     const id = idOf(selected);
     const b = boxes.find((x) => x.id === id) ?? boxes.find((x) => x.side === 0);
     const was = anchorAt.current;
     anchorAt.current = b ? { id: b.id, x: b.x, y: b.y } : null;
-    if (!b || !was || was.id !== b.id || drag) return;
+    if (!b || !was || was.id !== b.id || drag || Date.now() < ownMoveUntil.current) return;
     const dx = b.x - was.x;
     const dy = b.y - was.y;
     if (dx === 0 && dy === 0) return;
@@ -749,6 +751,8 @@ export function MapView({
   /** Put boxes at `positions` (null: back in the layout), as one step to undo. */
   const place = (positions: Record<string, Pos | null>, why: "move" | "tidy" | "undo" = "move") => {
     placedN.current++;
+    // Boxes slide to their new places; the view stays where the person left it.
+    ownMoveUntil.current = Date.now() + 800;
     setMoved((m) => {
       const next = { ...m };
       for (const [id, p] of Object.entries(positions)) {
@@ -942,7 +946,7 @@ export function MapView({
       if (!moving && Math.hypot(dx, dy) < 3) return;
       moving = true;
       setDrag({ id: b.id, dx, dy });
-      setDropLine(writable ? (dropSlot(boxes, b.id, b.y + dy)?.line ?? null) : null);
+      setDropLine(writable ? (dropSlot(boxes, b.id, b.y + dy, b.x + dx)?.line ?? null) : null);
     };
     // On the window, as for a handle: a box drawn again mid-drag still hears the let-go.
     const up = (ev: PointerEvent) => {
@@ -953,7 +957,7 @@ export function MapView({
       if (!moving) return;
       const dx = (ev.clientX - start.x) / z;
       const dy = (ev.clientY - start.y) / z;
-      const drop = writable ? dropSlot(boxes, b.id, b.y + dy) : null;
+      const drop = writable ? dropSlot(boxes, b.id, b.y + dy, b.x + dx) : null;
       // Reordered, it slides into its new slot; else it keeps how far it was moved.
       const was = moved[b.id] ?? { x: 0, y: 0 };
       moveBoxes({ [b.id]: drop ? null : { x: was.x + dx, y: was.y + dy } }, !!drop);
@@ -1042,10 +1046,9 @@ export function MapView({
       e.preventDefault();
       const parent = e.key === "Enter" && here.parent !== null ? here.parent : selected;
       if (e.key === "Tab" && here.level >= 6) {
-        setNote("Markdown headings stop at six levels, so this one can't have sections under it");
+        setNote("A map goes six levels deep at most");
         return;
       }
-      const under = tree.sections[parent];
       const taken = new Set(
         tree.sections.filter((x) => x.parent === parent).map((x) => x.path.at(-1) ?? ""),
       );
@@ -1055,7 +1058,6 @@ export function MapView({
       if (path) {
         record({ kind: "doc" });
         freshNew.current = { path, armed: true };
-        setNote(`Added a heading under ${under?.path.at(-1) ?? "the title"} in the doc`);
       }
       return;
     }
@@ -1168,7 +1170,7 @@ export function MapView({
       record({ kind: "doc" });
       placeNew.current = { path, at };
     } else if ((tree.sections[parent]?.level ?? 0) >= 6)
-      setNote("Markdown headings stop at six levels, so that box can't have sections under it");
+      setNote("A map goes six levels deep at most");
   };
 
   const v = view ?? { x: 0, y: 0, z: 1 };
