@@ -195,8 +195,13 @@ const sectionRects = (s: Session): Promise<Rect[]> =>
       }),
   );
 
-/** Drag a box by its middle to put its top at `top` (screen), checking the line on the way. */
-async function dragTo(s: Session, r: Rect, dx: number, top: number): Promise<boolean> {
+/** Drag a box by its middle to put its top at `top` (screen); the drop line seen on the way, if any. */
+async function dragTo(
+  s: Session,
+  r: Rect,
+  dx: number,
+  top: number,
+): Promise<{ x: number; y: number; w: number } | null> {
   const from = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
   await s.win.mouse.move(from.x, from.y);
   await s.win.mouse.down();
@@ -207,7 +212,11 @@ async function dragTo(s: Session, r: Rect, dx: number, top: number): Promise<boo
       from.y + ((to.y - from.y) * i) / 12,
     );
   await s.win.waitForTimeout(200);
-  const line = (await s.win.locator(".map-drop-line").count()) > 0;
+  const line = await s.win.evaluate(() => {
+    const e = document.querySelector(".map-drop-line");
+    const b = e?.getBoundingClientRect();
+    return b ? { x: b.x, y: b.y + b.height / 2, w: b.width } : null;
+  });
   await s.win.mouse.up();
   await s.win.waitForTimeout(1500);
   return line;
@@ -773,8 +782,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       // Sideways only: crosses nothing, so the page stays.
       const topNow = (await now(top.name)) ?? top;
       // Outward, away from the title.
-      const line0 = await dragTo(s, topNow, topNow.x < topNow.tx ? -140 : 140, topNow.y);
-      check("sideways-no-line", !line0, "Dragging sideways shows no drop line");
+      await dragTo(s, topNow, topNow.x < topNow.tx ? -140 : 140, topNow.y);
       check(
         "sideways-same",
         (await s.file()) === start,
@@ -784,11 +792,10 @@ export const MAP_SCENARIOS: Scenario[] = [
       // Far to the side, past its siblings: a free move, so the page stays and the box with it.
       const lowFree = (await now(low.name)) ?? low;
       const out = lowFree.x < lowFree.tx ? -300 : 300;
-      const freeLine = await dragTo(s, lowFree, out, lowFree.y - lowFree.h * 3);
+      await dragTo(s, lowFree, out, lowFree.y - lowFree.h * 3);
       await s.win.mouse.move(5, 5);
       await s.win.waitForTimeout(800);
       const freeAt = await now(low.name);
-      check("free-no-line", !freeLine, "Dragged away from its column, no drop line shows");
       check("free-same", (await s.file()) === start, "…and the page keeps its order");
       check(
         "free-stays",
@@ -840,7 +847,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       check("no-overlap", overlaps.length === 0, "No box covers another after the move", overlaps);
       const after = await s.file();
       const order = h2s(after);
-      check("line", line, "A line shows where it lands while dragging");
+      check("no-line", !line, "No line shows while dragging");
       check(
         "page-moved",
         order.indexOf(low.name) === order.indexOf(top.name) - 1,

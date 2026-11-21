@@ -23,10 +23,9 @@ const boxes = [
 ];
 
 describe("where a dragged section lands", () => {
-  it("goes before the sibling now under it, with the line between the two", () => {
+  it("goes before the sibling now under it", () => {
     const d = dropSlot(boxes, "risks", 30);
     expect(d).toMatchObject({ before: 2, after: null });
-    expect(d?.line.y).toBe(50);
   });
 
   it("goes after the last when dragged below every sibling", () => {

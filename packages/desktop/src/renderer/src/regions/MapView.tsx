@@ -13,7 +13,7 @@ import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { choiceActs } from "../layout/map-acts.ts";
 import { useTweened } from "../layout/use-tweened.ts";
-import { dropSlot, type Drop } from "../layout/map-reorder.ts";
+import { dropSlot } from "../layout/map-reorder.ts";
 import { keysOf, mapBoxes, type ActionState, type Box, type Pos } from "../layout/map-boxes.ts";
 import { mapSkeleton } from "../layout/map-drawing.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
@@ -154,7 +154,6 @@ export function MapView({
   /** The pointer is over the map: nothing moves the view on its own while it is (30.40). */
   const pointerIn = useRef(false);
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
-  const [dropLine, setDropLine] = useState<Drop["line"] | null>(null);
   /** Naming a new box: where it goes, and its parent when it was drawn from a box. */
   const [makingDrawing, setMakingDrawing] = useState(false);
   /** Hand-drawn, as Excalidraw draws, when picked in Settings → Appearance. */
@@ -946,14 +945,12 @@ export function MapView({
       if (!moving && Math.hypot(dx, dy) < 3) return;
       moving = true;
       setDrag({ id: b.id, dx, dy });
-      setDropLine(writable ? (dropSlot(boxes, b.id, b.y + dy, b.x + dx)?.line ?? null) : null);
     };
     // On the window, as for a handle: a box drawn again mid-drag still hears the let-go.
     const up = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       setDrag(null);
-      setDropLine(null);
       if (!moving) return;
       const dx = (ev.clientX - start.x) / z;
       const dy = (ev.clientY - start.y) / z;
@@ -1306,16 +1303,6 @@ export function MapView({
               })()
             : null}
         </svg>
-        {dropLine && (
-          <div
-            className="map-drop-line"
-            style={{
-              left: dropLine.x - 6,
-              top: dropLine.y - 1.5,
-              width: dropLine.w + 12,
-            }}
-          />
-        )}
         {boxes.map((b) =>
           b.fold ? (
             <button
