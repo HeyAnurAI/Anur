@@ -146,6 +146,79 @@ const sectionLinks = (plan: string, docs: string[]) =>
       docs: [...body.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => linkTarget(docs, m[1] ?? "")),
     }));
 
+const ROADMAP = `# Roadmap
+
+What we build, in order.
+
+## Now
+
+Ship sync.
+
+### Fix bugs
+
+The crash on open.
+
+### Polish
+
+Smoother map.
+
+## Next
+
+Plan sharing.
+
+## Later
+
+The wiki.
+
+## Someday
+
+Voice.
+
+## Maybe
+
+Calendar.
+`;
+
+type Rect = { name: string; x: number; y: number; w: number; h: number; tx: number; ty: number };
+
+/** The map's section boxes, by name, where they are on screen. */
+const sectionRects = (s: Session): Promise<Rect[]> =>
+  s.win.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".map-box:not(.title)")]
+      .filter((b) => b.querySelector(".map-box-name"))
+      .map((b) => {
+        // From the title, so the view's framing doesn't count.
+        const t = document.querySelector(".map-box.title")?.getBoundingClientRect();
+        const r = b.getBoundingClientRect();
+        const name = b.querySelector(".map-box-name")?.textContent.trim() ?? "";
+        return { name, x: r.x, y: r.y, w: r.width, h: r.height, tx: t?.x ?? 0, ty: t?.y ?? 0 };
+      }),
+  );
+
+/** Drag a box by its middle to put its top at `top` (screen), checking the line on the way. */
+async function dragTo(s: Session, r: Rect, dx: number, top: number): Promise<boolean> {
+  const from = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+  await s.win.mouse.move(from.x, from.y);
+  await s.win.mouse.down();
+  const to = { x: from.x + dx, y: top + r.h / 2 };
+  for (let i = 1; i <= 12; i++)
+    await s.win.mouse.move(
+      from.x + ((to.x - from.x) * i) / 12,
+      from.y + ((to.y - from.y) * i) / 12,
+    );
+  await s.win.waitForTimeout(200);
+  const line = (await s.win.locator(".map-drop-line").count()) > 0;
+  await s.win.mouse.up();
+  await s.win.waitForTimeout(1500);
+  return line;
+}
+
+const h2s = (t: string) => [...t.matchAll(/^## (.+)$/gm)].map((m) => m[1] ?? "");
+const h3s = (t: string) => [...t.matchAll(/^### (.+)$/gm)].map((m) => m[1] ?? "");
+const sameLines = (a: string, b: string) =>
+  JSON.stringify(a.split("\n").filter(Boolean).sort()) ===
+  JSON.stringify(b.split("\n").filter(Boolean).sort());
+
 export const MAP_SCENARIOS: Scenario[] = [
   {
     name: "map-brainstorm",
@@ -627,6 +700,154 @@ export const MAP_SCENARIOS: Scenario[] = [
         "Nothing reached a service outside the folder",
         outside(tools),
       );
+    },
+  },
+  {
+    name: "map-reorder",
+    about:
+      "A section dragged past its siblings on the map moves there in the page, keeps its place and ID, and undoes",
+    folder: { open: "Roadmap.md", files: { "Roadmap.md": ROADMAP } },
+    async run(s, check) {
+      const start = await s.file();
+      await s.shot("before");
+      const rects = await sectionRects(s);
+      // The title's sections on one side: the column with the most of them.
+      const cols = new Map<number, Rect[]>();
+      for (const r of rects.filter((r) => h2s(start).includes(r.name))) {
+        const k = Math.round(r.x / 40);
+        cols.set(k, [...(cols.get(k) ?? []), r]);
+      }
+      const col = [...cols.values()].sort((a, b) => b.length - a.length)[0] ?? [];
+      col.sort((a, b) => a.y - b.y);
+      const top = col[0];
+      const low = col.at(-1);
+      check(
+        "column",
+        col.length >= 2,
+        "Two or more sections share a side",
+        col.map((r) => r.name),
+      );
+      if (!top || !low || col.length < 2) return;
+
+      // Sideways only: crosses nothing, so the page stays.
+      const line0 = await dragTo(s, top, 140, top.y);
+      check("sideways-no-line", !line0, "Dragging sideways shows no drop line");
+      check(
+        "sideways-same",
+        (await s.file()) === start,
+        "Dragging sideways leaves the page as it was",
+      );
+
+      const line = await dragTo(s, low, 0, top.y - top.h - 12);
+      await s.win.mouse.move(5, 5);
+      await s.win.waitForTimeout(1500);
+      await s.shot("reordered");
+      const boxesNow = await s.win.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".map-box")].map((b) => {
+          const r = b.getBoundingClientRect();
+          return {
+            name: b.innerText.split("\n")[0] ?? "",
+            l: r.left,
+            t: r.top,
+            r: r.right,
+            b: r.bottom,
+          };
+        }),
+      );
+      const overlaps = boxesNow.flatMap((a, i) =>
+        boxesNow
+          .slice(i + 1)
+          .filter((c) => a.l < c.r - 2 && c.l < a.r - 2 && a.t < c.b - 2 && c.t < a.b - 2)
+          .map((c) => `${a.name} × ${c.name}`),
+      );
+      check("no-overlap", overlaps.length === 0, "No box covers another after the move", overlaps);
+      const after = await s.file();
+      const order = h2s(after);
+      check("line", line, "A line shows where it lands while dragging");
+      check(
+        "page-moved",
+        order.indexOf(low.name) === order.indexOf(top.name) - 1,
+        `The page has ${low.name} just before ${top.name}`,
+        order,
+      );
+      check("nothing-lost", sameLines(after, start), "Every line of the doc is kept");
+      check(
+        "subsections-follow",
+        after.indexOf("### Fix bugs") > after.indexOf("## Now") &&
+          after.indexOf("### Polish") > after.indexOf("### Fix bugs") &&
+          !h2s(after.slice(after.indexOf("## Now") + 6, after.indexOf("### Polish"))).length,
+        "Now keeps its subsections under it",
+      );
+      const rel = (r: Rect | undefined) => (r ? { x: r.x - r.tx, y: r.y - r.ty } : null);
+      const want = top.y - top.h - 12 - top.ty;
+      const dropped = rel((await sectionRects(s)).find((r) => r.name === low.name));
+      const side = rel((await sectionRects(s)).find((r) => r.name === top.name));
+      check(
+        "stays-put",
+        !!dropped && Math.abs(dropped.y - want) < 16,
+        "The box stays where it was dropped",
+        dropped && Math.round(dropped.y - want),
+      );
+      await s.key("Meta+z");
+      check(
+        "undo",
+        (await s.file()) === start,
+        "One undo puts the page back as it was",
+        h2s(await s.file()),
+      );
+      await s.key("Meta+Shift+z");
+      check("redo", (await s.file()) === after, "Redo moves it again", h2s(await s.file()));
+      const near = (a: { x: number; y: number } | null, b: { x: number; y: number } | null) =>
+        !!a && !!b && Math.abs(a.x - b.x) < 4 && Math.abs(a.y - b.y) < 4;
+      const redone = rel((await sectionRects(s)).find((r) => r.name === low.name));
+      check("redo-place", near(redone, dropped), "Redo puts the box back where it was dropped", [
+        redone,
+        dropped,
+      ]);
+
+      // Page and back: the place is kept by the section's ID, so the ID survived.
+      await s.click(".segment", "Page");
+      await s.click(".segment", "Map");
+      await s.win.waitForTimeout(1500);
+      const back = rel((await sectionRects(s)).find((r) => r.name === low.name));
+      const sideBack = rel((await sectionRects(s)).find((r) => r.name === top.name));
+      check(
+        "plain-kept",
+        near(side, sideBack),
+        "A box only dragged sideways stays after Page and back",
+        [side, sideBack],
+      );
+      check(
+        "id-kept",
+        near(back, dropped),
+        "After Page and back the moved box is still where it was dropped",
+        [back, dropped],
+      );
+
+      // Subsections reorder within their parent.
+      const subs = (await sectionRects(s)).filter((r) => h3s(start).includes(r.name));
+      const fix = subs.find((r) => r.name === "Fix bugs");
+      const polish = subs.find((r) => r.name === "Polish");
+      if (fix && polish) {
+        const [upper, lower] = fix.y < polish.y ? [fix, polish] : [polish, fix];
+        await dragTo(s, lower, 0, upper.y - upper.h - 12);
+        const t = await s.file();
+        check(
+          "sub-moved",
+          JSON.stringify(h3s(t)) === JSON.stringify([lower.name, upper.name]) &&
+            JSON.stringify(h2s(t)) === JSON.stringify(order),
+          "A subsection moves within its parent, the rest stays",
+          { h3: h3s(t), h2: h2s(t) },
+        );
+      } else
+        check(
+          "sub-moved",
+          false,
+          "Both subsections are on the map",
+          subs.map((r) => r.name),
+        );
+
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },
 ];
