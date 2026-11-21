@@ -3,6 +3,14 @@ import { EditorView } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 
 /**
+ * A selection's colour, see-through so it shows on a callout, a code block or
+ * a table header as on plain text: a wash there is the selection's own colour.
+ */
+export const selection = {
+  backgroundColor: "color-mix(in srgb, var(--blue) 24%, transparent) !important",
+};
+
+/**
  * The page's look, from brand/tokens.css: Charter for decided text, the
  * Markdown marks quiet so the words lead, one readable column.
  */
@@ -70,9 +78,7 @@ export const pageTheme = EditorView.theme({
     outline: "none",
   },
   ".cm-lp-link-editor input:focus": { borderColor: "var(--blue)" },
-  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
-    backgroundColor: "var(--blue-wash) !important",
-  },
+  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": selection,
 });
 
 export const pageHighlight = syntaxHighlighting(
