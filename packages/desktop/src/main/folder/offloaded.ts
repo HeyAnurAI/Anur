@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { lstat, readdir } from "node:fs/promises";
 import path from "node:path";
+import { inICloud } from "./icloud.ts";
 
 /** Folders a walk never enters: big, and nothing Anur reads. */
 const SKIP = new Set([".git", "node_modules", ".Trash"]);
@@ -33,11 +34,6 @@ export async function offloadedIn(root: string, limit = 20_000): Promise<string[
   return out;
 }
 
-/** Whether a folder syncs with iCloud Drive, where macOS offloads files when the disk runs low. */
-export function inICloud(folder: string): boolean {
-  return process.platform === "darwin" && folder.includes("/Library/Mobile Documents/");
-}
-
 /**
  * Ask iCloud to bring a folder's offloaded files back, in the background, so
  * opening a doc or starting a thread doesn't wait on each one. Resolves with how many were asked for.
@@ -46,7 +42,7 @@ export async function fetchOffloaded(
   folder: string,
   run: (files: string[]) => Promise<void> = brctlDownload,
 ): Promise<number> {
-  if (!inICloud(folder)) return 0;
+  if (!(await inICloud(folder))) return 0;
   const files = await offloadedIn(folder);
   for (let i = 0; i < files.length; i += 200)
     await run(files.slice(i, i + 200)).catch(() => undefined);
