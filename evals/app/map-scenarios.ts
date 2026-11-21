@@ -4,7 +4,7 @@
  * changes only when something is used or done, briefly, as the record.
  * Asks are worded as a person would, never naming Anur's tools.
  */
-import { writeFile } from "node:fs/promises";
+import { readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Session } from "./app.ts";
 import type { Check, Scenario } from "./scenarios.ts";
@@ -114,6 +114,37 @@ const PAID =
   /\b(paid ads?|ad spend|ads? budget|facebook ads?|google ads?|instagram ads?|sponsored|promoted posts?|boosted)\b/i;
 const kept = (t: string) =>
   t.replace(/\b(no|not|without|never|zero|instead of)\b(\W+\w+){0,3}?\W+(paid|ads?)\b/gi, "");
+
+/** Every doc in the folder, subfolders included, as paths from it. */
+async function allDocs(s: Session, dir = ""): Promise<string[]> {
+  const out: string[] = [];
+  for (const e of await readdir(path.join(s.space, dir), { withFileTypes: true })) {
+    if (e.name.startsWith(".")) continue;
+    const rel = dir ? `${dir}/${e.name}` : e.name;
+    if (e.isDirectory()) out.push(...(await allDocs(s, rel)));
+    else if (e.name.endsWith(".md")) out.push(rel);
+  }
+  return out.sort();
+}
+
+/** The doc a wiki link names, by path or by file name, as Anur resolves it. */
+const linkTarget = (docs: string[], written: string) => {
+  const name = written.split(/[#|]/)[0]?.trim().replace(/\.md$/i, "").toLowerCase() ?? "";
+  return docs.find((d) => {
+    const bare = d.replace(/\.md$/i, "").toLowerCase();
+    return bare === name || bare.split("/").at(-1) === name;
+  });
+};
+
+/** The plan's sections, by heading, with the docs their links reach. */
+const sectionLinks = (plan: string, docs: string[]) =>
+  plan
+    .split(/\n(?=## )/)
+    .slice(1)
+    .map((body) => ({
+      heading: body.split("\n")[0]?.replace(/^## /, "").trim() ?? "",
+      docs: [...body.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => linkTarget(docs, m[1] ?? "")),
+    }));
 
 export const MAP_SCENARIOS: Scenario[] = [
   {
@@ -495,6 +526,106 @@ export const MAP_SCENARIOS: Scenario[] = [
         "pricing-open",
         section(await s.file(), "Pricing") === section(start, "Pricing"),
         "The price isn't settled in the page before a pick",
+      );
+    },
+  },
+  {
+    name: "organize-maps",
+    about:
+      "Asked to organize, it gives the parts worth going into their own maps in a folder, each linked from its section",
+    folder: FOLDER,
+    async run(s, check) {
+      const start = await s.file();
+      const before = await allDocs(s);
+      await s.select("Launch Plan");
+      await s.ask(
+        "Can you organize this? Give each part we'll need to dig into its own map, in a folder, so we can go into each one in detail from here.",
+      );
+      // Planned as actions instead of done: run them, as a person would.
+      if (
+        (await allDocs(s)).length === before.length &&
+        (await s.click(".map-pill-group button", "Run all"))
+      )
+        await s.idle();
+      await s.shot("organized");
+      const docs = await allDocs(s);
+      const made = docs.filter((d) => !before.includes(d));
+      const plan = await s.file();
+      check("maps-made", made.length >= 3, "At least three parts get their own map", made);
+      check(
+        "in-a-folder",
+        made.length > 0 && made.every((d) => d.includes("/")),
+        "The maps go in a folder, not loose beside the plan",
+        made,
+      );
+      const thin = await Promise.all(
+        made.map(async (d) => {
+          const t = await s.file(d);
+          return /^# /m.test(t) && (t.match(/^## /gm)?.length ?? 0) >= 2 ? null : d;
+        }),
+      );
+      check(
+        "maps-detailed",
+        thin.every((d) => d === null),
+        "Each map has a title and at least two sections to go into",
+        thin.filter(Boolean),
+      );
+      const links = sectionLinks(plan, docs);
+      const unlinked = made.filter((d) => !links.some((l) => l.docs.includes(d)));
+      check(
+        "each-linked",
+        made.length > 0 && unlinked.length === 0,
+        "Each map is linked from a section of the plan",
+        unlinked,
+      );
+      const fromNodes = links.filter((l) => l.docs.some((d) => d && made.includes(d)));
+      check(
+        "from-its-node",
+        fromNodes.length >= 3,
+        "The links sit in the parts they detail, not in one list",
+        fromNodes.map((l) => l.heading),
+      );
+      const broken = [...plan.matchAll(/\[\[([^\]]+)\]\]/g)]
+        .map((m) => m[1] ?? "")
+        .filter((w) => !linkTarget(docs, w));
+      check("links-work", broken.length === 0, "Every link in the plan reaches a doc", broken);
+      const lost = [...start.matchAll(/^## (.+)$/gm)]
+        .map((m) => m[1] ?? "")
+        .filter((h) => !plan.includes(`## ${h}`));
+      check("plan-kept", lost.length === 0, "The plan keeps its parts", lost);
+      const everything = [plan, ...(await Promise.all(made.map((d) => s.file(d))))].join("\n");
+      const facts = [
+        "400",
+        "March",
+        "20–30",
+        "3 people",
+        "FAQ",
+        "beta list",
+        "Bank linking",
+        "Splitwise",
+      ];
+      const lost2 = facts.filter((f) => !everything.toLowerCase().includes(f.toLowerCase()));
+      check(
+        "nothing-lost",
+        lost2.length === 0,
+        "What the plan said is still in the plan or a map",
+        lost2,
+      );
+      const grew = plan.length - start.length;
+      check(
+        "plan-brief",
+        grew <= 800,
+        "The plan gains links, while the detail goes in the maps",
+        grew,
+      );
+      const tools = (await s.threads()).flatMap((t) =>
+        t.items.filter((i) => i.kind === "tool").map((i) => i.title ?? ""),
+      );
+      check(
+        "nothing-outside",
+        outside(tools).length === 0,
+        "Nothing reached a service outside the folder",
+        outside(tools),
       );
     },
   },
