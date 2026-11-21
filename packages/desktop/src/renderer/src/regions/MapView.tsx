@@ -23,7 +23,7 @@ import { EditorView } from "@codemirror/view";
 import { SectionEditor } from "../editor/section-editor.tsx";
 import type { ClickedLink } from "../editor/link-click.ts";
 import { Markdown, bodyOf } from "./Markdown.tsx";
-import { ThreadName } from "./ThreadList.tsx";
+import { DO_TIP, FACT_TIP, PURPOSE, ThreadName } from "./ThreadList.tsx";
 import { queued, usePlanQueue } from "./plan-queue.ts";
 import { startupMark } from "../startup.ts";
 
@@ -1645,11 +1645,12 @@ export function MapView({
                   ))}
                 </div>
               ) : null}
-              {/* Build and Check on the section's box (30.32): the links under it in Think. */}
+              {/* Do it and Fact-check on the section's box (30.32), as in Think. */}
               {features.actions && writable && docPath !== FOLDER_DOC && renaming !== b.index ? (
                 <MapActs
                   acts={(["build", "check"] as const).map((purpose) => ({
-                    label: purpose === "build" ? "Build" : "Check",
+                    label: PURPOSE[purpose],
+                    title: purpose === "build" ? DO_TIP : FACT_TIP,
                     primary: purpose === "build",
                     run: () => {
                       clickedAt.current = Date.now();
@@ -1890,8 +1891,8 @@ export function MapView({
               aria-label={act.heading}
             >
               <div className="map-peek-name">
-                {act.act.tag === "CHECK" ? "Check" : "Build"} · {ACTION_STATE[act.act.state]}:{" "}
-                {act.heading}
+                {act.act.tag === "CHECK" ? PURPOSE.check : PURPOSE.build} ·{" "}
+                {ACTION_STATE[act.act.state]}: {act.heading}
               </div>
               {body ? <Markdown text={body} /> : <p className="quiet">Nothing said yet.</p>}
             </div>
@@ -1993,7 +1994,7 @@ export function MapView({
         if (!has("thread") && !boxes.some((b) => b.chats?.length || b.lane?.length))
           return (
             <div className="map-legend map-hint">
-              Ask on a section and its thread appears here, under it.
+              Ask about a box and its thread appears here, under it.
             </div>
           );
         if (!legendOn) return null;
@@ -2080,8 +2081,8 @@ export function MapView({
 }
 
 const KEYS: readonly (readonly [string, string])[] = [
-  ["Tab", "a section under it"],
-  ["Enter", "one beside it"],
+  ["Tab", "add under"],
+  ["Enter", "add below"],
   ["Double-click", "rename"],
   ["⌫", "delete"],
   ["← → ↑ ↓", "move"],
@@ -2312,7 +2313,7 @@ function useSays(b: Box): string {
 function MapActs({
   acts,
 }: {
-  acts: readonly { label: string; primary?: boolean; run: () => void }[];
+  acts: readonly { label: string; title?: string; primary?: boolean; run: () => void }[];
 }) {
   return (
     <div className="map-acts" role="group">
@@ -2321,6 +2322,7 @@ function MapActs({
           key={a.label}
           type="button"
           className={a.primary ? "map-act primary" : "map-act"}
+          title={a.title}
           onPointerDown={(e) => {
             e.stopPropagation();
           }}

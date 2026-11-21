@@ -40,7 +40,14 @@ import { countOf, Icon, type Attachment, type Queued, openFile, FileCard } from 
 import { SectionHistory, ChangeSet } from "./SectionHistory.tsx";
 import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
-import { type ThreadState, GroupedThreads, ThreadList } from "./ThreadList.tsx";
+import {
+  type ThreadState,
+  DO_TIP,
+  FACT_TIP,
+  GroupedThreads,
+  PURPOSE,
+  ThreadList,
+} from "./ThreadList.tsx";
 import { Orphans } from "./Orphans.tsx";
 import {
   turnAgent,
@@ -674,11 +681,7 @@ export function Think({
       const agent = from?.agent ?? newAgent;
       const options = choices.map((o) => ({ id: o.id, value: o.current }));
       const shown =
-        purpose === "build"
-          ? `Build this ${noun}`
-          : purpose === "check"
-            ? `Check this ${noun}`
-            : message;
+        purpose === "build" ? PURPOSE.build : purpose === "check" ? PURPOSE.check : message;
       const placeholder: ThreadView = {
         id: `starting:${String(Date.now())}`,
         branchedFrom: from?.branchedFrom ?? null,
@@ -2460,22 +2463,22 @@ export function Think({
             <button
               type="button"
               className="think-more"
-              title={`The agent does what this ${noun} describes, with its own tools, in the mode picked below${buildMode ? ` (${buildMode})` : ""}: Plan shows its plan first, Auto acts at once`}
+              title={`${DO_TIP}, in the mode picked below${buildMode ? ` (${buildMode})` : ""}`}
               onClick={() => {
                 build();
               }}
             >
-              Build this {noun}
+              {PURPOSE.build}
             </button>
             <button
               type="button"
               className="think-more"
-              title="The agent tests each claim here against what the section links or names, changing nothing"
+              title={FACT_TIP}
               onClick={() => {
                 void start("-", "check");
               }}
             >
-              Check this {noun}
+              {PURPOSE.check}
             </button>
           </div>
         ) : null}
@@ -2499,8 +2502,8 @@ export function Think({
                     : scope?.value === "folder"
                       ? `Ask about everything in ${scope.folderName}…`
                       : scope?.value === "doc" || section.index === 0
-                        ? "Ask about this doc…"
-                        : `Ask about this ${noun}…`
+                        ? `Ask about ${section.path[0] ?? "this doc"}…`
+                        : `Ask about ${section.path.at(-1) ?? `this ${noun}`}…`
                 }
                 chip={
                   scope ? <ScopeChip scope={scope} section={section} disabled={!!branch} /> : null
