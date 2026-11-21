@@ -10,6 +10,16 @@ files:
   - out/**/*
   - package.json
 asar: true
+# Electron's fuses: Anur runs its own helpers (the hook, the MCP server, the
+# agent host) as Node through RunAsNode, so that stays on; NODE_OPTIONS and
+# --inspect would let another program run code in Anur or debug it, so off.
+electronFuses:
+  runAsNode: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  # Flipping a fuse changes the binary: a build that isn't signed (Anur Dev)
+  # is signed again on this Mac, or macOS won't run it. A release is signed after.
+  resetAdHocDarwinSignature: true
 mac:
   category: public.app-category.productivity
   icon: build/icon.png
