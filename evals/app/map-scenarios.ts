@@ -850,4 +850,105 @@ export const MAP_SCENARIOS: Scenario[] = [
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },
+  {
+    name: "map-reorder-threads",
+    about:
+      "A section with a thread and choices hanging off it, reordered: they move with it and cover nothing",
+    folder: { open: "Roadmap.md", files: { "Roadmap.md": ROADMAP } },
+    async run(s, check) {
+      await s.select("Maybe");
+      await s.ask("What could Maybe hold? Give me three options to pick from.");
+      await s.win.mouse.move(5, 5);
+      await s.win.waitForTimeout(1500);
+      await s.shot("with-choices");
+      const start = await s.file();
+      const hangers = () =>
+        s.win.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>(".map-thread, .map-option")].map((b) => {
+            const r = b.getBoundingClientRect();
+            return { id: b.dataset.peek ?? b.innerText.split("\n")[0] ?? "", x: r.x, y: r.y };
+          }),
+        );
+      const rects = await sectionRects(s);
+      const me = rects.find((r) => r.name === "Maybe");
+      const col = rects
+        .filter((r) => me && h2s(start).includes(r.name) && Math.abs(r.x - me.x) < 40)
+        .sort((a, b) => a.y - b.y);
+      const top = col[0];
+      const before = await hangers();
+      check(
+        "has-choices",
+        before.length >= 3,
+        "The thread and its choices are on the map",
+        before.length,
+      );
+      if (!me || !top || top.name === "Maybe") {
+        check(
+          "column",
+          false,
+          "Maybe has a sibling above it on its side",
+          col.map((r) => r.name),
+        );
+        return;
+      }
+      await dragTo(s, me, 0, top.y - me.h - 24);
+      await s.win.mouse.move(5, 5);
+      await s.win.waitForTimeout(2000);
+      await s.shot("reordered");
+      const order = h2s(await s.file());
+      check(
+        "page-moved",
+        order.indexOf("Maybe") === order.indexOf(top.name) - 1,
+        `The page has Maybe just before ${top.name}`,
+        order,
+      );
+      const meNow = (await sectionRects(s)).find((r) => r.name === "Maybe");
+      const after = await hangers();
+      const off = (h: { x: number; y: number }, sec: Rect) => ({ x: h.x - sec.x, y: h.y - sec.y });
+      const stray = before.flatMap((h) => {
+        const a = after.find((x) => x.id === h.id);
+        if (!a || !meNow) return [h.id];
+        const o1 = off(h, me);
+        const o2 = off(a, meNow);
+        return Math.abs(o1.x - o2.x) < 4 && Math.abs(o1.y - o2.y) < 4
+          ? []
+          : [`${h.id}: ${String(Math.round(o2.x - o1.x))},${String(Math.round(o2.y - o1.y))}`];
+      });
+      check(
+        "follow",
+        stray.length === 0,
+        "The thread and choices keep their place beside Maybe",
+        stray,
+      );
+      const all = await s.win.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".map-box, .map-thread, .map-option")].map(
+          (b) => {
+            const r = b.getBoundingClientRect();
+            return {
+              name: b.innerText.split("\n")[0] ?? "",
+              l: r.left,
+              t: r.top,
+              r: r.right,
+              b: r.bottom,
+            };
+          },
+        ),
+      );
+      const overlaps = all.flatMap((a, i) =>
+        all
+          .slice(i + 1)
+          .filter((c) => a.l < c.r - 2 && c.l < a.r - 2 && a.t < c.b - 2 && c.t < a.b - 2)
+          .map((c) => `${a.name} × ${c.name}`),
+      );
+      check(
+        "no-overlap",
+        overlaps.length === 0,
+        "Nothing covers anything after the move",
+        overlaps,
+      );
+      await s.key("Meta+z");
+      check("undo", (await s.file()) === start, "One undo puts the page back", h2s(await s.file()));
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
 ];
