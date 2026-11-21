@@ -2073,8 +2073,10 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const now = await folders.refresh(webContentsId);
     return now ? { ...copied, folder: now } : { kind: "failed", reason: "The folder closed." };
   },
-  "clipboard:write": async ({ text }) => {
-    await systemClipboard.writeText(text);
+  "clipboard:write": async ({ text, html }) => {
+    if (html === undefined) await systemClipboard.writeText(text);
+    else
+      await systemClipboard.write([new ClipboardItem({ "text/plain": text, "text/html": html })]);
     return { ok: true };
   },
   "doc:reveal": async ({ path: doc, how }, { webContentsId }) => {

@@ -351,6 +351,7 @@ export function FileTree({
             { separator: true },
             { id: "reveal", label: "Reveal in Finder" },
             { id: "copy-path", label: "Copy path" },
+            { id: "copy-full-path", label: "Copy full path", enabled: !!root },
             { separator: true },
             { id: "trash", label: "Move to Trash", enabled: editable },
           ]
@@ -367,6 +368,7 @@ export function FileTree({
             { separator: true },
             { id: "reveal", label: "Reveal in Finder" },
             { id: "copy-path", label: "Copy path" },
+            { id: "copy-full-path", label: "Copy full path", enabled: !!root },
             { separator: true },
             { id: "trash", label: "Move to Trash", enabled: editable },
           ];
@@ -376,6 +378,8 @@ export function FileTree({
       else if (id === "rename") setEditing(node.path);
       else if (id === "reveal") void anur.call("doc:reveal", { path: node.path, how: "finder" });
       else if (id === "copy-path") void anur.call("clipboard:write", { text: node.path });
+      else if (id === "copy-full-path" && root)
+        void anur.call("clipboard:write", { text: `${root}/${node.path}` });
       else if (id === "trash") trash([node.path]);
       else if (id === "cut") copyOut([node.path], "cut");
       else if (id === "copy") copyOut([node.path], "copy");

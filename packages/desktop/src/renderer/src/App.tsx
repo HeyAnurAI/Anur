@@ -806,6 +806,7 @@ export function App() {
           { id: "default-app", label: "Open in Default App" },
           { separator: true },
           { id: "copy-path", label: "Copy Path" },
+          { id: "copy-full-path", label: "Copy Full Path" },
           { id: "copy-doc-link", label: "Copy Link to Doc" },
           { separator: true },
           { id: "source", label: "Show Source (⌘E)", checked: source },
@@ -828,6 +829,9 @@ export function App() {
         if (id === "finder" || id === "default-app") {
           void anur.call("doc:reveal", { path: selected, how: id });
         } else if (id === "copy-path") {
+          // As the files panel's: from the folder; Copy Full Path has the rest.
+          void anur.call("clipboard:write", { text: selected });
+        } else if (id === "copy-full-path") {
           void anur.call("clipboard:write", { text: `${folder.path}/${selected}` });
         } else if (id === "copy-doc-link") {
           void anur.call("clipboard:write", { text: wikiLinkTo(folder.docs, selected, null) });
