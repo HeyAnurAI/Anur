@@ -115,7 +115,7 @@ export function CheckCard({
  * it. Kept, it reaches every new thread on this section, with its source.
  */
 export function FindingCard({
-  item,
+  item: given,
   thread,
   writable,
 }: {
@@ -135,10 +135,20 @@ export function FindingCard({
   thread: string;
   writable: boolean;
 }) {
+  // Kept or dropped shows at once; the thread's own record follows.
+  const [decided, setDecided] = useState<{
+    status: "kept" | "dropped";
+    claim: string | null;
+  } | null>(null);
+  const item =
+    decided && given.status === "proposed"
+      ? { ...given, status: decided.status, claim: decided.claim ?? given.claim }
+      : given;
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(item.claim);
   const decide = (status: "kept" | "dropped", claim: string | null = null, scope?: Scope) => {
     setEditing(false);
+    setDecided({ status, claim });
     void anur.call("finding:decide", {
       thread,
       id: item.id,

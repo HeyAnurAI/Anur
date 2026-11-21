@@ -552,9 +552,12 @@ export function Page({
             if (!u.docChanged) return;
             saver?.changed();
             // The outline follows the text, a moment after typing; at once
-            // after an edit from the map, which waits to show the new box.
+            // after an edit from the map or a used option, which wait to show the new box.
             const fromMap = u.transactions.some(
-              (t) => t.isUserEvent("input.map") || t.isUserEvent("delete.map"),
+              (t) =>
+                t.isUserEvent("input.map") ||
+                t.isUserEvent("delete.map") ||
+                t.isUserEvent("input.option"),
             );
             clearTimeout(sectionsTimer);
             sectionsTimer = setTimeout(

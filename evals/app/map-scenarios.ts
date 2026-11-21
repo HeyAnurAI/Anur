@@ -1185,4 +1185,62 @@ export const MAP_SCENARIOS: Scenario[] = [
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },
+  {
+    name: "use-shows-at-once",
+    about: "Add all and Keep show at once: the cards, the page and the map don't wait on the app",
+    folder: { open: "Roadmap.md", files: { "Roadmap.md": ROADMAP } },
+    async run(s, check) {
+      await s.select("Later");
+      await s.ask(
+        "What parts should Later have? Give me three parts that can all belong, to add as sections.",
+      );
+      const add = s.win.locator(".think-more", { hasText: "Add all" });
+      if ((await add.count()) === 0) {
+        check("offered", false, "Parts offered with Add all");
+        return;
+      }
+      await add.first().click();
+      await s.win.waitForTimeout(150);
+      const shown = await s.win.evaluate(() => ({
+        inDoc: [...document.querySelectorAll(".think-offer.used")].length,
+        all: [...document.querySelectorAll(".think-offer")].length,
+      }));
+      check("cards-at-once", shown.inDoc >= 3, "Within 0.15 s every part says In the doc", shown);
+      const titles = await s.win.evaluate(() =>
+        [...document.querySelectorAll(".think-offer.used .think-offer-name")].map((e) =>
+          e.textContent.trim(),
+        ),
+      );
+      const boxes = (await sectionRects(s)).map((r) => r.name);
+      const onMap = titles.filter((t) => boxes.includes(t));
+      check(
+        "map-at-once",
+        titles.length > 0 && onMap.length === titles.length,
+        "Within 0.15 s each is a box on the map",
+        { titles, onMap },
+      );
+      await s.win.waitForTimeout(2000);
+      const file = await s.file();
+      check(
+        "in-file",
+        titles.every((t) => file.includes(`### ${t}`)),
+        "Each is a section in the doc",
+        titles,
+      );
+
+      await s.ask(
+        "Maybe these parts should become Linear issues later? Not sure yet: note it as a decision for me to keep or not.",
+      );
+      const keep = s.win.locator(".think-offer-actions .think-button.primary", { hasText: "Keep" });
+      if ((await keep.count()) === 0) {
+        check("proposed", false, "A decision is proposed with Keep");
+        return;
+      }
+      await keep.last().click();
+      await s.win.waitForTimeout(150);
+      const kept = await s.win.evaluate(() => document.querySelectorAll(".think-decided").length);
+      check("keep-at-once", kept >= 1, "Within 0.15 s the decision shows as kept", kept);
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
 ];
