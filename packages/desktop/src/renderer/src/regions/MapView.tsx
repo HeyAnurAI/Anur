@@ -77,8 +77,8 @@ export function MapView({
   onSelect: (index: number) => void;
   /** Add a section named `name` under the section at `parent`; returns its heading path. */
   onAddSection: (parent: number, name: string) => string[] | null;
-  /** Delete the section at `index` with everything under it; false when it can't be. */
-  onDelete: (index: number) => boolean;
+  /** Delete the section at `index` with everything under it; with `onlyIfEmpty`, only an empty one. */
+  onDelete: (index: number, onlyIfEmpty?: boolean) => "deleted" | "not-empty" | "failed";
   /** Rename the section at `index`: its heading in the doc changes, so the page follows. */
   onRename: (index: number, name: string) => void;
   /** Move the section at `index` among its siblings, so the page reads as the map does. */
@@ -1156,18 +1156,15 @@ export function MapView({
       e.preventDefault();
       const s = tree.sections[selected];
       if (!s || selected === 0) return;
-      const empty =
-        !tree.sections.some((x) => x.parent === selected) && !bodyOf(docText(), s).trim();
-      if (!empty) {
+      // Empty or not is read from the page as it is now, not the map's tree.
+      const done = onDelete(selected, true);
+      if (done === "not-empty")
         setNote(
           `${s.path.at(-1) ?? "This section"} has text or sections under it: remove it on the page`,
         );
-        return;
-      }
-      const parent = s.parent ?? 0;
-      if (onDelete(selected)) {
+      if (done === "deleted") {
         record({ kind: "doc" });
-        onSelect(parent);
+        onSelect(s.parent ?? 0);
       }
       return;
     }
@@ -1618,7 +1615,7 @@ export function MapView({
                         setRenaming(null);
                         setFreshIndex(null);
                         // A section a key just made, left as it was: taken back out.
-                        if (fresh && onDelete(b.index)) {
+                        if (fresh && onDelete(b.index) === "deleted") {
                           record({ kind: "doc" });
                           onSelect(tree.sections[b.index]?.parent ?? 0);
                         }

@@ -951,4 +951,56 @@ export const MAP_SCENARIOS: Scenario[] = [
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },
+  {
+    name: "map-delete-after-add",
+    about:
+      "A section added on the map, then the empty one above it deleted at once: it goes; one with text says so",
+    folder: {
+      open: "Plan.md",
+      files: { "Plan.md": "# Plan\n\n## One\n\n## Keep\n\nSome text.\n" },
+    },
+    async run(s, check) {
+      const press = (k: string) => s.win.keyboard.press(k);
+      for (let round = 0; round < 3; round++) {
+        await s.win.locator(".map-box", { hasText: "One" }).first().click();
+        await press("Enter");
+        await s.win.waitForTimeout(300);
+        await s.win.keyboard.type(`Two${String(round)}`);
+        // At once, as a quick person does: name it, pick the one above, delete.
+        await press("Enter");
+        await s.win.locator(".map-box", { hasText: "One" }).first().click();
+        await press("Backspace");
+        await s.win.waitForTimeout(800);
+        const t = await s.file();
+        check(
+          `deleted-${String(round)}`,
+          !t.includes("## One") && t.includes(`## Two${String(round)}`) && t.includes("Some text."),
+          "The empty section above goes; the new one and the rest stay",
+          h2s(t),
+        );
+        const notes = await s.win.evaluate(() =>
+          document.body.innerText.includes("has text or sections under it"),
+        );
+        check(`no-note-${String(round)}`, !notes, 'No "has text" note for an empty section');
+        // Back as it was for the next round.
+        const reset = t.replace(`## Two${String(round)}`, "## One");
+        await writeFile(path.join(s.space, "Plan.md"), reset);
+        await s.win.waitForTimeout(1500);
+      }
+      const before = await s.file();
+      await s.win.locator(".map-box", { hasText: "Keep" }).first().click();
+      await press("Backspace");
+      await s.win.waitForTimeout(800);
+      check(
+        "keeps-text",
+        (await s.file()) === before,
+        "A section with text isn't deleted from the map",
+      );
+      const said = await s.win.evaluate(() =>
+        document.body.innerText.includes("has text or sections under it"),
+      );
+      check("says-why", said, "It says why: remove it on the page");
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
 ];

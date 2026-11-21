@@ -1,6 +1,6 @@
 import { buildSectionTree } from "@anur/core";
 import { describe, expect, it } from "vitest";
-import { moveSibling } from "./section-move.ts";
+import { moveSibling, sameIn } from "./section-move.ts";
 
 const DOC = `# Plan
 
@@ -82,5 +82,35 @@ describe("moving a section among its siblings", () => {
     );
     expect(moveSibling(DOC, spans, 1, 1)).toBeNull();
     expect(moveSibling(DOC, spans, 0, 3)).toBeNull();
+  });
+});
+
+describe("finding a section the map knew in the page as it is now", () => {
+  const tree = (t: string) => buildSectionTree(t, { fileName: "Plan.md" });
+  const was = tree("# Plan\n\n## One\n");
+  const now = tree("# Plan\n\n## Fresh\n\n## One\n\n## New section\n");
+
+  it("follows a section past ones added before it", () => {
+    const one = was.sections.findIndex((s) => s.path.at(-1) === "One");
+    const at = sameIn(was, now, one);
+    expect(at === null ? null : now.sections[at]?.path).toEqual(["Plan", "One"]);
+  });
+
+  it("with the old ranges, a section just above a new sibling would hold it", () => {
+    // What the map saw before: One runs to the end, over the sibling added since.
+    const one = was.sections.findIndex((s) => s.path.at(-1) === "One");
+    const old = was.sections[one]?.subtreeRange;
+    const text = "# Plan\n\n## One\n\n## New section\n";
+    expect(text.slice(old?.from ?? 0)).toContain("## One");
+    const fresh = tree(text);
+    const at = sameIn(was, fresh, one);
+    const s = at === null ? undefined : fresh.sections[at];
+    expect(s && text.slice(s.subtreeRange.from, s.subtreeRange.to)).toBe("## One\n\n");
+  });
+
+  it("tells same-named sections apart by order, and is null for one that's gone", () => {
+    const two = tree("# Plan\n\n## Notes\n\n## Notes\n");
+    expect(sameIn(two, two, 2)).toBe(2);
+    expect(sameIn(two, tree("# Plan\n\n## Notes\n"), 2)).toBeNull();
   });
 });

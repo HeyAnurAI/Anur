@@ -24,7 +24,7 @@ interface Page {
   screenshot(o: { path: string }): Promise<unknown>;
   evaluate<R>(fn: () => R | Promise<R>): Promise<R>;
   evaluate<R, A>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R>;
-  keyboard: { press(key: string): Promise<void> };
+  keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
   mouse: {
     move(x: number, y: number): Promise<void>;
     down(): Promise<void>;
