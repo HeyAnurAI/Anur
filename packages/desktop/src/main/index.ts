@@ -97,7 +97,8 @@ import { HomeVersions } from "./folder/home-versions.ts";
 import { sectionCommits } from "./folder/git-history.ts";
 import { suggestMatch } from "./folder/orphans.ts";
 import { notePerson, peopleIn, personName } from "./folder/people.ts";
-import { Plugins, inICloud } from "./plugins/plugins.ts";
+import { Plugins } from "./plugins/plugins.ts";
+import { inICloud } from "./folder/icloud.ts";
 import { CommittedDecisions, personIn } from "./committed-decisions.ts";
 import { publicRepoFor } from "./public-repo.ts";
 import { writeShim } from "./pre-commit-shim.ts";
@@ -1764,7 +1765,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       on: folder ? await plugins.onIn(folder.path) : [],
       autoUpdate: appSettings.get().autoUpdatePlugins,
       error,
-      inICloud: folder ? inICloud(folder.path) : false,
+      inICloud: folder ? await inICloud(folder.path) : false,
     };
   },
   "market:install": async ({ id }, { webContentsId }) => {

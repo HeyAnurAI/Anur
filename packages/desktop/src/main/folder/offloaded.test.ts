@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, open, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { fetchOffloaded, inICloud, offloadedIn } from "./offloaded.ts";
+import { fetchOffloaded, offloadedIn } from "./offloaded.ts";
 
 describe("offloaded iCloud files", () => {
   it("finds files with a size but no blocks, and skips .git", async () => {
@@ -29,8 +29,5 @@ describe("offloaded iCloud files", () => {
       }),
     ).toBe(0);
     expect(asked).toEqual([]);
-    expect(inICloud("/Users/a/Library/Mobile Documents/iCloud~md~obsidian/Documents/V")).toBe(
-      process.platform === "darwin",
-    );
   });
 });

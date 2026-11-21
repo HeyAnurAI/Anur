@@ -12,6 +12,7 @@ import {
   type Value,
 } from "./folder-config.ts";
 import { PluginRuntime, loadModule, runWith } from "./runtime.ts";
+import { inICloud } from "../folder/icloud.ts";
 
 /**
  * Downloaded plugins in the app (Plugins and Git mock): the marketplace's
@@ -34,9 +35,6 @@ export type PluginsDeps = {
   /** The key the feed must be signed with; Anur's own unless a test brings one. */
   key?: string;
 };
-
-export const inICloud = (folder: string) =>
-  folder.includes(`${path.sep}Library${path.sep}Mobile Documents${path.sep}`);
 
 export class Plugins {
   readonly store: PluginStore;
@@ -159,7 +157,7 @@ export class Plugins {
     const person = await this.d.person(folder);
     const host = {
       folder,
-      inICloud: inICloud(folder),
+      inICloud: await inICloud(folder),
       person,
       path: this.d.path,
       setting: ((key: string) => this.value(folder, p, key)) as PluginContext["setting"],
