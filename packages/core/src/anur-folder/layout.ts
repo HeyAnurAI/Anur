@@ -16,7 +16,7 @@ import { FORMAT_VERSION } from "../format.ts";
  *     snapshots/<hash>
  *     snapshots/deleted/<device>.jsonl
  *     docs/<doc>/ids/<device>.jsonl
- *     docs/<doc>/layout/<device>.json
+ *     docs/<doc>/layout/<device>.offsets.json
  *     docs/<doc>/threads/<thread>/<device>.jsonl
  *     docs/<doc>/inputs/<device>.jsonl
  *     docs/<doc>/previews/<device>/<preview>.json
@@ -57,7 +57,7 @@ export const anurPaths = {
   ids: (doc: string, device: string) =>
     `docs/${seg("doc", doc)}/ids/${seg("device", device)}.jsonl`,
   layout: (doc: string, device: string) =>
-    `docs/${seg("doc", doc)}/layout/${seg("device", device)}.json`,
+    `docs/${seg("doc", doc)}/layout/${seg("device", device)}.offsets.json`,
   thread: (doc: string, thread: string, device: string) =>
     `docs/${seg("doc", doc)}/threads/${seg("thread", thread)}/${seg("device", device)}.jsonl`,
   inputs: (doc: string, device: string) =>

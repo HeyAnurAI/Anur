@@ -1,5 +1,6 @@
 export {
-  MapLayoutFile,
+  MapOffsetsFile,
+  mergeOffsets,
   boxSize,
   keptSides,
   mindLayout,

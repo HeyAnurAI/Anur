@@ -1355,10 +1355,11 @@ export const ipcContract = {
         path: z.string().max(4096),
         text: z.string(),
         positions: z
+          // How far each box is from where the layout puts it; null puts it back.
           .record(z.string().max(200), z.object({ x: z.number(), y: z.number() }).nullable())
           .refine((r) => Object.keys(r).length <= 5000),
-        /** What placed them, for the log: a drag, Tidy, an undo, or the map keeping boxes still. */
-        why: z.enum(["move", "tidy", "undo", "keep"]).optional(),
+        /** What placed them, for the log: a drag, Tidy or an undo. */
+        why: z.enum(["move", "tidy", "undo"]).optional(),
       })
       .strict(),
     response: z.object({ ok: z.boolean() }),

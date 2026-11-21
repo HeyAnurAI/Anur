@@ -157,17 +157,17 @@ describe("the doc map's boxes", () => {
     expect(section?.laneH).toBeGreaterThan(0);
   });
 
-  it("puts a moved section where it was put, its choices moving with it", () => {
+  it("moves a section by its offset from the layout, its choices with it", () => {
     const threads = [thread("a", PRICING, [options(["x"])])];
     const before = boxes({ threads });
     const was = before.find((b) => b.id === pricing);
     const opt = before.find((b) => b.id === "o:x");
-    const after = boxes({ threads, moved: { [pricing]: { x: 900, y: 40 } } });
+    const after = boxes({ threads, moved: { [pricing]: { x: 120, y: 40 } } });
     const now = after.find((b) => b.id === pricing);
-    expect(now).toMatchObject({ x: 900, y: 40, shifted: true });
+    expect(now).toMatchObject({ x: (was?.x ?? 0) + 120, y: (was?.y ?? 0) + 40, shifted: true });
     const moved = after.find((b) => b.id === "o:x");
-    expect(moved?.x).toBeCloseTo((opt?.x ?? 0) + 900 - (was?.x ?? 0));
-    expect(moved?.y).toBeCloseTo((opt?.y ?? 0) + 40 - (was?.y ?? 0));
+    expect(moved?.x).toBeCloseTo((opt?.x ?? 0) + 120);
+    expect(moved?.y).toBeCloseTo((opt?.y ?? 0) + 40);
   });
 
   it("hands back each branch's side, so the next layout keeps it", () => {

@@ -768,8 +768,12 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       if (!top || !low || col.length < 2) return;
 
+      // Measured just before each drag: the view can still settle after opening.
+      const now = async (name: string) => (await sectionRects(s)).find((r) => r.name === name);
       // Sideways only: crosses nothing, so the page stays.
-      const line0 = await dragTo(s, top, 140, top.y);
+      const topNow = (await now(top.name)) ?? top;
+      // Outward, away from the title.
+      const line0 = await dragTo(s, topNow, topNow.x < topNow.tx ? -140 : 140, topNow.y);
       check("sideways-no-line", !line0, "Dragging sideways shows no drop line");
       check(
         "sideways-same",
@@ -777,7 +781,9 @@ export const MAP_SCENARIOS: Scenario[] = [
         "Dragging sideways leaves the page as it was",
       );
 
-      const line = await dragTo(s, low, 0, top.y - top.h - 12);
+      const lowAt = (await now(low.name)) ?? low;
+      const topAt = (await now(top.name)) ?? top;
+      const line = await dragTo(s, lowAt, 0, topAt.y - topAt.h - 12);
       await s.win.mouse.move(5, 5);
       await s.win.waitForTimeout(1500);
       await s.shot("reordered");
@@ -818,14 +824,18 @@ export const MAP_SCENARIOS: Scenario[] = [
         "Now keeps its subsections under it",
       );
       const rel = (r: Rect | undefined) => (r ? { x: r.x - r.tx, y: r.y - r.ty } : null);
-      const want = top.y - top.h - 12 - top.ty;
+      await s.win.waitForTimeout(500);
       const dropped = rel((await sectionRects(s)).find((r) => r.name === low.name));
       const side = rel((await sectionRects(s)).find((r) => r.name === top.name));
       check(
-        "stays-put",
-        !!dropped && Math.abs(dropped.y - want) < 16,
-        "The box stays where it was dropped",
-        dropped && Math.round(dropped.y - want),
+        "slots-in",
+        !!dropped &&
+          !!side &&
+          Math.abs(dropped.x - (low.x - low.tx)) < 4 &&
+          dropped.y < side.y &&
+          side.y - dropped.y < 90,
+        "The box slides into its new slot, just above the one it now comes before",
+        { dropped, before: side },
       );
       await s.key("Meta+z");
       check(
@@ -1134,34 +1144,18 @@ export const MAP_SCENARIOS: Scenario[] = [
         "The new section sits right below 2. Messaging",
         made && msgNow && { dx: Math.round(made.x - msgNow.x), dy: Math.round(made.y - msgNow.y) },
       );
-      const above = [
-        "0. Which Product",
-        "1. Who to Give It To",
-        "2. Messaging",
-        "Ship First Version",
-        "GTM",
-      ];
-      const moved = above.filter((n) => {
-        const a = before.find((r) => r.name === n);
-        const b = after.find((r) => r.name === n);
-        return (
-          !a ||
-          !b ||
-          Math.abs(a.y - a.ty - (b.y - b.ty)) > 2 ||
-          Math.abs(a.x - a.tx - (b.x - b.tx)) > 2
-        );
-      });
-      const rel = (n: string, l: Rect[]) => {
-        const r = l.find((x) => x.name === n);
-        return r ? [Math.round(r.x - r.tx), Math.round(r.y - r.ty)] : null;
-      };
+      // Centred under its parent: the siblings above may slide, but keep their column and order.
+      const kin = ["0. Which Product", "1. Who to Give It To", "2. Messaging", "3. Pricing"].map(
+        (n) => after.find((r) => r.name === n),
+      );
       check(
-        "above-stays",
-        moved.length === 0,
-        "The boxes above it stay where they were",
-        moved.map(
-          (n) => `${n}: ${JSON.stringify(rel(n, before))} → ${JSON.stringify(rel(n, after))}`,
+        "siblings-in-order",
+        kin.every(
+          (r, i) =>
+            !!r && Math.abs(r.x - (kin[0]?.x ?? 0)) < 4 && (i === 0 || r.y > (kin[i - 1]?.y ?? 0)),
         ),
+        "The siblings stay in one column, in order, the new one last",
+        kin.map((r) => r && [Math.round(r.x - r.tx), Math.round(r.y - r.ty)]),
       );
       const all = await s.win.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>(".map-box")].map((b) => {

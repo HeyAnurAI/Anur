@@ -12,7 +12,7 @@ import type { InkStroke, PreviewView, ThreadView } from "../../../shared/ipc-con
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { choiceActs } from "../layout/map-acts.ts";
-import { clustersOf, makeRoom, sizeOf } from "../layout/map-room.ts";
+import { useTweened } from "../layout/use-tweened.ts";
 import { dropSlot, type Drop } from "../layout/map-reorder.ts";
 import { keysOf, mapBoxes, type ActionState, type Box, type Pos } from "../layout/map-boxes.ts";
 import { mapSkeleton } from "../layout/map-drawing.ts";
@@ -398,7 +398,7 @@ export function MapView({
       document.fonts.removeEventListener("loadingdone", again);
     };
   }, []);
-  const boxes = useMemo(
+  const laid = useMemo(
     () =>
       mapBoxes({
         tree,
@@ -436,103 +436,12 @@ export function MapView({
     ],
   );
 
+  // Drawn sliding to their places, except under a drag or as the map first draws.
+  const boxes = useTweened(laid, drag !== null || !loaded);
   const byId = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes]);
   useEffect(() => {
     if (loaded && boxes.length > 0) startupMark("map drawn");
   }, [loaded, boxes.length]);
-
-  // Sections stay where they were drawn: when the layout would move one only because
-  // something else changed (a new section, a thread's choices), it's kept in place,
-  // and a new one goes to the first free spot below where the layout puts it. Tidy,
-  // a drag or an undo re-lays them, and that becomes the place kept.
-  // A section making room slides there over a moment, its cards and lines with it.
-  const gliding = useRef(new Set<string>());
-  const glide = (id: string, from: Pos, to: Pos) => {
-    gliding.current.add(id);
-    const start = performance.now();
-    const step = (now: number) => {
-      const t = Math.min(1, (now - start) / 220);
-      const e = 1 - (1 - t) ** 3;
-      const at = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e };
-      setMoved((m) => ({ ...m, [id]: at }));
-      if (t < 1) requestAnimationFrame(step);
-      else {
-        drawnAt.current.set(id, to);
-        gliding.current.delete(id);
-      }
-    };
-    requestAnimationFrame(step);
-  };
-
-  const drawnAt = useRef(new Map<string, Pos>());
-  /** Re-laid on purpose: what's drawn until this moment is the place kept. */
-  const settleUntil = useRef(0);
-  const relayout = useRef(true);
-  /** Each section's cluster size when last drawn, to tell when cards arrive. */
-  const sizes = useRef(new Map<string, number>());
-  useLayoutEffect(() => {
-    if (!loaded || drag) return;
-    const sections = boxes.filter((b) => b.kind === "section");
-    // Opening or Tidy: the map settles for a moment (its
-    // threads, fonts and measured heights arrive) before anything is held in place.
-    if (relayout.current) {
-      relayout.current = false;
-      settleUntil.current = Date.now() + 1500;
-    }
-    if (Date.now() < settleUntil.current) {
-      drawnAt.current = new Map(sections.map((b) => [b.id, { x: b.x, y: b.y }]));
-      sizes.current = new Map(clustersOf(boxes, {}).map((c) => [c.id, sizeOf(c)]));
-      return;
-    }
-    const keep: Record<string, Pos> = {};
-    for (const b of sections) {
-      const was = drawnAt.current.get(b.id);
-      if (!was || gliding.current.has(b.id)) continue;
-      if (Math.abs(was.x - b.x) > 0.5 || Math.abs(was.y - b.y) > 0.5) keep[b.id] = was;
-    }
-    // A new section goes by a neighbour as drawn (its sibling above, else below, else its
-    // parent), as far off it as the layout puts it; what's in the way makes room.
-    const fresh = sections.filter((b) => !drawnAt.current.has(b.id));
-    for (const b of fresh) {
-      const kin = sections.filter((o) => o.parent === b.parent && o.side === b.side && o !== b);
-      const drawn = (o: Box) => drawnAt.current.has(o.id);
-      const above = kin
-        .filter((o) => o.index < b.index && drawn(o))
-        .sort((x, y) => y.index - x.index)[0];
-      const below = kin
-        .filter((o) => o.index > b.index && drawn(o))
-        .sort((x, y) => x.index - y.index)[0];
-      const anchor = above ?? below ?? sections.find((o) => o.id === b.parent && drawn(o));
-      const at = anchor ? (keep[anchor.id] ?? drawnAt.current.get(anchor.id)) : undefined;
-      if (!anchor || !at) continue;
-      // Clear of the sibling it sits by, by the room-making's own gap, so nothing there moves.
-      const clear = (anchor.h + b.h) / 2 + 12;
-      const dy =
-        anchor === above
-          ? Math.max(b.y - anchor.y, clear)
-          : anchor === below
-            ? Math.min(b.y - anchor.y, -clear)
-            : b.y - anchor.y;
-      const to = { x: at.x + b.x - anchor.x, y: at.y + dy };
-      if (Math.abs(to.x - b.x) > 0.5 || Math.abs(to.y - b.y) > 0.5) keep[b.id] = to;
-    }
-    // Cards arriving on a section: the sections in their way slide apart.
-    const clusters = clustersOf(boxes, keep);
-    const grew = new Set([
-      ...clusters.filter((c) => (sizes.current.get(c.id) ?? Infinity) < sizeOf(c)).map((c) => c.id),
-      ...fresh.map((b) => b.id),
-    ]);
-    sizes.current = new Map(clusters.map((c) => [c.id, sizeOf(c)]));
-    const slides: Record<string, Pos> = {};
-    for (const [id, dy] of grew.size > 0 ? makeRoom(clusters, grew) : []) {
-      const b = sections.find((x) => x.id === id);
-      if (b) slides[id] = { x: keep[id]?.x ?? b.x, y: (keep[id]?.y ?? b.y) + dy };
-    }
-    drawnAt.current = new Map(sections.map((b) => [b.id, keep[b.id] ?? { x: b.x, y: b.y }]));
-    if (Object.keys(keep).length > 0) setMoved((m) => ({ ...m, ...keep }));
-    if (Object.keys({ ...keep, ...slides }).length > 0) save({ ...keep, ...slides }, "keep");
-    for (const [id, to] of Object.entries(slides)) glide(id, drawnAt.current.get(id) ?? to, to);
-  }, [boxes, loaded, drag]);
 
   // A box's drawn height, by section index: a name that wraps makes it taller than
   // the layout's estimate, and the lane under it must start below it.
@@ -575,16 +484,20 @@ export function MapView({
     if (!want) return;
     const s = tree.sections.find((x) => samePath(x.path, want.path));
     const id = s ? ids.get(keys[s.index] ?? "") : undefined;
-    if (!s || !id) return;
+    const laidAt = laid.find((b) => b.id === id);
+    if (!s || !id || !laidAt) return;
     placeNew.current = null;
-    setMoved((m) => ({ ...m, [id]: want.at }));
+    // Kept as how far from where the layout puts it, as a drag is.
+    const off = { x: want.at.x - laidAt.x, y: want.at.y - laidAt.y };
+    setMoved((m) => ({ ...m, [id]: off }));
     void anur.call("map:save", {
       path: docPath,
       text: textNow.current(),
-      positions: { [id]: want.at },
+      positions: { [id]: off },
+      why: "move",
     });
     onSelect(s.index);
-  }, [tree, ids, keys, docPath, onSelect]);
+  }, [tree, ids, keys, docPath, onSelect, laid]);
 
   // Start with the title in the middle, everything in view.
   useEffect(() => {
@@ -827,7 +740,7 @@ export function MapView({
   }, []);
 
   const save = useCallback(
-    (positions: Record<string, Pos | null>, why: "move" | "tidy" | "undo" | "keep") => {
+    (positions: Record<string, Pos | null>, why: "move" | "tidy" | "undo") => {
       void anur.call("map:save", { path: docPath, text: textNow.current(), positions, why });
     },
     [docPath],
@@ -836,7 +749,6 @@ export function MapView({
   /** Put boxes at `positions` (null: back in the layout), as one step to undo. */
   const place = (positions: Record<string, Pos | null>, why: "move" | "tidy" | "undo" = "move") => {
     placedN.current++;
-    relayout.current = true;
     setMoved((m) => {
       const next = { ...m };
       for (const [id, p] of Object.entries(positions)) {
@@ -1039,9 +951,12 @@ export function MapView({
       setDrag(null);
       setDropLine(null);
       if (!moving) return;
-      const at = { x: b.x + (ev.clientX - start.x) / z, y: b.y + (ev.clientY - start.y) / z };
-      const drop = writable ? dropSlot(boxes, b.id, at.y) : null;
-      moveBoxes({ [b.id]: at }, !!drop);
+      const dx = (ev.clientX - start.x) / z;
+      const dy = (ev.clientY - start.y) / z;
+      const drop = writable ? dropSlot(boxes, b.id, b.y + dy) : null;
+      // Reordered, it slides into its new slot; else it keeps how far it was moved.
+      const was = moved[b.id] ?? { x: 0, y: 0 };
+      moveBoxes({ [b.id]: drop ? null : { x: was.x + dx, y: was.y + dy } }, !!drop);
       if (drop) onMoveSection(b.index, drop);
     };
     window.addEventListener("pointermove", move);
@@ -1198,7 +1113,8 @@ export function MapView({
     const now = byId.get(idOf(selected));
     if (!now) return;
     if (e.shiftKey) {
-      moveBoxes({ [now.id]: { x: now.x + ux * 16, y: now.y + uy * 16 } });
+      const was = moved[now.id] ?? { x: 0, y: 0 };
+      moveBoxes({ [now.id]: { x: was.x + ux * 16, y: was.y + uy * 16 } });
       return;
     }
     let best: Box | null = null;

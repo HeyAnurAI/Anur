@@ -1,17 +1,19 @@
-import { mkdir, readdir } from "node:fs/promises";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { ANUR_DIR, MapLayoutFile, anurPaths, type DocId } from "@anur/core";
+import { ANUR_DIR, MapOffsetsFile, anurPaths, mergeOffsets, type DocId } from "@anur/core";
 import { writeFileAtomic } from "../../vault/anur-folder.ts";
 import { readFile } from "../../vault/anur-copy.ts";
 
 /**
- * Where a person put boxes on a doc's map (task 7), in
- * `.anur/docs/<doc>/layout/<device>.json`, by section ID. Each device writes
- * its own file; reading takes each section's position from the newest file
- * that has one, so a box moved on another machine shows here too.
+ * How far people moved boxes on a doc's map from where the layout puts them
+ * (task 7), in `.anur/docs/<doc>/layout/<device>.offsets.json`, by box ID.
+ * Shared by everyone on the folder: each box takes the newest entry on any
+ * device. Each device writes only its own file.
  */
 
-type Position = { x: number; y: number };
+type Offset = { x: number; y: number };
+
+const OFFSETS = ".offsets.json";
 
 export class MapLayouts {
   constructor(
@@ -20,21 +22,17 @@ export class MapLayouts {
   ) {}
 
   private dir(doc: DocId) {
-    return path.join(this.folder, ANUR_DIR, anurPaths.doc(doc), "layout");
+    return path.join(this.folder, ANUR_DIR, path.dirname(anurPaths.layout(doc, this.device)));
   }
 
-  async read(doc: DocId): Promise<Record<string, Position>> {
-    let names: string[];
-    try {
-      names = (await readdir(this.dir(doc))).filter((n) => n.endsWith(".json"));
-    } catch {
-      return {};
-    }
-    const files = (
-      await Promise.all(
-        names.map(async (n) => {
+  private async files(doc: DocId): Promise<MapOffsetsFile[]> {
+    const names = await readdir(this.dir(doc)).catch(() => [] as string[]);
+    const read = await Promise.all(
+      names
+        .filter((n) => n.endsWith(OFFSETS))
+        .map(async (n) => {
           try {
-            const parsed = MapLayoutFile.safeParse(
+            const parsed = MapOffsetsFile.safeParse(
               JSON.parse(await readFile(path.join(this.dir(doc), n), "utf8")),
             );
             return parsed.success ? parsed.data : null;
@@ -42,32 +40,36 @@ export class MapLayouts {
             return null;
           }
         }),
-      )
-    ).filter((f): f is MapLayoutFile => f !== null);
-    files.sort((a, b) => a.at.localeCompare(b.at));
-    return Object.assign({}, ...files.map((f) => f.positions)) as Record<string, Position>;
+    );
+    return read.filter((f): f is MapOffsetsFile => f !== null);
   }
 
-  /** This device's positions are now `positions`; null for a section puts its box back in the layout. */
-  async write(doc: DocId, positions: Record<string, Position | null>): Promise<void> {
+  /** Each moved box's offset, as everyone left it. */
+  async read(doc: DocId): Promise<Record<string, Offset>> {
+    return mergeOffsets(await this.files(doc));
+  }
+
+  /** Boxes moved to `offsets` now; null puts a box back in the layout for everyone. */
+  async write(doc: DocId, offsets: Record<string, Offset | null>): Promise<void> {
     const file = path.join(this.folder, ANUR_DIR, anurPaths.layout(doc, this.device));
-    let mine: Record<string, Position> = {};
+    let boxes: MapOffsetsFile["boxes"] = {};
     try {
-      const parsed = MapLayoutFile.safeParse(JSON.parse(await readFile(file, "utf8")));
-      if (parsed.success) mine = parsed.data.positions;
+      const parsed = MapOffsetsFile.safeParse(JSON.parse(await readFile(file, "utf8")));
+      if (parsed.success) boxes = parsed.data.boxes;
     } catch {
       // No file yet.
     }
-    for (const [id, p] of Object.entries(positions)) {
-      if (p === null) Reflect.deleteProperty(mine, id);
-      else mine[id] = { x: Math.round(p.x), y: Math.round(p.y) };
-    }
-    const out = MapLayoutFile.parse({
-      at: new Date().toISOString(),
-      dev: this.device,
-      positions: mine,
-    });
+    const at = new Date().toISOString();
+    for (const [id, p] of Object.entries(offsets))
+      boxes[id] =
+        p === null ? { at, cleared: true } : { at, x: Math.round(p.x), y: Math.round(p.y) };
+    const out = MapOffsetsFile.parse({ v: 2, dev: this.device, boxes });
     await mkdir(path.dirname(file), { recursive: true });
     await writeFileAtomic(file, `${JSON.stringify(out, null, 1)}\n`);
+    // Places kept before offsets (whole-map spots) mean nothing to this layout.
+    const old = (await readdir(this.dir(doc)).catch(() => [] as string[])).filter(
+      (n) => n.endsWith(".json") && !n.endsWith(OFFSETS),
+    );
+    await Promise.all(old.map((n) => rm(path.join(this.dir(doc), n), { force: true })));
   }
 }
