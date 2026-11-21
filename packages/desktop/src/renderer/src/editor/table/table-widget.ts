@@ -19,6 +19,19 @@ import {
   width,
 } from "./table-model.ts";
 import { anur } from "../../bridge.ts";
+import {
+  type Cells,
+  cellsBetween,
+  cleared,
+  columnCells,
+  copyOf,
+  holds,
+  rowCells,
+  wholeColumns,
+  wholeRows,
+  withoutColumns,
+  withoutRows,
+} from "./table-cells.ts";
 
 /**
  * A table edited in place (task 2.9). Each cell is typed into directly, as
@@ -294,10 +307,79 @@ function apply(wrap: HTMLElement, action: Action, row: number, col: number) {
 function wire(wrap: HTMLElement, view: EditorView, addRow: HTMLElement, addCol: HTMLElement) {
   const current = () => live.get(wrap)?.table;
 
+  // Cells picked by dragging across them, or by Select row or column: the
+  // table, not a cell, has focus, so keys act on the block.
+  let picked: Cells | null = null;
+  wrap.tabIndex = -1;
+  const paint = () => {
+    wrap.classList.toggle("picking", picked !== null);
+    for (const cell of cellsOf(wrap)) {
+      const { row, col } = position(cell);
+      cell.classList.toggle("cm-lp-picked", picked !== null && holds(picked, row, col));
+    }
+  };
+  const pick = (cells: Cells | null) => {
+    picked = cells;
+    if (cells) {
+      window.getSelection()?.removeAllRanges();
+      if (document.activeElement !== wrap) wrap.focus({ preventScroll: true });
+    }
+    paint();
+  };
+  const copyPicked = () => {
+    const t = current();
+    if (!picked || !t) return;
+    void anur.call("clipboard:write", copyOf(t, picked));
+  };
+  const clearPicked = () => {
+    const t = current();
+    if (!picked || !t) return;
+    commit(wrap, cleared(t, picked), "delete.table");
+    paint();
+  };
+
   // A link in a cell that isn't being edited is followed, not typed into.
+  // Pressed in a cell, a drag into another picks the cells between.
+  let from: { row: number; col: number } | null = null;
   wrap.addEventListener("mousedown", (e) => {
     const cell = (e.target as HTMLElement).closest<HTMLElement>("[data-row]");
     followLinkIn(view, e, cell);
+    if (e.button !== 0 || !cell) return;
+    if (picked) pick(null);
+    from = position(cell);
+  });
+  wrap.addEventListener("mousemove", (e) => {
+    if (!from || (e.buttons & 1) === 0) {
+      from = null;
+      return;
+    }
+    const cell = (e.target as HTMLElement).closest<HTMLElement>("[data-row]");
+    if (!cell) return;
+    const here = position(cell);
+    if (!picked && here.row === from.row && here.col === from.col) return;
+    e.preventDefault();
+    pick(cellsBetween(from, here));
+  });
+  window.addEventListener("mouseup", () => {
+    from = null;
+  });
+  wrap.addEventListener("focusout", (e) => {
+    if (e.target === wrap && !wrap.contains(e.relatedTarget as Node | null)) pick(null);
+  });
+  wrap.addEventListener("keydown", (e) => {
+    if (!picked || e.target !== wrap) return;
+    const mod = e.metaKey || e.ctrlKey;
+    const key = e.key.toLowerCase();
+    if (e.key === "Escape") pick(null);
+    else if (e.key === "Backspace" || e.key === "Delete") clearPicked();
+    else if (mod && key === "c") copyPicked();
+    else if (mod && key === "x") {
+      copyPicked();
+      clearPicked();
+    } else if (mod && key === "z") (e.shiftKey ? redo : undo)(view);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
   });
 
   wrap.addEventListener("focusin", (e) => {
@@ -382,9 +464,21 @@ function wire(wrap: HTMLElement, view: EditorView, addRow: HTMLElement, addCol: 
     e.preventDefault();
     const { row, col } = position(cell);
     const a = t.align[col];
+    const block = picked && holds(picked, row, col) ? picked : null;
+    const several = (n: number) => (n > 1 ? "s" : "");
     void anur
       .call("menu:popup", {
         items: [
+          ...(block
+            ? [
+                { id: "copy-cells", label: "Copy" },
+                { id: "clear-cells", label: "Clear cells" },
+                { separator: true as const },
+              ]
+            : []),
+          { id: "select-row", label: "Select row" },
+          { id: "select-col", label: "Select column" },
+          { separator: true },
           { id: "row-above", label: "Insert row above", enabled: row > 0 },
           { id: "row-below", label: "Insert row below" },
           { id: "col-left", label: "Insert column left" },
@@ -394,13 +488,40 @@ function wire(wrap: HTMLElement, view: EditorView, addRow: HTMLElement, addCol: 
           { id: "align-center", label: "Align column centre", checked: a === "center" },
           { id: "align-right", label: "Align column right", checked: a === "right" },
           { separator: true },
-          { id: "delete-row", label: "Delete row", enabled: row > 0 },
-          { id: "delete-col", label: "Delete column", enabled: width(t) > 1 },
+          ...(block && wholeRows(t, block)
+            ? [
+                {
+                  id: "delete-rows",
+                  label: `Delete row${several(block.r1 - Math.max(block.r0, 1) + 1)}`,
+                  enabled: block.r1 > 0,
+                },
+              ]
+            : [{ id: "delete-row", label: "Delete row", enabled: row > 0 }]),
+          ...(block && wholeColumns(t, block)
+            ? [
+                {
+                  id: "delete-cols",
+                  label: `Delete column${several(block.c1 - block.c0 + 1)}`,
+                  enabled: width(t) > block.c1 - block.c0 + 1,
+                },
+              ]
+            : [{ id: "delete-col", label: "Delete column", enabled: width(t) > 1 }]),
           { id: "delete-table", label: "Delete table" },
         ],
       })
       .then(({ id }) => {
-        if (id) apply(wrap, id as Action, row, col);
+        const now = current();
+        if (id === "select-row" && now) pick(rowCells(now, row));
+        else if (id === "select-col" && now) pick(columnCells(now, col));
+        else if (id === "copy-cells") copyPicked();
+        else if (id === "clear-cells") clearPicked();
+        else if (id === "delete-rows" && block && now) {
+          pick(null);
+          commit(wrap, withoutRows(now, block), "delete.table");
+        } else if (id === "delete-cols" && block && now) {
+          pick(null);
+          commit(wrap, withoutColumns(now, block), "delete.table");
+        } else if (id) apply(wrap, id as Action, row, col);
       });
   });
 

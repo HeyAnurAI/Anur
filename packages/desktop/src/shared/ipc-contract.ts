@@ -1246,7 +1246,10 @@ export const ipcContract = {
   },
   /** Put text on the clipboard, which works whether or not the window has focus. */
   "clipboard:write": {
-    request: z.object({ text: z.string().max(100_000) }).strict(),
+    /** With `html`, a rich copy too: a table copied this way pastes as cells in a spreadsheet. */
+    request: z
+      .object({ text: z.string().max(100_000), html: z.string().max(400_000).optional() })
+      .strict(),
     response: z.object({ ok: z.boolean() }),
   },
   /** Show the doc in Finder, or open it in the app the system uses for Markdown. */

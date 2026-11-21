@@ -1243,4 +1243,112 @@ export const MAP_SCENARIOS: Scenario[] = [
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },
+  {
+    name: "table-cells",
+    about: "Cells, rows and columns picked by dragging: copied as a table, cleared, undone",
+    folder: {
+      open: "Load.md",
+      files: {
+        "Load.md": `# Load
+
+| Load | Rate | Peak |
+| --- | --- | --- |
+| Polls | 10 a second | 600 |
+| Submissions | 2M a day | 25 |
+| Lookups | 3,000 | 3,000 |
+`,
+      },
+    },
+    async run(s, check) {
+      await s.click(".segment", "Page");
+      await s.win.waitForTimeout(800);
+      const start = await s.file();
+      const cell = (r: number, c: number) =>
+        s.win.locator(`.cm-lp-table [data-row="${String(r)}"][data-col="${String(c)}"]`);
+      const drag = async (a: [number, number], b: [number, number]) => {
+        const p = await cell(...a).boundingBox();
+        const q = await cell(...b).boundingBox();
+        if (!p || !q) return;
+        await s.win.mouse.move(p.x + 8, p.y + p.height / 2);
+        await s.win.mouse.down();
+        for (let i = 1; i <= 8; i++)
+          await s.win.mouse.move(
+            p.x + 8 + ((q.x - p.x) * i) / 8,
+            p.y + p.height / 2 + ((q.y - p.y) * i) / 8,
+          );
+        await s.win.mouse.up();
+        await s.win.waitForTimeout(200);
+      };
+      const picked = () =>
+        s.win.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>(".cm-lp-picked")].map(
+            (c) => `${c.dataset.row ?? ""},${c.dataset.col ?? ""}`,
+          ),
+        );
+
+      await drag([1, 0], [2, 1]);
+      await s.shot("block");
+      check(
+        "block",
+        JSON.stringify(await picked()) === JSON.stringify(["1,0", "1,1", "2,0", "2,1"]),
+        "Dragging across cells picks the block",
+        await picked(),
+      );
+      await s.win.keyboard.press("Meta+c");
+      await s.win.waitForTimeout(300);
+      const clip = await s.clipboard();
+      check(
+        "copy-text",
+        clip.text === "| Polls | 10 a second |\n| --- | --- |\n| Submissions | 2M a day |",
+        "⌘C copies the cells as a Markdown table",
+        clip.text,
+      );
+      check(
+        "copy-html",
+        /<td>Submissions<\/td><td>2M a day<\/td>/.test(clip.html),
+        "…and as an HTML table for spreadsheets",
+        clip.html.slice(0, 200),
+      );
+
+      await drag([3, 0], [3, 2]);
+      check(
+        "row",
+        JSON.stringify(await picked()) === JSON.stringify(["3,0", "3,1", "3,2"]),
+        "Dragging along a row picks the whole row",
+        await picked(),
+      );
+      await s.win.keyboard.press("Backspace");
+      await s.win.waitForTimeout(1500);
+      const t = await s.file();
+      check(
+        "cleared",
+        t.includes("|  |  |  |") && t.includes("| Polls | 10 a second | 600 |"),
+        "Delete empties those cells, the rest stays",
+        t.split("\n").filter((l) => l.startsWith("|")),
+      );
+      await s.win.keyboard.press("Meta+z");
+      await s.win.waitForTimeout(1500);
+      check("undo", (await s.file()) === start, "⌘Z puts them back");
+
+      await drag([0, 1], [3, 1]);
+      check(
+        "column",
+        (await picked()).length === 4,
+        "Dragging down a column picks the whole column",
+        await picked(),
+      );
+      await s.win.keyboard.press("Escape");
+      check("escape", (await picked()).length === 0, "Esc lets go");
+
+      await cell(2, 2).click();
+      await s.win.keyboard.type("!");
+      await s.win.waitForTimeout(1500);
+      check(
+        "typing",
+        (await s.file()).includes("| Submissions | 2M a day | 25! |"),
+        "A click still types in one cell",
+      );
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
 ];

@@ -383,6 +383,13 @@ export const livePreviewTheme = EditorView.theme({
     caretColor: "var(--blue)",
   },
   ".cm-lp-table th": { fontWeight: "650", backgroundColor: "var(--hover)" },
+  // Cells picked by a drag or Select row or column: one block, the selection colour.
+  ".cm-lp-table-wrap:focus": { outline: "none" },
+  ".cm-lp-table-wrap.picking": { userSelect: "none", caretColor: "transparent" },
+  ".cm-lp-table .cm-lp-picked": {
+    backgroundColor: "color-mix(in srgb, var(--blue-wash) 70%, var(--sheet))",
+    boxShadow: "inset 0 0 0 1px var(--blue)",
+  },
   ".cm-lp-properties": {
     fontFamily: "var(--font-ui)",
     fontSize: "13px",

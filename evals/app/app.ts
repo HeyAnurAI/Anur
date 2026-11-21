@@ -17,6 +17,7 @@ interface Locator {
   hover(): Promise<void>;
   fill(text: string): Promise<void>;
   press(key: string): Promise<void>;
+  boundingBox(): Promise<{ x: number; y: number; width: number; height: number } | null>;
 }
 interface Page {
   locator(selector: string, o?: { hasText?: string | RegExp }): Locator;
@@ -33,8 +34,15 @@ interface Page {
   on(event: "console", f: (m: { type(): string; text(): string }) => void): void;
   on(event: "pageerror", f: (e: Error) => void): void;
 }
+/** Electron's clipboard, as the eval reads it. */
+type Clip = {
+  read(): Promise<
+    { types: string[]; getType(type: string): Promise<{ text(): Promise<string> }> }[]
+  >;
+};
 interface ElectronApp {
   firstWindow(): Promise<Page>;
+  evaluate<R>(fn: (electron: { clipboard: Clip }) => Promise<R>): Promise<R>;
   close(): Promise<void>;
 }
 interface PW {
@@ -106,6 +114,21 @@ export class Session {
     s.page.on("pageerror", (e) => s.errors.push(String(e).slice(0, 300)));
     await s.page.waitForTimeout(6000);
     return s;
+  }
+
+  /** What the system clipboard holds now, as text and as HTML. */
+  async clipboard(): Promise<{ text: string; html: string }> {
+    if (!this.app) throw new Error("not open");
+    return this.app.evaluate(async ({ clipboard }) => {
+      const out = { text: "", html: "" };
+      for (const item of await clipboard.read()) {
+        if (item.types.includes("text/plain"))
+          out.text = await (await item.getType("text/plain")).text();
+        if (item.types.includes("text/html"))
+          out.html = await (await item.getType("text/html")).text();
+      }
+      return out;
+    });
   }
 
   get win(): Page {
