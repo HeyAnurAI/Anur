@@ -518,7 +518,7 @@ export function MapView({
     }
     drawnAt.current = new Map(sections.map((b) => [b.id, keep[b.id] ?? { x: b.x, y: b.y }]));
     if (Object.keys(keep).length > 0) setMoved((m) => ({ ...m, ...keep }));
-    if (Object.keys({ ...keep, ...slides }).length > 0) save({ ...keep, ...slides });
+    if (Object.keys({ ...keep, ...slides }).length > 0) save({ ...keep, ...slides }, "keep");
     for (const [id, to] of Object.entries(slides)) glide(id, drawnAt.current.get(id) ?? to, to);
   }, [boxes, loaded, drag]);
 
@@ -815,14 +815,14 @@ export function MapView({
   }, []);
 
   const save = useCallback(
-    (positions: Record<string, Pos | null>) => {
-      void anur.call("map:save", { path: docPath, text: textNow.current(), positions });
+    (positions: Record<string, Pos | null>, why: "move" | "tidy" | "undo" | "keep") => {
+      void anur.call("map:save", { path: docPath, text: textNow.current(), positions, why });
     },
     [docPath],
   );
 
   /** Put boxes at `positions` (null: back in the layout), as one step to undo. */
-  const place = (positions: Record<string, Pos | null>) => {
+  const place = (positions: Record<string, Pos | null>, why: "move" | "tidy" | "undo" = "move") => {
     placedN.current++;
     relayout.current = true;
     setMoved((m) => {
@@ -833,12 +833,12 @@ export function MapView({
       }
       return next;
     });
-    save(positions);
+    save(positions, why);
   };
-  const moveBoxes = (positions: Record<string, Pos | null>, doc = false) => {
+  const moveBoxes = (positions: Record<string, Pos | null>, doc = false, tidy = false) => {
     const before = Object.fromEntries(Object.keys(positions).map((id) => [id, moved[id] ?? null]));
     record({ kind: "moves", before, after: positions, doc });
-    place(positions);
+    place(positions, tidy ? "tidy" : "move");
   };
   const undo = () => {
     const step = done.current.pop();
@@ -847,7 +847,7 @@ export function MapView({
       return;
     }
     undone.current.push(step);
-    if (step.kind === "moves") place(step.before);
+    if (step.kind === "moves") place(step.before, "undo");
     if (step.kind !== "moves" || step.doc) onUndo();
   };
   const redo = () => {
@@ -857,7 +857,7 @@ export function MapView({
       return;
     }
     done.current.push(step);
-    if (step.kind === "moves") place(step.after);
+    if (step.kind === "moves") place(step.after, "undo");
     if (step.kind !== "moves" || step.doc) onRedo();
   };
 
@@ -2087,7 +2087,7 @@ export function MapView({
           title="Lay the map out afresh; boxes otherwise stay where they are"
           disabled={Object.keys(moved).length === 0}
           onClick={() => {
-            moveBoxes(Object.fromEntries(Object.keys(moved).map((id) => [id, null])));
+            moveBoxes(Object.fromEntries(Object.keys(moved).map((id) => [id, null])), false, true);
           }}
         >
           Tidy

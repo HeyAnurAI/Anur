@@ -1354,6 +1354,8 @@ export const ipcContract = {
         positions: z
           .record(z.string().max(200), z.object({ x: z.number(), y: z.number() }).nullable())
           .refine((r) => Object.keys(r).length <= 5000),
+        /** What placed them, for the log: a drag, Tidy, an undo, or the map keeping boxes still. */
+        why: z.enum(["move", "tidy", "undo", "keep"]).optional(),
       })
       .strict(),
     response: z.object({ ok: z.boolean() }),

@@ -2120,7 +2120,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     await new MapInk(homeDir(folder.path, ids, doc), device).change(at.doc, add, erase);
     return { ok: true };
   },
-  "map:save": async ({ path: doc, text, positions }, { webContentsId }) => {
+  "map:save": async ({ path: doc, text, positions, why }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const ids = folder ? versionsFor(folder) : null;
     if (!folder || !ids || !device || !folder.docs.includes(doc)) return { ok: false };
@@ -2129,6 +2129,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
       const at = await ids.locate(doc, text);
       if (!at) return { ok: false };
       await new MapLayouts(homeDir(folder.path, ids, doc), me).write(at.doc, positions);
+      const cleared = Object.values(positions).filter((p) => p === null).length;
+      // Which step saved which places, to trace a map that comes back laid out differently.
+      if (why)
+        logLine(
+          "info",
+          "map",
+          `${doc}: ${String(Object.keys(positions).length - cleared)} placed, ${String(cleared)} cleared (${why})`,
+        );
       return { ok: true };
     });
   },
