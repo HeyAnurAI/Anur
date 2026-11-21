@@ -128,6 +128,7 @@ import {
 import { windowMemory } from "./folder/window-memory.ts";
 import { AWAY_MS, quietToRestart } from "./quiet-restart.ts";
 import { slowCall, startupMark } from "./startup-marks.ts";
+import { profileStartup } from "./startup-profile.ts";
 import { onGitHub, spacesIn } from "./folder/spaces.ts";
 import { makeStartFolder } from "./folder/new-folder.ts";
 import { guarded, trustedSenders, type Handler } from "./ipc.ts";
@@ -2957,6 +2958,7 @@ app.on("child-process-gone", (_e, d) => {
 
 // Anur sets its own menu once ready: Electron needn't build its default first.
 Menu.setApplicationMenu(null);
+if (!isCheck) profileStartup(app.getVersion());
 
 void app.whenReady().then(async () => {
   startupMark("ready", app.getVersion());
