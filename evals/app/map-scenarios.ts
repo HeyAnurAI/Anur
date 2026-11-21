@@ -848,10 +848,12 @@ export const MAP_SCENARIOS: Scenario[] = [
       const after = await s.file();
       const order = h2s(after);
       check("no-line", !line, "No line shows while dragging");
+      // The title's left side reads bottom up (clockwise): above there is later on the page.
+      const onLeft = low.x < low.tx;
       check(
         "page-moved",
-        order.indexOf(low.name) === order.indexOf(top.name) - 1,
-        `The page has ${low.name} just before ${top.name}`,
+        order.indexOf(low.name) === order.indexOf(top.name) + (onLeft ? 1 : -1),
+        `The page has ${low.name} just ${onLeft ? "after" : "before"} ${top.name}`,
         order,
       );
       check("nothing-lost", sameLines(after, start), "Every line of the doc is kept");
@@ -962,7 +964,9 @@ export const MAP_SCENARIOS: Scenario[] = [
       const col = rects
         .filter((r) => me && h2s(start).includes(r.name) && Math.abs(r.x - me.x) < 40)
         .sort((a, b) => a.y - b.y);
-      const top = col[0];
+      // To the far end of its column from where it is.
+      const atTop = col[0]?.name === "Maybe";
+      const top = atTop ? col.at(-1) : col[0];
       const before = await hangers();
       check(
         "has-choices",
@@ -974,20 +978,22 @@ export const MAP_SCENARIOS: Scenario[] = [
         check(
           "column",
           false,
-          "Maybe has a sibling above it on its side",
+          "Maybe has a sibling on its side",
           col.map((r) => r.name),
         );
         return;
       }
-      await dragTo(s, me, 0, top.y - me.h - 24);
+      await dragTo(s, me, 0, atTop ? top.y + top.h + 24 : top.y - me.h - 24);
       await s.win.mouse.move(5, 5);
       await s.win.waitForTimeout(2000);
       await s.shot("reordered");
       const order = h2s(await s.file());
+      // Clockwise, the left side reads bottom up: there, below is earlier on the page.
+      const later = me.x < me.tx !== atTop;
       check(
         "page-moved",
-        order.indexOf("Maybe") === order.indexOf(top.name) - 1,
-        `The page has Maybe just before ${top.name}`,
+        order.indexOf("Maybe") === order.indexOf(top.name) + (later ? 1 : -1),
+        `The page has Maybe just ${later ? "after" : "before"} ${top.name}`,
         order,
       );
       const meNow = (await sectionRects(s)).find((r) => r.name === "Maybe");
@@ -1386,6 +1392,123 @@ export const MAP_SCENARIOS: Scenario[] = [
         "typing",
         (await s.file()).includes("| Submissions | 2M a day | 25! |"),
         "A click still types in one cell",
+      );
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
+    name: "map-clockwise",
+    about:
+      "The map reads clockwise as the page; Enter adds just below the one picked, on its side; a drag across sides reorders the page; Tidy evens the sides",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md":
+          "# Launch Plan\n\n## Growth\n\n## Audience\n\n## Pricing\n\n## Launch steps\n\n## Risks\n",
+      },
+    },
+    async run(s, check) {
+      await s.win.waitForTimeout(1500);
+      const sides = async () => {
+        const rects = (await sectionRects(s)).filter((r) => h2s(t).includes(r.name));
+        const right = rects.filter((r) => r.x > r.tx).sort((a, b) => a.y - b.y);
+        const left = rects.filter((r) => r.x < r.tx).sort((a, b) => b.y - a.y);
+        return { right: right.map((r) => r.name), left: left.map((r) => r.name), rects };
+      };
+      let t = await s.file();
+      const clockwise = async (id: string, says: string) => {
+        await s.win.mouse.move(5, 5);
+        await s.win.waitForTimeout(1200);
+        t = await s.file();
+        const at = await sides();
+        check(id, JSON.stringify([...at.right, ...at.left]) === JSON.stringify(h2s(t)), says, {
+          map: [...at.right, ...at.left],
+          page: h2s(t),
+        });
+        return at;
+      };
+      const enterOn = async (name: string, made: string) => {
+        await s.win.locator(".map-box", { hasText: name }).first().click();
+        await s.win.keyboard.press("Enter");
+        await s.win.waitForTimeout(300);
+        await s.win.keyboard.type(made);
+        await s.win.keyboard.press("Enter");
+        await s.win.waitForTimeout(1200);
+      };
+      const justBelow = async (id: string, name: string, made: string) => {
+        const at = await sides();
+        const a = at.rects.find((r) => r.name === name);
+        const b = at.rects.find((r) => r.name === made);
+        const between = at.rects.filter(
+          (r) => a && b && Math.abs(r.x - a.x) < 4 && r.y > a.y && r.y < b.y,
+        );
+        check(
+          id,
+          !!a && !!b && Math.abs(a.x - b.x) < 4 && b.y > a.y && between.length === 0,
+          `${made} sits just below ${name}, on its side`,
+          {
+            a: a && [a.x - a.tx, a.y],
+            b: b && [b.x - b.tx, b.y],
+            between: between.map((r) => r.name),
+          },
+        );
+      };
+
+      const first = await clockwise("fresh", "A fresh map reads clockwise as the page");
+      check(
+        "split",
+        first.right.length === 3 && first.left.length === 2,
+        "Three right, two left",
+        first,
+      );
+
+      await enterOn("Growth", "Timeline");
+      await clockwise("enter-right", "After Enter on Growth, still clockwise");
+      await justBelow("below-growth", "Growth", "Timeline");
+
+      await enterOn("Risks", "Budget");
+      await clockwise("enter-left", "After Enter on Risks (left), still clockwise");
+      await justBelow("below-risks", "Risks", "Budget");
+
+      await enterOn("Pricing", "Pilot");
+      const p = await clockwise("enter-right-end", "After Enter on Pricing, the last on the right");
+      check("pilot-right", p.right.includes("Pilot"), "Pilot stays on Pricing's side", p);
+      await justBelow("below-pricing", "Pricing", "Pilot");
+
+      await enterOn("Launch steps", "Hiring");
+      const l = await clockwise(
+        "enter-left-start",
+        "After Enter on Launch steps, the first on the left",
+      );
+      check("hiring-left", l.left.includes("Hiring"), "Hiring stays on Launch steps' side", l);
+      await justBelow("below-launch", "Launch steps", "Hiring");
+
+      // Audience from the right to the left, between Budget and Launch steps.
+      const at = await sides();
+      const aud = at.rects.find((r) => r.name === "Audience");
+      const upper = at.rects.find((r) => r.name === "Budget");
+      const lower = at.rects.find((r) => r.name === "Launch steps");
+      if (aud && upper && lower) {
+        const target = (upper.y + upper.h + lower.y) / 2 - aud.h / 2;
+        await dragTo(s, aud, upper.x - aud.x, target);
+      }
+      const d = await clockwise("drag-across", "After dragging Audience across, still clockwise");
+      check("audience-left", d.left.includes("Audience"), "Audience is on the left now", d);
+      check(
+        "audience-between",
+        d.left.indexOf("Audience") === d.left.indexOf("Budget") - 1 ||
+          d.left.indexOf("Audience") === d.left.indexOf("Launch steps") + 1,
+        "…between Launch steps and Budget",
+        d.left,
+      );
+
+      await s.click(".map-tool", "Tidy");
+      const tidy = await clockwise("tidy", "After Tidy, still clockwise");
+      check(
+        "even",
+        Math.abs(tidy.right.length - tidy.left.length) <= 1,
+        "Tidy evens the sides",
+        tidy,
       );
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },

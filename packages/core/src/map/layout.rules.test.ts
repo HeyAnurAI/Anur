@@ -89,6 +89,41 @@ describe("the map's layout, on any map", () => {
     }
   });
 
+  it("reads clockwise as the page: right side top down, then left side bottom up", () => {
+    for (const seed of SEEDS) {
+      const nodes = randomMap(seed);
+      const placed = mindLayout(nodes);
+      const kids = nodes.filter((n) => n.parent === "t").map((n) => placed.get(n.id));
+      const right = kids.filter((p) => p?.side === 1).sort((a, b) => (a?.y ?? 0) - (b?.y ?? 0));
+      const left = kids.filter((p) => p?.side === -1).sort((a, b) => (b?.y ?? 0) - (a?.y ?? 0));
+      expect(
+        [...right, ...left].map((p) => p?.id),
+        `seed ${String(seed)}`,
+      ).toEqual(kids.map((p) => p?.id));
+    }
+  });
+
+  it("never changes a section's side when one is added, and gives the new one its page neighbour's", () => {
+    for (const seed of SEEDS) {
+      const nodes = randomMap(seed);
+      const before = mindLayout(nodes);
+      const kept = new Map(
+        [...before].filter(([, p]) => p.side !== 0).map(([id, p]) => [id, p.side as -1 | 1]),
+      );
+      const kids = nodes.filter((n) => n.parent === "t");
+      const at = Math.floor(rng(seed * 3)() * (kids.length + 1));
+      const made: MapNode = { id: "new", parent: "t", w: 180, h: 36 };
+      const withNew = [...nodes];
+      // Into the page after the title's `at`-th section (first, when 0).
+      const anchor = at === 0 ? null : kids[at - 1];
+      withNew.splice(anchor ? withNew.indexOf(anchor) + 1 : 1, 0, made);
+      const after = mindLayout(withNew, kept);
+      for (const k of kids)
+        expect(after.get(k.id)?.side, `seed ${String(seed)}`).toBe(kept.get(k.id));
+      expect(after.get("new")?.side, `seed ${String(seed)}`).toBe(anchor ? kept.get(anchor.id) : 1);
+    }
+  });
+
   it("gives the same tree the same picture every time", () => {
     for (const seed of SEEDS.slice(0, 50)) {
       const nodes = randomMap(seed);

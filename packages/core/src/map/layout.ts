@@ -87,8 +87,8 @@ export function keptSides(
 /**
  * The mind map (mock 8): the title in the middle, its sections branching to
  * the right and the left, each box's children stacked beside it, further
- * out. The first half of the title's children, by height, go right and the
- * rest left, each side read top down. Lines run from a box's side to its
+ * out. The title's sections read clockwise, as in XMind: the right side top
+ * down, then the left side bottom up. Lines run from a box's side to its
  * children's.
  */
 export function mindLayout(
@@ -135,39 +135,30 @@ export function mindLayout(
 
   placed.set(root.id, { id: root.id, x: 0, y: 0, w: root.w, h: root.h, side: 0 });
   const kids = children.get(root.id) ?? [];
-  // A child keeps the side it had. With none kept, right takes children in
-  // order until it holds half the height, left the rest; a new child joins
-  // the side holding less.
+  // Read clockwise, as in XMind: the right side top down, then the left side
+  // bottom up. With no sides kept, right takes children in page order until
+  // it holds half the height, left the rest. Otherwise each keeps its side,
+  // and a new one takes the side of the one before it on the page, so nothing
+  // changes side on its own.
   const sideOf = new Map<string, -1 | 1>();
   if (kids.every((k) => !kept.has(k.id))) {
     const total = stack(kids);
     let used = 0;
-    let onRight = 0;
+    let right = true;
     for (const k of kids) {
-      const side = onRight > 0 && used >= total / 2 ? -1 : 1;
-      if (side === 1) {
-        onRight++;
-        used += (height.get(k.id) ?? k.h) + GAP_STACK;
-      }
-      sideOf.set(k.id, side);
+      if (right && sideOf.size > 0 && used >= total / 2) right = false;
+      sideOf.set(k.id, right ? 1 : -1);
+      if (right) used += (height.get(k.id) ?? k.h) + GAP_STACK;
     }
   } else {
-    const load = { [-1]: 0, [1]: 0 } as Record<-1 | 1, number>;
+    let before: -1 | 1 = 1;
     for (const k of kids) {
-      const side = kept.get(k.id);
-      if (side) load[side] += (height.get(k.id) ?? k.h) + GAP_STACK;
-    }
-    for (const k of kids) {
-      let side = kept.get(k.id);
-      if (!side) {
-        side = load[1] <= load[-1] ? 1 : -1;
-        load[side] += (height.get(k.id) ?? k.h) + GAP_STACK;
-      }
-      sideOf.set(k.id, side);
+      before = kept.get(k.id) ?? before;
+      sideOf.set(k.id, before);
     }
   }
   const right = kids.filter((k) => sideOf.get(k.id) === 1);
-  const left = kids.filter((k) => sideOf.get(k.id) === -1);
+  const left = kids.filter((k) => sideOf.get(k.id) === -1).reverse();
   column(right, 1, root.w / 2 + GAP_DEPTH, 0);
   column(left, -1, -root.w / 2 - GAP_DEPTH, 0);
   return placed;
