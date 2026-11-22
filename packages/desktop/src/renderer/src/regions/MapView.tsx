@@ -1044,7 +1044,7 @@ export function MapView({
       setAmong(null);
       if (!moving) return;
       // The map keeps the keys as the dropped box is drawn again, so ⌘Z takes it back.
-      host.current?.focus();
+      host.current?.focus({ preventScroll: true });
       const dx = (ev.clientX - start.x) / z;
       const dy = (ev.clientY - start.y) / z;
       // Dropped onto another box: it goes under it, with everything under it.
