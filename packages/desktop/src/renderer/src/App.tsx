@@ -1381,8 +1381,16 @@ export function App() {
       else if (command === "updates") setSettings("general");
       // The map when it's shown, else the whole doc.
       else if (command === "print") {
-        if (centerNow.current === "map") printNow({ kind: "map" });
-        else if (view.current) printNow({ kind: "page", text: view.current.state.doc.toString() });
+        const title = document.title || "Anur";
+        const asked =
+          centerNow.current === "map"
+            ? printNow({ kind: "map" }, title)
+            : view.current
+              ? printNow({ kind: "page", text: view.current.state.doc.toString() }, title)
+              : null;
+        void asked?.then((why) => {
+          if (why) tell(why);
+        });
       } else setTabs((t) => cycle(t, command === "tab-next" ? 1 : -1));
     });
     return () => {

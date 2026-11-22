@@ -1,12 +1,13 @@
 /**
  * ⌘P (File › Print…): the page prints the whole doc, set as a document, and
- * the map prints the whole map, fitted to a landscape sheet. Both go through
- * the system's print dialog, which also saves as PDF. What prints is built
+ * the map prints the whole map, fitted to a landscape sheet, each shown in a
+ * preview window first. What prints is built
  * apart from the app: the page's editor holds only the lines in view, and
  * the map only the part on screen.
  */
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { anur } from "../bridge.ts";
 import { Markdown } from "./Markdown.tsx";
 
 /** The doc without its properties block, as Markdown blocks split at each heading. */
@@ -86,8 +87,15 @@ function mapCopy(world: HTMLElement): HTMLElement | null {
   return frame;
 }
 
-/** Print what's in view: the map when the map is shown, else the doc. */
-export function printNow(what: { kind: "page"; text: string } | { kind: "map" }): void {
+/**
+ * Print what's in view, the map when the map is shown, else the doc: laid
+ * out for print, made a PDF by main and shown in a preview window, whose
+ * Print and Save act on exactly what's shown.
+ */
+export async function printNow(
+  what: { kind: "page"; text: string } | { kind: "map" },
+  title: string,
+): Promise<string | null> {
   const root = document.createElement("div");
   root.className = "print-root";
   const sheet = document.createElement("style");
@@ -99,7 +107,7 @@ export function printNow(what: { kind: "page"; text: string } | { kind: "map" })
   if (what.kind === "map") {
     const world = document.querySelector<HTMLElement>(".map-world");
     const copy = world ? mapCopy(world) : null;
-    if (!copy) return;
+    if (!copy) return "There's no map to print.";
     root.append(copy);
   } else {
     react = createRoot(root);
@@ -110,12 +118,12 @@ export function printNow(what: { kind: "page"; text: string } | { kind: "map" })
   }
   document.head.append(sheet);
   document.body.append(root);
-  const done = () => {
-    window.removeEventListener("afterprint", done);
+  try {
+    const r = await anur.call("app:print-preview", { title });
+    return r.kind === "failed" ? r.reason : null;
+  } finally {
     react?.unmount();
     root.remove();
     sheet.remove();
-  };
-  window.addEventListener("afterprint", done);
-  window.print();
+  }
 }

@@ -1171,6 +1171,14 @@ export const ipcContract = {
   /** Quit and put the downloaded update in place, then open again. */
   /** A step of launch the window reached, for the startup timings in Anur's log. */
   /** Something slow in a window after launch, for Anur's log: a held-up frame, a slow click. */
+  /** ⌘P: the window's print view made a PDF and shown in a preview window, with Print and Save. */
+  "app:print-preview": {
+    request: z.object({ title: z.string().max(200) }).strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("shown") }),
+      z.object({ kind: z.literal("failed"), reason: z.string() }),
+    ]),
+  },
   "app:slow": {
     request: z.object({ text: z.string().max(200) }).strict(),
     response: z.object({}),

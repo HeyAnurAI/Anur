@@ -153,47 +153,51 @@ export class Session {
   }
 
   /**
-   * File › Print… as the menu sends it, the print dialog stubbed out: what
-   * would print, as text, and as a PDF made with the print styles at `pdf`.
+   * File › Print… as the menu sends it: the preview window it opens, its PDF
+   * copied to `pdf`, and that preview closed again.
    */
-  async printTo(pdf: string): Promise<string> {
+  async printTo(pdf: string): Promise<{ shown: boolean; title: string }> {
     if (!this.app) throw new Error("not open");
-    await this.win.evaluate(() => {
-      window.print = () => undefined;
-    });
-    await (
-      this.app as unknown as {
-        evaluate(
-          fn: (e: {
-            BrowserWindow: {
-              getAllWindows(): { webContents: { send(c: string, p: unknown): void } }[];
-            };
-          }) => void,
-        ): Promise<void>;
-      }
-    ).evaluate(({ BrowserWindow }) => {
+    type Wins = {
+      getAllWindows(): {
+        getTitle(): string;
+        close(): void;
+        webContents: { getURL(): string; send(c: string, p: unknown): void };
+      }[];
+    };
+    const ev = this.app as unknown as {
+      evaluate<R, A>(fn: (e: { BrowserWindow: Wins }, a: A) => R | Promise<R>, a?: A): Promise<R>;
+    };
+    await ev.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.webContents.send("app:command", { command: "print" });
     });
-    await this.win.waitForTimeout(1200);
-    const text = await this.win.evaluate(
-      () => document.querySelector<HTMLElement>(".print-root")?.innerText ?? "",
-    );
-    const data = await (
+    let found: { url: string; title: string } | null = null;
+    for (let i = 0; i < 30 && !found; i++) {
+      await this.win.waitForTimeout(500);
+      found = await ev.evaluate(({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows().find((x) =>
+          x.webContents.getURL().endsWith(".pdf"),
+        );
+        return w ? { url: w.webContents.getURL(), title: w.getTitle() } : null;
+      });
+    }
+    if (!found) return { shown: false, title: "" };
+    await writeFile(pdf, await readFile(new URL(found.url)));
+    // How the preview looks, beside the PDF.
+    const pages = (
       this.app as unknown as {
-        evaluate(
-          fn: (e: {
-            BrowserWindow: {
-              getAllWindows(): { webContents: { printToPDF(o: object): Promise<Uint8Array> } }[];
-            };
-          }) => Promise<number[]>,
-        ): Promise<number[]>;
+        windows(): { url(): string; screenshot(o: { path: string }): Promise<unknown> }[];
       }
-    ).evaluate(async ({ BrowserWindow }) => {
-      const w = BrowserWindow.getAllWindows()[0];
-      return w ? [...(await w.webContents.printToPDF({ preferCSSPageSize: true }))] : [];
+    ).windows();
+    const shown = pages.find((w) => w.url().endsWith(".pdf"));
+    await this.win.waitForTimeout(1500);
+    await shown?.screenshot({ path: pdf.replace(/\.pdf$/, "-preview.png") }).catch(() => undefined);
+    await ev.evaluate(({ BrowserWindow }) => {
+      for (const w of BrowserWindow.getAllWindows())
+        if (w.webContents.getURL().endsWith(".pdf")) w.close();
     });
-    await writeFile(pdf, Buffer.from(data));
-    return text;
+    await this.win.waitForTimeout(500);
+    return { shown: true, title: found.title };
   }
 
   /** Main held up for a second and a half, as if busy. */

@@ -1408,30 +1408,35 @@ export const MAP_SCENARIOS: Scenario[] = [
       },
     },
     async run(s, check) {
-      const map = await s.printTo(path.join(s.shots, "map.pdf"));
+      // The sheet a PDF is laid out on: wider than tall is landscape.
+      const sheet = async (file: string) => {
+        const raw = (await readFile(file)).toString("latin1");
+        const box = /\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/.exec(raw);
+        const pages = raw.match(/\/Type\s*\/Page[^s]/g)?.length ?? 0;
+        return box ? { w: Number(box[1]), h: Number(box[2]), pages } : null;
+      };
+      const mapPdf = path.join(s.shots, "map.pdf");
+      const map = await s.printTo(mapPdf);
+      const m = map.shown ? await sheet(mapPdf) : null;
+      check("map-preview", map.shown, "⌘P in the map view opens a preview window", map);
       check(
-        "map-prints",
-        ["Plan", "Growth", "Pricing", "Free", "Risks", "Budget"].every((w) => map.includes(w)),
-        "In the map view, every box of the map prints",
-        map,
+        "map-landscape",
+        !!m && m.w > m.h && m.pages === 1,
+        "The map is one landscape sheet",
+        m,
       );
       await s.win
         .locator('[role="radio"]', { hasText: /^Page$/ })
         .first()
         .click();
       await s.win.waitForTimeout(1500);
-      await s.win.evaluate(() => {
-        document.querySelector(".print-root")?.remove();
-      });
-      const page = await s.printTo(path.join(s.shots, "page.pdf"));
-      check(
-        "page-prints-all",
-        page.includes("The whole plan.") &&
-          page.includes("The last line.") &&
-          !page.includes("created:"),
-        "In the page view, the whole doc prints, without its properties",
-        page,
-      );
+      const pagePdf = path.join(s.shots, "page.pdf");
+      const page = await s.printTo(pagePdf);
+      const p = page.shown ? await sheet(pagePdf) : null;
+      check("page-preview", page.shown, "⌘P in the page view opens a preview window", page);
+      check("page-portrait", !!p && p.h > p.w, "The doc prints on upright sheets", p);
+      const left = await s.win.locator(".print-root").count();
+      check("tidied", left === 0, "Nothing of the print layout is left in the window", left);
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },

@@ -2449,6 +2449,35 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (seen) await rm(file, { force: true });
     return { version: saved.version, notes: saved.notes };
   },
+  "app:print-preview": async ({ title }, { webContentsId }) => {
+    const win = windows.get(webContentsId);
+    if (!win) return { kind: "failed", reason: "The window closed." };
+    try {
+      // The print styles decide what's in it and the sheet: the doc upright, the map landscape.
+      const pdf = await win.webContents.printToPDF({
+        preferCSSPageSize: true,
+        printBackground: true,
+      });
+      const file = path.join(app.getPath("temp"), `Anur print ${String(Date.now())}.pdf`);
+      await writeFile(file, pdf);
+      const preview = new BrowserWindow({
+        width: 900,
+        height: 1000,
+        title: `Print preview: ${title}`,
+        parent: win,
+        webPreferences: { plugins: true, sandbox: true, contextIsolation: true },
+      });
+      preview.setMenuBarVisibility(false);
+      preview.on("closed", () => {
+        void rm(file, { force: true });
+      });
+      await preview.loadURL(pathToFileURL(file).href);
+      return { kind: "shown" };
+    } catch (e) {
+      logLine("warn", "print", `no preview: ${String(e)}`);
+      return { kind: "failed", reason: "Couldn't make the print preview." };
+    }
+  },
   "app:slow": ({ text }, { webContentsId }) => {
     logLine("warn", "slow", `${text} (window ${String(webContentsId)}, ${app.getVersion()})`);
     logMemory();
