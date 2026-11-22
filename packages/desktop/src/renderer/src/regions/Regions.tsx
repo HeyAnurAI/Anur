@@ -529,8 +529,8 @@ export function Center({
   const isSystem = selected === SYSTEM_TAB || !!selected?.startsWith("anur:task/");
   return (
     <main className="center">
-      {/* With no space open, there's no doc to show a path for. */}
-      {folder ? (
+      {/* With no space open, there's no doc to show a path for; the map has the whole centre. */}
+      {folder && !map ? (
         <div className="path-row">
           <button
             className="icon-button"
