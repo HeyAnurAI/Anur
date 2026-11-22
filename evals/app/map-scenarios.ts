@@ -1724,6 +1724,75 @@ export const MAP_SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "way-back-to-thread",
+    about:
+      "With a thread open, clicking another box keeps it; the back arrow names that box, and its list starts with the thread you were in",
+    folder: {
+      open: "Plan.md",
+      files: {
+        "Plan.md": "# Plan\n\n## AI\n\nCopilots.\n\n## Pricing\n\nOne tier.\n",
+      },
+    },
+    async run(s, check) {
+      const id = await s.startWith("AI", "Reply with the single word: ok.");
+      await s.idle(240_000);
+      const pick = async (name: string) => {
+        await s.win.mouse.move(5, 5);
+        await s.win.waitForTimeout(600);
+        await s.select(name);
+      };
+      // Open the thread from AI's list.
+      await pick("AI");
+      await s.win.locator("aside.right-sidebar .think-thread").first().click();
+      await s.win.waitForTimeout(800);
+      const open = () =>
+        s.win.evaluate(
+          () => document.querySelector("aside.right-sidebar .think-title")?.textContent ?? null,
+        );
+      const titled = await open();
+      check("opened", titled !== null, "The thread opens", titled);
+      // Wander to Pricing on the map: the thread stays.
+      await pick("Pricing");
+      const stayed = await open();
+      const back = await s.win.evaluate(
+        () => document.querySelector("aside.right-sidebar .think-back")?.textContent ?? "",
+      );
+      check("stays", stayed === titled, "Clicking another box keeps the thread open", stayed);
+      check("names-box", back.includes("Pricing"), "The back arrow names the box you're on", back);
+      // Back: Pricing's list, headed by the thread you were in.
+      await s.win.locator("aside.right-sidebar .think-back").click();
+      await s.win.waitForTimeout(800);
+      const wasIn = await s.win.evaluate(() =>
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            "aside.right-sidebar .think-was-in .think-thread",
+          ),
+        ].map((b) => b.innerText.replace(/\s+/g, " ")),
+      );
+      check(
+        "was-in",
+        wasIn.length === 1 && /AI ·/.test(wasIn[0] ?? ""),
+        "Pricing's list starts with the thread you were in, and its box",
+        wasIn,
+      );
+      await s.win.locator("aside.right-sidebar .think-was-in .think-thread").first().click();
+      await s.win.waitForTimeout(800);
+      check(
+        "one-click",
+        (await open()) === titled,
+        "One click takes you back into it",
+        await open(),
+      );
+      // On its own box it's in its own list, not under You were in.
+      await s.win.locator("aside.right-sidebar .think-back").click();
+      await pick("AI");
+      const onOwn = await s.win.locator("aside.right-sidebar .think-was-in").count();
+      check("not-on-own", onOwn === 0, "On its own box it isn't repeated under You were in", onOwn);
+      check("same-thread", typeof id === "string", "The thread is the one started", id);
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
     name: "threads-under-box",
     about:
       "A box's panel lists the threads on the boxes under it, newest first, each with its box; the title's lists every thread in the doc",
