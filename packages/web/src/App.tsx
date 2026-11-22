@@ -4,19 +4,34 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { FILE } from "./agent-changes.ts";
 import { openLink } from "./bridge.ts";
 import { Panel } from "./Panel.tsx";
-import { Connect } from "./Connect.tsx";
-import type { Link } from "./connection.ts";
+import { ConnectScreen, useConnect } from "./Connect.tsx";
+import { readyAgent, type Link } from "./connection.ts";
 import type { Act, Session, Shown } from "./session.ts";
 import * as edits from "./shared.ts";
 import { FirstQuestion, MapView } from "./shared-ui.ts";
 
 function status(link: Link): string {
-  if (link.kind === "on" && link.agent === "ready") return "Claude Code connected";
-  if (link.kind === "connecting") return "Connecting…";
-  if (link.kind === "blocked") return "Blocked by Chrome";
-  if (link.kind === "away") return "Helper not running";
-  if (link.kind === "on") return link.agent === "missing" ? "No Claude Code" : "Not signed in";
-  return "Connect your agent";
+  switch (link.kind) {
+    case "on":
+      return link.agent.state === "ready"
+        ? `${link.agent.name} connected`
+        : link.agent.state === "missing"
+          ? "No agent"
+          : "Not signed in";
+    case "connecting":
+      return "Connecting…";
+    case "blocked":
+      return "Blocked by Chrome";
+    case "away":
+      return "Anur Connect not open";
+    case "expired":
+      return "Link expired";
+    case "old":
+      return "Anur Connect needs an update";
+    case "unsupported":
+    case "none":
+      return "Not connected";
+  }
 }
 
 function download(text: string, title: string) {
@@ -105,7 +120,6 @@ function TheMap({
 
 export function App({ session }: { session: Session }) {
   const shown = useSyncExternalStore(session.subscribe, session.get);
-  const [connecting, setConnecting] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const { text, tree, link } = shown;
@@ -121,9 +135,6 @@ export function App({ session }: { session: Session }) {
   }, [notice]);
 
   useEffect(() => {
-    const connect = () => {
-      setConnecting(true);
-    };
     const focusBox = () => {
       session.openThread(null);
       requestAnimationFrame(() => {
@@ -161,14 +172,12 @@ export function App({ session }: { session: Session }) {
       session.checkAgent();
     };
     // The shared components ask by these events, as on the desktop.
-    window.addEventListener("anur:open-settings", connect);
     window.addEventListener("anur:map-new-thread", focusBox);
     window.addEventListener("anur:open-thread", openThread);
     window.addEventListener("anur:map-choice", choice);
     window.addEventListener("anur:map-section-action", act);
     window.addEventListener("focus", check);
     return () => {
-      window.removeEventListener("anur:open-settings", connect);
       window.removeEventListener("anur:map-new-thread", focusBox);
       window.removeEventListener("anur:open-thread", openThread);
       window.removeEventListener("anur:map-choice", choice);
@@ -181,23 +190,20 @@ export function App({ session }: { session: Session }) {
   useEffect(() => {
     document.title = title ? `${title} · Anur` : "Anur map";
   }, [title]);
-  const on = link.kind === "on" && link.agent === "ready";
+  const on = readyAgent(link) !== null;
+  const connect = useConnect(link, () => {
+    session.signIn();
+  });
 
   return (
     <div className="web-shell">
       <header className="web-bar">
         <img className="web-mark" src={appIcon} alt="" width={24} height={24} />
         <span className="web-name truncate">{title || "Anur"}</span>
-        <button
-          type="button"
-          className="web-status"
-          onClick={() => {
-            setConnecting(true);
-          }}
-        >
+        <span className="web-status" role="status">
           <i className={on ? "on" : ""} />
           {status(link)}
-        </button>
+        </span>
         {text === null ? null : (
           <>
             <button
@@ -207,7 +213,7 @@ export function App({ session }: { session: Session }) {
                 download(text, title);
               }}
             >
-              Download
+              Export
             </button>
             <button
               type="button"
@@ -223,12 +229,19 @@ export function App({ session }: { session: Session }) {
       </header>
       {shown.saveFailed ? (
         <p className="web-banner" role="alert">
-          This browser couldn&apos;t save the map. Download it before you close the tab.
+          This browser couldn&apos;t save the map. Export it before you close the tab.
         </p>
       ) : null}
       <main className="web-main">
         <div className="web-center">
-          {text === null ? (
+          {text === null && connect ? (
+            <ConnectScreen
+              step={connect}
+              byHand={() => {
+                session.byHand();
+              }}
+            />
+          ) : text === null ? (
             <FirstQuestion
               key={shown.map}
               first={false}
@@ -242,32 +255,12 @@ export function App({ session }: { session: Session }) {
             <TheMap session={session} shown={shown} notify={setNotice} />
           )}
         </div>
-        {text === null ? null : (
-          <Panel
-            session={session}
-            shown={shown}
-            notify={setNotice}
-            onConnect={() => {
-              setConnecting(true);
-            }}
-          />
-        )}
+        {text === null ? null : <Panel session={session} shown={shown} notify={setNotice} />}
       </main>
       {notice ? (
         <p className="web-notice" role="status">
           {notice}
         </p>
-      ) : null}
-      {connecting ? (
-        <Connect
-          link={link}
-          onCheck={() => {
-            session.checkAgent();
-          }}
-          onClose={() => {
-            setConnecting(false);
-          }}
-        />
       ) : null}
       {replacing && text !== null ? (
         <dialog
@@ -299,7 +292,7 @@ export function App({ session }: { session: Session }) {
                 download(text, title);
               }}
             >
-              Download first
+              Export first
             </button>
             <button
               type="button"

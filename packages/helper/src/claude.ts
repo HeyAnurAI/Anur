@@ -9,7 +9,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { z } from "zod";
-import type { AgentState } from "./protocol.ts";
+import { findClaude, loginPath } from "../../desktop/src/agent/find-claude.ts";
+import type { AgentInfo, AgentState } from "./protocol.ts";
 import { SERVER, TOOL_NAMES } from "./mcp.ts";
 import { SYSTEM } from "./prompt.ts";
 
@@ -27,16 +28,30 @@ export type TurnInput = {
   on: (event: TurnEvent) => void;
 };
 export type Agent = {
-  state: () => Promise<AgentState>;
+  info: () => Promise<AgentInfo>;
+  /** The agent's own sign-in; resolves when it ends, either way. */
+  signIn: () => Promise<void>;
   turn: (input: TurnInput) => Promise<TurnEnd>;
 };
 
+const CLAUDE = {
+  id: "claude-code",
+  name: "Claude Code",
+  install: "https://claude.com/product/claude-code",
+};
+const SIGN_IN_MS = 5 * 60 * 1000;
+
 /** A helper started from inside another agent's session mustn't be taken for part of it. */
-export function agentEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function agentEnv(env: NodeJS.ProcessEnv, pathEnv?: string): NodeJS.ProcessEnv {
   return {
+    ...(pathEnv ? { PATH: pathEnv } : {}),
     ...Object.fromEntries(
-      Object.entries(env).filter(([k]) => !k.startsWith("CLAUDE") || k === "CLAUDE_CONFIG_DIR"),
+      Object.entries(env).filter(
+        ([k]) =>
+          (!k.startsWith("CLAUDE") || k === "CLAUDE_CONFIG_DIR") && !(pathEnv && k === "PATH"),
+      ),
     ),
+    ...(pathEnv ? { PATH: pathEnv } : {}),
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
   };
 }
@@ -110,32 +125,61 @@ export function readLine(line: string): TurnEvent | { kind: "end"; error: string
 }
 
 export function claudeCode(dir: string, opts: { command?: string; model?: string } = {}): Agent {
-  const command = opts.command ?? "claude";
   // Its own empty folder, so Claude Code finds nobody's project.
   const cwd = path.join(dir, "map");
+  // Opened from Finder, an app has no terminal's PATH: the login shell's, as the Mac app reads it.
+  const where = async () => {
+    const pathEnv = await loginPath();
+    return { pathEnv, command: opts.command ?? (await findClaude(pathEnv)) };
+  };
+  const state = async (): Promise<AgentState> => {
+    const { pathEnv, command } = await where();
+    if (!command) return "missing";
+    return new Promise<AgentState>((resolve) => {
+      execFile(
+        command,
+        ["auth", "status"],
+        { env: agentEnv(process.env, pathEnv), timeout: 15_000 },
+        (error, stdout) => {
+          if (error?.code === "ENOENT") {
+            resolve("missing");
+            return;
+          }
+          try {
+            const { loggedIn } = z.object({ loggedIn: z.boolean() }).parse(JSON.parse(stdout));
+            resolve(loggedIn ? "ready" : "signed-out");
+          } catch {
+            resolve("signed-out");
+          }
+        },
+      );
+    });
+  };
   return {
-    state: () =>
-      new Promise<AgentState>((resolve) => {
-        execFile(
-          command,
-          ["auth", "status"],
-          { env: agentEnv(process.env), timeout: 15_000 },
-          (error, stdout) => {
-            if (error?.code === "ENOENT") {
-              resolve("missing");
-              return;
-            }
-            try {
-              const { loggedIn } = z.object({ loggedIn: z.boolean() }).parse(JSON.parse(stdout));
-              resolve(loggedIn ? "ready" : "signed-out");
-            } catch {
-              resolve("signed-out");
-            }
-          },
-        );
-      }),
+    info: async () => ({ ...CLAUDE, state: await state() }),
 
-    turn({ prompt, session, resume, mcp, signal, on }) {
+    signIn: async () => {
+      const { pathEnv, command } = await where();
+      if (!command) return;
+      // Claude Code's own sign-in: it opens the browser, and the helper never sees the account.
+      await new Promise<void>((resolve) => {
+        const child = spawn(command, ["auth", "login"], {
+          env: agentEnv(process.env, pathEnv),
+          stdio: "ignore",
+        });
+        const limit = setTimeout(() => child.kill("SIGTERM"), SIGN_IN_MS);
+        const done = () => {
+          clearTimeout(limit);
+          resolve();
+        };
+        child.on("error", done);
+        child.on("close", done);
+      });
+    },
+
+    async turn({ prompt, session, resume, mcp, signal, on }) {
+      const { pathEnv, command } = await where();
+      if (!command) return { kind: "error", text: "Claude Code isn't on this Mac." };
       mkdirSync(cwd, { recursive: true, mode: 0o700 });
       // A file, not an argument: every account on the Mac can read a process's arguments.
       const mcpFile = path.join(dir, `turn-${randomUUID()}.json`);
@@ -147,7 +191,7 @@ export function claudeCode(dir: string, opts: { command?: string; model?: string
       return new Promise<TurnEnd>((resolve) => {
         const child = spawn(command, turnArgs({ session, resume, mcpFile, model: opts.model }), {
           cwd,
-          env: agentEnv(process.env),
+          env: agentEnv(process.env, pathEnv),
           stdio: ["pipe", "pipe", "pipe"],
         });
         let end: { error: string | null } | null = null;

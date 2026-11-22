@@ -4,6 +4,7 @@
  */
 import { FILE } from "./agent-changes.ts";
 import type { AnurBridge } from "./shared.ts";
+import { readyAgent } from "./connection.ts";
 import type { Session } from "./session.ts";
 
 type Call = (request: never) => unknown;
@@ -13,7 +14,7 @@ export function installBridge(session: Session) {
   const failed = { kind: "failed", reason: "The web map can't do that yet." };
   const ready = () => {
     const { link } = session.get();
-    return link.kind === "on" && link.agent === "ready";
+    return readyAgent(link) !== null;
   };
   const calls: Record<string, Call> = {
     "map:read": () => session.store.read(),
@@ -38,7 +39,7 @@ export function installBridge(session: Session) {
       agents: [
         {
           id: "claude-code",
-          name: "Claude Code",
+          name: readyAgent(session.get().link)?.name ?? "Your agent",
           on: ready(),
           ready: ready(),
           version: null,

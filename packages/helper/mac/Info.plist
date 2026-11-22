@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>ai.heyanur.anur-connect</string>
+  <key>CFBundleName</key><string>Anur Connect</string>
+  <key>CFBundleDisplayName</key><string>Anur Connect</string>
+  <key>CFBundleExecutable</key><string>AnurConnect</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>VERSION</string>
+  <key>CFBundleVersion</key><string>VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>ai.heyanur.anur-connect</string>
+      <key>CFBundleURLSchemes</key><array><string>anur-connect</string></array>
+    </dict>
+  </array>
+  <key>AnurMapURL</key><string>MAP_URL</string>
+</dict>
+</plist>

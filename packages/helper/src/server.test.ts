@@ -20,7 +20,17 @@ async function setup(turn: (input: TurnInput) => Promise<TurnEnd>) {
   undo.push(() => {
     rmSync(dir, { recursive: true, force: true });
   });
-  const agent: Agent = { state: () => Promise.resolve("ready"), turn };
+  const agent: Agent = {
+    info: () =>
+      Promise.resolve({
+        id: "test",
+        name: "Test agent",
+        state: "ready",
+        install: "https://example.com/",
+      }),
+    signIn: () => Promise.resolve(),
+    turn,
+  };
   const helper = await startHelper({ dir, origin, port: 0, token, agent });
   undo.push(() => helper.close());
 
@@ -65,12 +75,71 @@ const rpc = (method: string, params: object = {}) =>
 describe("the helper", () => {
   it("pairs by its link, once", async () => {
     const { helper, open } = await setup(() => Promise.resolve({ kind: "done" }));
-    const code = `code.${/pair=([0-9a-f]+)/.exec(helper.link())?.[1] ?? ""}`;
+    const link = helper.link();
+    expect(Number(/until=(\d+)/.exec(link)?.[1]) - Date.now()).toBeGreaterThan(9 * 60 * 1000);
+    const code = `code.${/pair=([0-9a-f]+)/.exec(link)?.[1] ?? ""}`;
     const page = await open(code);
     await vi.waitFor(() => {
-      expect(page?.got[0]).toEqual({ type: "ready", token, agent: "ready" });
+      expect(page?.got[0]).toMatchObject({
+        type: "ready",
+        token,
+        version: 2,
+        agent: { name: "Test agent", state: "ready" },
+      });
     });
     expect(await open(code)).toBeNull();
+  });
+
+  it("runs the agent's own sign-in, then says how the agent stands", async () => {
+    let signedIn = false;
+    const dir = mkdtempSync(path.join(os.tmpdir(), "anur-helper-test-"));
+    undo.push(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+    const agent: Agent = {
+      info: () =>
+        Promise.resolve({
+          id: "test",
+          name: "Test agent",
+          state: signedIn ? "ready" : "signed-out",
+          install: "https://example.com/",
+        }),
+      signIn: () => {
+        signedIn = true;
+        return Promise.resolve();
+      },
+      turn: () => Promise.resolve({ kind: "done" }),
+    };
+    const statuses: unknown[] = [];
+    const helper = await startHelper({
+      dir,
+      origin,
+      port: 0,
+      token,
+      agent,
+      onStatus: (s) => statuses.push(s),
+    });
+    undo.push(() => helper.close());
+    const socket = new WebSocket(
+      `ws://127.0.0.1:${String(helper.port)}`,
+      [SUBPROTOCOL, `token.${token}`],
+      {
+        origin,
+      },
+    );
+    const got: ToPage[] = [];
+    socket.on("message", (data: Buffer) => got.push(ToPage.parse(JSON.parse(data.toString()))));
+    undo.push(() => {
+      socket.terminate();
+    });
+    await vi.waitFor(() => {
+      expect(got[0]).toMatchObject({ type: "ready", agent: { state: "signed-out" } });
+    });
+    socket.send(JSON.stringify({ type: "sign-in" }));
+    await vi.waitFor(() => {
+      expect(got.at(-1)).toMatchObject({ type: "agent", agent: { state: "ready" } });
+    });
+    expect(statuses).toContainEqual({ pages: 1, agent: "Test agent connected" });
   });
 
   it("refuses another site holding the token", async () => {

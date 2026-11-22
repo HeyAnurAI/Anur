@@ -118,10 +118,6 @@
   min-width: 0;
 }
 
-.web-connect {
-  align-self: stretch;
-}
-
 .web-thread-head {
   display: flex;
   flex: none;
@@ -241,4 +237,62 @@
     border-top: 1px solid var(--rule);
     border-left: 0;
   }
+}
+
+.web-status {
+  cursor: default;
+}
+
+.web-status:hover {
+  background: none;
+}
+
+/* Connecting, in the panel beside a map: in place of the message box. */
+.web-connect {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--slate);
+  text-align: center;
+}
+
+.web-connect p {
+  margin: 0;
+}
+
+.web-under {
+  margin: 18px 0 0;
+  color: var(--slate);
+  font: 13px/1.5 var(--font-ui);
+  text-align: center;
+}
+
+.web-connect .web-under {
+  margin: 0;
+}
+
+.web-under code {
+  font-size: 12px;
+}
+
+.web-quiet-link {
+  color: inherit;
+}
+
+.web-steps {
+  width: max-content;
+  max-width: 100%;
+  margin: 0 auto 22px;
+  padding: 14px 22px 14px 40px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 14px/2 var(--font-ui);
+}
+
+a.primary-button,
+a.settings-button {
+  text-decoration: none;
 }

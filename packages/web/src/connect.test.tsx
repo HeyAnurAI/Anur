@@ -1,0 +1,86 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { AgentInfo } from "@anur/helper/protocol";
+import { stepFor } from "./Connect.tsx";
+import { codeIn, supported, type Link } from "./connection.ts";
+
+const agent = (state: AgentInfo["state"]): Link => ({
+  kind: "on",
+  agent: { id: "kiro", name: "Kiro", state, install: "https://example.com/kiro" },
+});
+const none = { download: () => undefined, signIn: () => undefined };
+const words = (link: Link, downloaded = false) => {
+  const step = stepFor(link, downloaded, none);
+  if (!step) return null;
+  return {
+    why: renderToStaticMarkup(<>{step.why}</>).replace(/<[^>]+>/g, " "),
+    act: step.act?.label ?? null,
+  };
+};
+const links: Link[] = [
+  { kind: "none" },
+  { kind: "connecting", asking: true },
+  { kind: "connecting", asking: false },
+  { kind: "away" },
+  { kind: "blocked" },
+  { kind: "expired" },
+  { kind: "old" },
+  { kind: "unsupported" },
+  agent("missing"),
+  agent("signed-out"),
+];
+
+describe("connecting your agent", () => {
+  it("never names an agent the helper didn't find", () => {
+    for (const link of links) expect(JSON.stringify(words(link))).not.toMatch(/Claude/);
+  });
+
+  it("names the one it found where a step needs it", () => {
+    expect(words(agent("missing"))?.act).toBe("Get Kiro");
+    expect(words(agent("signed-out"))?.act).toBe("Sign in to Kiro");
+    expect(words(agent("ready"))).toBeNull();
+  });
+
+  it("says why Chrome asks, only while it asks", () => {
+    expect(words({ kind: "connecting", asking: true })?.why).toMatch(
+      /Click Allow to connect your agent/,
+    );
+    expect(words({ kind: "connecting", asking: false })?.why).not.toMatch(/Allow/);
+  });
+
+  it("gives each state one next step", () => {
+    expect(words({ kind: "none" })?.act).toBe("Download for Mac");
+    expect(words({ kind: "none" }, true)?.why).toMatch(/connects by itself/);
+    expect(words({ kind: "away" })?.act).toBe("Open Anur Connect");
+    expect(words({ kind: "expired" })?.act).toBe("Open Anur Connect");
+    expect(words({ kind: "old" })?.act).toBe("Update Anur Connect");
+    expect(words({ kind: "blocked" })?.act).toBe("Reload");
+    expect(words({ kind: "unsupported" })?.act).toBeNull();
+  });
+});
+
+describe("the helper's link", () => {
+  const code = "a".repeat(48);
+  it("carries when it stops working", () => {
+    expect(codeIn(`#pair=${code}&port=4388&until=1700`)).toEqual({ code, port: 4388, until: 1700 });
+    expect(codeIn(`#pair=${code}&port=4388`)?.until).toBeNull();
+    expect(codeIn("#pair=nope")).toBeNull();
+  });
+});
+
+describe("where the agent can connect from", () => {
+  const chrome = "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/158.0 Safari/537.36";
+  const safari = "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15";
+  it("is Chrome or another Chromium browser on a Mac", () => {
+    expect(supported({ platform: "MacIntel", userAgent: chrome })).toBe(true);
+    expect(
+      supported({
+        platform: "MacIntel",
+        userAgent: chrome,
+        userAgentData: { brands: [{ brand: "Chromium" }] },
+      }),
+    ).toBe(true);
+    expect(supported({ platform: "MacIntel", userAgent: safari })).toBe(false);
+    expect(supported({ platform: "Win32", userAgent: chrome })).toBe(false);
+  });
+});

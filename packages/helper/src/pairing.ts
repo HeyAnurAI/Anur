@@ -6,9 +6,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { SUBPROTOCOL } from "./protocol.ts";
-
-const CODE_MS = 10 * 60 * 1000;
+import { CODE_MS, SUBPROTOCOL } from "./protocol.ts";
 
 const same = (a: string, b: string) => {
   const x = Buffer.from(a);
@@ -47,9 +45,9 @@ export function createPairing(opts: {
   let code: { value: string; until: number } | null = null;
   return {
     /** A code for the link: one use, ten minutes. A new one replaces the last. */
-    newCode(): string {
+    newCode(): { value: string; until: number } {
       code = { value: randomBytes(24).toString("hex"), until: now() + CODE_MS };
-      return code.value;
+      return code;
     },
     allows({ origin, host, protocols }: Asking): boolean {
       // The host is checked too: a name rebound to 127.0.0.1 carries its own.

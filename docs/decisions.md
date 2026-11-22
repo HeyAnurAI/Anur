@@ -463,3 +463,5 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - The helper runs the installed `claude` directly, not the Agent SDK, and never reads or passes on a sign-in.
 - The page allows no outside images or requests, so what an agent writes can't send the map anywhere.
 - The page is hosted on AWS Amplify from the `web-live` branch, with no password (2026-11-22). Merging to main never deploys it.
+- People connect their agent with **Anur Connect** (2026-11-22), a menu-bar app downloaded from the first screen, not a terminal command. Not "Anur Helper": that's the name of every Electron app's own helper processes. It's Swift around the same helper, packed with an official Node; universal, about 113 MB as a disk image.
+- The page says "your agent" wherever any agent would do, and names one only as a fact or a step (which is connected, which to install, which sign-in runs), from what the helper found (2026-11-22).
