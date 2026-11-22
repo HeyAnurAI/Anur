@@ -1,6 +1,7 @@
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { appRunBy, leftToAnother, unquoted } from "./hookup-owner.ts";
 
 /**
  * Anur's hook in Kiro (spike, 2026-11-19): Kiro V3 runs every file in
@@ -59,6 +60,39 @@ export async function kiroHookInstalled(dir: string, node: string, hook: string)
     readFile(want.script, "utf8").catch(() => null),
   ]);
   return hooks === want.hooks && body === want.body;
+}
+
+/** The guard Kiro's hook file names, when it's Anur's whole hook, and the app that guard runs. */
+async function kiroHookOwner(): Promise<{ script: string; app: string | null } | null> {
+  try {
+    const text = await readFile(kiroHookFile(), "utf8");
+    const command = (JSON.parse(text) as { hooks?: { action?: { command?: string } }[] }).hooks?.[0]
+      ?.action?.command;
+    if (!command) return null;
+    const script = unquoted(command.slice(1, -1));
+    // Both triggers, as Anur writes them: anything less guards nothing.
+    if (kiroHookFiles(path.dirname(script), "", "").hooks !== text) return null;
+    return { script, app: appRunBy(await readFile(script, "utf8")) };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether another working Anur has Kiro's hook, so a dev build leaves it. */
+export async function kiroHookLeft(dir: string, node: string, release: boolean): Promise<boolean> {
+  const owner = await kiroHookOwner();
+  if (!owner || owner.script === path.join(dir, "guard.sh")) return false;
+  return leftToAnother(owner.app, node, release);
+}
+
+/** Whether Kiro threads are guarded: by this app's hook, or the one a dev build leaves in place. */
+export async function kiroGuarded(
+  dir: string,
+  node: string,
+  hook: string,
+  release: boolean,
+): Promise<boolean> {
+  return (await kiroHookInstalled(dir, node, hook)) || (await kiroHookLeft(dir, node, release));
 }
 
 export async function installKiroHook(dir: string, node: string, hook: string): Promise<void> {

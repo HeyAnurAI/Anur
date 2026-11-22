@@ -36,9 +36,11 @@ describe("the cloud notice", () => {
 
   it("counts docs still in iCloud and warns about a git repo", () => {
     expect(cloudSummary({ cloud: "icloud", offloaded: ["a.md"], gitInCloud: true })).toEqual([
-      "This folder syncs through iCloud Drive. Anur keeps its caches and its lock on this Mac, outside the folder.",
-      "1 doc is still in iCloud; Anur downloads each one before opening it.",
-      "It is also a git repo: sync can break git's lock files, so a repo is safer outside a synced folder.",
+      "This folder is in iCloud Drive and in git. iCloud Drive can break git's sync, so keep repos outside iCloud Drive when you can.",
+      "1 doc is still in iCloud. Anur downloads each one when you open it.",
+    ]);
+    expect(cloudSummary({ cloud: "icloud", offloaded: [], gitInCloud: false })).toEqual([
+      "This folder syncs through iCloud Drive. Anur works here as usual.",
     ]);
   });
 });

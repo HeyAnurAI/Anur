@@ -55,9 +55,12 @@ export function SectionHistory({
   docPath,
   docText,
   section,
+  part,
   writable,
   onThread,
 }: {
+  /** What it's called in the view beside it. */
+  part: "box" | "section";
   docPath: string;
   docText: () => string;
   section: SectionNode;
@@ -75,6 +78,14 @@ export function SectionHistory({
       })
       .then(setList);
   };
+  // Read once the box has been shown a moment, so its count shows while folded (feedback #15).
+  useEffect(() => {
+    const t = window.setTimeout(load, 300);
+    return () => {
+      window.clearTimeout(t);
+    };
+    // Once per box: SectionHistory is drawn again for each one.
+  }, []);
   const now = docText().slice(section.subtreeRange.from, section.subtreeRange.to).trimEnd();
   const rows = [
     ...(list?.versions ?? []).map((v) => ({
@@ -94,6 +105,8 @@ export function SectionHistory({
       thread: null,
     })),
   ].sort((a, b) => b.at.localeCompare(a.at));
+  // No changes yet: nothing to show.
+  if (list && rows.length === 0) return null;
   return (
     <details
       className="think-history"
@@ -101,9 +114,12 @@ export function SectionHistory({
         if (e.currentTarget.open && !list) load();
       }}
     >
-      <summary className="think-subhead">History{list ? ` (${String(rows.length)})` : ""}</summary>
+      <summary className="think-subhead">
+        Changes to this {part}
+        {list ? ` (${String(rows.length)})` : ""}
+      </summary>
       {list && rows.length === 0 ? (
-        <p className="quiet think-inputs-note">No earlier versions of this section yet.</p>
+        <p className="quiet think-inputs-note">No earlier versions of this {part} yet.</p>
       ) : null}
       <ul>
         {rows.map((r) => {

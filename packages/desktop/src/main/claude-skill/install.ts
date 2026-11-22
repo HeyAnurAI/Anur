@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { leftToAnother } from "../../agent/hookup-owner.ts";
 import { SKILL_FILES } from "./skill-files.ts";
 
 /**
@@ -14,7 +15,8 @@ import { SKILL_FILES } from "./skill-files.ts";
  * checks the install: a skill file whose hash differs from the app's (a
  * newer app, or a corrupted file) is rewritten, and a registration pointing
  * at an old path (the app moved) is replaced. Remove is remembered: the
- * check never brings it back.
+ * check never brings it back. A dev build leaves a working Anur's install
+ * alone: both its files and its registration.
  */
 
 export type SkillState = {
@@ -61,6 +63,8 @@ export class ClaudeSkill {
       claude: () => Promise<string | null>;
       /** How Claude Code should start Anur's MCP server. */
       entry: McpEntry;
+      /** The released app; a dev build leaves another working app's install alone. */
+      release: boolean;
     },
   ) {}
 
@@ -109,10 +113,27 @@ export class ClaudeSkill {
     }
   }
 
+  /** Whether another working app has it, so this one writes none of it. */
+  private async left(): Promise<boolean> {
+    let named: string | null = null;
+    try {
+      const config = JSON.parse(await readFile(this.d.claudeConfig, "utf8")) as {
+        mcpServers?: Record<string, Partial<McpEntry>>;
+      };
+      named = config.mcpServers?.anur?.command ?? null;
+    } catch {
+      // No config yet, so nobody has it.
+    }
+    return leftToAnother(named, this.d.entry.command, this.d.release);
+  }
+
   async status(): Promise<SkillStatus> {
     const s = await this.state();
     const claude = (await this.d.claude()) !== null;
-    const current = s.added && (await this.staleFiles()).length === 0 && (await this.registered());
+    const current =
+      s.added &&
+      ((await this.left()) ||
+        ((await this.staleFiles()).length === 0 && (await this.registered())));
     return { ...s, claude, current };
   }
 
@@ -135,17 +156,21 @@ export class ClaudeSkill {
 
   /** The person's Add: the skill's files, then the MCP server. */
   async add(): Promise<void> {
-    await this.writeFiles();
-    await this.register();
+    if (!(await this.left())) {
+      await this.writeFiles();
+      await this.register();
+    }
     await this.setState({ added: true, dismissed: true });
   }
 
   /** The person's Remove: both gone, and remembered so no check brings them back. */
   async remove(): Promise<void> {
-    await rm(this.skillDir, { recursive: true, force: true });
-    const claude = await this.d.claude();
-    if (claude)
-      await run(claude, ["mcp", "remove", "anur", "--scope", "user"]).catch(() => undefined);
+    if (!(await this.left())) {
+      await rm(this.skillDir, { recursive: true, force: true });
+      const claude = await this.d.claude();
+      if (claude)
+        await run(claude, ["mcp", "remove", "anur", "--scope", "user"]).catch(() => undefined);
+    }
     await this.setState({ added: false, dismissed: true });
   }
 
@@ -159,7 +184,7 @@ export class ClaudeSkill {
    * the app. Returns what it repaired, for the log.
    */
   async check(): Promise<string[]> {
-    if (!(await this.state()).added) return [];
+    if (!(await this.state()).added || (await this.left())) return [];
     const repaired: string[] = [];
     const stale = await this.staleFiles();
     if (stale.length > 0) {

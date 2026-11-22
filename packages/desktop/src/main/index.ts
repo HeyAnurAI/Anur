@@ -466,6 +466,7 @@ async function startClaudeSkill(): Promise<void> {
   claudeSkill = new ClaudeSkill({
     stateFile: path.join(support, "claude-skill.json"),
     ...claudeHome(),
+    release: isRelease,
     claude: async () => findClaude(await loginPath()),
     entry: {
       type: "stdio",
@@ -486,6 +487,7 @@ async function startClaudeSkill(): Promise<void> {
       env: { ELECTRON_RUN_AS_NODE: "1", ANUR_TERMINAL: terminalFile },
     },
     skillFiles: SKILL_FILES,
+    release: isRelease,
   });
   // The script repos' pre-commit hooks call, pointing at this app (23.6).
   void writeShim({
@@ -498,6 +500,8 @@ async function startClaudeSkill(): Promise<void> {
   taskHooks = new TaskHooks({
     dir: path.join(support, "claude-plugin"),
     stateFile: path.join(support, "task-hooks.json"),
+    claudeDir: claudeHome().claudeDir,
+    release: isRelease,
     claude: async () => findClaude(await loginPath()),
     node: process.execPath,
     cli: path.join(here, "system-cli.js"),

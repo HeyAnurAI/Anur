@@ -137,18 +137,20 @@ export function FindingCard({
 }) {
   // Kept or dropped shows at once; the thread's own record follows.
   const [decided, setDecided] = useState<{
+    /** What it was when decided: a later change from elsewhere wins over this. */
+    from: "proposed" | "kept" | "dropped";
     status: "kept" | "dropped";
     claim: string | null;
   } | null>(null);
   const item =
-    decided && given.status === "proposed"
+    decided && given.status === decided.from
       ? { ...given, status: decided.status, claim: decided.claim ?? given.claim }
       : given;
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(item.claim);
   const decide = (status: "kept" | "dropped", claim: string | null = null, scope?: Scope) => {
     setEditing(false);
-    setDecided({ status, claim });
+    setDecided({ from: given.status, status, claim });
     void anur.call("finding:decide", {
       thread,
       id: item.id,
@@ -161,8 +163,21 @@ export function FindingCard({
   if (item.status !== "proposed")
     return (
       <div className={`think-finding ${item.status}`} role="status">
+        {/* Kept says what keeping does, and can be taken back (feedback 2026-11-20 #21). */}
+        {writable && item.status === "kept" ? (
+          <button
+            type="button"
+            className="think-more think-finding-undo"
+            title="New threads stop following it"
+            onClick={() => {
+              decide("dropped");
+            }}
+          >
+            Undo
+          </button>
+        ) : null}
         <span className="think-finding-label">
-          {item.status === "kept" ? "Finding kept" : "Finding dropped"}
+          {item.status === "kept" ? "Kept · new threads follow it" : "Not kept"}
         </span>{" "}
         {item.claim}
         {item.source ? <span className="quiet"> · {item.source}</span> : null}

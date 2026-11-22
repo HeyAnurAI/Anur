@@ -4631,31 +4631,44 @@ body.resizing * {
 /* One header line: back, the thread's name, its section. */
 .think-head {
   display: flex;
-  /* One text line: the arrow, title, section and actions share a baseline. */
+  flex-wrap: wrap;
+  /* The title, section and actions share a baseline; the way back sits above. */
   align-items: baseline;
   gap: 6px;
   margin-bottom: 6px;
 }
 
+/* The way back, on its own line above the title, like a breadcrumb: a long box name
+   cuts off there instead of squeezing the title into a narrow column. */
 .think-head .think-back {
-  flex-shrink: 0;
+  display: flex;
+  /* The 6px outdent is added back, or the title fits beside it at no width. */
+  flex: none;
+  width: calc(100% + 6px);
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+  margin-left: -6px;
   padding: 0 6px 2px;
-  white-space: nowrap;
   border-radius: 6px;
   color: var(--slate);
   font-size: 18px;
   line-height: 1.4;
+  text-align: left;
+  white-space: nowrap;
 }
 
 .think-head .think-back-to {
-  display: inline-block;
-  max-width: 160px;
+  min-width: 0;
   margin-left: 4px;
   overflow: hidden;
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
-  vertical-align: middle;
+}
+
+.think-head .think-head-main {
+  flex: 1;
 }
 
 .think-head .think-back:hover {
@@ -6551,7 +6564,67 @@ button.file-card-name:hover {
   background: var(--paper);
 }
 
+/* Bookmarks, above the switcher: their names in line with the top-level docs'. */
+.left-bookmarks {
+  flex: none;
+  max-height: 30vh;
+  margin: 8px -16px 0;
+  padding: 8px 8px 10px;
+  overflow: auto;
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+/* Its arrow and name sit as the Outline's do. */
+.left-bookmarks-head {
+  padding: 2px 8px 4px;
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.left-bookmarks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.left-bookmarks li {
+  position: relative;
+}
+
+.bookmark-row {
+  padding-left: 22px;
+}
+
+.left-bookmarks li:hover .bookmark-row,
+.left-bookmarks li:focus-within .bookmark-row {
+  padding-right: 28px;
+  background: var(--hover);
+}
+
+.bookmark-remove {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  bottom: 0;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--slate);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.left-bookmarks li:hover .bookmark-remove,
+.left-bookmarks li:focus-within .bookmark-remove {
+  opacity: 1;
+}
+
 /* Above the switcher, the outline stops at it instead of running to the panel's edge. */
+.left-outline:has(+ .left-bookmarks),
 .left-outline:has(+ .space-switcher) {
   margin-bottom: 0;
 }
@@ -6817,8 +6890,35 @@ button.file-card-name:hover {
   background: var(--sheet);
 }
 
-.think-context > summary {
+.think-about {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.think-about:empty {
+  display: none;
+}
+
+/* The panel's three folded rows read alike, and so do their lists. */
+.think-about summary.think-subhead {
   cursor: pointer;
+  list-style-position: inside;
+}
+
+.think-linked-from ul {
+  font-size: 12px;
+}
+
+/* Decided here: the decision, with Undo at the end of its first line. */
+.think-follows li {
+  align-items: baseline;
+}
+
+.think-follows-undo {
+  flex: none;
+  margin-left: auto;
 }
 
 /* A new version, in the status bar: one click updates and restarts. */
@@ -7321,4 +7421,23 @@ button.file-card-name:hover {
     top: 0;
     left: 0;
   }
+}
+
+/* A fenced code block in an answer: each line as written, in a monospace face. */
+.md-codeblock {
+  overflow-x: auto;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--hover);
+  font-family: ui-monospace, "SF Mono", monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: pre;
+}
+
+.think-finding-undo {
+  float: right;
+  margin-left: 8px;
 }

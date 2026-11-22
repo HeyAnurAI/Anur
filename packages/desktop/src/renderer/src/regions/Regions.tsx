@@ -1,4 +1,5 @@
 import { UpdatePill, VersionItem } from "./UpdatePill.tsx";
+import { Bookmarks } from "./Bookmarks.tsx";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { crumbs } from "../layout/path-row.ts";
 import type { SectionTree } from "@anur/core";
@@ -431,6 +432,7 @@ export function LeftSidebar({
         <p className="quiet">This folder has more files than Anur lists; some are left out.</p>
       ) : null}
       {outline}
+      <Bookmarks folder={folder.path} docs={folder.docs} />
       <SpaceSwitcher
         name={folder.name}
         path={folder.path}

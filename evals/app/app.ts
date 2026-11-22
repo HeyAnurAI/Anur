@@ -200,6 +200,31 @@ export class Session {
     return { shown: true, title: found.title };
   }
 
+  /** Right-click what's at `selector` and pick `label` in the native menu it opens; the labels it had. */
+  async pickInMenu(selector: string, text: string | RegExp, label: string): Promise<string[]> {
+    if (!this.app) throw new Error("not open");
+    type Entry = { label: string; click(): void };
+    type Shown = { items: Entry[]; popup(o: { callback?: () => void }): void };
+    type G = { anurMenu?: string[] };
+    const ev = this.app as unknown as {
+      evaluate<R, A>(fn: (e: { Menu: { prototype: Shown } }, a: A) => R, a?: A): Promise<R>;
+    };
+    await ev.evaluate(({ Menu }, pick: string) => {
+      (globalThis as G).anurMenu = [];
+      Menu.prototype.popup = function (this: Shown, o) {
+        (globalThis as G).anurMenu = this.items.map((i) => i.label);
+        this.items.find((i) => i.label === pick)?.click();
+        o.callback?.();
+      };
+    }, label);
+    const at = this.win.locator(selector, { hasText: text }).first();
+    await (at as unknown as { click(o: { button: "right" }): Promise<void> }).click({
+      button: "right",
+    });
+    await this.win.waitForTimeout(900);
+    return ev.evaluate(() => (globalThis as G).anurMenu ?? []);
+  }
+
   /** Main held up for a second and a half, as if busy. */
   async blockMain(): Promise<void> {
     if (!this.app) throw new Error("not open");
