@@ -519,7 +519,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       const set = (await sets(s)).at(-1);
       const pick = set?.options[1];
       const others = (set?.options ?? []).filter((o) => o !== pick).map((o) => o.title);
-      await s.click("aside.right-sidebar .think-offer button", /^Use$/, 1);
+      await s.click("aside.right-sidebar .think-offer button", /^(Use|Add)$/, 1);
       await s.win.waitForTimeout(3000);
       // The prices the Use put in Pricing: the page should carry them.
       const usedPrices = [
@@ -1720,6 +1720,55 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       await keys("Escape");
       check("esc", (await s.win.locator(".map-box.cut").count()) === 0, "Esc lets the cut go");
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
+    name: "options-keep-several",
+    about:
+      "Options always let you keep several: two of three kept go in as their own boxes under the decision's heading; the third can be skipped",
+    folder: {
+      open: "Plan.md",
+      files: { "Plan.md": "# Plan\n\n## Launch\n\nSometime in spring.\n" },
+    },
+    async run(s, check) {
+      await s.startWith(
+        "Launch",
+        'Offer me exactly three launch dates as options with the heading "Launch date": March 3, March 17 and April 7. Nothing else.',
+      );
+      await s.idle(300_000);
+      // Open it, as a person would: the box, then its thread.
+      await s.win.mouse.move(5, 5);
+      await s.win.waitForTimeout(600);
+      await s.select("Launch");
+      await s.win.locator("aside.right-sidebar .think-thread").first().click();
+      await s.win.waitForTimeout(1200);
+      const cards = await s.win.locator("aside.right-sidebar .think-offer").count();
+      const adds = await s.win
+        .locator("aside.right-sidebar .think-offer button", { hasText: /^Add$/ })
+        .count();
+      const skips = await s.win.locator("aside.right-sidebar .think-offer .think-skip").count();
+      check(
+        "keep-any",
+        cards === 3 && adds === 3 && skips === 3,
+        "Every option can be added or skipped, none is pick-one",
+        {
+          cards,
+          adds,
+          skips,
+        },
+      );
+      await s.click("aside.right-sidebar .think-offer button", /^Add$/, 0);
+      await s.click("aside.right-sidebar .think-offer button", /^Add$/, 0);
+      const t = await s.file();
+      const heads = [...t.matchAll(/^(#{1,6}) (.+)$/gm)].map((m) => `${m[1] ?? ""} ${m[2] ?? ""}`);
+      const at = heads.findIndex((h) => h === "### Launch date");
+      check(
+        "under-heading",
+        at > 0 && heads.slice(at + 1, at + 3).every((h) => h.startsWith("#### ")),
+        "The two kept go in as their own boxes under Launch date",
+        heads,
+      );
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },

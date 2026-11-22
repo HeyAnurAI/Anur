@@ -95,9 +95,15 @@ describe("whether a planned action can run", () => {
     expect(actionWaits([t], t, "x")).toBe("Waits on your pick: “Offer”");
   });
 
-  it("doesn't wait on parts left unadded, a set all skipped, or a choice asked again and picked", () => {
-    const parts = thread("t1", LAUNCH, [choice({ several: true }), action("x", "Email drafts")]);
-    expect(actionWaits([parts], parts, "x")).toBeNull();
+  it("waits on options until one is kept, not on a set all skipped or asked again and picked", () => {
+    // Options are always keep-any now: nothing kept yet holds the work up; one kept settles it.
+    const open = thread("t1", LAUNCH, [choice({ several: true }), action("x", "Email drafts")]);
+    expect(actionWaits([open], open, "x")).toMatch(/^Waits on your pick/);
+    const kept = thread("t1", LAUNCH, [
+      choice({ several: true, added: ["a"] }),
+      action("x", "Email drafts"),
+    ]);
+    expect(actionWaits([kept], kept, "x")).toBeNull();
     const skipped = thread("t1", LAUNCH, [
       choice({ skipped: ["a", "b"] }),
       action("x", "Email drafts"),

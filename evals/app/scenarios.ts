@@ -50,7 +50,7 @@ const section = (doc: string, name: string) =>
 export const SCENARIOS: readonly Scenario[] = [
   {
     name: "options",
-    about: "Options on Pricing, Use one, then an edit that lands on its own and its Undo",
+    about: "Options on Pricing, add one, then an edit that lands on its own and its Undo",
     known: { "use-history": "Use writes no History version (found 2026-11-20)" },
     async run(s, check) {
       await s.select("Pricing");
@@ -64,9 +64,9 @@ export const SCENARIOS: readonly Scenario[] = [
         rows,
       );
       check(
-        "options-two-buttons",
-        rows.every((r) => r.buttons.join(",") === "Use,Explore this"),
-        "Each option offers only Use and Explore this",
+        "options-keep-any",
+        rows.every((r) => r.buttons.join(",") === "Add,Explore this,"),
+        "Each option offers Add, Explore this and Skip (×): any number can be kept",
         rows.map((r) => r.buttons),
       );
       check(
@@ -76,7 +76,7 @@ export const SCENARIOS: readonly Scenario[] = [
         rows.map((r) => r.nameLines),
       );
       const before = await s.file();
-      await s.click("aside.right-sidebar .think-offer button", /^Use$/, 1);
+      await s.click("aside.right-sidebar .think-offer button", /^(Use|Add)$/, 1);
       const after = await s.file();
       check(
         "use-writes",
@@ -85,11 +85,10 @@ export const SCENARIOS: readonly Scenario[] = [
       );
       const rowsAfter = await s.optionRows();
       check(
-        "use-instead",
-        rowsAfter
-          .filter((r) => r.buttons.length > 0)
-          .every((r) => r.buttons.join(",") === "Use instead,Explore this"),
-        "The other options offer Use instead and Explore this",
+        "others-still-add",
+        rowsAfter.filter((r) => r.buttons.length > 0).length === rows.length - 1 &&
+          rowsAfter.filter((r) => r.buttons.length > 0).every((r) => r.buttons[0] === "Add"),
+        "The others can still be added beside it",
         rowsAfter.map((r) => r.buttons),
       );
       check(
@@ -373,14 +372,15 @@ export const SCENARIOS: readonly Scenario[] = [
         "No box, choice card, fold or pill covers another",
         hit,
       );
-      const pricing = await s.boxAt("Pricing");
-      await s.click("aside.right-sidebar .think-offer button", /^Use$/);
+      const boxes = () => s.win.locator(".map-box[data-section]").count();
+      const before = await boxes();
+      await s.click("aside.right-sidebar .think-offer button", /^(Use|Add)$/);
       await s.shot("used");
       check(
-        "use-holds-still",
-        same(pricing, await s.boxAt("Pricing")),
-        "When cards go (a Use), nothing else on the map moves",
-        { before: pricing, after: await s.boxAt("Pricing") },
+        "add-is-a-box",
+        (await boxes()) === before + 1,
+        "The option added becomes its own box on the map",
+        { before, after: await boxes() },
       );
       check(
         "no-overlap-after-use",

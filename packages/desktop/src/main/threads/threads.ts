@@ -2818,16 +2818,14 @@ export class Threads {
       options,
       within: this.exploring.get(thread) ?? null,
       heading,
-      ...(raw.several === true ? { several: true } : {}),
+      // Always several: the person keeps any number, each its own box, and skips the rest.
+      several: true,
     });
     await this.refresh(live.rel, live.docText, thread);
     return {
-      text:
-        raw.several === true
-          ? `Shown to the person as ${String(options.length)} parts. They add any of them, each as its own subsection under its title. Don't also edit the doc for these.`
-          : heading
-            ? `Shown to the person as ${String(options.length)} options for "${heading}". They pick one, and its text goes under a subsection "${heading}". Don't also edit the doc for these.`
-            : `Shown to the person as ${String(options.length)} options. They pick one, and its text replaces the section's. Don't also edit the doc for these.`,
+      text: heading
+        ? `Shown to the person as ${String(options.length)} options for "${heading}". They keep any of them, each as its own subsection under "${heading}", and can explore each. Don't also edit the doc for these.`
+        : `Shown to the person as ${String(options.length)} options. They keep any of them, each as its own subsection under its title, and can explore each. Don't also edit the doc for these.`,
     };
   }
 
@@ -2978,7 +2976,7 @@ export class Threads {
       "Nothing you write reaches the doc until the person picks this option: an edit you make waits as a proposal under it. So don't write the doc as if it were chosen.",
       "",
       set.several
-        ? "It's one of several parts that can all belong, not a pick among them. Work it through: what it would take and what could go wrong. If it splits into narrower ways to do it, offer those as parts (`several`): each the person adds goes in under this one."
+        ? "The person may keep this one beside others, so work it through on its own: what it would take and what could go wrong. If it splits into narrower ways to do it, offer those as options: each the person keeps goes in under this one."
         : `Work it through: what it would take, what could go wrong, and what it costs. If it splits into narrower choices, offer those as options${heading ? ` with the heading "${heading}"` : "; each is still the section's whole text"}.`,
     ].join("\n");
     return this.start(
