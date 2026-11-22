@@ -29,6 +29,12 @@ describe("the agent's run", () => {
     });
   });
 
+  it("runs with the login shell's PATH, as an app opened from Finder has none", () => {
+    const env = agentEnv({ PATH: "/usr/bin:/bin", HOME: "/h" }, "/opt/homebrew/bin:/usr/bin");
+    expect(env["PATH"]).toBe("/opt/homebrew/bin:/usr/bin");
+    expect(env["HOME"]).toBe("/h");
+  });
+
   it("reads words, new messages and the end", () => {
     const event = (e: object) => JSON.stringify({ type: "stream_event", event: e });
     expect(

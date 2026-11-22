@@ -1,6 +1,8 @@
 /** Beside the map: a box's threads, or the thread that's open. */
 import { useEffect, useRef, useState } from "react";
 import { TITLE_ID, type Kept } from "./box-ids.ts";
+import { ConnectPanel, useConnect } from "./Connect.tsx";
+import { readyAgent } from "./connection.ts";
 import type { Act, Session, Shown, Turn } from "./session.ts";
 import type { Options as OptionSet, Thread } from "./saved.ts";
 import { threadsOn, viewOf } from "./threads.ts";
@@ -293,16 +295,18 @@ export function Panel({
   session,
   shown,
   notify,
-  onConnect,
 }: {
   session: Session;
   shown: Shown;
   notify: (text: string) => void;
-  onConnect: () => void;
 }) {
   const { threads, turns, link, tree, selected, selectedBox, boxes } = shown;
   const thread = threads.find((t) => t.id === shown.open) ?? null;
-  const ready = link.kind === "on" && link.agent === "ready";
+  const agent = readyAgent(link);
+  const ready = agent !== null;
+  const connect = useConnect(link, () => {
+    session.signIn();
+  });
   const turn = thread ? turns.find((t) => t.thread === thread.id) : undefined;
   const name = tree?.sections[selected]?.path.at(-1) ?? "the map";
   const picked = selected ? tree?.sections[selected]?.path.at(-1) : undefined;
@@ -318,7 +322,7 @@ export function Panel({
           sendLabel="Send"
           draftKey={thread ? `web:${thread.id}` : `web:new:${selectedBox}`}
           chip={picked ? <span className="web-chip truncate">{picked}</span> : null}
-          pickers={<span className="web-agent quiet">Claude Code</span>}
+          pickers={<span className="web-agent quiet">{agent?.name ?? "Your agent"}</span>}
           {...(thread
             ? {
                 onStop: () => {
@@ -334,9 +338,7 @@ export function Panel({
         />
       </div>
     ) : (
-      <button type="button" className="settings-button primary web-connect" onClick={onConnect}>
-        Connect your agent
-      </button>
+      connect && <ConnectPanel step={connect} />
     );
 
   const whole = selectedBox === TITLE_ID;

@@ -6,6 +6,10 @@ import { z } from "zod";
 
 export const SUBPROTOCOL = "anur-map.1";
 export const DEFAULT_PORT = 4388;
+/** Raised when the page needs something an older helper doesn't send. */
+export const PROTOCOL_VERSION = 2;
+/** How long the helper's link pairs a page. */
+export const CODE_MS = 10 * 60 * 1000;
 /** How a pairing code and a paired token travel: as a subprotocol, never in the address. */
 export const codeProtocol = (code: string) => `code.${code}`;
 export const tokenProtocol = (token: string) => `token.${token}`;
@@ -104,6 +108,8 @@ export const ToHelper = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("stop"), turn: z.uuid() }),
   z.object({ type: z.literal("check-agent") }),
+  /** The agent's own sign-in, which opens the browser by itself. */
+  z.object({ type: z.literal("sign-in") }),
   z.object({
     type: z.literal("tool-result"),
     call: z.uuid(),
@@ -117,9 +123,25 @@ export type Ask = Extract<ToHelper, { type: "ask" }>;
 export const AgentState = z.enum(["ready", "missing", "signed-out"]);
 export type AgentState = z.infer<typeof AgentState>;
 
+/** The agent the helper runs: the page names it only from this. */
+export const AgentInfo = z.object({
+  id: z.string(),
+  name: z.string(),
+  state: AgentState,
+  /** Where to get it, for a person who hasn't. */
+  install: z.url(),
+});
+export type AgentInfo = z.infer<typeof AgentInfo>;
+
 export const ToPage = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("ready"), token: z.string(), agent: AgentState }),
-  z.object({ type: z.literal("agent"), agent: AgentState }),
+  z.object({
+    type: z.literal("ready"),
+    token: z.string(),
+    /** Missing from a first helper, which the page asks to be updated. */
+    version: z.number().optional(),
+    agent: z.union([AgentInfo, AgentState]),
+  }),
+  z.object({ type: z.literal("agent"), agent: z.union([AgentInfo, AgentState]) }),
   z.object({
     type: z.literal("session"),
     turn: z.string(),

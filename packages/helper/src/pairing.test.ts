@@ -21,7 +21,7 @@ function setup() {
 describe("pairing", () => {
   it("takes the code once", () => {
     const { pairing, allows } = setup();
-    const code = `code.${pairing.newCode()}`;
+    const code = `code.${pairing.newCode().value}`;
     expect(allows(code)).toBe(true);
     expect(allows(code)).toBe(false);
   });
@@ -34,7 +34,7 @@ describe("pairing", () => {
 
   it("refuses an old code", () => {
     const { pairing, allows, wait } = setup();
-    const code = `code.${pairing.newCode()}`;
+    const code = `code.${pairing.newCode().value}`;
     wait(10 * 60 * 1000 + 1);
     expect(allows(code)).toBe(false);
   });

@@ -9,7 +9,7 @@ import { EditorState, type ChangeDesc, type TransactionSpec } from "@codemirror/
 import { EditorView } from "@codemirror/view";
 import { changesFor, FILE, findBox, fitsInBox } from "./agent-changes.ts";
 import { nextBoxes, TITLE_ID, type Kept } from "./box-ids.ts";
-import { connectHelper, type Link } from "./connection.ts";
+import { connectHelper, readyAgent, type Link } from "./connection.ts";
 import { addedWith, addOption } from "./options.ts";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
 import { explorePrompt, findOption, mapViews, threadIdOf, waitsOnOption } from "./threads.ts";
@@ -345,7 +345,7 @@ export function createSession(
 
   function cantAsk(message: string): string | null {
     const { link, text } = shown;
-    if (link.kind !== "on" || link.agent !== "ready") return "Connect your agent first.";
+    if (!readyAgent(link)) return "Connect your agent first.";
     if (message.length > 100_000) return "That's too long to send at once.";
     if (text !== null && text.length > 500_000) return "This map is too big to send.";
     return null;
@@ -526,6 +526,9 @@ export function createSession(
       });
       saveSoon();
       return null;
+    },
+    signIn() {
+      helper.send({ type: "sign-in" });
     },
     checkAgent() {
       if (shown.link.kind === "on") helper.send({ type: "check-agent" });

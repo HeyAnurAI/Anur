@@ -13,7 +13,7 @@ import type { Agent } from "./claude.ts";
 import { answerMcp, type RunTool } from "./mcp.ts";
 import { createPairing } from "./pairing.ts";
 import { promptFor } from "./prompt.ts";
-import { SUBPROTOCOL, ToHelper, type Ask, type ToPage } from "./protocol.ts";
+import { PROTOCOL_VERSION, SUBPROTOCOL, ToHelper, type Ask, type ToPage } from "./protocol.ts";
 
 const TOOL_MS = 30_000;
 /** Threads answering at once: each is a Claude Code of hundreds of MB. */
@@ -56,11 +56,23 @@ export async function startHelper(opts: {
   port: number;
   token: string;
   agent: Agent;
+  /** Hears how many pages are connected, and the agent as last read. */
+  onStatus?: (status: { pages: number; agent: string | null }) => void;
 }) {
   let port = opts.port;
   const host = () => `127.0.0.1:${String(port)}`;
   const pairing = createPairing({ token: opts.token, origin: opts.origin, host });
   const sessions = ownSessions(opts.dir);
+  let lastAgent: string | null = null;
+  const status = () => {
+    opts.onStatus?.({ pages: sockets.clients.size, agent: lastAgent });
+  };
+  const readAgent = async () => {
+    const info = await opts.agent.info();
+    lastAgent = info.state === "ready" ? `${info.name} connected` : info.state;
+    status();
+    return info;
+  };
   /** Turns running, each by the token its agent holds. */
   const running = new Map<string, { session: string | null; run: RunTool; stop: () => void }>();
 
@@ -210,17 +222,26 @@ export async function startHelper(opts: {
       else if (message.type === "stop") {
         mine.get(message.turn)?.();
       } else if (message.type === "check-agent")
-        void opts.agent.state().then((agent) => {
+        void readAgent().then((agent) => {
           send({ type: "agent", agent });
         });
+      else if (message.type === "sign-in")
+        void opts.agent
+          .signIn()
+          .then(readAgent)
+          .then((agent) => {
+            send({ type: "agent", agent });
+          });
       else waiting.get(message.call)?.({ ok: message.ok, text: message.text });
     });
     page.on("error", () => undefined);
     page.on("close", () => {
       for (const stop of mine.values()) stop();
+      status();
     });
-    void opts.agent.state().then((agent) => {
-      send({ type: "ready", token: opts.token, agent });
+    status();
+    void readAgent().then((agent) => {
+      send({ type: "ready", token: opts.token, version: PROTOCOL_VERSION, agent });
     });
   }
 
@@ -233,8 +254,12 @@ export async function startHelper(opts: {
 
   return {
     port,
-    /** A link that pairs the page that opens it, once. */
-    link: () => `${opts.origin}/#pair=${pairing.newCode()}&port=${String(port)}`,
+    /** A link that pairs the page that opens it, once, until it says. */
+    link: () => {
+      const code = pairing.newCode();
+      return `${opts.origin}/#pair=${code.value}&port=${String(port)}&until=${String(code.until)}`;
+    },
+    pages: () => sockets.clients.size,
     async close() {
       for (const turn of running.values()) turn.stop();
       for (const page of sockets.clients) page.terminate();
