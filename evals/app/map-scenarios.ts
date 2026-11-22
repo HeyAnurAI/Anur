@@ -1724,6 +1724,109 @@ export const MAP_SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "panel-stays-on-map",
+    about:
+      "With the section panel undocked, picking, dragging or drawing an arrow from a box on the map leaves it closed; the rail still shows and docks it",
+    folder: {
+      open: "Plan.md",
+      files: { "Plan.md": "# Plan\n\n## Growth\n\n### Referrals\n\n## Pricing\n\n## Risks\n" },
+    },
+    async run(s, check) {
+      const shown = () =>
+        s.win.evaluate(() => {
+          const a = document.querySelector<HTMLElement>("aside.right-sidebar");
+          return !!a && !a.hidden && a.getBoundingClientRect().width > 0;
+        });
+      const pinned = () =>
+        s.win.evaluate(() => {
+          const raw = window.localStorage.getItem("anur.panelsOpen");
+          return raw ? (JSON.parse(raw) as { right?: boolean }).right !== false : true;
+        });
+      const away = async () => {
+        await s.win.mouse.move(400, 400);
+        await s.win.waitForTimeout(900);
+      };
+      // Undock it from the rail.
+      await s.win.locator(".right-rail .ribbon-button").click();
+      await away();
+      check(
+        "undocked",
+        !(await shown()) && !(await pinned()),
+        "The rail's mark undocks the panel",
+        {
+          shown: await shown(),
+          pinned: await pinned(),
+        },
+      );
+
+      const rect = async (name: string) => (await sectionRects(s)).find((r) => r.name === name);
+      const growth = await rect("Growth");
+      if (growth) {
+        await s.win.mouse.move(growth.x + growth.w / 2, growth.y + growth.h / 2);
+        await s.win.mouse.down();
+        await s.win.mouse.up();
+      }
+      await away();
+      check(
+        "click",
+        !(await shown()) && !(await pinned()),
+        "Clicking a box leaves it closed",
+        await shown(),
+      );
+
+      const pricing = await rect("Pricing");
+      if (pricing) {
+        const at = { x: pricing.x + pricing.w / 2, y: pricing.y + pricing.h / 2 };
+        await s.win.mouse.move(at.x, at.y);
+        await s.win.mouse.down();
+        for (let i = 1; i <= 8; i++) await s.win.mouse.move(at.x + i * 6, at.y + i * 25);
+        await s.win.mouse.up();
+      }
+      await away();
+      check(
+        "drag",
+        !(await shown()) && !(await pinned()),
+        "Dragging a box leaves it closed",
+        await shown(),
+      );
+
+      const risks = await rect("Risks");
+      if (risks) await s.win.mouse.move(risks.x + risks.w / 2, risks.y + risks.h / 2);
+      await s.win.waitForTimeout(400);
+      const handle = s.win.locator(".map-handle").first();
+      const hb = await handle.boundingBox();
+      if (hb) {
+        await s.win.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+        await s.win.mouse.down();
+        for (let i = 1; i <= 6; i++) await s.win.mouse.move(hb.x + i * 10, hb.y + i * 8);
+        await s.win.keyboard.press("Escape");
+        await s.win.mouse.up();
+        await s.win.waitForTimeout(300);
+        await s.win.keyboard.press("Escape");
+      }
+      await away();
+      check(
+        "arrow",
+        !!hb && !(await shown()) && !(await pinned()),
+        "Starting an arrow leaves it closed",
+        {
+          handle: !!hb,
+          shown: await shown(),
+        },
+      );
+
+      // The rail still floats it on hover, and docks it on a click.
+      const rail = await s.win.locator(".right-rail").boundingBox();
+      if (rail) await s.win.mouse.move(rail.x + rail.width / 2, rail.y + rail.height / 2);
+      await s.win.waitForTimeout(600);
+      check("hover-floats", await shown(), "Hovering the rail still floats it");
+      await s.win.locator(".right-rail .ribbon-button").click();
+      await away();
+      check("docks", (await shown()) && (await pinned()), "The rail's mark still docks it");
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
     name: "map-drop-between",
     about:
       "A box dragged between another parent's children goes there, at that place: a dashed copy in the gap, the two parting; the middle of a box still means under it",

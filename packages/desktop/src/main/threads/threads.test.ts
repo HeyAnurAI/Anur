@@ -849,6 +849,34 @@ describe("Threads", () => {
     expect(await t.listFindings("plan.md", DOC, risks.index, risks.path)).toEqual([]);
   });
 
+  it("tells the window a finding was kept though the thread isn't running, so it isn't asked again", async () => {
+    const {
+      folder,
+      threads: t,
+      reply,
+      events,
+    } = await setup({ relOf: () => Promise.resolve("plan.md") });
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const a = await t.start("plan.md", DOC, risks, "What does the host cost?");
+    if (a.kind !== "started") throw new Error(a.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(a.thread.id, "anur_propose_finding", { claim: "It costs £40.", source: "bill.pdf" });
+    await reply(a.thread.id, "Proposed.");
+    const view = (await t.list("plan.md", DOC)).find((x) => x.id === a.thread.id);
+    const f = (view?.items ?? []).find((i) => i.kind === "finding");
+    if (f?.kind !== "finding") throw new Error("no finding");
+    // As after a restart: the thread is on disk, not running.
+    (t as unknown as { live: Map<string, unknown> }).live.delete(a.thread.id);
+    events.length = 0;
+    await t.decideFinding(a.thread.id, { id: f.id, status: "kept", claim: null });
+    const shown = events.findLast((e) => e.kind === "thread");
+    const item =
+      shown?.kind === "thread" ? shown.thread.items.find((i) => i.kind === "finding") : null;
+    expect(item?.kind === "finding" ? item.status : null).toBe("kept");
+  });
+
   it("carries a teammate's committed decision from above the section, as the folder collects it (18.14)", async () => {
     const teammate = {
       id: "d0000000-0000-4000-8000-000000000001",
