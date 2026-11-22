@@ -1,6 +1,14 @@
 import { ServiceIcon, serviceOf } from "../icons/services/index.tsx";
 import { editsLand } from "../../../shared/edits-land.ts";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { choicePress } from "../layout/map-acts.ts";
 import { FOLDER_DOC, samePath, type SectionNode, type SectionTree } from "@anur/core";
 import { RecentThreads, ScopeChip, type ScopeChoice } from "./ThinkScope.tsx";
@@ -155,6 +163,9 @@ function MineActions({ text, at }: { text: string; at: string | null }) {
     </div>
   );
 }
+
+/** Where each thread was left, by ID: kept while Think comes and goes, as the map and page swap. */
+const chatScroll = new Map<string, { top: number; atEnd: boolean }>();
 
 /** Threads under a box shown before "Show more". */
 const UNDER_SHOWN = 3;
@@ -565,26 +576,52 @@ export function Think({
     (starting && starting.id === open ? starting : null) ??
     (draft && draft.id === open ? draft : null);
   const isDraft = thread !== null && thread === draft;
-  // While a reply streams, the panel keeps its end in view, unless the person scrolled up.
+  // Each thread opens where it was left. While a reply streams, the panel keeps
+  // its end in view, unless the person scrolled up.
   const chatRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  /** The thread whose place has been set since it was drawn. */
+  const placedFor = useRef<string | null>(null);
+  const scrollerOf = () => chatRef.current?.closest<HTMLElement>(".right-main") ?? null;
+  const shown = thread !== null;
   useEffect(() => {
-    following.current = true;
-    const scroller = chatRef.current?.closest<HTMLElement>(".right-main");
-    if (!scroller) return;
+    const scroller = scrollerOf();
+    if (!scroller || !open || !shown) return;
     const onScroll = () => {
-      following.current = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+      const atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+      following.current = atEnd;
+      if (placedFor.current === open) chatScroll.set(open, { top: scroller.scrollTop, atEnd });
     };
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       scroller.removeEventListener("scroll", onScroll);
     };
-  }, [open]);
+  }, [open, shown]);
+  useLayoutEffect(() => {
+    if (!open || !shown) {
+      placedFor.current = null;
+      return;
+    }
+    if (placedFor.current === open) return;
+    const scroller = scrollerOf();
+    if (!scroller) return;
+    const was = chatScroll.get(open);
+    if (was) {
+      const back = () => {
+        scroller.scrollTop = was.atEnd ? scroller.scrollHeight : was.top;
+      };
+      back();
+      // Again once text and cards have settled their heights.
+      requestAnimationFrame(back);
+      following.current = was.atEnd;
+    } else following.current = true;
+    placedFor.current = open;
+  }, [open, shown]);
   useEffect(() => {
-    if (!thread?.busy || !following.current) return;
-    const scroller = chatRef.current?.closest<HTMLElement>(".right-main");
+    if (!thread?.busy || !following.current || placedFor.current !== open) return;
+    const scroller = scrollerOf();
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  }, [thread]);
+  }, [thread, open, shown]);
   // A branch opens ready to type in.
   const draftId = draft?.id ?? null;
   useEffect(() => {
@@ -1995,100 +2032,105 @@ export function Think({
             autoApply={!thread.explores && editsLand(thread.options)}
           />
         ) : null}
-        {signedOut(thread.agent) ?? (
-          <Composer
-            key={`thread:${thread.id}`}
-            draftKey={`thread:${thread.id}`}
-            placeholder="Reply in this thread"
-            sendLabel="Send"
-            {...composerAttach}
-            pickers={
-              <>
-                <AgentPicker
-                  value={thread.agent}
-                  agents={agentsOn ?? []}
-                  disabled={thread.busy}
-                  onChange={(next) => {
-                    if (isDraft) {
-                      setDraft((d) => (d ? { ...d, agent: next, options: [] } : d));
-                      return;
-                    }
-                    setThreads((ts) =>
-                      ts.map((t) => (t.id === thread.id ? { ...t, agent: next, options: [] } : t)),
-                    );
-                    void anur.call("thread:agent", { thread: thread.id, agent: next });
-                  }}
-                />
-                {thread.options.map((o) => (
-                  <OptionPicker
-                    key={o.id}
-                    option={o}
+        {/* Pinned at the panel's foot, the thread scrolling under it, as the list's box is. */}
+        <div className="think-reply-foot">
+          {signedOut(thread.agent) ?? (
+            <Composer
+              key={`thread:${thread.id}`}
+              draftKey={`thread:${thread.id}`}
+              placeholder="Reply in this thread"
+              sendLabel="Send"
+              {...composerAttach}
+              pickers={
+                <>
+                  <AgentPicker
+                    value={thread.agent}
+                    agents={agentsOn ?? []}
                     disabled={thread.busy}
-                    onChange={(value) => {
+                    onChange={(next) => {
                       if (isDraft) {
-                        setDraft((d) =>
-                          d
-                            ? {
-                                ...d,
-                                options: d.options.map((x) =>
-                                  x.id === o.id ? { ...x, current: value } : x,
-                                ),
-                              }
-                            : d,
-                        );
+                        setDraft((d) => (d ? { ...d, agent: next, options: [] } : d));
                         return;
                       }
                       setThreads((ts) =>
                         ts.map((t) =>
-                          t.id === thread.id
-                            ? {
-                                ...t,
-                                options: t.options.map((x) =>
-                                  x.id === o.id ? { ...x, current: value } : x,
-                                ),
-                              }
-                            : t,
+                          t.id === thread.id ? { ...t, agent: next, options: [] } : t,
                         ),
                       );
-                      void anur.call("thread:option", { thread: thread.id, id: o.id, value });
+                      void anur.call("thread:agent", { thread: thread.id, agent: next });
                     }}
                   />
-                ))}
-                {thread.tokens ? <ContextRing tokens={thread.tokens} /> : null}
-              </>
-            }
-            busy={thread.busy}
-            disabled={!writable || thread.path === null}
-            onStop={() => {
-              if (!thread.id.startsWith("starting:"))
-                void anur.call("thread:stop", { thread: thread.id });
-            }}
-            queue={queued[thread.id] ?? []}
-            onQueue={(message) => {
-              const files = attached;
-              setAttached([]);
-              setQueued((q) => ({
-                ...q,
-                [thread.id]: [
-                  ...(q[thread.id] ?? []),
-                  { id: ++queuedN.current, text: message, files },
-                ],
-              }));
-            }}
-            onUnqueue={(i) => {
-              setQueued((q) => ({
-                ...q,
-                [thread.id]: (q[thread.id] ?? []).filter((_, j) => j !== i),
-              }));
-            }}
-            onSend={async (message) => {
-              if (isDraft) return start(message, undefined, thread);
-              const ok = await sendReply(thread.id, message, attached);
-              if (ok) setAttached([]);
-              return ok;
-            }}
-          />
-        )}
+                  {thread.options.map((o) => (
+                    <OptionPicker
+                      key={o.id}
+                      option={o}
+                      disabled={thread.busy}
+                      onChange={(value) => {
+                        if (isDraft) {
+                          setDraft((d) =>
+                            d
+                              ? {
+                                  ...d,
+                                  options: d.options.map((x) =>
+                                    x.id === o.id ? { ...x, current: value } : x,
+                                  ),
+                                }
+                              : d,
+                          );
+                          return;
+                        }
+                        setThreads((ts) =>
+                          ts.map((t) =>
+                            t.id === thread.id
+                              ? {
+                                  ...t,
+                                  options: t.options.map((x) =>
+                                    x.id === o.id ? { ...x, current: value } : x,
+                                  ),
+                                }
+                              : t,
+                          ),
+                        );
+                        void anur.call("thread:option", { thread: thread.id, id: o.id, value });
+                      }}
+                    />
+                  ))}
+                  {thread.tokens ? <ContextRing tokens={thread.tokens} /> : null}
+                </>
+              }
+              busy={thread.busy}
+              disabled={!writable || thread.path === null}
+              onStop={() => {
+                if (!thread.id.startsWith("starting:"))
+                  void anur.call("thread:stop", { thread: thread.id });
+              }}
+              queue={queued[thread.id] ?? []}
+              onQueue={(message) => {
+                const files = attached;
+                setAttached([]);
+                setQueued((q) => ({
+                  ...q,
+                  [thread.id]: [
+                    ...(q[thread.id] ?? []),
+                    { id: ++queuedN.current, text: message, files },
+                  ],
+                }));
+              }}
+              onUnqueue={(i) => {
+                setQueued((q) => ({
+                  ...q,
+                  [thread.id]: (q[thread.id] ?? []).filter((_, j) => j !== i),
+                }));
+              }}
+              onSend={async (message) => {
+                if (isDraft) return start(message, undefined, thread);
+                const ok = await sendReply(thread.id, message, attached);
+                if (ok) setAttached([]);
+                return ok;
+              }}
+            />
+          )}
+        </div>
       </div>
     );
   }

@@ -137,12 +137,13 @@ export function mindLayout(
   placed.set(root.id, { id: root.id, x: 0, y: 0, w: root.w, h: root.h, side: 0 });
   const kids = children.get(root.id) ?? [];
   // Read clockwise, as in XMind: the right side top down, then the left side
-  // bottom up. With no sides kept, right takes children in page order until
+  // bottom up. With few sides kept, right takes children in page order until
   // it holds half the height, left the rest. Otherwise each keeps its side,
   // and a new one takes the side of the one before it on the page, so nothing
-  // changes side on its own.
+  // changes side on its own. Fewer than half known means the map lost track
+  // of them: following the one before would put them all on one side.
   const sideOf = new Map<string, -1 | 1>();
-  if (kids.every((k) => !kept.has(k.id))) {
+  if (kids.filter((k) => kept.has(k.id)).length * 2 < kids.length) {
     const total = stack(kids);
     let used = 0;
     let right = true;

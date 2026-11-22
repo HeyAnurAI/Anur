@@ -1397,6 +1397,196 @@ export const MAP_SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "print",
+    about:
+      "⌘P prints the whole doc in the page view, and the whole map fitted to the sheet in the map view",
+    folder: {
+      open: "Plan.md",
+      files: {
+        "Plan.md":
+          "---\ncreated: 2026-11-21\n---\n\n# Plan\n\nThe whole plan.\n\n## Growth\n\n- Referrals\n- Ads\n\n## Pricing\n\nOne tier.\n\n### Free\n\n### Paid\n\n## Risks\n\nChurn.\n\n## Team\n\n## Budget\n\nThe last line.\n",
+      },
+    },
+    async run(s, check) {
+      // The sheet a PDF is laid out on: wider than tall is landscape.
+      const sheet = async (file: string) => {
+        const raw = (await readFile(file)).toString("latin1");
+        const box = /\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/.exec(raw);
+        const pages = raw.match(/\/Type\s*\/Page[^s]/g)?.length ?? 0;
+        return box ? { w: Number(box[1]), h: Number(box[2]), pages } : null;
+      };
+      const mapPdf = path.join(s.shots, "map.pdf");
+      const map = await s.printTo(mapPdf);
+      const m = map.shown ? await sheet(mapPdf) : null;
+      check("map-preview", map.shown, "⌘P in the map view opens a preview window", map);
+      check(
+        "map-landscape",
+        !!m && m.w > m.h && m.pages === 1,
+        "The map is one landscape sheet",
+        m,
+      );
+      await s.win
+        .locator('[role="radio"]', { hasText: /^Page$/ })
+        .first()
+        .click();
+      await s.win.waitForTimeout(1500);
+      const pagePdf = path.join(s.shots, "page.pdf");
+      const page = await s.printTo(pagePdf);
+      const p = page.shown ? await sheet(pagePdf) : null;
+      check("page-preview", page.shown, "⌘P in the page view opens a preview window", page);
+      check("page-portrait", !!p && p.h > p.w, "The doc prints on upright sheets", p);
+      const left = await s.win.locator(".print-root").count();
+      check("tidied", left === 0, "Nothing of the print layout is left in the window", left);
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
+    name: "chat-scroll-kept",
+    about:
+      "A thread keeps where you were when the map and page swap, its reply box pinned to the foot",
+    folder: {
+      open: "Plan.md",
+      files: { "Plan.md": "# Plan\n\n## Ideas\n\nSome.\n" },
+    },
+    async run(s, check) {
+      const id = await s.startWith(
+        "Ideas",
+        "Write exactly 80 numbered lines, each a different product name idea with a one-sentence reason. Plain lines only, no summary.",
+      );
+      await s.idle(300_000);
+      // Open it by its ID, as a click on its box on the map does.
+      await s.win.evaluate((t) => {
+        window.dispatchEvent(new CustomEvent("anur:open-thread", { detail: { thread: t } }));
+      }, id);
+      await s.win.waitForTimeout(2000);
+      await s.shot("opened");
+      const at = () =>
+        s.win.evaluate(() => {
+          const el = document.querySelector<HTMLElement>("aside.right-sidebar .right-main");
+          return el
+            ? { top: Math.round(el.scrollTop), end: Math.round(el.scrollHeight - el.clientHeight) }
+            : null;
+        });
+      const opened = await at();
+      check("long", !!opened && opened.end > 600, "The reply is long enough to scroll", opened);
+      const swap = async () => {
+        await s.win
+          .locator('[role="radio"]', { hasText: /^Page$/ })
+          .first()
+          .click();
+        await s.win.waitForTimeout(1200);
+        await s.win.locator('[role="radio"]', { hasText: /^Map$/ }).first().click();
+        await s.win.waitForTimeout(1500);
+      };
+      // Scrolled up to read: kept through the swap.
+      await s.win.evaluate(() => {
+        const el = document.querySelector<HTMLElement>("aside.right-sidebar .right-main");
+        if (el) el.scrollTop = 150;
+      });
+      await s.win.waitForTimeout(400);
+      await s.shot("scrolled-up");
+      const box = await s.win.evaluate(() => {
+        const panel = document.querySelector<HTMLElement>("aside.right-sidebar .right-main");
+        const reply = panel?.querySelector<HTMLElement>(".think-reply-foot .think-composer");
+        if (!panel || !reply) return null;
+        const p = panel.getBoundingClientRect();
+        const r = reply.getBoundingClientRect();
+        return {
+          panelBottom: Math.round(p.bottom),
+          boxTop: Math.round(r.top),
+          boxBottom: Math.round(r.bottom),
+        };
+      });
+      check(
+        "box-pinned",
+        !!box &&
+          box.boxBottom <= box.panelBottom + 1 &&
+          box.boxBottom >= box.panelBottom - 24 &&
+          box.boxTop < box.panelBottom,
+        "Scrolled up to read, the reply box stays at the panel's foot, in view",
+        box,
+      );
+      await swap();
+      const read = await at();
+      check(
+        "kept-place",
+        !!read && Math.abs(read.top - 150) < 20,
+        "Where you were reading is kept when the map and page swap",
+        read,
+      );
+      // At the end: still at the end.
+      await s.win.evaluate(() => {
+        const el = document.querySelector<HTMLElement>("aside.right-sidebar .right-main");
+        if (el) el.scrollTop = el.scrollHeight;
+      });
+      await s.win.waitForTimeout(400);
+      await swap();
+      const end = await at();
+      check(
+        "kept-end",
+        !!end && end.end - end.top < 80,
+        "At the latest message, it stays there",
+        end,
+      );
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
+    name: "map-sides-after-page",
+    about:
+      "Five sections with subsections split both sides of the map, and still do after the Page and back",
+    folder: {
+      open: "Plan.md",
+      files: {
+        "Plan.md":
+          "---\ncreated: 2026-11-21\n---\n\n# Plan\n\n## Overview\n\n### Goal\n\n### Scope\n\n## Market\n\n### Size\n\n### Trends\n\n### Buyers\n\n## Product\n\n### Core\n\n### AI\n\n## GTM\n\n### Motion\n\n### Pricing\n\n### Partners\n\n## Risks\n\n### Competition\n\n### Churn\n",
+      },
+    },
+    async run(s, check) {
+      const tops = ["Overview", "Market", "Product", "GTM", "Risks"];
+      const sides = async () => {
+        await s.win.mouse.move(5, 5);
+        await s.win.waitForTimeout(1500);
+        const rects = (await sectionRects(s)).filter((r) => tops.includes(r.name));
+        return {
+          right: rects.filter((r) => r.x > r.tx).length,
+          left: rects.filter((r) => r.x < r.tx).length,
+        };
+      };
+      const first = await sides();
+      check(
+        "both-sides",
+        first.right === 3 && first.left === 2,
+        "Five sections: three right, two left",
+        first,
+      );
+      await s.shot("before");
+      await s.win
+        .locator('[role="radio"]', { hasText: /^Page$/ })
+        .first()
+        .click();
+      await s.win.waitForTimeout(1500);
+      // Type on the page, as a person reading it might.
+      await s.win
+        .locator(".cm-content")
+        .first()
+        .click({ position: { x: 40, y: 200 } });
+      await s.win.keyboard.type(" More.");
+      await s.win.waitForTimeout(2500);
+      await s.win.locator('[role="radio"]', { hasText: /^Map$/ }).first().click();
+      await s.win.waitForTimeout(2000);
+      await s.shot("after");
+      const back = await sides();
+      check(
+        "same-after-page",
+        back.right === 3 && back.left === 2,
+        "Still three right, two left after the Page and back",
+        back,
+      );
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
     name: "map-clockwise",
     about:
       "The map reads clockwise as the page; Enter adds just below the one picked, on its side; a drag across sides reorders the page; Tidy evens the sides",

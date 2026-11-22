@@ -152,6 +152,54 @@ export class Session {
     });
   }
 
+  /**
+   * File › Print… as the menu sends it: the preview window it opens, its PDF
+   * copied to `pdf`, and that preview closed again.
+   */
+  async printTo(pdf: string): Promise<{ shown: boolean; title: string }> {
+    if (!this.app) throw new Error("not open");
+    type Wins = {
+      getAllWindows(): {
+        getTitle(): string;
+        close(): void;
+        webContents: { getURL(): string; send(c: string, p: unknown): void };
+      }[];
+    };
+    const ev = this.app as unknown as {
+      evaluate<R, A>(fn: (e: { BrowserWindow: Wins }, a: A) => R | Promise<R>, a?: A): Promise<R>;
+    };
+    await ev.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.webContents.send("app:command", { command: "print" });
+    });
+    let found: { url: string; title: string } | null = null;
+    for (let i = 0; i < 30 && !found; i++) {
+      await this.win.waitForTimeout(500);
+      found = await ev.evaluate(({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows().find((x) =>
+          x.webContents.getURL().endsWith(".pdf"),
+        );
+        return w ? { url: w.webContents.getURL(), title: w.getTitle() } : null;
+      });
+    }
+    if (!found) return { shown: false, title: "" };
+    await writeFile(pdf, await readFile(new URL(found.url)));
+    // How the preview looks, beside the PDF.
+    const pages = (
+      this.app as unknown as {
+        windows(): { url(): string; screenshot(o: { path: string }): Promise<unknown> }[];
+      }
+    ).windows();
+    const shown = pages.find((w) => w.url().endsWith(".pdf"));
+    await this.win.waitForTimeout(1500);
+    await shown?.screenshot({ path: pdf.replace(/\.pdf$/, "-preview.png") }).catch(() => undefined);
+    await ev.evaluate(({ BrowserWindow }) => {
+      for (const w of BrowserWindow.getAllWindows())
+        if (w.webContents.getURL().endsWith(".pdf")) w.close();
+    });
+    await this.win.waitForTimeout(500);
+    return { shown: true, title: found.title };
+  }
+
   /** Main held up for a second and a half, as if busy. */
   async blockMain(): Promise<void> {
     if (!this.app) throw new Error("not open");

@@ -12,7 +12,16 @@ export function buildMenu(actions: {
   newWindow: () => void;
   insert: (id: InsertId) => void;
   command: (
-    c: "tab-new" | "tab-close" | "back" | "forward" | "tab-next" | "tab-prev" | "tour" | "updates",
+    c:
+      | "tab-new"
+      | "tab-close"
+      | "back"
+      | "forward"
+      | "tab-next"
+      | "tab-prev"
+      | "tour"
+      | "updates"
+      | "print",
   ) => void;
   isDev: boolean;
 }): Menu {
@@ -64,6 +73,14 @@ export function buildMenu(actions: {
         mac
           ? { role: "close", label: "Close Window", accelerator: "CmdOrCtrl+Shift+W" }
           : { role: "quit" },
+        { type: "separator" },
+        {
+          label: "Print…",
+          accelerator: "CmdOrCtrl+P",
+          click: () => {
+            actions.command("print");
+          },
+        },
       ],
     },
     { role: "editMenu" },

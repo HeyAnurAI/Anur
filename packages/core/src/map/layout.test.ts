@@ -52,6 +52,28 @@ describe("the mind map's sides", () => {
     // The new box takes the side of the one before it on the page.
     expect(next.get("c")?.side).toBe(kept.get("b"));
   });
+
+  it("splits both sides again when it knows the side of fewer than half (Priyanka's one-sided map)", () => {
+    const nodes = [box("t", null), ...["a", "b", "c", "d", "e"].map((id) => box(id, "t"))];
+    // Only the first remembered: before, the rest followed it, all five on the right.
+    const placed = mindLayout(nodes, new Map([["a", 1]]));
+    const sides = ["a", "b", "c", "d", "e"].map((id) => placed.get(id)?.side);
+    expect(sides.filter((x) => x === 1)).toHaveLength(3);
+    expect(sides.filter((x) => x === -1)).toHaveLength(2);
+  });
+
+  it("still keeps sides it mostly knows, a new one beside the one before it", () => {
+    const nodes = [box("t", null), ...["a", "b", "c", "d"].map((id) => box(id, "t"))];
+    const placed = mindLayout(
+      nodes,
+      new Map<string, -1 | 1>([
+        ["a", 1],
+        ["b", -1],
+        ["c", -1],
+      ]),
+    );
+    expect(["a", "b", "c", "d"].map((id) => placed.get(id)?.side)).toEqual([1, -1, -1, -1]);
+  });
 });
 
 describe("sides kept when a box changes hands (30.35)", () => {
