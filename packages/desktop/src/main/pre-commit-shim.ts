@@ -1,6 +1,7 @@
-import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { leftToAnother, unquoted } from "../agent/hookup-owner.ts";
 
 /**
  * The script a repo's pre-commit hook calls (23.6), at the same path on
@@ -33,7 +34,7 @@ export function shimText(app: string, cli: string): string {
 /** The app a shim names, or null when it can't be read. */
 function appIn(text: string): string | null {
   const m = /^APP='((?:[^']|'\\'')*)'$/m.exec(text);
-  return m?.[1]?.replace(/'\\''/g, "'") ?? null;
+  return m?.[1] === undefined ? null : unquoted(m[1]);
 }
 
 /** Write the shim; whether it was written. */
@@ -48,18 +49,8 @@ export async function writeShim(opts: {
   const want = shimText(opts.app, opts.cli);
   const now = await readFile(file, "utf8").catch(() => null);
   if (now === want) return false;
-  if (now !== null && !opts.release) {
-    const named = appIn(now);
-    // A shim naming this very app is always brought up to date.
-    const alive =
-      named && named !== opts.app
-        ? await stat(named).then(
-            () => true,
-            () => false,
-          )
-        : false;
-    if (alive) return false;
-  }
+  // A shim naming this very app is always brought up to date.
+  if (now !== null && (await leftToAnother(appIn(now), opts.app, opts.release))) return false;
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, want);
   await chmod(file, 0o755);

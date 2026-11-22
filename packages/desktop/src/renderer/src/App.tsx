@@ -1,4 +1,13 @@
 import { mapLegend } from "./layout/map-legend-pref.ts";
+import { bookmarks } from "./regions/Bookmarks.tsx";
+import {
+  type Bookmark,
+  bookmarksKey,
+  boxIndex,
+  movedDocs,
+  parseBookmarks,
+  refreshed,
+} from "./layout/bookmarks.ts";
 import { printNow } from "./regions/print.tsx";
 import { EditorView } from "@codemirror/view";
 import { loadPlace, savePlace, sectionIndexOf } from "./layout/doc-place.ts";
@@ -391,6 +400,8 @@ export function App() {
     setTabs((t) => showSystem(t));
   }, []);
   const openDocNow = useRef<(path: string, inNewTab: boolean) => void>(() => undefined);
+  /** A link clicked: its doc opens in the view it was clicked in, over the preferred or last one. */
+  const linkedAt = useRef<{ path: string; view: "page" | "map" } | null>(null);
   const openDoc = useCallback((path: string, inNewTab: boolean) => {
     setTabs((t) => openInTab(t, path, inNewTab));
   }, []);
@@ -411,6 +422,7 @@ export function App() {
       ).detail;
       // A linked section (8.3) opens where it is.
       if (heading) setPendingHeading({ path, heading });
+      linkedAt.current = { path, view: centerNow.current };
       openDocNow.current(path, newTab ?? Date.now() - modAt < 600);
     };
     window.addEventListener("anur:open-path", onOpen);
@@ -574,6 +586,7 @@ export function App() {
             done.push({ from, to });
             docs.push(...r.docs);
             setTabs((t) => renamePaths(t, r.docs));
+            bookmarks.change(folder.path, (list) => movedDocs(list, r.docs));
             setFolder(r.folder);
           }
           void offerLinks(docs);
@@ -753,6 +766,25 @@ export function App() {
   const [pendingHeading, setPendingHeading] = useState<{ path: string; heading: string } | null>(
     null,
   );
+  /** A bookmark clicked: opened in the view the person is in, whichever the doc was left in. */
+  const [bookmarkAt, setBookmarkAt] = useState<{
+    mark: Bookmark;
+    view: "page" | "map";
+    n: number;
+  } | null>(null);
+  /** The box a bookmark asked the map to bring into view. */
+  const [showBox, setShowBox] = useState<{ path: string; index: number; n: number } | null>(null);
+  useEffect(() => {
+    const onBookmark = (e: Event) => {
+      const mark = (e as CustomEvent<Bookmark>).detail;
+      setBookmarkAt({ mark, view: centerNow.current, n: Date.now() });
+      openDocNow.current(mark.path, false);
+    };
+    window.addEventListener("anur:open-bookmark", onBookmark);
+    return () => {
+      window.removeEventListener("anur:open-bookmark", onBookmark);
+    };
+  }, []);
   /** Follow a link clicked on the page; returns what to say when it goes nowhere. */
   const openLink = useCallback(
     (link: ClickedLink, inNewTab: boolean): string | null => {
@@ -767,7 +799,10 @@ export function App() {
       }
       if (target.kind === "missing") return `No doc called “${target.name}” in this folder.`;
       if (target.heading) setPendingHeading({ path: target.path, heading: target.heading });
-      if (target.path !== selected || inNewTab) openDoc(target.path, inNewTab);
+      if (target.path !== selected || inNewTab) {
+        linkedAt.current = { path: target.path, view: centerNow.current };
+        openDoc(target.path, inNewTab);
+      }
       return null;
     },
     [folder, selected, openDoc],
@@ -814,6 +849,16 @@ export function App() {
           { id: "copy-path", label: "Copy Path" },
           { id: "copy-full-path", label: "Copy Full Path" },
           { id: "copy-doc-link", label: "Copy Link to Doc" },
+          ...(folder.docs.includes(selected)
+            ? [
+                {
+                  id: "bookmark",
+                  label: bookmarks.has(folder.path, { path: selected, box: null })
+                    ? "Remove Bookmark"
+                    : "Bookmark This Doc",
+                },
+              ]
+            : []),
           { separator: true },
           { id: "source", label: "Show Source (⌘E)", checked: source },
           // The map's less used tools live here, off the canvas (30.44).
@@ -841,6 +886,8 @@ export function App() {
           void anur.call("clipboard:write", { text: `${folder.path}/${selected}` });
         } else if (id === "copy-doc-link") {
           void anur.call("clipboard:write", { text: wikiLinkTo(folder.docs, selected, null) });
+        } else if (id === "bookmark") {
+          bookmarks.toggle(folder.path, { path: selected, box: null });
         } else if (id === "source") setSource((s) => !s);
       });
   }, [folder, selected, source, centerView]);
@@ -1159,31 +1206,112 @@ export function App() {
     const want = headingKey(pendingHeading.heading);
     const index = sections.sections.findIndex((s) => headingKey(s.path.at(-1) ?? "") === want);
     setPendingHeading(null);
-    if (index >= 0) jumpTo(index);
-  }, [pendingHeading, doc, sections, jumpTo]);
+    if (index < 0) return;
+    if (centerNow.current === "map") {
+      pickOnMap(index);
+      markedAt.current = Date.now();
+      setShowBox({ path: doc.path, index, n: Date.now() });
+    } else jumpTo(index);
+  }, [pendingHeading, doc, sections, jumpTo, pickOnMap]);
   // Each doc reopens where it was left: its Page or Map and its section (per space, this device).
   // A link's heading or a search hit asks for a place of its own and wins.
   const placedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!doc || !sections || !folderPath || placedFor.current === doc.path) return;
     placedFor.current = doc.path;
+    const linked = linkedAt.current?.path === doc.path ? linkedAt.current.view : null;
+    linkedAt.current = null;
+    if (linked) setCenterView(linked);
     if (pendingHeading?.path === doc.path || pendingLine?.path === doc.path) return;
+    // A bookmark keeps the view it was clicked in; a box's is its own place too.
+    const marked = bookmarkAt?.mark.path === doc.path ? bookmarkAt : null;
+    const asked = marked?.view ?? linked;
+    if (marked) {
+      setCenterView(marked.view);
+      if (marked.mark.box) return;
+    }
     const place = loadPlace(window.localStorage, folderPath, doc.path);
     if (!place) {
       // Made on a blank page or map: it stays in the view it was made in.
-      setCenterView(madeIn.current?.path === doc.path ? madeIn.current.view : docView);
+      if (!asked) setCenterView(madeIn.current?.path === doc.path ? madeIn.current.view : docView);
       return;
     }
-    setCenterView(place.view);
+    const shownIn = asked ?? place.view;
+    setCenterView(shownIn);
     const index = sectionIndexOf(sections.sections, place.section);
     if (index < 0) return;
     setCursorSection(index);
     setOutlineAt(index);
-    if (place.view === "page")
+    if (shownIn === "page")
       requestAnimationFrame(() => {
         jumpTo(index);
       });
-  }, [doc, sections, folderPath, pendingHeading, pendingLine, jumpTo, docView]);
+  }, [doc, sections, folderPath, pendingHeading, pendingLine, bookmarkAt, jumpTo, docView]);
+  // A bookmark's doc is up: its box selected on the map, or at the top of the page.
+  useEffect(() => {
+    if (!bookmarkAt || !sections || doc?.path !== bookmarkAt.mark.path) return;
+    const { mark, view: shownIn, n } = bookmarkAt;
+    const box = mark.box;
+    if (!box) {
+      setBookmarkAt(null);
+      return;
+    }
+    let current = true;
+    void anur.call("map:read", { path: mark.path, text: docText() }).then(({ ids }) => {
+      if (!current) return;
+      setBookmarkAt(null);
+      const index = boxIndex(box, sections.sections, ids);
+      if (index < 0) {
+        tell(`“${box.path.at(-1) ?? "That box"}” isn't in this doc any more.`);
+        return;
+      }
+      pickOnMap(index);
+      markedAt.current = Date.now();
+      if (shownIn === "map") setShowBox({ path: mark.path, index, n });
+      else
+        requestAnimationFrame(() => {
+          jumpTo(index);
+        });
+    });
+    return () => {
+      current = false;
+    };
+  }, [bookmarkAt, sections, doc, docText, pickOnMap, jumpTo, tell]);
+  // A bookmarked box renamed: its bookmark takes the new name.
+  useEffect(() => {
+    if (!doc || !sections || !folderPath) return;
+    const { path } = doc;
+    let current = true;
+    const t = window.setTimeout(() => {
+      const raw = window.localStorage.getItem(bookmarksKey(folderPath));
+      if (!parseBookmarks(raw).some((b) => b.path === path && b.box)) return;
+      void anur.call("map:read", { path, text: docText() }).then(({ ids }) => {
+        if (current)
+          bookmarks.change(folderPath, (list) => refreshed(list, path, sections.sections, ids));
+      });
+    }, 1000);
+    return () => {
+      current = false;
+      window.clearTimeout(t);
+    };
+  }, [doc, sections, folderPath, docText]);
+  /** A box's right-click menu; the title's box stands for the doc. */
+  const showBoxMenu = useCallback(
+    (index: number, id: string | null) => {
+      const at = sections?.sections[index];
+      if (!folderPath || !doc || !at) return;
+      const mark: Bookmark = { path: doc.path, box: index === 0 ? null : { id, path: at.path } };
+      const label = bookmarks.has(folderPath, mark)
+        ? "Remove bookmark"
+        : index === 0
+          ? "Bookmark this doc"
+          : "Bookmark this box";
+      void anur.call("menu:popup", { items: [{ id: "bookmark", label }] }).then((r) => {
+        if (r.id === "bookmark") bookmarks.toggle(folderPath, mark);
+      });
+    },
+    [folderPath, doc, sections],
+  );
   useEffect(() => {
     if (!doc || !sections || !folderPath || placedFor.current !== doc.path) return;
     const section = sections.sections[outlineAt]?.path;
@@ -1620,6 +1748,8 @@ export function App() {
               docs={folder?.docs ?? []}
               childOnOpen={childFor === doc.path}
               onMenu={showMore}
+              onBoxMenu={showBoxMenu}
+              show={showBox?.path === doc.path ? showBox : null}
             />
           ) : centerView === "map" && selected && /\.md$/i.test(selected) ? (
             // While a doc's sections are read, or the doc is moved or renamed, an
@@ -1709,6 +1839,7 @@ export function App() {
               onOpenLink={openLinkInSection}
               notify={tell}
               noun={wholeFolder ? "space" : scope === "doc" ? "doc" : "section"}
+              view={centerView}
               scope={
                 folder
                   ? {

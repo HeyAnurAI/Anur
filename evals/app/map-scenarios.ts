@@ -2476,6 +2476,428 @@ export const MAP_SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "view-words-and-links",
+    about:
+      "The panel speaks of boxes and maps on the map, sections and pages on the page; a link opens in the view it was clicked in; Bookmarks fold",
+    folder: {
+      open: "Plan.md",
+      files: {
+        "Plan.md": "# Plan\n\n## Pricing\n\nSee [[Rivals#Costs]].\n\n## Risks\n\nNone.\n",
+        "Rivals.md": "# Rivals\n\n## Costs\n\nSee [[Plan#Pricing]].\n",
+      },
+    },
+    async run(s, check) {
+      const off = async () => {
+        await s.win.mouse.move(700, 8);
+        await s.win.waitForTimeout(700);
+      };
+      const view = async (name: RegExp) => {
+        await s.win.locator('[role="radio"]', { hasText: name }).first().click();
+        await s.win.waitForTimeout(1500);
+      };
+      const open = async (doc: string) => {
+        // As a click in Files: no link, so the doc's own last view holds.
+        const files = s.win.locator(".tree .tree-row", { hasText: doc }).first();
+        await files.click();
+        await s.win.waitForTimeout(2000);
+      };
+      const now = () =>
+        s.win.evaluate(() => {
+          const v = (
+            window as unknown as {
+              anurView?: {
+                state: {
+                  doc: { lineAt(n: number): { text: string } };
+                  selection: { main: { head: number } };
+                };
+              };
+            }
+          ).anurView;
+          return {
+            view: document.querySelector(".map") ? "map" : "page",
+            box:
+              document.querySelector<HTMLElement>(".map-box.selected")?.innerText.split("\n")[0] ??
+              null,
+            line: v?.state.doc.lineAt(v.state.selection.main.head).text ?? null,
+            said: document.querySelector<HTMLElement>("aside.right-sidebar")?.innerText ?? "",
+          };
+        });
+      const seen = (sel: string) =>
+        s.win.evaluate((q) => document.querySelector(q)?.checkVisibility() ?? false, sel);
+      const linkedFrom = async () => {
+        await s.click(".think-linked-from > summary", /links? here/);
+        await s.click(".think-linked-from .think-link", /./);
+        await s.win.waitForTimeout(2000);
+        await off();
+        return now();
+      };
+      if (!(await seen(".tree .tree-row")))
+        await s.win.locator('[aria-label="Files"]').first().click();
+
+      // Rivals is left on the Page, then reached by a link on the map.
+      await open("Rivals");
+      await view(/^Page$/);
+      await open("Plan");
+      await view(/^Map$/);
+      await s.select("Pricing");
+      await off();
+      await s.win.waitForTimeout(1500);
+      const onMap = await now();
+      await s.shot("map-words");
+      check(
+        "map-words",
+        /1 map links here/.test(onMap.said) &&
+          /Changes to this box/.test(onMap.said) &&
+          !/page links here|this section/.test(onMap.said),
+        "On the map: 1 map links here, Changes to this box",
+        onMap.said,
+      );
+      const toMap = await linkedFrom();
+      await s.shot("linked-on-map");
+      check(
+        "link-keeps-map",
+        toMap.view === "map" && !!toMap.box?.startsWith("Costs"),
+        "A link clicked on the map opens on the map, at its box, though that doc was left on the Page",
+        toMap,
+      );
+
+      // Plan is left on the map, then reached by a link on the page.
+      await view(/^Page$/);
+      await s.win.waitForTimeout(1500);
+      const onPage = await now();
+      await s.shot("page-words");
+      check(
+        "page-words",
+        /1 page links here/.test(onPage.said) &&
+          /Changes to this section/.test(onPage.said) &&
+          !/map links here|this box/.test(onPage.said),
+        "On the page: 1 page links here, Changes to this section",
+        onPage.said,
+      );
+      const toPage = await linkedFrom();
+      await s.shot("linked-on-page");
+      check(
+        "link-keeps-page",
+        toPage.view === "page" && toPage.line === "## Pricing",
+        "A link clicked on the page opens on the page, at its heading, though that doc was left on the map",
+        toPage,
+      );
+
+      // Preferred is the map: a doc never opened still follows the link's view.
+      await view(/^Map$/);
+      await open("Rivals");
+      await view(/^Map$/);
+      await open("Plan");
+      await view(/^Page$/);
+      await s.win.evaluate(() => {
+        window.dispatchEvent(new CustomEvent("anur:open-path", { detail: { path: "Rivals.md" } }));
+      });
+      await s.win.waitForTimeout(2000);
+      const plain = await now();
+      check(
+        "link-without-heading",
+        plain.view === "page",
+        "A link with no heading keeps the view too, over the doc's last one",
+        plain.view,
+      );
+      await view(/^Map$/);
+      await open("Plan");
+      await view(/^Page$/);
+      await open("Rivals");
+      const picked = await now();
+      check(
+        "files-keep-last",
+        picked.view === "map",
+        "Picked in Files, not by a link, a doc still opens as it was left",
+        picked.view,
+      );
+
+      await off();
+      await s.pickInMenu(".tree .tree-row", /^Plan/, "Bookmark");
+      await off();
+      const shown = await seen(".bookmark-row");
+      await s.click(".left-bookmarks-head", "Bookmarks");
+      const folded = !(await seen(".bookmark-row"));
+      await s.shot("bookmarks-folded");
+      const kept = await s.win.evaluate(() => localStorage.getItem("anur.bookmarks-fold"));
+      await s.click(".left-bookmarks-head", "Bookmarks");
+      const back = await seen(".bookmark-row");
+      await s.shot("bookmarks-open");
+      check(
+        "bookmarks-fold",
+        shown && folded && back && kept === "closed",
+        "Bookmarks fold and open as the Outline does, and stay as left",
+        { shown, folded, kept, back },
+      );
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
+    name: "feedback-panel-bookmarks",
+    about:
+      "Duy's feedback: the simpler panel, code in answers, Undo on a kept finding, Bookmarks that open in the view you're in, new docs at the top level",
+    folder: {
+      open: "Launch Plan.md",
+      files: {
+        "Launch Plan.md":
+          "# Launch Plan\n\n## 2 · Proposed design (about 15 min, then get buy-in)\n\nSee [[Competitors]].\n\n## Pricing\n\nOne paid tier at a price not yet set.\n\n## Risks\n\nNone listed.\n",
+        "Competitors.md":
+          "# Competitors\n\nSee [[Launch Plan#2 · Proposed design (about 15 min, then get buy-in)]].\n",
+        "research/bill.md": "# Hosting bill\n\nThe host costs £40 a month.\n",
+      },
+    },
+    async run(s, check) {
+      const LONG = "2 · Proposed design (about 15 min, then get buy-in)";
+      const off = async () => {
+        await s.win.mouse.move(700, 8);
+        await s.win.waitForTimeout(700);
+      };
+      const view = async (name: RegExp) => {
+        await s.win.locator('[role="radio"]', { hasText: name }).first().click();
+        await s.win.waitForTimeout(1200);
+      };
+      const openDoc = async (doc: string) => {
+        await s.win.evaluate((path) => {
+          window.dispatchEvent(
+            new CustomEvent("anur:open-path", { detail: { path, newTab: false } }),
+          );
+        }, doc);
+        await s.win.waitForTimeout(2000);
+      };
+      const where = () =>
+        s.win.evaluate(() => {
+          const v = (
+            window as unknown as {
+              anurView?: {
+                state: {
+                  doc: { lineAt(n: number): { text: string } };
+                  selection: { main: { head: number } };
+                };
+              };
+            }
+          ).anurView;
+          const map = document.querySelector<HTMLElement>(".map");
+          const box = map?.querySelector<HTMLElement>(".map-box.selected");
+          const r = box?.getBoundingClientRect();
+          const m = map?.getBoundingClientRect();
+          return {
+            view: map ? "map" : "page",
+            box: box?.innerText.split("\n")[0] ?? null,
+            inView: !!r && !!m && r.left >= m.left && r.right <= m.right && r.top >= m.top,
+            line: v?.state.doc.lineAt(v.state.selection.main.head).text ?? null,
+          };
+        });
+
+      const id = await s.startWith(
+        LONG,
+        "Read research/bill.md and propose what the host costs as a finding. Then draw that cost as a tiny box diagram in a fenced code block.",
+      );
+      await s.idle(300_000);
+      await s.win.evaluate((t) => {
+        window.dispatchEvent(new CustomEvent("anur:open-thread", { detail: { thread: t } }));
+      }, id);
+      await s.win.waitForTimeout(2000);
+      await s.select(LONG);
+      await off();
+      const chat = await s.win.evaluate(() => {
+        const q = (sel: string) =>
+          document.querySelector<HTMLElement>(`aside.right-sidebar ${sel}`);
+        const back = q(".think-back")?.getBoundingClientRect();
+        const title = q(".think-title")?.getBoundingClientRect();
+        const acts = q(".think-top-actions")?.getBoundingClientRect();
+        return {
+          beside: !!acts && !!title && acts.left >= title.right && acts.top < title.bottom,
+          code: !!q("pre.md-codeblock"),
+          raw: q(".think-chat")?.innerText.includes("```") ?? false,
+          backAbove: !!back && !!title && back.bottom <= title.top + 2,
+          titleWidth: Math.round(title?.width ?? 0),
+        };
+      });
+      await s.shot("thread");
+      check(
+        "code-block",
+        chat.code && !chat.raw,
+        "Code in an answer is a code block, no raw fences",
+        chat,
+      );
+      check(
+        "long-name-head",
+        chat.backAbove && chat.beside && chat.titleWidth >= 60,
+        "A long box name's way back is on its own line above a readable title, its actions beside",
+        chat,
+      );
+
+      const card = "aside.right-sidebar .think-finding";
+      await s.click(`${card}.proposed button`, /^Keep$/);
+      await off();
+      const kept = await s.win.evaluate(
+        () => document.querySelector<HTMLElement>(".think-finding.kept")?.innerText ?? "",
+      );
+      await s.shot("kept");
+      check(
+        "kept",
+        /new threads follow it/.test(kept) && /Undo/.test(kept),
+        "A kept finding says what keeping does, with Undo",
+        kept,
+      );
+
+      await s.win.locator("aside.right-sidebar .think-back").click();
+      await s.win.waitForTimeout(2000);
+      await off();
+      const panel = await s.win.evaluate(() => {
+        const p = document.querySelector<HTMLElement>("aside.right-sidebar");
+        const first = p?.querySelector(".think-follows");
+        const threads = p?.querySelector(".think-groups");
+        const said = p?.innerText ?? "";
+        return {
+          decidedFirst:
+            !!first &&
+            !!threads &&
+            !!(first.compareDocumentPosition(threads) & Node.DOCUMENT_POSITION_FOLLOWING),
+          said,
+        };
+      });
+      await s.shot("panel");
+      check(
+        "decided-first",
+        panel.decidedFirst,
+        "What agents follow comes first, above the threads",
+        panel,
+      );
+      check(
+        "panel-names",
+        !/Context and history|^Links$|Inputs \(/m.test(panel.said) &&
+          /Changes to this box \(\d+\)/.test(panel.said) &&
+          /1 map links here/.test(panel.said),
+        "No wrapper or Links list; changes counted while folded; who links here is one line",
+        panel.said,
+      );
+      const follows = s.win.locator("aside.right-sidebar .think-follows");
+      const before = await follows.count();
+      if (before > 0) await s.click("aside.right-sidebar .think-follows-undo", /^Undo$/);
+      // Long enough for the list to be read again: it must not come back.
+      await s.win.waitForTimeout(2000);
+      const left = await follows.count();
+      check("undo", before === 1 && left === 0, "Undo takes it out of what agents follow", {
+        before,
+        left,
+      });
+
+      const filesOpen = await s.win.evaluate(() => {
+        const a = document.querySelector<HTMLElement>("aside.left-sidebar");
+        return !!a && !a.hidden && a.getBoundingClientRect().width > 100;
+      });
+      if (!filesOpen) await s.win.locator('[aria-label="Files"]').first().click();
+      await off();
+      const boxMenu = await s.pickInMenu(".map-box", /^Pricing/, "Bookmark this box");
+      await off();
+      const docMenu = await s.pickInMenu(".tree .tree-row", /^Competitors/, "Bookmark");
+      await off();
+      const marks = await s.win.evaluate(() => {
+        const textAt = (el: Element | undefined) =>
+          el ? el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft) : -1;
+        const rows = [...document.querySelectorAll<HTMLElement>(".bookmark-row")];
+        const doc = [...document.querySelectorAll<HTMLElement>(".tree .tree-row")].find((e) =>
+          e.innerText.startsWith("Competitors"),
+        );
+        return {
+          names: rows.map((r) => r.innerText.trim()),
+          row: textAt(rows[0]),
+          file: textAt(doc),
+        };
+      });
+      await s.shot("bookmarks");
+      check(
+        "bookmarked",
+        marks.names.join("|") === "Launch Plan › Pricing|Competitors",
+        "A box and a doc are bookmarked from their right-click menus",
+        { marks, boxMenu, docMenu },
+      );
+      check(
+        "aligned",
+        Math.abs(marks.row - marks.file) < 1,
+        "Bookmarks line up with the files",
+        marks,
+      );
+
+      // Launch Plan was left on the Page; its bookmark clicked on a map opens on the map.
+      await view(/^Page$/);
+      await openDoc("Competitors.md");
+      await view(/^Map$/);
+      await s.click(".bookmark-row", "Pricing");
+      await off();
+      const onMap = await where();
+      await s.shot("opened-on-map");
+      check(
+        "opens-on-map",
+        onMap.view === "map" && !!onMap.box?.startsWith("Pricing") && onMap.inView,
+        "Clicked on a map, it opens the box on the map, though the doc was left on the Page",
+        onMap,
+      );
+
+      // And the other way round.
+      await openDoc("Competitors.md");
+      await view(/^Page$/);
+      await s.click(".bookmark-row", "Pricing");
+      const onPage = await where();
+      await s.shot("opened-on-page");
+      check(
+        "opens-on-page",
+        onPage.view === "page" && onPage.line === "## Pricing",
+        "Clicked on a page, it opens the box on the Page, though the doc was left on the map",
+        onPage,
+      );
+      await s.click(".bookmark-row", "Competitors");
+      const docOnPage = await where();
+      check(
+        "doc-keeps-view",
+        docOnPage.view === "page",
+        "A doc's bookmark keeps the view too",
+        docOnPage,
+      );
+
+      await openDoc("Launch Plan.md");
+      await view(/^Map$/);
+      await off();
+      await s.win.evaluate(() => {
+        const box = [...document.querySelectorAll<HTMLElement>(".map-box")].find((b) =>
+          b.innerText.startsWith("Pricing"),
+        );
+        box?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      });
+      await s.win.waitForTimeout(600);
+      const name = s.win.locator("input.map-rename");
+      await name.fill("Price");
+      await name.press("Enter");
+      await s.win.waitForTimeout(3500);
+      const renamed = await s.win.evaluate(
+        () => document.querySelector<HTMLElement>(".bookmark-row")?.innerText.trim() ?? "",
+      );
+      check(
+        "follows-rename",
+        renamed === "Launch Plan › Price",
+        "A renamed box keeps its bookmark, by its new name",
+        renamed,
+      );
+      await off();
+      const again = await s.pickInMenu(".map-box", /^Price/, "Remove bookmark");
+      const count = await s.win.locator(".bookmark-row").count();
+      check("removed", count === 1, "Right-click again removes it", { count, again });
+
+      await s.click(".tree .tree-row", "research");
+      await s.win.locator('button[aria-label="New doc"]').first().click();
+      await s.win.waitForTimeout(2000);
+      const top = await readdir(s.space);
+      check(
+        "new-doc-top",
+        top.includes("Untitled.md"),
+        "A new doc lands at the top level, whatever is picked",
+        top,
+      );
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
     name: "session-logs",
     about: "After launch, a slow click and main held up show in Anur's log as [slow] lines",
     folder: { open: "Plan.md", files: { "Plan.md": "# Plan\n\n## Growth\n" } },

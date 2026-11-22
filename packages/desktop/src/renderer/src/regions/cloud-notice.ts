@@ -19,18 +19,17 @@ type CloudFolder = Pick<FolderState, "cloud" | "offloaded" | "gitInCloud">;
 /** The notice's sentences, or null for a folder no sync service manages. */
 export function cloudSummary(folder: CloudFolder): string[] | null {
   if (!folder.cloud) return null;
+  const where = PROVIDERS[folder.cloud];
+  // In plain words (feedback 2026-11-20 #10): what's true, and what to do about it.
   const lines = [
-    `This folder syncs through ${PROVIDERS[folder.cloud]}. Anur keeps its caches and its lock on this Mac, outside the folder.`,
+    folder.gitInCloud
+      ? `This folder is in ${where} and in git. ${where} can break git's sync, so keep repos outside ${where} when you can.`
+      : `This folder syncs through ${where}. Anur works here as usual.`,
   ];
   const n = folder.offloaded.length;
   if (n > 0) {
     lines.push(
-      `${String(n)} ${n === 1 ? "doc is" : "docs are"} still in iCloud; Anur downloads each one before opening it.`,
-    );
-  }
-  if (folder.gitInCloud) {
-    lines.push(
-      "It is also a git repo: sync can break git's lock files, so a repo is safer outside a synced folder.",
+      `${String(n)} ${n === 1 ? "doc is" : "docs are"} still in iCloud. Anur downloads each one when you open it.`,
     );
   }
   return lines;

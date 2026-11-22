@@ -109,6 +109,8 @@ export class AgentHub {
         ...process.env,
         ANUR_USER_DATA: app.getPath("userData"),
         ANUR_APP_EXEC: process.execPath,
+        // Named "Anur" only when it's the released app (main's isRelease).
+        ANUR_RELEASE: app.getName() === "Anur" ? "1" : "",
       },
     });
     proc.stdout?.on("data", (d: Buffer) => {

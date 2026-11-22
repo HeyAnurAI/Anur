@@ -72,6 +72,8 @@ export function MapView({
   docs,
   childOnOpen = false,
   onMenu,
+  onBoxMenu,
+  show = null,
 }: {
   docPath: string;
   tree: SectionTree;
@@ -118,6 +120,10 @@ export function MapView({
   childOnOpen?: boolean;
   /** Right-click on the empty canvas: the doc's menu, as the path row's ⋯ has. */
   onMenu?: () => void;
+  /** Right-click on a box: its own menu. `id` is null until the box has one. */
+  onBoxMenu?: (index: number, id: string | null) => void;
+  /** Asked for from outside, as by a bookmark: this box is brought into view. */
+  show?: { index: number; n: number } | null;
 }) {
   const features = useFeatures();
   const host = useRef<HTMLDivElement>(null);
@@ -693,6 +699,25 @@ export function MapView({
     // Only when the selection or the boxes change, not on every pan.
   }, [selectedId, boxes]);
 
+  // A box asked for is brought to the middle if it's out of sight, even one already selected.
+  const shownFor = useRef(0);
+  useEffect(() => {
+    if (!show || !view || !loaded || shownFor.current === show.n || show.index !== selected) return;
+    const el = host.current;
+    const b = boxes.find((x) => x.id === selectedId);
+    if (!el || !b) return;
+    shownFor.current = show.n;
+    const r = el.getBoundingClientRect();
+    const x = b.x * view.z + view.x;
+    const y = b.y * view.z + view.y;
+    const halfW = (b.w / 2) * view.z;
+    const halfH = (b.h / 2) * view.z;
+    // Held there: a refit as threads load would take it out of sight again.
+    userMoved.current = true;
+    if (x - halfW >= 0 && x + halfW <= r.width && y - halfH >= 0 && y + halfH <= r.height) return;
+    setView({ ...view, x: r.width / 2 - b.x * view.z, y: r.height / 2 - b.y * view.z });
+  }, [show, view, loaded, selected, selectedId, boxes]);
+
   const toWorld = useCallback(
     (clientX: number, clientY: number): Pos => {
       const r = host.current?.getBoundingClientRect();
@@ -939,7 +964,8 @@ export function MapView({
 
   // A box: click selects it, drag moves it anywhere.
   const onBoxDown = (e: React.PointerEvent, b: Box) => {
-    if (e.button !== 0) return;
+    // Control-click is a right-click: its menu, never a drag.
+    if (e.button !== 0 || e.ctrlKey) return;
     clickedAt.current = Date.now();
     e.stopPropagation();
     setFocusBox(b.id);
@@ -1700,6 +1726,12 @@ export function MapView({
               }}
               onDoubleClick={() => {
                 if (writable) setRenaming(b.index);
+              }}
+              onContextMenu={(e) => {
+                if (!onBoxMenu || renaming === b.index) return;
+                e.preventDefault();
+                e.stopPropagation();
+                onBoxMenu(b.index, b.id.startsWith("new:") ? null : b.id);
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}

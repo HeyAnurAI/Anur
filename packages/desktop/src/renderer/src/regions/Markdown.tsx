@@ -108,7 +108,44 @@ export function Quote({ block }: { block: string }) {
   );
 }
 
+/** Text split at its fenced code blocks: prose, and code with its language. */
+export function fenced(text: string): ({ code: string; lang: string } | { prose: string })[] {
+  const out: ({ code: string; lang: string } | { prose: string })[] = [];
+  const fence = /^[ \t]*(`{3,}|~{3,})([^\n`]*)\n([\s\S]*?)(?:^[ \t]*\1[ \t]*$|(?![\s\S]))/gm;
+  let at = 0;
+  for (const m of text.matchAll(fence)) {
+    const before = text.slice(at, m.index).trim();
+    if (before) out.push({ prose: before });
+    out.push({ code: (m[3] ?? "").replace(/\n$/, ""), lang: (m[2] ?? "").trim() });
+    at = m.index + m[0].length;
+  }
+  const after = text.slice(at).trim();
+  if (after) out.push({ prose: after });
+  return out;
+}
+
+/**
+ * Markdown as Anur's panels show it. Code and drawings in a fenced block are
+ * set as a code block, each line as written (feedback 2026-11-20 #3).
+ */
 export function Markdown({ text }: { text: string }) {
+  if (!/^[ \t]*(`{3,}|~{3,})/m.test(text)) return <Prose text={text} />;
+  return (
+    <>
+      {fenced(text).map((part, i) =>
+        "code" in part ? (
+          <pre key={i} className="md-codeblock" data-lang={part.lang || undefined}>
+            <code>{part.code}</code>
+          </pre>
+        ) : (
+          <Prose key={i} text={part.prose} />
+        ),
+      )}
+    </>
+  );
+}
+
+function Prose({ text }: { text: string }) {
   // A table's blank-line-free rows stay one block; anything around it is its own block.
   const blocks = text.split(/\n{2,}/).flatMap((block) => {
     const out: string[] = [];

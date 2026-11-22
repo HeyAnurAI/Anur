@@ -2,14 +2,21 @@ import { execFile } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { installKiroHook, kiroHookInstalled, removeKiroHook } from "../../agent/kiro-hook.ts";
+import { leftToAnother } from "../../agent/hookup-owner.ts";
+import {
+  installKiroHook,
+  kiroHookInstalled,
+  kiroHookLeft,
+  removeKiroHook,
+} from "../../agent/kiro-hook.ts";
 import type { McpEntry } from "../claude-skill/install.ts";
 
 /**
  * Anur in the person's Kiro, all of it or none, as the Agents switch says:
  * the guard hook that lets Kiro run threads, the `anur` skill, and Anur's MCP
  * server, registered through Kiro's own CLI so Anur never edits its config.
- * Each launch rewrites whatever no longer matches the app.
+ * Each launch rewrites whatever no longer matches the app; a dev build
+ * leaves what another working Anur has.
  */
 
 const run = (file: string, args: string[]) =>
@@ -33,8 +40,41 @@ export class KiroInstall {
       skillFiles: Readonly<Record<string, string>>;
       /** `~/.kiro/skills`, or a stand-in for checks. */
       skillsDir?: string;
+      /** The released app; a dev build leaves another working app's parts alone. */
+      release: boolean;
     },
   ) {}
+
+  private hookLeft() {
+    return kiroHookLeft(this.d.dir, this.d.node, this.d.release);
+  }
+
+  private async mcpLeft(): Promise<boolean> {
+    let named: string | null = null;
+    try {
+      const file = path.join(os.homedir(), ".kiro", "settings", "mcp.json");
+      const config = JSON.parse(await readFile(file, "utf8")) as {
+        mcpServers?: { anur?: { command?: string } };
+      };
+      named = config.mcpServers?.anur?.command ?? null;
+    } catch {
+      // No config yet, so nobody has it.
+    }
+    return leftToAnother(named, this.d.mcp.command, this.d.release);
+  }
+
+  /** The skill has no app in it: it goes with whoever has the hook or the server. */
+  private async skillLeft(): Promise<boolean> {
+    return (await this.hookLeft()) || (await this.mcpLeft());
+  }
+
+  private async writeSkill(): Promise<void> {
+    await mkdir(this.skillDir, { recursive: true });
+    for (const [rel, text] of Object.entries(this.d.skillFiles)) {
+      await mkdir(path.dirname(path.join(this.skillDir, rel)), { recursive: true });
+      await writeFile(path.join(this.skillDir, rel), text);
+    }
+  }
 
   private get skillDir() {
     return path.join(this.d.skillsDir ?? path.join(os.homedir(), ".kiro", "skills"), "anur");
@@ -68,19 +108,26 @@ export class KiroInstall {
   }
 
   async add(): Promise<void> {
-    await installKiroHook(this.d.dir, this.d.node, this.d.hook);
-    await mkdir(this.skillDir, { recursive: true });
-    for (const [rel, text] of Object.entries(this.d.skillFiles)) {
-      await mkdir(path.dirname(path.join(this.skillDir, rel)), { recursive: true });
-      await writeFile(path.join(this.skillDir, rel), text);
-    }
-    await this.register();
+    // Read before any write: writing one part changes who has the rest.
+    const [hook, mcp, skill] = [
+      await this.hookLeft(),
+      await this.mcpLeft(),
+      await this.skillLeft(),
+    ];
+    if (!hook) await installKiroHook(this.d.dir, this.d.node, this.d.hook);
+    if (!skill) await this.writeSkill();
+    if (!mcp) await this.register();
   }
 
   async remove(): Promise<void> {
-    await removeKiroHook();
-    await rm(this.skillDir, { recursive: true, force: true });
-    const kiro = await this.d.kiro();
+    const [hook, mcp, skill] = [
+      await this.hookLeft(),
+      await this.mcpLeft(),
+      await this.skillLeft(),
+    ];
+    if (!hook) await removeKiroHook();
+    if (!skill) await rm(this.skillDir, { recursive: true, force: true });
+    const kiro = mcp ? null : await this.d.kiro();
     if (kiro)
       await run(kiro, ["mcp", "remove", "--name", "anur", "--scope", "global"]).catch(
         () => undefined,
@@ -90,14 +137,16 @@ export class KiroInstall {
   /** On launch, for Kiro switched on: put back what no longer matches; returns what it fixed. */
   async check(): Promise<string[]> {
     const fixed: string[] = [];
-    if (!(await kiroHookInstalled(this.d.dir, this.d.node, this.d.hook))) {
+    const skillLeft = await this.skillLeft();
+    if (
+      !(await this.hookLeft()) &&
+      !(await kiroHookInstalled(this.d.dir, this.d.node, this.d.hook))
+    ) {
       await installKiroHook(this.d.dir, this.d.node, this.d.hook);
       fixed.push("hook");
     }
-    if (!(await this.skillCurrent())) {
-      await mkdir(this.skillDir, { recursive: true });
-      for (const [rel, text] of Object.entries(this.d.skillFiles))
-        await writeFile(path.join(this.skillDir, rel), text);
+    if (!skillLeft && !(await this.skillCurrent())) {
+      await this.writeSkill();
       fixed.push("skill");
     }
     return fixed;
@@ -105,6 +154,7 @@ export class KiroInstall {
 
   /** Re-register the MCP server, as the app moved or updated; failures wait for the next launch. */
   async refreshMcp(): Promise<void> {
+    if (await this.mcpLeft()) return;
     await this.register().catch(() => undefined);
   }
 }
