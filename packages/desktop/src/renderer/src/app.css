@@ -403,9 +403,12 @@ button {
   --page-width: 760px;
 }
 
+/* Scrolls on its own, across the column, so a long list of spaces never runs off the window. */
 .page-empty {
-  width: min(var(--page-width), 100% - 64px);
-  margin: 56px auto 0;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 56px max(32px, calc((100% - var(--page-width)) / 2)) 40px;
 }
 
 .page-empty h1 {
@@ -6639,11 +6642,20 @@ button.file-card-name:hover {
   z-index: 30;
   display: flex;
   flex-direction: column;
+  /* Never above the tab bar: from the window's top, past it, to the switcher. */
+  max-height: calc(100vh - 44px - 28px - 72px);
   padding: 6px;
   border: 1px solid var(--rule);
   border-radius: 10px;
   background: var(--sheet);
   box-shadow: 0 10px 28px var(--shadow);
+}
+
+.space-menu-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .space-menu-item,

@@ -87,24 +87,27 @@ export function SpaceSwitcher({
     <div className="space-switcher" ref={host}>
       {open ? (
         <div className="space-menu" role="menu">
-          {spaces.map((v) => (
-            <button
-              key={v.path}
-              type="button"
-              role="menuitem"
-              className={`space-menu-item${v.path === path ? " on" : ""}`}
-              title={v.path}
-              onClick={() => {
-                close();
-                if (v.path !== path) openSpace(v.path);
-              }}
-            >
-              <span className="space-icon small" aria-hidden="true">
-                {initial(v.name)}
-              </span>
-              <span className="truncate">{v.name}</span>
-            </button>
-          ))}
+          {/* The spaces scroll; the actions under them stay in view. */}
+          <div className="space-menu-list">
+            {spaces.map((v) => (
+              <button
+                key={v.path}
+                type="button"
+                role="menuitem"
+                className={`space-menu-item${v.path === path ? " on" : ""}`}
+                title={v.path}
+                onClick={() => {
+                  close();
+                  if (v.path !== path) openSpace(v.path);
+                }}
+              >
+                <span className="space-icon small" aria-hidden="true">
+                  {initial(v.name)}
+                </span>
+                <span className="truncate">{v.name}</span>
+              </button>
+            ))}
+          </div>
           <div className="space-menu-sep" />
           <button
             type="button"
