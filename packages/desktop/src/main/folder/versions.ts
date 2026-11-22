@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import {
   ANUR_DIR,
@@ -21,6 +21,7 @@ import { writeFileAtomic } from "../../vault/anur-folder.ts";
 import { DocIds } from "../../vault/doc-ids.ts";
 import { JsonlWriter, readJsonlFile } from "../../vault/jsonl-writer.ts";
 import { SectionIds } from "../../vault/section-ids.ts";
+import { copyDocData, docIn } from "./carry-doc.ts";
 import { readFile } from "../../vault/anur-copy.ts";
 
 /**
@@ -140,6 +141,33 @@ export class SectionVersions {
     return this.run(async () => {
       await this.closeSession(rel);
     });
+  }
+
+  /**
+   * A doc copied in from another Anur folder at `rel`: what that folder kept
+   * on it comes along, under its own ID unless this folder has that one.
+   * Returns how many threads came; 0 when the source had nothing on it.
+   */
+  async adopt(rel: string, from: { anurDir: string; rel: string }): Promise<number> {
+    let threads = 0;
+    await this.run(async () => {
+      this.loaded ??= this.docIds.load();
+      await this.loaded;
+      if (path.resolve(from.anurDir) === path.resolve(this.anurDir)) return;
+      if (this.docIds.lookup(rel)) return;
+      const fromDoc = await docIn(from.anurDir, from.rel);
+      if (!fromDoc) return;
+      const taken =
+        this.docIds.knows(fromDoc) ||
+        (await lstat(path.join(this.anurDir, "docs", fromDoc)).then(
+          () => true,
+          () => false,
+        ));
+      const toDoc = taken ? this.docIds.freshId(rel) : fromDoc;
+      threads = await copyDocData(from.anurDir, fromDoc, this.anurDir, toDoc);
+      await this.docIds.adopt(toDoc, rel);
+    });
+    return threads;
   }
 
   /** Whether this doc already has an ID here, without giving it one. */

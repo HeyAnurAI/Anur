@@ -196,7 +196,7 @@ export async function copyInto(
   folder: FolderState,
   sources: readonly string[],
   into: string,
-): Promise<{ kind: "copied"; paths: string[] } | Failed> {
+): Promise<{ kind: "copied"; paths: string[]; pairs: { from: string; to: string }[] } | Failed> {
   if (folder.mode !== "writable") return failed("This folder is read-only.");
   let dir = "";
   if (into !== "") {
@@ -207,6 +207,7 @@ export async function copyInto(
   }
   const dirFull = path.join(folder.path, dir);
   const paths: string[] = [];
+  const pairs: { from: string; to: string }[] = [];
   for (const source of sources) {
     const src = path.resolve(source);
     const name = path.basename(src);
@@ -234,6 +235,7 @@ export async function copyInto(
       return failed(`Couldn't copy ${name}: ${(e as Error).message}`);
     }
     paths.push(rel);
+    pairs.push({ from: src, to: rel });
   }
-  return { kind: "copied", paths };
+  return { kind: "copied", paths, pairs };
 }
