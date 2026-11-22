@@ -1210,6 +1210,11 @@ export const ipcContract = {
   },
   /** Quit and put the downloaded update in place, then open again. */
   /** A step of launch the window reached, for the startup timings in Anur's log. */
+  /** Something slow in a window after launch, for Anur's log: a held-up frame, a slow click. */
+  "app:slow": {
+    request: z.object({ text: z.string().max(200) }).strict(),
+    response: z.object({}),
+  },
   "app:startup-mark": {
     request: z.object({ name: z.string().max(80) }).strict(),
     response: z.object({}),

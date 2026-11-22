@@ -42,7 +42,9 @@ type Clip = {
 };
 interface ElectronApp {
   firstWindow(): Promise<Page>;
-  evaluate<R>(fn: (electron: { clipboard: Clip }) => Promise<R>): Promise<R>;
+  evaluate<R>(
+    fn: (electron: { clipboard: Clip; app: { getPath(name: string): string } }) => Promise<R>,
+  ): Promise<R>;
   close(): Promise<void>;
 }
 interface PW {
@@ -115,6 +117,28 @@ export class Session {
     s.page.on("pageerror", (e) => s.errors.push(String(e).slice(0, 300)));
     await s.page.waitForTimeout(6000);
     return s;
+  }
+
+  /** Anur's own log, as this run wrote it. */
+  async log(): Promise<string> {
+    if (!this.app) throw new Error("not open");
+    // A check run logs in its own profile (main/index.ts).
+    const dir = await this.app.evaluate(({ app }) => Promise.resolve(app.getPath("userData")));
+    return readFile(path.join(dir, "logs", "main.log"), "utf8").catch(() => "");
+  }
+
+  /** Main held up for a second and a half, as if busy. */
+  async blockMain(): Promise<void> {
+    if (!this.app) throw new Error("not open");
+    await this.app.evaluate(() => {
+      setTimeout(() => {
+        const end = Date.now() + 1500;
+        while (Date.now() < end) {
+          // Busy on purpose.
+        }
+      }, 50);
+      return Promise.resolve();
+    });
   }
 
   /** What the system clipboard holds now, as text and as HTML. */

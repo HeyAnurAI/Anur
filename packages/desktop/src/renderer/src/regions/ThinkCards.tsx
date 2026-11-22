@@ -63,7 +63,7 @@ export function CheckCard({
               <button
                 type="button"
                 className="think-link"
-                title="New threads on this section will know it, with its source"
+                title="New threads on this box will know it, with its source"
                 onClick={() => {
                   onKeep(c.note, c.source || null);
                   setKept((k) => new Set(k).add(claims.indexOf(c)));
@@ -189,7 +189,7 @@ export function FindingCard({
           <button
             type="button"
             className="think-button primary"
-            title="New threads on this section will know it"
+            title="New threads on this box will know it"
             onClick={() => {
               decide("kept", editing && text.trim() !== item.claim ? text : null);
             }}
