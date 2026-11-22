@@ -1,3 +1,5 @@
+// Before anything uses Node's worker threads.
+import "./threadpool.ts";
 import { logLine, startLog } from "./log.ts";
 import { retitleMoved } from "./folder/title-follows.ts";
 import { execFile } from "node:child_process";
@@ -130,7 +132,7 @@ import {
 import { windowMemory } from "./folder/window-memory.ts";
 import { AWAY_MS, quietToRestart } from "./quiet-restart.ts";
 import { LAUNCH_MS, slowCall, startupMark } from "./startup-marks.ts";
-import { SessionWatch, heartbeat } from "./session-watch.ts";
+import { SessionWatch, heartbeat, poolProbe, watchDns } from "./session-watch.ts";
 import { memoryLogger, swapNow, totalGb } from "./memory-now.ts";
 import { profileStartup } from "./startup-profile.ts";
 import { onGitHub, spacesIn } from "./folder/spaces.ts";
@@ -3091,6 +3093,8 @@ void app.whenReady().then(async () => {
   });
   registerIpc();
   heartbeat(sessionWatch);
+  poolProbe(sessionWatch.note);
+  watchDns(sessionWatch.note);
   // Plugins update themselves, a little after launch and every six hours.
   const updatePlugins = () => {
     void plugins.update().catch(() => undefined);

@@ -1,3 +1,6 @@
+import dns from "node:dns";
+import { stat } from "node:fs/promises";
+import os from "node:os";
 /**
  * What's slow after launch, all session, in Anur's log as `[slow]` lines, so
  * a window that freezes an hour in leaves a trace: a call from a window that
@@ -32,6 +35,11 @@ export class SessionWatch {
     private readonly afterLaunch: () => boolean,
     private readonly now: () => number = () => performance.now(),
   ) {}
+
+  /** A line of its own, after launch: for the probes below. */
+  readonly note = (text: string): void => {
+    if (this.afterLaunch()) this.log(text);
+  };
 
   /** A window's call to main starts; the number to end it with. */
   begin(channel: string, where: string): number {
@@ -94,5 +102,47 @@ export function heartbeat(watch: SessionWatch, every = 250): () => void {
   timer.unref();
   return () => {
     clearInterval(timer);
+  };
+}
+
+/**
+ * Node's worker threads busy: a 1 ms file check, every `every` ms, that waits
+ * a second or more says so. A busy pool, not main, is what makes a small read
+ * from a window take seconds (no "main held up" line then).
+ */
+export function poolProbe(log: (text: string) => void, every = 5000): () => void {
+  let busy = false;
+  const timer = setInterval(() => {
+    if (busy) return;
+    busy = true;
+    const start = performance.now();
+    void stat(os.tmpdir())
+      .catch(() => undefined)
+      .finally(() => {
+        busy = false;
+        const ms = performance.now() - start;
+        if (ms >= HELD_MS)
+          log(`file reads waited ${String(Math.round(ms))} ms: worker threads busy`);
+      });
+  }, every);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+  };
+}
+
+/** A DNS lookup taking a second or more, named: each holds a worker thread while it waits. */
+export function watchDns(log: (text: string) => void): void {
+  const lookup = dns.lookup.bind(dns) as (...a: unknown[]) => unknown;
+  (dns as { lookup: unknown }).lookup = (...args: unknown[]) => {
+    const done = args.at(-1);
+    if (typeof done !== "function") return lookup(...args);
+    const start = performance.now();
+    const host = String(args[0]);
+    return lookup(...args.slice(0, -1), (...r: unknown[]) => {
+      const ms = performance.now() - start;
+      if (ms >= HELD_MS) log(`DNS for ${host} took ${String(Math.round(ms))} ms`);
+      (done as (...x: unknown[]) => void)(...r);
+    });
   };
 }

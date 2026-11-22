@@ -127,6 +127,31 @@ export class Session {
     return readFile(path.join(dir, "logs", "main.log"), "utf8").catch(() => "");
   }
 
+  /**
+   * How long eight hashing jobs take at once in main, against one alone: about
+   * the same with 8 or more of Node's worker threads, about twice with 4.
+   */
+  async workerThreads(): Promise<{ one: number; eight: number; size: string }> {
+    if (!this.app) throw new Error("not open");
+    return this.app.evaluate(async () => {
+      const { pbkdf2 } = (
+        process as unknown as { getBuiltinModule(n: string): typeof import("node:crypto") }
+      ).getBuiltinModule("node:crypto");
+      const job = () =>
+        new Promise<void>((ok) => {
+          pbkdf2("x", "salt", 3_000_000, 32, "sha256", () => {
+            ok();
+          });
+        });
+      let t = performance.now();
+      await job();
+      const one = performance.now() - t;
+      t = performance.now();
+      await Promise.all(Array.from({ length: 8 }, job));
+      return { one, eight: performance.now() - t, size: process.env.UV_THREADPOOL_SIZE ?? "unset" };
+    });
+  }
+
   /** Main held up for a second and a half, as if busy. */
   async blockMain(): Promise<void> {
     if (!this.app) throw new Error("not open");
