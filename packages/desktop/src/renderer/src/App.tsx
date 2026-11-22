@@ -1678,6 +1678,7 @@ export function App() {
           ) : (
             <Think
               key={wholeFolder ? "folder" : "doc"}
+              space={folder?.path ?? ""}
               docPath={wholeFolder ? FOLDER_DOC : doc && sections ? doc.path : null}
               docText={wholeFolder ? () => folderText : docText}
               tree={wholeFolder ? folderTree : sections}

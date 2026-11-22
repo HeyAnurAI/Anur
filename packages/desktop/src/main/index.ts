@@ -154,6 +154,7 @@ import {
   updateState,
 } from "./updater.ts";
 import { folderFor } from "./open-file.ts";
+import { anurHomeOf, docsIn } from "./folder/carry-doc.ts";
 import { offerMoveToApplications } from "./move-to-applications.ts";
 import { AgentHub, hookEntry, hostEntry } from "./threads/hub.ts";
 import { IndexProcess, indexEntry } from "./index-process/client.ts";
@@ -260,6 +261,24 @@ const versions = new Map<string, HomeVersions>();
 const homeDir = (folder: string, ids: HomeVersions, doc: string) =>
   path.join(folder, ids.homeOfDoc(doc));
 /** Section IDs and history, kept in each doc's home beneath the folder (18.15.2). */
+/**
+ * Docs copied in from another Anur folder (another window, or Finder) bring
+ * their threads and the rest of what Anur kept on them there.
+ */
+async function carryCopied(folder: FolderState, pairs: readonly { from: string; to: string }[]) {
+  const ids = versionsFor(folder);
+  if (!ids) return;
+  for (const { from, to } of pairs)
+    for (const inside of await docsIn(from)) {
+      const src = inside ? path.join(from, inside) : from;
+      const home = await anurHomeOf(src);
+      if (!home) continue;
+      await ids.adopt(inside ? `${to}/${inside}` : to, home).catch((e: unknown) => {
+        logLine("warn", "copy", `threads not carried for ${to}: ${String(e)}`);
+      });
+    }
+}
+
 function versionsFor(folder: FolderState): HomeVersions | null {
   if (!device || folder.mode !== "writable") return null;
   let v = versions.get(folder.path);
@@ -2057,8 +2076,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (found.paths.length) {
       const copied = await copyInto(folder, found.paths, into);
       if (copied.kind === "failed") return copied;
+      await carryCopied(folder, copied.pairs);
       const now = await folders.refresh(webContentsId);
-      return now ? { ...copied, folder: now } : { kind: "failed", reason: "The folder closed." };
+      return now
+        ? { kind: "copied", paths: copied.paths, folder: now }
+        : { kind: "failed", reason: "The folder closed." };
     }
     if (found.reason) return { kind: "failed", reason: found.reason };
     if (!found.text) return { kind: "failed", reason: "There was nothing Anur could use in that." };
@@ -2078,8 +2100,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder) return { kind: "failed", reason: "No folder is open." };
     const copied = await copyInto(folder, sources, into);
     if (copied.kind === "failed") return copied;
+    await carryCopied(folder, copied.pairs);
     const now = await folders.refresh(webContentsId);
-    return now ? { ...copied, folder: now } : { kind: "failed", reason: "The folder closed." };
+    return now
+      ? { kind: "copied", paths: copied.paths, folder: now }
+      : { kind: "failed", reason: "The folder closed." };
   },
   "clipboard:write": async ({ text, html }) => {
     if (html === undefined) await systemClipboard.writeText(text);

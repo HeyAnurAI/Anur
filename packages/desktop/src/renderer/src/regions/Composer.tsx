@@ -70,8 +70,11 @@ export function Composer({
       setText("");
       return;
     }
+    // Sent, it's no longer a draft: a new thread's box goes before the send answers.
+    if (draftKey) saveDraft(window.localStorage, draftKey, "");
     void onSend(t).then((ok) => {
       if (ok) setText("");
+      else if (draftKey) saveDraft(window.localStorage, draftKey, t);
     });
   };
   const edit = (i: number) => {

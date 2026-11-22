@@ -4,7 +4,7 @@
  * changes only when something is used or done, briefly, as the record.
  * Asks are worded as a person would, never naming Anur's tools.
  */
-import { readdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Session } from "./app.ts";
 import type { Check, Scenario } from "./scenarios.ts";
@@ -1720,6 +1720,110 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       await keys("Escape");
       check("esc", (await s.win.locator(".map-box.cut").count()) === 0, "Esc lets the cut go");
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
+    name: "sent-not-draft",
+    about:
+      "What's sent from the ask box isn't kept as an unsent draft, so it never comes back in that box or another folder's",
+    folder: {
+      open: "Plan.md",
+      files: { "Plan.md": "# Plan\n\n## Pricing\n\nOne paid tier.\n" },
+    },
+    async run(s, check) {
+      await s.ask("Remember the word HERON. Reply with OK only.");
+      const kept = await s.win.evaluate(() => {
+        const out: string[] = [];
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i) ?? "";
+          if ((window.localStorage.getItem(k) ?? "").includes("HERON")) out.push(k);
+        }
+        return out;
+      });
+      check("not-kept", kept.length === 0, "The sent text isn't kept as a draft", kept);
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
+    name: "copy-keeps-threads",
+    about:
+      "A doc copied in from another Anur folder (another window, or Finder) brings its threads; one from a plain folder just copies",
+    folder: {
+      open: "Plan.md",
+      files: { "Plan.md": "# Plan\n\n## Pricing\n\nOne paid tier.\n\n## Risks\n" },
+    },
+    async run(s, check) {
+      const id = await s.startWith("Pricing", "Remember the word HERON. Reply with OK only.");
+      await s.idle(240_000);
+      // Another Anur folder holding the same doc and its thread, as in a second window.
+      const other = `${s.space}-other`;
+      await cp(s.space, other, { recursive: true });
+      const plain = `${s.space}-plain`;
+      await mkdir(plain);
+      await writeFile(path.join(plain, "Notes.md"), "# Notes\n\n## Ideas\n");
+      const dropIn = (sources: string[]) =>
+        s.win.evaluate(
+          (src) =>
+            (
+              window as unknown as {
+                anur: { call(c: string, a: unknown): Promise<{ kind: string; paths?: string[] }> };
+              }
+            ).anur.call("file:import", { sources: src, into: "" }),
+          sources,
+        );
+      const listed = async (rel: string) => {
+        const text = await readFile(path.join(s.space, rel), "utf8");
+        return s.win.evaluate(
+          (a) =>
+            (
+              window as unknown as {
+                anur: {
+                  call(
+                    c: string,
+                    x: unknown,
+                  ): Promise<{
+                    threads: { id: string; items: { kind: string; text?: string }[] }[];
+                  }>;
+                };
+              }
+            ).anur.call("thread:list", a),
+          { path: rel, text },
+        );
+      };
+      const r = await dropIn([path.join(other, "Plan.md"), path.join(plain, "Notes.md")]);
+      check("copied", r.kind === "copied" && r.paths?.length === 2, "Both files copy in", r);
+      const copy = r.paths?.[0] ?? "";
+      const came = (await listed(copy)).threads;
+      const said = came.flatMap((t) =>
+        t.items.flatMap((i) => (i.kind === "message" ? [i.text ?? ""] : [])),
+      );
+      check(
+        "thread-came",
+        came.length === 1 && said.some((t) => t.includes("HERON")),
+        "The copy of Plan.md has its thread, messages and all",
+        { copy, threads: came.length, said },
+      );
+      check(
+        "own-thread",
+        !!came[0] && came[0].id !== id,
+        "…as a thread of its own: a reply there never reaches the original",
+        came.map((t) => t.id),
+      );
+      const original = (await listed("Plan.md")).threads;
+      check(
+        "original-kept",
+        original.length === 1,
+        "The doc it came beside keeps its own thread",
+        original.length,
+      );
+      const notes = (await listed(r.paths?.[1] ?? "Notes.md")).threads;
+      check(
+        "plain-copies",
+        notes.length === 0,
+        "A doc from a plain folder copies with no threads",
+        notes.length,
+      );
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },

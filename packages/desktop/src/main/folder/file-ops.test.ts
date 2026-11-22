@@ -197,7 +197,13 @@ describe("copyInto", () => {
       ["Plan.md", "photo.png", "Trip"].map((n) => path.join(src, n)),
       "",
     );
-    expect(r).toEqual({ kind: "copied", paths: ["Plan copy.md", "photo.png", "Trip"] });
+    expect(r).toMatchObject({ kind: "copied", paths: ["Plan copy.md", "photo.png", "Trip"] });
+    // Where each came from, so a doc from another Anur folder can bring its threads.
+    expect(r.kind === "copied" && r.pairs.map((p) => p.to)).toEqual([
+      "Plan copy.md",
+      "photo.png",
+      "Trip",
+    ]);
     expect(readFileSync(path.join(f.path, "Plan.md"), "utf8")).toBe("# Plan\n");
     expect(readFileSync(path.join(f.path, "Plan copy.md"), "utf8")).toBe("# From Finder\n");
     expect(existsSync(path.join(f.path, "Trip", "Day 1.md"))).toBe(true);
@@ -207,9 +213,9 @@ describe("copyInto", () => {
   it("copies into a folder, and copies a file of the folder beside itself", async () => {
     const f = await folder();
     const r = await copyInto(f, [path.join(f.path, "Ideas", "Gift.md")], "Ideas");
-    expect(r).toEqual({ kind: "copied", paths: ["Ideas/Gift copy.md"] });
+    expect(r).toMatchObject({ kind: "copied", paths: ["Ideas/Gift copy.md"] });
     const again = await copyInto(f, [path.join(f.path, "Ideas", "Gift.md")], "Ideas");
-    expect(again).toEqual({ kind: "copied", paths: ["Ideas/Gift copy 2.md"] });
+    expect(again).toMatchObject({ kind: "copied", paths: ["Ideas/Gift copy 2.md"] });
   });
 
   it("won't copy a folder inside itself, nor into a folder that isn't there", async () => {
@@ -223,7 +229,7 @@ describe("copyInto", () => {
     const f = await folder();
     const src = outside();
     writeFileSync(path.join(src, ".DS_Store"), "");
-    expect(await copyInto(f, [path.join(src, ".DS_Store")], "")).toEqual({
+    expect(await copyInto(f, [path.join(src, ".DS_Store")], "")).toMatchObject({
       kind: "copied",
       paths: [],
     });

@@ -6,6 +6,7 @@ import type { EventPayload } from "../../shared/ipc-contract.ts";
 import type { ToHost, ToMain } from "../../agent/protocol.ts";
 import { SectionVersions } from "../folder/versions.ts";
 import { HomeVersions } from "../folder/home-versions.ts";
+import { anurHomeOf } from "../folder/carry-doc.ts";
 import { execFileSync } from "node:child_process";
 import type { AgentHub } from "./hub.ts";
 import { markDisputes } from "./findings.ts";
@@ -891,6 +892,59 @@ describe("Threads", () => {
     const item =
       shown?.kind === "thread" ? shown.thread.items.find((i) => i.kind === "finding") : null;
     expect(item?.kind === "finding" ? item.status : null).toBe("kept");
+  });
+
+  it("brings a doc's threads along when it's copied into another Anur folder", async () => {
+    const { folder: a, threads: t, reply } = await setup();
+    await writeFile(path.join(a, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "Remember HERON.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    await reply(r.thread.id, "OK.");
+    await t.close();
+    threads = null;
+    // Folder B, with the doc copied in twice: the second copy needs an ID of its own.
+    const b = await mkdtemp(path.join(tmpdir(), "anur-threads-b-"));
+    await mkdir(path.join(b, ".anur", "docs"), { recursive: true });
+    // The same Mac, as when someone copies between their own windows.
+    const versions = new SectionVersions(b, "dev1");
+    const from = await anurHomeOf(path.join(a, "plan.md"));
+    if (!from) throw new Error("no home");
+    await writeFile(path.join(b, "plan.md"), DOC);
+    await writeFile(path.join(b, "plan copy.md"), DOC);
+    expect(await versions.adopt("plan.md", from)).toBe(1);
+    expect(await versions.adopt("plan copy.md", from)).toBe(1);
+    // Copied again on top of a doc it already has: nothing doubles.
+    expect(await versions.adopt("plan.md", from)).toBe(0);
+    const { hub, sent } = fakeHub();
+    threads = new Threads({
+      folder: b,
+      device: "dev1",
+      appSupport: path.join(b, "..", `${path.basename(b)}-support`),
+      hub,
+      hookScript: "/x/hook.js",
+      node: "/x/node",
+      locate: (rel, text) => versions.locate(rel, text),
+      emit: () => undefined,
+      previewsChanged: () => undefined,
+      defaultAgent: () => "claude-code",
+    });
+    for (const rel of ["plan.md", "plan copy.md"]) {
+      const [listed] = await threads.list(rel, DOC);
+      const said = (listed?.items ?? []).flatMap((i) => (i.kind === "message" ? [i.text] : []));
+      expect(said).toEqual(["Remember HERON.", "OK."]);
+      // On the same section, as it was there.
+      expect(listed?.path).toEqual(risks.path);
+      // A thread of its own, not the original's ID.
+      expect(listed?.id).not.toBe(r.thread.id);
+    }
+    // Its own agent session too: rebuilt from its chat, never resuming the original's.
+    const [copied] = await threads.list("plan.md", DOC);
+    if (!copied) throw new Error("no copy");
+    await threads.send(copied.id, "plan.md", DOC, "Which word?");
+    const asked = sent.filter((m) => m.type === "prompt").at(-1);
+    if (asked?.type !== "prompt") throw new Error("not asked");
+    expect(asked.spec.resume).toBeNull();
+    expect(asked.text).toContain("The person: Remember HERON.");
   });
 
   it("carries a teammate's committed decision from above the section, as the folder collects it (18.14)", async () => {
