@@ -2272,6 +2272,20 @@ export const MAP_SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "worker-threads",
+    about:
+      "Main has 16 of Node's worker threads, so a burst of reads or lookups doesn't leave a small read waiting",
+    async run(s, check) {
+      const r = await s.workerThreads();
+      check(
+        "parallel",
+        r.size === "16" && r.eight < r.one * 1.6,
+        "Eight jobs at once take about as long as one: more than 4 threads",
+        { size: r.size, one: Math.round(r.one), eight: Math.round(r.eight) },
+      );
+    },
+  },
+  {
     name: "session-logs",
     about: "After launch, a slow click and main held up show in Anur's log as [slow] lines",
     folder: { open: "Plan.md", files: { "Plan.md": "# Plan\n\n## Growth\n" } },

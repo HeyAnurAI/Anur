@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SessionWatch } from "./session-watch.ts";
+import { SessionWatch, watchDns } from "./session-watch.ts";
 
 function watch(after = true) {
   let t = 0;
@@ -65,5 +65,29 @@ describe("what's slow after launch", () => {
     w.beat(2000);
     w.end(menu);
     expect(lines).toEqual([]);
+  });
+});
+
+describe("what holds up Node's worker threads", () => {
+  it("names a DNS lookup that takes a second or more, and passes its answer on", async () => {
+    const dns = (await import("node:dns")).default;
+    const real = dns.lookup;
+    (dns as { lookup: unknown }).lookup = (
+      _h: string,
+      done: (e: null, a: string, f: number) => void,
+    ) =>
+      setTimeout(() => {
+        done(null, "1.2.3.4", 4);
+      }, 1100);
+    const said: string[] = [];
+    watchDns((t) => said.push(t));
+    const got = await new Promise<string>((ok) => {
+      dns.lookup("slow.example", (_e, a) => {
+        ok(a);
+      });
+    });
+    (dns as { lookup: unknown }).lookup = real;
+    expect(got).toBe("1.2.3.4");
+    expect(said[0]).toMatch(/^DNS for slow\.example took \d+ ms$/);
   });
 });
