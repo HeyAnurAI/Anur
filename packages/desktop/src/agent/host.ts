@@ -59,11 +59,18 @@ type ConnectionState =
 
 /** How long a session stays after its last turn before the limit may close it; checks can shorten it. */
 const QUIET_MS = Number(process.env.ANUR_SESSION_QUIET_MS ?? 2 * 60 * 1000);
+/**
+ * A session no one has used this long closes even under the limit: each is a
+ * Claude Code process holding hundreds of MB, and on an 8 GB Mac a handful
+ * idle push the window's drawing into swap. It resumes on the thread's next message.
+ */
+const IDLE_MS = Number(process.env.ANUR_SESSION_IDLE_MS ?? 15 * 60 * 1000);
 
 /**
- * Which live sessions to close to get back to the limit (13.3): the ones
- * idle longest, never one with a turn running or one that finished a turn
- * within the quiet spell, since background work it started may still run.
+ * Which live sessions to close (13.3): every one idle past `idleMs`, then, to
+ * get back to the limit, the ones idle longest. Never one with a turn running
+ * or one that finished a turn within the quiet spell, since background work
+ * it started may still run.
  */
 export function sessionsToClose(
   live: readonly string[],
@@ -72,13 +79,15 @@ export function sessionsToClose(
   limit: number,
   now: number,
   quietMs: number,
+  idleMs = Infinity,
 ): string[] {
-  const over = live.length - limit;
-  if (over <= 0) return [];
-  return live
-    .filter((t) => !busy.has(t) && now - (lastUsed.get(t) ?? 0) >= quietMs)
-    .sort((a, b) => (lastUsed.get(a) ?? 0) - (lastUsed.get(b) ?? 0))
-    .slice(0, over);
+  const idle = (t: string) => now - (lastUsed.get(t) ?? 0);
+  const closable = live
+    .filter((t) => !busy.has(t) && idle(t) >= quietMs)
+    .sort((a, b) => (lastUsed.get(a) ?? 0) - (lastUsed.get(b) ?? 0));
+  const stale = closable.filter((t) => idle(t) >= idleMs).length;
+  const over = Math.max(0, live.length - limit);
+  return closable.slice(0, Math.max(stale, over));
 }
 
 export class AgentHost {
@@ -361,7 +370,7 @@ export class AgentHost {
   }
 
   /**
-   * Past the limit, close the sessions idle longest. A session with a turn
+   * Close sessions idle past IDLE_MS, and past the limit the ones idle longest. A session with a turn
    * running, or one that finished within the quiet spell, stays: background
    * work it started may still be going.
    */
@@ -374,6 +383,7 @@ export class AgentHost {
       this.limit,
       now,
       QUIET_MS,
+      IDLE_MS,
     );
     for (const thread of close) await this.endSession(thread, false);
   }

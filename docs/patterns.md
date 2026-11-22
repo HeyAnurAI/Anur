@@ -46,6 +46,14 @@ renderer  Think.tsx ──IPC──▶ main  threads/threads.ts   one per folder
 - The hook's decisions are pure (`hook-rules.ts`, `deny-rules.ts`) and tested without an agent. `hook.ts` only reads stdin, logs and answers.
 - Thread lines, previews and history use core's formats and `JsonlWriter`. One writer per file per process; a second `open` of the same file throws.
 - ACP methods that are only in the SDK's unstable table (such as `auth/status`) are called by name.
+- Each live session is a Claude Code process holding hundreds of MB. One idle 15 minutes closes, even under the limit of 8, and resumes on its thread's next message (`sessionsToClose` in `agent/host.ts`; `ANUR_SESSION_IDLE_MS` changes the spell).
+
+## Reading a freeze in the log
+
+- `[slow]` lines in `main.log` are for after launch. `slow call` is a window's call to main taking 2 s or more. `main held up` is main's own timer running a second or more late. A click that took half a second or more to show is logged with how long it waited before its code could start.
+- A slow click is only logged once the window draws again, so `window hasn't drawn for 3 s; its code still runs` is logged as the stall happens, and `window drew again after N s` when it ends.
+- Clicks that start promptly but take seconds to show, with no `window held up` line, mean the page's code is fine and its drawing is stuck. Look at the `memory:` line beside them: swap nearly full on an 8 GB Mac is the usual cause.
+- Menus and dialogs (`PERSON_PACED` in `main/session-watch.ts`) stay open as long as the person leaves them, so they're never logged as slow.
 
 ## Checking a change in the real app
 

@@ -57,4 +57,13 @@ describe("what's slow after launch", () => {
     w.end(id);
     expect(lines).toEqual([]);
   });
+
+  it("leaves out a menu or dialog the person keeps open, and main held up meanwhile", () => {
+    const { w, lines, at } = watch();
+    const menu = w.begin("menu:popup", "window 2");
+    at(12_000);
+    w.beat(2000);
+    w.end(menu);
+    expect(lines).toEqual([]);
+  });
 });
