@@ -160,3 +160,22 @@ export const ToPage = z.discriminatedUnion("type", [
   }),
 ]);
 export type ToPage = z.infer<typeof ToPage>;
+
+/**
+ * A tool call the page can't read, answered at once so the agent can try again
+ * rather than wait: Anur Connect passes the agent's calls on unchecked.
+ */
+export function notUnderstood(raw: unknown): Extract<ToHelper, { type: "tool-result" }> | null {
+  const sent = z
+    .object({ type: z.literal("tool"), call: z.string(), tool: z.unknown() })
+    .safeParse(raw);
+  if (!sent.success) return null;
+  const read = ToolCall.safeParse(sent.data.tool);
+  if (read.success) return null;
+  return {
+    type: "tool-result",
+    call: sent.data.call,
+    ok: false,
+    text: `Not understood: ${z.prettifyError(read.error)}`,
+  };
+}

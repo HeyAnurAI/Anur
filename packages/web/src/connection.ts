@@ -5,6 +5,7 @@ import {
   PROTOCOL_VERSION,
   SUBPROTOCOL,
   ToPage,
+  notUnderstood,
   tokenProtocol,
   type AgentInfo,
   type ToHelper,
@@ -116,12 +117,19 @@ export function connectHelper(on: {
     let opened = false;
     ws.onmessage = (event) => {
       if (socket !== ws) return;
-      let message: ToPage;
+      let raw: unknown;
       try {
-        message = ToPage.parse(JSON.parse(String(event.data)));
+        raw = JSON.parse(String(event.data));
       } catch {
         return;
       }
+      const read = ToPage.safeParse(raw);
+      if (!read.success) {
+        const answer = notUnderstood(raw);
+        if (answer) ws.send(JSON.stringify(answer));
+        return;
+      }
+      const message = read.data;
       if (message.type === "ready") {
         opened = true;
         localStorage.setItem(KEY, JSON.stringify({ port: to.port, token: message.token }));
