@@ -852,46 +852,6 @@ export const ipcContract = {
       z.object({ kind: z.literal("refused"), reason: z.string() }),
     ]),
   },
-  /**
-   * The open doc's orphans (11.1): sections whose heading is gone, with the
-   * threads and history behind them, and the live section most like each.
-   */
-  "orphans:list": {
-    request: z.object({ path: z.string().max(4096), text: z.string() }).strict(),
-    response: z.object({
-      orphans: z.array(
-        z.object({
-          id: z.string(),
-          path: z.array(z.string()),
-          threads: z.array(z.object({ id: z.string(), title: z.string() })),
-          history: z.boolean(),
-          suggestion: SectionRef.nullable(),
-        }),
-      ),
-    }),
-  },
-  /** Reattach an orphan to a live section (11.1): its threads and history move there. */
-  "orphans:reattach": {
-    request: z
-      .object({
-        path: z.string().max(4096),
-        text: z.string(),
-        orphan: z.string().max(200),
-        section: SectionRef,
-      })
-      .strict(),
-    response: z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("ok") }),
-      z.object({ kind: z.literal("refused"), reason: z.string() }),
-    ]),
-  },
-  /** Delete an orphan's threads, previews, inputs and history, at once (11.2). */
-  "orphans:delete": {
-    request: z
-      .object({ path: z.string().max(4096), text: z.string(), orphan: z.string().max(200) })
-      .strict(),
-    response: z.object({ ok: z.boolean() }),
-  },
   /** Take back a doc the agent made: removed, while it is as the agent left it. */
   "thread:undo-created": {
     request: z.object({ thread: z.string().max(200), id: z.string().max(100) }).strict(),

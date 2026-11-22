@@ -406,7 +406,7 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     name: "think",
     about:
-      "Think's other parts: the agent pickers, a section's history, and a thread whose section is gone",
+      "Think's other parts: the agent pickers, a section's history, and a thread whose section is gone moving on its own",
     async run(s, check) {
       await s.select("Pricing");
       check(
@@ -424,15 +424,14 @@ export const SCENARIOS: readonly Scenario[] = [
       check("replied", /\bok\b/i.test(await s.think()), "The agent replies in the thread");
       await writeFile(path.join(s.space, s.doc), PLAN.split("## Risks")[0] ?? PLAN);
       await s.win.waitForTimeout(5000);
-      await s.click("aside.right-sidebar .think-back", /.*/);
-      const orphaned = await s.win.evaluate(
-        () => document.querySelector<HTMLElement>(".think-orphans summary")?.innerText ?? null,
-      );
+      const panel = await s.win.locator(".think-orphans").count();
+      const kept = await s.threads();
+      const on = kept[0]?.path ?? [];
       check(
-        "orphaned",
-        orphaned === "Orphaned (1)",
-        "A thread whose section was deleted outside Anur is kept under Orphaned",
-        orphaned,
+        "orphan-tidied",
+        panel === 0 && kept.length === 1 && on.length > 0,
+        "A thread whose section was deleted outside Anur moves to a live section; nothing to tidy by hand",
+        { panel, paths: kept.map((t) => t.path) },
       );
     },
   },

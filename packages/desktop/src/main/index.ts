@@ -25,7 +25,7 @@ import { readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { FORMAT_VERSION, PreviewPart, docsBefore, subtreeText } from "@anur/core";
+import { FORMAT_VERSION, PreviewPart, docsBefore } from "@anur/core";
 import { runsThreads, type AgentId } from "../shared/agents.ts";
 import type { SessionOption } from "../agent/protocol.ts";
 import {
@@ -95,7 +95,7 @@ import { Journal } from "./folder/journal.ts";
 import { lastSavedIn } from "./folder/versions.ts";
 import { HomeVersions } from "./folder/home-versions.ts";
 import { sectionCommits } from "./folder/git-history.ts";
-import { suggestMatch } from "./folder/orphans.ts";
+import { tidyGone } from "./folder/orphans.ts";
 import { notePerson, peopleIn, personName } from "./folder/people.ts";
 import { Plugins } from "./plugins/plugins.ts";
 import { inICloud } from "./folder/icloud.ts";
@@ -277,6 +277,24 @@ async function carryCopied(folder: FolderState, pairs: readonly { from: string; 
         logLine("warn", "copy", `threads not carried for ${to}: ${String(e)}`);
       });
     }
+}
+
+/**
+ * Headings gone from a doc (11.1), tidied without asking: what only had its
+ * history goes, and threads move to the section it most likely became, else
+ * to the doc. Run when a doc is opened and after a change made outside Anur,
+ * never mid-typing, when a cut heading may be pasted back.
+ */
+async function tidyOrphans(folder: FolderState, rel: string, text: string): Promise<void> {
+  const v = versionsFor(folder);
+  const t = threadsFor(folder);
+  if (!v || !t || folder.mode !== "writable" || !folder.docs.includes(rel)) return;
+  if (!(await tidyGone(v, t, rel, text))) return;
+  // The windows on this doc show its threads where they are now.
+  const views = await t.list(rel, text);
+  for (const [id, win] of windows)
+    if (folders.current(id)?.path === folder.path)
+      for (const thread of views) send(win, "thread:event", { kind: "thread", path: rel, thread });
 }
 
 function versionsFor(folder: FolderState): HomeVersions | null {
@@ -984,7 +1002,12 @@ let recovery: RecoveryStore;
 const docWatcher = new DocWatcher((windowId, change) => {
   const folder = folders.current(windowId);
   if (folder && change.kind === "changed")
-    void versionsFor(folder)?.outside(change.path, change.text);
+    void versionsFor(folder)
+      ?.outside(change.path, change.text)
+      .then(() => tidyOrphans(folder, change.path, change.text))
+      .catch((e: unknown) => {
+        logLine("warn", "orphans", `not tidied in ${change.path}: ${String(e)}`);
+      });
   const win = windows.get(windowId);
   if (win) send(win, "doc:changed", change);
 });
@@ -1195,7 +1218,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
       if (before && before !== opened.path) void versionsFor(folder)?.endSession(before);
       shownDoc.set(webContentsId, opened.path);
       docWatcher.watch(webContentsId, folder.path, opened.path, opened.hash);
-      if (opened.mode === "editable") void versionsFor(folder)?.opened(opened.path, opened.text);
+      if (opened.mode === "editable")
+        void versionsFor(folder)
+          ?.opened(opened.path, opened.text)
+          .then(() => tidyOrphans(folder, opened.path, opened.text))
+          .catch((e: unknown) => {
+            logLine("warn", "orphans", `not tidied in ${opened.path}: ${String(e)}`);
+          });
     } else docWatcher.stop(webContentsId);
     return opened;
   },
@@ -1645,59 +1674,6 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     if (!folder || !pluginsOn(folder.path).includes("engineering")) return { ok: false };
     systemReview.reviewed(folder.path, parts);
-    return { ok: true };
-  },
-  "orphans:list": async ({ path: rel, text }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const v = folder ? versionsFor(folder) : null;
-    const t = folder ? threadsFor(folder) : null;
-    if (!folder || !v || !t || !folder.docs.includes(rel)) return { orphans: [] };
-    const at = await v.locate(rel, text);
-    if (!at) return { orphans: [] };
-    const [gone, threads] = await Promise.all([v.orphansOf(rel), t.sectionsOfThreads(rel, text)]);
-    const live = at.tree.sections.map((s) => ({ path: s.path, text: subtreeText(text, s) }));
-    const orphans = gone
-      .map((o) => {
-        const on = threads.filter((x) => x.section === o.id);
-        const i = on.length > 0 || o.history ? suggestMatch(o, live) : null;
-        return {
-          id: o.id,
-          path: o.path,
-          threads: on.map((x) => ({ id: x.thread, title: x.title })),
-          history: o.history,
-          suggestion: i === null ? null : { index: i, path: at.tree.sections[i]?.path ?? [] },
-        };
-      })
-      // Only what something is behind: a gone heading with no threads or history is no loss.
-      .filter((o) => o.threads.length > 0 || o.history)
-      .sort((a, b) => b.threads.length - a.threads.length);
-    return { orphans };
-  },
-  "orphans:reattach": async ({ path: rel, text, orphan, section }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const v = folder ? versionsFor(folder) : null;
-    if (!folder || !v || !folder.docs.includes(rel))
-      return { kind: "refused", reason: "This folder is read-only." };
-    const at = await v.locate(rel, text);
-    const node = at?.tree.sections[section.index];
-    const onto = at?.ids[section.index];
-    if (!at || !node || !onto || node.path.join("\u0000") !== section.path.join("\u0000"))
-      return { kind: "refused", reason: "That section has moved; pick it again." };
-    try {
-      await v.reattach(rel, orphan as never, onto);
-    } catch (e) {
-      return { kind: "refused", reason: e instanceof Error ? e.message : String(e) };
-    }
-    return { kind: "ok" };
-  },
-  "orphans:delete": async ({ path: rel, text, orphan }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const v = folder ? versionsFor(folder) : null;
-    const t = folder ? threadsFor(folder) : null;
-    if (!folder || !v || !t || !folder.docs.includes(rel)) return { ok: false };
-    if (!(await v.orphansOf(rel)).some((o) => o.id === orphan)) return { ok: false };
-    await t.forgetSection(rel, text, orphan as never);
-    await v.forget(rel, orphan as never);
     return { ok: true };
   },
   "thread:page-back": async ({ thread, id }, { webContentsId }) => {

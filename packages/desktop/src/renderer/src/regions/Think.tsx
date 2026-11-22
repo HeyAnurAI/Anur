@@ -48,7 +48,6 @@ import {
   PURPOSE,
   ThreadList,
 } from "./ThreadList.tsx";
-import { Orphans } from "./Orphans.tsx";
 import {
   turnAgent,
   openAgents,
@@ -2440,17 +2439,6 @@ export function Think({
             ),
           )}
         </details>
-      ) : null}
-      {docPath ? (
-        <Orphans
-          docPath={docPath}
-          docText={docText}
-          threads={threads}
-          sections={tree.sections}
-          writable={writable}
-          onOpen={setOpen}
-          onChanged={reload}
-        />
       ) : null}
       <div className="think-foot">
         {/* No agent on: only the way to turn one on, below. */}
