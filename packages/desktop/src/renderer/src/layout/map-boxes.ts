@@ -115,15 +115,19 @@ export const sectionSize = (
   status: BoxStatus | null,
   sub: string,
   links: number,
+  title = false,
 ) => {
   const base = boxSize(heading, sub);
-  const name = Math.round(heading.length * 8.4 + 40 + (links > 0 ? 52 : 0));
+  // The title's name is 15px bold with 16px of padding a side; the rest 13px semibold, 12px.
+  const name = Math.round(
+    heading.length * (title ? 8.8 : 7.4) + (title ? 34 : 26) + (links > 0 ? 52 : 0),
+  );
   const line = Math.round(
-    40 + (status ? status.label.length * 6.6 + 24 : 0) + (sub ? sub.length * 6.8 + 8 : 0),
+    26 + (status ? status.label.length * 6.6 + 24 : 0) + (sub ? sub.length * 6.8 + 8 : 0),
   );
   return {
     w: Math.min(340, Math.max(base.w, Math.min(name, 300), line)),
-    h: base.h + (status ? 6 : 0),
+    h: base.h + (status ? 6 : 0) + (title ? 6 : 0),
   };
 };
 
@@ -269,7 +273,7 @@ export function mapBoxes({
       id,
       parent: s.parent === null ? null : idOf(s.parent),
       // Just its name (Mock 10): what hangs off it says what's happening there.
-      ...sectionSize(heading, null, "", 0),
+      ...sectionSize(heading, null, "", 0, s.parent === null),
     });
     info.set(id, {
       id,
@@ -364,7 +368,8 @@ export function mapBoxes({
       own.outLinks = outLinks;
       // Room for the badge beside the name.
       const node = nodes.find((n) => n.id === id);
-      if (node) Object.assign(node, sectionSize(heading, null, "", outLinks.length));
+      if (node)
+        Object.assign(node, sectionSize(heading, null, "", outLinks.length, s.parent === null));
     }
     // The lane's rows add to the section's height, so the layout leaves room under it.
     {

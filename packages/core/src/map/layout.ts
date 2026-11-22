@@ -33,12 +33,13 @@ export type Placed = {
 
 /** A box's size from its heading and second line, as the map draws them. */
 export function boxSize(heading: string, firstLine: string): { w: number; h: number } {
+  // Names at 13px semibold, about 7.4px a letter, with 12px of padding a side.
   const longest = Math.max(heading.length, Math.min(firstLine.length, 24));
-  const w = Math.max(160, Math.min(280, Math.round(longest * 8.4 + 40)));
-  const perLine = Math.floor((w - 40) / 8.4);
+  const w = Math.max(110, Math.min(260, Math.round(longest * 7.4 + 26)));
+  const perLine = Math.floor((w - 26) / 7.4);
   const headingLines = Math.max(1, Math.ceil(heading.length / perLine));
-  const bodyLines = firstLine ? Math.min(2, Math.ceil(firstLine.length / (perLine * 1.1))) : 0;
-  return { w, h: 28 + headingLines * 22 + bodyLines * 20 + (bodyLines ? 4 : 0) };
+  const bodyLines = firstLine ? Math.min(2, Math.ceil(firstLine.length / perLine)) : 0;
+  return { w, h: 14 + headingLines * 20 + bodyLines * 20 + (bodyLines ? 4 : 0) };
 }
 
 /** Between a box and the column of its children, in the mind map. */

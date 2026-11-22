@@ -43,7 +43,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -563,9 +563,9 @@ button {
 }
 
 .palette-line .md-link {
-  color: var(--blue);
+  color: var(--accent);
   text-decoration: underline;
-  text-decoration-color: var(--rule);
+  text-decoration-color: var(--pencil);
 }
 
 .palette-line .md-highlight {
@@ -609,7 +609,7 @@ button {
 .resizer:hover::after,
 .resizer:focus-visible::after,
 body.resizing .resizer::after {
-  background: var(--blue);
+  background: var(--accent);
 }
 
 .resizer:focus-visible {
@@ -641,7 +641,7 @@ body.resizing * {
 }
 
 .tree.drop-into {
-  box-shadow: inset 0 0 0 1.5px var(--blue);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
 .tree-empty {
@@ -658,8 +658,8 @@ body.resizing * {
 
 /* A folder a dragged doc or folder would land in. */
 .tree-row.drop-into {
-  background: var(--blue-wash);
-  box-shadow: inset 0 0 0 1.5px var(--blue);
+  background: var(--accent-wash);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
   color: var(--ink);
 }
 
@@ -686,7 +686,7 @@ body.resizing * {
   min-width: 0;
   margin: -2px 0;
   padding: 2px 6px;
-  border: 1.5px solid var(--blue);
+  border: 1.5px solid var(--accent);
   border-radius: 5px;
   background: var(--sheet);
   color: var(--ink);
@@ -710,7 +710,7 @@ body.resizing * {
 }
 
 .tree-notice.info {
-  background: var(--blue-wash);
+  background: var(--accent-wash);
   color: var(--ink);
 }
 
@@ -729,7 +729,7 @@ body.resizing * {
 
 .tree-notice-button {
   border: 0;
-  background: var(--blue);
+  background: var(--accent);
   color: var(--sheet);
 }
 
@@ -762,13 +762,13 @@ body.resizing * {
 }
 
 .tree-row.selected {
-  background: var(--blue-wash);
+  background: var(--accent-wash);
   color: var(--ink);
 }
 
 /* Rows picked together with ⌘- or ⇧-click. */
 .tree-row.marked:not(.selected) {
-  background: var(--blue-wash);
+  background: var(--accent-wash);
   color: var(--ink);
 }
 
@@ -799,7 +799,7 @@ body.resizing * {
   padding: 8px 16px;
   border: 0;
   border-radius: 8px;
-  background: var(--blue);
+  background: var(--accent);
   color: var(--sheet);
   font-family: var(--font-ui);
   font-size: 14px;
@@ -861,7 +861,7 @@ body.resizing * {
 }
 
 .notice-bar.info {
-  background: var(--blue-wash);
+  background: var(--accent-wash);
   color: var(--ink2);
 }
 
@@ -957,14 +957,14 @@ body.resizing * {
   background: none;
   font: inherit;
   font-weight: 600;
-  color: var(--blue);
+  color: var(--accent);
   padding: 4px 8px;
   border-radius: 6px;
   cursor: pointer;
 }
 
 .toast-action:hover {
-  background: var(--blue-wash);
+  background: var(--accent-wash);
 }
 
 /* An image's or embed's path, in a pop-up under its chip (2.14). */
@@ -981,7 +981,7 @@ body.resizing * {
 .cm-lp-path-editor input {
   width: 320px;
   padding: 5px 8px;
-  border: 1px solid var(--blue);
+  border: 1px solid var(--accent);
   border-radius: 5px;
   background: var(--paper);
   color: var(--ink);
@@ -1084,7 +1084,7 @@ body.resizing * {
   left: -2px;
   width: 2px;
   border-radius: 1px;
-  background: var(--blue);
+  background: var(--accent);
 }
 
 .drop-end {
@@ -1405,8 +1405,8 @@ body.resizing * {
 }
 
 .settings-button:hover {
-  border-color: var(--blue);
-  color: var(--blue);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .settings-status {
@@ -1489,7 +1489,7 @@ body.resizing * {
 .segmented-option:focus-visible,
 .settings-nav-item:focus-visible,
 .settings-button:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -1589,7 +1589,7 @@ body.resizing * {
   padding: 0;
   border: none;
   background: none;
-  color: var(--blue);
+  color: var(--accent);
   font: inherit;
   cursor: pointer;
 }
@@ -1770,7 +1770,7 @@ body.resizing * {
 }
 
 .think-input:focus {
-  border-color: var(--blue);
+  border-color: var(--accent);
   outline: none;
 }
 
@@ -1883,7 +1883,7 @@ body.resizing * {
 }
 
 .think-thread-where {
-  color: var(--blue);
+  color: var(--accent);
   font-size: 12px;
 }
 
@@ -1892,8 +1892,8 @@ body.resizing * {
   padding: 2px 8px;
   border: none;
   border-radius: 6px;
-  background: var(--blue-wash);
-  color: var(--blue);
+  background: var(--accent-wash);
+  color: var(--accent);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -2002,7 +2002,7 @@ body.resizing * {
 }
 
 .report-label.choice {
-  color: var(--blue);
+  color: var(--accent);
 }
 
 .report-what {
@@ -2054,7 +2054,7 @@ body.resizing * {
   padding: 0 4px;
   border: none;
   background: none;
-  color: var(--blue);
+  color: var(--accent);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -2132,7 +2132,7 @@ body.resizing * {
 }
 
 .map-line:hover .map-line-path {
-  stroke: var(--blue);
+  stroke: var(--accent);
   stroke-width: 2.4;
 }
 
@@ -2191,7 +2191,7 @@ body.resizing * {
 
 .map-node.opens:hover,
 .map-node.opens:focus-visible {
-  border-color: var(--blue);
+  border-color: var(--accent);
 }
 
 .map-node.part {
@@ -2393,7 +2393,7 @@ body.resizing * {
   padding: 0;
   border: none;
   background: none;
-  color: var(--blue);
+  color: var(--accent);
   font: inherit;
   cursor: pointer;
 }
@@ -2452,7 +2452,7 @@ body.resizing * {
 
 .system-task:hover,
 .system-task:focus-visible {
-  border-color: var(--blue);
+  border-color: var(--accent);
 }
 
 .system-task .quiet {
@@ -2483,7 +2483,7 @@ body.resizing * {
   padding: 0;
   border: none;
   background: none;
-  color: var(--blue);
+  color: var(--accent);
   font: inherit;
   cursor: pointer;
 }
@@ -2530,7 +2530,7 @@ body.resizing * {
   max-width: 320px;
   overflow: hidden;
   border-radius: 2px;
-  background: var(--blue-wash);
+  background: var(--accent-wash);
 }
 
 .system-bar span {
@@ -2538,7 +2538,7 @@ body.resizing * {
   inset: 0 auto 0 0;
   width: 30%;
   border-radius: 2px;
-  background: var(--blue);
+  background: var(--accent);
   animation: system-bar 1.4s ease-in-out infinite;
 }
 
@@ -2563,7 +2563,7 @@ body.resizing * {
   padding: 0;
   border: none;
   background: none;
-  color: var(--blue);
+  color: var(--accent);
   font: inherit;
   cursor: pointer;
 }
@@ -2611,7 +2611,7 @@ body.resizing * {
 
 .system-box.opens:has(.system-open:hover),
 .system-box.opens:has(.system-open:focus-visible) {
-  border-color: var(--blue);
+  border-color: var(--accent);
   background: var(--hover);
 }
 
@@ -2649,7 +2649,7 @@ body.resizing * {
   padding: 0;
   border: none;
   background: none;
-  color: var(--blue);
+  color: var(--accent);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -2670,7 +2670,7 @@ body.resizing * {
 .system-rename {
   margin: -2px 0;
   padding: 1px 4px;
-  border: 1px solid var(--blue);
+  border: 1px solid var(--accent);
   border-radius: 4px;
   background: var(--sheet);
   color: var(--ink);
@@ -2704,7 +2704,7 @@ body.resizing * {
 
 /* On Map, bars above it sit on the map's paper, not the page's white. */
 .center:has(> .map) {
-  background: var(--paper);
+  background: var(--canvas);
 }
 
 .center:has(> .map) > .path-row {
@@ -2718,12 +2718,9 @@ body.resizing * {
   overflow: hidden;
   outline: none;
   cursor: grab;
-  background-color: var(--paper);
-  /* Dots a shade off the paper, so boxes and lines lead. */
-  background-image: radial-gradient(
-    color-mix(in srgb, var(--rule) 50%, var(--paper)) 1px,
-    transparent 1px
-  );
+  /* Warm paper with faint dots, so boxes and lines lead. */
+  background-color: var(--canvas);
+  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
   background-size: 20px 20px;
   touch-action: none;
   user-select: none;
@@ -2753,14 +2750,14 @@ body.resizing * {
 
 .map-edge {
   fill: none;
-  stroke: var(--slate);
-  stroke-width: 1.5;
+  stroke: var(--map-line);
+  stroke-width: 1.1;
   stroke-linecap: round;
 }
 
 /* A dragged box's line to the box it would go under. */
 .map-edge.joining {
-  stroke: var(--blue);
+  stroke: var(--accent);
   stroke-width: 2.5;
 }
 
@@ -2793,17 +2790,16 @@ body.resizing * {
 }
 
 .map-box.title .map-box-name {
-  font-family: var(--font-doc);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
 }
 
 /* The one picked box: clear at a glance, as Miro and Whimsical draw a selection. */
 .map-box.selected {
-  border-color: var(--blue);
-  background: color-mix(in srgb, var(--blue-wash) 45%, var(--sheet));
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-wash) 45%, var(--sheet));
   box-shadow:
-    0 0 0 3px var(--blue-wash),
+    0 0 0 3px var(--accent-wash),
     0 6px 18px var(--shadow);
 }
 
@@ -2815,8 +2811,8 @@ body.resizing * {
 
 /* The box a dragged one would go under. */
 .map-box.drop-into {
-  border-color: var(--blue);
-  box-shadow: 0 0 0 4px var(--blue-wash);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-wash);
 }
 
 /* Cut with ⌘X, until ⌘V puts it somewhere. */
@@ -2833,8 +2829,8 @@ body.resizing * {
 
 /* Where a dragged box would go under another: a dashed copy in that slot. */
 .map-box.ghost {
-  border: 1.5px dashed var(--blue);
-  background: color-mix(in srgb, var(--blue-wash) 60%, var(--sheet));
+  border: 1.5px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent-wash) 60%, var(--sheet));
   pointer-events: none;
   z-index: 3;
 }
@@ -2862,9 +2858,9 @@ body.resizing * {
 
 .map-box-name {
   flex: 1;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 22px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
 
@@ -2893,7 +2889,7 @@ body.resizing * {
   padding: 0 16px;
   border: 1px dashed var(--slate);
   border-radius: 18px;
-  background: var(--paper);
+  background: var(--canvas);
   color: var(--ink);
   font: italic 14px var(--font-doc);
   cursor: pointer;
@@ -2910,7 +2906,7 @@ body.resizing * {
 }
 
 .map-thread.busy {
-  border-color: var(--blue);
+  border-color: var(--accent);
 }
 
 .map-dot {
@@ -2940,12 +2936,12 @@ body.resizing * {
   transform: translate(-50%, -50%);
   width: 200px;
   padding: 8px 12px;
-  border: 1px solid var(--blue);
+  border: 1px solid var(--accent);
   border-radius: 8px;
   background: var(--sheet);
   color: var(--ink);
   font: 14px var(--font-ui);
-  box-shadow: 0 0 0 3px var(--blue-wash);
+  box-shadow: 0 0 0 3px var(--accent-wash);
   outline: none;
 }
 
@@ -3031,7 +3027,7 @@ body.resizing * {
   position: absolute;
   width: 8px;
   height: 8px;
-  border: 1px solid var(--blue);
+  border: 1px solid var(--accent);
   /* Centred on its point by its own size, whatever that is. */
   transform: translate(-50%, -50%);
   border-radius: 50%;
@@ -3067,7 +3063,7 @@ body.resizing * {
 }
 
 .map-handle:hover {
-  background: var(--blue);
+  background: var(--accent);
 }
 
 /* What happened on a box (mock 9), beside its counts. */
@@ -3197,7 +3193,7 @@ body.resizing * {
   border: 0;
   padding: 0;
   background: none;
-  color: var(--blue);
+  color: var(--accent);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -3226,7 +3222,7 @@ body.resizing * {
 
 .map-peek-edit:focus-within {
   background: none;
-  box-shadow: 0 0 0 1.5px var(--blue);
+  box-shadow: 0 0 0 1.5px var(--accent);
 }
 
 /* Tables in Think and the map's hover text. */
@@ -3270,8 +3266,8 @@ body.resizing * {
 }
 
 .think-offer.used {
-  border: 1px solid var(--blue);
-  box-shadow: 0 0 0 3px var(--blue-wash);
+  border: 1px solid var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
 }
 
 .think-offer-head {
@@ -3295,7 +3291,7 @@ body.resizing * {
 }
 
 .think-action-run:hover {
-  color: var(--blue);
+  color: var(--accent);
 }
 
 .think-offer-text {
@@ -3334,9 +3330,9 @@ body.resizing * {
 .map-option {
   position: absolute;
   box-sizing: border-box;
-  padding: 14px 20px;
+  padding: 6px 12px;
   border: 1.5px solid var(--blue);
-  border-radius: 12px;
+  border-radius: 6px;
   background: var(--sheet);
   color: var(--ink);
   font: 13px/20px var(--font-ui);
@@ -3376,7 +3372,7 @@ body.resizing * {
 }
 
 .think-offer.explored {
-  border-color: var(--blue);
+  border-color: var(--accent);
 }
 
 /* The links beside Use this sit on its middle, not at the top as elsewhere in Think. */
@@ -3422,8 +3418,8 @@ body.resizing * {
 
 .map-fold:hover,
 .map-fold.open {
-  border-color: var(--blue);
-  color: var(--blue);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .map-option.not-picked {
@@ -3753,7 +3749,7 @@ body.resizing * {
 
 .think-elsewhere-where {
   margin: 0 0 4px;
-  color: var(--blue);
+  color: var(--accent);
   font-size: 12px;
 }
 
@@ -3843,7 +3839,7 @@ body.resizing * {
 
 .think-plan {
   padding: 10px 12px;
-  border: 1px solid var(--blue);
+  border: 1px solid var(--accent);
   border-radius: 8px;
   background: var(--paper);
 }
@@ -3922,7 +3918,7 @@ body.resizing * {
 }
 
 .think-claim.holds .think-verdict {
-  background: var(--green-wash, var(--blue-wash));
+  background: var(--green-wash, var(--accent-wash));
   color: var(--green);
 }
 
@@ -3947,7 +3943,7 @@ body.resizing * {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--blue);
+  color: var(--accent);
   font: inherit;
   cursor: pointer;
   text-decoration: underline;
@@ -3957,8 +3953,8 @@ body.resizing * {
   margin-right: 6px;
   padding: 0 5px;
   border-radius: 4px;
-  background: var(--blue-wash);
-  color: var(--blue);
+  background: var(--accent-wash);
+  color: var(--accent);
   font-size: 11px;
   font-weight: 600;
 }
@@ -3979,7 +3975,7 @@ body.resizing * {
   position: absolute;
   border-radius: 10px;
   box-shadow: 0 0 0 9999px var(--scrim-strong);
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
   pointer-events: none;
   transition:
@@ -4048,7 +4044,7 @@ body.resizing * {
 }
 
 .tour-dots i.on {
-  background: var(--blue);
+  background: var(--accent);
 }
 
 .tour-grow {
@@ -4078,7 +4074,7 @@ body.resizing * {
   padding: 6px 14px;
   border: 0;
   border-radius: 7px;
-  background: var(--blue);
+  background: var(--accent);
   color: var(--sheet);
   font: 600 13px var(--font-ui);
   cursor: pointer;
@@ -4115,7 +4111,7 @@ body.resizing * {
   width: 36px;
   height: 36px;
   margin: -18px 0 0 -18px;
-  border: 2px solid var(--blue);
+  border: 2px solid var(--accent);
   border-radius: 50%;
   pointer-events: none;
   animation: tour-ripple 0.7s ease-out forwards;
@@ -4133,7 +4129,7 @@ body.resizing * {
 }
 
 .map-box.tour-picked {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -4233,16 +4229,16 @@ body.resizing * {
   display: flex;
   align-items: center;
   padding: 0 14px;
-  border: 1px solid var(--blue-wash);
+  border: 1px solid var(--accent-wash);
   border-radius: 18px;
-  background: var(--paper);
-  color: var(--blue);
+  background: var(--canvas);
+  color: var(--accent);
   font: 13px var(--font-ui);
   cursor: pointer;
 }
 
 .map-linkbox:hover {
-  border-color: var(--blue);
+  border-color: var(--accent);
 }
 
 .map-linkbox.broken {
@@ -4279,7 +4275,7 @@ body.resizing * {
 
 .think-history-row:hover,
 .think-history li.open .think-history-row {
-  background: var(--blue-wash);
+  background: var(--accent-wash);
 }
 
 .think-history-when {
@@ -4414,9 +4410,9 @@ body.resizing * {
 .md-callout {
   margin: 4px 0;
   padding: 8px 12px;
-  border-left: 3px solid var(--blue);
+  border-left: 3px solid var(--accent);
   border-radius: 4px;
-  background: var(--blue-wash);
+  background: var(--accent-wash);
 }
 
 .md-callout-title {
@@ -4426,13 +4422,13 @@ body.resizing * {
 
 .md-callout-type {
   margin-right: 8px;
-  color: var(--blue);
+  color: var(--accent);
   font-weight: 650;
 }
 
 .md-callout.green {
   border-left-color: var(--green);
-  background: var(--green-wash, var(--blue-wash));
+  background: var(--green-wash, var(--accent-wash));
 }
 
 .md-callout.green .md-callout-type {
@@ -4475,17 +4471,17 @@ body.resizing * {
 .map-linkcount {
   flex: none;
   padding: 1px 7px;
-  border: 1px solid var(--blue-wash);
+  border: 1px solid var(--accent-wash);
   border-radius: 10px;
   background: var(--paper);
-  color: var(--blue);
+  color: var(--accent);
   font: 600 11.5px/16px var(--font-ui);
   cursor: pointer;
 }
 
 .map-linkcount:hover,
 .map-linkcount.open {
-  border-color: var(--blue);
+  border-color: var(--accent);
 }
 
 .map-linklist {
@@ -4509,14 +4505,14 @@ body.resizing * {
   border: 0;
   border-radius: 6px;
   background: none;
-  color: var(--blue);
+  color: var(--accent);
   font: 13px var(--font-ui);
   text-align: left;
   cursor: pointer;
 }
 
 .map-linkitem:hover {
-  background: var(--blue-wash);
+  background: var(--accent-wash);
 }
 
 .map-linkitem.broken {
@@ -4545,7 +4541,7 @@ body.resizing * {
 
 .think-ring-fill {
   fill: none;
-  stroke: var(--blue);
+  stroke: var(--accent);
   stroke-width: 2.5;
   stroke-linecap: round;
 }
@@ -4579,11 +4575,11 @@ body.resizing * {
 }
 
 .think-branch:hover {
-  color: var(--blue);
+  color: var(--accent);
 }
 
 .think.think-drop {
-  outline: 2px dashed var(--blue);
+  outline: 2px dashed var(--accent);
   outline-offset: -6px;
   border-radius: 10px;
 }
@@ -4660,7 +4656,7 @@ body.resizing * {
 }
 
 .think-finding.proposed {
-  border-left-color: var(--blue);
+  border-left-color: var(--accent);
 }
 
 .think-finding.dropped {
@@ -4677,7 +4673,7 @@ body.resizing * {
 
 .think-finding.proposed .think-finding-label {
   margin-bottom: 2px;
-  color: var(--blue);
+  color: var(--accent);
 }
 
 .think-finding-edit {
@@ -4729,7 +4725,7 @@ body.resizing * {
 .think-head .think-where {
   padding: 0;
   background: none;
-  color: var(--blue);
+  color: var(--accent);
   text-align: left;
 }
 
@@ -4781,7 +4777,7 @@ body.resizing * {
   align-self: flex-end;
   max-width: 86%;
   border-radius: 14px 14px 4px 14px;
-  background: var(--blue-wash);
+  background: var(--accent-wash);
   color: var(--ink);
 }
 
@@ -4881,7 +4877,7 @@ body.resizing * {
 }
 
 .think-step-mark {
-  color: var(--blue);
+  color: var(--accent);
 }
 
 .think-step.completed .think-step-mark {
@@ -4911,8 +4907,8 @@ body.resizing * {
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  background: var(--blue-wash);
-  color: var(--blue);
+  background: var(--accent-wash);
+  color: var(--accent);
   font: 600 9px var(--font-ui);
 }
 
@@ -5011,7 +5007,7 @@ button.file-card-name:hover {
   height: 7px;
   margin-right: 6px;
   border-radius: 50%;
-  background: var(--blue);
+  background: var(--accent);
   vertical-align: 1px;
 }
 
@@ -5025,8 +5021,8 @@ button.file-card-name:hover {
 }
 
 .think-composer:focus-within {
-  border-color: var(--blue);
-  box-shadow: 0 0 0 3px var(--blue-wash);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
 }
 
 .think-composer .think-input {
@@ -5045,7 +5041,7 @@ button.file-card-name:hover {
 }
 
 .think-send.ready {
-  background: var(--blue);
+  background: var(--accent);
 }
 
 /* Stop, while a reply runs: a square, as in Claude's apps. */
@@ -5202,8 +5198,8 @@ button.file-card-name:hover {
 }
 
 .star-prompt-actions .settings-button.primary {
-  border-color: var(--blue);
-  background: var(--blue);
+  border-color: var(--accent);
+  background: var(--accent);
   color: var(--sheet);
 }
 
@@ -5327,7 +5323,7 @@ button.file-card-name:hover {
 .map[data-style="hand"] .map-box.selected,
 .map[data-style="hand"] .map-option,
 .map[data-style="hand"] .map-linkbox {
-  --sketch: var(--blue);
+  --sketch: var(--accent);
 }
 
 .map[data-style="hand"] .map-option.edit {
@@ -5383,8 +5379,8 @@ button.file-card-name:hover {
 }
 
 .map-tool.on {
-  background: var(--blue-wash);
-  color: var(--blue);
+  background: var(--accent-wash);
+  color: var(--accent);
 }
 
 /* The tools and legend stay above the pen's drawing layer, so Pen can be put down. */
@@ -5602,7 +5598,7 @@ button.file-card-name:hover {
 }
 
 .line-card-hide {
-  color: var(--blue);
+  color: var(--accent);
 }
 
 /* What people decided on a call, from the repos at both its ends (23.10). */
@@ -5615,7 +5611,7 @@ button.file-card-name:hover {
   display: block;
   padding: 4px 0 4px 10px;
   border-top: none;
-  border-left: 2px solid var(--blue);
+  border-left: 2px solid var(--accent);
   font-size: 12px;
 }
 
@@ -5645,13 +5641,13 @@ button.file-card-name:hover {
 /* The box Think follows, picked on the map (29.1). */
 .map-node.selected {
   box-shadow:
-    0 0 0 3px var(--blue-wash),
-    0 0 0 5px var(--blue);
+    0 0 0 3px var(--accent-wash),
+    0 0 0 5px var(--accent);
 }
 
 .system-call-decided {
   margin-left: auto;
-  color: var(--blue);
+  color: var(--accent);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -5662,8 +5658,8 @@ button.file-card-name:hover {
   flex: none;
   font-size: 11px;
   font-weight: 600;
-  color: var(--blue);
-  background: var(--blue-wash);
+  color: var(--accent);
+  background: var(--accent-wash);
   border-radius: 9px;
   padding: 1px 7px;
   white-space: nowrap;
@@ -5677,7 +5673,7 @@ button.file-card-name:hover {
 .map-line-decided {
   font-size: 11px;
   font-weight: 600;
-  fill: var(--blue);
+  fill: var(--accent);
 }
 
 .map-line-decided.faded {
@@ -5757,7 +5753,7 @@ button.file-card-name:hover {
 /* An option picked on the map, marked in its thread for a moment. */
 .think-offer.flash,
 .think-proposed-action.flash {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
   transition: outline-color 0.4s;
 }
@@ -5821,7 +5817,7 @@ button.file-card-name:hover {
 }
 
 .map-action.running {
-  --state: var(--blue);
+  --state: var(--accent);
 }
 
 .map-action.needs {
@@ -5889,8 +5885,8 @@ button.file-card-name:hover {
 }
 
 .map-action-state.running {
-  background: var(--blue-wash);
-  color: var(--blue);
+  background: var(--accent-wash);
+  color: var(--accent);
 }
 
 .map-action-state.needs {
@@ -5919,8 +5915,8 @@ button.file-card-name:hover {
   padding: 2px 8px;
   border: 0;
   border-radius: 6px;
-  background: var(--blue-wash);
-  color: var(--blue);
+  background: var(--accent-wash);
+  color: var(--accent);
   font: 600 11.5px var(--font-ui);
   cursor: pointer;
 }
@@ -5962,33 +5958,31 @@ button.file-card-name:hover {
  * A thread is italic text on the line to its choices.
  */
 .map-box {
-  padding: 10px 16px;
-  border: 1.5px solid var(--graphite);
-  border-radius: 10px;
-  box-shadow: none;
+  padding: 6px 12px;
+  border: 1px solid var(--map-rule);
+  border-radius: 6px;
+  box-shadow: 0 1px 1px var(--scrim);
 }
 
 .map-box:hover {
-  border-color: var(--ink);
+  border-color: var(--slate);
 }
 
 .map-box.title {
-  border: 2px solid var(--ink);
+  padding: 8px 16px;
+  border: 1px solid var(--map-title-rule);
 }
 
 .map-box.selected {
-  padding: 9.5px 15.5px;
-  border: 2px solid var(--blue);
-  box-shadow:
-    0 0 0 4px var(--blue-wash),
-    0 6px 18px var(--shadow);
+  border: 1px solid var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
 }
 
 .map-thread {
   padding: 0 6px;
   border: 0;
   border-radius: 4px;
-  background: var(--paper);
+  background: var(--canvas);
   color: var(--graphite);
   font: italic 13px var(--font-doc);
   white-space: nowrap;
@@ -6026,7 +6020,7 @@ button.file-card-name:hover {
 }
 
 .map-fold:hover {
-  color: var(--blue);
+  color: var(--accent);
   text-decoration: underline;
 }
 
@@ -6088,8 +6082,8 @@ button.file-card-name:hover {
 }
 
 .map-pill.running {
-  background: var(--blue-wash);
-  color: var(--blue);
+  background: var(--accent-wash);
+  color: var(--accent);
 }
 
 .map-pill.needs {
@@ -6138,9 +6132,9 @@ button.file-card-name:hover {
  * A choice (an option or a proposed edit) is a dashed blue card until it's in the doc.
  */
 .think-offer {
-  border: 1.5px dashed var(--blue);
+  border: 1.5px dashed var(--accent);
   border-radius: 12px;
-  background: var(--blue-wash);
+  background: var(--accent-wash);
 }
 
 .think-offer.used {
@@ -6170,7 +6164,7 @@ button.file-card-name:hover {
 }
 
 .thread-state.running {
-  color: var(--blue);
+  color: var(--accent);
 }
 
 .thread-state.needs {
@@ -6231,15 +6225,15 @@ button.file-card-name:hover {
   padding: 2px 8px;
   border: none;
   border-radius: 999px;
-  background: var(--blue-wash);
-  color: var(--blue);
+  background: var(--accent-wash);
+  color: var(--accent);
   font: 500 12.5px/1.5 var(--font-ui);
   cursor: pointer;
 }
 
 .think-scope-chip.open,
 .think-scope-chip:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
@@ -6309,7 +6303,7 @@ button.file-card-name:hover {
 }
 
 .think-recent-where {
-  color: var(--blue);
+  color: var(--accent);
 }
 
 /* Plugins (Plugins and Git mock): the marketplace's tabs, a plugin's settings,
@@ -6401,7 +6395,7 @@ button.file-card-name:hover {
 }
 
 .plugin-status-item.busy {
-  color: var(--blue);
+  color: var(--accent);
 }
 
 .plugin-status-item.warn {
@@ -6452,7 +6446,7 @@ button.file-card-name:hover {
 }
 
 .plugin-panel a {
-  color: var(--blue);
+  color: var(--accent);
 }
 
 .plugin-panel-note {
@@ -6564,8 +6558,8 @@ button.file-card-name:hover {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  background: var(--blue-wash);
-  color: var(--blue);
+  background: var(--accent-wash);
+  color: var(--accent);
   font-size: 13px;
   font-weight: 700;
 }
@@ -6711,7 +6705,7 @@ button.file-card-name:hover {
   width: 40%;
   height: 100%;
   border-radius: 2px;
-  background: var(--blue);
+  background: var(--accent);
   animation: space-opening 1.1s ease-in-out infinite;
 }
 
@@ -6867,15 +6861,15 @@ button.file-card-name:hover {
   padding: 0 10px;
   border: 0;
   border-radius: 999px;
-  background: var(--blue);
+  background: var(--accent);
   color: var(--sheet);
   font: 600 12px/18px var(--font-ui);
   cursor: pointer;
 }
 
 .update-pill.busy {
-  background: var(--blue-wash);
-  color: var(--blue);
+  background: var(--accent-wash);
+  color: var(--accent);
   cursor: default;
 }
 
@@ -6941,7 +6935,7 @@ button.file-card-name:hover {
   align-items: center;
   box-sizing: border-box;
   padding: 0 14px;
-  border: 1.5px dashed var(--blue);
+  border: 1.5px dashed var(--accent);
   border-radius: 10px;
   background: var(--sheet);
   color: var(--slate);
@@ -6988,18 +6982,18 @@ button.file-card-name:hover {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--blue);
+  color: var(--accent);
   font: 600 12px/18px var(--font-ui);
   white-space: nowrap;
   cursor: pointer;
 }
 
 .map-act:hover {
-  background: var(--blue-wash);
+  background: var(--accent-wash);
 }
 
 .map-act.primary {
-  background: var(--blue);
+  background: var(--accent);
   color: var(--sheet);
 }
 
@@ -7008,7 +7002,7 @@ button.file-card-name:hover {
 }
 
 .map-act:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
@@ -7145,32 +7139,15 @@ button.file-card-name:hover {
   transform: translate(10px, 14px);
 }
 
-/*
- * The doc's own box, the map's anchor: filled in the ink colour, so black in
- * light mode and light in dark, with its name and counts on it in the paper colour.
- */
+/* The doc's own box, the map's anchor: white like the rest, its name larger and bolder. */
 .map .map-box.title {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--sheet);
-  box-shadow: none;
-}
-
-.map .map-box.title .map-box-name,
-.map .map-box.title .map-rename {
-  color: var(--sheet);
-}
-
-.map .map-box.title .map-linkcount {
   background: var(--sheet);
   color: var(--ink);
 }
 
-/* Selected, it keeps its fill and gets the blue ring outside it. */
 .map .map-box.title.selected {
-  border-color: var(--ink);
-  background: var(--ink);
-  box-shadow: 0 0 0 3px var(--blue);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
 }
 
 .map .map-box.title .map-handle {
@@ -7179,12 +7156,7 @@ button.file-card-name:hover {
 
 /* The border widths the handles centre on. */
 .map .map-box {
-  --bw: 1.5px;
-}
-
-.map .map-box.title,
-.map .map-box.selected {
-  --bw: 2px;
+  --bw: 1px;
 }
 
 /* The selected title's blue is a 3px ring outside its border: the dots sit on its middle. */

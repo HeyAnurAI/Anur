@@ -12,22 +12,32 @@
   color-scheme: light dark;
 
   /* Surfaces */
-  --paper: light-dark(#eef1f4, #0e1420); /* the app background behind the page */
+  --paper: light-dark(#f4f4f3, #0e1420); /* the app background behind the page */
   --sheet: light-dark(#ffffff, #151c2a); /* the page, panels and cards */
-  --hover: light-dark(#f5f7fa, #1b2334);
-  --pressed: light-dark(#dfe4eb, #253047); /* a toggle held down, such as a docked panel */
-  --rule: light-dark(#d8dee6, #2a3446); /* borders and dividers */
+  --hover: light-dark(#ededeb, #1b2334);
+  --pressed: light-dark(#e4e4e1, #253047); /* a toggle held down, such as a docked panel */
+  --rule: light-dark(#e1e1de, #2a3446); /* borders and dividers */
 
   /* Text */
-  --ink: light-dark(#17223b, #e7ebf3); /* decided text and titles */
-  --ink2: light-dark(#3a4560, #c4cbd9); /* thread text */
-  --slate: light-dark(#5b6578, #a3acbd); /* secondary UI text */
-  --graphite: light-dark(#656e7b, #8f99ab); /* labels and counts; the mocks' #7a8494 failed AA */
-  --pencil: light-dark(#a9b1bd, #55607a); /* dashed outlines of threads and drafts; decorative */
+  --ink: light-dark(#1c1c1a, #e7ebf3); /* decided text and titles */
+  --ink2: light-dark(#3b3b38, #c4cbd9); /* thread text */
+  --slate: light-dark(#5e5e5a, #a3acbd); /* secondary UI text */
+  --graphite: light-dark(#676763, #8f99ab); /* labels and counts; the mocks' #7a8494 failed AA */
+  --pencil: light-dark(#b2b2ad, #55607a); /* dashed outlines of threads and drafts; decorative */
 
-  /* Accent: previews and the one action on screen */
+  /* Accent: the selection, links, focus and the one action on screen; the icon's ink */
+  --accent: light-dark(#1c1c1a, #e7ebf3);
+  --accent-wash: light-dark(#e4e4e1, #253047);
+  /* Blue only where it means something: a map's choices, a tab group's colour */
   --blue: light-dark(#2a5bd7, #7fa2f5);
   --blue-wash: light-dark(#e8eefc, #1c2a4a);
+
+  /* The map's canvas: warm paper, faint dots; its boxes and lines, light */
+  --canvas: light-dark(#faf9f6, #0e1420);
+  --canvas-dot: light-dark(#e9e6df, #1f2838);
+  --map-rule: light-dark(#dcd8cf, #2a3446);
+  --map-title-rule: light-dark(#c9c4b9, #3a4560);
+  --map-line: light-dark(#a8a398, #8f99ab);
 
   /* States */
   --green: light-dark(#24734b, #6ccb98); /* applied, kept */
@@ -39,10 +49,10 @@
   --red-wash: light-dark(#fbe9e5, #3a1d18);
 
   /* Behind and under things that float, such as the command palette */
-  --scrim: light-dark(rgb(23 34 59 / 0.12), rgb(0 0 0 / 0.5));
+  --scrim: light-dark(rgb(28 28 26 / 0.12), rgb(0 0 0 / 0.5));
   /* Behind a tour step: dimmer, so the lit part stands out */
-  --scrim-strong: light-dark(rgb(23 34 59 / 0.38), rgb(0 0 0 / 0.62));
-  --shadow: light-dark(rgb(23 34 59 / 0.22), rgb(0 0 0 / 0.6));
+  --scrim-strong: light-dark(rgb(28 28 26 / 0.38), rgb(0 0 0 / 0.62));
+  --shadow: light-dark(rgb(28 28 26 / 0.18), rgb(0 0 0 / 0.6));
 
   /* Type: the UI, the decided doc, and thinking (threads, in italic) */
   --font-ui: "Avenir Next", "Avenir", sans-serif;
