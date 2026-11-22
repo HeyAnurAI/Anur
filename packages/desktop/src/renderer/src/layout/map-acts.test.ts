@@ -51,6 +51,14 @@ describe("pressing one (30.32)", () => {
     expect(choicePress({ ...parts, added: ["a"] }, "a", "use")).toBeNull();
   });
 
+  it("adds a part under its set's heading when it has one", () => {
+    expect(choicePress(set({ several: true, heading: "Launch date" }), "a", "use")).toEqual({
+      kind: "use",
+      how: "subsection",
+      heading: "Launch date",
+    });
+  });
+
   it("explores one not explored yet, and ignores an option not in the set", () => {
     expect(choicePress(set(), "a", "explore")).toEqual({ kind: "explore" });
     expect(choicePress(set({ explored: ["a"] }), "a", "explore")).toBeNull();

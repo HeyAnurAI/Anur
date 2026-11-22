@@ -1030,9 +1030,18 @@ export function Think({
             x.path.at(-1)?.trim().toLowerCase() === name,
         )
         .sort((a, b) => a.path.length - b.path.length)[0];
+      // Kept among several: its own subsection under the decision's, made with it if new.
+      const nested = "#".repeat(Math.min(6, section.path.length + 2));
       if (own) {
         node = own;
-        mode = how === "also" ? "beside" : "replace";
+        mode = how === "subsection" ? "subsection" : how === "also" ? "beside" : "replace";
+      } else if (how === "subsection") {
+        put = {
+          ...option,
+          title: heading,
+          text: `${nested} ${option.title}\n\n${option.text.trim()}`,
+        };
+        mode = "subsection";
       } else {
         put = { ...option, title: heading };
         mode = "subsection";
@@ -1479,7 +1488,7 @@ export function Think({
                             onClick={() => {
                               for (const o of item.options)
                                 if (!item.added.includes(o.id) && !item.skipped.includes(o.id))
-                                  useOption(thread, o, "subsection");
+                                  useOption(thread, o, "subsection", item.heading);
                             }}
                           >
                             Add all
@@ -1569,7 +1578,7 @@ export function Think({
                               type="button"
                               className="think-button primary"
                               onClick={() => {
-                                useOption(thread, o, "subsection");
+                                useOption(thread, o, "subsection", item.heading);
                               }}
                             >
                               Add

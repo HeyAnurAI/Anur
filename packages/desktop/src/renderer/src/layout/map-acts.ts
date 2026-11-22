@@ -48,6 +48,8 @@ export function choicePress(
       ? { kind: "skip" }
       : null;
   if (set.several)
-    return set.added.includes(option) ? null : { kind: "use", how: "subsection", heading: null };
+    return set.added.includes(option)
+      ? null
+      : { kind: "use", how: "subsection", heading: set.heading ?? null };
   return set.used === option ? null : { kind: "use", how: "replace", heading: set.heading };
 }

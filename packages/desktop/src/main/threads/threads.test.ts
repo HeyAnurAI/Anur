@@ -699,7 +699,7 @@ describe("Threads", () => {
     if (e.kind !== "started") throw new Error(e.reason);
     const asked = sent.filter((m) => m.type === "prompt").at(-1);
     const text = asked?.type === "prompt" ? asked.text : "";
-    expect(text).toContain("several parts that can all belong");
+    expect(text).toContain("may keep this one beside others");
     expect(text).toContain("Nothing you write reaches the doc");
     await tool(e.thread.id, "anur_offer_options", {
       several: true,
@@ -775,35 +775,37 @@ describe("Threads", () => {
     expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("no tests yet");
   });
 
-  it("shows the option used last when a choice is switched to another", async () => {
+  it("offers options so the person keeps any number of them, the agent never choosing one", async () => {
     const { threads: t, reply } = await setup();
     const a = await t.start("plan.md", DOC, risks, "How do we host it?");
     if (a.kind !== "started") throw new Error(a.reason);
     const tool = (
       t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
     ).tool.bind(t);
-    await tool(a.thread.id, "anur_offer_options", {
+    // Offered as a pick-one, as an agent might: it still comes as keep-any.
+    const said = (await tool(a.thread.id, "anur_offer_options", {
       heading: "Host",
       options: [
         { title: "Fly", text: "Run it on Fly." },
         { title: "Render", text: "Run it on Render." },
+        { title: "Own box", text: "Run it ourselves." },
       ],
-    });
-    await reply(a.thread.id, "Two hosts.");
+    })) as { text?: string };
+    expect(said.text).toContain("keep any of them");
+    await reply(a.thread.id, "Three hosts.");
     const offer = async () =>
       (await t.list("plan.md", DOC))
         .find((x) => x.id === a.thread.id)
         ?.items.flatMap((i) => (i.kind === "options" ? [i] : []))[0];
-    const [fly, render] = (await offer())?.options ?? [];
-    if (!fly || !render) throw new Error("no options");
+    const [fly, render, own] = (await offer())?.options ?? [];
+    if (!fly || !render || !own) throw new Error("no options");
+    expect((await offer())?.several).toBe(true);
+    expect((await offer())?.heading).toBe("Host");
+    // Two kept, one skipped.
+    await t.useOption("plan.md", DOC, a.thread.id, fly.id, "subsection");
     await t.useOption("plan.md", DOC, a.thread.id, render.id, "subsection");
-    await t.useOption("plan.md", DOC, a.thread.id, fly.id, "replace");
-    expect((await offer())?.used).toBe(fly.id);
-    await t.useOption("plan.md", DOC, a.thread.id, render.id, "replace");
-    expect((await offer())?.used).toBe(render.id);
-    // Added beside the pick: both are in the doc, and the pick stays.
-    await t.useOption("plan.md", DOC, a.thread.id, fly.id, "also");
-    expect(await offer()).toMatchObject({ used: render.id, added: [fly.id] });
+    await t.skipOption("plan.md", DOC, a.thread.id, own.id, true);
+    expect(await offer()).toMatchObject({ added: [fly.id, render.id], skipped: [own.id] });
   });
 
   it("remembers a skipped part, and an Undo, without touching the doc", async () => {
