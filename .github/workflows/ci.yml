@@ -35,7 +35,10 @@ jobs:
           REPO: ${{ github.repository }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      # Type-aware lint of the whole repo sits near Node's default heap: give it room.
       - run: pnpm lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: pnpm format:check
       - run: pnpm test
       - run: pnpm --filter @anur/desktop build
