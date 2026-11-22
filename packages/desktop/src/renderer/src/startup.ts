@@ -39,6 +39,44 @@ export function watchLongTasks(): void {
     // No frame timing here: nothing to watch.
   }
   watchSlowInput();
+  watchPaint();
+}
+
+/** A frame asked for and not drawn in this long, while the window is in front, is a stall. */
+const STALL_MS = 3000;
+
+/**
+ * A window that stops drawing while its code still runs, logged as it
+ * happens: slow clicks are only reported once the window draws again, so a
+ * freeze that ends in a force quit would leave nothing. Once a second this
+ * asks for one frame; none within 3 s, with the window in front, is a stall,
+ * and the frame that finally comes says how long it lasted.
+ */
+function watchPaint(): void {
+  let asked: number | null = null;
+  let stalled = false;
+  setInterval(() => {
+    const now = performance.now();
+    if (asked === null) {
+      asked = now;
+      requestAnimationFrame(() => {
+        const waited = performance.now() - (asked ?? 0);
+        if (stalled) slow(`window drew again after ${String(Math.round(waited / 1000))} s`);
+        asked = null;
+        stalled = false;
+      });
+      return;
+    }
+    const inFront = document.visibilityState === "visible" && document.hasFocus();
+    // Behind other windows, frames wait by design: the clock starts again in front.
+    if (!inFront && !stalled) asked = now;
+    else if (!stalled && now - asked >= STALL_MS) {
+      stalled = true;
+      slow(
+        `window hasn't drawn for ${String(Math.round((now - asked) / 1000))} s; its code still runs`,
+      );
+    }
+  }, 1000);
 }
 
 /** What a click or key landed on, in a few words: its label or text, else its class. */

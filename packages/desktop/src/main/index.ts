@@ -131,6 +131,7 @@ import { windowMemory } from "./folder/window-memory.ts";
 import { AWAY_MS, quietToRestart } from "./quiet-restart.ts";
 import { LAUNCH_MS, slowCall, startupMark } from "./startup-marks.ts";
 import { SessionWatch, heartbeat } from "./session-watch.ts";
+import { memoryLogger, swapNow, totalGb } from "./memory-now.ts";
 import { profileStartup } from "./startup-profile.ts";
 import { onGitHub, spacesIn } from "./folder/spaces.ts";
 import { makeStartFolder } from "./folder/new-folder.ts";
@@ -2447,6 +2448,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
   },
   "app:slow": ({ text }, { webContentsId }) => {
     logLine("warn", "slow", `${text} (window ${String(webContentsId)}, ${app.getVersion()})`);
+    logMemory();
     return {};
   },
   "app:startup-mark": ({ name }, { webContentsId }) => {
@@ -2616,9 +2618,33 @@ const handlers: { [C in Channel]: Handler<C> } = {
 };
 
 /** What's slow after launch, all session, as `[slow]` lines (session-watch.ts). */
+const logMemory = memoryLogger(
+  async () => {
+    const metrics = app.getAppMetrics();
+    const mb = (kb: number) => Math.round(kb / 1024);
+    const anurKb = metrics.reduce((n, p) => n + p.memory.workingSetSize, 0);
+    const gpuKb = metrics
+      .filter((p) => p.type === "GPU")
+      .reduce((n, p) => n + p.memory.workingSetSize, 0);
+    const live = hub.liveSessions();
+    return {
+      totalGb: totalGb(),
+      swap: await swapNow(),
+      anurMb: mb(anurKb),
+      gpuMb: mb(gpuKb),
+      agentsMb: live > 0 ? await agentMemoryMb(hub.hostPid()) : null,
+      liveSessions: live,
+    };
+  },
+  (text) => {
+    logLine("warn", "slow", text);
+  },
+);
+
 const sessionWatch = new SessionWatch(
   (text) => {
     logLine("warn", "slow", `${text} (${app.getVersion()})`);
+    logMemory();
   },
   () => process.uptime() * 1000 > LAUNCH_MS,
 );

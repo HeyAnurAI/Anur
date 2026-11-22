@@ -9,6 +9,17 @@ export const SLOW_CALL_MS = 2000;
 export const WAITING_MS = 10_000;
 export const HELD_MS = 1000;
 
+/**
+ * Calls that wait on the person, not on Anur: a menu or a dialog stays open
+ * as long as they leave it. Never slow, and while one is open main can sit in
+ * the Mac's own loop for the menu or dialog, so that isn't main held up either.
+ */
+export const PERSON_PACED: ReadonlySet<string> = new Set([
+  "menu:popup",
+  "open-from:open",
+  "inputs:pick-files",
+]);
+
 type Call = { channel: string; where: string; start: number; warned: boolean };
 
 export class SessionWatch {
@@ -32,7 +43,7 @@ export class SessionWatch {
   end(id: number): void {
     const c = this.calls.get(id);
     this.calls.delete(id);
-    if (!c || !this.afterLaunch()) return;
+    if (!c || !this.afterLaunch() || PERSON_PACED.has(c.channel)) return;
     const ms = this.now() - c.start;
     if (ms >= SLOW_CALL_MS)
       this.log(`slow call ${c.channel}: ${String(Math.round(ms))} ms (${c.where})`);
@@ -54,7 +65,8 @@ export class SessionWatch {
    */
   beat(late: number): void {
     if (!this.afterLaunch()) return;
-    if (late >= HELD_MS) {
+    const asking = [...this.calls.values()].some((c) => PERSON_PACED.has(c.channel));
+    if (late >= HELD_MS && !asking) {
       const waiting = this.waiting();
       this.log(
         `main held up ${String(Math.round(late))} ms${waiting.length ? `; waiting: ${waiting.join(", ")}` : ""}`,
@@ -62,7 +74,7 @@ export class SessionWatch {
     }
     const now = this.now();
     for (const c of this.calls.values())
-      if (!c.warned && now - c.start >= WAITING_MS) {
+      if (!c.warned && !PERSON_PACED.has(c.channel) && now - c.start >= WAITING_MS) {
         c.warned = true;
         this.log(
           `still waiting on ${c.channel} after ${String(Math.round((now - c.start) / 1000))} s (${c.where})`,
