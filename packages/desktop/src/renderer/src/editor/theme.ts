@@ -7,7 +7,7 @@ import { tags as t } from "@lezer/highlight";
  * a table header as on plain text: a wash there is the selection's own colour.
  */
 export const selection = {
-  backgroundColor: "color-mix(in srgb, var(--blue) 24%, transparent) !important",
+  backgroundColor: "color-mix(in srgb, var(--accent) 24%, transparent) !important",
 };
 
 /**
@@ -22,10 +22,10 @@ export const pageTheme = EditorView.theme({
     maxWidth: "var(--page-width)",
     margin: "0 auto",
     padding: "40px 32px 120px",
-    caretColor: "var(--blue)",
+    caretColor: "var(--accent)",
   },
   ".cm-line": { padding: "0" },
-  ".cm-cursor": { borderLeftColor: "var(--blue)" },
+  ".cm-cursor": { borderLeftColor: "var(--accent)" },
   // The insert menu ("/") and "[[" links: a quiet list in the UI face.
   ".cm-tooltip.cm-tooltip-autocomplete": {
     border: "1px solid var(--rule)",
@@ -50,7 +50,7 @@ export const pageTheme = EditorView.theme({
     color: "var(--ink)",
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
-    backgroundColor: "var(--blue-wash)",
+    backgroundColor: "var(--accent-wash)",
     color: "var(--ink)",
   },
   ".cm-completionDetail": {
@@ -77,7 +77,7 @@ export const pageTheme = EditorView.theme({
     padding: "5px 8px",
     outline: "none",
   },
-  ".cm-lp-link-editor input:focus": { borderColor: "var(--blue)" },
+  ".cm-lp-link-editor input:focus": { borderColor: "var(--accent)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": selection,
 });
 
@@ -92,8 +92,8 @@ export const pageHighlight = syntaxHighlighting(
     { tag: t.emphasis, fontStyle: "italic" },
     { tag: t.strong, fontWeight: "700" },
     { tag: t.strikethrough, textDecoration: "line-through", color: "var(--graphite)" },
-    { tag: [t.link, t.url], color: "var(--blue)" },
-    { tag: t.labelName, color: "var(--blue)" },
+    { tag: [t.link, t.url], color: "var(--accent)" },
+    { tag: t.labelName, color: "var(--accent)" },
     { tag: t.quote, color: "var(--ink2)" },
     {
       tag: t.monospace,

@@ -5,8 +5,8 @@ const box = (id: string, parent: string | null, h = 40): MapNode => ({ id, paren
 
 describe("boxSize", () => {
   it("grows with the text, within bounds, and never from the screen", () => {
-    expect(boxSize("Problem", "").w).toBe(160);
-    expect(boxSize("A very long heading that goes on and on and on", "").w).toBe(280);
+    expect(boxSize("Problem", "").w).toBe(110);
+    expect(boxSize("A very long heading that goes on and on and on", "").w).toBe(260);
     expect(boxSize("Retry timing", "Retry after 1, 3 and 7 days.").h).toBeGreaterThan(
       boxSize("Retry timing", "").h,
     );

@@ -31,9 +31,9 @@ const sectionTheme = EditorView.theme({
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "inherit", fontSize: "inherit", lineHeight: "inherit" },
   // Wrap at the panel's width, however narrow.
-  ".cm-content": { padding: "0", caretColor: "var(--blue)", flex: "1 1 0", minWidth: "0" },
+  ".cm-content": { padding: "0", caretColor: "var(--accent)", flex: "1 1 0", minWidth: "0" },
   ".cm-line": { padding: "0" },
-  ".cm-cursor": { borderLeftColor: "var(--blue)" },
+  ".cm-cursor": { borderLeftColor: "var(--accent)" },
   // As on the page, so a selection shows on a callout too.
   ".cm-selectionBackground, ::selection": selection,
   ".cm-placeholder": { color: "var(--graphite)" },
