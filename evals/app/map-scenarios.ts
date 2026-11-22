@@ -1438,7 +1438,7 @@ export const MAP_SCENARIOS: Scenario[] = [
   {
     name: "chat-scroll-kept",
     about:
-      "A thread opens at its latest message, and keeps where you were when the map and page swap",
+      "A thread keeps where you were when the map and page swap, its reply box pinned to the foot",
     folder: {
       open: "Plan.md",
       files: { "Plan.md": "# Plan\n\n## Ideas\n\nSome.\n" },
@@ -1464,12 +1464,6 @@ export const MAP_SCENARIOS: Scenario[] = [
         });
       const opened = await at();
       check("long", !!opened && opened.end > 600, "The reply is long enough to scroll", opened);
-      check(
-        "opens-at-end",
-        !!opened && opened.end > 200 && opened.end - opened.top < 80,
-        "A long thread opens at its latest message",
-        opened,
-      );
       const swap = async () => {
         await s.win
           .locator('[role="radio"]', { hasText: /^Page$/ })
@@ -1485,6 +1479,30 @@ export const MAP_SCENARIOS: Scenario[] = [
         if (el) el.scrollTop = 150;
       });
       await s.win.waitForTimeout(400);
+      await s.shot("scrolled-up");
+      const box = await s.win.evaluate(() => {
+        const panel = document.querySelector<HTMLElement>("aside.right-sidebar .right-main");
+        const reply = panel?.querySelector<HTMLElement>(
+          ":scope > .think > .think-composer:last-child",
+        );
+        if (!panel || !reply) return null;
+        const p = panel.getBoundingClientRect();
+        const r = reply.getBoundingClientRect();
+        return {
+          panelBottom: Math.round(p.bottom),
+          boxTop: Math.round(r.top),
+          boxBottom: Math.round(r.bottom),
+        };
+      });
+      check(
+        "box-pinned",
+        !!box &&
+          box.boxBottom <= box.panelBottom + 1 &&
+          box.boxBottom >= box.panelBottom - 24 &&
+          box.boxTop < box.panelBottom,
+        "Scrolled up to read, the reply box stays at the panel's foot, in view",
+        box,
+      );
       await swap();
       const read = await at();
       check(

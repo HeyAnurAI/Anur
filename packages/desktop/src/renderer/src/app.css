@@ -6796,8 +6796,23 @@ button.file-card-name:hover {
   min-height: 100%;
 }
 
+/* A thread's reply box stays at the panel's foot as the thread scrolls under it, as the list's does. */
 .right-main > .think > .think-composer:last-child {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
   margin-top: auto;
+}
+
+/* The panel's own ground around it, so the thread scrolls out of sight behind the box. */
+.right-main > .think > .think-composer:last-child {
+  box-shadow: 0 0 0 17px var(--sheet);
+}
+
+.right-main > .think > .think-composer:last-child:focus-within {
+  box-shadow:
+    0 0 0 3px var(--accent-wash),
+    0 0 0 17px var(--sheet);
 }
 
 .think-foot {

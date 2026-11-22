@@ -576,8 +576,8 @@ export function Think({
     (starting && starting.id === open ? starting : null) ??
     (draft && draft.id === open ? draft : null);
   const isDraft = thread !== null && thread === draft;
-  // Each thread opens where it was left, else at its latest message; while
-  // you're at the end, new text keeps it there, and scrolling up lets you read.
+  // Each thread opens where it was left. While a reply streams, the panel keeps
+  // its end in view, unless the person scrolled up.
   const chatRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   /** The thread whose place has been set since it was drawn. */
@@ -606,24 +606,14 @@ export function Think({
     const scroller = scrollerOf();
     if (!scroller) return;
     const was = chatScroll.get(open);
-    const toEnd = () => {
-      scroller.scrollTop = scroller.scrollHeight;
-    };
-    if (was && !was.atEnd) {
-      scroller.scrollTop = was.top;
-      following.current = false;
-    } else {
-      toEnd();
-      following.current = true;
-      // Again once it has laid out, as text and cards settle their heights.
-      requestAnimationFrame(() => {
-        if (following.current) toEnd();
-      });
-    }
+    if (was) {
+      scroller.scrollTop = was.atEnd ? scroller.scrollHeight : was.top;
+      following.current = was.atEnd;
+    } else following.current = true;
     placedFor.current = open;
   }, [open, shown]);
   useEffect(() => {
-    if (!shown || !following.current || placedFor.current !== open) return;
+    if (!thread?.busy || !following.current || placedFor.current !== open) return;
     const scroller = scrollerOf();
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
   }, [thread, open, shown]);
