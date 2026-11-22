@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("electron", () => ({ autoUpdater: {} }));
 vi.mock("electron-updater", () => ({ default: { autoUpdater: {} } }));
 const { reasonOf } = await import("./updater.ts");
 

@@ -188,9 +188,15 @@ function UpdateRows() {
             ? `Anur ${state.version} is available. You're on ${version}.`
             : state.kind === "downloading"
               ? `Downloading Anur ${state.version}… ${String(state.percent)}%`
-              : state.kind === "ready"
-                ? `Anur ${state.version} is ready. Restart to use it, or it installs when you quit.`
-                : `Couldn't check for updates: ${state.reason}.`;
+              : state.kind === "confirming"
+                ? "Checking for a newer version before restarting…"
+                : state.kind === "setting-up"
+                  ? `Setting up Anur ${state.version}…`
+                  : state.kind === "restarting"
+                    ? `Restarting into Anur ${state.version}…`
+                    : state.kind === "ready"
+                      ? `Anur ${state.version} is ready. Restart to use it, or it installs when you quit.`
+                      : `Couldn't check for updates: ${state.reason}.`;
   const action =
     state.kind === "idle" || state.kind === "error"
       ? { label: "Check now", run: () => void anur.call("update:check", {}) }
