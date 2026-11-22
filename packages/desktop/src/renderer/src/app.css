@@ -4645,6 +4645,17 @@ body.resizing * {
   line-height: 1.4;
 }
 
+.think-head .think-back-to {
+  display: inline-block;
+  max-width: 160px;
+  margin-left: 4px;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
 .think-head .think-back:hover {
   background: var(--hover);
   color: var(--ink);
