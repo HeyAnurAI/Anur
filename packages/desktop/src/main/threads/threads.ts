@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { usedText } from "./used-list.ts";
 import { SnapshotStore } from "../../vault/snapshot-store.ts";
 import { sameWork } from "./same-work.ts";
 import { classify } from "./inputs.ts";
@@ -1221,6 +1222,9 @@ export class Threads {
           said.map((l) => `${l.role === "person" ? "The person" : "You"}: ${l.text}`).join("\n\n"),
         );
       }
+      // What it read, searched and ran then, so it starts from there, not from nothing.
+      const used = usedText(rebuildFrom);
+      if (used) parts.push(used);
     } else if (live.lastBundle !== bundle) {
       parts.push(
         "The sections this thread works from may have changed since your last turn. They now read:",

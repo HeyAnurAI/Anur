@@ -206,6 +206,19 @@ describe("Threads", () => {
     const { threads: t, sent, reply, tell } = await setup();
     const r = await t.start("plan.md", DOC, risks, "Remember HERON.");
     if (r.kind !== "started") throw new Error(r.reason);
+    const first = sent.filter((m) => m.type === "prompt").at(-1);
+    if (first?.type !== "prompt") throw new Error("not asked");
+    await tell(r.thread.id, {
+      type: "tool",
+      thread: r.thread.id,
+      turn: first.turn,
+      toolUse: "tu-1",
+      title: "grep -ri heron notes/",
+      kind: "search",
+      status: "completed",
+      input: { command: "grep -ri heron notes/" },
+      name: "Bash",
+    });
     await reply(r.thread.id, "OK.");
     await t.send(r.thread.id, "plan.md", DOC, "Which word?");
     const asked = sent.filter((m) => m.type === "prompt").at(-1);
@@ -224,6 +237,9 @@ describe("Threads", () => {
     expect(rebuilt.turn).toBe(asked.turn);
     expect(rebuilt.text).toContain("## This section: Plan > Risks");
     expect(rebuilt.text).toContain("The person: Remember HERON.\n\nYou: OK.");
+    // What it used then, by name only (results may be stale).
+    expect(rebuilt.text).toContain("What you used in this thread then");
+    expect(rebuilt.text).toContain("- grep -ri heron notes/");
     expect(rebuilt.text).not.toContain("The person: Which word?");
     expect(rebuilt.text).toMatch(/Which word\?$/);
   });
