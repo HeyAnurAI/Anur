@@ -813,6 +813,10 @@ export function App() {
           { id: "copy-path", label: "Copy Path" },
           { id: "copy-full-path", label: "Copy Full Path" },
           { id: "copy-doc-link", label: "Copy Link to Doc" },
+          // On the map, the path row and its link button are hidden.
+          ...(centerView === "map"
+            ? [{ id: "copy-section-link", label: "Copy Link to Section" }]
+            : []),
           { separator: true },
           { id: "source", label: "Show Source (⌘E)", checked: source },
           // The map's less used tools live here, off the canvas (30.44).
@@ -840,9 +844,10 @@ export function App() {
           void anur.call("clipboard:write", { text: `${folder.path}/${selected}` });
         } else if (id === "copy-doc-link") {
           void anur.call("clipboard:write", { text: wikiLinkTo(folder.docs, selected, null) });
-        } else if (id === "source") setSource((s) => !s);
+        } else if (id === "copy-section-link") void copySectionLink();
+        else if (id === "source") setSource((s) => !s);
       });
-  }, [folder, selected, source, centerView]);
+  }, [folder, selected, source, centerView, copySectionLink]);
   const listTabs = useCallback(() => {
     void anur
       .call("menu:popup", {
@@ -1535,7 +1540,12 @@ export function App() {
         actions={fileActions}
         notice={fileNotice}
         makeDoc={makeDoc}
-        outline={<OutlinePanel sections={sections} current={outlineAt} onJump={jumpTo} />}
+        // The map shows the sections itself: the outline is for the page.
+        outline={
+          centerView === "map" ? null : (
+            <OutlinePanel sections={sections} current={outlineAt} onJump={jumpTo} />
+          )
+        }
       />
       <Center
         folder={shown}
@@ -1596,6 +1606,7 @@ export function App() {
               writable={folder?.mode === "writable" && doc.mode === "editable"}
               docs={folder?.docs ?? []}
               childOnOpen={childFor === doc.path}
+              onMenu={showMore}
             />
           ) : centerView === "map" && selected && /\.md$/i.test(selected) ? (
             // While a doc's sections are read, or the doc is moved or renamed, an

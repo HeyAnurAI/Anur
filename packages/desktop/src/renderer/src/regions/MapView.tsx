@@ -71,6 +71,7 @@ export function MapView({
   writable,
   docs,
   childOnOpen = false,
+  onMenu,
 }: {
   docPath: string;
   tree: SectionTree;
@@ -111,6 +112,8 @@ export function MapView({
   docs: readonly string[];
   /** A map just named with Tab: a box under its title, open for a name. */
   childOnOpen?: boolean;
+  /** Right-click on the empty canvas: the doc's menu, as the path row's ⋯ has on the page. */
+  onMenu?: () => void;
 }) {
   const features = useFeatures();
   const host = useRef<HTMLDivElement>(null);
@@ -1405,6 +1408,11 @@ export function MapView({
       aria-label="Map of the doc's sections"
       onPointerDown={onBackgroundDown}
       onDoubleClick={onDoubleClick}
+      onContextMenu={(e) => {
+        if (e.target !== e.currentTarget || !onMenu) return;
+        e.preventDefault();
+        onMenu();
+      }}
       onPointerOver={onHover}
       onPointerEnter={() => {
         pointerIn.current = true;
