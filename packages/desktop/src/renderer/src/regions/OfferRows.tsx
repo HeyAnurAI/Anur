@@ -89,12 +89,15 @@ export function OfferText({
 
 export function EditCard({
   part,
+  view,
   writable,
   onUse,
   onShow,
   onDrop,
 }: {
   part: { path: string[]; proposed: string };
+  /** The view beside it, for its words. */
+  view: "page" | "map";
   writable: boolean;
   onUse: () => void;
   onShow: () => void;
@@ -110,7 +113,9 @@ export function EditCard({
     >
       <div className="think-offer-head">
         <strong>± Edit {part.path.at(-1)}</strong>
-        <span className="quiet">Not in the doc yet</span>
+        <span className="quiet">
+          {view === "map" ? "Not on the map yet" : "Not on the page yet"}
+        </span>
       </div>
       <OfferText
         open={textOpen}

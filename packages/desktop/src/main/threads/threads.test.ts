@@ -121,6 +121,22 @@ describe("Threads", () => {
     expect(prompt?.type === "prompt" && prompt.spec.resume).toBeNull();
   });
 
+  it("follows its doc's new name between turns, never mid-turn", async () => {
+    const { threads: t, reply } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Is the host a real risk?");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const relNow = () =>
+      (t as unknown as { live: Map<string, { rel: string }> }).live.get(r.thread.id)?.rel;
+    // Mid-turn its working copy is under the old name.
+    t.moved([{ from: "plan.md", to: "Launch.md" }]);
+    expect(relNow()).toBe("plan.md");
+    await reply(r.thread.id, "Yes, until it is tested.");
+    t.moved([{ from: "other.md", to: "Else.md" }]);
+    expect(relNow()).toBe("plan.md");
+    t.moved([{ from: "plan.md", to: "Launch.md" }]);
+    expect(relNow()).toBe("Launch.md");
+  });
+
   it("keeps every message in .anur/, and shows the thread on its section", async () => {
     const { folder, threads: t, reply } = await setup();
     const r = await t.start("plan.md", DOC, risks, "Is the host a real risk?");

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { TOUR_NEEDS_MAP } from "../layout/tour.ts";
 import type { AgentRow, FolderState, UpdateState } from "../../../shared/ipc-contract.ts";
 import type { AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
@@ -824,8 +825,8 @@ export function Settings({
               title="Tour"
               detail={
                 onTour
-                  ? "Five short steps through what Anur can do. It showed once on your first doc."
-                  : "Open a doc first: the tour points at parts of it."
+                  ? "Three quick tips on your map: pick what fits, ask what's next, read it as a page."
+                  : TOUR_NEEDS_MAP
               }
             >
               <button

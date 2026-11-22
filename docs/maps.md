@@ -33,7 +33,7 @@ Thread    italic text on a line, or 💬 N on a box
 
 - Each choice hangs off the subsection of its name when the doc has one, else under a label of its name.
 - A choice raised by a running action hangs under its own label, never loose round the section.
-- Fit frames the sections and the choices waiting at the top level, never below 60% (`FIT_MIN`), centred on what it frames (30.27). Opening a map centres on the title at 75% or more (`READABLE`).
+- Fit frames the sections and the choices waiting at the top level, never below 60% (`FIT_MIN`), centred on what it frames (30.27). Opening a map centres on the title at 75% or more (`READABLE`), once its threads and proposals are in, so nothing shifts it after. A map returned to, from another tab or the Page, is where it was left: zoom, pan, folds and sides (2026-11-22; it used to frame itself again on each return, and shift as its options loaded).
 - The canvas carries Fit, Tidy and zoom (30.44). Legend, Sketch and Draw live in the doc's ⋯ menu while the map shows; the keys strip shows on a person's first map only, and a section's link count on hover only.
 - A new box appears from Tab, Enter, double-clicking empty space, or dragging a box's handle onto empty space. Moving a box never changes the file.
 - Nothing on the map covers anything else (`layout/map-room.ts`). When choices or work arrive on a section, the sections in their way slide apart just enough, with their own cards, in a short glide; the one that got them stays put. When cards go (a Use, a fold), nothing moves and the gap stays until Tidy.

@@ -23,6 +23,9 @@ export function buildMenu(actions: {
       | "updates"
       | "print",
   ) => void;
+  /** The spaces opened lately, the latest first, for Open Recent. */
+  recent: readonly { label: string; path: string }[];
+  openRecent: (path: string) => void;
   isDev: boolean;
 }): Menu {
   const mac = process.platform === "darwin";
@@ -61,6 +64,16 @@ export function buildMenu(actions: {
         { label: "New Window", accelerator: "CmdOrCtrl+Shift+N", click: actions.newWindow },
         { label: "New Folder…", click: actions.newFolder },
         { label: "Open Folder…", accelerator: "CmdOrCtrl+O", click: actions.openFolder },
+        {
+          label: "Open Recent",
+          enabled: actions.recent.length > 0,
+          submenu: actions.recent.map((r) => ({
+            label: r.label,
+            click: () => {
+              actions.openRecent(r.path);
+            },
+          })),
+        },
         { type: "separator" },
         {
           id: "tab-close",

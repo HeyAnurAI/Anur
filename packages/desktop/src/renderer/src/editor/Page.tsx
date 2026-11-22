@@ -52,7 +52,12 @@ const firstWords = (text: string) => {
 };
 
 /** Where a page was: its scroll and its cursor, to come back to (tabs, back and forward). */
-export type SavedView = { scrollTop: number; anchor: number; head: number };
+export type SavedView = {
+  /** The line at the top and how far into it: a pixel count alone lands lines away, as lines not yet drawn are estimated. */
+  top: ReturnType<EditorView["scrollSnapshot"]> | null;
+  anchor: number;
+  head: number;
+};
 
 export type OpenDoc = {
   path: string;
@@ -148,6 +153,7 @@ export function Page({
     if (!host.current) return;
     const fileName = doc.path.split("/").pop() ?? doc.path;
     const markdownDoc = doc.mode !== "plain-text";
+    let topLine: SavedView["top"] = null;
     const editable = doc.mode === "editable";
     let sectionsTimer: ReturnType<typeof setTimeout> | undefined;
     let saver: Autosaver | null = null;
@@ -550,6 +556,7 @@ export function Page({
             for (const listen of pageUpdates) listen(u);
             if (u.selectionSet || u.docChanged) onCursorRef.current?.(u.state.selection.main.head);
             if (!u.docChanged) return;
+            topLine = topLine?.map(u.changes) ?? null;
             saver?.changed();
             // The outline follows the text, a moment after typing; at once
             // after an edit from the map or a used option, which wait to show the new box.
@@ -757,15 +764,15 @@ export function Page({
     window.addEventListener("beforeunload", beforeUnload);
     // Unsaved typing holds a quiet restart into an update until it's saved.
     const dropHold = holdsWork(() => !!saver?.dirty);
-    // Back where this tab left this doc: cursor, then scroll once laid out.
+    // Back where this tab left this doc: cursor, then the line at the top, once laid out.
     // The key is the one the page opened with: by the time it closes, the
     // app may already have moved on to another tab.
     const key = viewKeyNow.current;
     const back = savedViewNow.current;
-    // Kept as it changes: once the page closes, its scroller reads 0.
-    let scrollTop = back?.scrollTop ?? 0;
+    // Kept as it changes: once the page closes, or hides behind the map, its scroller reads 0.
+    topLine = back?.top ?? null;
     const onScroll = () => {
-      scrollTop = editor.scrollDOM.scrollTop;
+      if (editor.scrollDOM.clientHeight > 0) topLine = editor.scrollSnapshot();
     };
     editor.scrollDOM.addEventListener("scroll", onScroll, { passive: true });
     if (back) {
@@ -773,8 +780,11 @@ export function Page({
       editor.dispatch({
         selection: { anchor: Math.min(back.anchor, len), head: Math.min(back.head, len) },
       });
+      const { anchor } = editor.state.selection.main;
       requestAnimationFrame(() => {
-        editor.scrollDOM.scrollTop = back.scrollTop;
+        // A link, a search hit or a bookmark that moved the cursor since asked for its own place.
+        if (closed || editor.state.selection.main.anchor !== anchor) return;
+        if (topLine) editor.dispatch({ effects: topLine });
       });
     }
     view.current = editor;
@@ -813,7 +823,7 @@ export function Page({
       const sel = editor.state.selection.main;
       editor.scrollDOM.removeEventListener("scroll", onScroll);
       onLeaveNow.current(key, {
-        scrollTop,
+        top: topLine,
         anchor: sel.anchor,
         head: sel.head,
       });

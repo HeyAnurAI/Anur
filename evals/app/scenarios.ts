@@ -40,7 +40,13 @@ export type Scenario = {
   /** A check here is a known open issue: reported, not counted as a regression. */
   known?: Record<string, string>;
   /** The folder it starts on, by path, and the doc opened; PLAN as Launch Plan.md when left out. */
-  folder?: { files: Record<string, string>; open: string };
+  folder?: {
+    files: Record<string, string>;
+    open: string;
+    /** Opened with no doc asked for, as the first time; `open` is then unused. */
+    firstOpen?: boolean;
+    env?: Record<string, string>;
+  };
   run: (s: Session, check: Check) => Promise<void>;
 };
 
@@ -94,7 +100,7 @@ export const SCENARIOS: readonly Scenario[] = [
       check(
         "in-the-doc-one-line",
         rowsAfter.every((r) => r.labelLines <= 1),
-        "“In the doc” beside the used option stays on one line",
+        "“On the map” beside the used option stays on one line",
         rowsAfter.map((r) => r.labelLines),
       );
       const versions = (await s.lines("docs")).filter(
@@ -228,7 +234,7 @@ export const SCENARIOS: readonly Scenario[] = [
       check(
         "in-the-doc-one-line",
         after.every((r) => r.labelLines <= 1),
-        "“In the doc” stays on one line",
+        "“On the map” stays on one line",
         after.map((r) => r.labelLines),
       );
       check(

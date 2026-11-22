@@ -1250,7 +1250,7 @@ export const MAP_SCENARIOS: Scenario[] = [
         inDoc: [...document.querySelectorAll(".think-offer.used")].length,
         all: [...document.querySelectorAll(".think-offer")].length,
       }));
-      check("cards-at-once", shown.inDoc >= 3, "Within 0.15 s every part says In the doc", shown);
+      check("cards-at-once", shown.inDoc >= 3, "Within 0.15 s every part says On the map", shown);
       const titles = await s.win.evaluate(() =>
         [...document.querySelectorAll(".think-offer.used .think-offer-name")].map((e) =>
           e.textContent.trim(),

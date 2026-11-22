@@ -105,6 +105,7 @@ import { inOrder } from "./folder/in-order.ts";
 import { CommittedDecisions, personIn } from "./committed-decisions.ts";
 import { publicRepoFor } from "./public-repo.ts";
 import { writeShim } from "./pre-commit-shim.ts";
+import { recentRows } from "./folder/recent-menu.ts";
 import { PluginHost, PluginRefused } from "@anur/core";
 import { FIRST_PARTY, pluginById } from "../plugins/index.ts";
 import {
@@ -1132,6 +1133,7 @@ async function openFolderIn(win: BrowserWindow, folder: string): Promise<OpenOut
     target.setRepresentedFilename(outcome.folder.path);
     send(target, "folder:changed", outcome.folder);
     void refreshDockMenu();
+    void refreshAppMenu();
     return outcome;
   }
   if (target !== win) target.close();
@@ -1930,6 +1932,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     // A renamed doc's title follows its new name, where it matched the old one.
     await retitleMoved(folder.path, moved.docs);
     await versionsFor(folder)?.moved(moved.docs.filter((d) => /\.md$/i.test(d.to)));
+    threadsFor(folder)?.moved(moved.docs);
     const now = await folders.refresh(webContentsId);
     return now ? { ...moved, folder: now } : { kind: "failed", reason: "The folder closed." };
   },
@@ -2885,6 +2888,54 @@ function onSomeScreen(b: WindowBounds): boolean {
   });
 }
 
+/** The menu bar, built again as spaces open, so Open Recent is current. */
+async function refreshAppMenu(): Promise<void> {
+  const spaces = await spacesIn(await readRecent(app.getPath("userData")).catch(() => []));
+  Menu.setApplicationMenu(
+    buildMenu({
+      recent: recentRows(spaces),
+      openRecent: (at) => {
+        void openRecentSpace(at);
+      },
+      openFolder: () => {
+        void chooseFolder(focusedOrNew());
+      },
+      newFolder: () => {
+        void newFolder(focusedOrNew());
+      },
+      checkUpdates: () => {
+        checkNow();
+        send(focusedOrNew(), "app:command", { command: "updates" });
+      },
+      newWindow: () => {
+        createWindow();
+      },
+      insert: (id) => {
+        const win = BrowserWindow.getFocusedWindow();
+        if (win) send(win, "editor:insert", { id });
+      },
+      command: (command) => {
+        const win = BrowserWindow.getFocusedWindow();
+        if (win) send(win, "app:command", { command });
+      },
+      isDev: Boolean(devUrl),
+    }),
+  );
+}
+
+/** A space picked in Open Recent: its window comes forward, else it opens as Open Folder would. */
+async function openRecentSpace(at: string): Promise<void> {
+  const win = focusedOrNew();
+  await whenLoaded(win);
+  const outcome = await openFolderIn(win, at);
+  if (outcome.kind === "refused")
+    await dialog.showMessageBox(win, {
+      type: "warning",
+      message: "Anur can't open this space",
+      detail: outcome.reason,
+    });
+}
+
 /** The Dock's menu, as VS Code's: New Window, then the last five spaces; macOS adds the open windows. */
 async function refreshDockMenu(): Promise<void> {
   if (process.platform !== "darwin" || isCheck) return;
@@ -3155,32 +3206,7 @@ void app.whenReady().then(async () => {
   if (!app.isPackaged && process.platform === "darwin") {
     app.dock?.setIcon(path.join(here, "..", "..", "build", "icon.png"));
   }
-  Menu.setApplicationMenu(
-    buildMenu({
-      openFolder: () => {
-        void chooseFolder(focusedOrNew());
-      },
-      newFolder: () => {
-        void newFolder(focusedOrNew());
-      },
-      checkUpdates: () => {
-        checkNow();
-        send(focusedOrNew(), "app:command", { command: "updates" });
-      },
-      newWindow: () => {
-        createWindow();
-      },
-      insert: (id) => {
-        const win = BrowserWindow.getFocusedWindow();
-        if (win) send(win, "editor:insert", { id });
-      },
-      command: (command) => {
-        const win = BrowserWindow.getFocusedWindow();
-        if (win) send(win, "app:command", { command });
-      },
-      isDev: Boolean(devUrl),
-    }),
-  );
+  await refreshAppMenu();
 
   const win = createWindow();
   startupMark("first window", app.getVersion());

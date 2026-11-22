@@ -266,8 +266,20 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - A finished turn's reply leads it. The agent writes its answer last, after the findings and options it made, so Think moves the reply above the turn's first card and the cards follow under "From this answer". A running turn stays in the order it arrives. This is display only; no prompt asks the agent to answer first, which it couldn't do reliably before reading.
 - Steps read as what they did ("Read competitors.txt, beta.csv and 1 more", "Searched the folder"), never the raw command with the folder's full path. The summary doesn't say "failed": the agent usually recovers, and a failed step still shows × when the steps are opened. A turn that failed shows its own error.
 - Steps a card stands for (proposing a finding, offering options, reporting a check) are hidden; the card is the record.
-- The start page and the tour's second step say why in one line: a thread starts from its section, the rules it links to and what earlier threads settled, not a blank chat.
+- The start page and the tour's second tip say why in one line: a thread builds on what's already on the map.
 - The "Use Anur from Claude Code" card waits until a thread has answered on this device, so it never greets someone who hasn't seen Anur yet.
+
+## The first minute: a question, then tips where you are (30.51, 30.52)
+
+2026-11-21, from Duy's first look at the app, where the value wasn't clear:
+
+- "What's on your mind?" is every blank tab and empty space, for everyone, with **Map it myself** turning that tab into the empty map, ready for its name (a button, so there's no mode to remember). It also works with no agent, so nobody is stuck. Once per person was tried and dropped the same day: the chat felt much better than a blank map on a new tab.
+- The first time only, it also stands in for a folder's latest doc (and the Repos tab), and shows the `/anur map` line.
+- What's typed, a line or a whole brief, makes a map at the space's top and starts a thread on its title, sent as typed. The map is "New map" until that answer ends, then takes the name the agent gave the thread (the prompt's first line when it gave none); the person can rename it as any map.
+- Its words fit any exercise, so none speak of notes. A starter begins a sentence and can't be sent until it's finished.
+- There's no example space: the person's own first map is the example. With no agent, the screen asks to connect one.
+- The tour is three tips (pick an option, ask next, Map and Page), starting after the first answer, on a box when it had no options, each shown when its target is in sight and pointing at it alone. It dims and blocks nothing, replacing the five-step overlay that lit whole regions and pointed away from what it named. Tab and Enter stay in the map's hint bar; Do it and Fact-check explain themselves on hover; `/anur map` is a line under the first question.
+- File → Open Recent lists the last ten spaces. The start screen doesn't list other apps' vaults: Harshit dropped that.
 
 ## Decisions: a finding a person stands behind
 

@@ -58,6 +58,7 @@ Nothing but your own click on a thread moves you out of the thread you're in.
 
 ## History
 
+- 2026-11-22: a doc renamed or moved takes its threads with it between turns (`Threads.moved`); mid-turn a thread keeps the old path, where its working copy is. A map made from "What's on your mind?" is renamed to the agent's name for its thread once the first turn ends, so this now happens on most new maps.
 - 2026-11-20 (30.43): a thread removes pages it replaced, recoverably, and skips pages for sections removed while it ran.
 - 2026-11-20 (30.42): two threads in Auto on one doc no longer multiply sections; clashes merge like git with the newer text winning, so the person is never asked.
 - 2026-11-20 (30.38–30.41): the agent says how its edits landed; one landed line per turn; Builds plan no more work and duplicates aren't added; pages never go into attachments. All found in the same replay.

@@ -13,6 +13,7 @@ import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { choiceActs } from "../layout/map-acts.ts";
 import { useTweened } from "../layout/use-tweened.ts";
+import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
 import { dropAmong, dropSlot, type Among } from "../layout/map-reorder.ts";
 import { keysOf, mapBoxes, type ActionState, type Box, type Pos } from "../layout/map-boxes.ts";
 import { mapSkeleton } from "../layout/map-drawing.ts";
@@ -49,6 +50,13 @@ const FIT_MIN = 0.6;
 
 /** At most this many service marks on a thread's chip. */
 const MARKS_SHOWN = 3;
+
+/** Where each map was left, by doc, while the window is open. */
+const places = new Map<string, MapPlace>();
+/** Boxes already brought into view when asked: a map returned to doesn't go back to one. */
+const answered = new Set<number>();
+/** After a map returned to is in, how long the title is held as fonts and sizes settle. */
+const HELD_MS = 600;
 
 export function MapView({
   docPath,
@@ -127,6 +135,8 @@ export function MapView({
 }) {
   const features = useFeatures();
   const host = useRef<HTMLDivElement>(null);
+  /** How this map was left, when it's one returned to. */
+  const [came] = useState(() => places.get(docPath));
   /** The section whose list of links is open (8.6). */
   const [openLinks, setOpenLinks] = useState<string | null>(null);
   /** The box last clicked: a choice shows its Use and Explore while picked (30.32). */
@@ -154,9 +164,12 @@ export function MapView({
   const [ids, setIds] = useState<Map<string, string>>(new Map());
   const [moved, setMoved] = useState<Record<string, Pos>>({});
   /** Folds of made choices the person opened, to see the options passed over. */
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(came?.unfolded ?? new Set());
   /** Lane groups ("▶ 3 planned", "✓ 2 done") the person opened. */
-  const [laneOpen, setLaneOpen] = useState<ReadonlySet<string>>(new Set());
+  const [laneOpen, setLaneOpen] = useState<ReadonlySet<string>>(came?.laneOpen ?? new Set());
+  /** Threads and proposals are in: what hangs off the sections is part of the first frame. */
+  const [threadsIn, setThreadsIn] = useState(false);
+  const [previewsIn, setPreviewsIn] = useState(false);
   /** Saved positions have arrived: only then is the first fit right. */
   const [loaded, setLoaded] = useState(false);
   /** Saved positions are late: frame the map without them, and move boxes when they come. */
@@ -176,7 +189,11 @@ export function MapView({
   const previewed = useMemo(() => new Set(previews.map((p) => p.thread)), [previews]);
   const [view, setView] = useState<View | null>(null);
   /** The person panned or zoomed: the map stays where they put it. Until then it fits itself. */
-  const userMoved = useRef(false);
+  const userMoved = useRef(came?.userMoved ?? false);
+  /** Returned to and still drawing: the title is held where it was left. */
+  const [held, setHeld] = useState(came !== undefined);
+  /** The selection the map was left with, until another is picked: it isn't panned to. */
+  const leftOn = useRef(came?.selected ?? null);
   /** The pointer is over the map: nothing moves the view on its own while it is (30.40). */
   const pointerIn = useRef(false);
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
@@ -311,7 +328,7 @@ export function MapView({
   };
   const placeNew = useRef<{ path: string[]; at: Pos } | null>(null);
   /** The side each box under the title sits on in the mind map, so adding one moves no other. */
-  const sidesKept = useRef(new Map<string, -1 | 1>());
+  const sidesKept = useRef(new Map<string, -1 | 1>(came?.sides));
   /** Each Tidy: the layout runs again with no sides kept. */
   const [tidied, setTidied] = useState(0);
   /** When the person last clicked a box: the map doesn't then pan away to boxes that reappear. */
@@ -392,10 +409,14 @@ export function MapView({
     const load = () => {
       const text = textNow.current();
       void anur.call("thread:list", { path: docPath, text }).then((r) => {
-        if (current) setThreads(r.threads.filter((t) => !t.closed));
+        if (!current) return;
+        setThreads(r.threads.filter((t) => !t.closed));
+        setThreadsIn(true);
       });
       void anur.call("preview:list", { path: docPath, text }).then((r) => {
-        if (current) setPreviews(r.previews);
+        if (!current) return;
+        setPreviews(r.previews);
+        setPreviewsIn(true);
       });
     };
     load();
@@ -491,7 +512,8 @@ export function MapView({
   );
 
   // Drawn sliding to their places, except under a drag or as the map first draws.
-  const tweened = useTweened(laid, drag !== null || !loaded);
+  const ready = loaded && threadsIn && previewsIn;
+  const tweened = useTweened(laid, drag !== null || !loaded || held || !view);
   // Children parting to make room for a box dragged between them, with what hangs off them.
   const boxes = useMemo(() => {
     if (!among) return tweened;
@@ -572,7 +594,9 @@ export function MapView({
   // Start with the title in the middle, everything in view.
   useEffect(() => {
     const el = host.current;
-    if (!el || view || (!loaded && !waited) || boxes.length === 0) return;
+    if (!el || held || view || (!ready && !waited) || boxes.length === 0) return;
+    // Not on last commit's boxes: those just in are part of what's framed.
+    if (ready && !among && !drag && boxes !== laid) return;
     const r = el.getBoundingClientRect();
     // Fit frames what matters (30.27): the sections, and the choices waiting
     // on the person. Choices found exploring one, and the options passed
@@ -610,7 +634,37 @@ export function MapView({
     else if (z > all && title)
       setView({ x: r.width / 2 - title.x * z, y: r.height / 2 - title.y * z, z });
     else setView({ x: r.width / 2 - cx * z, y: r.height / 2 - cy * z, z });
-  }, [boxes, view, loaded, waited]);
+  }, [boxes, laid, view, ready, waited, held, among, drag]);
+
+  // Returned to: the title where it was, until what hangs off it is in and drawn.
+  useLayoutEffect(() => {
+    if (!held || !came || (!loaded && !waited)) return;
+    const title = boxes.find((b) => b.side === 0);
+    if (title) setView(viewAgain(came, title));
+  }, [held, came, boxes, loaded, waited]);
+  useEffect(() => {
+    if (!held || !ready) return;
+    const t = window.setTimeout(() => {
+      setHeld(false);
+    }, HELD_MS);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [held, ready]);
+  // The person's hand on it ends the hold at once.
+  useEffect(() => {
+    const el = host.current;
+    if (!held || !el) return;
+    const free = () => {
+      setHeld(false);
+    };
+    el.addEventListener("pointerdown", free, true);
+    el.addEventListener("wheel", free, { passive: true });
+    return () => {
+      el.removeEventListener("pointerdown", free, true);
+      el.removeEventListener("wheel", free);
+    };
+  }, [held]);
 
   // New boxes, such as a thread's options, come into view: the map fits
   // itself again, unless the person has panned or zoomed it.
@@ -625,7 +679,7 @@ export function MapView({
     // Boxes that appear just after a click came from opening a thread, not from new work:
     // the map holds still where the person clicked.
     const justClicked = Date.now() - clickedAt.current < 2000;
-    if (count > lastCount.current && view !== null && !justClicked) {
+    if (count > lastCount.current && view !== null && !justClicked && !held) {
       const el = host.current;
       const r = el?.getBoundingClientRect();
       // After a pan the map holds still, unless every new box landed out of
@@ -670,7 +724,7 @@ export function MapView({
     const b = boxes.find((x) => x.id === id) ?? boxes.find((x) => x.side === 0);
     const was = anchorAt.current;
     anchorAt.current = b ? { id: b.id, x: b.x, y: b.y } : null;
-    if (!b || !was || was.id !== b.id || drag || Date.now() < ownMoveUntil.current) return;
+    if (!b || !was || was.id !== b.id || drag || held || Date.now() < ownMoveUntil.current) return;
     const dx = b.x - was.x;
     const dy = b.y - was.y;
     if (dx === 0 && dy === 0) return;
@@ -683,7 +737,11 @@ export function MapView({
     const el = host.current;
     const b = boxes.find((x) => x.id === selectedId);
     // A click selects where the person is already looking: only keys and new sections pan.
-    if (!el || !b || drag || Date.now() - clickedAt.current < 2000) return;
+    if (!el || !b || drag || held || Date.now() - clickedAt.current < 2000) return;
+    if (leftOn.current !== null) {
+      if (leftOn.current === (keys[selected] ?? "")) return;
+      leftOn.current = null;
+    }
     const r = el.getBoundingClientRect();
     setView((v) => {
       if (!v) return v;
@@ -697,16 +755,31 @@ export function MapView({
       return dx === 0 && dy === 0 ? v : { ...v, x: v.x + dx, y: v.y + dy };
     });
     // Only when the selection or the boxes change, not on every pan.
-  }, [selectedId, boxes]);
+  }, [selectedId, boxes, held]);
+
+  // How it is now, for when it's returned to.
+  useLayoutEffect(() => {
+    const title = boxes.find((b) => b.side === 0);
+    if (!view || !title || held) return;
+    places.set(docPath, {
+      z: view.z,
+      title: titleAt(view, title),
+      userMoved: userMoved.current,
+      selected: keys[selected] ?? "",
+      sides: sidesKept.current,
+      unfolded,
+      laneOpen,
+    });
+  }, [view, boxes, held, docPath, keys, selected, unfolded, laneOpen]);
 
   // A box asked for is brought to the middle if it's out of sight, even one already selected.
-  const shownFor = useRef(0);
   useEffect(() => {
-    if (!show || !view || !loaded || shownFor.current === show.n || show.index !== selected) return;
+    if (!show || !view || !loaded || answered.has(show.n) || show.index !== selected) return;
     const el = host.current;
     const b = boxes.find((x) => x.id === selectedId);
     if (!el || !b) return;
-    shownFor.current = show.n;
+    answered.add(show.n);
+    setHeld(false);
     const r = el.getBoundingClientRect();
     const x = b.x * view.z + view.x;
     const y = b.y * view.z + view.y;
@@ -2505,7 +2578,7 @@ function useSays(b: Box): string {
   );
   const heading = set?.kind === "options" ? set.heading : null;
   if (set?.kind === "options" && set.several)
-    return `Add puts this under § ${section} as its own section.`;
+    return `Add puts this under § ${section} as its own box.`;
   return heading
     ? `Use puts this under § ${heading}, in § ${section}.`
     : `Use replaces § ${section}'s text with this.`;
