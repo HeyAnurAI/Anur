@@ -152,6 +152,50 @@ export class Session {
     });
   }
 
+  /**
+   * File › Print… as the menu sends it, the print dialog stubbed out: what
+   * would print, as text, and as a PDF made with the print styles at `pdf`.
+   */
+  async printTo(pdf: string): Promise<string> {
+    if (!this.app) throw new Error("not open");
+    await this.win.evaluate(() => {
+      window.print = () => undefined;
+    });
+    await (
+      this.app as unknown as {
+        evaluate(
+          fn: (e: {
+            BrowserWindow: {
+              getAllWindows(): { webContents: { send(c: string, p: unknown): void } }[];
+            };
+          }) => void,
+        ): Promise<void>;
+      }
+    ).evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.webContents.send("app:command", { command: "print" });
+    });
+    await this.win.waitForTimeout(1200);
+    const text = await this.win.evaluate(
+      () => document.querySelector<HTMLElement>(".print-root")?.innerText ?? "",
+    );
+    const data = await (
+      this.app as unknown as {
+        evaluate(
+          fn: (e: {
+            BrowserWindow: {
+              getAllWindows(): { webContents: { printToPDF(o: object): Promise<Uint8Array> } }[];
+            };
+          }) => Promise<number[]>,
+        ): Promise<number[]>;
+      }
+    ).evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      return w ? [...(await w.webContents.printToPDF({ preferCSSPageSize: true }))] : [];
+    });
+    await writeFile(pdf, Buffer.from(data));
+    return text;
+  }
+
   /** Main held up for a second and a half, as if busy. */
   async blockMain(): Promise<void> {
     if (!this.app) throw new Error("not open");

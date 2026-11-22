@@ -1878,6 +1878,7 @@ export const ipcEvents = {
       "tab-prev",
       "tour",
       "updates",
+      "print",
     ]),
   }),
   /** Insert in the menu bar: put this block where the page's cursor is. */

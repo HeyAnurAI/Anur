@@ -1,6 +1,14 @@
 import { ServiceIcon, serviceOf } from "../icons/services/index.tsx";
 import { editsLand } from "../../../shared/edits-land.ts";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { choicePress } from "../layout/map-acts.ts";
 import { FOLDER_DOC, samePath, type SectionNode, type SectionTree } from "@anur/core";
 import { RecentThreads, ScopeChip, type ScopeChoice } from "./ThinkScope.tsx";
@@ -155,6 +163,9 @@ function MineActions({ text, at }: { text: string; at: string | null }) {
     </div>
   );
 }
+
+/** Where each thread was left, by ID: kept while Think comes and goes, as the map and page swap. */
+const chatScroll = new Map<string, { top: number; atEnd: boolean }>();
 
 /** Threads under a box shown before "Show more". */
 const UNDER_SHOWN = 3;
@@ -565,26 +576,57 @@ export function Think({
     (starting && starting.id === open ? starting : null) ??
     (draft && draft.id === open ? draft : null);
   const isDraft = thread !== null && thread === draft;
-  // While a reply streams, the panel keeps its end in view, unless the person scrolled up.
+  // Each thread opens where it was left, else at its latest message; while
+  // you're at the end, new text keeps it there, and scrolling up lets you read.
   const chatRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  /** The thread whose place has been set since it was drawn. */
+  const placedFor = useRef<string | null>(null);
+  const scrollerOf = () => chatRef.current?.closest<HTMLElement>(".right-main") ?? null;
+  const shown = thread !== null;
   useEffect(() => {
-    following.current = true;
-    const scroller = chatRef.current?.closest<HTMLElement>(".right-main");
-    if (!scroller) return;
+    const scroller = scrollerOf();
+    if (!scroller || !open || !shown) return;
     const onScroll = () => {
-      following.current = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+      const atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+      following.current = atEnd;
+      if (placedFor.current === open) chatScroll.set(open, { top: scroller.scrollTop, atEnd });
     };
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       scroller.removeEventListener("scroll", onScroll);
     };
-  }, [open]);
+  }, [open, shown]);
+  useLayoutEffect(() => {
+    if (!open || !shown) {
+      placedFor.current = null;
+      return;
+    }
+    if (placedFor.current === open) return;
+    const scroller = scrollerOf();
+    if (!scroller) return;
+    const was = chatScroll.get(open);
+    const toEnd = () => {
+      scroller.scrollTop = scroller.scrollHeight;
+    };
+    if (was && !was.atEnd) {
+      scroller.scrollTop = was.top;
+      following.current = false;
+    } else {
+      toEnd();
+      following.current = true;
+      // Again once it has laid out, as text and cards settle their heights.
+      requestAnimationFrame(() => {
+        if (following.current) toEnd();
+      });
+    }
+    placedFor.current = open;
+  }, [open, shown]);
   useEffect(() => {
-    if (!thread?.busy || !following.current) return;
-    const scroller = chatRef.current?.closest<HTMLElement>(".right-main");
+    if (!shown || !following.current || placedFor.current !== open) return;
+    const scroller = scrollerOf();
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  }, [thread]);
+  }, [thread, open, shown]);
   // A branch opens ready to type in.
   const draftId = draft?.id ?? null;
   useEffect(() => {

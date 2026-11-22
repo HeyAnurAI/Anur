@@ -1,4 +1,5 @@
 import { mapLegend } from "./layout/map-legend-pref.ts";
+import { printNow } from "./regions/print.tsx";
 import { EditorView } from "@codemirror/view";
 import { loadPlace, savePlace, sectionIndexOf } from "./layout/doc-place.ts";
 import { FOLDER_DOC, buildSectionTree, folderDocText, type SectionTree } from "@anur/core";
@@ -1378,7 +1379,11 @@ export function App() {
       else if (command === "forward") setTabs(forward);
       else if (command === "tour") setTourAsked((n) => n + 1);
       else if (command === "updates") setSettings("general");
-      else setTabs((t) => cycle(t, command === "tab-next" ? 1 : -1));
+      // The map when it's shown, else the whole doc.
+      else if (command === "print") {
+        if (centerNow.current === "map") printNow({ kind: "map" });
+        else if (view.current) printNow({ kind: "page", text: view.current.state.doc.toString() });
+      } else setTabs((t) => cycle(t, command === "tab-next" ? 1 : -1));
     });
     return () => {
       window.removeEventListener("keydown", onNavKey);

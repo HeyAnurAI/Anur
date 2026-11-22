@@ -4638,7 +4638,9 @@ body.resizing * {
 }
 
 .think-head .think-back {
+  flex-shrink: 0;
   padding: 0 6px 2px;
+  white-space: nowrap;
   border-radius: 6px;
   color: var(--slate);
   font-size: 18px;
@@ -7261,4 +7263,56 @@ button.file-card-name:hover {
 /* A box whose list of links is open sits above its neighbours, so the list isn't covered (30.44). */
 .map .map-box.links-open {
   z-index: 30;
+}
+
+/* Printing (⌘P): only what's being printed, set apart from the app. */
+.print-root {
+  display: none;
+}
+
+@media print {
+  body > *:not(.print-root) {
+    display: none !important;
+  }
+
+  /* The app's full-window frame would add an empty sheet. */
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: white;
+  }
+
+  .print-root {
+    display: block;
+    color: black;
+  }
+
+  .print-page {
+    font-family: var(--font-doc);
+    font-size: 12pt;
+    line-height: 1.5;
+  }
+
+  .print-page h1,
+  .print-page h2,
+  .print-page h3,
+  .print-page h4,
+  .print-page h5,
+  .print-page h6 {
+    break-after: avoid;
+    margin: 1.1em 0 0.4em;
+  }
+
+  .print-map {
+    position: relative;
+    overflow: hidden;
+    margin: 0 auto;
+  }
+
+  .print-map .map-world {
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
 }
