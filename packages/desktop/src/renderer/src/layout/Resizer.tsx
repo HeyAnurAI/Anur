@@ -10,18 +10,21 @@ export function Resizer({
   width,
   offset,
   onChange,
+  peek = null,
 }: {
   side: Side;
   width: number;
   /** Where the divider sits, in pixels from the window's left or right edge. */
   offset: number;
   onChange: (width: number) => void;
+  /** The panel is floating: the divider keeps it out while hovered or dragged. */
+  peek?: { onHover: (over: boolean) => void; onHold: (hold: boolean) => void } | null;
 }) {
   const start = useRef<{ x: number; width: number } | null>(null);
   const label = side === "left" ? "Resize the files panel" : "Resize the section panel";
   return (
     <div
-      className={`resizer resizer-${side}`}
+      className={`resizer resizer-${side}${peek ? " peek" : ""}`}
       style={side === "left" ? { left: offset - 3 } : { right: offset - 3 }}
       role="separator"
       aria-orientation="vertical"
@@ -30,8 +33,15 @@ export function Resizer({
       aria-valuemax={PANEL[side].max}
       aria-valuenow={width}
       tabIndex={0}
+      onMouseEnter={() => {
+        peek?.onHover(true);
+      }}
+      onMouseLeave={() => {
+        peek?.onHover(false);
+      }}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
+        peek?.onHold(true);
         start.current = { x: e.clientX, width };
         document.body.classList.add("resizing");
       }}
@@ -40,11 +50,15 @@ export function Resizer({
       }}
       onPointerUp={(e) => {
         e.currentTarget.releasePointerCapture(e.pointerId);
+        // The capture held back mouseleave: let go off the panel and its rail, it goes.
+        const at = document.elementFromPoint(e.clientX, e.clientY);
+        peek?.onHover(!!at?.closest(".peek, .resizer, .ribbon, .right-rail"));
       }}
       onLostPointerCapture={() => {
         // Ends every drag, including one the window loses mid-way.
         start.current = null;
         document.body.classList.remove("resizing");
+        peek?.onHold(false);
       }}
       onDoubleClick={() => {
         onChange(PANEL[side].initial);
