@@ -171,7 +171,10 @@ export function Think({
   noun = "section",
   extra = null,
   scope = null,
+  space = "",
 }: {
+  /** The open folder's path: unsent text is kept per folder, as two can hold the same doc. */
+  space?: string;
   /**
    * What a new thread is about: this section, this doc or the whole folder,
    * shown as a chip in the box; with it, the list ends in Recent, every
@@ -2495,7 +2498,7 @@ export function Think({
           : (signedOut(newAgent) ?? (
               <Composer
                 key={`new:${docPath}#${section.path.join(" › ")}`}
-                draftKey={`new:${docPath}#${section.path.join(" › ")}`}
+                draftKey={`new:${space}:${docPath}#${section.path.join(" › ")}`}
                 placeholder={
                   !writable
                     ? "Threads need a folder Anur can write to"

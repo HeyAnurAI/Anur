@@ -1724,6 +1724,28 @@ export const MAP_SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "sent-not-draft",
+    about:
+      "What's sent from the ask box isn't kept as an unsent draft, so it never comes back in that box or another folder's",
+    folder: {
+      open: "Plan.md",
+      files: { "Plan.md": "# Plan\n\n## Pricing\n\nOne paid tier.\n" },
+    },
+    async run(s, check) {
+      await s.ask("Remember the word HERON. Reply with OK only.");
+      const kept = await s.win.evaluate(() => {
+        const out: string[] = [];
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i) ?? "";
+          if ((window.localStorage.getItem(k) ?? "").includes("HERON")) out.push(k);
+        }
+        return out;
+      });
+      check("not-kept", kept.length === 0, "The sent text isn't kept as a draft", kept);
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
     name: "copy-keeps-threads",
     about:
       "A doc copied in from another Anur folder (another window, or Finder) brings its threads; one from a plain folder just copies",
