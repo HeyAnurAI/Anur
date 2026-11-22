@@ -868,17 +868,15 @@ export function App() {
     },
     [sections],
   );
-  /** A box picked on the map: Think shows its section, and the page's cursor moves there unseen. */
+  /**
+   * A box picked on the map: Think shows its section, and the page's cursor
+   * moves there unseen. The section panel stays as it was: a click, a drag or
+   * an arrow from a box never docks it (the rail does).
+   */
   const pickOnMap = useCallback(
     (index: number) => {
       setCursorSection(index);
       setOutlineAt(index);
-      setOpen((o) => {
-        if (o.right) return o;
-        const next = { ...o, right: true };
-        saveOpen(window.localStorage, next);
-        return next;
-      });
       const target = sections?.sections[index]?.headingRange;
       const v = view.current;
       if (target && v) v.dispatch({ selection: { anchor: target.to } });

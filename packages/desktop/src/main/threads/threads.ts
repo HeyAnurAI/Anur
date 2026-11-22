@@ -2137,8 +2137,20 @@ export class Threads {
       ...(scope ? { scope } : {}),
     });
     await this.commitDecided(thread, id, status);
+    // Every window showing the thread hears it, running or not: else one
+    // opened again still asks to keep what was kept.
     const live = this.live.get(thread);
     if (live) await this.refresh(live.rel, live.docText, thread);
+    else {
+      const rel = (await this.d.relOf?.(own).catch(() => null)) ?? null;
+      if (rel && rel !== SYSTEM_DOC) {
+        const text =
+          rel === FOLDER_DOC
+            ? ""
+            : await readFile(path.join(this.d.folder, rel), "utf8").catch(() => null);
+        if (text !== null) await this.refresh(rel, text, thread);
+      }
+    }
     return { kind: "ok" };
   }
 
