@@ -8,8 +8,8 @@ applications:
       phases:
         preBuild:
           commands:
-            # Node 25 and later need libatomic, which Amplify's image doesn't have.
-            - dnf install -y libatomic
+            # Node 25 and later need libatomic, which Amplify's image doesn't have. Builds don't run as root.
+            - sudo dnf install -y libatomic
             # Without the image's default global packages (Cypress, the Amplify CLI and others).
             - nvm install --skip-default-packages "$(cat .nvmrc)"
             - nvm use "$(cat .nvmrc)"
