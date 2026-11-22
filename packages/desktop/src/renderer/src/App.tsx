@@ -74,6 +74,7 @@ import {
   LeftSidebar,
   OutlinePanel,
   Ribbon,
+  RightRail,
   RightSidebar,
   StatusBar,
 } from "./regions/Regions.tsx";
@@ -86,6 +87,10 @@ import { loadDocView, useDocView } from "./regions/doc-view-pref.ts";
 import { MapView } from "./regions/MapView.tsx";
 import { Offers } from "./regions/Offers.tsx";
 import { keepSame } from "./layout/keep-same.ts";
+import { usePeek } from "./layout/use-peek.ts";
+
+/** The right rail: the section panel's edge, still there when the panel closes. */
+const RAIL = 48;
 import { redo as redoEdit, undo as undoEdit } from "@codemirror/commands";
 import { loadAhead } from "./editor/drawings/drawing-widget.ts";
 import { startupMark, watchLongTasks } from "./startup.ts";
@@ -1233,78 +1238,24 @@ export function App() {
     setCenterView(loadDocView(window.localStorage));
     void anur.call("tour:done", {});
   }, []);
-  /** The files panel floating over the page while hovered, when it isn't docked. */
-  const [peek, setPeek] = useState<"off" | "on" | "leaving">("off");
-  const peekHover = useRef(false);
-  const peekHold = useRef(false);
-  const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const peekCheck = useCallback(() => {
-    clearTimeout(peekTimer.current);
-    if (peekHover.current) {
-      setPeek("on");
-      return;
-    }
-    if (peekHold.current) return;
-    // A moment's grace, so passing over the edge doesn't flicker it.
-    const close = () => {
-      // Renaming in the panel: it stays until the typing ends.
-      const at = document.activeElement;
-      if (at?.closest(".left-sidebar.peek") && at.matches("input, textarea")) {
-        peekTimer.current = setTimeout(close, 300);
-        return;
-      }
-      // It slides away, then goes; a hover meanwhile brings it back.
-      setPeek("leaving");
-      peekTimer.current = setTimeout(() => {
-        setPeek("off");
-      }, 180);
-    };
-    peekTimer.current = setTimeout(close, 300);
-  }, []);
-  const onPeekHover = useCallback(
-    (over: boolean) => {
-      peekHover.current = over;
-      peekCheck();
+  /** Each panel floating over the page while hovered, when it isn't docked. */
+  const leftPeek = usePeek(".left-sidebar.peek");
+  const rightPeek = usePeek(".right-sidebar.peek");
+  const peek = leftPeek.state;
+  const { reset: resetLeftPeek } = leftPeek;
+  const { reset: resetRightPeek } = rightPeek;
+  const toggle = useCallback(
+    (side: Side) => {
+      if (side === "left") resetLeftPeek();
+      else resetRightPeek();
+      setOpen((o) => {
+        const next = { ...o, [side]: !o[side] };
+        saveOpen(window.localStorage, next);
+        return next;
+      });
     },
-    [peekCheck],
+    [resetLeftPeek, resetRightPeek],
   );
-  const onPeekHold = useCallback(
-    (hold: boolean) => {
-      peekHold.current = hold;
-      peekCheck();
-    },
-    [peekCheck],
-  );
-  const toggle = useCallback((side: Side) => {
-    if (side === "left") {
-      clearTimeout(peekTimer.current);
-      peekHover.current = false;
-      peekHold.current = false;
-      setPeek("off");
-    }
-    setOpen((o) => {
-      const next = { ...o, [side]: !o[side] };
-      saveOpen(window.localStorage, next);
-      return next;
-    });
-  }, []);
-  useEffect(() => {
-    if (peek !== "on") return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      peekHover.current = false;
-      peekHold.current = false;
-      clearTimeout(peekTimer.current);
-      setPeek("leaving");
-      peekTimer.current = setTimeout(() => {
-        setPeek("off");
-      }, 180);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [peek]);
   /**
    * A thread to open in Think, as "Keep discussing" on a preview asks. Held
    * here, so it reaches Think however the panel was showing when it came.
@@ -1500,12 +1451,10 @@ export function App() {
       className="shell"
       style={{
         // No space open: no files or Think to show, so neither panel takes room.
-        gridTemplateColumns: `48px ${String(open.left && folder ? widths.left : 0)}px minmax(0, 1fr) ${String(open.right && folder ? widths.right : 0)}px`,
+        gridTemplateColumns: `48px ${String(open.left && folder ? widths.left : 0)}px minmax(0, 1fr) ${String(open.right && folder ? widths.right - RAIL : 0)}px ${folder ? `${String(RAIL)}px` : "0"}`,
       }}
     >
       <TabBar
-        open={open}
-        onToggle={toggle}
         tabs={tabs}
         onChange={setTabs}
         onSelectTab={(id) => {
@@ -1535,7 +1484,7 @@ export function App() {
         onFiles={() => {
           toggle("left");
         }}
-        onFilesHover={onPeekHover}
+        onFilesHover={leftPeek.onHover}
         searchOpen={paletteOpen}
         onSearch={() => {
           setPaletteOpen((o) => !o);
@@ -1577,8 +1526,8 @@ export function App() {
             ? {
                 width: widths.left,
                 leaving: peek === "leaving",
-                onHover: onPeekHover,
-                onHold: onPeekHold,
+                onHover: leftPeek.onHover,
+                onHold: leftPeek.onHold,
               }
             : null
         }
@@ -1688,8 +1637,29 @@ export function App() {
             : null
         }
       />
+      {/* Before the panel, so it hears which agent Think shows from the start. */}
+      {folder ? (
+        <RightRail
+          open={open.right}
+          peek={rightPeek.state === "on" && !open.right}
+          onToggle={() => {
+            toggle("right");
+          }}
+          onHover={rightPeek.onHover}
+        />
+      ) : null}
       <RightSidebar
-        hidden={!open.right || !folder}
+        hidden={!(open.right || rightPeek.state !== "off") || !folder}
+        peek={
+          !open.right && rightPeek.state !== "off"
+            ? {
+                width: widths.right,
+                leaving: rightPeek.state === "leaving",
+                onHover: rightPeek.onHover,
+                onHold: rightPeek.onHold,
+              }
+            : null
+        }
         think={
           selected === SYSTEM_TAB ? (
             // The system's map fills this with recent tasks, a line's calls and its repos.
@@ -1747,27 +1717,29 @@ export function App() {
           className="peek-edge"
           aria-hidden="true"
           onMouseEnter={() => {
-            onPeekHover(true);
+            leftPeek.onHover(true);
           }}
           onMouseLeave={() => {
-            onPeekHover(false);
+            leftPeek.onHover(false);
           }}
         />
       ) : null}
-      {open.left ? (
+      {open.left || (folder && peek === "on") ? (
         <Resizer
           side="left"
           width={widths.left}
           offset={48 + widths.left}
           onChange={setWidth("left")}
+          peek={open.left ? null : leftPeek}
         />
       ) : null}
-      {open.right ? (
+      {open.right || (folder && rightPeek.state === "on") ? (
         <Resizer
           side="right"
           width={widths.right}
           offset={widths.right}
           onChange={setWidth("right")}
+          peek={open.right ? null : rightPeek}
         />
       ) : null}
       {tourStep !== null ? (

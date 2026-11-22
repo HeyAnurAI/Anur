@@ -25,15 +25,7 @@ import {
   type Tab,
   type Tabs,
 } from "../layout/tabs.ts";
-import {
-  ChevronDownIcon,
-  GitHubIcon,
-  CloseIcon,
-  DocIcon,
-  PlusIcon,
-  SidebarRightIcon,
-  AnurIcon,
-} from "./Icons.tsx";
+import { ChevronDownIcon, GitHubIcon, CloseIcon, DocIcon, PlusIcon, AnurIcon } from "./Icons.tsx";
 
 const COLOR_NAMES: Record<Group["color"], string> = {
   blue: "Blue",
@@ -56,12 +48,9 @@ type Drag = {
 
 /**
  * 3. Tab bar: the files toggle, tabs, then Map and Page (Map first, as docs open
- * in it by default), and the section
- * panel toggle. Tabs drag to move, pin to the left, and gather in groups.
+ * in it by default). Tabs drag to move, pin to the left, and gather in groups.
  */
 export function TabBar({
-  open,
-  onToggle,
   tabs,
   onChange,
   onSelectTab,
@@ -73,8 +62,6 @@ export function TabBar({
   space = true,
   onAsk,
 }: {
-  open: Record<"left" | "right", boolean>;
-  onToggle: (side: "left" | "right") => void;
   tabs: Tabs;
   onChange: (change: (t: Tabs) => Tabs) => void;
   onSelectTab: (id: string) => void;
@@ -416,18 +403,6 @@ export function TabBar({
             }}
           >
             <AnurIcon />
-          </button>
-          <button
-            className="icon-button"
-            type="button"
-            aria-label={open.right ? "Hide the section panel" : "Show the section panel"}
-            aria-pressed={open.right}
-            title={open.right ? "Hide the section panel (⌥⌘\\)" : "Show the section panel (⌥⌘\\)"}
-            onClick={() => {
-              onToggle("right");
-            }}
-          >
-            <SidebarRightIcon />
           </button>
         </>
       ) : null}

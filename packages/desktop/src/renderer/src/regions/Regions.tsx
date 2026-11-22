@@ -5,6 +5,7 @@ import type { SectionTree } from "@anur/core";
 import type { AgentStatus, FolderState } from "../../../shared/ipc-contract.ts";
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
+import { AgentMark } from "./AgentMark.tsx";
 import { FileTree, type FileActions, type MakeRequest } from "./FileTree.tsx";
 import { OpenFromButtons, PluginStatusItem, usePluginStatuses } from "./PluginUI.tsx";
 import { SpaceList, SpaceSwitcher } from "./Spaces.tsx";
@@ -803,16 +804,111 @@ export function OutlinePanel({
 }
 
 /** 5. Right sidebar: Think, on the section in focus. */
+/**
+ * The rail on the window's right, the section panel's edge left out when it
+ * closes: the agent's mark docks the panel, or hides it when docked; hovered anywhere, the panel floats over the page.
+ */
+export function RightRail({
+  open,
+  peek,
+  onToggle,
+  onHover,
+}: {
+  /** Docked: the panel stays open beside the page. */
+  open: boolean;
+  /** Undocked, the panel floating over the page while hovered. */
+  peek: boolean;
+  onToggle: () => void;
+  onHover: (over: boolean) => void;
+}) {
+  const agent = useShownAgent();
+  return (
+    <nav
+      className={`right-rail${open || peek ? " joined" : ""}`}
+      aria-label="Right rail"
+      onMouseEnter={() => {
+        onHover(true);
+      }}
+      onMouseLeave={() => {
+        onHover(false);
+      }}
+    >
+      <button
+        className={`ribbon-button${open ? " pressed" : peek ? " peeking" : ""}`}
+        type="button"
+        aria-label={open ? "Hide the section panel" : "Keep the section panel open"}
+        aria-pressed={open}
+        title={open ? "Hide the section panel (⌥⌘\\)" : "Keep the section panel open (⌥⌘\\)"}
+        onClick={onToggle}
+      >
+        {agent ? <AgentMark agent={agent} /> : null}
+      </button>
+    </nav>
+  );
+}
+
+/** The agent Think is working with: the open thread's, or the one picked for a new thread, else the default. */
+function useShownAgent(): AgentId | null {
+  const [agent, setAgent] = useState<AgentId | null>(null);
+  useEffect(() => {
+    let shown = false;
+    const onShown = (e: Event) => {
+      shown = true;
+      setAgent((e as CustomEvent<{ agent: AgentId }>).detail.agent);
+    };
+    window.addEventListener("anur:agent-shown", onShown);
+    void anur.call("agent:status", { connect: false }).then((s) => {
+      if (!shown) setAgent(s.id);
+    });
+    return () => {
+      window.removeEventListener("anur:agent-shown", onShown);
+    };
+  }, []);
+  return agent;
+}
+
 export function RightSidebar({
   hidden,
   think,
+  peek = null,
 }: {
   hidden: boolean;
+  /** Undocked and hovered: the panel floats over the page at this width. */
+  peek?: {
+    width: number;
+    /** Sliding away. */
+    leaving: boolean;
+    onHover: (over: boolean) => void;
+    /** Dragging from it: it stays until the drag ends. */
+    onHold: (hold: boolean) => void;
+  } | null;
   /** Think for a doc; for the system, a slot its map fills with what's clicked. */
   think: React.ReactNode;
 }) {
   return (
-    <aside className="right-sidebar" aria-label="Think" hidden={hidden}>
+    <aside
+      className={`right-sidebar${peek ? ` peek${peek.leaving ? " leaving" : ""}` : ""}`}
+      // Across its 0-wide column and the rail: it spills left over the page.
+      style={
+        peek
+          ? { width: peek.width, marginLeft: `calc(var(--rail) - ${String(peek.width)}px)` }
+          : undefined
+      }
+      aria-label="Think"
+      hidden={hidden}
+      onMouseEnter={() => {
+        peek?.onHover(true);
+      }}
+      onMouseLeave={() => {
+        peek?.onHover(false);
+      }}
+      onDragStartCapture={() => {
+        peek?.onHold(true);
+      }}
+      onDragEndCapture={() => {
+        peek?.onHold(false);
+      }}
+    >
       <div className="right-main">{think}</div>
     </aside>
   );
