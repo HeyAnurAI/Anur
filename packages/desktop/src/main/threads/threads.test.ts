@@ -7,6 +7,7 @@ import type { ToHost, ToMain } from "../../agent/protocol.ts";
 import { SectionVersions } from "../folder/versions.ts";
 import { HomeVersions } from "../folder/home-versions.ts";
 import { anurHomeOf } from "../folder/carry-doc.ts";
+import { tidyGone } from "../folder/orphans.ts";
 import { execFileSync } from "node:child_process";
 import type { AgentHub } from "./hub.ts";
 import { markDisputes } from "./findings.ts";
@@ -892,6 +893,44 @@ describe("Threads", () => {
     const item =
       shown?.kind === "thread" ? shown.thread.items.find((i) => i.kind === "finding") : null;
     expect(item?.kind === "finding" ? item.status : null).toBe("kept");
+  });
+
+  it("tidies headings gone outside Anur: threads move to the doc, history alone goes", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "anur-threads-gone-"));
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const versions = new SectionVersions(folder, "dev1");
+    await versions.opened("plan.md", DOC);
+    const { hub, reply } = fakeHub();
+    threads = new Threads({
+      folder,
+      device: "dev1",
+      appSupport: path.join(folder, "..", `${path.basename(folder)}-support`),
+      hub,
+      hookScript: "/x/hook.js",
+      node: "/x/node",
+      locate: (rel, text) => versions.locate(rel, text),
+      emit: () => undefined,
+      previewsChanged: () => undefined,
+      defaultAgent: () => "claude-code",
+    });
+    const r = await threads.start("plan.md", DOC, risks, "Is the host tested?");
+    if (r.kind !== "started") throw new Error(r.reason);
+    await reply(r.thread.id, "No.");
+    // A pull drops Risks (with its thread) and Budget (its history only).
+    const after = "# Plan\n\nShip in March.\n\n## Launch\n\nLaunch in spring.\n";
+    await writeFile(path.join(folder, "plan.md"), after);
+    await versions.outside("plan.md", after);
+    const before = await versions.orphansOf("plan.md");
+    expect(before.map((o) => o.path.at(-1)).sort()).toEqual(["Budget", "Risks"]);
+    expect(await tidyGone(versions, threads, "plan.md", after)).toBe(true);
+    const [moved] = await threads.list("plan.md", after);
+    expect(moved?.path).toEqual(["Plan"]);
+    // Nothing is left to show: Budget's history is gone, Risks is part of the doc now.
+    const left = await versions.orphansOf("plan.md");
+    expect(left.filter((o) => o.history)).toEqual([]);
+    expect(left.map((o) => o.path.at(-1))).not.toContain("Risks");
+    // Tidied again, nothing more to do.
+    expect(await tidyGone(versions, threads, "plan.md", after)).toBe(false);
   });
 
   it("brings a doc's threads along when it's copied into another Anur folder", async () => {

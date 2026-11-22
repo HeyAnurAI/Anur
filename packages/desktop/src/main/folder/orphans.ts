@@ -1,7 +1,8 @@
+import { subtreeText, type SectionId, type SectionTree } from "@anur/core";
+
 /**
- * The orphaned list (11.1): which live section a gone one most likely
- * became, by its heading and its last text. A suggestion only; the person
- * picks before anything moves.
+ * Headings gone from a doc (11.1): which live section a gone one most likely
+ * became, by its heading and its last text, and the tidy that follows.
  */
 
 const words = (text: string) =>
@@ -68,4 +69,46 @@ export function suggestMatch(
     if (!best || score > best.score) best = { i, score };
   }
   return best && best.score >= SUGGEST_MIN ? best.i : null;
+}
+
+type Gone = { id: SectionId; path: string[]; text: string | null; history: boolean };
+
+/**
+ * Tidy a doc's gone headings, without asking: one with only its history is
+ * forgotten; one with threads has them moved to the section it most likely
+ * became, else to the doc's title. True when threads moved.
+ */
+export async function tidyGone(
+  v: {
+    orphansOf(rel: string): Promise<Gone[]>;
+    locate(rel: string, text: string): Promise<{ tree: SectionTree; ids: SectionId[] } | null>;
+    reattach(rel: string, orphan: SectionId, onto: SectionId): Promise<void>;
+    forget(rel: string, section: SectionId): Promise<void>;
+  },
+  t: {
+    sectionsOfThreads(rel: string, text: string): Promise<{ section: string }[]>;
+    forgetSection(rel: string, text: string, section: SectionId): Promise<void>;
+  },
+  rel: string,
+  text: string,
+): Promise<boolean> {
+  const gone = await v.orphansOf(rel);
+  if (gone.length === 0) return false;
+  const at = await v.locate(rel, text);
+  if (!at) return false;
+  const threads = await t.sectionsOfThreads(rel, text);
+  const live = at.tree.sections.map((s) => ({ path: s.path, text: subtreeText(text, s) }));
+  let moved = false;
+  for (const o of gone) {
+    if (threads.some((x) => x.section === o.id)) {
+      const onto = at.ids[suggestMatch(o, live) ?? 0];
+      if (!onto) continue;
+      await v.reattach(rel, o.id, onto);
+      moved = true;
+    } else if (o.history) {
+      await t.forgetSection(rel, text, o.id);
+      await v.forget(rel, o.id);
+    }
+  }
+  return moved;
 }
