@@ -55,8 +55,14 @@ const STALL_MS = 3000;
 function watchPaint(): void {
   let asked: number | null = null;
   let stalled = false;
+  let ticked = performance.now();
   setInterval(() => {
     const now = performance.now();
+    // This timer itself came late: Chromium slows timers in a window behind
+    // others, so no frame isn't a stall. Start the clock again.
+    const late = now - ticked > 2500;
+    ticked = now;
+    if (late && asked !== null && !stalled) asked = now;
     if (asked === null) {
       asked = now;
       requestAnimationFrame(() => {
@@ -98,6 +104,15 @@ function what(el: Element | null): string {
  * start, the sign of a window busy with something else.
  */
 function watchSlowInput(): void {
+  // When the page last went hidden or visible: a click while Chromium thinks
+  // the window is hidden is never drawn, though macOS shows the window.
+  const changes: { at: number; hidden: boolean }[] = [];
+  document.addEventListener("visibilitychange", () => {
+    changes.push({ at: performance.now(), hidden: document.visibilityState === "hidden" });
+    if (changes.length > 20) changes.shift();
+  });
+  const hiddenAt = (t: number) =>
+    changes.filter((c) => c.at <= t).at(-1)?.hidden ?? document.visibilityState === "hidden";
   try {
     new PerformanceObserver((list) => {
       for (const e of list.getEntries() as (PerformanceEntry & {
@@ -108,7 +123,7 @@ function watchSlowInput(): void {
         if (!e.interactionId || e.duration < 500) continue;
         const waited = Math.round(e.processingStart - e.startTime);
         slow(
-          `${e.name} on ${what(e.target ?? null)} took ${String(Math.round(e.duration))} ms${waited >= 100 ? `, ${String(waited)} ms before it could start` : ""}`,
+          `${e.name} on ${what(e.target ?? null)} took ${String(Math.round(e.duration))} ms${waited >= 100 ? `, ${String(waited)} ms before it could start` : ""}${hiddenAt(e.startTime) ? ", page hidden" : ""}`,
         );
       }
     }).observe({

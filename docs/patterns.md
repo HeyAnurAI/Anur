@@ -51,8 +51,10 @@ renderer  Think.tsx ──IPC──▶ main  threads/threads.ts   one per folder
 ## Reading a freeze in the log
 
 - `[slow]` lines in `main.log` are for after launch. `slow call` is a window's call to main taking 2 s or more. `main held up` is main's own timer running a second or more late. A click that took half a second or more to show is logged with how long it waited before its code could start.
-- A slow click is only logged once the window draws again, so `window hasn't drawn for 3 s; its code still runs` is logged as the stall happens, and `window drew again after N s` when it ends.
-- Clicks that start promptly but take seconds to show, with no `window held up` line, mean the page's code is fine and its drawing is stuck. Look at the `memory:` line beside them: swap nearly full on an 8 GB Mac is the usual cause.
+- A slow click is only logged once the window draws again, so `window hasn't drawn for 3 s; its code still runs` is logged as the stall happens, and `window drew again after N s` when it ends. A window behind others has its timers slowed by Chromium, so the watcher starts its clock again then rather than calling it a stall.
+- Each stall or slow click is followed by the window's state: focused, visible, which display and its refresh rate, which window is in front, and the GPU process's CPU.
+- Clicks that start promptly but take seconds to show, with no `window held up` line, mean the page's code is fine and its drawing is stuck. Look at the `memory:` line beside them: swap nearly full on an 8 GB Mac was the cause once (PR 386).
+- `, page hidden` on a slow click means Chromium thought the window was hidden then, so it drew nothing. Check whether macOS agreed: `/usr/bin/log show --start "<time>" --end "<time>" --style compact --predicate 'subsystem == "com.apple.FuseBoard"'` lists each window going `hidden`, `occluded` or `visible`. On 2026-11-22 macOS had the window visible during a freeze, and drawing came back the moment a window switch flipped its state. The suspect is Chromium's own occlusion guess (`MacWebContentsOcclusion`), with Anur's windows sharing one frame.
 - Menus and dialogs (`PERSON_PACED` in `main/session-watch.ts`) stay open as long as the person leaves them, so they're never logged as slow.
 
 ## Checking a change in the real app

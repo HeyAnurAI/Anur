@@ -1132,6 +1132,7 @@ async function openFolderIn(win: BrowserWindow, folder: string): Promise<OpenOut
     }
     target.setTitle(outcome.folder.name);
     target.setRepresentedFilename(outcome.folder.path);
+    logLine("info", `window ${String(id)}`, `opened ${outcome.folder.name}`);
     send(target, "folder:changed", outcome.folder);
     void refreshDockMenu();
     void refreshAppMenu();
@@ -2488,6 +2489,9 @@ const handlers: { [C in Channel]: Handler<C> } = {
   },
   "app:slow": ({ text }, { webContentsId }) => {
     logLine("warn", "slow", `${text} (window ${String(webContentsId)}, ${app.getVersion()})`);
+    const win = windows.get(webContentsId);
+    if (win && /hasn't drawn|drew again| took \d/.test(text))
+      logLine("warn", "slow", windowState(win));
     logMemory();
     return {};
   },
@@ -2732,6 +2736,11 @@ function createWindow(): BrowserWindow {
   const id = win.webContents.id;
   windows.set(id, win);
   senders.add(id);
+  // The title is the space's name, set by main: the page's own <title> loading
+  // later turned reopened windows back into "Anur".
+  win.on("page-title-updated", (e) => {
+    e.preventDefault();
+  });
   // A two-finger swipe goes back and forward, as in Chrome (when the Mac's trackpad allows it).
   win.on("swipe", (_e, direction) => {
     if (direction === "right") send(win, "app:command", { command: "back" });
@@ -2792,6 +2801,21 @@ function createWindow(): BrowserWindow {
   if (devUrl) void win.loadURL(devUrl + hash);
   else void win.loadFile(path.join(here, "..", "renderer", "index.html"), { hash: hash.slice(1) });
   return win;
+}
+
+/** A window at a stall: whether macOS has it in front, where, and how busy the GPU process is. */
+function windowState(win: BrowserWindow): string {
+  const shown = screen.getDisplayMatching(win.getBounds());
+  const all = screen.getAllDisplays();
+  const gpu = app.getAppMetrics().find((m) => m.type === "GPU");
+  const yes = (b: boolean) => (b ? "yes" : "no");
+  return [
+    `window ${String(win.webContents.id)} (${win.getTitle()})`,
+    `focused ${yes(win.isFocused())}, visible ${yes(win.isVisible())}, minimised ${yes(win.isMinimized())}`,
+    `display ${String(all.findIndex((d) => d.id === shown.id) + 1)} of ${String(all.length)} at ${String(shown.displayFrequency)} Hz`,
+    `front window ${String(BrowserWindow.getFocusedWindow()?.webContents.id ?? "none")}`,
+    `GPU process ${gpu ? `${String(Math.round(gpu.cpu.percentCPUUsage))}% CPU` : "not found"}`,
+  ].join("; ");
 }
 
 function focusedOrNew(): BrowserWindow {

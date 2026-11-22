@@ -21,6 +21,8 @@ export const PERSON_PACED: ReadonlySet<string> = new Set([
   "menu:popup",
   "open-from:open",
   "inputs:pick-files",
+  "folder:choose",
+  "folder:new",
 ]);
 
 type Call = { channel: string; where: string; start: number; warned: boolean };
