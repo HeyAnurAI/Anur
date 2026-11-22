@@ -1724,6 +1724,165 @@ export const MAP_SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "map-drop-between",
+    about:
+      "A box dragged between another parent's children goes there, at that place: a dashed copy in the gap, the two parting; the middle of a box still means under it",
+    folder: {
+      open: "Plan.md",
+      files: {
+        "Plan.md":
+          "# Plan\n\n## Growth\n\n### Referrals\n\n### Ads\n\nPaid ads.\n\n### SEO\n\n## Pricing\n\n### Free\n\n### Paid\n\n## Risks\n",
+      },
+    },
+    async run(s, check) {
+      const outline = (t: string) =>
+        [...t.matchAll(/^(#{1,6}) (.+)$/gm)].map((m) => `${m[1] ?? ""} ${m[2] ?? ""}`);
+      const drag = async (
+        name: string,
+        to: (r: Awaited<ReturnType<typeof sectionRects>>) => { x: number; y: number } | null,
+        during?: () => Promise<void>,
+      ) => {
+        await s.win.mouse.move(5, 5);
+        await s.win.waitForTimeout(500);
+        const rects = await sectionRects(s);
+        const box = rects.find((r) => r.name === name);
+        const at = to(rects);
+        if (!box || !at) return false;
+        const from = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+        await s.win.mouse.move(from.x, from.y);
+        await s.win.mouse.down();
+        for (let i = 1; i <= 14; i++)
+          await s.win.mouse.move(
+            from.x + ((at.x - from.x) * i) / 14,
+            from.y + ((at.y - from.y) * i) / 14,
+          );
+        await s.win.waitForTimeout(300);
+        await during?.();
+        await s.win.mouse.up();
+        await s.win.waitForTimeout(1500);
+        return true;
+      };
+      const centre = (r: { x: number; y: number; w: number; h: number }) => ({
+        x: r.x + r.w / 2,
+        y: r.y + r.h / 2,
+      });
+
+      let ghost = 0;
+      let ring = -1;
+      let joined = 0;
+      let parted = 0;
+      const gapBefore = await (async () => {
+        const r = await sectionRects(s);
+        const f = r.find((x) => x.name === "Free");
+        const p = r.find((x) => x.name === "Paid");
+        return f && p ? p.y - f.y : 0;
+      })();
+      const between = (r: Awaited<ReturnType<typeof sectionRects>>) => {
+        const f = r.find((x) => x.name === "Free");
+        const p = r.find((x) => x.name === "Paid");
+        return f && p ? { x: centre(f).x, y: (centre(f).y + centre(p).y) / 2 } : null;
+      };
+      await drag("Ads", between, async () => {
+        ghost = await s.win.locator(".map-box.ghost").count();
+        ring = await s.win.locator(".map-box.drop-into").count();
+        joined = await s.win.locator(".map-edges.lifted .map-edge.joining").count();
+        const r = await sectionRects(s);
+        const f = r.find((x) => x.name === "Free");
+        const p = r.find((x) => x.name === "Paid");
+        parted = f && p ? p.y - f.y : 0;
+        await s.shot("between");
+      });
+      let t = await s.file();
+      check(
+        "ghost",
+        ghost === 1 && joined === 1,
+        "While dragging, a dashed copy shows in the gap, joined to Pricing",
+        { ghost, joined },
+      );
+      check("no-ring", ring === 0, "…and no box is ringed: it isn't going under one", ring);
+      check("parted", parted > gapBefore + 10, "Free and Paid part to make room", {
+        gapBefore,
+        parted,
+      });
+      check(
+        "dropped-between",
+        JSON.stringify(outline(t)) ===
+          JSON.stringify([
+            "# Plan",
+            "## Growth",
+            "### Referrals",
+            "### SEO",
+            "## Pricing",
+            "### Free",
+            "### Ads",
+            "### Paid",
+            "## Risks",
+          ]),
+        "Dropped, Ads goes between Free and Paid on the page",
+        outline(t),
+      );
+      check("text-follows", /### Ads\n\nPaid ads\./.test(t), "…with its text", t);
+      const parts = await s.win.locator(".map-box.ghost").count();
+      check("ghost-gone", parts === 0, "The dashed copy goes once dropped", parts);
+
+      await s.win.keyboard.press("Meta+z");
+      await s.win.waitForTimeout(1500);
+      t = await s.file();
+      check(
+        "undo",
+        JSON.stringify(outline(t)) ===
+          JSON.stringify([
+            "# Plan",
+            "## Growth",
+            "### Referrals",
+            "### Ads",
+            "### SEO",
+            "## Pricing",
+            "### Free",
+            "### Paid",
+            "## Risks",
+          ]),
+        "One ⌘Z puts it back",
+        outline(t),
+      );
+
+      // The middle of a box still means under it.
+      await drag("SEO", (r) => {
+        const p = r.find((x) => x.name === "Paid");
+        return p ? centre(p) : null;
+      });
+      t = await s.file();
+      check(
+        "into-still",
+        outline(t).join("|").includes("### Paid|#### SEO"),
+        "Dropped on the middle of Paid, SEO goes under it, as before",
+        outline(t),
+      );
+      await s.win.keyboard.press("Meta+z");
+      await s.win.waitForTimeout(1500);
+      check(
+        "undo-into",
+        !outline(await s.file()).includes("#### SEO"),
+        "…and ⌘Z right after takes that back too",
+        outline(await s.file()),
+      );
+
+      // Above the first child: before it.
+      await drag("Referrals", (r) => {
+        const f = r.find((x) => x.name === "Free");
+        return f ? { x: centre(f).x, y: f.y - f.h * 0.6 } : null;
+      });
+      t = await s.file();
+      check(
+        "before-first",
+        outline(t).join("|").includes("## Pricing|### Referrals|### Free"),
+        "Dropped just above Free, Referrals goes first under Pricing",
+        outline(t),
+      );
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
     name: "session-logs",
     about: "After launch, a slow click and main held up show in Anur's log as [slow] lines",
     folder: { open: "Plan.md", files: { "Plan.md": "# Plan\n\n## Growth\n" } },

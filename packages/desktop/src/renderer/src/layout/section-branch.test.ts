@@ -139,3 +139,49 @@ describe("copying and pasting a branch", () => {
     });
   });
 });
+
+describe("moving a branch between another parent's children (30.47)", () => {
+  it("goes before or after the sibling it was dropped by", () => {
+    const t = tree(DOC);
+    const before = moveUnder(DOC, t, at(DOC, "Ads"), at(DOC, "Pricing"), {
+      before: at(DOC, "Free"),
+      after: null,
+    });
+    if ("refused" in before) throw new Error(before.refused);
+    expect(outline(apply(DOC, before))).toEqual([
+      "# Plan",
+      "## Growth",
+      "### Referrals",
+      "## Pricing",
+      "### Ads",
+      "### Free",
+      "## Risks",
+    ]);
+    const after = moveUnder(DOC, t, at(DOC, "Referrals"), 0, {
+      before: null,
+      after: at(DOC, "Growth"),
+    });
+    if ("refused" in after) throw new Error(after.refused);
+    const out = apply(DOC, after);
+    expect(outline(out)).toEqual([
+      "# Plan",
+      "## Growth",
+      "### Ads",
+      "## Referrals",
+      "## Pricing",
+      "### Free",
+      "## Risks",
+    ]);
+    // Its text and the code block in it come along.
+    expect(out).toContain("## Referrals\n\nAsk friends.\n\n```\n# not a heading\n```");
+  });
+
+  it("refuses a sibling that isn't the new parent's", () => {
+    expect(
+      moveUnder(DOC, tree(DOC), at(DOC, "Ads"), at(DOC, "Pricing"), {
+        before: at(DOC, "Risks"),
+        after: null,
+      }),
+    ).toEqual({ refused: "That box is gone" });
+  });
+});

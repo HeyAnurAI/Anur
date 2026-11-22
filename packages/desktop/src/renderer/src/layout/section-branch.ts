@@ -66,14 +66,16 @@ export function branchText(text: string, tree: SectionTree, index: number): stri
 }
 
 /**
- * Move the section at `index`, with everything under it, to be the last
- * child of `parent`: one edit, so one undo, and the section keeps its ID.
+ * Move the section at `index`, with everything under it, under `parent`: by
+ * `place` among its children (30.47), else last. One edit, so one undo, and
+ * the section keeps its ID.
  */
 export function moveUnder(
   text: string,
   tree: SectionTree,
   index: number,
   parent: number,
+  place?: { before: number | null; after: number | null },
 ): Edit[] | Refused {
   const s = tree.sections[index];
   const p = tree.sections[parent];
@@ -81,13 +83,22 @@ export function moveUnder(
   if (index === 0 || !s.headingRange) return { refused: "The title stays where it is" };
   const branch = under(tree, s);
   if (branch.includes(p)) return { refused: "A box can't go inside itself" };
-  if (s.parent === parent && p.children.at(-1) === index) return [];
+  const sibling = place?.before ?? place?.after ?? null;
+  if (sibling === index) return [];
+  if (sibling !== null && !p.children.includes(sibling)) return { refused: "That box is gone" };
+  if (sibling === null && s.parent === parent && p.children.at(-1) === index) return [];
   const level = childLevel(tree, p);
   const by = level - s.level;
   if (Math.max(...branch.map((b) => b.level)) + by > 6) return { refused: TOO_DEEP };
   const from = s.subtreeRange.from;
   const moved = shift(text.slice(from, s.subtreeRange.to), from, branch, by);
-  const add = placed(text, p.subtreeRange.to, moved);
+  const sib = sibling === null ? undefined : tree.sections[sibling];
+  const at = !sib
+    ? p.subtreeRange.to
+    : place?.before !== null && place?.before !== undefined
+      ? sib.subtreeRange.from
+      : sib.subtreeRange.to;
+  const add = placed(text, at, moved);
   return [{ from, to: s.subtreeRange.to, insert: "" }, add];
 }
 

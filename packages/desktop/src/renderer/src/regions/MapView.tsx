@@ -13,7 +13,7 @@ import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { choiceActs } from "../layout/map-acts.ts";
 import { useTweened } from "../layout/use-tweened.ts";
-import { dropSlot } from "../layout/map-reorder.ts";
+import { dropAmong, dropSlot, type Among } from "../layout/map-reorder.ts";
 import { keysOf, mapBoxes, type ActionState, type Box, type Pos } from "../layout/map-boxes.ts";
 import { mapSkeleton } from "../layout/map-drawing.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
@@ -92,7 +92,11 @@ export function MapView({
   /** Move the section at `index` among its siblings, so the page reads as the map does. */
   onMoveSection: (index: number, place: { before: number | null; after: number | null }) => void;
   /** Move the section at `index` with everything under it to be `parent`'s last child; why not, if refused. */
-  onMoveUnder: (index: number, parent: number) => string | null;
+  onMoveUnder: (
+    index: number,
+    parent: number,
+    place?: { before: number | null; after: number | null },
+  ) => string | null;
   /** The section at `index` with everything under it, as Markdown. */
   onCopyBranch: (index: number) => string;
   /** Paste Markdown or text under the section at `parent`; why not, if refused. */
@@ -172,6 +176,8 @@ export function MapView({
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
   /** The box a dragged section would go under, ringed while it's over it. */
   const [dropInto, setDropInto] = useState<string | null>(null);
+  // Dragged between another parent's children: where it would go (30.47).
+  const [among, setAmong] = useState<Among | null>(null);
   /** A section cut with ⌘X: it moves, threads and all, where ⌘V is pressed. */
   const [cutId, setCutId] = useState<string | null>(null);
   /** Naming a new box: where it goes, and its parent when it was drawn from a box. */
@@ -479,7 +485,23 @@ export function MapView({
   );
 
   // Drawn sliding to their places, except under a drag or as the map first draws.
-  const boxes = useTweened(laid, drag !== null || !loaded);
+  const tweened = useTweened(laid, drag !== null || !loaded);
+  // Children parting to make room for a box dragged between them, with what hangs off them.
+  const boxes = useMemo(() => {
+    if (!among) return tweened;
+    const byIdT = new Map(tweened.map((b) => [b.id, b]));
+    const shift = (b: Box): number => {
+      for (let at: Box | undefined = b; at; at = at.parent ? byIdT.get(at.parent) : undefined) {
+        const d = among.part[at.id];
+        if (d !== undefined) return d;
+      }
+      return 0;
+    };
+    return tweened.map((b) => {
+      const d = shift(b);
+      return d ? { ...b, y: b.y + d } : b;
+    });
+  }, [tweened, among]);
   const byId = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes]);
   useEffect(() => {
     if (loaded && boxes.length > 0) startupMark("map drawn");
@@ -896,19 +918,21 @@ export function MapView({
 
   /** The section box a dragged one's centre is over, outside its own branch. */
   const intoBox = (b: Box, x: number, y: number): Box | null => {
-    const byIdNow = new Map(boxes.map((o) => [o.id, o]));
+    // Where the layout puts them, not where they part to under a drag: no flicker.
+    const byIdNow = new Map(laid.map((o) => [o.id, o]));
     const inBranch = (o: Box) => {
       for (let at: Box | undefined = o; at; at = at.parent ? byIdNow.get(at.parent) : undefined)
         if (at.id === b.id) return true;
       return false;
     };
     return (
-      boxes.find(
+      laid.find(
         (o) =>
           o.kind === "section" &&
           !inBranch(o) &&
           Math.abs(x - o.x) < o.w / 2 &&
-          Math.abs(y - o.y) < o.h / 2,
+          // Its middle: near its top or bottom edge is between it and the next (30.47).
+          Math.abs(y - o.y) < o.h * 0.3,
       ) ?? null
     );
   };
@@ -1007,7 +1031,9 @@ export function MapView({
       if (!moving && Math.hypot(dx, dy) < 3) return;
       moving = true;
       setDrag({ id: b.id, dx, dy });
-      setDropInto(writable ? (intoBox(b, b.x + dx, b.y + dy)?.id ?? null) : null);
+      const into = writable ? intoBox(b, b.x + dx, b.y + dy) : null;
+      setDropInto(into?.id ?? null);
+      setAmong(writable && !into ? dropAmong(laid, b.id, b.y + dy, b.x + dx) : null);
     };
     // On the window, as for a handle: a box drawn again mid-drag still hears the let-go.
     const up = (ev: PointerEvent) => {
@@ -1015,7 +1041,10 @@ export function MapView({
       window.removeEventListener("pointerup", up);
       setDrag(null);
       setDropInto(null);
+      setAmong(null);
       if (!moving) return;
+      // The map keeps the keys as the dropped box is drawn again, so ⌘Z takes it back.
+      host.current?.focus({ preventScroll: true });
       const dx = (ev.clientX - start.x) / z;
       const dy = (ev.clientY - start.y) / z;
       // Dropped onto another box: it goes under it, with everything under it.
@@ -1026,7 +1055,19 @@ export function MapView({
         else moveBoxes({ [b.id]: null }, true);
         return;
       }
-      const drop = writable ? dropSlot(boxes, b.id, b.y + dy, b.x + dx) : null;
+      // Dropped between another parent's children: it goes there, in that place.
+      const amid = writable ? dropAmong(laid, b.id, b.y + dy, b.x + dx) : null;
+      const to = amid ? laid.find((o) => o.id === amid.parent) : undefined;
+      if (amid && to) {
+        const why = onMoveUnder(b.index, to.index, amid.place);
+        if (why) setNote(why);
+        else {
+          if (amid.side) sidesKept.current.set(b.id, amid.side);
+          moveBoxes({ [b.id]: null }, true);
+        }
+        return;
+      }
+      const drop = writable ? dropSlot(laid, b.id, b.y + dy, b.x + dx) : null;
       // Reordered, it slides into its new slot; else it keeps how far it was moved.
       const was = moved[b.id] ?? { x: 0, y: 0 };
       // Dropped among those on the other side, it changes sides.
@@ -1371,9 +1412,11 @@ export function MapView({
   // Dragged over a box it would go under: a dashed copy shows in the slot it
   // would take beside that box, joined to it, so neither is hidden by the drag.
   const dragged = drag ? byId.get(drag.id) : undefined;
-  const target = dropInto ? byId.get(dropInto) : undefined;
+  const target = dropInto ? byId.get(dropInto) : among ? byId.get(among.parent) : undefined;
   const ghost = (() => {
     if (!dragged || !target) return null;
+    if (among && !dropInto)
+      return { ...among.at, w: dragged.w, h: dragged.h, heading: dragged.heading };
     const side = target.side === 0 ? (dragged.x < target.x ? -1 : 1) : target.side;
     const kids = boxes.filter(
       (o) => o.kind === "section" && o.parent === target.id && o.id !== dragged.id,

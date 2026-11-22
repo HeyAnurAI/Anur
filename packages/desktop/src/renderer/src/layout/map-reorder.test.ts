@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropSlot } from "./map-reorder.ts";
+import { dropAmong, dropSlot } from "./map-reorder.ts";
 
 const box = (
   id: string,
@@ -67,5 +67,40 @@ describe("where a dragged section lands", () => {
     expect(dropSlot(boxes, "g2", -100, 520)).toEqual({ before: 6, after: null });
     expect(dropSlot(boxes, "t", 0, 0)).toBeNull();
     expect(dropSlot(boxes, "th", 500, 520)).toBeNull();
+  });
+});
+
+describe("dropped between another parent's children (30.47)", () => {
+  // Pricing gets two children for these: p1 and p2, with room for one between.
+  const more = [
+    ...boxes,
+    box("p1", 8, 520, -20, 1, "pricing"),
+    box("p2", 9, 520, 40, 1, "pricing"),
+  ];
+
+  it("goes between them, its copy in the gap and the two parting to make room", () => {
+    const r = dropAmong(more, "g1", 10, 520);
+    expect(r?.parent).toBe("pricing");
+    expect(r?.place).toEqual({ before: 9, after: null });
+    expect(r?.at).toEqual({ x: 520, y: 10 });
+    // 20 between them, 76 needed: each side moves 28.
+    expect(r?.part).toEqual({ p1: -28, p2: 28 });
+  });
+
+  it("goes after the last, below it", () => {
+    expect(dropAmong(more, "g1", 90, 520)?.place).toEqual({ before: null, after: 9 });
+  });
+
+  it("is nothing away from any column, or among its own siblings", () => {
+    expect(dropAmong(more, "g1", 10, 800)).toBeNull();
+    expect(dropAmong(more, "g1", -60, 520)).toBeNull();
+  });
+
+  it("goes among the title's children, on the side it was dropped, the left read bottom up", () => {
+    // Between Audience (above) and Launch steps (below), on the left: before Audience on the page.
+    const r = dropAmong(more, "g2", 0, -300);
+    expect(r?.parent).toBe("t");
+    expect(r?.side).toBe(-1);
+    expect(r?.place).toEqual({ before: 5, after: null });
   });
 });
