@@ -64,6 +64,10 @@ describe("what's slow after launch", () => {
     at(12_000);
     w.beat(2000);
     w.end(menu);
+    // Choosing a folder is a dialog too: 7 s spent picking isn't a slow call.
+    const picking = w.begin("folder:choose", "window 1");
+    at(19_000);
+    w.end(picking);
     expect(lines).toEqual([]);
   });
 });
