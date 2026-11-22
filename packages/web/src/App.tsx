@@ -1,0 +1,319 @@
+import { redo, undo } from "@codemirror/commands";
+import appIcon from "../../../brand/app-icon-1024.png";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { FILE } from "./agent-changes.ts";
+import { openLink } from "./bridge.ts";
+import { Panel } from "./Panel.tsx";
+import { Connect } from "./Connect.tsx";
+import type { Link } from "./connection.ts";
+import type { Act, Session, Shown } from "./session.ts";
+import * as edits from "./shared.ts";
+import { FirstQuestion, MapView } from "./shared-ui.ts";
+
+function status(link: Link): string {
+  if (link.kind === "on" && link.agent === "ready") return "Claude Code connected";
+  if (link.kind === "connecting") return "Connecting…";
+  if (link.kind === "blocked") return "Blocked by Chrome";
+  if (link.kind === "away") return "Helper not running";
+  if (link.kind === "on") return link.agent === "missing" ? "No Claude Code" : "Not signed in";
+  return "Connect your agent";
+}
+
+function download(text: string, title: string) {
+  const a = document.createElement("a");
+  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+  a.href = url;
+  a.download = `${title.replace(/[\\/:*?"<>|]/g, " ").trim() || "Map"}.md`;
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 10_000);
+}
+
+function TheMap({
+  session,
+  shown,
+  notify,
+}: {
+  session: Session;
+  shown: Shown;
+  notify: (text: string) => void;
+}) {
+  const { tree } = shown;
+  const fresh = useCallback(() => {
+    const v = session.view();
+    return v && tree ? edits.asTyped(v, tree, FILE) : null;
+  }, [session, tree]);
+  const page = useCallback(() => session.view(), [session]);
+  const docText = useCallback(() => session.get().text ?? "", [session]);
+  if (!tree) return null;
+  const step = (run: typeof undo) => () => {
+    const v = session.view();
+    if (v) run(v);
+  };
+  return (
+    <MapView
+      key={shown.map}
+      docPath={FILE}
+      tree={tree}
+      docText={docText}
+      selected={shown.selected}
+      onSelect={(i) => {
+        session.select(i);
+      }}
+      onAddSection={(parent, name, by) => {
+        const f = fresh();
+        return f && edits.addBox(f, parent, name, by);
+      }}
+      onDelete={(i) => {
+        const f = fresh();
+        return f ? edits.deleteBox(f, i) : "failed";
+      }}
+      onRename={(i, name) => {
+        const f = fresh();
+        if (f) edits.renameBox(f, i, name);
+      }}
+      onMoveSection={(i, place) => {
+        const f = fresh();
+        if (f) edits.moveBox(f, i, place);
+      }}
+      onMoveUnder={(i, parent, place) => {
+        const f = fresh();
+        return f ? edits.moveBoxUnder(f, i, parent, place) : edits.GONE;
+      }}
+      onCopyBranch={(i) => {
+        const f = fresh();
+        return f ? edits.copyBox(f, i) : "";
+      }}
+      onPasteBranch={(parent, md) => {
+        const f = fresh();
+        return f ? edits.pasteBox(f, parent, md) : edits.GONE;
+      }}
+      page={page}
+      onOpenLink={(link) => {
+        if (link.kind !== "href" || !openLink(link.href))
+          notify("Only web links open in the web map.");
+      }}
+      notify={notify}
+      onUndo={step(undo)}
+      onRedo={step(redo)}
+      writable
+      docs={[]}
+    />
+  );
+}
+
+export function App({ session }: { session: Session }) {
+  const shown = useSyncExternalStore(session.subscribe, session.get);
+  const [connecting, setConnecting] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const { text, tree, link } = shown;
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => {
+      setNotice(null);
+    }, 6000);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [notice]);
+
+  useEffect(() => {
+    const connect = () => {
+      setConnecting(true);
+    };
+    const focusBox = () => {
+      session.openThread(null);
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLTextAreaElement>(".web-chat .think-input")?.focus();
+      });
+    };
+    const act = (e: Event) => {
+      const { index, purpose } = (e as CustomEvent<{ index: number; purpose: "build" | "check" }>)
+        .detail;
+      session.select(index);
+      const name = session.get().tree?.sections[index]?.path.at(-1) ?? "";
+      const problem =
+        purpose === "build"
+          ? session.askOn(
+              index,
+              `Do it: ${name}`,
+              "Do what this box says, as far as you can on the map.",
+            )
+          : session.askOn(
+              index,
+              `Fact-check: ${name}`,
+              "Fact-check what this box says against the map and what you know, changing nothing.",
+            );
+      if (problem) setNotice(problem);
+    };
+    const openThread = (e: Event) => {
+      session.openThread((e as CustomEvent<{ thread: string }>).detail.thread);
+    };
+    const choice = (e: Event) => {
+      const { option, act } = (e as CustomEvent<{ option: string; act: Act }>).detail;
+      const problem = session.choose(option, act);
+      if (problem) setNotice(problem);
+    };
+    const check = () => {
+      session.checkAgent();
+    };
+    // The shared components ask by these events, as on the desktop.
+    window.addEventListener("anur:open-settings", connect);
+    window.addEventListener("anur:map-new-thread", focusBox);
+    window.addEventListener("anur:open-thread", openThread);
+    window.addEventListener("anur:map-choice", choice);
+    window.addEventListener("anur:map-section-action", act);
+    window.addEventListener("focus", check);
+    return () => {
+      window.removeEventListener("anur:open-settings", connect);
+      window.removeEventListener("anur:map-new-thread", focusBox);
+      window.removeEventListener("anur:open-thread", openThread);
+      window.removeEventListener("anur:map-choice", choice);
+      window.removeEventListener("anur:map-section-action", act);
+      window.removeEventListener("focus", check);
+    };
+  }, [session]);
+
+  const title = tree?.sections[0]?.path[0] ?? "";
+  useEffect(() => {
+    document.title = title ? `${title} · Anur` : "Anur map";
+  }, [title]);
+  const on = link.kind === "on" && link.agent === "ready";
+
+  return (
+    <div className="web-shell">
+      <header className="web-bar">
+        <img className="web-mark" src={appIcon} alt="" width={24} height={24} />
+        <span className="web-name truncate">{title || "Anur"}</span>
+        <button
+          type="button"
+          className="web-status"
+          onClick={() => {
+            setConnecting(true);
+          }}
+        >
+          <i className={on ? "on" : ""} />
+          {status(link)}
+        </button>
+        {text === null ? null : (
+          <>
+            <button
+              type="button"
+              className="settings-button"
+              onClick={() => {
+                download(text, title);
+              }}
+            >
+              Download
+            </button>
+            <button
+              type="button"
+              className="settings-button"
+              onClick={() => {
+                setReplacing(true);
+              }}
+            >
+              New map
+            </button>
+          </>
+        )}
+      </header>
+      {shown.saveFailed ? (
+        <p className="web-banner" role="alert">
+          This browser couldn&apos;t save the map. Download it before you close the tab.
+        </p>
+      ) : null}
+      <main className="web-main">
+        <div className="web-center">
+          {text === null ? (
+            <FirstQuestion
+              key={shown.map}
+              first={false}
+              draftKey="web-first"
+              onByHand={() => {
+                session.byHand();
+              }}
+              onAsk={({ question }) => Promise.resolve(session.ask(question))}
+            />
+          ) : (
+            <TheMap session={session} shown={shown} notify={setNotice} />
+          )}
+        </div>
+        {text === null ? null : (
+          <Panel
+            session={session}
+            shown={shown}
+            notify={setNotice}
+            onConnect={() => {
+              setConnecting(true);
+            }}
+          />
+        )}
+      </main>
+      {notice ? (
+        <p className="web-notice" role="status">
+          {notice}
+        </p>
+      ) : null}
+      {connecting ? (
+        <Connect
+          link={link}
+          onCheck={() => {
+            session.checkAgent();
+          }}
+          onClose={() => {
+            setConnecting(false);
+          }}
+        />
+      ) : null}
+      {replacing && text !== null ? (
+        <dialog
+          className="web-dialog"
+          aria-label="Start a new map"
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onClose={() => {
+            setReplacing(false);
+          }}
+        >
+          <h2>Start a new map?</h2>
+          <p>This browser keeps one map. “{title}” and its threads will be deleted.</p>
+          <div className="web-dialog-foot">
+            <button
+              type="button"
+              className="settings-button"
+              onClick={() => {
+                setReplacing(false);
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="settings-button"
+              onClick={() => {
+                download(text, title);
+              }}
+            >
+              Download first
+            </button>
+            <button
+              type="button"
+              className="settings-button primary"
+              onClick={() => {
+                setReplacing(false);
+                session.clear();
+              }}
+            >
+              Start new
+            </button>
+          </div>
+        </dialog>
+      ) : null}
+    </div>
+  );
+}

@@ -451,3 +451,14 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - Restart never depends on the network: no answer, or a failed download, restarts into the version already waiting.
 - "Ready" means the Mac installer holds the update. electron-updater says downloaded earlier, and a restart then would install the older one under the newer one's notes.
 - The installer is given one local feed address per run (`squirrel-feed.ts`). electron-updater gives a new one per download, and Squirrel.Mac then deletes the update it was holding.
+
+## The map on the web reuses the desktop's map
+
+- `packages/web` is one map in the browser and `packages/helper` runs the person's own Claude Code on their Mac (2026-11-22, a demo). No account and no server of ours: the page is static.
+- The page imports the map from `packages/desktop` through `src/shared.ts` and `src/shared-ui.ts`, and answers `window.anur` itself. The map's edits are in `layout/map-edits.ts`, used by both. These move to `packages/map` before the web map ships.
+- The page is the only writer of its map: the agent's tools are carried out there, each call one undo step, all of it or none.
+- The helper answers one origin holding a one-time code or the token it was traded for, checks the Host, and resumes only sessions it made. Any website can reach a loopback port.
+- The agent gets the map's tools and no others: no files, shell, web, settings or connectors. A shared link or pasted text must not be able to act on the Mac.
+- Threads and options are the desktop's (2026-11-22): the page hands its threads to `MapView` as `ThreadView`s, so options hang on the map as they do in the app. Each thread has its own session.
+- The helper runs the installed `claude` directly, not the Agent SDK, and never reads or passes on a sign-in.
+- The page allows no outside images or requests, so what an agent writes can't send the map anywhere.

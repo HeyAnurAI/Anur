@@ -61,7 +61,7 @@ export default defineConfig(
   },
   {
     // The renderer is sandboxed with no Node: it reaches everything through the preload.
-    files: ["packages/desktop/src/renderer/**/*.{ts,tsx}"],
+    files: ["packages/desktop/src/renderer/**/*.{ts,tsx}", "packages/web/src/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": [
         "error",
