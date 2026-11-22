@@ -107,7 +107,7 @@ export function ThreadList({
           >
             {showSection ? (
               <span className="think-thread-where">
-                {t.path ? t.path.at(-1) : "A section that's gone"}
+                {t.path ? t.path.at(-1) : "A box that's gone"}
               </span>
             ) : null}
             <span className="think-thread-top">

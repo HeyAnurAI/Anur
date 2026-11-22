@@ -748,7 +748,7 @@ export function Think({
       const target = a.path ?? from.path;
       const node = tree?.sections.find((x) => target && samePath(target, x.path));
       if (!docPath || !node) {
-        setError("That action's section is gone.");
+        setError("That action's box is gone.");
         return false;
       }
       const key = `${from.id}:${a.id}`;
@@ -931,7 +931,7 @@ export function Think({
     const main = page();
     const section = tree?.sections.find((x) => t.path && samePath(t.path, x.path));
     if (!main || !docPath || !section) {
-      setError("This thread's section is gone, so the option has nowhere to go.");
+      setError("This thread's box is gone, so the option has nowhere to go.");
       return;
     }
     // A decision with its own name goes under a subsection of that name:
@@ -961,7 +961,7 @@ export function Think({
             "subsection",
           );
       if (!ok) {
-        setError("This thread's section is gone, so the option has nowhere to go.");
+        setError("This thread's box is gone, so the option has nowhere to go.");
         return;
       }
       shownUsed(t.id, option.id);
@@ -995,7 +995,7 @@ export function Think({
       }
     }
     if (!putOption(main, docPath.split("/").pop() ?? docPath, node, put, mode, picked)) {
-      setError("This thread's section is gone, so the option has nowhere to go.");
+      setError("This thread's box is gone, so the option has nowhere to go.");
       return;
     }
     shownUsed(t.id, option.id);
@@ -1074,7 +1074,7 @@ export function Think({
     const main = page();
     const node = tree?.sections.find((x) => t.path && samePath(t.path, x.path));
     if (!main || !node) {
-      setError("This thread's section is gone, so the reply has nowhere to go.");
+      setError("This thread's box is gone, so the reply has nowhere to go.");
       return;
     }
     const at = node.ownRange.to;
@@ -1201,7 +1201,7 @@ export function Think({
               <button
                 type="button"
                 className="think-where"
-                title="Show this section on the page"
+                title="Show this box on the page"
                 onClick={() => {
                   const i = tree.sections.findIndex((x) => samePath(thread.path, x.path));
                   if (i >= 0) onJump(i);
@@ -1234,8 +1234,8 @@ export function Think({
                 aria-label={thread.closed ? "Reopen" : "Close thread"}
                 title={
                   thread.closed
-                    ? "Show it with this section's threads again"
-                    : "Close: hide it from this section's threads; nothing is deleted"
+                    ? "Show it with this box's threads again"
+                    : "Close: hide it from this box's threads; nothing is deleted"
                 }
                 disabled={thread.busy}
                 onClick={() => {
@@ -2423,13 +2423,13 @@ export function Think({
               <span className="think-needs-dot" aria-label="Some need you" />
             ) : null}
           </summary>
-          {[...new Set(elsewhere.map((t) => t.path?.join(" > ") ?? "A section that's gone"))].map(
+          {[...new Set(elsewhere.map((t) => t.path?.join(" > ") ?? "A box that's gone"))].map(
             (where) => (
               <div key={where} className="think-elsewhere-group">
                 <div className="think-elsewhere-where">{where.split(" > ").at(-1)}</div>
                 <ThreadList
                   threads={elsewhere.filter(
-                    (t) => (t.path?.join(" > ") ?? "A section that's gone") === where,
+                    (t) => (t.path?.join(" > ") ?? "A box that's gone") === where,
                   )}
                   onOpen={setOpen}
                 />

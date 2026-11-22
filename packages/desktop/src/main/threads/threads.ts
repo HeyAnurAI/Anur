@@ -3036,7 +3036,7 @@ export class Threads {
     return [...counts]
       .map(([i, c]) => {
         const s = at.tree.sections[i];
-        return `- ${s ? s.path.join(" > ") : "A section that's gone"}: ${String(c.open)} open${c.running ? `, ${String(c.running)} running` : ""}`;
+        return `- ${s ? s.path.join(" > ") : "A box that's gone"}: ${String(c.open)} open${c.running ? `, ${String(c.running)} running` : ""}`;
       })
       .join("\n");
   }

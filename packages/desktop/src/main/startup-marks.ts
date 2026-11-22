@@ -6,6 +6,8 @@ import { logLine } from "./log.ts";
  * update to see where its first launch spends its time.
  */
 const WINDOW_MS = 3 * 60 * 1000;
+/** Launch, as these lines time it; past it, session-watch.ts takes over. */
+export const LAUNCH_MS = WINDOW_MS;
 const seen = new Set<string>();
 
 export function startupMark(name: string, version: string, where = "main"): void {

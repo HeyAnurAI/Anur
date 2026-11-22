@@ -1723,4 +1723,43 @@ export const MAP_SCENARIOS: Scenario[] = [
       check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
     },
   },
+  {
+    name: "session-logs",
+    about: "After launch, a slow click and main held up show in Anur's log as [slow] lines",
+    folder: { open: "Plan.md", files: { "Plan.md": "# Plan\n\n## Growth\n" } },
+    async run(s, check) {
+      // Past launch, whose own lines are finer.
+      await s.win.waitForTimeout(185_000);
+      await s.win.evaluate(() => {
+        const b = document.createElement("button");
+        b.textContent = "Slow button";
+        b.setAttribute("aria-label", "Slow button");
+        b.style.cssText = "position:fixed;left:10px;bottom:60px;z-index:99";
+        b.onclick = () => {
+          const end = performance.now() + 800;
+          while (performance.now() < end) {
+            // Busy on purpose.
+          }
+        };
+        document.body.appendChild(b);
+      });
+      await s.win.locator("button", { hasText: "Slow button" }).click();
+      await s.win.waitForTimeout(1500);
+      await s.blockMain();
+      await s.win.waitForTimeout(2500);
+      const log = (await s.log()).split("\n").filter((l) => l.includes("[slow]"));
+      check(
+        "slow-click",
+        log.some((l) => /click on "Slow button".* took \d+ ms/.test(l)),
+        "A slow click is logged, naming what was clicked",
+        log,
+      );
+      check(
+        "main-held",
+        log.some((l) => /main held up \d+ ms/.test(l)),
+        "Main held up is logged",
+        log,
+      );
+    },
+  },
 ];

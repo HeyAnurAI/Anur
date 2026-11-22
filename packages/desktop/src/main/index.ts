@@ -129,7 +129,8 @@ import {
 } from "./folder/open-windows.ts";
 import { windowMemory } from "./folder/window-memory.ts";
 import { AWAY_MS, quietToRestart } from "./quiet-restart.ts";
-import { slowCall, startupMark } from "./startup-marks.ts";
+import { LAUNCH_MS, slowCall, startupMark } from "./startup-marks.ts";
+import { SessionWatch, heartbeat } from "./session-watch.ts";
 import { profileStartup } from "./startup-profile.ts";
 import { onGitHub, spacesIn } from "./folder/spaces.ts";
 import { makeStartFolder } from "./folder/new-folder.ts";
@@ -2444,6 +2445,10 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (seen) await rm(file, { force: true });
     return { version: saved.version, notes: saved.notes };
   },
+  "app:slow": ({ text }, { webContentsId }) => {
+    logLine("warn", "slow", `${text} (window ${String(webContentsId)}, ${app.getVersion()})`);
+    return {};
+  },
   "app:startup-mark": ({ name }, { webContentsId }) => {
     startupMark(name, app.getVersion(), `window ${String(webContentsId)}`);
     return {};
@@ -2610,6 +2615,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
   },
 };
 
+/** What's slow after launch, all session, as `[slow]` lines (session-watch.ts). */
+const sessionWatch = new SessionWatch(
+  (text) => {
+    logLine("warn", "slow", `${text} (${app.getVersion()})`);
+  },
+  () => process.uptime() * 1000 > LAUNCH_MS,
+);
+
 function registerIpc() {
   for (const channel of CHANNELS) {
     const run = guarded(channel, handlers[channel] as Handler<typeof channel>, (s) =>
@@ -2618,10 +2631,12 @@ function registerIpc() {
     ipcMain.handle(channel, (event, raw) => {
       const start = performance.now();
       const id = event.sender.id;
+      const call = sessionWatch.begin(channel, `window ${String(id)}`);
       return Promise.resolve(
         run({ webContentsId: id, frameUrl: event.senderFrame?.url ?? null }, raw),
       ).finally(() => {
         slowCall(channel, performance.now() - start, app.getVersion(), `window ${String(id)}`);
+        sessionWatch.end(call);
       });
     });
   }
@@ -3048,6 +3063,7 @@ void app.whenReady().then(async () => {
     autoUpdate: () => appSettings.get().autoUpdatePlugins,
   });
   registerIpc();
+  heartbeat(sessionWatch);
   // Plugins update themselves, a little after launch and every six hours.
   const updatePlugins = () => {
     void plugins.update().catch(() => undefined);
