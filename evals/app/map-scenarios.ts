@@ -1724,6 +1724,70 @@ export const MAP_SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "threads-under-box",
+    about:
+      "A box's panel lists the threads on the boxes under it, newest first, each with its box; the title's lists every thread in the doc",
+    folder: {
+      open: "Plan.md",
+      files: {
+        "Plan.md":
+          "# Plan\n\n## GTM\n\n### Motion\n\n#### Sales-led\n\nEnterprise first.\n\n### Pricing\n\nOne tier.\n",
+      },
+    },
+    async run(s, check) {
+      await s.startWith("Sales-led", "Reply with the single word: ok.");
+      await s.idle(240_000);
+      await s.win.mouse.move(5, 5);
+      const under = () =>
+        s.win.evaluate(() =>
+          [
+            ...document.querySelectorAll<HTMLElement>(
+              "aside.right-sidebar .think-under .think-thread",
+            ),
+          ].map((b) => b.innerText.replace(/\s+/g, " ")),
+        );
+      // Off any hover card before each pick, as a person's pointer moves on.
+      const pick = async (name: string) => {
+        await s.win.mouse.move(5, 5);
+        await s.win.waitForTimeout(600);
+        await s.select(name);
+      };
+      await pick("GTM");
+      const fromGtm = await under();
+      check(
+        "parent",
+        fromGtm.length === 1 && /Sales-led ·/.test(fromGtm[0] ?? ""),
+        "On GTM, the thread from Sales-led two levels down shows, with its box",
+        fromGtm,
+      );
+      await pick("Pricing");
+      const fromSibling = await under();
+      check(
+        "sibling",
+        fromSibling.length === 0,
+        "On Pricing, a box beside it, it doesn't",
+        fromSibling,
+      );
+      await pick("Plan");
+      const fromTitle = await under();
+      check(
+        "title",
+        fromTitle.length === 1,
+        "On the title, every thread in the doc shows",
+        fromTitle,
+      );
+      await pick("Sales-led");
+      const own = await under();
+      check(
+        "own-not-under",
+        own.length === 0,
+        "On Sales-led itself, it's in its own list, not under",
+        own,
+      );
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
     name: "sent-not-draft",
     about:
       "What's sent from the ask box isn't kept as an unsent draft, so it never comes back in that box or another folder's",

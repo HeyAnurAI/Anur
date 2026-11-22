@@ -156,6 +156,9 @@ function MineActions({ text, at }: { text: string; at: string | null }) {
   );
 }
 
+/** Threads under a box shown before "Show more". */
+const UNDER_SHOWN = 3;
+
 export function Think({
   docPath,
   docText,
@@ -490,15 +493,29 @@ export function Think({
   }, [threads, section]);
   const here = useMemo(() => onSection.filter((t) => !t.closed), [onSection]);
   const closedHere = useMemo(() => onSection.filter((t) => t.closed), [onSection]);
-  /** Every other thread in the doc, in the order of their sections, the latest first within one. */
-  const elsewhere = useMemo(() => {
-    const order = new Map(tree?.sections.map((s, i) => [s.path.join("\u0000"), i]));
-    const at = (t: ThreadView) => (t.path ? (order.get(t.path.join("\u0000")) ?? 1e9) : 1e9);
-    // Closed threads stay with their section; a gone section's are under Orphaned.
+  /**
+   * Threads on the boxes under this one, the latest first, so a thread is
+   * found from any box above it; the title's are every thread in the doc.
+   */
+  const underBox = useMemo(() => {
+    if (!section) return [];
+    const top = section.path;
+    const when = (t: ThreadView) => t.lastAt ?? t.startedAt ?? "";
     return threads
-      .filter((t) => !onSection.includes(t) && !t.closed && t.path !== null)
-      .sort((a, b) => at(a) - at(b));
-  }, [threads, onSection, tree]);
+      .filter(
+        (t) =>
+          !onSection.includes(t) &&
+          !t.closed &&
+          (t.path
+            ? t.path.length > top.length && samePath(t.path.slice(0, top.length), top)
+            : top.length === 1),
+      )
+      .sort((a, b) => when(b).localeCompare(when(a)));
+  }, [threads, onSection, section]);
+  const [allUnder, setAllUnder] = useState(false);
+  useEffect(() => {
+    setAllUnder(false);
+  }, [section]);
   /**
    * What a thread needs from the person: an answer to its agent, options to
    * pick, or an edit to use; else running, or done.
@@ -2393,6 +2410,27 @@ export function Think({
           {showClosed ? <ThreadList threads={closedHere} onOpen={setOpen} /> : null}
         </>
       ) : null}
+      {underBox.length > 0 ? (
+        <section className="think-under" aria-label="Threads under this box">
+          <h3 className="think-subhead">Under this box</h3>
+          <ThreadList
+            threads={allUnder ? underBox : underBox.slice(0, UNDER_SHOWN)}
+            onOpen={setOpen}
+            showSection
+          />
+          {!allUnder && underBox.length > UNDER_SHOWN ? (
+            <button
+              type="button"
+              className="think-more"
+              onClick={() => {
+                setAllUnder(true);
+              }}
+            >
+              Show {String(underBox.length - UNDER_SHOWN)} more
+            </button>
+          ) : null}
+        </section>
+      ) : null}
       <Disagreements
         findings={findings}
         writable={writable}
@@ -2417,28 +2455,6 @@ export function Think({
           hide={new Set([...here, ...closedHere].map((t) => t.id))}
           docPath={docPath}
         />
-      ) : !scope && elsewhere.length > 0 ? (
-        <details className="think-elsewhere">
-          <summary className="think-subhead">
-            Other threads in this doc ({String(elsewhere.length)})
-            {elsewhere.some((t) => stateOf(t) === "needs-you") ? (
-              <span className="think-needs-dot" aria-label="Some need you" />
-            ) : null}
-          </summary>
-          {[...new Set(elsewhere.map((t) => t.path?.join(" > ") ?? "A box that's gone"))].map(
-            (where) => (
-              <div key={where} className="think-elsewhere-group">
-                <div className="think-elsewhere-where">{where.split(" > ").at(-1)}</div>
-                <ThreadList
-                  threads={elsewhere.filter(
-                    (t) => (t.path?.join(" > ") ?? "A box that's gone") === where,
-                  )}
-                  onOpen={setOpen}
-                />
-              </div>
-            ),
-          )}
-        </details>
       ) : null}
       <div className="think-foot">
         {/* No agent on: only the way to turn one on, below. */}
