@@ -1027,6 +1027,7 @@ export function Think({
       setError("This thread's box is gone, so the option has nowhere to go.");
       return;
     }
+    window.dispatchEvent(new CustomEvent("anur:option-used"));
     // A decision with its own name goes under a subsection of that name:
     // into the one already there, nearest first at any depth, else a new one.
     let node = section;
@@ -1527,7 +1528,7 @@ export function Think({
                 <div key={i} className="think-offers" role="group" aria-label="Options">
                   {item.several ? (
                     <p className="think-offers-within quiet">
-                      Parts that can all belong: add any of them, each as its own section
+                      Parts that can all belong: add any of them, each as its own {part}
                       {writable && item.added.length < item.options.length ? (
                         <>
                           {" · "}
@@ -1547,7 +1548,7 @@ export function Think({
                     </p>
                   ) : item.heading ? (
                     <p className="think-offers-within quiet">
-                      For <strong>{item.heading}</strong>, under this section
+                      For <strong>{item.heading}</strong>, under this {part}
                     </p>
                   ) : null}
                   {item.within ? (
@@ -1602,7 +1603,9 @@ export function Think({
                             {o.title}
                           </button>
                           {item.used === o.id || item.added.includes(o.id) ? (
-                            <span className="quiet">In the doc</span>
+                            <span className="quiet">
+                              {view === "map" ? "On the map" : "On the page"}
+                            </span>
                           ) : item.explored.includes(o.id) ? (
                             <span className="quiet">Explored</span>
                           ) : null}
@@ -2013,6 +2016,7 @@ export function Think({
               <EditCard
                 key={part.path.join("\u0000")}
                 part={part}
+                view={view}
                 writable={writable}
                 onUse={() => {
                   window.dispatchEvent(

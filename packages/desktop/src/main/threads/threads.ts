@@ -3393,6 +3393,20 @@ export class Threads {
     return { kind: "back" };
   }
 
+  /**
+   * Docs renamed or moved: a thread between turns speaks of its doc by the new
+   * path. One mid-turn keeps the old one, where its working copy is.
+   */
+  moved(docs: readonly { from: string; to: string }[]): void {
+    for (const live of this.live.values()) {
+      const to = docs.find((d) => d.from === live.rel)?.to;
+      if (to === undefined || live.turn) continue;
+      // Its copy is under the old name: watched on, a late edit would bring that file back.
+      live.watching?.stop();
+      live.rel = to;
+    }
+  }
+
   /** anur_name_thread: the agent names a thread once; a name already given is kept. */
   private async nameThreadTool(thread: string, args: unknown): Promise<ToolAnswer> {
     const live = this.live.get(thread);

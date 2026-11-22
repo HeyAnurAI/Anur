@@ -87,7 +87,12 @@ export class Session {
   }
 
   /** A fresh folder holding `files`, and the app opened on `doc` in it. */
-  static async open(files: Record<string, string>, doc: string, shots: string): Promise<Session> {
+  static async open(
+    files: Record<string, string>,
+    doc: string,
+    shots: string,
+    start: { firstOpen?: boolean; env?: Record<string, string> } = {},
+  ): Promise<Session> {
     const root = await tempDir("anur-app-eval-");
     const space = path.join(root, "space");
     await mkdir(space);
@@ -104,7 +109,9 @@ export class Session {
         ...process.env,
         ANUR_CHECK_PROFILE: path.join(root, "profile"),
         ANUR_OPEN_FOLDER: space,
-        ANUR_CHECK_OPEN_FILE: path.join(space, doc),
+        // A first open has no doc asked for: the folder opens as it would from Open Folder.
+        ...(start.firstOpen ? {} : { ANUR_CHECK_OPEN_FILE: path.join(space, doc) }),
+        ...start.env,
         ANUR_SCREENSHOT: path.join(root, "exit.png"),
         // Keeps the check-mode window open until the eval closes it.
         ANUR_SCREENSHOT_PROBE: "new Promise((r) => setTimeout(r, 3600000))",
@@ -223,6 +230,55 @@ export class Session {
     });
     await this.win.waitForTimeout(900);
     return ev.evaluate(() => (globalThis as G).anurMenu ?? []);
+  }
+
+  /** The window's inside size, as a person drags it to. */
+  async size(width: number, height: number): Promise<void> {
+    if (!this.app) throw new Error("not open");
+    type Win = { setContentSize(w: number, h: number): void };
+    const ev = this.app as unknown as {
+      evaluate(
+        fn: (e: { BrowserWindow: { getAllWindows(): Win[] } }, a: number[]) => void,
+        a: number[],
+      ): Promise<void>;
+    };
+    await ev.evaluate(
+      ({ BrowserWindow }, [w = 0, h = 0]) => {
+        for (const win of BrowserWindow.getAllWindows()) win.setContentSize(w, h);
+      },
+      [width, height],
+    );
+    await this.win.waitForTimeout(1000);
+  }
+
+  async colours(colorScheme: "light" | "dark"): Promise<void> {
+    const p = this.win as unknown as {
+      emulateMedia(o: { colorScheme: "light" | "dark" }): Promise<void>;
+    };
+    await p.emulateMedia({ colorScheme });
+    await this.win.waitForTimeout(700);
+  }
+
+  /** The menu bar's items under `names`, by label; `pick` is clicked. */
+  async menuBar(names: string[], pick: string | null = null): Promise<string[]> {
+    if (!this.app) throw new Error("not open");
+    type Item = { label: string; click(): void; submenu?: { items: Item[] } };
+    const ev = this.app as unknown as {
+      evaluate<R, A>(
+        fn: (e: { Menu: { getApplicationMenu(): { items: Item[] } | null } }, a: A) => R,
+        a: A,
+      ): Promise<R>;
+    };
+    return ev.evaluate(
+      ({ Menu }, a: { names: string[]; pick: string | null }) => {
+        let items: Item[] = Menu.getApplicationMenu()?.items ?? [];
+        for (const name of a.names)
+          items = items.find((i) => i.label === name)?.submenu?.items ?? [];
+        items.find((i) => i.label === a.pick)?.click();
+        return items.map((i) => i.label);
+      },
+      { names, pick },
+    );
   }
 
   /** Main held up for a second and a half, as if busy. */

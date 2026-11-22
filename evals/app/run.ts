@@ -18,6 +18,7 @@ import { APP_DIR, Session } from "./app.ts";
 import { PLAN, SCENARIOS } from "./scenarios.ts";
 import { CONTEXT_SCENARIOS } from "./context-scenarios.ts";
 import { MAP_SCENARIOS } from "./map-scenarios.ts";
+import { FIRST_MINUTE_SCENARIOS } from "./first-minute-scenarios.ts";
 
 type Result = {
   id: string;
@@ -32,9 +33,12 @@ if (!existsSync(path.join(APP_DIR, "out", "main", "index.js"))) {
   process.exit(1);
 }
 const wanted = process.argv[2]?.split(",") ?? null;
-const chosen = [...SCENARIOS, ...CONTEXT_SCENARIOS, ...MAP_SCENARIOS].filter(
-  (s) => !wanted || wanted.includes(s.name),
-);
+const chosen = [
+  ...SCENARIOS,
+  ...CONTEXT_SCENARIOS,
+  ...MAP_SCENARIOS,
+  ...FIRST_MINUTE_SCENARIOS,
+].filter((s) => !wanted || wanted.includes(s.name));
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const dir = path.join(import.meta.dirname, "results");
 const runDir = path.join(dir, stamp);
@@ -50,7 +54,7 @@ for (const sc of chosen) {
   const shots = path.join(runDir, sc.name);
   console.log(`\n${sc.name}: ${sc.about}`);
   const start = sc.folder ?? { files: { "Launch Plan.md": PLAN }, open: "Launch Plan.md" };
-  const s = await Session.open(start.files, start.open, shots);
+  const s = await Session.open(start.files, start.open, shots, sc.folder);
   const check = (id: string, holds: boolean, says: string, seen?: unknown) => {
     const known = sc.known?.[id] ?? null;
     results.push({ id, holds, says, known, ...(holds ? {} : { seen }) });
