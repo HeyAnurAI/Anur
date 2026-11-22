@@ -1482,9 +1482,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       await s.shot("scrolled-up");
       const box = await s.win.evaluate(() => {
         const panel = document.querySelector<HTMLElement>("aside.right-sidebar .right-main");
-        const reply = panel?.querySelector<HTMLElement>(
-          ":scope > .think > .think-composer:last-child",
-        );
+        const reply = panel?.querySelector<HTMLElement>(".think-reply-foot .think-composer");
         if (!panel || !reply) return null;
         const p = panel.getBoundingClientRect();
         const r = reply.getBoundingClientRect();
