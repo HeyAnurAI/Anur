@@ -462,3 +462,4 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - Threads and options are the desktop's (2026-11-22): the page hands its threads to `MapView` as `ThreadView`s, so options hang on the map as they do in the app. Each thread has its own session.
 - The helper runs the installed `claude` directly, not the Agent SDK, and never reads or passes on a sign-in.
 - The page allows no outside images or requests, so what an agent writes can't send the map anywhere.
+- The page is hosted on AWS Amplify from the `web-live` branch, with no password (2026-11-22). Merging to main never deploys it.

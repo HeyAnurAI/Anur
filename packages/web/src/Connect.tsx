@@ -1,6 +1,7 @@
 /** Connect your agent: the one next step for where the connection stands. */
 import { useEffect, useRef, useState } from "react";
 import type { Link } from "./connection.ts";
+import { helperCommand } from "./helper-command.ts";
 
 function Command({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -54,7 +55,7 @@ function Step({ link, onCheck }: { link: Link; onCheck: () => void }) {
           ? "The helper on your Mac isn't answering. Start it, and use the page it opens."
           : "Your agent runs on your Mac. Start the helper in Anur's repo, and it opens this page connected."}
       </p>
-      <Command text="pnpm map:helper" />
+      <Command text={helperCommand(location.origin)} />
     </>
   );
 }
