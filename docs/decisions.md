@@ -443,3 +443,11 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - The lines are drawn on the map, so no list repeats them: a click on a line opens a card beside it with its calls or links, each with where it was found and Hide. Recent task reports sit under System in the files panel.
 - The right sidebar is kept for the agent on the map, which comes next.
 - Engineering is on exactly when a folder holds code repos, read each time it opens: no switch, no notice, no Undo (2026-11-19, replacing the notice). Task reports are added to Claude Code with `/anur`, from one "Use Anur from Claude Code" card, since both change Claude Code for the whole Mac; Settings → Plugins keeps the button.
+
+## One restart lands on the newest version
+
+- A downloaded update doesn't stop the checks: every 30 minutes, and for up to 2 seconds on Restart, Anur looks for a newer one and replaces it (2026-11-22). Two releases in a day meant two restarts.
+- From the click, the button says each step: Checking…, Downloading… 40%, Setting up…, Restarting…. A replacement nobody asked for stays unseen.
+- Restart never depends on the network: no answer, or a failed download, restarts into the version already waiting.
+- "Ready" means the Mac installer holds the update. electron-updater says downloaded earlier, and a restart then would install the older one under the newer one's notes.
+- The installer is given one local feed address per run (`squirrel-feed.ts`). electron-updater gives a new one per download, and Squirrel.Mac then deletes the update it was holding.

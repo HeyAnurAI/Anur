@@ -417,6 +417,22 @@ export const UpdateState = z.discriminatedUnion("kind", [
     percent: z.number(),
     notes: z.array(z.string()).optional(),
   }),
+  // The steps after Update or Restart is clicked, and setting up after any download.
+  z.object({
+    kind: z.literal("confirming"),
+    version: z.string(),
+    notes: z.array(z.string()).optional(),
+  }),
+  z.object({
+    kind: z.literal("setting-up"),
+    version: z.string(),
+    notes: z.array(z.string()).optional(),
+  }),
+  z.object({
+    kind: z.literal("restarting"),
+    version: z.string(),
+    notes: z.array(z.string()).optional(),
+  }),
   z.object({
     kind: z.literal("ready"),
     version: z.string(),
@@ -1168,7 +1184,6 @@ export const ipcContract = {
     request: z.object({ auto: z.boolean() }).strict(),
     response: z.object({ auto: z.boolean() }),
   },
-  /** Quit and put the downloaded update in place, then open again. */
   /** A step of launch the window reached, for the startup timings in Anur's log. */
   /** Something slow in a window after launch, for Anur's log: a held-up frame, a slow click. */
   /** ⌘P: the window's print view made a PDF and shown in a preview window, with Print and Save. */
@@ -1187,6 +1202,7 @@ export const ipcContract = {
     request: z.object({ name: z.string().max(80) }).strict(),
     response: z.object({}),
   },
+  /** Get the newest version, put it in place, then open again; the steps come as states. */
   "update:restart": {
     request: z.object({}).strict(),
     response: z.object({ ok: z.boolean() }),

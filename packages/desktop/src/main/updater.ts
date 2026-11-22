@@ -1,27 +1,25 @@
+import { autoUpdater as installer } from "electron";
 import electronUpdater from "electron-updater";
 import type { UpdateState } from "../shared/ipc-contract.ts";
 import { notesFrom } from "../shared/release-notes.ts";
+import { keepOneFeed } from "./squirrel-feed.ts";
+import { createUpdateFlow, SetupError, type Found, type UpdateDeps } from "./update-flow.ts";
 
 /**
- * Updates for the released app. The feed is checked half a minute after
- * launch and every few hours. With automatic installs on (the default), a new version downloads
- * quietly, a card offers Restart, and it installs on quit; off, Anur only
- * says one is available and downloads when asked. With automatic installs
- * on, it also restarts into a ready update when nobody could notice
- * (quiet-restart.ts). Anur Dev never updates.
+ * Updates for the released app. The feed is checked half a minute after launch,
+ * every few hours, and every half hour while a version waits to be restarted
+ * into, so that one restart lands on the newest (update-flow.ts). With
+ * automatic installs on (the default) a new version downloads quietly; off,
+ * Anur only says one is available. Anur Dev never updates.
  */
 export const FEED_URL = "https://spaces.hianur.com/";
 const EVERY_MS = 4 * 60 * 60 * 1000;
+const WAITING_EVERY_MS = 30 * 60 * 1000;
 const FIRST_CHECK_MS = 30_000;
+const SETUP_MS = 5 * 60 * 1000;
 
 const { autoUpdater } = electronUpdater;
-let state: UpdateState = { kind: "off" };
-let tell: (s: UpdateState) => void = () => undefined;
-
-const set = (next: UpdateState) => {
-  state = next;
-  tell(next);
-};
+let flow: ReturnType<typeof createUpdateFlow> | null = null;
 
 /** What went wrong, in words: no connection, or the server. */
 export function reasonOf(e: unknown): string {
@@ -33,83 +31,144 @@ export function reasonOf(e: unknown): string {
     : "the update server didn't answer";
 }
 
-let onDownloaded: (version: string, notes: string[]) => void = () => undefined;
+/** Downloads, then waits for the installer: the library says "downloaded" before it has it. */
+function prepare(on: { progress: (percent: number) => void; settingUp: () => void }) {
+  return new Promise<Found>((resolve, reject) => {
+    let got: Found | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const progress = (p: { percent: number }) => {
+      if (!got) on.progress(Math.round(p.percent));
+    };
+    const done = () => {
+      clearTimeout(timer);
+      autoUpdater.off("download-progress", progress);
+      autoUpdater.off("update-downloaded", downloaded);
+      installer.off("update-downloaded", held);
+      installer.off("error", refused);
+    };
+    const fail = (e: unknown) => {
+      done();
+      const error = e instanceof Error ? e : new Error(String(e));
+      // Past the download, it's the installer that failed.
+      reject(got ? new SetupError(error.message) : error);
+    };
+    const refused = (e: Error) => {
+      fail(e);
+    };
+    const held = () => {
+      if (!got) return;
+      done();
+      resolve(got);
+    };
+    const downloaded = (info: { version: string; releaseNotes?: unknown }) => {
+      got = { version: info.version, notes: notesFrom(info.releaseNotes) };
+      on.settingUp();
+      installer.on("update-downloaded", held);
+      installer.on("error", refused);
+      timer = setTimeout(() => {
+        fail(new Error("the installer didn't finish"));
+      }, SETUP_MS);
+    };
+    autoUpdater.on("download-progress", progress);
+    autoUpdater.on("update-downloaded", downloaded);
+    autoUpdater.downloadUpdate().catch(fail);
+  });
+}
 
-export function startUpdates(
-  auto: boolean,
-  onState: (s: UpdateState) => void,
-  downloaded: (version: string, notes: string[]) => void = () => undefined,
-) {
-  tell = onState;
-  onDownloaded = downloaded;
-  autoUpdater.setFeedURL({ provider: "generic", url: FEED_URL });
-  setAuto(auto);
-  state = { kind: "idle", checkedAt: null };
-  autoUpdater.on("checking-for-update", () => {
-    if (state.kind !== "downloading" && state.kind !== "ready") set({ kind: "checking" });
-  });
-  autoUpdater.on("update-not-available", () => {
-    set({ kind: "idle", checkedAt: new Date().toISOString() });
-  });
-  autoUpdater.on("update-available", (info) => {
-    if (state.kind === "ready") return;
-    set(
-      autoUpdater.autoDownload
-        ? {
-            kind: "downloading",
-            version: info.version,
-            percent: 0,
-            notes: notesFrom(info.releaseNotes),
-          }
-        : { kind: "available", version: info.version, notes: notesFrom(info.releaseNotes) },
-    );
-  });
-  autoUpdater.on("download-progress", (p) => {
-    if (state.kind === "downloading") set({ ...state, percent: Math.round(p.percent) });
-  });
-  autoUpdater.on("update-downloaded", (info) => {
-    const notes = notesFrom(info.releaseNotes);
-    set({ kind: "ready", version: info.version, notes });
-    // Shown once, after the restart into this version.
-    onDownloaded(info.version, notes);
-  });
+export function startUpdates(opts: {
+  auto: boolean;
+  tell: (state: UpdateState) => void;
+  prepared: (update: Found) => Promise<void>;
+  beforeInstall: () => Promise<void>;
+  url?: string;
+}) {
+  autoUpdater.setFeedURL({ provider: "generic", url: opts.url ?? FEED_URL });
+  // The flow decides when to download; whatever it downloads installs on quit.
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+  const oneFeed = keepOneFeed(installer).then(
+    () => true,
+    (e: unknown) => {
+      console.warn(`Anur: no local update feed: ${String(e)}`);
+      return false;
+    },
+  );
+  let preparedOnce = false;
+
+  const started = createUpdateFlow(
+    {
+      latest: async () => {
+        const result = await autoUpdater.checkForUpdates();
+        if (!result?.isUpdateAvailable) return null;
+        const { version, releaseNotes } = result.updateInfo;
+        return { version, notes: notesFrom(releaseNotes) };
+      },
+      prepare: async (on) => {
+        // Without the one feed a second update would delete the first.
+        if (!(await oneFeed) && preparedOnce) throw new SetupError("no local update feed");
+        const got = await prepare(on);
+        preparedOnce = true;
+        return got;
+      },
+      prepared: opts.prepared,
+      beforeInstall: opts.beforeInstall,
+      install: () => {
+        autoUpdater.quitAndInstall();
+      },
+      reason: reasonOf,
+      tell: opts.tell,
+    },
+    opts.auto,
+  );
+  flow = started;
   autoUpdater.on("error", (e) => {
-    // A failed background check stays quiet once a version is waiting.
-    if (state.kind !== "ready") set({ kind: "error", reason: reasonOf(e) });
+    console.warn(`Anur: update: ${e.message}`);
   });
+  installer.on("error", () => {
+    if (started.state().kind === "restarting") started.installFailed();
+  });
+
+  let checkedAt = 0;
+  const look = () => {
+    checkedAt = Date.now();
+    void started.check();
+  };
   // Not in launch's way: the first check waits until the app has settled.
-  setTimeout(checkNow, FIRST_CHECK_MS);
-  setInterval(checkNow, EVERY_MS);
+  setTimeout(look, FIRST_CHECK_MS);
+  setInterval(() => {
+    if (started.state().kind === "ready" || Date.now() - checkedAt >= EVERY_MS - 60_000) look();
+  }, WAITING_EVERY_MS);
 }
 
 export function checkNow() {
-  if (state.kind === "off" || state.kind === "ready" || state.kind === "downloading") return;
-  void autoUpdater.checkForUpdates().catch(() => undefined);
+  void flow?.check();
 }
 
 /** Download the version found, when automatic installs are off. */
 export function download() {
-  if (state.kind !== "available") return;
-  set({ kind: "downloading", version: state.version, percent: 0 });
-  void autoUpdater.downloadUpdate().catch(() => undefined);
+  void flow?.download();
 }
 
 export function setAuto(auto: boolean) {
-  autoUpdater.autoDownload = auto;
-  autoUpdater.autoInstallOnAppQuit = auto;
-  if (auto && state.kind === "available") download();
+  void flow?.setAuto(auto);
 }
 
-export const updateState = () => state;
+export const updateState = (): UpdateState => flow?.state() ?? { kind: "off" };
 
+/** Update or Restart to update; the steps after it arrive as states. */
 export function restartToUpdate() {
-  if (state.kind === "ready") autoUpdater.quitAndInstall();
+  void flow?.restart();
 }
 
-/** For checks: ANUR_CHECK_UPDATE shows a state ("available", "downloading" or "ready") as if found. */
-export function showForCheck(kind: string, onState: (s: UpdateState) => void) {
-  tell = onState;
-  const version = "9.9.9";
+export async function restartQuietly(stillQuiet: () => Promise<boolean>) {
+  await flow?.restartQuietly(stillQuiet);
+}
+
+/**
+ * For checks: ANUR_CHECK_UPDATE shows a state ("available", "downloading" or "ready") as if
+ * found, with a newer one out, and a click plays every step without installing.
+ */
+export function showForCheck(kind: string, tell: (state: UpdateState) => void) {
   const notes = [
     "Excalidraw drawings show on the page and open full size to edit.",
     "Mermaid diagrams draw on the page.",
@@ -117,7 +176,38 @@ export function showForCheck(kind: string, onState: (s: UpdateState) => void) {
     "The map can open as a drawing, look hand-drawn, and take pen notes.",
     "⌘[ and ⌘] go back and forward.",
   ];
-  if (kind === "available") set({ kind: "available", version, notes });
-  else if (kind === "downloading") set({ kind: "downloading", version, percent: 42 });
-  else if (kind === "ready") set({ kind: "ready", version, notes });
+  const at = { version: "9.9.9", notes };
+  const start: UpdateState | null =
+    kind === "available" || kind === "ready"
+      ? { kind, ...at }
+      : kind === "downloading"
+        ? { kind, percent: 42, ...at }
+        : null;
+  if (!start) return;
+  const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const newest = { version: "9.9.10", notes };
+  const deps: UpdateDeps = {
+    latest: async () => {
+      await pause(1_200);
+      return newest;
+    },
+    prepare: async (on) => {
+      for (let percent = 0; percent <= 100; percent += 5) {
+        on.progress(percent);
+        await pause(200);
+      }
+      on.settingUp();
+      await pause(2_500);
+      return newest;
+    },
+    prepared: () => Promise.resolve(),
+    beforeInstall: () => Promise.resolve(),
+    install: () => {
+      setTimeout(() => flow?.installFailed(), 3_000);
+    },
+    reason: reasonOf,
+    tell,
+  };
+  flow = createUpdateFlow(deps, true, start);
+  tell(start);
 }

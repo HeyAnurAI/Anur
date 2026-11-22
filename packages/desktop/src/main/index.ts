@@ -150,6 +150,7 @@ import {
 import {
   checkNow,
   download,
+  restartQuietly,
   restartToUpdate,
   setAuto,
   startUpdates,
@@ -2494,10 +2495,9 @@ const handlers: { [C in Channel]: Handler<C> } = {
     startupMark(name, app.getVersion(), `window ${String(webContentsId)}`);
     return {};
   },
-  "update:restart": async () => {
-    if (updateState().kind !== "ready") return { ok: false };
-    // The updater closes every window before quitting: remember them first.
-    await remembered.beforeRestart(openWindowsNow()).catch(() => undefined);
+  "update:restart": () => {
+    const { kind } = updateState();
+    if (kind !== "ready" && kind !== "available") return { ok: false };
     restartToUpdate();
     return { ok: true };
   },
@@ -3188,15 +3188,16 @@ void app.whenReady().then(async () => {
   void startClaudeSkill();
   if (isRelease) await offerMoveToApplications();
   if (isRelease)
-    startUpdates(
-      appSettings.get().autoUpdate,
-      (state) => {
+    startUpdates({
+      auto: appSettings.get().autoUpdate,
+      tell: (state) => {
         for (const win of windows.values()) send(win, "app:update-state", state);
       },
-      (version, notes) => {
-        void writeFile(whatsNewFile(), JSON.stringify({ version, notes })).catch(() => undefined);
-      },
-    );
+      prepared: (update) =>
+        writeFile(whatsNewFile(), JSON.stringify(update)).catch(() => undefined),
+      // The updater closes every window before quitting: remember them first.
+      beforeInstall: () => remembered.beforeRestart(openWindowsNow()),
+    });
   else if (isCheck && process.env.ANUR_CHECK_UPDATE)
     showForCheck(process.env.ANUR_CHECK_UPDATE, (state) => {
       for (const win of windows.values()) send(win, "app:update-state", state);
@@ -3335,29 +3336,38 @@ function watchForQuietRestart() {
     }, 0);
   });
   const away = (isCheck && Number(process.env.ANUR_CHECK_QUIET_MS)) || AWAY_MS;
-  let restarting = false;
+  const isQuietNow = async () => {
+    const quiet = await Promise.all(
+      [...windows.values()].map((w) =>
+        w.webContents
+          .executeJavaScript("window.anurQuiet ? window.anurQuiet() : false")
+          .then(Boolean, () => false),
+      ),
+    );
+    const now = {
+      ready: updateState().kind === "ready",
+      auto: appSettings.get().autoUpdate,
+      awayMs: awaySince === null ? null : Date.now() - awaySince,
+      threadsBusy: [...threads.values()].some((t) => t.busy()),
+      windowsQuiet: quiet.every(Boolean),
+    };
+    return quietToRestart(now, away);
+  };
+  let trying = false;
   setInterval(
     () => {
-      if (restarting || updateState().kind !== "ready") return;
-      void Promise.all(
-        [...windows.values()].map((w) =>
-          w.webContents
-            .executeJavaScript("window.anurQuiet ? window.anurQuiet() : false")
-            .then(Boolean, () => false),
-        ),
-      ).then(async (quiet) => {
-        const now = {
-          ready: updateState().kind === "ready",
-          auto: appSettings.get().autoUpdate,
-          awayMs: awaySince === null ? null : Date.now() - awaySince,
-          threadsBusy: [...threads.values()].some((t) => t.busy()),
-          windowsQuiet: quiet.every(Boolean),
-        };
-        if (restarting || !quietToRestart(now, away)) return;
-        restarting = true;
-        console.log("Anur: restarting quietly into the update");
-        await remembered.beforeRestart(openWindowsNow()).catch(() => undefined);
-        restartToUpdate();
+      if (trying || updateState().kind !== "ready") return;
+      trying = true;
+      void (async () => {
+        if (!(await isQuietNow())) return;
+        // A newer one is fetched first, so quiet is asked again at the end.
+        await restartQuietly(async () => {
+          const quiet = await isQuietNow();
+          if (quiet) console.log("Anur: restarting quietly into the update");
+          return quiet;
+        });
+      })().finally(() => {
+        trying = false;
       });
     },
     isCheck ? 2000 : 60_000,
