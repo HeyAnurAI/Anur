@@ -105,11 +105,6 @@ export function ThreadList({
               onOpen(t.id);
             }}
           >
-            {showSection ? (
-              <span className="think-thread-where">
-                {t.path ? t.path.at(-1) : "A box that's gone"}
-              </span>
-            ) : null}
             <span className="think-thread-top">
               <span className="think-thread-title">
                 <ThreadName thread={t} />
@@ -123,6 +118,13 @@ export function ThreadList({
               ) : null}
             </span>
             <span className="think-thread-last">
+              {/* On another box: which, before its last line. */}
+              {showSection ? (
+                <span className="think-thread-where">
+                  {t.path ? t.path.at(-1) : "A box that's gone"}
+                  {" · "}
+                </span>
+              ) : null}
               {t.busy ? (
                 <>
                   <span className="think-running-dot" aria-hidden="true" />
