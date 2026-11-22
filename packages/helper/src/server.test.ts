@@ -1,47 +1,126 @@
+/**
+ * Anur Connect's helper, the Swift binary itself, driven as the page drives it,
+ * with a fake `claude`. macOS only: it's skipped elsewhere.
+ */
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { createInterface } from "node:readline";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
-import type { Agent, TurnEnd, TurnInput } from "./claude.ts";
-import { SUBPROTOCOL, ToPage, type Ask } from "./protocol.ts";
-import { startHelper } from "./server.ts";
+import { SUBPROTOCOL, ToPage, notUnderstood, type Ask } from "./protocol.ts";
+import { shared } from "./shared.ts";
 
+const mac = process.platform === "darwin";
 const origin = "http://localhost:4390";
-const token = "a".repeat(64);
-const undo: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-  for (const f of undo.splice(0).reverse()) await f();
+const pkg = path.resolve(import.meta.dirname, "..");
+let build = "";
+let binary = "";
+
+beforeAll(() => {
+  if (!mac) return;
+  build = mkdtempSync(path.join(os.tmpdir(), "anur-connect-build-"));
+  binary = path.join(build, "AnurConnect");
+  const swift = readdirSync(path.join(pkg, "mac", "Helper")).map((f) =>
+    path.join(pkg, "mac", "Helper", f),
+  );
+  execFileSync("xcrun", [
+    "swiftc",
+    "-o",
+    binary,
+    path.join(pkg, "mac", "main.swift"),
+    path.join(pkg, "mac", "AnurConnect.swift"),
+    ...swift,
+  ]);
+  writeFileSync(path.join(build, "shared.json"), JSON.stringify(shared()));
+  writeFileSync(
+    path.join(build, "claude"),
+    `#!${process.execPath}\nimport(${JSON.stringify(path.join(pkg, "src", "fake-claude.mjs"))});\n`,
+  );
+  chmodSync(path.join(build, "claude"), 0o755);
+}, 300_000);
+afterAll(() => {
+  if (build) rmSync(build, { recursive: true, force: true });
 });
 
-async function setup(turn: (input: TurnInput) => Promise<TurnEnd>) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "anur-helper-test-"));
+const undo: (() => void)[] = [];
+afterEach(() => {
+  for (const f of undo.splice(0).reverse()) f();
+});
+
+type Event = { event: string; [k: string]: unknown };
+
+async function setup(mode: string, env: Record<string, string> = {}) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "anur-connect-test-"));
   undo.push(() => {
     rmSync(dir, { recursive: true, force: true });
   });
-  const agent: Agent = {
-    info: () =>
-      Promise.resolve({
-        id: "test",
-        name: "Test agent",
-        state: "ready",
-        install: "https://example.com/",
-      }),
-    signIn: () => Promise.resolve(),
-    turn,
+  const child: ChildProcess = spawn(binary, ["--serve", "--json"], {
+    env: {
+      ...process.env,
+      ...env,
+      ANUR_SHARED: path.join(build, "shared.json"),
+      ANUR_CLAUDE: path.join(build, "claude"),
+      ANUR_FAKE: dir,
+      ANUR_FAKE_MODE: mode,
+      ANUR_MAP_DIR: path.join(dir, "data"),
+      ANUR_MAP_PORT: "0",
+      ANUR_MAP_OPEN: "0",
+      ANUR_MAP_URL: origin,
+    },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  undo.push(() => child.kill("SIGKILL"));
+  const events: Event[] = [];
+  if (!child.stdout) throw new Error("no stdout");
+  createInterface({ input: child.stdout }).on("line", (line) =>
+    events.push(JSON.parse(line) as Event),
+  );
+  await vi.waitFor(() => {
+    expect(events.find((e) => e.event === "ready")).toBeTruthy();
+  }, 10_000);
+  const ready = events.find((e) => e.event === "ready") as unknown as {
+    port: number;
+    link: string;
   };
-  const helper = await startHelper({ dir, origin, port: 0, token, agent });
-  undo.push(() => helper.close());
-
-  const open = (secret: string, from = origin) =>
+  const token = () => readFileSync(path.join(dir, "data", "token"), "utf8");
+  const turns = () =>
+    existsSync(path.join(dir, "turns.jsonl"))
+      ? readFileSync(path.join(dir, "turns.jsonl"), "utf8")
+          .trim()
+          .split("\n")
+          .map(
+            (l) =>
+              JSON.parse(l) as {
+                args: string[];
+                prompt: string;
+                env: Record<string, string>;
+                pid: number;
+              },
+          )
+      : [];
+  const open = (secret: string, from = origin, headers: Record<string, string> = {}) =>
     new Promise<{ socket: WebSocket; got: ToPage[] } | null>((resolve) => {
-      const socket = new WebSocket(`ws://127.0.0.1:${String(helper.port)}`, [SUBPROTOCOL, secret], {
+      const socket = new WebSocket(`ws://127.0.0.1:${String(ready.port)}`, [SUBPROTOCOL, secret], {
         origin: from,
+        headers,
       });
       const got: ToPage[] = [];
       socket.on("message", (data: Buffer) => {
-        got.push(ToPage.parse(JSON.parse(data.toString())));
+        const raw: unknown = JSON.parse(data.toString());
+        const answer = notUnderstood(raw);
+        if (answer) socket.send(JSON.stringify(answer));
+        else got.push(ToPage.parse(raw));
       });
       socket.on("open", () => {
         undo.push(() => {
@@ -53,7 +132,15 @@ async function setup(turn: (input: TurnInput) => Promise<TurnEnd>) {
         resolve(null);
       });
     });
-  return { helper, open };
+  const paired = async () => {
+    const page = await open(`token.${token()}`);
+    if (!page) throw new Error("not paired");
+    await vi.waitFor(() => {
+      expect(page.got[0]?.type).toBe("ready");
+    });
+    return page;
+  };
+  return { dir, child, events, ready, token, turns, open, paired };
 }
 
 const ask = (over: Partial<Ask> = {}): Ask => ({
@@ -69,230 +156,251 @@ const ask = (over: Partial<Ask> = {}): Ask => ({
   ...over,
 });
 
-const rpc = (method: string, params: object = {}) =>
-  JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
+const doneOf = (got: ToPage[]) => got.filter((m) => m.type === "done");
 
-describe("the helper", () => {
-  it("pairs by its link, once", async () => {
-    const { helper, open } = await setup(() => Promise.resolve({ kind: "done" }));
-    const link = helper.link();
-    expect(Number(/until=(\d+)/.exec(link)?.[1]) - Date.now()).toBeGreaterThan(9 * 60 * 1000);
-    const code = `code.${/pair=([0-9a-f]+)/.exec(link)?.[1] ?? ""}`;
+describe.skipIf(!mac)("Anur Connect's helper", () => {
+  it("pairs by its link, once, and never echoes the secret", async () => {
+    const { ready, open, token } = await setup("done");
+    expect(Number(/until=(\d+)/.exec(ready.link)?.[1]) - Date.now()).toBeGreaterThan(9 * 60 * 1000);
+    const code = `code.${/pair=([0-9a-f]+)/.exec(ready.link)?.[1] ?? ""}`;
     const page = await open(code);
+    expect(page?.socket.protocol).toBe(SUBPROTOCOL);
     await vi.waitFor(() => {
       expect(page?.got[0]).toMatchObject({
         type: "ready",
-        token,
+        token: token(),
         version: 2,
-        agent: { name: "Test agent", state: "ready" },
+        agent: { name: "Claude Code", state: "ready" },
       });
     });
     expect(await open(code)).toBeNull();
   });
 
+  it("pairs Chrome, which sends its subprotocols with spaces", async () => {
+    const { ready, token } = await setup("done");
+    // Raw, as Chrome sends it: ws's own client leaves out the space.
+    const { createConnection } = await import("node:net");
+    const said = await new Promise<string>((resolve) => {
+      const socket = createConnection(ready.port, "127.0.0.1", () => {
+        socket.write(
+          [
+            "GET / HTTP/1.1",
+            `Host: 127.0.0.1:${String(ready.port)}`,
+            "Upgrade: websocket",
+            "Connection: Upgrade",
+            `Origin: ${origin}`,
+            "Sec-WebSocket-Version: 13",
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+            `Sec-WebSocket-Protocol: ${SUBPROTOCOL}, token.${token()}`,
+            "",
+            "",
+          ].join("\r\n"),
+        );
+      });
+      socket.once("data", (d) => {
+        resolve(d.toString());
+        socket.destroy();
+      });
+    });
+    expect(said).toMatch(/^HTTP\/1\.1 101/);
+  });
+
+  it("refuses another site, a rebound name and a wrong secret", async () => {
+    const { open, token } = await setup("done");
+    expect(await open(`token.${token()}`, "https://evil.example")).toBeNull();
+    expect(await open(`token.${token()}`, origin, { Host: "evil.example:4388" })).toBeNull();
+    expect(await open("token.nope")).toBeNull();
+  });
+
   it("runs the agent's own sign-in, then says how the agent stands", async () => {
-    let signedIn = false;
-    const dir = mkdtempSync(path.join(os.tmpdir(), "anur-helper-test-"));
-    undo.push(() => {
-      rmSync(dir, { recursive: true, force: true });
-    });
-    const agent: Agent = {
-      info: () =>
-        Promise.resolve({
-          id: "test",
-          name: "Test agent",
-          state: signedIn ? "ready" : "signed-out",
-          install: "https://example.com/",
-        }),
-      signIn: () => {
-        signedIn = true;
-        return Promise.resolve();
-      },
-      turn: () => Promise.resolve({ kind: "done" }),
-    };
-    const statuses: unknown[] = [];
-    const helper = await startHelper({
-      dir,
-      origin,
-      port: 0,
-      token,
-      agent,
-      onStatus: (s) => statuses.push(s),
-    });
-    undo.push(() => helper.close());
-    const socket = new WebSocket(
-      `ws://127.0.0.1:${String(helper.port)}`,
-      [SUBPROTOCOL, `token.${token}`],
-      {
-        origin,
-      },
-    );
-    const got: ToPage[] = [];
-    socket.on("message", (data: Buffer) => got.push(ToPage.parse(JSON.parse(data.toString()))));
-    undo.push(() => {
-      socket.terminate();
-    });
+    const { paired, events } = await setup("signed-out");
+    const page = await paired();
+    expect(page.got[0]).toMatchObject({ agent: { state: "signed-out" } });
+    page.socket.send(JSON.stringify({ type: "sign-in" }));
     await vi.waitFor(() => {
-      expect(got[0]).toMatchObject({ type: "ready", agent: { state: "signed-out" } });
+      expect(page.got.at(-1)).toMatchObject({ type: "agent", agent: { state: "ready" } });
     });
-    socket.send(JSON.stringify({ type: "sign-in" }));
-    await vi.waitFor(() => {
-      expect(got.at(-1)).toMatchObject({ type: "agent", agent: { state: "ready" } });
-    });
-    expect(statuses).toContainEqual({ pages: 1, agent: "Test agent connected" });
+    expect(events).toContainEqual({ event: "status", pages: 1, agent: "Claude Code connected" });
   });
 
-  it("refuses another site holding the token", async () => {
-    const { open } = await setup(() => Promise.resolve({ kind: "done" }));
-    expect(await open(`token.${token}`, "https://evil.example")).toBeNull();
+  it("runs the agent with the map's tools only, outside the session it came from", async () => {
+    const { paired, turns } = await setup("done", {
+      CLAUDECODE: "1",
+      CLAUDE_CODE_OAUTH_TOKEN: "x",
+    });
+    const page = await paired();
+    page.socket.send(JSON.stringify(ask()));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    });
+    expect(page.got.map((m) => m.type)).toEqual(["ready", "session", "message", "text", "done"]);
+    const [turn] = turns();
+    const value = (flag: string) => turn?.args[turn.args.indexOf(flag) + 1];
+    expect(value("--tools")).toBe("");
+    expect(value("--setting-sources")).toBe("");
+    expect(value("--permission-mode")).toBe("dontAsk");
+    expect(turn?.args).toContain("--strict-mcp-config");
+    expect(turn?.args.join(" ")).not.toMatch(/skip-permissions|bypassPermissions/);
+    for (const tool of (value("--allowedTools") ?? "").split(","))
+      expect(tool).toMatch(/^mcp__map__/);
+    expect(turn?.env).toEqual({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
+    expect(turn?.prompt).toContain("# Trip");
   });
 
-  it("serves the tools to this turn's agent only", async () => {
-    let refused: number[] = [];
-    let said = "";
-    let url = "";
-    const { open } = await setup(async ({ mcp }) => {
-      url = mcp.url;
-      const post = (headers: Record<string, string>) =>
-        fetch(mcp.url, {
-          method: "POST",
-          headers,
-          body: rpc("tools/call", { name: "read_map", arguments: {} }),
-        });
-      refused = [
-        (await post({})).status,
-        (await post({ Authorization: `Bearer ${mcp.token}`, Origin: origin })).status,
-      ];
-      said = await (await post({ Authorization: `Bearer ${mcp.token}` })).text();
-      return { kind: "done" };
-    });
-    const page = await open(`token.${token}`);
-    page?.socket.on("message", (data: Buffer) => {
-      const m = ToPage.parse(JSON.parse(data.toString()));
-      if (m.type === "tool")
+  it("serves the tools to this turn's agent only, and passes a bad call back", async () => {
+    const { paired, dir } = await setup("tools");
+    const page = await paired();
+    page.socket.on("message", (data: Buffer) => {
+      const m = JSON.parse(data.toString()) as ToPage;
+      if (m.type === "tool" && m.tool.name === "read_map")
         page.socket.send(
           JSON.stringify({ type: "tool-result", call: m.call, ok: true, text: "# Trip" }),
         );
     });
-    page?.socket.send(JSON.stringify(ask()));
+    page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
-      expect(page?.got.at(-1)?.type).toBe("done");
-    });
-    expect(refused).toEqual([404, 404]);
-    expect(said).toContain("# Trip");
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    const tools = JSON.parse(readFileSync(path.join(dir, "tools.json"), "utf8")) as {
+      url: string;
+      refused: number[];
+      list: { result: { tools: { name: string }[] } };
+      said: { result: { content: { text: string }[]; isError: boolean } };
+      bad: { result: { content: { text: string }[]; isError: boolean } };
+    };
+    expect(tools.refused).toEqual([404, 404]);
+    expect(tools.list.result.tools.map((t) => t.name)).toEqual([
+      "read_map",
+      "change_map",
+      "offer_options",
+      "name_thread",
+    ]);
+    expect(tools.said.result).toMatchObject({ isError: false, content: [{ text: "# Trip" }] });
+    expect(tools.bad.result.isError).toBe(true);
+    expect(tools.bad.result.content[0]?.text).toMatch(/^Not understood/);
     // With the turn over, its tools are gone.
-    expect((await fetch(url, { method: "POST", body: rpc("tools/list") })).status).toBe(404);
+    const rpc = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    expect((await fetch(tools.url, { method: "POST", body: rpc })).status).toBe(404);
   });
 
   it("never resumes a session it didn't make", async () => {
-    const turns: TurnInput[] = [];
-    const { open } = await setup((input) => {
-      turns.push(input);
-      return Promise.resolve({ kind: "done" });
-    });
-    const page = await open(`token.${token}`);
+    const { paired, turns } = await setup("done");
+    const page = await paired();
     const theirs = randomUUID();
-    page?.socket.send(JSON.stringify(ask({ session: theirs })));
+    page.socket.send(JSON.stringify(ask({ session: theirs })));
     await vi.waitFor(() => {
-      expect(turns).toHaveLength(1);
+      expect(doneOf(page.got)).toHaveLength(1);
     });
-    expect(turns[0]?.resume).toBe(false);
-    expect(turns[0]?.session).not.toBe(theirs);
+    expect(turns()[0]?.args).not.toContain("--resume");
+    expect(turns()[0]?.args).not.toContain(theirs);
   });
 
   it("resumes its own, and starts again from what was said when it's gone", async () => {
-    const turns: TurnInput[] = [];
-    const { open } = await setup((input) => {
-      turns.push(input);
-      return Promise.resolve({ kind: input.resume ? "no-session" : "done" });
-    });
-    const page = await open(`token.${token}`);
-    page?.socket.send(JSON.stringify(ask()));
+    const { paired, turns } = await setup("no-session");
+    const page = await paired();
+    page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
-      expect(page?.got.at(-1)?.type).toBe("done");
+      expect(doneOf(page.got)).toHaveLength(1);
     });
-    page?.socket.send(JSON.stringify(ask({ session: turns[0]?.session ?? null })));
+    const session = page.got.find((m) => m.type === "session");
+    page.socket.send(
+      JSON.stringify(ask({ session: session?.type === "session" ? session.session : null })),
+    );
     await vi.waitFor(() => {
-      expect(turns).toHaveLength(3);
+      expect(doneOf(page.got)).toHaveLength(2);
     });
-    expect(turns[1]?.resume).toBe(true);
-    expect(turns[1]?.prompt).not.toContain("Somewhere warm");
-    expect(turns[2]?.resume).toBe(false);
-    expect(turns[2]?.prompt).toContain("Somewhere warm");
-    expect(turns[2]?.prompt).toContain("# Trip");
+    const [, resumed, again] = turns();
+    expect(resumed?.args).toContain("--resume");
+    expect(resumed?.prompt).not.toContain("Somewhere warm");
+    expect(again?.args).not.toContain("--resume");
+    expect(again?.prompt).toContain("Somewhere warm");
+    expect(again?.prompt).toContain("# Trip");
+    expect(doneOf(page.got)[1]).toMatchObject({ error: null });
   });
 
-  it("runs threads side by side, each with its own session", async () => {
-    const turns: TurnInput[] = [];
-    let release = (): void => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const { open } = await setup(async (input) => {
-      turns.push(input);
-      await gate;
-      return { kind: "done" };
-    });
-    const page = await open(`token.${token}`);
-    page?.socket.send(JSON.stringify(ask()));
-    page?.socket.send(JSON.stringify(ask()));
+  it("runs threads side by side, each with its own session and tools", async () => {
+    const { paired, turns, dir } = await setup("gate");
+    const page = await paired();
+    page.socket.send(JSON.stringify(ask()));
+    page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
-      expect(turns).toHaveLength(2);
+      expect(turns()).toHaveLength(2);
     });
-    expect(turns[0]?.session).not.toBe(turns[1]?.session);
-    expect(turns[0]?.mcp.token).not.toBe(turns[1]?.mcp.token);
-    release();
+    const [a, b] = turns();
+    const flag = (t: typeof a, f: string) => t?.args[t.args.indexOf(f) + 1];
+    expect(flag(a, "--session-id")).not.toBe(flag(b, "--session-id"));
+    expect(flag(a, "--mcp-config")).not.toBe(flag(b, "--mcp-config"));
+    writeFileSync(path.join(dir, "release"), "");
     await vi.waitFor(() => {
-      expect(page?.got.filter((m) => m.type === "done")).toHaveLength(2);
+      expect(doneOf(page.got)).toHaveLength(2);
     });
   });
 
   it("stops one thread and leaves the other running", async () => {
-    const turns: TurnInput[] = [];
-    const { open } = await setup(
-      (input) =>
-        new Promise((resolve) => {
-          turns.push(input);
-          input.signal.addEventListener("abort", () => {
-            resolve({ kind: "stopped" });
-          });
-        }),
-    );
-    const page = await open(`token.${token}`);
+    const { paired, turns, dir } = await setup("hang");
+    const page = await paired();
     const first = ask();
-    page?.socket.send(JSON.stringify(first));
-    page?.socket.send(JSON.stringify(ask()));
+    page.socket.send(JSON.stringify(first));
+    page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
-      expect(turns).toHaveLength(2);
+      expect(turns()).toHaveLength(2);
     });
-    page?.socket.send(JSON.stringify({ type: "stop", turn: first.turn }));
+    page.socket.send(JSON.stringify({ type: "stop", turn: first.turn }));
     await vi.waitFor(() => {
-      expect(page?.got.at(-1)).toMatchObject({ type: "done", turn: first.turn, stopped: true });
+      expect(page.got.at(-1)).toMatchObject({ type: "done", turn: first.turn, stopped: true });
     });
-    expect(turns.map((t) => t.signal.aborted)).toEqual([true, false]);
+    const session = page.got.find((m) => m.type === "session" && m.turn === first.turn);
+    const sessionOf = (t: { args: string[] }) => t.args[t.args.indexOf("--session-id") + 1];
+    const stopped = (t: { pid: number }) => existsSync(path.join(dir, `stopped-${String(t.pid)}`));
+    const all = turns();
+    expect(all.filter(stopped).map(sessionOf)).toEqual([
+      session?.type === "session" ? session.session : "",
+    ]);
+    expect(all.filter((t) => !stopped(t))).toHaveLength(1);
   });
 
   it("stops the turn when the page goes", async () => {
-    let stopped = false;
-    let started = false;
-    const { open } = await setup(
-      ({ signal }) =>
-        new Promise((resolve) => {
-          started = true;
-          signal.addEventListener("abort", () => {
-            stopped = true;
-            resolve({ kind: "stopped" });
-          });
-        }),
-    );
-    const page = await open(`token.${token}`);
-    page?.socket.send(JSON.stringify(ask()));
+    const { paired, turns, dir } = await setup("hang");
+    const page = await paired();
+    page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
-      expect(started).toBe(true);
+      expect(turns()).toHaveLength(1);
     });
-    page?.socket.close();
+    page.socket.close();
     await vi.waitFor(() => {
-      expect(stopped).toBe(true);
+      expect(existsSync(path.join(dir, `stopped-${String(turns()[0]?.pid)}`))).toBe(true);
     });
+  });
+
+  it("says when its port is taken, rather than waiting for good", async () => {
+    const { createServer } = await import("node:net");
+    const held = createServer();
+    await new Promise<void>((resolve) => held.listen(0, "127.0.0.1", resolve));
+    undo.push(() => held.close());
+    const port = (held.address() as { port: number }).port;
+    const child = spawn(binary, ["--serve", "--json"], {
+      env: {
+        ...process.env,
+        ANUR_SHARED: path.join(build, "shared.json"),
+        ANUR_MAP_PORT: String(port),
+        ANUR_MAP_OPEN: "0",
+        ANUR_MAP_DIR: mkdtempSync(path.join(os.tmpdir(), "anur-connect-test-")),
+      },
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    undo.push(() => child.kill("SIGKILL"));
+    let said = "";
+    child.stdout.on("data", (d: Buffer) => (said += d.toString()));
+    const code = await new Promise<number | null>((resolve) => child.on("exit", resolve));
+    expect(code).toBe(1);
+    expect(said).toContain('"in-use"');
+  });
+
+  it("closes on a message it can't read", async () => {
+    const { paired } = await setup("done");
+    const page = await paired();
+    const closed = new Promise<number>((resolve) => page.socket.on("close", resolve));
+    page.socket.send(JSON.stringify({ type: "ask", turn: "nope" }));
+    expect(await closed).toBe(1008);
   });
 });

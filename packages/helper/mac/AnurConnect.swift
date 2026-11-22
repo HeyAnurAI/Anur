@@ -1,17 +1,56 @@
 // Anur Connect: a menu-bar app that keeps the map's helper running, so a web
-// page can reach the person's own agent. The helper does the work; this app
-// starts it, shows how it stands, and passes on anur-connect:// links.
+// page can reach the person's own agent. It shows how the helper stands and
+// passes on anur-connect:// links.
 import AppKit
 import ServiceManagement
+
+/// A paired page reconnects by itself within this long; only without one does a new tab open.
+let WAKE_S = 4.0
+
+struct Settings {
+  let origin: String
+  let dir: URL
+  let port: Int?
+  let model: String?
+  let opens: Bool
+
+  static func read(mapURL: String?) -> Settings {
+    let env = ProcessInfo.processInfo.environment
+    let url = URL(string: env["ANUR_MAP_URL"] ?? mapURL ?? "http://localhost:4390")
+    var origin = "\(url?.scheme ?? "http")://\(url?.host ?? "localhost")"
+    if let port = url?.port { origin += ":\(port)" }
+    let dir =
+      env["ANUR_MAP_DIR"].map { URL(fileURLWithPath: $0) }
+      ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Anur Connect")
+    return Settings(origin: origin, dir: dir, port: env["ANUR_MAP_PORT"].flatMap(Int.init), model: env["ANUR_MAP_MODEL"], opens: env["ANUR_MAP_OPEN"] != "0")
+  }
+}
+
+/// In Chrome by name: Safari can't reach the helper from a hosted page.
+func openMap(_ link: String, _ settings: Settings) {
+  guard settings.opens, let url = URL(string: link) else { return }
+  let chrome = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome")
+  if let chrome {
+    NSWorkspace.shared.open([url], withApplicationAt: chrome, configuration: NSWorkspace.OpenConfiguration())
+  } else {
+    NSWorkspace.shared.open(url)
+  }
+}
+
+func loadShared() throws -> Shared {
+  if let path = ProcessInfo.processInfo.environment["ANUR_SHARED"] { return try Shared.load(URL(fileURLWithPath: path)) }
+  guard let url = Bundle.main.url(forResource: "shared", withExtension: "json") else { throw HelperError("Anur Connect is damaged: download it again") }
+  return try Shared.load(url)
+}
 
 final class Connect: NSObject, NSApplicationDelegate {
   private var item: NSStatusItem?
   private let state = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
   private let atLogin = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
-  private var child: Process?
-  private var input: FileHandle?
-  private var quitting = false
-  private var starts: [Date] = []
+  private var helper: Helper?
+  /// Listening; until then there's no link to open.
+  private var ready = false
+  private let settings = Settings.read(mapURL: Bundle.main.object(forInfoDictionaryKey: "AnurMapURL") as? String)
 
   func applicationDidFinishLaunching(_ note: Notification) {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -21,7 +60,7 @@ final class Connect: NSObject, NSApplicationDelegate {
     state.isEnabled = false
     menu.addItem(state)
     menu.addItem(.separator())
-    menu.addItem(withTitle: "Open My Map", action: #selector(openMap), keyEquivalent: "")
+    menu.addItem(withTitle: "Open My Map", action: #selector(openMyMap), keyEquivalent: "")
     menu.addItem(atLogin)
     menu.addItem(.separator())
     menu.addItem(withTitle: "Quit Anur Connect", action: #selector(quit), keyEquivalent: "q")
@@ -32,7 +71,7 @@ final class Connect: NSObject, NSApplicationDelegate {
     start()
   }
 
-  /** Anur's rounded diamond, drawn as a template so the menu bar tints it. */
+  /// Anur's rounded diamond, drawn as a template so the menu bar tints it.
   private static func mark() -> NSImage {
     let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
       let side = rect.width * 0.62
@@ -51,85 +90,56 @@ final class Connect: NSObject, NSApplicationDelegate {
   }
 
   private func start() {
-    guard let program = Bundle.main.url(forResource: "anur-helper", withExtension: nil) else {
-      state.title = "Anur Connect is damaged: download it again"
-      return
-    }
-    // A helper that keeps stopping isn't restarted forever.
-    starts = starts.filter { $0.timeIntervalSinceNow > -60 } + [Date()]
-    if starts.count > 5 {
-      state.title = "Stopped: quit and open Anur Connect again"
-      return
-    }
-    let process = Process()
-    process.executableURL = program
-    var env = ProcessInfo.processInfo.environment
-    env["ANUR_HELPER_APP"] = "1"
-    if env["ANUR_MAP_URL"] == nil, let url = Bundle.main.object(forInfoDictionaryKey: "AnurMapURL") as? String {
-      env["ANUR_MAP_URL"] = url
-    }
-    process.environment = env
-    let stdin = Pipe()
-    let stdout = Pipe()
-    process.standardInput = stdin
-    process.standardOutput = stdout
-    process.standardError = FileHandle.nullDevice
-    var pending = Data()
-    stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
-      pending.append(handle.availableData)
-      while let end = pending.firstIndex(of: 0x0A) {
-        let line = pending.subdata(in: pending.startIndex..<end)
-        pending.removeSubrange(pending.startIndex...end)
-        DispatchQueue.main.async { self?.heard(line) }
-      }
-    }
-    process.terminationHandler = { [weak self] _ in
-      DispatchQueue.main.async {
-        guard let self, !self.quitting else { return }
-        self.state.title = "Restarting…"
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.start() }
-      }
-    }
     do {
-      try process.run()
-      child = process
-      input = stdin.fileHandleForWriting
+      let helper = try Helper(shared: loadShared(), origin: settings.origin, dir: settings.dir, model: settings.model)
+      helper.onStatus = { [weak self] status in self?.show(status) }
+      self.helper = helper
+      let port = settings.port ?? helper.shared.defaultPort
+      helper.start(port: port, retry: true, taken: { [weak self] in
+        self?.state.title = "Another Anur Connect is running: quit it"
+      }) { [weak self] result in
+        guard let self else { return }
+        switch result {
+        case .success:
+          self.ready = true
+          self.state.title = "Waiting for your map"
+          self.wake()
+        case .failure(let error):
+          self.state.title = "Couldn't start: \(error)"
+        }
+      }
     } catch {
-      state.title = "Couldn't start: \(error.localizedDescription)"
+      state.title = "\(error)"
     }
   }
 
-  private func heard(_ line: Data) {
-    guard let event = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
-    switch event["event"] as? String {
-    case "status":
-      let pages = event["pages"] as? Int ?? 0
-      let agent = event["agent"] as? String
-      state.title =
-        agent == "missing" ? "No agent found on this Mac"
-        : agent == "signed-out" ? "Your agent isn't signed in"
-        : pages == 0 ? "Waiting for your map"
-        : agent ?? "Connected"
-    case "failed":
-      quitting = true
-      state.title =
-        event["reason"] as? String == "in-use"
-        ? "Another helper is already running" : "Couldn't start"
-    default:
-      break
+  private func show(_ status: Helper.Status) {
+    state.title =
+      status.agent == "missing" ? "No agent found on this Mac"
+      : status.agent == "signed-out" ? "Your agent isn't signed in"
+      : status.pages == 0 ? "Waiting for your map"
+      : status.agent ?? "Connected"
+  }
+
+  private func wake() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + WAKE_S) { [weak self] in
+      guard let self, self.ready, let helper = self.helper, helper.pageCount == 0 else { return }
+      openMap(helper.link(), self.settings)
     }
   }
 
-  private func send(_ command: String) {
-    input?.write(Data("\(command)\n".utf8))
+  /// anur-connect://open: the map opens unless a paired page reconnects by itself.
+  func application(_ application: NSApplication, open urls: [URL]) { wake() }
+
+  /// Opened again from Finder, the Dock or Spotlight: the map opens.
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    openMyMap()
+    return false
   }
 
-  /** anur-connect://open: the map opens unless a paired page reconnects by itself. */
-  func application(_ application: NSApplication, open urls: [URL]) {
-    send("wake")
+  @objc private func openMyMap() {
+    if ready, let helper { openMap(helper.link(), settings) }
   }
-
-  @objc private func openMap() { send("open") }
 
   @objc private func toggleLogin() {
     let service = SMAppService.mainApp
@@ -147,16 +157,5 @@ final class Connect: NSObject, NSApplicationDelegate {
 
   @objc private func quit() { NSApp.terminate(nil) }
 
-  func applicationWillTerminate(_ note: Notification) {
-    quitting = true
-    try? input?.close()
-    child?.terminate()
-    child?.waitUntilExit()
-  }
+  func applicationWillTerminate(_ note: Notification) { helper?.close() }
 }
-
-let app = NSApplication.shared
-let connect = Connect()
-app.delegate = connect
-app.setActivationPolicy(.accessory)
-app.run()

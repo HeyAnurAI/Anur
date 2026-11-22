@@ -1,0 +1,61 @@
+// A stand-in for `claude` in the tests: records what it was given and acts
+// as ANUR_FAKE_MODE says. Run with node by the test's own shebang.
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+const dir = process.env.ANUR_FAKE;
+const mode = process.env.ANUR_FAKE_MODE ?? "done";
+const args = process.argv.slice(2);
+const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
+const event = (e) => out({ type: "stream_event", event: e });
+
+if (args[0] === "auth") {
+  if (args[1] === "login") writeFileSync(path.join(dir, "signed-in"), "");
+  else out({ loggedIn: mode !== "signed-out" || existsSync(path.join(dir, "signed-in")) });
+  process.exit(0);
+}
+
+const prompt = readFileSync(0, "utf8");
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("CLAUDE")));
+appendFileSync(
+  path.join(dir, "turns.jsonl"),
+  `${JSON.stringify({ args, prompt, env, pid: process.pid })}\n`,
+);
+const value = (flag) => args[args.indexOf(flag) + 1];
+
+const answer = () => {
+  event({ type: "message_start" });
+  event({ type: "content_block_delta", delta: { type: "text_delta", text: "Hi" } });
+  out({ type: "result", is_error: false, result: "Hi" });
+  process.exit(0);
+};
+
+if (mode === "no-session" && args.includes("--resume")) {
+  process.stderr.write(`No conversation found with session ID: ${value("--resume")}\n`);
+  process.exit(1);
+} else if (mode === "tools") {
+  const { url, headers } = JSON.parse(readFileSync(value("--mcp-config"), "utf8")).mcpServers.map;
+  const rpc = (method, params = {}) => JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
+  const post = (h, body = rpc("tools/call", { name: "read_map", arguments: {} })) =>
+    fetch(url, { method: "POST", headers: h, body });
+  const refused = [
+    (await post({})).status,
+    (await post({ ...headers, Origin: "http://localhost:4390" })).status,
+  ];
+  const list = await (await post(headers, rpc("tools/list"))).json();
+  const said = await (await post(headers)).json();
+  const bad = await (
+    await post(headers, rpc("tools/call", { name: "change_map", arguments: { changes: "x" } }))
+  ).json();
+  writeFileSync(path.join(dir, "tools.json"), JSON.stringify({ url, refused, list, said, bad }));
+  answer();
+} else if (mode === "gate") {
+  const wait = () => (existsSync(path.join(dir, "release")) ? answer() : setTimeout(wait, 50));
+  wait();
+} else if (mode === "hang") {
+  process.on("SIGTERM", () => {
+    writeFileSync(path.join(dir, `stopped-${String(process.pid)}`), "");
+    process.exit(0);
+  });
+  setInterval(() => undefined, 1000);
+} else answer();
