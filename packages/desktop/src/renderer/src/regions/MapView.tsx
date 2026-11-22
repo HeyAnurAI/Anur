@@ -116,7 +116,7 @@ export function MapView({
   docs: readonly string[];
   /** A map just named with Tab: a box under its title, open for a name. */
   childOnOpen?: boolean;
-  /** Right-click on the empty canvas: the doc's menu, as the path row's ⋯ has on the page. */
+  /** Right-click on the empty canvas: the doc's menu, as the path row's ⋯ has. */
   onMenu?: () => void;
 }) {
   const features = useFeatures();

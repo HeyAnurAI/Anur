@@ -813,10 +813,6 @@ export function App() {
           { id: "copy-path", label: "Copy Path" },
           { id: "copy-full-path", label: "Copy Full Path" },
           { id: "copy-doc-link", label: "Copy Link to Doc" },
-          // On the map, the path row and its link button are hidden.
-          ...(centerView === "map"
-            ? [{ id: "copy-section-link", label: "Copy Link to Section" }]
-            : []),
           { separator: true },
           { id: "source", label: "Show Source (⌘E)", checked: source },
           // The map's less used tools live here, off the canvas (30.44).
@@ -844,10 +840,9 @@ export function App() {
           void anur.call("clipboard:write", { text: `${folder.path}/${selected}` });
         } else if (id === "copy-doc-link") {
           void anur.call("clipboard:write", { text: wikiLinkTo(folder.docs, selected, null) });
-        } else if (id === "copy-section-link") void copySectionLink();
-        else if (id === "source") setSource((s) => !s);
+        } else if (id === "source") setSource((s) => !s);
       });
-  }, [folder, selected, source, centerView, copySectionLink]);
+  }, [folder, selected, source, centerView]);
   const listTabs = useCallback(() => {
     void anur
       .call("menu:popup", {
