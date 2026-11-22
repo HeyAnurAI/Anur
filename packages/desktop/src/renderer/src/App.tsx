@@ -16,8 +16,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settled } from "./editor/pending-saves.ts";
 import { freeName, renamed } from "./layout/file-tree.ts";
-import { moveSibling, positionAmong, sameIn } from "./layout/section-move.ts";
-import { branchText, moveUnder, pasteUnder } from "./layout/section-branch.ts";
+import {
+  addBox,
+  asTyped,
+  copyBox,
+  deleteBox,
+  GONE,
+  moveBox,
+  moveBoxUnder,
+  pasteBox,
+  renameBox,
+} from "./layout/map-edits.ts";
 import type { FileActions } from "./regions/FileTree.tsx";
 import type { FileNotice } from "./regions/Regions.tsx";
 import { isDrawing, isViewable } from "./layout/file-tree.ts";
@@ -1004,9 +1013,7 @@ export function App() {
   const sectionsAsTyped = useCallback(() => {
     const v = view.current;
     if (!v || !sections) return null;
-    const text = v.state.doc.toString();
-    const now = buildSectionTree(text, { fileName: doc?.path.split("/").pop() ?? "" });
-    return { v, text, now, at: (index: number) => sameIn(sections, now, index) };
+    return asTyped(v, sections, doc?.path.split("/").pop() ?? "");
   }, [sections, doc]);
   /**
    * A section added on the map: a heading one level under `parent`, after
@@ -1016,31 +1023,7 @@ export function App() {
   const addSection = useCallback(
     (parent: number, name: string, by?: { sibling: number; before: boolean }): string[] | null => {
       const fresh = sectionsAsTyped();
-      const pi = fresh?.at(parent) ?? null;
-      const p = pi === null ? undefined : fresh?.now.sections[pi];
-      if (!fresh || !p) return null;
-      const { v, now } = fresh;
-      const sibling = p.children.map((c) => now.sections[c]).find(Boolean);
-      const level = sibling ? sibling.level : Math.max(2, p.level + 1);
-      // Markdown has six heading levels: under a sixth, a heading would land beside it.
-      if (level > 6) return null;
-      const si = by ? fresh.at(by.sibling) : null;
-      const near = si === null ? undefined : now.sections[si];
-      const heading = `${"#".repeat(level)} ${name}`;
-      // Before a sibling: at its heading, the new one's own blank line after it.
-      if (by?.before && near?.headingRange && near.parent === pi) {
-        const from = near.headingRange.from;
-        v.dispatch({ changes: { from, insert: `${heading}\n\n` }, userEvent: "input.map" });
-        return [...p.path, name];
-      }
-      const at = near && near.parent === pi ? near.subtreeRange.to : p.subtreeRange.to;
-      const before = v.state.doc.sliceString(Math.max(0, at - 2), at);
-      const lead =
-        at === 0 ? "" : before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
-      const tail = at < v.state.doc.length ? "\n\n" : "\n";
-      const insert = `${lead}${heading}${tail}`;
-      v.dispatch({ changes: { from: at, insert }, userEvent: "input.map" });
-      return [...p.path, name];
+      return fresh && addBox(fresh, parent, name, by);
     },
     [sectionsAsTyped],
   );
@@ -1101,24 +1084,8 @@ export function App() {
   const renameSection = useCallback(
     (index: number, name: string) => {
       const fresh = sectionsAsTyped();
-      const si = fresh?.at(index) ?? null;
-      const s = si === null ? undefined : fresh?.now.sections[si];
-      if (!fresh || !s) return;
-      const { v } = fresh;
-      const clean = name.replace(/\s+/g, " ").trim();
-      if (!s.headingRange) {
-        // A doc with no title yet: the name becomes its first line.
-        v.dispatch({ changes: { from: 0, insert: `# ${clean}\n\n` }, userEvent: "input.map" });
-      } else {
-        const line = v.state.doc.sliceString(s.headingRange.from, s.headingRange.to);
-        const m = /^(\s{0,3}#{1,6}[ \t]+)(.*?)([ \t]+#+[ \t]*)?$/.exec(line.replace(/\n$/, ""));
-        if (!m) return;
-        const from = s.headingRange.from + (m[1]?.length ?? 0);
-        v.dispatch({
-          changes: { from, to: from + (m[2]?.length ?? 0), insert: clean },
-          userEvent: "input.map",
-        });
-      }
+      const clean = fresh && renameBox(fresh, index, name);
+      if (clean === null) return;
       if (index !== 0 || !selected || !fileActions || !folder) return;
       const to = renamed(selected, clean.replace(/[*?"<>|#^[\]]/g, " "), false);
       if (!to || to === selected) return;
@@ -1139,20 +1106,7 @@ export function App() {
   const moveSection = useCallback(
     (index: number, place: { before: number | null; after: number | null }) => {
       const fresh = sectionsAsTyped();
-      if (!fresh) return;
-      const { v, text, now } = fresh;
-      const i = fresh.at(index);
-      const before = place.before === null ? null : fresh.at(place.before);
-      const after = place.after === null ? null : fresh.at(place.after);
-      if (i === null || (place.before !== null && before === null)) return;
-      if (place.after !== null && after === null) return;
-      const parent = now.sections.find((p) => p.children.includes(i));
-      if (!parent) return;
-      const kids = parent.children;
-      const spans = kids.map((k) => now.sections[k]?.subtreeRange ?? { from: 0, to: 0 });
-      const to = positionAmong(kids, i, { before, after });
-      const edit = moveSibling(text, spans, kids.indexOf(i), to);
-      if (edit) v.dispatch({ changes: edit, userEvent: "input.map" });
+      if (fresh) moveBox(fresh, index, place);
     },
     [sectionsAsTyped],
   );
@@ -1164,16 +1118,7 @@ export function App() {
       place?: { before: number | null; after: number | null },
     ): string | null => {
       const fresh = sectionsAsTyped();
-      const i = fresh?.at(index) ?? null;
-      const p = fresh?.at(parent) ?? null;
-      if (!fresh || i === null || p === null) return "That box is gone";
-      const at = (n: number | null) => (n === null ? null : fresh.at(n));
-      const where = place && { before: at(place.before), after: at(place.after) };
-      if (where && where.before === null && where.after === null) return "That box is gone";
-      const r = moveUnder(fresh.text, fresh.now, i, p, where);
-      if ("refused" in r) return r.refused;
-      if (r.length) fresh.v.dispatch({ changes: r, userEvent: "input.map" });
-      return null;
+      return fresh ? moveBoxUnder(fresh, index, parent, place) : GONE;
     },
     [sectionsAsTyped],
   );
@@ -1181,8 +1126,7 @@ export function App() {
   const copySection = useCallback(
     (index: number): string => {
       const fresh = sectionsAsTyped();
-      const i = fresh?.at(index) ?? null;
-      return fresh && i !== null ? branchText(fresh.text, fresh.now, i) : "";
+      return fresh ? copyBox(fresh, index) : "";
     },
     [sectionsAsTyped],
   );
@@ -1190,12 +1134,7 @@ export function App() {
   const pasteSection = useCallback(
     (parent: number, md: string): string | null => {
       const fresh = sectionsAsTyped();
-      const p = fresh?.at(parent) ?? null;
-      if (!fresh || p === null) return "That box is gone";
-      const r = pasteUnder(fresh.text, fresh.now, p, md);
-      if ("refused" in r) return r.refused;
-      fresh.v.dispatch({ changes: r, userEvent: "input.map" });
-      return null;
+      return fresh ? pasteBox(fresh, parent, md) : GONE;
     },
     [sectionsAsTyped],
   );
@@ -1203,14 +1142,7 @@ export function App() {
   const deleteSection = useCallback(
     (index: number): "deleted" | "failed" => {
       const fresh = sectionsAsTyped();
-      const i = fresh?.at(index) ?? null;
-      const s = i === null ? undefined : fresh?.now.sections[i];
-      if (!fresh || !s?.headingRange || i === 0) return "failed";
-      fresh.v.dispatch({
-        changes: { from: s.headingRange.from, to: s.subtreeRange.to },
-        userEvent: "delete.map",
-      });
-      return "deleted";
+      return fresh ? deleteBox(fresh, index) : "failed";
     },
     [sectionsAsTyped],
   );

@@ -1,0 +1,140 @@
+/**
+ * What the page and the helper say to each other, and the map's tools. No Node
+ * in this file: the page imports it.
+ */
+import { z } from "zod";
+
+export const SUBPROTOCOL = "anur-map.1";
+export const DEFAULT_PORT = 4388;
+/** How a pairing code and a paired token travel: as a subprotocol, never in the address. */
+export const codeProtocol = (code: string) => `code.${code}`;
+export const tokenProtocol = (token: string) => `token.${token}`;
+
+const BoxPath = z
+  .array(z.string().min(1).max(300))
+  .min(1)
+  .max(8)
+  .describe('A box by its names from the title down, such as ["Trip", "Where", "Lisbon"]');
+const Name = z.string().min(1).max(120).describe("The box's name: a few words, one line");
+const Text = z.string().max(20_000);
+
+export const MapChange = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("add"),
+    parent: BoxPath,
+    name: Name,
+    text: Text.optional().describe("The box's own text, in Markdown, without headings"),
+  }),
+  z.object({ op: z.literal("rename"), box: BoxPath, name: Name }),
+  z.object({
+    op: z.literal("write"),
+    box: BoxPath,
+    text: Text.describe("Replaces the box's own text. Markdown, without headings"),
+  }),
+  z.object({ op: z.literal("move"), box: BoxPath, parent: BoxPath }),
+  z.object({ op: z.literal("delete"), box: BoxPath }),
+]);
+export type MapChange = z.infer<typeof MapChange>;
+
+export const TOOLS = {
+  read_map: {
+    description: "Read the map as it is right now, as Markdown: each heading is a box.",
+    input: z.object({}),
+  },
+  change_map: {
+    description:
+      "Change the map. The changes land in order, as one step the person can undo: all of them, or none. A later change sees the earlier ones, so a box added first can be the parent of the next.",
+    input: z.object({ changes: z.array(MapChange).min(1).max(200) }),
+  },
+  offer_options: {
+    description:
+      "Offer the person choices. They show as cards in this thread and as dashed boxes on the map, under `box`. The person adds any number of them, explores any, and skips the rest. One call for each choice. Don't also add the options to the map or list them in your reply.",
+    input: z.object({
+      box: BoxPath,
+      choice: Name.describe('What these choose between, in a few words, such as "Where to stay"'),
+      options: z
+        .array(
+          z.object({
+            title: Name.describe("A few words that tell this option apart"),
+            text: Text.describe("The box's text if it's added, in Markdown, without headings"),
+            why: z
+              .string()
+              .max(120)
+              .describe("One short line, under eight words, on what sets it apart"),
+          }),
+        )
+        .min(2)
+        .max(6),
+    }),
+  },
+  name_thread: {
+    description:
+      "Name this thread in two to five words, for its label on the map. Once, in a new thread, along with your first other tool call.",
+    input: z.object({ name: Name }),
+  },
+} as const;
+export type ToolName = keyof typeof TOOLS;
+
+export const ToolCall = z.discriminatedUnion("name", [
+  z.object({ name: z.literal("read_map"), args: TOOLS.read_map.input }),
+  z.object({ name: z.literal("change_map"), args: TOOLS.change_map.input }),
+  z.object({ name: z.literal("offer_options"), args: TOOLS.offer_options.input }),
+  z.object({ name: z.literal("name_thread"), args: TOOLS.name_thread.input }),
+]);
+export type ToolCall = z.infer<typeof ToolCall>;
+
+const MAP_MAX = 500_000;
+
+export const ToHelper = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("ask"),
+    turn: z.uuid(),
+    message: z.string().min(1).max(100_000),
+    map: z.string().max(MAP_MAX),
+    /** Whether the map changed since the agent last saw it. */
+    changed: z.boolean(),
+    selected: z.array(z.string().max(300)).max(8).nullable(),
+    /** The box the thread is on; null once that box is gone. */
+    about: z.array(z.string().max(300)).max(8).nullable(),
+    session: z.uuid().nullable(),
+    /** What was said so far, for when the session can't be resumed. */
+    history: z
+      .array(z.object({ who: z.enum(["person", "agent"]), text: z.string().max(20_000) }))
+      .max(60),
+  }),
+  z.object({ type: z.literal("stop"), turn: z.uuid() }),
+  z.object({ type: z.literal("check-agent") }),
+  z.object({
+    type: z.literal("tool-result"),
+    call: z.uuid(),
+    ok: z.boolean(),
+    text: z.string().max(MAP_MAX + 2_000),
+  }),
+]);
+export type ToHelper = z.infer<typeof ToHelper>;
+export type Ask = Extract<ToHelper, { type: "ask" }>;
+
+export const AgentState = z.enum(["ready", "missing", "signed-out"]);
+export type AgentState = z.infer<typeof AgentState>;
+
+export const ToPage = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("ready"), token: z.string(), agent: AgentState }),
+  z.object({ type: z.literal("agent"), agent: AgentState }),
+  z.object({
+    type: z.literal("session"),
+    turn: z.string(),
+    session: z.string(),
+    resumed: z.boolean(),
+  }),
+  z.object({ type: z.literal("text"), turn: z.string(), text: z.string() }),
+  /** A new message in the same turn: a new paragraph. */
+  z.object({ type: z.literal("message"), turn: z.string() }),
+  z.object({ type: z.literal("tool"), turn: z.string(), call: z.string(), tool: ToolCall }),
+  z.object({
+    type: z.literal("done"),
+    turn: z.string(),
+    stopped: z.boolean(),
+    error: z.string().nullable(),
+  }),
+]);
+export type ToPage = z.infer<typeof ToPage>;

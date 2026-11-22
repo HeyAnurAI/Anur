@@ -1,0 +1,244 @@
+/* The web map's frame; the map, chat and first question keep the desktop's styles. */
+#root {
+  overflow: hidden;
+}
+
+.web-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.web-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* The app's icon as it is: a dark square, so it reads in both themes. */
+.web-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.web-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.web-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--slate);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.web-status:hover {
+  background: var(--hover);
+}
+
+.web-status i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pencil);
+}
+
+.web-status i.on {
+  background: var(--green);
+}
+
+.web-main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.web-center {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.web-chat {
+  flex: none;
+  width: 340px;
+  min-height: 0;
+  padding: 16px;
+  border-left: 1px solid var(--rule);
+  background: var(--sheet);
+}
+
+.web-chat-title {
+  flex: none;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.web-chat-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.web-chat-list > * {
+  flex: none;
+}
+
+.web-chat-foot {
+  flex: none;
+}
+
+.web-chip {
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent-wash);
+  font-weight: 600;
+}
+
+.web-changed > span {
+  min-width: 0;
+}
+
+.web-connect {
+  align-self: stretch;
+}
+
+.web-thread-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.web-thread-head .think-back {
+  flex: none;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--slate);
+  font-size: 16px;
+}
+
+.web-thread-head .think-back:hover {
+  background: var(--hover);
+}
+
+.web-thread-head .web-chat-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.web-thread-on {
+  flex: none;
+  margin: -6px 0 0 34px;
+  font-size: 12px;
+}
+
+.web-banner {
+  flex: none;
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--red-wash);
+  color: var(--red);
+}
+
+.web-notice {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  z-index: 50;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--sheet);
+  transform: translateX(-50%);
+}
+
+.web-dialog {
+  width: min(440px, calc(100% - 32px));
+  padding: 20px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+}
+
+.web-dialog::backdrop {
+  background: var(--scrim);
+}
+
+.web-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.web-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.web-command code {
+  flex: 1;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.web-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.web-elsewhere {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+@media (max-width: 720px) {
+  /* The map's middle box and the tab already say it. */
+  .web-name {
+    visibility: hidden;
+  }
+
+  .web-main {
+    flex-direction: column;
+  }
+
+  .web-chat {
+    width: auto;
+    height: 45%;
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
+}

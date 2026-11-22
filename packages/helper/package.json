@@ -1,0 +1,21 @@
+{
+  "name": "@anur/helper",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The web map's helper on the person's Mac: pairing, and turns of their own Claude Code.",
+  "license": "Apache-2.0",
+  "exports": {
+    "./protocol": "./src/protocol.ts"
+  },
+  "scripts": {
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "ws": "8.23.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2"
+  }
+}
