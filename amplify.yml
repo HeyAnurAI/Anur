@@ -8,7 +8,10 @@ applications:
       phases:
         preBuild:
           commands:
-            - nvm install "$(cat .nvmrc)"
+            # Node 25 and later need libatomic, which Amplify's image doesn't have.
+            - dnf install -y libatomic
+            # Without the image's default global packages (Cypress, the Amplify CLI and others).
+            - nvm install --skip-default-packages "$(cat .nvmrc)"
             - nvm use "$(cat .nvmrc)"
             - npm install -g pnpm@12.21.0
             # Amplify asks for hoisted installs; set here only, so the desktop's install is untouched.
