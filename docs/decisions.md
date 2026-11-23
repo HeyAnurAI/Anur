@@ -468,7 +468,7 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 
 ## Usage events (2026-11-22)
 
-- **Anur counts how it is used, always on**: about 15 events (app opened, map edits and tools, threads, choices, notices) from the Mac app and the web map, to see how the first ~10 people use it. There is no switch, by Harshit's call. Before outside users: say so in the privacy policy, and revisit a switch for the EU.
+- **Anur counts how it is used, on by default**: about 15 events (app opened, map edits and tools, threads, choices, notices) from the Mac app and the web map, to see how the first ~10 people use it. A switch turns it off: Settings on the Mac, the ⋯ menu on the web (2026-11-23, Harshit's call; it had no switch the day before). Before outside users: say so in the privacy policy, and check whether on by default holds for the EU.
 - **Anonymous and content-free**: each install is a Cognito guest identity, never a person's name or email; props are labels and counts. Why: the events are for what gets used, and nothing more is needed for that.
 - **One shared services package**: `packages/services` holds the AWS layer, the guest API and the queue, so both apps send the same way. AWS SDK v3, not Amplify: one client that runs in the browser and in Electron's main.
 - **Dev and release apart by channel**, not by account: see HiAnur/AnurService's decisions.

@@ -33,6 +33,7 @@ type MainSettings = {
   commitAnur: boolean | null;
   defaultAgent: AgentId;
   autoApply: boolean;
+  shareUsage: boolean;
   name: string;
 };
 
@@ -832,6 +833,19 @@ export function Settings({
               />
             </Row>
             <UpdateRows />
+            <Row
+              title="Share usage data"
+              detail="Sends Anur which features you use, such as opening the map or starting a thread, so we can make it better. Never your docs, their names or what you type."
+            >
+              <Switch
+                on={main?.shareUsage ?? true}
+                label="Share usage data"
+                disabled={!main}
+                onChange={(on) => {
+                  change({ shareUsage: on });
+                }}
+              />
+            </Row>
             <OpenerRow />
             <Row
               title="Tour"

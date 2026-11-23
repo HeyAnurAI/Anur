@@ -79,6 +79,22 @@ describe("createAnalytics", () => {
     expect(r.sent).toHaveLength(1);
     expect(log).toHaveBeenCalledWith("usage events refused: Invalid batch.");
   });
+
+  it("tracks and sends nothing while sharing is off, and drops what was queued", async () => {
+    const g = guest();
+    let on = false;
+    const a = createAnalytics({ ...base, guest: g.service, enabled: () => on });
+    a.track("app.opened", { first: true });
+    await a.flush();
+    expect(g.sent).toHaveLength(0);
+    on = true;
+    a.track("app.opened", { first: true });
+    on = false;
+    await a.flush();
+    on = true;
+    await a.flush();
+    expect(g.sent).toHaveLength(0);
+  });
 });
 
 describe("sectionCount", () => {

@@ -114,7 +114,7 @@ How the Mac app and the web map count what people do. The backend is HiAnur/Anur
 - Add an event: name and props in `analytics/events.ts` (and `USAGE_EVENT_NAMES`), then fire it. Props are labels, counts and yes/no only: never doc text, section or file names, paths or what a person typed.
 - Fire it from the page with `track()` from `renderer/src/usage.ts`, which goes through `usage:track`: main sends it on the Mac, the web's bridge from the browser. The shared map counts once for both. On the Mac, IPC calls and events main pushes are also read in `main/usage-events.ts`, so a call that already exists needs no `track()`.
 - Anur Dev and localhost send `channel: "dev"`; the released app and hosted map send `release`. Reports read `release` only. Check runs send none unless `ANUR_CHECK_USAGE=1`.
-- Always on: there is no switch (2026-11-22). The web map's CSP names the two AWS hosts; change it with `aws/config.ts`.
+- On by default, with a switch: Settings → General → Share usage data on the Mac (`shareUsage` in app settings), Share Usage Data in the web map's ⋯ menu (`anur.shareUsage` in localStorage). Off, nothing is queued, and what was queued is dropped. Bug reports are sent either way. The web map's CSP names the two AWS hosts; change it with `aws/config.ts`.
 
 ## Gotchas found the hard way
 

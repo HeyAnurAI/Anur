@@ -21,6 +21,8 @@ export type AnalyticsOptions = {
   channel: Channel;
   platform: Platform;
   appVersion: string;
+  /** The person's "Share usage data", on unless they turn it off; read on every event. */
+  enabled?: () => boolean;
   now?: () => number;
   sessionId?: string;
   /** Says why a batch was refused; the batch is dropped. */
@@ -30,6 +32,7 @@ export type AnalyticsOptions = {
 // Queues events and sends them in batches through the guest API.
 export function createAnalytics(o: AnalyticsOptions): Analytics {
   const now = o.now ?? Date.now;
+  const enabled = o.enabled ?? (() => true);
   const sessionId = o.sessionId ?? crypto.randomUUID();
   const queue: UsageEvent[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -44,6 +47,11 @@ export function createAnalytics(o: AnalyticsOptions): Analytics {
 
   async function sendAll(keepalive: boolean) {
     while (queue.length > 0) {
+      // Turned off since these were queued: they go nowhere.
+      if (!enabled()) {
+        queue.length = 0;
+        return;
+      }
       const events = queue.splice(0, MAX_EVENTS_PER_REQUEST);
       const res = await o.guest.sendEvents(
         { channel: o.channel, platform: o.platform, appVersion: o.appVersion, events },
@@ -69,6 +77,7 @@ export function createAnalytics(o: AnalyticsOptions): Analytics {
 
   return {
     track(name, props) {
+      if (!enabled()) return;
       const clean = Object.fromEntries(
         Object.entries(props as Record<string, unknown>).filter(([, v]) => v !== undefined),
       ) as UsageEvent["props"];
