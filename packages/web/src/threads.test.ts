@@ -5,7 +5,14 @@ import { fitsInBox } from "./agent-changes.ts";
 import { nextBoxes, type Kept } from "./box-ids.ts";
 import { addedWith, addOption } from "./options.ts";
 import type { Options, Thread } from "./saved.ts";
-import { explorePrompt, mapViews, threadIdOf, threadsOn, waitsOnOption } from "./threads.ts";
+import {
+  explorePrompt,
+  mapViews,
+  threadBox,
+  threadIdOf,
+  threadsOn,
+  waitsOnOption,
+} from "./threads.ts";
 import { withThreads } from "./upgrade.ts";
 
 const TEXT = "# Trip\n\n## Where to stay\n\n## When\n";
@@ -131,9 +138,67 @@ describe("threads on the map", () => {
 
   it("lists a thread on its own box and where it offered", () => {
     const t = thread();
-    expect(threadsOn([t], id("Where to stay"))).toEqual([t]);
-    expect(threadsOn([t], id("When"))).toEqual([]);
-    expect(threadsOn([t], null)).toEqual([t]);
+    expect(threadsOn([t], boxes, id("Where to stay"))).toEqual([t]);
+    expect(threadsOn([t], boxes, id("When"))).toEqual([]);
+    expect(threadsOn([t], boxes, null)).toEqual([t]);
+  });
+});
+
+describe("an exploration once its option is kept", () => {
+  const KEPT = "# Trip\n\n## Where to stay\n\n### Alfama\n\n## When\n";
+  const kept: Kept[] = nextBoxes(
+    [],
+    buildSectionTree(KEPT, { fileName: "Map.md" }).sections,
+    (f) => f,
+    () => `k${String(n++)}`,
+  );
+  const at = (name: string) => kept.find((b) => b.path.at(-1) === name)?.id ?? "";
+  const narrower = offer({
+    id: "narrow",
+    box: at("Where to stay"),
+    choice: "Which part",
+    within: "alfama",
+    options: [
+      { id: "castle", title: "Near the castle", text: "Castle views." },
+      { id: "river", title: "By the river", text: "River views." },
+    ],
+    added: ["castle"],
+  });
+  const setup = (added: string[]) => {
+    const first = thread({
+      items: [offer({ box: at("Where to stay"), added, explored: ["alfama"] })],
+    });
+    const explorer = thread({
+      id: "t2",
+      box: at("Where to stay"),
+      explores: { thread: "t1", option: "alfama" },
+      items: [narrower],
+    });
+    return { all: [first, explorer], explorer };
+  };
+  const narrowView = (threads: Thread[], on: Kept[]) =>
+    mapViews(threads, on, new Set()).find((v) =>
+      v.items.some((i) => i.kind === "options" && i.turn === "narrow"),
+    );
+
+  it("hangs the thread and what it found under the kept option", () => {
+    const { all, explorer } = setup(["alfama"]);
+    expect(threadBox(all, kept, explorer)).toBe(at("Alfama"));
+    expect(narrowView(all, kept)?.section).toBe(at("Alfama"));
+    expect(threadsOn(all, kept, at("Alfama"))).toContain(explorer);
+  });
+
+  it("leaves them on the box it was offered for while the option isn't kept", () => {
+    const { all, explorer } = setup([]);
+    expect(threadBox(all, kept, explorer)).toBe(at("Where to stay"));
+    expect(narrowView(all, kept)?.section).toBe(at("Where to stay"));
+  });
+
+  it("falls back to that box when the kept option's box is deleted", () => {
+    const { all, explorer } = setup(["alfama"]);
+    const gone = kept.filter((b) => b.path.at(-1) !== "Alfama");
+    expect(threadBox(all, gone, explorer)).toBe(at("Where to stay"));
+    expect(narrowView(all, gone)?.section).toBe(at("Where to stay"));
   });
 });
 
