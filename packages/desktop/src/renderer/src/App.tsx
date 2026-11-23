@@ -187,9 +187,9 @@ export function App() {
   /** When the cursor or a pick last set the mark: the scroll a jump causes doesn't move it. */
   const markedAt = useRef(0);
   /** Page or Map in the centre (task 7). */
-  const docView = useDocView();
+  const docView = useDocView(folder?.path ?? null);
   const [centerView, setCenterView] = useState<"page" | "map">(() =>
-    loadDocView(window.localStorage),
+    loadDocView(window.localStorage, folder?.path ?? null),
   );
   /** The tour's step while it runs (null otherwise), and Help → Show the Tour Again. */
   const [tourStep, setTourStep] = useState<number | null>(null);
@@ -340,7 +340,7 @@ export function App() {
   }, [folderPath, selected]);
   // Each space opens in the view picked in Settings, not the one the last space was left in.
   useEffect(() => {
-    if (folderPath) setCenterView(loadDocView(window.localStorage));
+    if (folderPath) setCenterView(loadDocView(window.localStorage, folderPath));
   }, [folderPath]);
   const folderDocs = folder?.docs;
   /** The welcome is still to come: until this person sends or opens something, anywhere. */
@@ -362,7 +362,11 @@ export function App() {
     // The welcome stands in for the latest doc.
     if (welcomeWaits(window.localStorage) && folder?.mode === "writable") return;
     // Map first, a space with no tabs to bring back opens its latest doc.
-    if (folderDocs && loaded.tabs.length === 0 && loadDocView(window.localStorage) === "map") {
+    if (
+      folderDocs &&
+      loaded.tabs.length === 0 &&
+      loadDocView(window.localStorage, folderPath) === "map"
+    ) {
       const times = folder.times;
       const latest = [...folderDocs].sort((a, b) => (times[b]?.[0] ?? 0) - (times[a]?.[0] ?? 0))[0];
       if (latest) openDocNow.current(latest, false);
@@ -1364,7 +1368,7 @@ export function App() {
   // Map first, the files panel starts closed so the map has the room; opened, it stays.
   const [open, setOpen] = useState(() => {
     const o = loadOpen(window.localStorage);
-    return loadDocView(window.localStorage) === "map" ? { ...o, left: false } : o;
+    return loadDocView(window.localStorage, folderPath) === "map" ? { ...o, left: false } : o;
   });
   const docReady = doc !== null && sections !== null;
   // The tour waits from the first doc until each tip's target is there, once, unless seen.
