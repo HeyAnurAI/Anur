@@ -323,7 +323,8 @@ describe("a heading's status and owner", () => {
       (b) => b.id === pricing,
     );
     expect(marked?.marks).toEqual({ status: "done", owner: "harshit" });
-    expect((marked?.w ?? 0) - (plain?.w ?? 0)).toBe(50);
+    // The owner's 22px ring and the 16px status icon, each with the 8px gap before it.
+    expect((marked?.w ?? 0) - (plain?.w ?? 0)).toBe(54);
   });
 
   it("never marks the title", () => {
