@@ -370,6 +370,8 @@ export function MapView({
   const fitAll = useRef(false);
   /** A section just made by Tab or Enter: named next, and removed if left untouched (mock 8). */
   const freshNew = useRef<{ path: string[]; armed: boolean } | null>(null);
+  /** Tab or Enter pressed while naming: the section to add next, once the name has landed. */
+  const nextAdd = useRef<{ key: "Tab" | "Enter"; at: number; wait: boolean } | null>(null);
   const [freshIndex, setFreshIndex] = useState<number | null>(null);
   /** Set by Escape so the blur that follows doesn't save the name. */
   const cancelRename = useRef(false);
@@ -1271,6 +1273,46 @@ export function MapView({
   };
 
   // Arrow keys move between boxes; Shift+arrow nudges the selected one.
+  /** Tab: a section under `at`; Enter: one beside it. Each writes its heading into the doc, then opens for its name. */
+  const addFrom = (key: "Tab" | "Enter", at: number) => {
+    const here = tree.sections[at];
+    if (!here) return;
+    const parent = key === "Enter" && here.parent !== null ? here.parent : at;
+    if (key === "Tab" && here.level >= 6) {
+      setNote("A map goes six levels deep at most");
+      return;
+    }
+    const taken = new Set(
+      tree.sections.filter((x) => x.parent === parent).map((x) => x.path.at(-1) ?? ""),
+    );
+    let name = "New section";
+    for (let n = 2; taken.has(name); n++) name = `New section ${String(n)}`;
+    // Enter: just below the one picked. On the left the title's sections read
+    // bottom up (clockwise), so below it there is before it on the page.
+    const side = byId.get(idOf(at))?.side ?? 1;
+    const titleLevel = here.parent === 0;
+    const by =
+      key === "Enter" && here.parent !== null
+        ? { sibling: at, before: titleLevel && side === -1 }
+        : undefined;
+    const path = onAddSection(parent, name, by);
+    if (path) {
+      record({ kind: "doc" });
+      freshNew.current = { path, armed: true };
+      // On the side of the one picked, even where the page turns from one side to the other.
+      if (titleLevel && key === "Enter" && side !== 0)
+        sidesKept.current.set(`new:${path.join("\u0000")}\u00010`, side);
+    }
+  };
+
+  // A name typed, then Tab or Enter: the next section goes in once the name is in the doc.
+  useEffect(() => {
+    const next = nextAdd.current;
+    if (!next?.wait) return;
+    nextAdd.current = null;
+    addFrom(next.key, next.at);
+  }, [tree]);
+
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "Escape" && pen !== "off") {
       e.preventDefault();
@@ -1324,37 +1366,10 @@ export function MapView({
       return;
     }
     // Tab: a section under the selected one; Enter: one beside it (mock 8).
-    // Each writes its heading into the doc, then opens for its name.
     if ((e.key === "Tab" || e.key === "Enter") && !e.shiftKey && !mod && writable) {
-      const here = tree.sections[selected];
-      if (!here) return;
+      if (!tree.sections[selected]) return;
       e.preventDefault();
-      const parent = e.key === "Enter" && here.parent !== null ? here.parent : selected;
-      if (e.key === "Tab" && here.level >= 6) {
-        setNote("A map goes six levels deep at most");
-        return;
-      }
-      const taken = new Set(
-        tree.sections.filter((x) => x.parent === parent).map((x) => x.path.at(-1) ?? ""),
-      );
-      let name = "New section";
-      for (let n = 2; taken.has(name); n++) name = `New section ${String(n)}`;
-      // Enter: just below the one picked. On the left the title's sections read
-      // bottom up (clockwise), so below it there is before it on the page.
-      const side = byId.get(idOf(selected))?.side ?? 1;
-      const titleLevel = here.parent === 0;
-      const by =
-        e.key === "Enter" && here.parent !== null
-          ? { sibling: selected, before: titleLevel && side === -1 }
-          : undefined;
-      const path = onAddSection(parent, name, by);
-      if (path) {
-        record({ kind: "doc" });
-        freshNew.current = { path, armed: true };
-        // On the side of the one picked, even where the page turns from one side to the other.
-        if (titleLevel && e.key === "Enter" && side !== 0)
-          sidesKept.current.set(`new:${path.join("\u0000")}\u00010`, side);
-      }
+      addFrom(e.key, selected);
       return;
     }
     // Backspace or Delete: a section goes with everything under it, as in XMind; ⌘Z brings it back.
@@ -1879,10 +1894,12 @@ export function MapView({
                     }}
                     onKeyDown={(e) => {
                       e.stopPropagation();
-                      // Enter or Tab names it.
-                      if (e.key === "Enter" || e.key === "Tab") {
+                      // Enter or Tab names it and goes on, as in Miro: Tab to a child, Enter to a sibling.
+                      if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
                         e.preventDefault();
+                        nextAdd.current = { key: e.key, at: b.index, wait: false };
                         e.currentTarget.blur();
+                        return;
                       }
                       // ⌘Z in a name not changed yet undoes on the map (a box just added
                       // goes, and ⇧⌘Z brings it back); once typed in, it undoes the typing.
@@ -1921,9 +1938,15 @@ export function MapView({
                       const name = e.currentTarget.value.trim();
                       setRenaming(null);
                       setFreshIndex(null);
+                      const next = nextAdd.current;
                       if (name && name !== b.heading) {
                         onRename(b.index, name);
                         record({ kind: "doc" });
+                        // The next one goes in once the new name is in the doc.
+                        if (next) next.wait = true;
+                      } else if (next) {
+                        nextAdd.current = null;
+                        addFrom(next.key, next.at);
                       }
                       host.current?.focus();
                     }}
