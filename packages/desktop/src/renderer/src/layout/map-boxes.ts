@@ -478,7 +478,7 @@ export function mapBoxes({
         const name = f.heading?.trim().toLowerCase();
         // A thread exploring an option keeps its choices under that option.
         const home =
-          name && !f.several && !t.explores
+          name && !t.explores
             ? tree.sections.find(
                 (x) =>
                   x.path.length > s.path.length &&

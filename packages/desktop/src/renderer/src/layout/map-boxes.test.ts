@@ -260,3 +260,24 @@ describe("folding a thread's options", () => {
     expect(shut.find((b) => b.id === label?.id)?.branch).toEqual({ folded: true, hidden: 3 });
   });
 });
+
+describe("a named choice once some of it is kept", () => {
+  it("hangs the rest under the section it made, not under a second label of the same name", () => {
+    const text = `${PLAN}\n### Extra awards\n\n#### Kids' pick\n`;
+    const t2 = buildSectionTree(text, { fileName: "Launch Plan.md" });
+    const risks = ["Launch Plan", "Risks"];
+    const awards = t2.sections.findIndex((s) => s.path.at(-1) === "Extra awards");
+    const t = thread("t1", risks, [
+      options(["kids", "home", "pair"], {
+        heading: "Extra awards",
+        several: true,
+        added: ["kids"],
+      }),
+    ]);
+    const all = boxes({ tree: t2, docText: () => text, threads: [t] });
+    const left = all.filter((b) => b.kind === "option");
+    expect(left.map((b) => b.option?.id)).toEqual(["home", "pair"]);
+    expect(left.every((b) => b.parent === idOf(awards))).toBe(true);
+    expect(all.filter((b) => b.kind === "thread" && b.heading === "Extra awards")).toHaveLength(0);
+  });
+});
