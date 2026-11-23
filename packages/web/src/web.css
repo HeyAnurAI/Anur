@@ -63,9 +63,63 @@
 }
 
 .web-main {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
+}
+
+/* The edge between map and chat: the Mac app's divider, the whole height here. */
+.web-main > .resizer {
+  top: 0;
+  bottom: 0;
+}
+
+/* The Mac app's right rail: the agent's mark docks the chat; hovered, the chat floats over the map. */
+.web-main > .right-rail {
+  flex: none;
+  width: 48px;
+}
+
+/* Docked or floating, the chat runs to the edge and the mark sits over its corner, as on the Mac. */
+.web-main > .right-rail.joined {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.web-main > .web-chat {
+  width: calc(var(--chat-w, 340px) + 48px);
+}
+
+/* Only its top line stops short of the mark. */
+.web-chat .web-thread-head,
+.web-chat > .web-chat-title {
+  padding-right: 44px;
+}
+
+/* Over the rail too, as the Mac's floating panel is: leaving it is what lets it go. */
+.web-chat-float {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  width: calc(var(--chat-w, 340px) + 48px);
+  background: var(--sheet);
+  box-shadow: -4px 0 14px var(--scrim);
+  animation: peek-in-right 180ms ease-out;
+  transition: transform 180ms ease-in;
+}
+
+.web-chat-float > .web-chat {
+  width: 100%;
+}
+
+.web-chat-float.leaving {
+  transform: translateX(100%);
 }
 
 .web-center {
@@ -79,7 +133,7 @@
 
 .web-chat {
   flex: none;
-  width: 340px;
+  width: var(--chat-w, 340px);
   min-height: 0;
   padding: 16px;
   border-left: 1px solid var(--rule);
@@ -231,6 +285,10 @@
     flex-direction: column;
   }
 
+  .web-main > .resizer {
+    display: none;
+  }
+
   .web-chat {
     width: auto;
     height: 45%;
@@ -307,7 +365,8 @@ a.settings-button {
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
-  z-index: 20;
+  /* Above the right rail (31) and the floating chat (30) it opens over. */
+  z-index: 40;
   display: flex;
   flex-direction: column;
   min-width: 200px;

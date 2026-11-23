@@ -54,6 +54,7 @@ export function installBridge(session: Session) {
       autoApply: true,
       name: "",
     }),
+    "agent:status": () => ({ id: "claude-code", connected: null, reason: null, agent: null }),
     "agent:options": () => ({ options: [] }),
     "agent:auth": () => ({
       agent: "claude-code",
