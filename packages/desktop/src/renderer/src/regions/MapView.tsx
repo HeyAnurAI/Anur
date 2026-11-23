@@ -58,6 +58,9 @@ const answered = new Set<number>();
 /** After a map returned to is in, how long the title is held as fonts and sizes settle. */
 const HELD_MS = 600;
 
+/** The hover card's width with its edge, as `.map-peek` draws it. */
+const PEEK_W = 342;
+
 export function MapView({
   docPath,
   tree,
@@ -167,6 +170,36 @@ export function MapView({
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(came?.unfolded ?? new Set());
   /** Lane groups ("▶ 3 planned", "✓ 2 done") the person opened. */
   const [laneOpen, setLaneOpen] = useState<ReadonlySet<string>>(came?.laneOpen ?? new Set());
+  // Branches folded on this map, remembered on this Mac: a view, never written to the doc.
+  const foldKey = `anur.map-folded:${docPath}`;
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => {
+    try {
+      const list: unknown = JSON.parse(localStorage.getItem(foldKey) ?? "[]");
+      return new Set(Array.isArray(list) ? list.filter((x) => typeof x === "string") : []);
+    } catch {
+      return new Set();
+    }
+  });
+  const fold = (next: ReadonlySet<string>) => {
+    setFolded(next);
+    try {
+      localStorage.setItem(foldKey, JSON.stringify([...next]));
+    } catch {
+      // A remembered fold is a nicety.
+    }
+  };
+  // A section chosen elsewhere, such as the outline, opens the branches it's folded in.
+  useEffect(() => {
+    if (folded.size === 0) return;
+    const shut: string[] = [];
+    for (let at = tree.sections[selected]?.parent ?? null; at !== null;) {
+      const id = idOf(at);
+      if (folded.has(id)) shut.push(id);
+      at = tree.sections[at]?.parent ?? null;
+    }
+    if (shut.length) fold(new Set([...folded].filter((id) => !shut.includes(id))));
+    // Only a new selection opens a branch: folding the selected one's parent stays folded.
+  }, [selected]);
   /** Threads and proposals are in: what hangs off the sections is part of the first frame. */
   const [threadsIn, setThreadsIn] = useState(false);
   const [previewsIn, setPreviewsIn] = useState(false);
@@ -492,6 +525,7 @@ export function MapView({
           // Added to what's known, never replacing it: a box missing for a moment keeps its side.
           sidesKept.current = new Map([...sidesKept.current, ...sides]);
         },
+        folded,
       }),
     // docText and writable are read as they are when something else changes, as before.
     [
@@ -508,8 +542,14 @@ export function MapView({
       laneOpen,
       fontsIn,
       tidied,
+      folded,
     ],
   );
+
+  // Collapse all folds the title's sections that have anything under them.
+  const titleId = laid.find((x) => x.side === 0)?.id;
+  const firstLevel = laid.filter((b) => b.branch && b.parent === titleId).map((b) => b.id);
+  const allFolded = firstLevel.length > 0 && firstLevel.every((id) => folded.has(id));
 
   // Drawn sliding to their places, except under a drag or as the map first draws.
   const ready = loaded && threadsIn && previewsIn;
@@ -1425,6 +1465,18 @@ export function MapView({
   };
 
   const v = view ?? { x: 0, y: 0, z: 1 };
+  /**
+   * Where a box's card opens: toward the middle of the map, so a child added
+   * with Tab, which goes outward, stays in view; the other way if it won't fit.
+   */
+  const peekX = (b: Box, width = Infinity) => {
+    const right = (b.x + b.w / 2) * v.z + v.x + 12;
+    const left = (b.x - b.w / 2) * v.z + v.x - 12 - PEEK_W;
+    const fitsRight = right + PEEK_W <= width - 8;
+    const fitsLeft = left >= 8;
+    if (b.side === 1) return fitsLeft || !fitsRight ? Math.max(8, left) : right;
+    return fitsRight || !fitsLeft ? right : Math.max(8, left);
+  };
   /** A soft S from a box's side to a point, as the map's lines run; `inset` stops short of it. */
   const curveTo = (p: Box, to: Pos, inset: number) => {
     // Mostly below or above: from the box's bottom or top, as a child's line runs.
@@ -1488,7 +1540,9 @@ export function MapView({
           lifted.add(b.id);
           break;
         }
-  type Shape = { x: number; y: number; w: number; h: number };
+  type Shape = { x: number; y: number; w: number; h: number; textual?: boolean };
+  /** Where a line meets a box: its middle, or a text heading's underline. */
+  const lineY = (s: Shape) => (s.textual ? s.y + s.h / 2 : s.y);
   /** A line from parent to child: sideways, as the mind map branches; a soft S
    * from the parent's bottom to the child's top when one sits above or below. */
   const pathOf = (p: Shape, b: Shape) => {
@@ -1506,7 +1560,9 @@ export function MapView({
     const x1 = p.x + (side * p.w) / 2;
     const x2 = b.x - (side * b.w) / 2;
     const mid = (x1 + x2) / 2;
-    return `M ${String(x1)} ${String(p.y)} C ${String(mid)} ${String(p.y)}, ${String(mid)} ${String(b.y)}, ${String(x2)} ${String(b.y)}`;
+    const y1 = lineY(p);
+    const y2 = lineY(b);
+    return `M ${String(x1)} ${String(y1)} C ${String(mid)} ${String(y1)}, ${String(mid)} ${String(y2)}, ${String(x2)} ${String(y2)}`;
   };
   // Dragged over a box it would go under: a dashed copy shows in the slot it
   // would take beside that box, joined to it, so neither is hidden by the drag.
@@ -1791,7 +1847,7 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.index === selected ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${ghost && lifted.has(b.id) ? " faded" : ""}${openLinks === b.id ? " links-open" : ""}${dropInto === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.index === selected ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${ghost && lifted.has(b.id) ? " faded" : ""}${openLinks === b.id ? " links-open" : ""}${dropInto === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
@@ -1959,6 +2015,38 @@ export function MapView({
             </div>
           ),
         )}
+        {/* A branch's fold, at its outer end: − folds it, the count opens it again. */}
+        {boxes.map((b) => {
+          if (!b.branch || b.side === 0 || lifted.has(b.id)) return null;
+          const shut = b.branch.folded;
+          return (
+            <button
+              key={`fold:${b.id}`}
+              type="button"
+              className={`map-fold${shut ? " shut" : ""}`}
+              aria-label={`${shut ? "Open" : "Fold"} ${b.heading}`}
+              title={
+                shut ? `Show ${String(b.branch.hidden)} under ${b.heading}` : `Fold ${b.heading}`
+              }
+              style={{
+                left: b.x + (b.side * b.w) / 2 + b.side * 11,
+                top: lineY(b),
+              }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                const next = new Set(folded);
+                if (shut) next.delete(b.id);
+                else next.add(b.id);
+                fold(next);
+              }}
+            >
+              {shut ? b.branch.hidden : "−"}
+            </button>
+          );
+        })}
         {/* Each section's work, in a lane under its box (Mock 11). */}
         {boxes.map((b) =>
           b.lane ? (
@@ -2154,9 +2242,7 @@ export function MapView({
                 ? said.text
                 : "";
           const r = host.current?.getBoundingClientRect();
-          const right = (act.x + act.w / 2) * v.z + v.x + 12;
-          const left = (act.x - act.w / 2) * v.z + v.x - 12 - 320;
-          const x = r && right + 320 > r.width ? Math.max(8, left) : right;
+          const x = peekX(act, r?.width);
           const y = Math.max(
             8,
             Math.min((act.y - act.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60),
@@ -2188,9 +2274,7 @@ export function MapView({
         const name = opt?.option ? opt.option.title : (s?.path.at(-1) ?? "");
         const body = opt?.option ? opt.option.text : s ? bodyOf(docText(), s) : "";
         const r = host.current?.getBoundingClientRect();
-        const right = (b.x + b.w / 2) * v.z + v.x + 12;
-        const left = (b.x - b.w / 2) * v.z + v.x - 12 - 320;
-        const x = r && right + 320 > r.width ? Math.max(8, left) : right;
+        const x = peekX(b, r?.width);
         const y = Math.max(8, Math.min((b.y - b.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60));
         return (
           <div
@@ -2325,6 +2409,18 @@ export function MapView({
         >
           Tidy
         </button>
+        {firstLevel.length > 0 ? (
+          <button
+            type="button"
+            className="map-tool"
+            title={allFolded ? "Open every branch" : "Fold the map to its first-level sections"}
+            onClick={() => {
+              fold(allFolded ? new Set() : new Set(firstLevel));
+            }}
+          >
+            {allFolded ? "Expand all" : "Collapse all"}
+          </button>
+        ) : null}
         {pen === "draw" ? (
           <button
             type="button"

@@ -180,3 +180,67 @@ describe("the doc map's boxes", () => {
     expect(kept).not.toBeNull();
   });
 });
+
+describe("text headings and folding", () => {
+  // A first branch much taller than the rest: folding or shrinking it would even
+  // the sides out differently if they were worked out again.
+  const PARTY = [
+    "# Party",
+    "## Food",
+    ...["Drinks", "Mains", "Sweets", "Snacks", "Bar", "Brunch"].flatMap((h) => [
+      `### ${h}`,
+      ...["One", "Two", "Three"].map((k) => `#### ${h} ${k}`),
+    ]),
+    "## Games",
+    "## Music",
+    "## Decor",
+    "## Venue",
+  ].join("\n\n");
+  const party = buildSectionTree(PARTY, { fileName: "Party.md" });
+  const draw = (folded: Set<string> = new Set()) =>
+    mapBoxes({
+      tree: party,
+      threads: [],
+      previews: [],
+      idOf,
+      docs: [],
+      docPath: "Party.md",
+      links: false,
+      unfolded: new Set(),
+      laneOpen: new Set(),
+      writable: true,
+      docText: () => PARTY,
+      sidesKept: new Map(),
+      moved: {},
+      drag: null,
+      keepSides: () => undefined,
+      folded,
+    });
+  const named = (all: ReturnType<typeof draw>, name: string) => all.find((b) => b.heading === name);
+  const food = idOf(party.sections.findIndex((s) => s.path.at(-1) === "Food"));
+
+  it("draws the title and first-level sections as boxes, deeper headings as text", () => {
+    const all = draw();
+    expect(named(all, "Party")?.textual).toBeUndefined();
+    expect(named(all, "Food")?.textual).toBeUndefined();
+    expect(named(all, "Drinks")?.textual).toBe(true);
+    expect(named(all, "Drinks One")?.textual).toBe(true);
+    expect(named(all, "Drinks One")?.h).toBe(26);
+  });
+
+  it("hides what's under a folded branch and counts it", () => {
+    const all = draw(new Set([food]));
+    expect(named(all, "Food")?.branch).toEqual({ folded: true, hidden: 24 });
+    expect(named(all, "Drinks")).toBeUndefined();
+    expect(named(draw(), "Food")?.branch).toEqual({ folded: false, hidden: 24 });
+  });
+
+  it("keeps every branch on its side whether text, folded or not", () => {
+    const sides = (all: ReturnType<typeof draw>) =>
+      ["Food", "Games", "Music", "Decor", "Venue"].map((h) => named(all, h)?.side);
+    const open = sides(draw());
+    expect(sides(draw(new Set([food])))).toEqual(open);
+    // Food alone fills one side; the rest go to the other.
+    expect(open).toEqual([1, -1, -1, -1, -1]);
+  });
+});

@@ -76,6 +76,10 @@ export type Box = {
   outLinks?: { doc: string | null; heading: string | null; label: string }[];
   /** Moved off the layout by a drag: its lines go back to curves. */
   shifted?: boolean;
+  /** A heading below the first level: text on its line, not a box. */
+  textual?: boolean;
+  /** A section with something under it: folded or not, and how much folding hides. */
+  branch?: { folded: boolean; hidden: number };
   heading: string;
   x: number;
   y: number;
@@ -129,6 +133,19 @@ export const sectionSize = (
     w: Math.min(340, Math.max(base.w, Math.min(name, 300), line)),
     h: base.h + (status ? 6 : 0) + (title ? 6 : 0),
   };
+};
+
+/** A text heading's height: its name on the line, as Miro's are. */
+export const TEXT_H = 26;
+/** A text heading's width: its name at 13px medium, and its links badge. */
+export const textWidth = (heading: string, links: number) => {
+  const badge = links > 0 ? 52 : 0;
+  if (typeof document === "undefined") return Math.round(heading.length * 7.2 + 8 + badge);
+  measurer ??= document.createElement("canvas").getContext("2d");
+  if (!measurer) return Math.round(heading.length * 7.2 + 8 + badge);
+  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim();
+  measurer.font = `500 13px ${font || "sans-serif"}`;
+  return Math.min(340, Math.ceil(measurer.measureText(heading).width) + 8 + badge);
 };
 
 /** One row of a section's lane (Mock 11): a pill. */
@@ -243,6 +260,8 @@ export type MapInput = {
   drag: { id: string; dx: number; dy: number } | null;
   /** Hears the sides as drawn now, for the next layout. */
   keepSides: (sides: Map<string, -1 | 1>) => void;
+  /** Sections folded, by ID: what's under them isn't drawn. */
+  folded?: ReadonlySet<string>;
 };
 
 /** Every box on the map, laid out, with the person's moves applied. */
@@ -262,6 +281,7 @@ export function mapBoxes({
   moved,
   drag,
   keepSides,
+  folded = new Set(),
 }: MapInput): Box[] {
   const nodes: MapNode[] = [];
   const info = new Map<string, Omit<Box, "x" | "y" | "w" | "h" | "side">>();
@@ -663,8 +683,44 @@ export function mapBoxes({
     }
     return undefined;
   };
-  const placed = mindLayout(ordered, keptSides(ordered, withNames(ordered, sidesKept, nameOf)));
-  keepSides(sidesSeen(placed, nameOf));
+  // Sides come from the whole map at box size: text headings and folded
+  // branches are smaller, and mustn't swap a branch to the other side.
+  const full = mindLayout(ordered, keptSides(ordered, withNames(ordered, sidesKept, nameOf)));
+  keepSides(sidesSeen(full, nameOf));
+  const rootId = ordered[0]?.id ?? null;
+  const sides = new Map<string, -1 | 1>();
+  for (const n of ordered) {
+    const side = full.get(n.id)?.side;
+    if (n.parent === rootId && side) sides.set(n.id, side);
+  }
+  const kidsOf = new Map<string, string[]>();
+  for (const n of ordered)
+    if (n.parent) kidsOf.set(n.parent, [...(kidsOf.get(n.parent) ?? []), n.id]);
+  const below = (id: string): string[] => (kidsOf.get(id) ?? []).flatMap((k) => [k, ...below(k)]);
+  const hidden = new Set<string>();
+  for (const n of ordered) {
+    const i = info.get(n.id);
+    if (i?.kind !== "section" || n.parent === null) continue;
+    const under = below(n.id);
+    if (under.length === 0) continue;
+    // What folding hides, counted as the person sees it: headings and choices.
+    const count = under.filter((u) => info.get(u)?.kind === "section" || u.startsWith("o:")).length;
+    i.branch = { folded: folded.has(n.id), hidden: Math.max(1, count) };
+    if (folded.has(n.id)) for (const u of under) hidden.add(u);
+  }
+  const visible = ordered
+    .filter((n) => !hidden.has(n.id))
+    .map((n) => {
+      const i = info.get(n.id);
+      const level = i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 : 0;
+      if (!i || level < 2) return n;
+      i.textual = true;
+      const w = textWidth(i.heading, i.outLinks?.length ?? 0);
+      // A lane wider than the name keeps its room; the name is drawn at its own width.
+      if (i.boxW !== undefined) i.boxW = w;
+      return { ...n, w: i.boxW !== undefined ? Math.max(n.w, w) : w, h: TEXT_H + (i.laneH ?? 0) };
+    });
+  const placed = mindLayout(visible, sides);
   const out: Box[] = [];
   for (const [id, p] of placed) {
     const i = info.get(id);
