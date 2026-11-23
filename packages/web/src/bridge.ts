@@ -8,10 +8,11 @@ import { readyAgent } from "./connection.ts";
 import { popupMenu } from "./menu.ts";
 import type { MenuEntry } from "../../desktop/src/shared/ipc-contract.ts";
 import type { Session } from "./session.ts";
+import type { Analytics, UsageEventName } from "@anur/services";
 
 type Call = (request: never) => unknown;
 
-export function installBridge(session: Session) {
+export function installBridge(session: Session, usage: Pick<Analytics, "track">) {
   const none = () => ({ ok: false });
   const failed = { kind: "failed", reason: "The web map can't do that yet." };
   const ready = () => {
@@ -19,6 +20,10 @@ export function installBridge(session: Session) {
     return readyAgent(link) !== null;
   };
   const calls: Record<string, Call> = {
+    "usage:track": ({ name, props }: { name: UsageEventName; props?: Record<string, unknown> }) => {
+      usage.track(name, (props ?? {}) as never);
+      return {};
+    },
     "map:read": () => session.store.read(),
     "map:save": ({ positions }: { positions: Parameters<Session["store"]["place"]>[0] }) => {
       session.store.place(positions);

@@ -102,6 +102,19 @@ ANUR_SCREENSHOT=/tmp/shot.png ANUR_OPEN_FOLDER=/path/to/folder ANUR_SCREENSHOT_C
 - For hand-written algorithms, add a test over many random inputs (see the diff test in `core/src/text/diff.test.ts`).
 - Anything that needs real layout (the editor's line positions, a widget's size) goes in a `*.browser.test.ts`, run in headless Chromium by `pnpm test:browser` (`packages/desktop/vitest.browser.config.ts`). Local only, not in CI; the release runs it. First time: `npx playwright install --only-shell chromium`.
 
+## Usage events
+
+How the Mac app and the web map count what people do. The backend is HiAnur/AnurService (Cognito guest identity pool, `POST /events`, the `UsageEvents` table in aws-anur).
+
+- `packages/services` is the layer, PiTrade-style: each service has its own `model.ts`, `request.ts` and `response.ts` beside its service file, and services return structured results instead of throwing.
+  - `aws/`: Cognito guest credentials (kept per install, refreshed before expiry) and SigV4 signing.
+  - `guest/`: the guest API, `sendEvents`.
+  - `analytics/`: `events.ts`, the list of events and their props, and `analytics.ts`, the queue that batches them (30 s or 25 events, kept while offline).
+- Add an event: name and props in `analytics/events.ts` (and `USAGE_EVENT_NAMES`), then fire it. Props are labels, counts and yes/no only: never doc text, section or file names, paths or what a person typed.
+- Fire it from the page with `track()` from `renderer/src/usage.ts`, which goes through `usage:track`: main sends it on the Mac, the web's bridge from the browser. The shared map counts once for both. On the Mac, IPC calls and events main pushes are also read in `main/usage-events.ts`, so a call that already exists needs no `track()`.
+- Anur Dev and localhost send `channel: "dev"`; the released app and hosted map send `release`. Reports read `release` only. Check runs send none unless `ANUR_CHECK_USAGE=1`.
+- Always on: there is no switch (2026-11-22). The web map's CSP names the two AWS hosts; change it with `aws/config.ts`.
+
 ## Gotchas found the hard way
 
 - Enter in a numbered list is `insertNewlineContinueNumbering` (`editor/list-numbering.ts`), not Markdown's own command: it also renumbers a later list that picks up where this one ended (a paragraph splits a list in Markdown, so the stock command left those numbers behind and 9 and 10 showed twice). It is one undo step. A later list that starts anywhere else, or at 1, is left alone.

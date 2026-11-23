@@ -45,6 +45,7 @@ How people and agents work in this repo. Keep it short; it grows as the build do
   - `src/main`: the thin main process; every IPC request is checked against `src/shared/ipc-contract.ts` and its sender.
   - `src/preload`: `window.anur.call`, the page's only way out.
   - `src/renderer`: sandboxed, no Node or Electron; ESLint rejects those imports here.
+- `packages/services`: Anur's backend services, shared by the Mac app and the web map: the AWS layer, the guest API and usage events. Each service keeps its model, request and response types beside it; see "Usage events" in `docs/patterns.md`.
 - A new package is split out only when something else consumes it.
 
 ## Rules the design fixes

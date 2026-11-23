@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { anur } from "../bridge.ts";
 import { SystemMap } from "./SystemMap.tsx";
 import { SystemThink } from "./SystemThink.tsx";
+import { track } from "../usage.ts";
 import {
   boxesAt,
   trailTo,
@@ -88,6 +89,9 @@ export function SystemView({ folder }: { folder: string | null }) {
   const [at, setAt] = useState<string | null>(null);
   /** The box picked on the map, which Think beside it follows (29.1). */
   const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => {
+    track("view.shown", { view: "system" });
+  }, []);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   /** Frames opened on the map, and the line whose calls the list shows. */

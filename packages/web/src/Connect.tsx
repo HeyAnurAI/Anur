@@ -5,6 +5,7 @@
 import { useState, type ReactNode } from "react";
 import { readyAgent, type Link } from "./connection.ts";
 import { helperCommand } from "./helper-command.ts";
+import { track } from "../../desktop/src/renderer/src/usage.ts";
 
 export const DOWNLOAD_URL = "https://spaces.hianur.com/apps/Anur-Connect.dmg";
 /** Opens Anur Connect; Chrome asks first, and a Mac without it does nothing. */
@@ -166,6 +167,7 @@ export function useConnect(link: Link, signIn: () => void) {
   return stepFor(link, downloaded, {
     download: () => {
       setDownloaded(true);
+      track("helper.download_clicked", {});
     },
     signIn,
   });

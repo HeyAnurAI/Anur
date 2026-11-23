@@ -1,0 +1,17 @@
+{
+  "name": "@anur/services",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Anur's backend services: the AWS layer (Cognito guest credentials, signed calls), the guest API, and usage events. Runs in the browser and in Node.",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts",
+    "./usage-events": "./src/analytics/events.ts"
+  },
+  "dependencies": {
+    "@aws-crypto/sha256-js": "5.2.0",
+    "@aws-sdk/client-cognito-identity": "3.1175.0",
+    "@smithy/signature-v4": "5.7.5"
+  }
+}

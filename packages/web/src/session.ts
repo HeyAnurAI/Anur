@@ -18,6 +18,7 @@ import { nextBoxes, TITLE_ID, type Kept } from "./box-ids.ts";
 import { connectHelper, readyAgent, type Link } from "./connection.ts";
 import { addedWith, addOption } from "./options.ts";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
+import { track } from "../../desktop/src/renderer/src/usage.ts";
 import {
   explorePrompt,
   findOption,
@@ -302,6 +303,10 @@ export function createSession(
         break;
       }
       case "done":
+        track("thread.replied", {
+          ok: !message.error && !message.stopped,
+          ms: Math.max(0, Date.now() - turn.since),
+        });
         broke.delete(turn.id);
         show({ turns: shown.turns.filter((t) => t.id !== turn.id) });
         // It may not have read what it was sent: send the map again next time.
@@ -317,6 +322,9 @@ export function createSession(
   const helper = connectHelper({
     message: heard,
     link: (link) => {
+      // Once per change to a settled state: on, or a reason it isn't.
+      if (link.kind !== shown.link.kind && link.kind !== "none" && link.kind !== "connecting")
+        track("helper.connected", { ok: link.kind === "on", state: link.kind });
       show({ link });
       if (link.kind === "on" || shown.turns.length === 0) return;
       const { turns } = shown;
@@ -435,6 +443,63 @@ export function createSession(
     return failed;
   }
 
+  /** Use, Explore or Skip, the same from the map's box and the thread's card. */
+  function choose(option: string, act: Act): string | null {
+    const found = findOption(shown.threads, option);
+    if (!found) return "That option is gone.";
+    const { thread, set } = found;
+    if (act === "unskip") {
+      changeSet(set.id, (s) => ({ skipped: s.skipped.filter((o) => o !== option) }));
+      return null;
+    }
+    const pressed = choicePress(
+      { ...set, several: true, heading: set.choice || null, used: null },
+      option,
+      act,
+    );
+    if (!pressed) return null;
+    if (pressed.kind === "skip") {
+      changeSet(set.id, (s) => ({ skipped: [...s.skipped, option] }));
+      return null;
+    }
+    if (pressed.kind === "explore") {
+      const prompt = explorePrompt(shown.threads, option);
+      if (!prompt) return "That option is gone.";
+      const { title } = found.option;
+      const why = newThread(
+        set.box,
+        { kind: "person", text: `Explore: ${title}`, prompt },
+        { thread: thread.id, option },
+        title,
+      );
+      if (why) return why;
+      changeSet(set.id, (s) => ({ explored: [...s.explored, option] }));
+      return null;
+    }
+    if (shown.text === null) return "There's no map.";
+    const landed = addOption(shown.text, shown.threads, boxes, option);
+    if ("refused" in landed) return landed.refused;
+    land({ changes: landed.changes, userEvent: "input.option" });
+    const ids = addedWith(shown.threads, option);
+    show({
+      threads: shown.threads.map((t) => ({
+        ...t,
+        items: t.items.map((i) =>
+          i.kind === "options"
+            ? {
+                ...i,
+                added: i.options
+                  .filter((o) => ids.has(o.id) || i.added.includes(o.id))
+                  .map((o) => o.id),
+              }
+            : i,
+        ),
+      })),
+    });
+    saveSoon();
+    return null;
+  }
+
   return {
     get: () => shown,
     subscribe: (listen: () => void) => {
@@ -465,20 +530,25 @@ export function createSession(
     },
     /** Resolves with why it couldn't be asked, or null once it's under way. */
     ask(message: string): string | null {
-      return newThread(shown.text === null ? TITLE_ID : selectedId, {
+      const why = newThread(shown.text === null ? TITLE_ID : selectedId, {
         kind: "person",
         text: message,
       });
+      if (!why) track("thread.started", { purpose: "ask" });
+      return why;
     },
     /** Do it and Fact-check on a box: each its own thread there. */
-    askOn(index: number, label: string, prompt: string): string | null {
-      return newThread(boxes[index]?.id ?? TITLE_ID, { kind: "person", text: label, prompt });
+    askOn(index: number, label: string, prompt: string, purpose: "build" | "check"): string | null {
+      const why = newThread(boxes[index]?.id ?? TITLE_ID, { kind: "person", text: label, prompt });
+      if (!why) track("thread.started", { purpose });
+      return why;
     },
     reply(id: string, message: string): string | null {
       return cantAsk(message) ?? send(id, { kind: "person", text: message });
     },
     stop(thread: string) {
       stopTurn(thread);
+      track("work.acted", { act: "stop" });
     },
     deleteThread(viewId: string) {
       const id = threadIdOf(viewId);
@@ -493,59 +563,9 @@ export function createSession(
 
     /** Use, Explore or Skip, the same from the map's box and the thread's card. */
     choose(option: string, act: Act): string | null {
-      const found = findOption(shown.threads, option);
-      if (!found) return "That option is gone.";
-      const { thread, set } = found;
-      if (act === "unskip") {
-        changeSet(set.id, (s) => ({ skipped: s.skipped.filter((o) => o !== option) }));
-        return null;
-      }
-      const pressed = choicePress(
-        { ...set, several: true, heading: set.choice || null, used: null },
-        option,
-        act,
-      );
-      if (!pressed) return null;
-      if (pressed.kind === "skip") {
-        changeSet(set.id, (s) => ({ skipped: [...s.skipped, option] }));
-        return null;
-      }
-      if (pressed.kind === "explore") {
-        const prompt = explorePrompt(shown.threads, option);
-        if (!prompt) return "That option is gone.";
-        const { title } = found.option;
-        const why = newThread(
-          set.box,
-          { kind: "person", text: `Explore: ${title}`, prompt },
-          { thread: thread.id, option },
-          title,
-        );
-        if (why) return why;
-        changeSet(set.id, (s) => ({ explored: [...s.explored, option] }));
-        return null;
-      }
-      if (shown.text === null) return "There's no map.";
-      const landed = addOption(shown.text, shown.threads, boxes, option);
-      if ("refused" in landed) return landed.refused;
-      land({ changes: landed.changes, userEvent: "input.option" });
-      const ids = addedWith(shown.threads, option);
-      show({
-        threads: shown.threads.map((t) => ({
-          ...t,
-          items: t.items.map((i) =>
-            i.kind === "options"
-              ? {
-                  ...i,
-                  added: i.options
-                    .filter((o) => ids.has(o.id) || i.added.includes(o.id))
-                    .map((o) => o.id),
-                }
-              : i,
-          ),
-        })),
-      });
-      saveSoon();
-      return null;
+      const why = choose(option, act);
+      if (!why) track("choice.acted", { act });
+      return why;
     },
     signIn() {
       helper.send({ type: "sign-in" });

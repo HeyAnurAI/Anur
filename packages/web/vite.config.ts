@@ -11,4 +11,8 @@ export default defineConfig({
   server: at,
   preview: { ...at, headers: { "X-Frame-Options": "DENY" } },
   build: { chunkSizeWarningLimit: 4000 },
+  // The app version usage events carry: Amplify's commit, else "local".
+  define: {
+    __ANUR_WEB_VERSION__: JSON.stringify(process.env.AWS_COMMIT_ID?.slice(0, 7) ?? "local"),
+  },
 });

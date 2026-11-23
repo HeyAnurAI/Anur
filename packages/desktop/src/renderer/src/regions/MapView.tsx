@@ -50,6 +50,7 @@ import { Markdown, bodyOf } from "./Markdown.tsx";
 import { DO_TIP, FACT_TIP, PURPOSE, ThreadName } from "./ThreadList.tsx";
 import { queued, usePlanQueue } from "./plan-queue.ts";
 import { startupMark } from "../startup.ts";
+import { track } from "../usage.ts";
 
 /**
  * The map (task 7; Mock 3): the doc's sections as boxes, the title in the
@@ -107,18 +108,18 @@ export function MapView({
   docText,
   selected,
   onSelect,
-  onAddSection,
-  onDelete,
-  onRename,
-  onMoveSection,
-  onMoveUnder,
-  onCopyBranch,
-  onPasteBranch,
+  onAddSection: addSection,
+  onDelete: deleteSection,
+  onRename: renameSection,
+  onMoveSection: moveSection,
+  onMoveUnder: moveUnder,
+  onCopyBranch: copyBranch,
+  onPasteBranch: pasteBranch,
   page,
   onOpenLink,
   notify,
-  onUndo,
-  onRedo,
+  onUndo: undoEdit,
+  onRedo: redoEdit,
   writable,
   docs,
   childOnOpen = false,
@@ -180,6 +181,50 @@ export function MapView({
   show?: { index: number; n: number } | null;
 }) {
   const features = useFeatures();
+  // Usage events: what was done on the map, never what its boxes say.
+  const onAddSection = useCallback<typeof addSection>(
+    (...a) => {
+      const path = addSection(...a);
+      if (path) track("map.edited", { action: "add" });
+      return path;
+    },
+    [addSection],
+  );
+  const onDelete: typeof deleteSection = (i) => {
+    const r = deleteSection(i);
+    if (r === "deleted") track("map.edited", { action: "delete" });
+    return r;
+  };
+  const onRename: typeof renameSection = (i, name) => {
+    renameSection(i, name);
+    track("map.edited", { action: "rename" });
+  };
+  const onMoveSection: typeof moveSection = (i, place) => {
+    moveSection(i, place);
+    track("map.edited", { action: "move" });
+  };
+  const onMoveUnder: typeof moveUnder = (...a) => {
+    const why = moveUnder(...a);
+    if (why === null) track("map.edited", { action: "move" });
+    return why;
+  };
+  const onCopyBranch: typeof copyBranch = (i) => {
+    track("map.tool_used", { tool: "copy_branch" });
+    return copyBranch(i);
+  };
+  const onPasteBranch: typeof pasteBranch = (parent, md) => {
+    const why = pasteBranch(parent, md);
+    if (why === null) track("map.edited", { action: "paste" });
+    return why;
+  };
+  const onUndo = () => {
+    undoEdit();
+    track("map.tool_used", { tool: "undo" });
+  };
+  const onRedo = () => {
+    redoEdit();
+    track("map.tool_used", { tool: "redo" });
+  };
   const host = useRef<HTMLDivElement>(null);
   /** How this map was left, when it's one returned to. */
   const [came] = useState(() => places.get(docPath));
@@ -2853,6 +2898,7 @@ export function MapView({
             userMoved.current = false;
             fitAll.current = true;
             setView(null);
+            track("map.tool_used", { tool: "fit" });
           }}
         >
           Fit
@@ -2865,6 +2911,7 @@ export function MapView({
             // Sides even out again, the page's start on the right.
             sidesKept.current = new Map();
             setTidied((n) => n + 1);
+            track("map.tool_used", { tool: "tidy" });
             moveBoxes(Object.fromEntries(Object.keys(moved).map((id) => [id, null])), false, true);
           }}
         >
@@ -2877,6 +2924,7 @@ export function MapView({
             title={allFolded ? "Open every branch" : "Fold the map to its first-level sections"}
             onClick={() => {
               fold(allFolded ? new Set() : new Set(firstLevel));
+              track("map.tool_used", { tool: allFolded ? "expand_all" : "fold_all" });
             }}
           >
             {allFolded ? "Expand all" : "Collapse all"}

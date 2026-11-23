@@ -1,0 +1,50 @@
+import {
+  AWS_CONFIG,
+  createAnalytics,
+  createAwsService,
+  createGuestService,
+  type Analytics,
+} from "@anur/services";
+
+declare const __ANUR_WEB_VERSION__: string | undefined;
+
+/** This browser's anonymous Cognito id. */
+const ID_KEY = "anur.usageIdentity";
+
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function write(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Private windows may refuse storage: events still go, under a new id each load.
+  }
+}
+
+// Usage events from the web map: localhost sends them as `dev`, the hosted map as `release`.
+export function startWebUsage(): Analytics & { first: boolean } {
+  const first = read(ID_KEY) === null;
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const aws = createAwsService(AWS_CONFIG, {
+    load: () => read(ID_KEY),
+    save: (id) => {
+      write(ID_KEY, id);
+    },
+  });
+  const analytics = createAnalytics({
+    guest: createGuestService(aws),
+    channel: local ? "dev" : "release",
+    platform: "web",
+    appVersion: typeof __ANUR_WEB_VERSION__ === "string" ? __ANUR_WEB_VERSION__ : "local",
+    log: (message) => {
+      console.warn(message);
+    },
+  });
+  return { ...analytics, first };
+}
