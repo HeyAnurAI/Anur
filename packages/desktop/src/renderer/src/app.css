@@ -7074,6 +7074,23 @@ button.file-card-name:hover {
   display: flex;
 }
 
+/* Away from the middle, where the box's card opens: on the left side, from the box's right edge. */
+.map-box.left > .map-acts {
+  right: 12px;
+  left: auto;
+}
+
+/* A text heading is one line tall: the toolbar sits clear above it, not on its words. */
+.map-box.textual > .map-acts {
+  left: 0;
+  transform: translateY(calc(-100% - 4px));
+}
+
+.map-box.textual.left > .map-acts {
+  right: 0;
+  left: auto;
+}
+
 .map-act {
   padding: 2px 10px;
   border: 0;
@@ -7234,6 +7251,76 @@ button.file-card-name:hover {
   white-space: nowrap;
   pointer-events: none;
   transform: translate(10px, 14px);
+}
+
+/* A heading below the first level: its name on its line, as Miro's are, no box. */
+.map .map-box.textual {
+  height: 26px;
+  padding: 0 4px 3px;
+  border: 0;
+  border-bottom: 1.1px solid var(--map-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.map .map-box.textual .map-box-head {
+  height: 100%;
+  align-items: flex-end;
+}
+
+.map .map-box.textual .map-box-name {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.map .map-box.textual:hover {
+  border-bottom-color: var(--slate);
+}
+
+.map .map-box.textual.selected {
+  border: 0;
+  border-bottom: 2px solid var(--accent);
+  border-radius: 4px 4px 0 0;
+  background: var(--accent-wash);
+  box-shadow: none;
+}
+
+/* A branch's fold at its outer end: − to fold, the count of what's hidden to open. */
+.map-fold {
+  position: absolute;
+  z-index: 2;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid var(--map-line);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--graphite);
+  font: 600 10px/14px var(--font-ui);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.map:hover .map-fold,
+.map-fold.shut,
+.map-fold:focus-visible {
+  opacity: 1;
+}
+
+.map-fold.shut {
+  min-width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  line-height: 18px;
+  color: var(--ink);
+}
+
+.map-fold:hover {
+  border-color: var(--ink);
+  color: var(--ink);
 }
 
 /* The doc's own box, the map's anchor: white like the rest, its name larger and bolder. */
