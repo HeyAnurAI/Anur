@@ -1152,6 +1152,8 @@ export function App() {
   const redoOnPage = useCallback(() => {
     if (view.current) redoEdit(view.current);
   }, []);
+  const undoNow = useRef(undoOnPage);
+  const redoNow = useRef(redoOnPage);
   /** The open doc's threads and their tokens, for the status bar (4.10). */
   const [docThreads, setDocThreads] = useState<{
     count: number;
@@ -1643,6 +1645,17 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       // The page takes ⌘K first when text is selected, to make a link.
       if (e.defaultPrevented) return;
+      // ⌘Z anywhere that has no undo of its own, such as just after Add in Think:
+      // the doc's undo, which holds that Add. Text fields and the map keep theirs.
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") {
+        const el = e.target instanceof Element ? e.target : null;
+        if (!el?.closest("input, textarea, select, [contenteditable], .map")) {
+          e.preventDefault();
+          if (e.shiftKey) redoNow.current();
+          else undoNow.current();
+          return;
+        }
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
         setSettings((s) => (s ? null : "general"));
