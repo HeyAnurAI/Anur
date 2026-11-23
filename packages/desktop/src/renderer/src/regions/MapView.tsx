@@ -1732,7 +1732,10 @@ export function MapView({
                       ? "map-option explored exploring"
                       : b.explored
                         ? "map-option explored"
-                        : "map-option") + (focusBox === b.id ? " selected" : "")
+                        : "map-option") +
+                (b.textual ? " textual" : "") +
+                (b.side === -1 ? " left" : "") +
+                (focusBox === b.id ? " selected" : "")
               }
               data-peek={b.id}
               title={
@@ -1740,7 +1743,9 @@ export function MapView({
                   ? "An edit a thread proposed: Use puts it in the doc"
                   : b.notPicked
                     ? "Not picked: open it to explore, or to use it instead"
-                    : "An option from a thread: open it to pick"
+                    : b.textual && b.sub
+                      ? b.sub
+                      : "An option from a thread: open it to pick"
               }
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
@@ -1772,7 +1777,7 @@ export function MapView({
                   </button>
                 ) : null}
               </div>
-              {b.sub ? <div className="map-box-sub">{b.sub}</div> : null}
+              {b.sub && !b.textual ? <div className="map-box-sub">{b.sub}</div> : null}
               {/* Use and Explore on the choice itself (30.32): what its card's buttons do. */}
               {(() => {
                 const acts = b.kind === "option" && writable && b.thread ? choiceActs(b) : null;
@@ -2046,7 +2051,7 @@ export function MapView({
             <button
               key={`fold:${b.id}`}
               type="button"
-              className={`map-fold${shut ? " shut" : ""}`}
+              className={`map-branch-fold${shut ? " shut" : ""}`}
               aria-label={`${shut ? "Open" : "Fold"} ${b.heading}`}
               title={
                 shut ? `Show ${String(b.branch.hidden)} under ${b.heading}` : `Fold ${b.heading}`

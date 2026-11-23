@@ -700,7 +700,8 @@ export function mapBoxes({
   const hidden = new Set<string>();
   for (const n of ordered) {
     const i = info.get(n.id);
-    if (i?.kind !== "section" || n.parent === null) continue;
+    // A section folds what's under it; a thread's line or a choice's name folds its options.
+    if ((i?.kind !== "section" && i?.kind !== "thread") || n.parent === null) continue;
     const under = below(n.id);
     if (under.length === 0) continue;
     // What folding hides, counted as the person sees it: headings and choices.
@@ -712,6 +713,11 @@ export function mapBoxes({
     .filter((n) => !hidden.has(n.id))
     .map((n) => {
       const i = info.get(n.id);
+      // An option is text on a dashed line too: its reason shows on hover.
+      if (i?.kind === "option" && i.option && !i.fold) {
+        i.textual = true;
+        return { ...n, w: textWidth(i.option.title, 0), h: TEXT_H };
+      }
       const level = i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 : 0;
       if (!i || level < 2) return n;
       i.textual = true;
