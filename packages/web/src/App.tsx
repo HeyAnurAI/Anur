@@ -8,7 +8,7 @@ import { ConnectScreen, useConnect } from "./Connect.tsx";
 import { readyAgent, type Link } from "./connection.ts";
 import type { Act, Session, Shown } from "./session.ts";
 import * as edits from "./shared.ts";
-import { FirstQuestion, MapView, MoreIcon } from "./shared-ui.ts";
+import { FirstQuestion, MapView, MoreIcon, Resizer, RightRail, usePeek } from "./shared-ui.ts";
 
 function status(link: Link): string {
   switch (link.kind) {
@@ -117,6 +117,28 @@ function TheMap({
     />
   );
 }
+
+/** The chat beside the map: its width and whether it shows, kept in this browser. */
+const CHAT = { width: "anur-map.chat-width", shown: "anur-map.chat-shown" };
+function kept(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function keep(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // A remembered width is a nicety.
+  }
+}
+const CHAT_W = 340;
+/** The rail on the right, as wide as the Mac app's. */
+const RAIL = 48;
+const chatWidth = (w: number) =>
+  Math.round(Math.min(edits.PANEL.right.max, Math.max(edits.PANEL.right.min, w)));
 
 /** The map's less used tools, as the Mac app's ⋯ has them: the legend and the pen. */
 function MoreMenu() {
@@ -259,6 +281,11 @@ export function App({ session }: { session: Session }) {
     document.title = title ? `${title} · Anur` : "Anur map";
   }, [title]);
   const on = readyAgent(link) !== null;
+  const [chatW, setChatW] = useState(() => chatWidth(Number(kept(CHAT.width) ?? CHAT_W) || CHAT_W));
+  // As on the Mac: the rail's mark docks the chat or puts it away; hovering the rail floats it.
+  const [docked, setDocked] = useState(() => kept(CHAT.shown) !== "0");
+  const peek = usePeek(".web-chat-float");
+  const floating = !docked && peek.state !== "off";
   const connect = useConnect(link, () => {
     session.signIn();
   });
@@ -301,7 +328,10 @@ export function App({ session }: { session: Session }) {
           This browser couldn&apos;t save the map. Export it before you close the tab.
         </p>
       ) : null}
-      <main className="web-main">
+      <main
+        className="web-main"
+        style={{ "--chat-w": `${String(chatW)}px` } as React.CSSProperties}
+      >
         <div className="web-center">
           {text === null && connect ? (
             <ConnectScreen
@@ -324,7 +354,50 @@ export function App({ session }: { session: Session }) {
             <TheMap session={session} shown={shown} notify={setNotice} />
           )}
         </div>
-        {text === null ? null : <Panel session={session} shown={shown} notify={setNotice} />}
+        {text === null ? null : (
+          <>
+            {docked || peek.state === "on" ? (
+              <Resizer
+                side="right"
+                width={chatW + RAIL}
+                offset={chatW + RAIL}
+                onChange={(w) => {
+                  const next = chatWidth(w - RAIL);
+                  setChatW(next);
+                  keep(CHAT.width, String(next));
+                }}
+                peek={docked ? null : peek}
+              />
+            ) : null}
+            {docked ? (
+              <Panel session={session} shown={shown} notify={setNotice} />
+            ) : floating ? (
+              <div
+                className={`web-chat-float${peek.state === "leaving" ? " leaving" : ""}`}
+                onMouseEnter={() => {
+                  peek.onHover(true);
+                }}
+                onMouseLeave={() => {
+                  peek.onHover(false);
+                }}
+              >
+                <Panel session={session} shown={shown} notify={setNotice} />
+              </div>
+            ) : null}
+            <RightRail
+              open={docked}
+              peek={peek.state === "on" && !docked}
+              onToggle={() => {
+                peek.reset();
+                setDocked((was) => {
+                  keep(CHAT.shown, was ? "0" : "1");
+                  return !was;
+                });
+              }}
+              onHover={peek.onHover}
+            />
+          </>
+        )}
       </main>
       {notice ? (
         <p className="web-notice" role="status">

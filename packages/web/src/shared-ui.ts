@@ -9,3 +9,6 @@ export { AgentMark } from "../../desktop/src/renderer/src/regions/AgentMark.tsx"
 export { FirstQuestion } from "../../desktop/src/renderer/src/regions/FirstQuestion.tsx";
 export { ThreadList } from "../../desktop/src/renderer/src/regions/ThreadList.tsx";
 export { MoreIcon } from "../../desktop/src/renderer/src/regions/Icons.tsx";
+export { Resizer } from "../../desktop/src/renderer/src/layout/Resizer.tsx";
+export { RightRail } from "../../desktop/src/renderer/src/regions/Regions.tsx";
+export { usePeek } from "../../desktop/src/renderer/src/layout/use-peek.ts";

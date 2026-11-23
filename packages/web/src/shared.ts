@@ -10,3 +10,4 @@ export { choicePress } from "../../desktop/src/renderer/src/layout/map-acts.ts";
 export { mapLegend } from "../../desktop/src/renderer/src/layout/map-legend-pref.ts";
 export { questionName, UNNAMED } from "../../desktop/src/renderer/src/layout/first-question.ts";
 export type { AnurBridge, InkStroke, ThreadView } from "../../desktop/src/shared/ipc-contract.ts";
+export { PANEL } from "../../desktop/src/renderer/src/layout/panel-widths.ts";
