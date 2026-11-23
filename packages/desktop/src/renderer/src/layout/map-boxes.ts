@@ -123,6 +123,13 @@ export const labelWidth = (title: string) => {
   return Math.min(360, Math.ceil(labelProbe.getBoundingClientRect().width) + 13);
 };
 let labelProbe: HTMLSpanElement | null = null;
+/**
+ * Room a heading's mark takes beside its name: the owner's 22px ring or the
+ * 16px status icon, each with the 8px gap of `.map-box-head` before it.
+ * The name is measured to the pixel, so a pixel short wraps it mid-word.
+ */
+export const OWNER_ROOM = 22 + 8;
+export const STATUS_ROOM = 16 + 8;
 /** A section box's name as drawn: measured in the app's font, else about 7.4px a letter. */
 const nameWidth = (heading: string, title: boolean) => {
   const guess = Math.round(heading.length * (title ? 8.8 : 7.4));
@@ -764,7 +771,7 @@ export function mapBoxes({
     const m = i?.kind === "section" && n.parent !== null ? marks[n.id] : undefined;
     if (!i || !m || (!m.status && !m.owner)) return n;
     i.marks = m;
-    const extra = (m.owner ? 28 : 0) + (m.status ? 22 : 0);
+    const extra = (m.owner ? OWNER_ROOM : 0) + (m.status ? STATUS_ROOM : 0);
     markW.set(n.id, extra);
     if (i.boxW !== undefined) i.boxW += extra;
     return { ...n, w: n.w + extra };
