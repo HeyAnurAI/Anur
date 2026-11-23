@@ -5,7 +5,7 @@ import { ConnectPanel, useConnect } from "./Connect.tsx";
 import { readyAgent } from "./connection.ts";
 import type { Act, Session, Shown, Turn } from "./session.ts";
 import type { Options as OptionSet, Thread } from "./saved.ts";
-import { threadsOn, viewOf } from "./threads.ts";
+import { setBox, threadBox, threadsOn, viewOf } from "./threads.ts";
 import { AgentMark, Composer, Markdown, OfferText, ThreadList } from "./shared-ui.ts";
 
 function Working({ turn }: { turn: Turn }) {
@@ -35,11 +35,13 @@ function Working({ turn }: { turn: Turn }) {
 function Options({
   item,
   thread,
+  threads,
   boxes,
   onAct,
 }: {
   item: OptionSet;
   thread: Thread;
+  threads: readonly Thread[];
   boxes: readonly Kept[];
   onAct: (option: string, act: Act) => void;
 }) {
@@ -51,7 +53,9 @@ function Options({
       return next;
     });
   };
-  const under = item.box === thread.box ? null : boxes.find((b) => b.id === item.box)?.path.at(-1);
+  const at = setBox(threads, boxes, item);
+  const under =
+    at === threadBox(threads, boxes, thread) ? null : boxes.find((b) => b.id === at)?.path.at(-1);
   return (
     <div className="think-offers" role="group" aria-label={item.choice || "Options"}>
       {item.choice || under ? (
@@ -198,7 +202,8 @@ function OpenThread({
   }, []);
 
   const backTo = tree?.sections[selected]?.path.at(-1) ?? "the map";
-  const on = boxes.find((b) => b.id === thread.box)?.path.at(-1);
+  const home = threadBox(shown.threads, boxes, thread);
+  const on = boxes.find((b) => b.id === home)?.path.at(-1);
   return (
     <>
       <div className="web-thread-head">
@@ -272,6 +277,7 @@ function OpenThread({
               key={i}
               item={item}
               thread={thread}
+              threads={shown.threads}
               boxes={boxes}
               onAct={(option, act) => {
                 const problem = session.choose(option, act);
@@ -359,11 +365,12 @@ export function Panel({
           <div className="web-chat-list">
             <ThreadList
               showSection={whole}
-              threads={threadsOn(threads, whole ? null : selectedBox).map((t) =>
+              threads={threadsOn(threads, boxes, whole ? null : selectedBox).map((t) =>
                 viewOf(
                   t,
                   boxes,
                   turns.some((x) => x.thread === t.id),
+                  threadBox(threads, boxes, t),
                 ),
               )}
               onOpen={(id) => {

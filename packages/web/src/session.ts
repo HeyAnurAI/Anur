@@ -12,7 +12,14 @@ import { nextBoxes, TITLE_ID, type Kept } from "./box-ids.ts";
 import { connectHelper, readyAgent, type Link } from "./connection.ts";
 import { addedWith, addOption } from "./options.ts";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
-import { explorePrompt, findOption, mapViews, threadIdOf, waitsOnOption } from "./threads.ts";
+import {
+  explorePrompt,
+  findOption,
+  mapViews,
+  threadBox,
+  threadIdOf,
+  waitsOnOption,
+} from "./threads.ts";
 import {
   choicePress,
   markdownSupport,
@@ -376,7 +383,9 @@ export function createSession(
       map: text,
       changed: thread.seen !== text,
       selected: selected ? (tree?.sections[selected]?.path.slice(0, 8) ?? null) : null,
-      about: boxes.find((b) => b.id === thread.box)?.path.slice(0, 8) ?? null,
+      about:
+        boxes.find((b) => b.id === threadBox(shown.threads, boxes, thread))?.path.slice(0, 8) ??
+        null,
       session: thread.session,
       history: said,
     });
