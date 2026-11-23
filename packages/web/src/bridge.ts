@@ -7,12 +7,18 @@ import type { AnurBridge } from "./shared.ts";
 import { readyAgent } from "./connection.ts";
 import { popupMenu } from "./menu.ts";
 import type { MenuEntry } from "../../desktop/src/shared/ipc-contract.ts";
+import type { Reports } from "@anur/services";
+import { recentLog } from "./recent-log.ts";
 import type { Session } from "./session.ts";
 import type { Analytics, UsageEventName } from "@anur/services";
 
 type Call = (request: never) => unknown;
+declare const __ANUR_WEB_VERSION__: string | undefined;
 
-export function installBridge(session: Session, usage: Pick<Analytics, "track">) {
+export function installBridge(
+  session: Session,
+  usage: Pick<Analytics, "track"> & { reports: Reports },
+) {
   const none = () => ({ ok: false });
   const failed = { kind: "failed", reason: "The web map can't do that yet." };
   const ready = () => {
@@ -106,6 +112,35 @@ export function installBridge(session: Session, usage: Pick<Analytics, "track">)
     "drawing:read": () => failed,
     "drawing:create": () => failed,
     "menu:popup": ({ items }: { items: MenuEntry[] }) => popupMenu(items),
+    // A bug report: the browser has no screenshot without asking, so it sends the rest.
+    "report:prepare": () => ({
+      screenshot: null,
+      log: recentLog(),
+      threads: JSON.stringify({ threads: session.store.threads() }, null, 1),
+      about: {
+        app: `Anur web ${typeof __ANUR_WEB_VERSION__ === "string" ? __ANUR_WEB_VERSION__ : "local"}`,
+        browser: navigator.userAgent,
+        window: `${String(window.innerWidth)}×${String(window.innerHeight)}`,
+        theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+      },
+    }),
+    "report:send": ({
+      expected,
+      files,
+    }: {
+      expected: string;
+      files: { name: string; text?: string; base64?: string }[];
+    }) =>
+      usage.reports.send(
+        expected,
+        files.map((f) => ({
+          name: f.name,
+          data:
+            f.base64 !== undefined
+              ? Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))
+              : (f.text ?? ""),
+        })),
+      ),
     "app:startup-mark": () => ({}),
     "app:slow": () => ({}),
     "doc:reveal": none,

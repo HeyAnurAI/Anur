@@ -108,6 +108,7 @@ import { TOUR, TOUR_NEEDS_MAP } from "./layout/tour.ts";
 import { BlankMap, BlankPage } from "./regions/BlankMap.tsx";
 import { loadDocView, useDocView } from "./regions/doc-view-pref.ts";
 import { MapView, type BoxMenuExtras } from "./regions/MapView.tsx";
+import { ReportBug } from "./regions/ReportBug.tsx";
 import { Offers } from "./regions/Offers.tsx";
 import { keepSame } from "./layout/keep-same.ts";
 import { usePeek } from "./layout/use-peek.ts";
@@ -193,6 +194,8 @@ export function App() {
   /** The tour's step while it runs (null otherwise), and Help → Show the Tour Again. */
   const [tourStep, setTourStep] = useState<number | null>(null);
   const [tourAsked, setTourAsked] = useState(0);
+  /** Help ▸ Report a Bug… (⌥⌘B) is open. */
+  const [reporting, setReporting] = useState(false);
   const tourChecked = useRef(false);
   const centerNow = useRef(centerView);
   centerNow.current = centerView;
@@ -1613,6 +1616,7 @@ export function App() {
       else if (command === "back") setTabs(back);
       else if (command === "forward") setTabs(forward);
       else if (command === "tour") setTourAsked((n) => n + 1);
+      else if (command === "report-bug") setReporting(true);
       else if (command === "updates") setSettings("general");
       // The map when it's shown, else the whole doc.
       else if (command === "print") {
@@ -2079,6 +2083,15 @@ export function App() {
           offset={widths.right}
           onChange={setWidth("right")}
           peek={rightOpen ? null : rightPeek}
+        />
+      ) : null}
+      {reporting ? (
+        <ReportBug
+          docPath={doc?.path ?? null}
+          docText={docText}
+          onClose={() => {
+            setReporting(false);
+          }}
         />
       ) : null}
       {tourStep !== null && !settings && !paletteOpen ? (

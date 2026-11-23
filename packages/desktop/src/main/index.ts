@@ -241,7 +241,9 @@ app.setPath(
 
 // The log, in ~/Library/Logs/Anur (Anur Dev's own for local builds); a check run's
 // in its throwaway profile, so checks never write the person's log.
-startLog(
+/** Each window's screenshot for a bug report, taken when Report a Bug was chosen. */
+const reportShots = new Map<number, { png: string; at: number }>();
+const logFile = startLog(
   isCheck ? path.join(app.getPath("userData"), "logs") : app.getPath("logs"),
   `Anur ${app.getVersion()} started on macOS ${process.getSystemVersion()} (${process.arch})`,
 );
@@ -1296,6 +1298,49 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     if (folder) await journal.drop(folder.path, id);
     return { ok: Boolean(folder) };
+  },
+  "report:prepare": async ({ path: rel, text }, { webContentsId }) => {
+    const win = windows.get(webContentsId);
+    // Taken as the menu asked, before the dialog drew; a minute old at most.
+    const kept = reportShots.get(webContentsId);
+    reportShots.delete(webContentsId);
+    const shot = kept && Date.now() - kept.at < 60_000 ? kept.png : null;
+    const lines = await readFile(logFile, "utf8").catch(() => "");
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    const threads =
+      t && rel && folder?.docs.includes(rel)
+        ? {
+            threads: await t.list(rel, text).catch(() => []),
+            proposals: await t.listPreviews(rel, text).catch(() => []),
+          }
+        : null;
+    const bounds = win?.getBounds();
+    return {
+      screenshot: shot,
+      log: lines.split("\n").slice(-400).join("\n"),
+      threads: threads ? JSON.stringify(threads, null, 1) : "",
+      about: {
+        app: `Anur ${app.getVersion()}`,
+        channel: isRelease ? "release" : "dev",
+        macOS: process.getSystemVersion(),
+        arch: process.arch,
+        window: bounds ? `${String(bounds.width)}×${String(bounds.height)}` : "",
+        theme: nativeTheme.shouldUseDarkColors ? "dark" : "light",
+        doc: rel ?? "",
+      },
+    };
+  },
+  "report:send": async ({ expected, files }) => {
+    if (!usage) return { kind: "failed", error: "Reports are off in this run." };
+    return usage.reports.send(
+      expected,
+      files.map((f) => ({
+        name: f.name,
+        data:
+          f.base64 !== undefined ? new Uint8Array(Buffer.from(f.base64, "base64")) : (f.text ?? ""),
+      })),
+    );
   },
   "menu:popup": ({ items }, { webContentsId }) =>
     new Promise((resolve) => {
@@ -2993,8 +3038,27 @@ async function refreshAppMenu(): Promise<void> {
         if (win) send(win, "editor:insert", { id });
       },
       command: (command) => {
-        const win = BrowserWindow.getFocusedWindow();
-        if (win) send(win, "app:command", { command });
+        // Report a Bug works from the menu with no window focused, as on another Space.
+        const win =
+          BrowserWindow.getFocusedWindow() ??
+          (command === "report-bug"
+            ? (BrowserWindow.getAllWindows().find((w) => w.isVisible()) ?? null)
+            : null);
+        if (!win) return;
+        // A bug report's screenshot is the window as it was, before the dialog draws over it.
+        if (command === "report-bug") {
+          const id = win.webContents.id;
+          void win.webContents
+            .capturePage()
+            .catch(() => null)
+            .then((shot) => {
+              if (shot && !shot.isEmpty())
+                reportShots.set(id, { png: shot.toDataURL(), at: Date.now() });
+              send(win, "app:command", { command });
+            });
+          return;
+        }
+        send(win, "app:command", { command });
       },
       isDev: Boolean(devUrl),
     }),

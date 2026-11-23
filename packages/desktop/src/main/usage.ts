@@ -6,6 +6,8 @@ import {
   createAnalytics,
   createAwsService,
   createGuestService,
+  createReports,
+  type Reports,
   type Track,
 } from "@anur/services";
 import { eventUsage, ipcUsage } from "./usage-events.ts";
@@ -21,6 +23,8 @@ export type Usage = {
   fromEvent(event: string, payload: unknown): void;
   /** Sends what's queued; called on quit. */
   flush(): Promise<void>;
+  /** Bug reports, through the same guest identity. */
+  reports: Reports;
 };
 
 // Usage events from the Mac app: Anur Dev sends them as `dev`, the released app as `release`.
@@ -75,5 +79,11 @@ export function startUsage(o: {
       if (t) analytics.track(t.name, t.props);
     },
     flush: () => analytics.flush(),
+    reports: createReports({
+      aws,
+      channel: o.release ? "release" : "dev",
+      platform: "desktop",
+      appVersion: o.version,
+    }),
   };
 }

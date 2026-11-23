@@ -35,6 +35,7 @@ import {
 } from "../layout/marks.tsx";
 import { OwnerPicker } from "./OwnerPicker.tsx";
 import { choiceActs } from "../layout/map-acts.ts";
+import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
 import { dropAmong, dropSlot, type Among } from "../layout/map-reorder.ts";
@@ -277,6 +278,7 @@ export function MapView({
     }
   });
   const fold = (next: ReadonlySet<string>) => {
+    noteAction(next.size > folded.size ? "Fold a branch" : "Open a branch");
     setFolded(next);
     try {
       localStorage.setItem(foldKey, JSON.stringify([...next]));
@@ -337,6 +339,11 @@ export function MapView({
     )
       return;
     record({ kind: "mark", id, before, after: patch });
+    noteAction(
+      patch.status !== undefined
+        ? `Status: ${patch.status ?? "none"}`
+        : `Owner: ${patch.owner ?? "none"}`,
+    );
     applyMark(id, patch);
   };
   const applyMark = useCallback(
@@ -794,6 +801,11 @@ export function MapView({
     ],
   );
 
+  // Each change to what's drawn is a step a bug report can replay; a drag counts once it lands.
+  useEffect(() => {
+    if (!drag) recordLayout(docPath, laid);
+  }, [laid, drag, docPath]);
+
   // Collapse all folds the title's sections that have anything under them.
   const titleId = laid.find((x) => x.side === 0)?.id;
   const firstLevel = laid.filter((b) => b.branch && b.parent === titleId).map((b) => b.id);
@@ -1214,11 +1226,19 @@ export function MapView({
     save(positions, why);
   };
   const moveBoxes = (positions: Record<string, Pos | null>, doc = false, tidy = false) => {
+    noteAction(
+      tidy
+        ? "Tidy"
+        : doc
+          ? "Move among its siblings"
+          : `Move ${String(Object.keys(positions).length)} box(es)`,
+    );
     const before = Object.fromEntries(Object.keys(positions).map((id) => [id, moved[id] ?? null]));
     record({ kind: "moves", before, after: positions, doc });
     place(positions, tidy ? "tidy" : "move");
   };
   const undo = () => {
+    noteAction("Undo");
     const step = done.current.pop();
     if (!step) {
       onUndo();
@@ -1233,6 +1253,7 @@ export function MapView({
     if (step.kind !== "moves" || step.doc) onUndo();
   };
   const redo = () => {
+    noteAction("Redo");
     const step = undone.current.pop();
     if (!step) {
       onRedo();
@@ -1302,6 +1323,7 @@ export function MapView({
   /** Use or Explore on a choice's box: Think does what its card's buttons do (30.32). */
   const mapChoice = (b: Box, act: "use" | "explore" | "skip") => {
     clickedAt.current = Date.now();
+    noteAction(`${act[0]?.toUpperCase() ?? ""}${act.slice(1)} “${b.heading}”`);
     if (!b.thread || !b.option) return;
     window.dispatchEvent(
       new CustomEvent("anur:map-choice", {
@@ -1578,6 +1600,7 @@ export function MapView({
         const doc = (docPath.split("/").pop() ?? docPath).replace(/\.md$/i, "");
         void anur.call("clipboard:write", { text: `[[${doc}#${at.path.at(-1) ?? ""}]]` });
       } else if (picked === "delete") {
+        noteAction("Delete");
         if (onDelete(b.index) === "deleted") {
           record({ kind: "doc" });
           onSelect(at.parent ?? 0);
@@ -1590,6 +1613,7 @@ export function MapView({
   // Arrow keys move between boxes; Shift+arrow nudges the selected one.
   /** Tab: a section under `at`; Enter: one beside it. Each writes its heading into the doc, then opens for its name. */
   const addFrom = (key: "Tab" | "Enter", at: number) => {
+    noteAction(key === "Tab" ? "Add under" : "Add beside");
     const here = tree.sections[at];
     if (!here) return;
     const parent = key === "Enter" && here.parent !== null ? here.parent : at;
@@ -1771,6 +1795,7 @@ export function MapView({
       e.preventDefault();
       const s = tree.sections[selected];
       if (!s || selected === 0) return;
+      noteAction("Delete");
       if (onDelete(selected) === "deleted") {
         record({ kind: "doc" });
         onSelect(s.parent ?? 0);
@@ -2302,6 +2327,7 @@ export function MapView({
                         setRenaming(null);
                         setFreshIndex(null);
                         // A section a key just made, left as it was: taken back out.
+                        if (fresh) noteAction("Delete");
                         if (fresh && onDelete(b.index) === "deleted") {
                           record({ kind: "doc" });
                           onSelect(tree.sections[b.index]?.parent ?? 0);
@@ -2319,6 +2345,7 @@ export function MapView({
                       setFreshIndex(null);
                       const next = nextAdd.current;
                       if (name && name !== b.heading) {
+                        noteAction("Rename");
                         onRename(b.index, name);
                         record({ kind: "doc" });
                         // The next one goes in once the new name is in the doc.

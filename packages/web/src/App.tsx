@@ -8,7 +8,15 @@ import { ConnectScreen, useConnect } from "./Connect.tsx";
 import { readyAgent, type Link } from "./connection.ts";
 import type { Act, Session, Shown } from "./session.ts";
 import * as edits from "./shared.ts";
-import { FirstQuestion, MapView, MoreIcon, Resizer, RightRail, usePeek } from "./shared-ui.ts";
+import {
+  FirstQuestion,
+  MapView,
+  MoreIcon,
+  ReportBug,
+  Resizer,
+  RightRail,
+  usePeek,
+} from "./shared-ui.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
 
 function status(link: Link): string {
@@ -158,7 +166,7 @@ const chatWidth = (w: number) =>
   Math.round(Math.min(edits.PANEL.right.max, Math.max(edits.PANEL.right.min, w)));
 
 /** The map's less used tools, as the Mac app's ⋯ has them: the legend and the pen. */
-function MoreMenu() {
+function MoreMenu({ onReport }: { onReport: () => void }) {
   const [open, setOpen] = useState(false);
   const [legend, setLegend] = useState(edits.mapLegend);
   useEffect(() => {
@@ -219,6 +227,17 @@ function MoreMenu() {
             <span className="web-more-check" />
             Draw on the Map
           </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onReport();
+            }}
+          >
+            <span className="web-more-check" />
+            Report a bug
+          </button>
         </div>
       ) : null}
     </div>
@@ -229,6 +248,8 @@ export function App({ session }: { session: Session }) {
   const shown = useSyncExternalStore(session.subscribe, session.get);
   const [replacing, setReplacing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [reporting, setReporting] = useState(false);
+  const reportText = useCallback(() => session.get().text ?? "", [session]);
   const { text, tree, link } = shown;
 
   useEffect(() => {
@@ -339,10 +360,23 @@ export function App({ session }: { session: Session }) {
             >
               New map
             </button>
-            <MoreMenu />
+            <MoreMenu
+              onReport={() => {
+                setReporting(true);
+              }}
+            />
           </>
         )}
       </header>
+      {reporting ? (
+        <ReportBug
+          docPath={text === null ? null : FILE}
+          docText={reportText}
+          onClose={() => {
+            setReporting(false);
+          }}
+        />
+      ) : null}
       {shown.saveFailed ? (
         <p className="web-banner" role="alert">
           This browser couldn&apos;t save the map. Export it before you close the tab.

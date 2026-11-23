@@ -9,3 +9,11 @@ export { MAX_EVENTS_PER_REQUEST, type SendEventsRequest } from "./guest/request.
 export type { SendEventsResponse } from "./guest/response.ts";
 export { createAnalytics, type Analytics, type AnalyticsOptions } from "./analytics/analytics.ts";
 export * from "./analytics/events.ts";
+export {
+  bytesOf,
+  createReports,
+  zipReport,
+  type ReportFile,
+  type ReportResult,
+  type Reports,
+} from "./reports/reports.ts";

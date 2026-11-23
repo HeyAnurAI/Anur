@@ -21,7 +21,8 @@ export function buildMenu(actions: {
       | "tab-prev"
       | "tour"
       | "updates"
-      | "print",
+      | "print"
+      | "report-bug",
   ) => void;
   /** The spaces opened lately, the latest first, for Open Recent. */
   recent: readonly { label: string; path: string }[];
@@ -195,6 +196,14 @@ export function buildMenu(actions: {
           label: "Show the Tour Again",
           click: () => {
             actions.command("tour");
+          },
+        },
+        { type: "separator" },
+        {
+          label: "Report a Bug…",
+          accelerator: "Alt+CmdOrCtrl+B",
+          click: () => {
+            actions.command("report-bug");
           },
         },
       ],
