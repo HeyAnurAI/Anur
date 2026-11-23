@@ -7086,6 +7086,16 @@ button.file-card-name:hover {
   transform: translateY(calc(-100% - 4px));
 }
 
+/* The gap between them stays part of the heading, so the pointer reaches the toolbar. */
+.map-box.textual > .map-acts::after {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 8px;
+  content: "";
+}
+
 .map-box.textual.left > .map-acts {
   right: 0;
   left: auto;
