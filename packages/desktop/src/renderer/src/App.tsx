@@ -106,7 +106,7 @@ import { loadDraft, saveDraft, saveOpenThread } from "./regions/think-memory.ts"
 import { TOUR, TOUR_NEEDS_MAP } from "./layout/tour.ts";
 import { BlankMap, BlankPage } from "./regions/BlankMap.tsx";
 import { loadDocView, useDocView } from "./regions/doc-view-pref.ts";
-import { MapView } from "./regions/MapView.tsx";
+import { MapView, type BoxMenuExtras } from "./regions/MapView.tsx";
 import { Offers } from "./regions/Offers.tsx";
 import { keepSame } from "./layout/keep-same.ts";
 import { usePeek } from "./layout/use-peek.ts";
@@ -1312,20 +1312,23 @@ export function App() {
       window.clearTimeout(t);
     };
   }, [doc, sections, folderPath, docText]);
-  /** A box's right-click menu; the title's box stands for the doc. */
-  const showBoxMenu = useCallback(
-    (index: number, id: string | null) => {
+  /** What a box's right-click menu adds on the Mac: its bookmark. */
+  const boxMenuExtras = useCallback(
+    (index: number, id: string | null): BoxMenuExtras | null => {
       const at = sections?.sections[index];
-      if (!folderPath || !doc || !at) return;
+      if (!folderPath || !doc || !at) return null;
       const mark: Bookmark = { path: doc.path, box: index === 0 ? null : { id, path: at.path } };
       const label = bookmarks.has(folderPath, mark)
         ? "Remove bookmark"
         : index === 0
           ? "Bookmark this doc"
           : "Bookmark this box";
-      void anur.call("menu:popup", { items: [{ id: "bookmark", label }] }).then((r) => {
-        if (r.id === "bookmark") bookmarks.toggle(folderPath, mark);
-      });
+      return {
+        items: [{ id: "bookmark", label, key: "CmdOrCtrl+D" }],
+        pick: (picked) => {
+          if (picked === "bookmark") bookmarks.toggle(folderPath, mark);
+        },
+      };
     },
     [folderPath, doc, sections],
   );
@@ -1918,7 +1921,7 @@ export function App() {
               docs={folder?.docs ?? []}
               childOnOpen={childFor === doc.path}
               onMenu={showMore}
-              onBoxMenu={showBoxMenu}
+              boxMenuExtras={boxMenuExtras}
               show={showBox?.path === doc.path ? showBox : null}
             />
           ) : centerView === "map" && selected && /\.md$/i.test(selected) ? (

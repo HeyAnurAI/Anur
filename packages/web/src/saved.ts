@@ -1,3 +1,4 @@
+import type { PersonIcon, SectionStatus } from "@anur/core";
 /** The one map, kept in this browser's IndexedDB. */
 import type { InkStroke } from "./shared.ts";
 import type { Kept } from "./box-ids.ts";
@@ -49,6 +50,10 @@ export type Saved = {
   ink: InkStroke[];
   threads: Thread[];
   open: string | null;
+  /** Each heading's status and owner, by box ID (map marks). */
+  marks?: Record<string, { status?: SectionStatus; owner?: string }>;
+  /** People added as owners, with their icons. */
+  people?: { name: string; icon: PersonIcon }[];
 };
 
 const open = () =>

@@ -17,6 +17,7 @@ import { FORMAT_VERSION } from "../format.ts";
  *     snapshots/deleted/<device>.jsonl
  *     docs/<doc>/ids/<device>.jsonl
  *     docs/<doc>/layout/<device>.offsets.json
+ *     docs/<doc>/marks/<device>.json
  *     docs/<doc>/threads/<thread>/<device>.jsonl
  *     docs/<doc>/inputs/<device>.jsonl
  *     docs/<doc>/previews/<device>/<preview>.json
@@ -50,6 +51,8 @@ export const anurPaths = {
   open: (device: string) => `open/${seg("device", device)}.json`,
   /** Who uses a device: their handle and name, committed so teammates see names (people). */
   person: (device: string) => `people/${seg("device", device)}.json`,
+  /** People added by name and each person's icon, from this device (owners). */
+  peopleAdded: (device: string) => `people/added/${seg("device", device)}.json`,
   settings: (device: string) => `settings/${seg("device", device)}.json`,
   snapshot: (hash: string) => `snapshots/${seg("hash", hash)}`,
   deletedSnapshots: (device: string) => `snapshots/deleted/${seg("device", device)}.jsonl`,
@@ -58,6 +61,9 @@ export const anurPaths = {
     `docs/${seg("doc", doc)}/ids/${seg("device", device)}.jsonl`,
   layout: (doc: string, device: string) =>
     `docs/${seg("doc", doc)}/layout/${seg("device", device)}.offsets.json`,
+  /** Each section's status and its owner, by section ID (map marks). */
+  marks: (doc: string, device: string) =>
+    `docs/${seg("doc", doc)}/marks/${seg("device", device)}.json`,
   thread: (doc: string, thread: string, device: string) =>
     `docs/${seg("doc", doc)}/threads/${seg("thread", thread)}/${seg("device", device)}.jsonl`,
   inputs: (doc: string, device: string) =>

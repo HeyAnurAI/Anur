@@ -1,4 +1,5 @@
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { SECTION_STATUSES, type SectionStatus } from "@anur/core";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -25,6 +26,14 @@ export type TerminalDeps = {
   /** The folder open in the front window, and that window's id; null when none. */
   front: () => { folder: string; docs: string[]; webContentsId: number } | null;
   outline: (folder: string, rel: string, text: string) => Promise<string | null>;
+  /** A section's status or its owner set; its heading path, or null when there's no such section. */
+  mark: (
+    folder: string,
+    rel: string,
+    text: string,
+    section: string,
+    mark: { status?: SectionStatus | null; owner?: string | null },
+  ) => Promise<string[] | null>;
   bundle: (folder: string, rel: string, text: string, section: string) => Promise<string | null>;
   threads: (folder: string, rel: string, text: string) => Promise<string | null>;
   /** A section's links in and out (8.4); the title's when no section is named. */
@@ -229,6 +238,25 @@ export function terminalHandler(d: TerminalDeps) {
     if (tool === "anur_outline") {
       const out = await d.outline(folder, rel, text);
       return out ? { text: out } : { error: `${rel} couldn't be read as sections.` };
+    }
+    if (tool === "anur_set_mark") {
+      if (!section) return { error: "Say which section." };
+      const status =
+        args.status === null || args.status === "none"
+          ? null
+          : SECTION_STATUSES.find((x) => x === args.status);
+      if (args.status !== undefined && status === undefined)
+        return { error: `Status is one of none, ${SECTION_STATUSES.join(", ")}.` };
+      const owner = args.owner === null || args.owner === "" ? null : str(args.owner);
+      if (status === undefined && args.owner === undefined)
+        return { error: "Say a status, an owner, or both." };
+      const at = await d.mark(folder, rel, text, section, {
+        ...(status !== undefined ? { status } : {}),
+        ...(args.owner !== undefined ? { owner: owner ?? null } : {}),
+      });
+      return at
+        ? { text: `Marked "${at.join(" > ")}" in ${rel}.` }
+        : { error: `There's no section "${section}" in ${rel}, or it's the title.` };
     }
     if (tool === "anur_list_threads") {
       const out = await d.threads(folder, rel, text);

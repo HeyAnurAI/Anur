@@ -35,7 +35,8 @@ Open a file in Anur. Call \`anur_open\` with its path, the one being discussed i
 
 While the person works in a doc, these help:
 
-- \`anur_outline\`: a doc's headings, with each section's ID and how many threads it has.
+- \`anur_outline\`: a doc's headings, with each section's ID, how many threads it has, and its status and its owner when set.
+- \`anur_set_mark\`: set a section's status (in_progress, pending, blocked, cancelled, done, or none) or its owner, as the map shows them.
 - \`anur_section_bundle\`: what a thread on a section starts with: the text above it, the section, and the rest of the doc.
 - \`anur_list_threads\`: how many threads each section has, and whether any is running.
 - \`anur_propose_preview\`: propose new text for a section. It shows in Anur as a proposed edit; the person decides. It never changes the file.

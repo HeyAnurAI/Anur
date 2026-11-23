@@ -281,3 +281,20 @@ describe("a named choice once some of it is kept", () => {
     expect(all.filter((b) => b.kind === "thread" && b.heading === "Extra awards")).toHaveLength(0);
   });
 });
+
+describe("a heading's status and owner", () => {
+  it("carries its marks and makes room for them beside its name", () => {
+    const plain = boxes().find((b) => b.id === pricing);
+    const marked = boxes({ marks: { [pricing]: { status: "done", owner: "harshit" } } }).find(
+      (b) => b.id === pricing,
+    );
+    expect(marked?.marks).toEqual({ status: "done", owner: "harshit" });
+    expect((marked?.w ?? 0) - (plain?.w ?? 0)).toBe(50);
+  });
+
+  it("never marks the title", () => {
+    const title = idOf(0);
+    const all = boxes({ marks: { [title]: { status: "blocked" } } });
+    expect(all.find((b) => b.id === title)?.marks).toBeUndefined();
+  });
+});

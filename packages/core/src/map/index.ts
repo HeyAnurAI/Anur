@@ -7,3 +7,17 @@ export {
   type MapNode,
   type Placed,
 } from "./layout.ts";
+export {
+  MapMarksFile,
+  SECTION_STATUSES,
+  SectionStatus,
+  mergeMarks,
+  type SectionMarks,
+} from "./marks.ts";
+export {
+  PERSON_ICONS,
+  PeopleAddedFile,
+  PersonIcon,
+  defaultIcon,
+  mergePeopleAdded,
+} from "./people-looks.ts";

@@ -2,7 +2,13 @@
  * The one map while it's open: its hidden editor, which is the only writer of
  * its Markdown, its threads, and the turns under way.
  */
-import { buildSectionTree, type SectionTree } from "@anur/core";
+import {
+  buildSectionTree,
+  defaultIcon,
+  type PersonIcon,
+  type SectionStatus,
+  type SectionTree,
+} from "@anur/core";
 import type { Ask, ToolCall, ToPage } from "@anur/helper/protocol";
 import { history, isolateHistory, undo } from "@codemirror/commands";
 import { EditorState, type ChangeDesc, type TransactionSpec } from "@codemirror/state";
@@ -65,6 +71,8 @@ export function createSession(
   let boxes: Kept[] = saved?.boxes ?? [];
   let positions = saved?.positions ?? {};
   let ink: InkStroke[] = saved?.ink ?? [];
+  let marks: NonNullable<Saved["marks"]> = saved?.marks ?? {};
+  let people: NonNullable<Saved["people"]> = saved?.people ?? [];
   let selectedId: string = TITLE_ID;
   let last: { id: string; text: string } | null = null;
   /** Turns whose next words are their own paragraph: a new message began. */
@@ -106,6 +114,8 @@ export function createSession(
             boxes,
             positions,
             ink,
+            marks,
+            people,
             threads: threads.map((t) => ({ ...t, items: t.items.slice(-ITEMS_MAX) })),
             open,
           };
@@ -334,6 +344,7 @@ export function createSession(
     boxes = [];
     positions = {};
     ink = [];
+    marks = {};
     last = null;
     selectedId = TITLE_ID;
     show({
@@ -561,7 +572,33 @@ export function createSession(
 
     /** What the map asks of the desktop's main process, kept here instead. */
     store: {
-      read: () => ({ ids: boxes.map((b) => b.id), positions: { ...positions } }),
+      read: () => ({
+        ids: boxes.map((b) => b.id),
+        positions: { ...positions },
+        marks: { ...marks },
+      }),
+      mark(section: string, set: { status?: SectionStatus | null; owner?: string | null }) {
+        const m = { ...(marks[section] ?? {}) };
+        if (set.status !== undefined) {
+          if (set.status) m.status = set.status;
+          else delete m.status;
+        }
+        if (set.owner !== undefined) {
+          if (set.owner) m.owner = set.owner;
+          else delete m.owner;
+        }
+        marks = { ...marks, [section]: m };
+        saveSoon();
+      },
+      people: () => people.map((p) => ({ handle: null, name: p.name, icon: p.icon })),
+      /** Someone added as an owner, or a new icon for them. */
+      setPerson(name: string, icon: PersonIcon | null) {
+        const had = people.find((p) => p.name === name);
+        people = had
+          ? people.map((p) => (p === had && icon ? { ...p, icon } : p))
+          : [...people, { name, icon: icon ?? defaultIcon(name) }];
+        saveSoon();
+      },
       threads: () => mapViews(shown.threads, boxes, new Set(shown.turns.map((t) => t.thread))),
       place(moved: Record<string, { x: number; y: number } | null>) {
         const next = new Map(Object.entries(positions));
