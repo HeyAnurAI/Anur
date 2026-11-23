@@ -1,5 +1,6 @@
 import { copyFile, mkdir, readFile as fsReadFile, stat, utimes } from "node:fs/promises";
 import path from "node:path";
+import { atMost } from "./at-most.ts";
 
 /**
  * This Mac's own copies of `.anur` files in iCloud folders, as Obsidian keeps
@@ -9,11 +10,25 @@ import path from "node:path";
  * write is always read from the file itself.
  */
 let root: string | null = null;
+/** Desktop and Documents, when macOS keeps them in iCloud ("Desktop & Documents Folders"). */
+let syncedHome: readonly string[] = [];
 
-/** Where the copies live; until set (as in tests), reads go to the files. */
-export function keepAnurCopiesIn(dir: string | null): void {
+/**
+ * Where the copies live, and which home folders iCloud syncs besides
+ * ~/Library/Mobile Documents; until set (as in tests), reads go to the files.
+ */
+export function keepAnurCopiesIn(dir: string | null, synced: readonly string[] = []): void {
   root = dir;
+  syncedHome = synced.map((d) => path.resolve(d));
 }
+
+/**
+ * Reads that wait on iCloud sending a file, a few at a time: each holds one of
+ * main's file threads until the download lands, and a burst of hundreds (another
+ * device rewriting thread files) once held them all, so every other read waited.
+ */
+const ICLOUD_READS_AT_ONCE = 4;
+const fromICloud = atMost(ICLOUD_READS_AT_ONCE);
 
 const ANUR = `${path.sep}.anur${path.sep}`;
 
@@ -21,9 +36,10 @@ const ANUR = `${path.sep}.anur${path.sep}`;
 export function copyOf(file: string): string | null {
   if (!root) return null;
   const abs = path.resolve(file);
+  const inSynced = syncedHome.some((d) => abs.startsWith(d + path.sep));
   if (
     !abs.includes(ANUR) ||
-    !abs.includes(`${path.sep}Library${path.sep}Mobile Documents${path.sep}`)
+    !(abs.includes(`${path.sep}Library${path.sep}Mobile Documents${path.sep}`) || inSynced)
   )
     return null;
   return path.join(root, abs);
@@ -38,14 +54,19 @@ export function readFile(file: string): Promise<Buffer>;
 export function readFile(file: string, encoding: "utf8"): Promise<string>;
 export async function readFile(file: string, encoding?: "utf8"): Promise<string | Buffer> {
   const copy = copyOf(file);
-  if (!copy) return encoding ? fsReadFile(file, encoding) : fsReadFile(file);
+  const read = (f: string): Promise<string | Buffer> =>
+    encoding ? fsReadFile(f, encoding) : fsReadFile(f);
+  if (!copy) return read(file);
   const s = await stat(file);
   if (offloaded(s)) {
     const c = await stat(copy).catch(() => null);
-    if (c && c.size === s.size && sameTime(c.mtimeMs, s.mtimeMs))
-      return encoding ? fsReadFile(copy, encoding) : fsReadFile(copy);
+    if (c && c.size === s.size && sameTime(c.mtimeMs, s.mtimeMs)) return read(copy);
+    // No copy to stand in: this read waits on a download, so it takes its turn.
+    const data = await fromICloud(() => read(file));
+    void keep(file, copy).catch(() => undefined);
+    return data;
   }
-  const data = encoding ? await fsReadFile(file, encoding) : await fsReadFile(file);
+  const data = await read(file);
   void keep(file, copy).catch(() => undefined);
   return data;
 }

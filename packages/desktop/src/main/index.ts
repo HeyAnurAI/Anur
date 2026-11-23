@@ -102,7 +102,7 @@ import { sectionCommits } from "./folder/git-history.ts";
 import { tidyGone } from "./folder/orphans.ts";
 import { notePerson, peopleIn, personName, setPerson } from "./folder/people.ts";
 import { Plugins } from "./plugins/plugins.ts";
-import { inICloud } from "./folder/icloud.ts";
+import { inICloud, syncedHomeFolders } from "./folder/icloud.ts";
 import { inOrder } from "./folder/in-order.ts";
 import { CommittedDecisions, personIn } from "./committed-decisions.ts";
 import { publicRepoFor } from "./public-repo.ts";
@@ -421,7 +421,12 @@ setInterval(() => {
 /** Claude's names for the system's groups, asked on the person's own agent (20.6). */
 const systemReview = new SystemReview(systemChanged);
 // This Mac's copies of iCloud folders' .anur files, read when macOS has offloaded the files.
-keepAnurCopiesIn(path.join(app.getPath("userData"), "anur-copies"));
+const anurCopies = path.join(app.getPath("userData"), "anur-copies");
+keepAnurCopiesIn(anurCopies);
+// Folders in a synced ~/Documents or ~/Desktop get copies too, once macOS says which it syncs.
+void syncedHomeFolders().then((synced) => {
+  keepAnurCopiesIn(anurCopies, synced);
+});
 /** The agent host, shared by every window; started when a thread first needs it (3.1). */
 let choices: AgentChoices;
 const hub = new AgentHub(
