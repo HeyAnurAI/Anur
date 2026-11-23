@@ -1,0 +1,65 @@
+/**
+ * Every usage event Anur sends, and its props. Props are labels and counts
+ * only: never doc text, section or file names, paths, or what a person typed.
+ * Type-only for the page: importing it pulls in no AWS code.
+ */
+export type UsageEvents = {
+  /** The app launched or the web map loaded. */
+  "app.opened": { first: boolean };
+  /** The first launch after an update. */
+  "app.updated": { from: string };
+  /** An agent's sign-in state was first read, or changed, this run. */
+  "agent.connected": { agent: string; ok: boolean };
+  /** Web: the page's link to Anur Connect on the Mac. */
+  "helper.connected": { ok: boolean; state: string };
+  /** Web: the Anur Connect download was clicked. */
+  "helper.download_clicked": Record<string, never>;
+  "doc.opened": { source: "new" | "file" | "saved"; sections: SectionCount };
+  /** Desktop: the doc shows as its page or its map, or the system map opened. */
+  "view.shown": { view: "page" | "map" | "system" };
+  "map.edited": { action: "add" | "rename" | "move" | "delete" | "paste" };
+  "map.tool_used": { tool: MapTool };
+  /** Web: the map was downloaded as Markdown. */
+  "map.exported": Record<string, never>;
+  "thread.started": { purpose: "ask" | "build" | "check" };
+  "thread.replied": { ok: boolean; ms: number };
+  /** Use, Explore, Skip, or Apply on an agent's suggestion. */
+  "choice.acted": { act: "use" | "use_all" | "explore" | "skip" | "unskip" | "apply" };
+  /** Stop on a running thread, or an answer to the agent's own question. */
+  "work.acted": { act: "stop" | "approve" | "decline" };
+  /** A problem or note shown to the person; where it came from, never its text. */
+  "notice.shown": { where: string };
+};
+
+export type UsageEventName = keyof UsageEvents;
+
+export type SectionCount = "1-5" | "6-20" | "21+";
+
+export type MapTool = "fit" | "tidy" | "fold_all" | "expand_all" | "undo" | "redo" | "copy_branch";
+
+export const USAGE_EVENT_NAMES = [
+  "app.opened",
+  "app.updated",
+  "agent.connected",
+  "helper.connected",
+  "helper.download_clicked",
+  "doc.opened",
+  "view.shown",
+  "map.edited",
+  "map.tool_used",
+  "map.exported",
+  "thread.started",
+  "thread.replied",
+  "choice.acted",
+  "work.acted",
+  "notice.shown",
+] as const satisfies readonly UsageEventName[];
+
+/** A doc's size as a bucket, from its Markdown: the count of headings, never their names. */
+export function sectionCount(markdown: string): SectionCount {
+  const n = markdown.match(/^#{1,6}\s/gm)?.length ?? 0;
+  return n <= 5 ? "1-5" : n <= 20 ? "6-20" : "21+";
+}
+
+/** Where usage events go; the page and the Mac app each plug theirs in. */
+export type Track = <N extends UsageEventName>(name: N, props: UsageEvents[N]) => void;

@@ -9,6 +9,7 @@ import { readyAgent, type Link } from "./connection.ts";
 import type { Act, Session, Shown } from "./session.ts";
 import * as edits from "./shared.ts";
 import { FirstQuestion, MapView, MoreIcon, Resizer, RightRail, usePeek } from "./shared-ui.ts";
+import { track } from "../../desktop/src/renderer/src/usage.ts";
 
 function status(link: Link): string {
   switch (link.kind) {
@@ -35,6 +36,7 @@ function status(link: Link): string {
 }
 
 function download(text: string, title: string) {
+  track("map.exported", {});
   const a = document.createElement("a");
   const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
   a.href = url;
@@ -231,6 +233,7 @@ export function App({ session }: { session: Session }) {
 
   useEffect(() => {
     if (!notice) return;
+    track("notice.shown", { where: "web" });
     const timer = setTimeout(() => {
       setNotice(null);
     }, 6000);
@@ -257,11 +260,13 @@ export function App({ session }: { session: Session }) {
               index,
               `Do it: ${name}`,
               "Do what this box says, as far as you can on the map.",
+              "build",
             )
           : session.askOn(
               index,
               `Fact-check: ${name}`,
               "Fact-check what this box says against the map and what you know, changing nothing.",
+              "check",
             );
       if (problem) setNotice(problem);
     };

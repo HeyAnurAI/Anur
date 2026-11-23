@@ -82,6 +82,7 @@ import {
 } from "./layout/downloaded.ts";
 import { loadOpen, loadWidths, saveOpen, saveWidths, type Side } from "./layout/panel-widths.ts";
 import { anur } from "./bridge.ts";
+import { track } from "./usage.ts";
 import { CommandPalette } from "./regions/CommandPalette.tsx";
 import { Think } from "./regions/Think.tsx";
 import { SCOPE_EVENT, type Scope } from "./regions/ThinkScope.tsx";
@@ -195,6 +196,9 @@ export function App() {
   const tourChecked = useRef(false);
   const centerNow = useRef(centerView);
   centerNow.current = centerView;
+  useEffect(() => {
+    track("view.shown", { view: centerView });
+  }, [centerView]);
   const sectionsNow = useRef(sections);
   sectionsNow.current = sections;
   const onCursor = useCallback((pos: number) => {

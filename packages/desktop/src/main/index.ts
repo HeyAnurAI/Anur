@@ -54,6 +54,7 @@ import {
   type MenuEntry,
 } from "../shared/ipc-contract.ts";
 import { AppSettingsStore, commitsAnur, setCommitsAnur } from "./app-settings.ts";
+import { startUsage, type Usage } from "./usage.ts";
 import { fetchOffloaded } from "./folder/offloaded.ts";
 import { keepAnurCopiesIn } from "../vault/anur-copy.ts";
 import { settleConflicts } from "./folder/conflicts.ts";
@@ -253,6 +254,8 @@ const windows = new Map<number, BrowserWindow>();
 let folders: FolderService;
 let journal: Journal;
 let appSettings: AppSettingsStore;
+/** Usage events, always on; null until the app is ready. */
+let usage: Usage | null = null;
 /** Plugins from Anur's feed (Plugins and Git mock). */
 let plugins: Plugins;
 /** Each folder's plugins' last status, for a window that asks after they reported. */
@@ -1101,6 +1104,7 @@ function letGoOf(windowId: number, docs: readonly string[]) {
 
 function send<E extends EventName>(win: BrowserWindow, event: E, payload: EventPayload<E>) {
   if (!win.isDestroyed()) win.webContents.send(event, payload);
+  usage?.fromEvent(event, payload);
 }
 
 /** The space each window is opening now, by name, so its page says so instead of the start page. */
@@ -1471,6 +1475,10 @@ const handlers: { [C in Channel]: Handler<C> } = {
       autoApply: appSettings.get().autoApply,
       name: await personName(folder?.path ?? homedir(), appSettings.get().name),
     };
+  },
+  "usage:track": ({ name, props }) => {
+    usage?.track(name, (props ?? {}) as never);
+    return {};
   },
   "thread:rename": async ({ thread, path: rel, text, title }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -2744,10 +2752,15 @@ function registerIpc() {
       const call = sessionWatch.begin(channel, `window ${String(id)}`);
       return Promise.resolve(
         run({ webContentsId: id, frameUrl: event.senderFrame?.url ?? null }, raw),
-      ).finally(() => {
-        slowCall(channel, performance.now() - start, app.getVersion(), `window ${String(id)}`);
-        sessionWatch.end(call);
-      });
+      )
+        .then((response) => {
+          usage?.fromIpc(channel, raw, response);
+          return response;
+        })
+        .finally(() => {
+          slowCall(channel, performance.now() - start, app.getVersion(), `window ${String(id)}`);
+          sessionWatch.end(call);
+        });
     });
   }
 }
@@ -3189,6 +3202,16 @@ void app.whenReady().then(async () => {
   await choices.load();
   await appSettings.load();
   hub.setLimit(appSettings.get().sessionLimit);
+  // Check runs send none, unless ANUR_CHECK_USAGE=1 asks, to try usage events themselves.
+  if (!isCheck || process.env.ANUR_CHECK_USAGE === "1")
+    usage = startUsage({
+      appSupport: app.getPath("userData"),
+      version: app.getVersion(),
+      release: isRelease,
+      log: (message) => {
+        logLine("warn", "usage", message);
+      },
+    });
   device = await loadDeviceId(app.getPath("userData")).catch((e: unknown) => {
     console.error("Anur couldn't read this install's device ID:", e);
     return null;
@@ -3353,6 +3376,7 @@ app.on("will-quit", (event) => {
       }),
     );
     await folders.closeAll();
+    await usage?.flush();
   };
   // Never more than a few seconds: a stuck write mustn't keep the app open.
   void Promise.race([cleanup(), new Promise((r) => setTimeout(r, 4000))])

@@ -7,6 +7,11 @@ import { openSaved, type Saved } from "./saved.ts";
 import { isOneChat, withThreads } from "./upgrade.ts";
 import { createSession, type Session } from "./session.ts";
 import "./shared-ui.ts";
+import { startWebUsage } from "./usage.ts";
+import { sectionCount } from "@anur/services/usage-events";
+
+const usage = startWebUsage();
+usage.track("app.opened", { first: usage.first });
 import "./web.css";
 
 const host = document.getElementById("root");
@@ -38,11 +43,20 @@ async function openMap(): Promise<Session> {
     map = withThreads(saved, new Date().toISOString());
   }
   const session = createSession(map, write);
-  installBridge(session);
+  installBridge(session, usage);
+  usage.track("doc.opened", {
+    source: map ? "saved" : "new",
+    sections: sectionCount(map?.text ?? ""),
+  });
   void navigator.storage.persist().catch(() => false);
-  addEventListener("pagehide", session.saveNow);
+  addEventListener("pagehide", () => {
+    session.saveNow();
+    void usage.flush({ keepalive: true });
+  });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") session.saveNow();
+    if (document.visibilityState !== "hidden") return;
+    session.saveNow();
+    void usage.flush({ keepalive: true });
   });
   root.render(
     <StrictMode>

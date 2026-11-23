@@ -465,3 +465,10 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - The page is hosted on AWS Amplify from the `web-live` branch, with no password (2026-11-22). Merging to main never deploys it.
 - People connect their agent with **Anur Connect** (2026-11-22), a menu-bar app downloaded from the first screen, not a terminal command. Not "Anur Helper": that's the name of every Electron app's own helper processes. It's Swift around the same helper, packed with an official Node; universal, about 113 MB as a disk image.
 - The page says "your agent" wherever any agent would do, and names one only as a fact or a step (which is connected, which to install, which sign-in runs), from what the helper found (2026-11-22).
+
+## Usage events (2026-11-22)
+
+- **Anur counts how it is used, always on**: about 15 events (app opened, map edits and tools, threads, choices, notices) from the Mac app and the web map, to see how the first ~10 people use it. There is no switch, by Harshit's call. Before outside users: say so in the privacy policy, and revisit a switch for the EU.
+- **Anonymous and content-free**: each install is a Cognito guest identity, never a person's name or email; props are labels and counts. Why: the events are for what gets used, and nothing more is needed for that.
+- **One shared services package**: `packages/services` holds the AWS layer, the guest API and the queue, so both apps send the same way. AWS SDK v3, not Amplify: one client that runs in the browser and in Electron's main.
+- **Dev and release apart by channel**, not by account: see HiAnur/AnurService's decisions.

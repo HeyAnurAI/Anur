@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PersonIcon, PreviewPart, SectionStatus } from "@anur/core";
+import { USAGE_EVENT_NAMES } from "@anur/services/usage-events";
 import { AGENT_IDS } from "./agents.ts";
 
 const AgentIdSchema = z.enum(AGENT_IDS);
@@ -691,6 +692,18 @@ export const ipcContract = {
       /** The name others see on this person's threads. */
       name: z.string(),
     }),
+  },
+  /** A usage event from the page (`renderer/src/usage.ts`): a name from the list and short props. */
+  "usage:track": {
+    request: z
+      .object({
+        name: z.enum(USAGE_EVENT_NAMES),
+        props: z
+          .record(z.string().max(64), z.union([z.string().max(200), z.number(), z.boolean()]))
+          .optional(),
+      })
+      .strict(),
+    response: z.object({}),
   },
   /** Rename a thread, so the person can tell it apart in Think and on the map. */
   "thread:rename": {

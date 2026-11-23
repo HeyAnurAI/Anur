@@ -1,0 +1,79 @@
+import { readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import {
+  AWS_CONFIG,
+  createAnalytics,
+  createAwsService,
+  createGuestService,
+  type Track,
+} from "@anur/services";
+import { eventUsage, ipcUsage } from "./usage-events.ts";
+
+/** What this install keeps for usage events, in app support: its anonymous id and last version. */
+type Kept = { identityId?: string | null; lastVersion?: string };
+
+export type Usage = {
+  track: Track;
+  /** An IPC call finished: count it if it's one of the events. */
+  fromIpc(channel: string, request: unknown, response: unknown): void;
+  /** Main pushed an event to a window: count it if it's one of the events. */
+  fromEvent(event: string, payload: unknown): void;
+  /** Sends what's queued; called on quit. */
+  flush(): Promise<void>;
+};
+
+// Usage events from the Mac app: Anur Dev sends them as `dev`, the released app as `release`.
+export function startUsage(o: {
+  appSupport: string;
+  version: string;
+  release: boolean;
+  log: (message: string) => void;
+}): Usage {
+  const file = path.join(o.appSupport, "usage.json");
+  let kept: Kept = {};
+  try {
+    kept = JSON.parse(readFileSync(file, "utf8")) as Kept;
+  } catch {
+    // None yet: a first launch, or the file was removed.
+  }
+  const save = () => void writeFile(file, JSON.stringify(kept)).catch(() => undefined);
+  const aws = createAwsService(AWS_CONFIG, {
+    load: () => (typeof kept.identityId === "string" ? kept.identityId : null),
+    save: (identityId) => {
+      kept = { ...kept, identityId };
+      save();
+    },
+  });
+  const analytics = createAnalytics({
+    guest: createGuestService(aws),
+    channel: o.release ? "release" : "dev",
+    platform: "desktop",
+    appVersion: o.version,
+    log: o.log,
+  });
+  const fromEvents = eventUsage();
+
+  analytics.track("app.opened", { first: !kept.identityId });
+  if (kept.lastVersion && kept.lastVersion !== o.version)
+    analytics.track("app.updated", { from: kept.lastVersion });
+  if (kept.lastVersion !== o.version) {
+    kept = { ...kept, lastVersion: o.version };
+    save();
+  }
+
+  return {
+    track: (name, props) => {
+      analytics.track(name, props);
+    },
+    fromIpc(channel, request, response) {
+      const t = ipcUsage(channel, request, response);
+      if (t) analytics.track(t.name, t.props);
+    },
+    fromEvent(event, payload) {
+      const t = fromEvents(event, payload);
+      if (t) analytics.track(t.name, t.props);
+    },
+    flush: () => analytics.flush(),
+  };
+}
