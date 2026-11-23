@@ -11,6 +11,7 @@ import { FOLDER_DOC, samePath, type SectionNode, type SectionTree } from "@anur/
 import type { InkStroke, PreviewView, ThreadView } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
+import { addedInDoc } from "../layout/added-in-doc.ts";
 import { choiceActs } from "../layout/map-acts.ts";
 import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
@@ -510,7 +511,8 @@ export function MapView({
     () =>
       mapBoxes({
         tree,
-        threads,
+        // An option undone or deleted from the doc is offered again.
+        threads: addedInDoc(threads, tree, docText()),
         previews,
         idOf,
         docs,
