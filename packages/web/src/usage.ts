@@ -3,7 +3,9 @@ import {
   createAnalytics,
   createAwsService,
   createGuestService,
+  createReports,
   type Analytics,
+  type Reports,
 } from "@anur/services";
 
 declare const __ANUR_WEB_VERSION__: string | undefined;
@@ -28,7 +30,7 @@ function write(key: string, value: string | null) {
 }
 
 // Usage events from the web map: localhost sends them as `dev`, the hosted map as `release`.
-export function startWebUsage(): Analytics & { first: boolean } {
+export function startWebUsage(): Analytics & { first: boolean; reports: Reports } {
   const first = read(ID_KEY) === null;
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   const aws = createAwsService(AWS_CONFIG, {
@@ -37,14 +39,21 @@ export function startWebUsage(): Analytics & { first: boolean } {
       write(ID_KEY, id);
     },
   });
+  const appVersion = typeof __ANUR_WEB_VERSION__ === "string" ? __ANUR_WEB_VERSION__ : "local";
   const analytics = createAnalytics({
     guest: createGuestService(aws),
     channel: local ? "dev" : "release",
     platform: "web",
-    appVersion: typeof __ANUR_WEB_VERSION__ === "string" ? __ANUR_WEB_VERSION__ : "local",
+    appVersion,
     log: (message) => {
       console.warn(message);
     },
   });
-  return { ...analytics, first };
+  const reports = createReports({
+    aws,
+    channel: local ? "dev" : "release",
+    platform: "web",
+    appVersion,
+  });
+  return { ...analytics, first, reports };
 }

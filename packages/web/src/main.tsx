@@ -8,6 +8,9 @@ import { isOneChat, withThreads } from "./upgrade.ts";
 import { createSession, type Session } from "./session.ts";
 import "./shared-ui.ts";
 import { startWebUsage } from "./usage.ts";
+import { keepRecentLog } from "./recent-log.ts";
+
+keepRecentLog();
 import { sectionCount } from "@anur/services/usage-events";
 
 const usage = startWebUsage();

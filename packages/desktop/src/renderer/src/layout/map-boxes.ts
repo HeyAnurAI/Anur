@@ -104,14 +104,25 @@ let measurer: CanvasRenderingContext2D | null = null;
  */
 export const labelWidth = (title: string) => {
   if (typeof document === "undefined") return pill(title).w;
-  measurer ??= document.createElement("canvas").getContext("2d");
-  if (!measurer) return pill(title).w;
-  // The page's own font, once it has loaded; until then a serif close to it.
-  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-doc").trim();
-  measurer.font = `italic 13px ${font || "serif"}`;
+  // Measured as drawn: a canvas can't apply the serif's optical size at 13px, so it came out
+  // narrower and the text ran into the right padding.
+  labelProbe ??= Object.assign(document.createElement("span"), { ariaHidden: "true" });
+  if (!labelProbe.isConnected) {
+    Object.assign(labelProbe.style, {
+      position: "absolute",
+      visibility: "hidden",
+      whiteSpace: "nowrap",
+      font: "italic 13px var(--font-doc, serif)",
+      left: "-9999px",
+      top: "0",
+    });
+    document.body.append(labelProbe);
+  }
+  labelProbe.textContent = title;
   // The label's padding (6px a side), and a pixel so the last letter never wraps.
-  return Math.min(360, Math.ceil(measurer.measureText(title).width) + 14);
+  return Math.min(360, Math.ceil(labelProbe.getBoundingClientRect().width) + 13);
 };
+let labelProbe: HTMLSpanElement | null = null;
 /** A section box's name as drawn: measured in the app's font, else about 7.4px a letter. */
 const nameWidth = (heading: string, title: boolean) => {
   const guess = Math.round(heading.length * (title ? 8.8 : 7.4));

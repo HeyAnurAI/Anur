@@ -472,3 +472,10 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - **Anonymous and content-free**: each install is a Cognito guest identity, never a person's name or email; props are labels and counts. Why: the events are for what gets used, and nothing more is needed for that.
 - **One shared services package**: `packages/services` holds the AWS layer, the guest API and the queue, so both apps send the same way. AWS SDK v3, not Amplify: one client that runs in the browser and in Electron's main.
 - **Dev and release apart by channel**, not by account: see HiAnur/AnurService's decisions.
+
+## Bug reports (2026-11-23)
+
+- **Help ▸ Report a Bug… (⌥⌘B) on the Mac, ⋯ ▸ Report a bug on the web**: one optional line for what the person expected, then everything that's sent, each with Look. Why: map bugs need the state before and after, which a person can't describe in a line.
+- **What's sent**: a screenshot of the window as it was when Report was chosen (the Mac only; a browser would ask first), the doc and its map as drawn, the map's last 30 steps with the boxes before and after each, the doc's threads, the app and machine, and the recent log. Nothing outside the listed rows goes.
+- **Content, unlike usage events**: a report carries doc text and threads, because the person sees exactly what's sent and sends it. Usage events stay content-free. Before outside users: say so in the privacy policy.
+- **Kept 30 days**: the bundle goes straight to S3 with a presigned POST from AnurService's `POST /reports`, never through the API, and both it and its row are deleted after 30 days. The dialog says so.

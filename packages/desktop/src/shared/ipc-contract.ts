@@ -1337,6 +1337,43 @@ export const ipcContract = {
     request: z.object({ id: z.string() }).strict(),
     response: z.object({ ok: z.boolean() }),
   },
+  /**
+   * A bug report's parts the page can't gather itself: a screenshot of the
+   * window as it is now (the Mac only), Anur's recent log, the doc's threads,
+   * and the app and machine. The page adds the doc, its map and its last steps.
+   */
+  "report:prepare": {
+    request: z.object({ path: z.string().max(4096).nullable(), text: z.string() }).strict(),
+    response: z.object({
+      screenshot: z.string().nullable(),
+      log: z.string(),
+      threads: z.string(),
+      about: z.record(z.string(), z.string()),
+    }),
+  },
+  /** Sends a bug report: the person's line and its files, uploaded straight to S3. */
+  "report:send": {
+    request: z
+      .object({
+        expected: z.string().max(500),
+        files: z
+          .array(
+            z
+              .object({
+                name: z.string().min(1).max(64),
+                text: z.string().optional(),
+                base64: z.string().optional(),
+              })
+              .strict(),
+          )
+          .max(12),
+      })
+      .strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("sent"), id: z.string(), keepDays: z.number() }),
+      z.object({ kind: z.literal("failed"), error: z.string() }),
+    ]),
+  },
   /** Show a native context menu at the pointer; resolves with the chosen item's id, or null. */
   "menu:popup": {
     request: z.object({ items: z.array(MenuEntry).max(300) }).strict(),
@@ -1951,6 +1988,7 @@ export const ipcEvents = {
       "tour",
       "updates",
       "print",
+      "report-bug",
     ]),
   }),
   /** Insert in the menu bar: put this block where the page's cursor is. */
