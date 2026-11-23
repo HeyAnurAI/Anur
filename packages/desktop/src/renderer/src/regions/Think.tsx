@@ -67,6 +67,7 @@ import {
 } from "./AgentPicker.tsx";
 import { Working, whoLabel, AgentReply, StepsFold } from "./AgentReply.tsx";
 import { useThreads } from "./useThreads.ts";
+import { addedInDoc } from "../layout/added-in-doc.ts";
 import { Disagreements } from "./Disagreements.tsx";
 import { OfferText, EditCard, ChangeRow } from "./OfferRows.tsx";
 
@@ -255,9 +256,19 @@ export function Think({
       window.removeEventListener("anur:show-option", onOption);
     };
   }, []);
-  const { threads, setThreads, prompts, setPrompts, reload, loading } = useThreads(
-    docPath,
-    docText,
+  const {
+    threads: listed,
+    setThreads,
+    prompts,
+    setPrompts,
+    reload,
+    loading,
+  } = useThreads(docPath, docText);
+  // An option undone or deleted from the doc is offered again.
+  const threads = useMemo(
+    () => (tree ? addedInDoc(listed, tree, docText()) : listed),
+    // docText is read as it is when the doc's tree changes.
+    [listed, tree],
   );
   /** Closed threads on this section, shown on a click (11.3). */
   const [showClosed, setShowClosed] = useState(false);
