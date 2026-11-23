@@ -126,6 +126,7 @@ export function MapView({
   childOnOpen = false,
   onMenu,
   boxMenuExtras,
+  find = null,
   copyLinks = true,
   show = null,
 }: {
@@ -176,6 +177,12 @@ export function MapView({
   onMenu?: () => void;
   /** What a box's right-click menu adds here, as the Mac's bookmark. `id` is null until the box has one. */
   boxMenuExtras?: (index: number, id: string | null) => BoxMenuExtras | null;
+  /** ⌘F: sections that match, by index, by name or only in their text, and the one on now. */
+  find?: {
+    query: string;
+    hits: ReadonlyMap<number, "name" | "text">;
+    current: number | null;
+  } | null;
   /** Whether a box's menu offers Copy link: a wiki link means nothing outside the folder. */
   copyLinks?: boolean;
   /** Asked for from outside, as by a bookmark: this box is brought into view. */
@@ -1548,6 +1555,50 @@ export function MapView({
     window.addEventListener("pointercancel", cancel);
   };
 
+  /** ⌘F's look for a box: ringed by name, the current one stronger, the rest faded. */
+  const findClass = (b: Box) => {
+    if (!find) return "";
+    const hit = b.kind === "section" ? find.hits.get(b.index) : undefined;
+    if (hit === "name") return "";
+    if (hit === "text") return b.index === find.current ? " find-now-text" : "";
+    return " find-dim";
+  };
+  /** A section's name with ⌘F's word marked in it, as the page marks it. */
+  const markedName = (b: Box) => {
+    if (!find || b.kind !== "section" || find.hits.get(b.index) !== "name") return b.heading;
+    const q = find.query.trim().toLowerCase();
+    const lower = b.heading.toLowerCase();
+    const out: React.ReactNode[] = [];
+    let from = 0;
+    for (let i = lower.indexOf(q); q && i >= 0; i = lower.indexOf(q, i + q.length)) {
+      out.push(b.heading.slice(from, i));
+      out.push(
+        <mark key={i} className={b.index === find.current ? "map-find-now" : "map-find-hit"}>
+          {b.heading.slice(i, i + q.length)}
+        </mark>,
+      );
+      from = i + q.length;
+    }
+    out.push(b.heading.slice(from));
+    return out;
+  };
+  /** How many of ⌘F's matches a folded box hides, for its count. */
+  const findHidden = (b: Box) => {
+    if (!find) return 0;
+    let n = 0;
+    for (const i of find.hits.keys())
+      for (
+        let at = tree.sections[i]?.parent ?? null;
+        at !== null;
+        at = tree.sections[at]?.parent ?? null
+      )
+        if (at === b.index) {
+          n++;
+          break;
+        }
+    return n;
+  };
+
   /** A box's right-click menu (mock: Rename, Add, Status, Owner, Copy link, Delete). */
   const openBoxMenu = (b: Box) => {
     const at = tree.sections[b.index];
@@ -2131,7 +2182,8 @@ export function MapView({
                         : "map-option") +
                 (b.textual ? " textual" : "") +
                 (b.side === -1 ? " left" : "") +
-                (focusBox === b.id ? " selected" : "")
+                (focusBox === b.id ? " selected" : "") +
+                (find ? " find-dim" : "")
               }
               data-peek={b.id}
               title={
@@ -2266,7 +2318,7 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.index === selected ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${ghost && lifted.has(b.id) ? " faded" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${dropInto === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.index === selected ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${ghost && lifted.has(b.id) ? " faded" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${dropInto === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
@@ -2380,7 +2432,10 @@ export function MapView({
                         </button>
                       ) : null
                     ) : null}
-                    <span className="map-box-name">{b.heading}</span>
+                    <span className="map-box-name">{markedName(b)}</span>
+                    {find?.hits.get(b.index) === "text" && b.kind === "section" ? (
+                      <span className="map-find-tag">in its text</span>
+                    ) : null}
                     {marks !== null && b.side !== 0 ? (
                       b.marks?.status ? (
                         <button
@@ -2559,7 +2614,7 @@ export function MapView({
             <button
               key={`fold:${b.id}`}
               type="button"
-              className={`map-branch-fold${shut ? " shut" : ""}`}
+              className={`map-branch-fold${shut ? " shut" : ""}${shut && findHidden(b) > 0 ? " find-hit" : ""}`}
               aria-label={`${shut ? "Open" : "Fold"} ${b.heading}`}
               title={
                 shut ? `Show ${String(b.branch.hidden)} under ${b.heading}` : `Fold ${b.heading}`
@@ -2579,7 +2634,7 @@ export function MapView({
                 fold(next);
               }}
             >
-              {shut ? b.branch.hidden : "−"}
+              {shut ? findHidden(b) || b.branch.hidden : "−"}
             </button>
           );
         })}

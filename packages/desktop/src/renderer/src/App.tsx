@@ -109,6 +109,9 @@ import { BlankMap, BlankPage } from "./regions/BlankMap.tsx";
 import { loadDocView, useDocView } from "./regions/doc-view-pref.ts";
 import { MapView, type BoxMenuExtras } from "./regions/MapView.tsx";
 import { ReportBug } from "./regions/ReportBug.tsx";
+import { FindBar } from "./regions/FindBar.tsx";
+import { endFind, findOnPage } from "./editor/find/find.ts";
+import { mapMatches, stepHit } from "./layout/map-find.ts";
 import { Offers } from "./regions/Offers.tsx";
 import { keepSame } from "./layout/keep-same.ts";
 import { usePeek } from "./layout/use-peek.ts";
@@ -159,6 +162,9 @@ export function App() {
   const [sections, setSections] = useState<SectionTree | null>(null);
   /** The section the cursor is in, by index: what the Think panel is about. */
   const [cursorSection, setCursorSection] = useState(0);
+  /** ⌘F's bar while open: its word, and a count bumped by each ⌘F to take the keys again. */
+  const [finding, setFinding] = useState<{ query: string; asked: number } | null>(null);
+  const [found, setFound] = useState({ count: 0, at: -1 });
   /** The space opening in this window, as at launch: the page says so instead of the start page. */
   const [spaceOpening, setSpaceOpening] = useState<string | null>(null);
   useEffect(() => {
@@ -1667,6 +1673,59 @@ export function App() {
     setMakeDoc((n) => n + 1);
   }, []);
 
+  /** Goes to a match in the view showing: the first from the selected section, or the next or previous. */
+  const foundAt = useRef(-1);
+  const runFind = (query: string, go: "start" | 1 | -1) => {
+    if (!doc || !sections) return;
+    if (centerNow.current === "map") {
+      const hits = mapMatches(sections, docText(), query);
+      const at = stepHit(hits, foundAt.current, go, cursorSection);
+      foundAt.current = at;
+      setFound({ count: hits.length, at });
+      const hit = hits[at];
+      if (hit) {
+        pickOnMap(hit.index);
+        setShowBox({ path: doc.path, index: hit.index, n: Date.now() });
+      }
+    } else if (view.current) {
+      const r = findOnPage(view.current, query, go);
+      foundAt.current = r.at;
+      setFound(r);
+    }
+  };
+  const findingNow = useRef(finding);
+  findingNow.current = finding;
+  const stepFindNow = useRef<(dir: 1 | -1) => void>(() => undefined);
+  stepFindNow.current = (dir) => {
+    if (finding?.query) runFind(finding.query, dir);
+  };
+  // A new word, or the other view: from the selected section again.
+  useEffect(() => {
+    if (!finding) return;
+    foundAt.current = -1;
+    if (finding.query) runFind(finding.query, "start");
+    else {
+      setFound({ count: 0, at: -1 });
+      endFind(view.current);
+    }
+  }, [finding?.query, centerView, doc?.path, sections === null]);
+  const closeFind = () => {
+    setFinding(null);
+    setFound({ count: 0, at: -1 });
+    endFind(view.current);
+    if (centerNow.current !== "map") view.current?.focus();
+  };
+  /** The map's matches, ringed, tagged or faded there. */
+  const mapFind = useMemo(() => {
+    if (!finding?.query || centerView !== "map" || !sections) return null;
+    const hits = mapMatches(sections, docText(), finding.query);
+    return {
+      query: finding.query,
+      hits: new Map(hits.map((h) => [h.index, h.kind] as const)),
+      current: hits[found.at]?.index ?? null,
+    };
+  }, [finding?.query, centerView, sections, found.at, docText]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // The page takes ⌘K first when text is selected, to make a link.
@@ -1685,6 +1744,31 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
         setSettings((s) => (s ? null : "general"));
+      }
+      // ⌘F: find in this doc, starting from the words selected on the page.
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        const sel = view.current?.state.selection.main;
+        const picked =
+          sel && !sel.empty && centerNow.current !== "map"
+            ? (view.current?.state.sliceDoc(sel.from, sel.to) ?? "")
+            : "";
+        setFinding((f) => ({
+          query: picked && !picked.includes("\n") ? picked : (f?.query ?? ""),
+          asked: (f?.asked ?? 0) + 1,
+        }));
+        return;
+      }
+      // ⌘G and ⇧⌘G step through the matches, as in Safari and Chrome.
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        e.key.toLowerCase() === "g" &&
+        findingNow.current
+      ) {
+        e.preventDefault();
+        stepFindNow.current(e.shiftKey ? -1 : 1);
+        return;
       }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
@@ -1934,6 +2018,7 @@ export function App() {
               childOnOpen={childFor === doc.path}
               onMenu={showMore}
               boxMenuExtras={boxMenuExtras}
+              find={mapFind}
               show={showBox?.path === doc.path ? showBox : null}
             />
           ) : centerView === "map" && selected && /\.md$/i.test(selected) ? (
@@ -1961,6 +2046,23 @@ export function App() {
         docNote={doc?.note ?? null}
         docError={docError ?? save.detail}
         spaceNotice={spaceNotice}
+        overlay={
+          finding && doc && doc.path === selected ? (
+            <FindBar
+              query={finding.query}
+              count={found.count}
+              at={found.at}
+              asked={finding.asked}
+              onQuery={(query) => {
+                setFinding((f) => (f ? { ...f, query } : f));
+              }}
+              onStep={(dir) => {
+                if (finding.query) runFind(finding.query, dir);
+              }}
+              onClose={closeFind}
+            />
+          ) : null
+        }
         spaceOpening={spaceOpening}
         openOnMap={docView === "map"}
         onOpenFolder={openFolder}

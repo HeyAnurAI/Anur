@@ -8060,3 +8060,128 @@ button.file-card-name:hover {
   font: inherit;
   cursor: pointer;
 }
+
+/* ⌘F (find mock): a bar at the top right of the page or the map. */
+.center-overlay {
+  position: relative;
+  z-index: 45;
+  height: 0;
+}
+
+.find-bar {
+  position: absolute;
+  top: 10px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px 5px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+  font: 13px var(--font-ui);
+}
+
+.find-bar input {
+  width: 200px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  outline: none;
+}
+
+.find-count {
+  min-width: 58px;
+  color: var(--graphite);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.find-count.none {
+  color: var(--red, #c0392b);
+}
+
+.find-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--rule);
+}
+
+.find-bar button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.find-bar button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.find-bar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Every match yellow, the one on now orange: on the page, and a name on the map. */
+.cm-find-hit {
+  border-radius: 2px;
+  background: #ffe58f;
+  color: #1d1b18;
+}
+
+.cm-find-now {
+  border-radius: 2px;
+  background: #ffb020;
+  color: #1d1b18;
+  box-shadow: 0 0 0 2px #ffb020;
+}
+
+.map-find-hit,
+.map-find-now {
+  border-radius: 2px;
+  background: #ffe58f;
+  color: #1d1b18;
+}
+
+.map-find-now {
+  background: #ffb020;
+  box-shadow: 0 0 0 2px #ffb020;
+}
+
+.map .find-dim {
+  opacity: 0.32;
+}
+
+.map-find-tag {
+  flex: none;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid #f0dc8a;
+  border-radius: 9px;
+  background: #fff7d6;
+  color: #8a6d00;
+  font: 500 11px/16px var(--font-ui);
+  white-space: nowrap;
+}
+
+.map .map-box.find-now-text .map-find-tag {
+  border-color: #ffb020;
+  background: #ffe2a8;
+}
+
+.map-branch-fold.find-hit {
+  border-color: #e2c15a;
+  background: #ffe58f;
+  color: #6b5300;
+  opacity: 1;
+}

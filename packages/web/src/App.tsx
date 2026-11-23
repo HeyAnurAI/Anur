@@ -1,6 +1,6 @@
 import { redo, undo } from "@codemirror/commands";
 import appIcon from "../../../brand/app-icon-1024.png";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FILE } from "./agent-changes.ts";
 import { openLink } from "./bridge.ts";
 import { Panel } from "./Panel.tsx";
@@ -8,7 +8,9 @@ import { ConnectScreen, useConnect } from "./Connect.tsx";
 import { readyAgent, type Link } from "./connection.ts";
 import type { Act, Session, Shown } from "./session.ts";
 import * as edits from "./shared.ts";
+import { mapMatches, stepHit } from "../../desktop/src/renderer/src/layout/map-find.ts";
 import {
+  FindBar,
   FirstQuestion,
   MapView,
   MoreIcon,
@@ -71,75 +73,151 @@ function TheMap({
   }, [session, tree]);
   const page = useCallback(() => session.view(), [session]);
   const docText = useCallback(() => session.get().text ?? "", [session]);
+  // ⌘F, as on the Mac's map: matching sections ringed, the rest faded, ↵ and ⌘G step.
+  const [finding, setFinding] = useState<{ query: string; asked: number } | null>(null);
+  const [found, setFound] = useState({ count: 0, at: -1 });
+  const [showAt, setShowAt] = useState<{ index: number; n: number } | null>(null);
+  const run = useCallback(
+    (query: string, go: "start" | 1 | -1, at: number) => {
+      if (!tree) return;
+      const hits = mapMatches(tree, docText(), query);
+      const next = stepHit(hits, at, go, session.get().selected);
+      setFound({ count: hits.length, at: next });
+      const hit = hits[next];
+      if (hit) {
+        session.select(hit.index);
+        setShowAt({ index: hit.index, n: Date.now() });
+      }
+    },
+    [tree, docText, session],
+  );
+  const foundNow = useRef(found);
+  foundNow.current = found;
+  const findingNow = useRef(finding);
+  findingNow.current = finding;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "f" && !e.shiftKey) {
+        e.preventDefault();
+        setFinding((f) => ({ query: f?.query ?? "", asked: (f?.asked ?? 0) + 1 }));
+      } else if (k === "g" && findingNow.current?.query) {
+        e.preventDefault();
+        run(findingNow.current.query, e.shiftKey ? -1 : 1, foundNow.current.at);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [run]);
+  useEffect(() => {
+    if (finding?.query) run(finding.query, "start", -1);
+    else setFound({ count: 0, at: -1 });
+  }, [finding?.query, run]);
+  const mapFind = useMemo(() => {
+    if (!finding?.query || !tree) return null;
+    const hits = mapMatches(tree, docText(), finding.query);
+    return {
+      query: finding.query,
+      hits: new Map(hits.map((h) => [h.index, h.kind] as const)),
+      current: hits[found.at]?.index ?? null,
+    };
+  }, [finding?.query, tree, found.at, docText]);
   if (!tree) return null;
   const step = (run: typeof undo) => () => {
     const v = session.view();
     if (v) run(v);
   };
   return (
-    <MapView
-      key={shown.map}
-      docPath={FILE}
-      tree={tree}
-      docText={docText}
-      selected={shown.selected}
-      onSelect={(i) => {
-        session.select(i);
-      }}
-      onAddSection={(parent, name, by) => {
-        const f = fresh();
-        return f && edits.addBox(f, parent, name, by);
-      }}
-      onDelete={(i) => {
-        const f = fresh();
-        return f ? edits.deleteBox(f, i) : "failed";
-      }}
-      onRename={(i, name) => {
-        const f = fresh();
-        if (f) edits.renameBox(f, i, name);
-      }}
-      onMoveSection={(i, place) => {
-        const f = fresh();
-        if (f) edits.moveBox(f, i, place);
-      }}
-      onMoveUnder={(i, parent, place) => {
-        const f = fresh();
-        return f ? edits.moveBoxUnder(f, i, parent, place) : edits.GONE;
-      }}
-      onCopyBranch={(i) => {
-        const f = fresh();
-        return f ? edits.copyBox(f, i) : "";
-      }}
-      onPasteBranch={(parent, md) => {
-        const f = fresh();
-        return f ? edits.pasteBox(f, parent, md) : edits.GONE;
-      }}
-      page={page}
-      onOpenLink={(link) => {
-        if (link.kind !== "href" || !openLink(link.href))
-          notify("Only web links open in the web map.");
-      }}
-      notify={notify}
-      onUndo={step(undo)}
-      onRedo={step(redo)}
-      writable
-      docs={[]}
-      copyLinks={false}
-      onMenu={() => {
-        // The canvas's right-click: the ⋯ menu's tools.
-        void window.anur
-          .call("menu:popup", {
-            items: [
-              { id: "legend", label: "Show Legend", checked: edits.mapLegend() },
-              { id: "pen", label: "Draw on the Map" },
-            ],
-          })
-          .then(({ id }) => {
-            if (id === "legend" || id === "pen")
-              window.dispatchEvent(new CustomEvent("anur:map-tool", { detail: { tool: id } }));
-          });
-      }}
-    />
+    <>
+      {finding ? (
+        <div className="center-overlay">
+          <FindBar
+            query={finding.query}
+            count={found.count}
+            at={found.at}
+            asked={finding.asked}
+            onQuery={(query) => {
+              setFinding((f) => (f ? { ...f, query } : f));
+            }}
+            onStep={(dir) => {
+              if (finding.query) run(finding.query, dir, found.at);
+            }}
+            onClose={() => {
+              setFinding(null);
+              setFound({ count: 0, at: -1 });
+            }}
+          />
+        </div>
+      ) : null}
+      <MapView
+        key={shown.map}
+        docPath={FILE}
+        tree={tree}
+        docText={docText}
+        selected={shown.selected}
+        onSelect={(i) => {
+          session.select(i);
+        }}
+        onAddSection={(parent, name, by) => {
+          const f = fresh();
+          return f && edits.addBox(f, parent, name, by);
+        }}
+        onDelete={(i) => {
+          const f = fresh();
+          return f ? edits.deleteBox(f, i) : "failed";
+        }}
+        onRename={(i, name) => {
+          const f = fresh();
+          if (f) edits.renameBox(f, i, name);
+        }}
+        onMoveSection={(i, place) => {
+          const f = fresh();
+          if (f) edits.moveBox(f, i, place);
+        }}
+        onMoveUnder={(i, parent, place) => {
+          const f = fresh();
+          return f ? edits.moveBoxUnder(f, i, parent, place) : edits.GONE;
+        }}
+        onCopyBranch={(i) => {
+          const f = fresh();
+          return f ? edits.copyBox(f, i) : "";
+        }}
+        onPasteBranch={(parent, md) => {
+          const f = fresh();
+          return f ? edits.pasteBox(f, parent, md) : edits.GONE;
+        }}
+        page={page}
+        onOpenLink={(link) => {
+          if (link.kind !== "href" || !openLink(link.href))
+            notify("Only web links open in the web map.");
+        }}
+        notify={notify}
+        onUndo={step(undo)}
+        onRedo={step(redo)}
+        writable
+        docs={[]}
+        find={mapFind}
+        show={showAt}
+        copyLinks={false}
+        onMenu={() => {
+          // The canvas's right-click: the ⋯ menu's tools.
+          void window.anur
+            .call("menu:popup", {
+              items: [
+                { id: "legend", label: "Show Legend", checked: edits.mapLegend() },
+                { id: "pen", label: "Draw on the Map" },
+              ],
+            })
+            .then(({ id }) => {
+              if (id === "legend" || id === "pen")
+                window.dispatchEvent(new CustomEvent("anur:map-tool", { detail: { tool: id } }));
+            });
+        }}
+      />
+    </>
   );
 }
 
