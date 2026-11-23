@@ -7296,8 +7296,63 @@ button.file-card-name:hover {
   box-shadow: none;
 }
 
+/* An option as text (as Miro's are): blue on a dashed line, its reason on hover. */
+.map .map-option.textual {
+  height: 26px;
+  padding: 0 4px 3px;
+  border: 0;
+  border-bottom: 1.5px dashed var(--blue);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--blue);
+}
+
+.map .map-option.textual .map-box-head {
+  height: 100%;
+  align-items: flex-end;
+}
+
+.map .map-option.textual .map-box-name {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.map .map-option.textual:hover,
+.map .map-option.textual.selected {
+  border-radius: 4px 4px 0 0;
+  background: var(--blue-wash);
+}
+
+.map .map-option.textual.explored {
+  border-bottom-style: solid;
+}
+
+.map .map-option.textual.not-picked {
+  opacity: 0.55;
+}
+
+.map-option.textual > .map-acts {
+  left: 0;
+  transform: translateY(calc(-100% - 4px));
+}
+
+.map-option.textual.left > .map-acts {
+  right: 0;
+  left: auto;
+}
+
+.map-option.textual > .map-acts::after {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 8px;
+  content: "";
+}
+
 /* A branch's fold at its outer end: − to fold, the count of what's hidden to open. */
-.map-fold {
+.map-branch-fold {
   position: absolute;
   z-index: 2;
   min-width: 16px;
@@ -7314,13 +7369,13 @@ button.file-card-name:hover {
   transition: opacity 120ms;
 }
 
-.map:hover .map-fold,
-.map-fold.shut,
-.map-fold:focus-visible {
+.map:hover .map-branch-fold,
+.map-branch-fold.shut,
+.map-branch-fold:focus-visible {
   opacity: 1;
 }
 
-.map-fold.shut {
+.map-branch-fold.shut {
   min-width: 20px;
   height: 20px;
   border-radius: 10px;
@@ -7328,7 +7383,7 @@ button.file-card-name:hover {
   color: var(--ink);
 }
 
-.map-fold:hover {
+.map-branch-fold:hover {
   border-color: var(--ink);
   color: var(--ink);
 }

@@ -244,3 +244,19 @@ describe("text headings and folding", () => {
     expect(open).toEqual([1, -1, -1, -1, -1]);
   });
 });
+
+describe("folding a thread's options", () => {
+  it("folds the options off a thread's line and counts them", () => {
+    const t = thread("t1", PRICING, [options(["a", "b", "c"])]);
+    const open = boxes({ threads: [t] });
+    const label = open.find((b) => b.kind === "thread");
+    expect(label?.branch).toEqual({ folded: false, hidden: 3 });
+    // Options are text on their line, like headings below the first level.
+    expect(open.filter((b) => b.kind === "option").every((b) => b.textual && b.h === 26)).toBe(
+      true,
+    );
+    const shut = boxes({ threads: [t], folded: new Set([label?.id ?? ""]) });
+    expect(shut.filter((b) => b.kind === "option")).toHaveLength(0);
+    expect(shut.find((b) => b.id === label?.id)?.branch).toEqual({ folded: true, hidden: 3 });
+  });
+});
