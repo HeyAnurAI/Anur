@@ -100,6 +100,13 @@ const PEEK_W = 342;
 /** A change to a heading's status or owner; null clears it. */
 type MarkPatch = { status?: Marks["status"] | null; owner?: string | null };
 
+/**
+ * A thread label is drawn this far toward its box, so its words sit centred
+ * between that box's circle and its own: the layout's 72px gap left them far
+ * from the box and tight against their own circle.
+ */
+const LABEL_TOWARD_BOX = 24;
+
 /** Items a host adds to a box's right-click menu, and what picking one does. */
 export type BoxMenuExtras = { items: MenuEntry[]; pick: (id: string) => void };
 
@@ -2046,7 +2053,12 @@ export function MapView({
   const edgeOf = (b: Box) => {
     const p = b.parent ? byId.get(b.parent) : undefined;
     if (!p || (ghost && b.id === drag?.id)) return [];
-    const d = pathOf(p, b);
+    let d = pathOf(p, b);
+    // A label's line runs on under its words to its own circle, so the room either side of them is one line.
+    if (b.kind === "thread" && Math.abs(b.x - p.x) > (b.w + p.w) / 2) {
+      const side = b.x >= p.x ? 1 : -1;
+      d += ` L ${String(b.x + (side * b.w) / 2)} ${String(lineY(b))}`;
+    }
     return [
       ...line(b.id, b.kind === "section" ? "map-edge" : "map-edge thread", d),
       ...threadHit(b, p, d),
@@ -2290,7 +2302,12 @@ export function MapView({
               key={b.id}
               type="button"
               className={`map-thread${b.thread.busy ? " busy" : ""}`}
-              style={{ left: b.x - b.w / 2, top: b.y - b.h / 2, width: b.w, height: b.h }}
+              style={{
+                left: b.x - b.w / 2 - b.side * LABEL_TOWARD_BOX,
+                top: b.y - b.h / 2,
+                width: b.w,
+                height: b.h,
+              }}
               title={b.label ?? b.thread.title}
               onPointerDown={(e) => {
                 onBoxDown(e, b);
