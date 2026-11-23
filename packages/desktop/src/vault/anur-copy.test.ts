@@ -51,6 +51,32 @@ describe("local copies of .anur files", () => {
     expect(await readFile(file, "utf8")).not.toBe('{"line":1}\n');
   });
 
+  it("keeps copies for a folder in a synced Documents, once told it's synced", async () => {
+    const base = await mkdtemp(path.join(tmpdir(), "anur-copy-"));
+    const documents = path.join(base, "Documents");
+    const file = path.join(documents, "AnurCore", ".anur", "docs", "a.jsonl");
+    keepAnurCopiesIn(path.join(base, "copies"));
+    expect(copyOf(file)).toBeNull();
+    keepAnurCopiesIn(path.join(base, "copies"), [documents]);
+    expect(copyOf(file)).not.toBeNull();
+    expect(copyOf(path.join(base, "Documents-old", "x", ".anur", "a.jsonl"))).toBeNull();
+
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, '{"line":1}\n');
+    expect(await readFile(file, "utf8")).toBe('{"line":1}\n');
+    await settle();
+    await offload(file);
+    expect(await readFile(file, "utf8")).toBe('{"line":1}\n');
+  });
+
+  it("still reads an offloaded file that has no copy, from the file itself", async () => {
+    const { file } = await setup();
+    await writeFile(file, '{"line":1}\n');
+    await offload(file);
+    const reads = await Promise.all(Array.from({ length: 10 }, () => readFile(file, "utf8")));
+    expect(reads.every((r) => r.length === '{"line":1}\n'.length)).toBe(true);
+  });
+
   it("keeps no copies outside iCloud folders or outside .anur", async () => {
     const { base } = await setup();
     expect(copyOf(path.join(base, "elsewhere", ".anur", "a.jsonl"))).toBeNull();
