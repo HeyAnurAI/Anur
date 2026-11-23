@@ -8,3 +8,4 @@ export { OfferText } from "../../desktop/src/renderer/src/regions/OfferRows.tsx"
 export { AgentMark } from "../../desktop/src/renderer/src/regions/AgentMark.tsx";
 export { FirstQuestion } from "../../desktop/src/renderer/src/regions/FirstQuestion.tsx";
 export { ThreadList } from "../../desktop/src/renderer/src/regions/ThreadList.tsx";
+export { MoreIcon } from "../../desktop/src/renderer/src/regions/Icons.tsx";

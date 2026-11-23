@@ -8,7 +8,7 @@ import { ConnectScreen, useConnect } from "./Connect.tsx";
 import { readyAgent, type Link } from "./connection.ts";
 import type { Act, Session, Shown } from "./session.ts";
 import * as edits from "./shared.ts";
-import { FirstQuestion, MapView } from "./shared-ui.ts";
+import { FirstQuestion, MapView, MoreIcon } from "./shared-ui.ts";
 
 function status(link: Link): string {
   switch (link.kind) {
@@ -118,6 +118,74 @@ function TheMap({
   );
 }
 
+/** The map's less used tools, as the Mac app's ⋯ has them: the legend and the pen. */
+function MoreMenu() {
+  const [open, setOpen] = useState(false);
+  const [legend, setLegend] = useState(edits.mapLegend);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest(".web-more")) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  const tool = (name: "legend" | "pen") => {
+    setOpen(false);
+    window.dispatchEvent(new CustomEvent("anur:map-tool", { detail: { tool: name } }));
+    if (name === "legend") setLegend((on) => !on);
+  };
+  return (
+    <div className="web-more">
+      <button
+        type="button"
+        className="icon-button"
+        aria-label="More"
+        title="More"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((o) => !o);
+        }}
+      >
+        <MoreIcon />
+      </button>
+      {open ? (
+        <div className="web-more-menu" role="menu">
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={legend}
+            onClick={() => {
+              tool("legend");
+            }}
+          >
+            <span className="web-more-check">{legend ? "✓" : ""}</span>
+            Show Legend
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              tool("pen");
+            }}
+          >
+            <span className="web-more-check" />
+            Draw on the Map
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function App({ session }: { session: Session }) {
   const shown = useSyncExternalStore(session.subscribe, session.get);
   const [replacing, setReplacing] = useState(false);
@@ -224,6 +292,7 @@ export function App({ session }: { session: Session }) {
             >
               New map
             </button>
+            <MoreMenu />
           </>
         )}
       </header>
