@@ -2125,6 +2125,9 @@ export function MapView({
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
               <div className="map-box-head">
+                {b.exploring ? (
+                  <span className="map-option-spin" role="status" aria-label="Exploring" />
+                ) : null}
                 <span className="map-box-name">{b.option.title}</span>
                 {b.kind === "edit" && writable && b.thread ? (
                   <button

@@ -92,6 +92,19 @@ describe("the doc map's boxes", () => {
     expect(bs.find((b) => b.id === "t:a")?.parent).toBe(pricing);
   });
 
+  it("makes room for the spinner on an option being explored, and only then", () => {
+    const exploring = (busy: boolean) =>
+      boxes({
+        threads: [{ ...thread("a", PRICING, [options(["x", "y"], { explored: ["x"] })]), busy }],
+      });
+    const now = exploring(true);
+    const idle = exploring(false);
+    const w = (bs: typeof now, id: string) => bs.find((b) => b.id === id)?.w ?? 0;
+    expect(now.find((b) => b.id === "o:x")?.exploring).toBe(true);
+    expect(w(now, "o:x") - w(idle, "o:x")).toBe(20);
+    expect(w(now, "o:y")).toBe(w(idle, "o:y"));
+  });
+
   it("folds the options passed over once one is used, and opens the fold on request", () => {
     // x used, w added beside it: both are in the doc, so only y and z fold.
     const used = thread("a", PRICING, [options(["w", "x", "y", "z"], { used: "x", added: ["w"] })]);
