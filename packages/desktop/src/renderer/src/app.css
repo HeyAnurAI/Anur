@@ -1,5 +1,14 @@
 @import "../../../../../brand/tokens.css";
 
+/* Map marks' status colours, on the Mac and the web alike. */
+:root {
+  --mark-progress: #d8a01d;
+  --mark-pending: #8a847a;
+  --mark-blocked: #d6453d;
+  --mark-cancelled: #a9a39a;
+  --mark-done: #2e9b5f;
+}
+
 /* The page's font (Settings → Appearance): a serif close to Claude's by default. */
 :root,
 :root[data-page-font="serif"] {
@@ -66,6 +75,7 @@ button {
 /* The seven regions, on one grid. */
 .shell {
   --rail: 48px;
+  /* A heading's status on the map (map marks). */
   position: relative;
   display: grid;
   grid-template-columns: 48px 260px minmax(0, 1fr) 300px 48px;
@@ -7351,6 +7361,265 @@ button.file-card-name:hover {
   content: "";
 }
 
+/* Map marks: owner's on a heading left of its name, its status right of it. */
+.map-box .map-box-head {
+  align-items: center;
+}
+
+.map-mark {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.map-owner {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--sheet);
+  font-size: 13px;
+  line-height: 1;
+  place-items: center;
+}
+
+.map-mark-status {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+
+.map .map-box.is-done .map-box-name {
+  color: var(--graphite);
+}
+
+.map .map-box.is-cancelled .map-box-name {
+  color: var(--graphite);
+  text-decoration: line-through;
+}
+
+/* The same marks on the page, beside each heading. */
+.cm-mark,
+.cm-mark-slot {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.cm-mark.owner,
+.cm-mark-slot.owner {
+  width: 22px;
+  height: 22px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--sheet);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.cm-mark.status,
+.cm-mark-slot.status {
+  width: 16px;
+  height: 16px;
+  margin-left: 8px;
+}
+
+.cm-mark.status svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Nothing set: a faint slot while the heading is hovered, taking no room otherwise. */
+.cm-mark-slot {
+  border: 1.5px dashed var(--map-line, var(--line));
+  border-radius: 50%;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.cm-mark-slot.owner {
+  width: 0;
+  margin-right: 0;
+  border-width: 0;
+}
+
+.cm-line:hover .cm-mark-slot.status {
+  opacity: 1;
+}
+
+.cm-line:hover .cm-mark-slot.owner {
+  width: 18px;
+  height: 18px;
+  margin-right: 8px;
+  border-width: 1.5px;
+  opacity: 1;
+}
+
+.cm-mark-slot:hover {
+  border-color: var(--ink);
+}
+
+.cm-heading-done {
+  color: var(--graphite);
+}
+
+.cm-heading-cancelled {
+  color: var(--graphite);
+  text-decoration: line-through;
+}
+
+.map-mark-pick {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+  cursor: default;
+}
+
+.map-mark-pick.up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.map-mark-pick button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.map-mark-pick button:hover,
+.map-mark-pick button.lit {
+  background: var(--hover);
+}
+
+/* What the box has now: in bold, apart from the row ↑↓ are on. */
+.map-mark-pick button[aria-checked="true"] {
+  font-weight: 600;
+}
+
+.map-mark-key {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+/* The owner picker: people on this map, everyone, then Add someone (owners). */
+.map-mark-pick h4 {
+  margin: 6px 8px 2px;
+  color: var(--graphite);
+  font: 600 11px var(--font-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.map-owner-search {
+  margin: 2px 2px 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  outline: none;
+}
+
+.map-owner-search:focus {
+  border-color: var(--accent);
+}
+
+.map-owner-name {
+  overflow: hidden;
+  max-width: 180px;
+  text-overflow: ellipsis;
+}
+
+.map-mark-pick .map-owner-more,
+.map-mark-pick .map-owner-none {
+  color: var(--graphite);
+}
+
+.map-mark-pick .map-owner-more {
+  border-top: 1px solid var(--rule);
+  border-radius: 0 0 5px 5px;
+  margin-top: 4px;
+}
+
+.map-owner-plus {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  border: 1.5px dashed var(--map-line);
+  border-radius: 50%;
+  place-items: center;
+}
+
+.map-owner-add {
+  width: 252px;
+  padding: 2px;
+}
+
+.map-owner-add-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+}
+
+.map-owner-add-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+}
+
+.map-owner-icons {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2px;
+  padding: 4px 6px 6px;
+}
+
+.map-mark-pick .map-owner-icons button {
+  justify-content: center;
+  padding: 4px;
+}
+
+.map-mark-pick .map-owner-icons button.taken {
+  opacity: 0.4;
+}
+
+.map-mark-pick .map-owner-icons button[aria-checked="true"] {
+  background: var(--hover);
+  opacity: 1;
+  outline: 1.5px solid var(--accent);
+}
+
 /* A branch's fold at its outer end: − to fold, the count of what's hidden to open. */
 .map-branch-fold {
   position: absolute;
@@ -7551,6 +7820,7 @@ button.file-card-name:hover {
 }
 
 /* A box whose list of links is open sits above its neighbours, so the list isn't covered (30.44). */
+/* A box with its links or a mark's picker open sits over its neighbours. */
 .map .map-box.links-open {
   z-index: 30;
 }

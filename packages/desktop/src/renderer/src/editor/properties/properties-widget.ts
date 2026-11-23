@@ -4,7 +4,7 @@ import type { EditorState } from "@codemirror/state";
 import { type EditorView, WidgetType } from "@codemirror/view";
 import { followLinkIn } from "../link-click.ts";
 import { renderInline } from "../live-preview/inline.ts";
-import { nameOfHandle, ownerChoices } from "../../layout/people.ts";
+import { fillOwnerChip, ownerChoices } from "../../layout/people.ts";
 import {
   type Field,
   type Properties,
@@ -90,8 +90,7 @@ function showValue(cell: HTMLElement, f: Field) {
       const chip = document.createElement("span");
       chip.className = "cm-lp-tag";
       chip.dataset.owner = v;
-      chip.textContent = nameOfHandle(v);
-      if (chip.textContent !== v) chip.title = v;
+      fillOwnerChip(chip, v);
       cell.append(chip);
     } else if (chips) {
       const chip = document.createElement("span");

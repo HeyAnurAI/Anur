@@ -18,6 +18,7 @@ import { changeSummary } from "./change-summary.ts";
 import { offsetsOf } from "./map-moves.ts";
 import { sidesSeen, withNames } from "./map-sides.ts";
 import { actionWaits } from "../regions/action-waits.ts";
+import type { Marks } from "./marks.tsx";
 
 export type Pos = { x: number; y: number };
 export type Box = {
@@ -80,6 +81,8 @@ export type Box = {
   textual?: boolean;
   /** A section with something under it: folded or not, and how much folding hides. */
   branch?: { folded: boolean; hidden: number };
+  /** A heading's status and its owner (map marks). */
+  marks?: Marks;
   heading: string;
   x: number;
   y: number;
@@ -262,6 +265,8 @@ export type MapInput = {
   keepSides: (sides: Map<string, -1 | 1>) => void;
   /** Sections folded, by ID: what's under them isn't drawn. */
   folded?: ReadonlySet<string>;
+  /** Each heading's status and its owner, by section ID. */
+  marks?: Readonly<Record<string, Marks>>;
 };
 
 /** Every box on the map, laid out, with the person's moves applied. */
@@ -282,6 +287,7 @@ export function mapBoxes({
   drag,
   keepSides,
   folded = new Set(),
+  marks = {},
 }: MapInput): Box[] {
   const nodes: MapNode[] = [];
   const info = new Map<string, Omit<Box, "x" | "y" | "w" | "h" | "side">>();
@@ -709,9 +715,22 @@ export function mapBoxes({
     i.branch = { folded: folded.has(n.id), hidden: Math.max(1, count) };
     if (folded.has(n.id)) for (const u of under) hidden.add(u);
   }
+  /** Room a heading's marks take beside its name: owner on the left, status on the right. */
+  const markW = new Map<string, number>();
+  const marksRoom = (n: MapNode) => {
+    const i = info.get(n.id);
+    const m = i?.kind === "section" && n.parent !== null ? marks[n.id] : undefined;
+    if (!i || !m || (!m.status && !m.owner)) return n;
+    i.marks = m;
+    const extra = (m.owner ? 28 : 0) + (m.status ? 22 : 0);
+    markW.set(n.id, extra);
+    if (i.boxW !== undefined) i.boxW += extra;
+    return { ...n, w: n.w + extra };
+  };
   const visible = ordered
     .filter((n) => !hidden.has(n.id))
-    .map((n) => {
+    .map((raw) => {
+      const n = marksRoom(raw);
       const i = info.get(n.id);
       // An option is text on a dashed line too: its reason shows on hover.
       if (i?.kind === "option" && i.option && !i.fold) {
@@ -721,7 +740,7 @@ export function mapBoxes({
       const level = i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 : 0;
       if (!i || level < 2) return n;
       i.textual = true;
-      const w = textWidth(i.heading, i.outLinks?.length ?? 0);
+      const w = textWidth(i.heading, i.outLinks?.length ?? 0) + (markW.get(n.id) ?? 0);
       // A lane wider than the name keeps its room; the name is drawn at its own width.
       if (i.boxW !== undefined) i.boxW = w;
       return { ...n, w: i.boxW !== undefined ? Math.max(n.w, w) : w, h: TEXT_H + (i.laneH ?? 0) };

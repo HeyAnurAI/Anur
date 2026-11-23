@@ -5,6 +5,8 @@
 import { FILE } from "./agent-changes.ts";
 import type { AnurBridge } from "./shared.ts";
 import { readyAgent } from "./connection.ts";
+import { popupMenu } from "./menu.ts";
+import type { MenuEntry } from "../../desktop/src/shared/ipc-contract.ts";
 import type { Session } from "./session.ts";
 
 type Call = (request: never) => unknown;
@@ -20,6 +22,31 @@ export function installBridge(session: Session) {
     "map:read": () => session.store.read(),
     "map:save": ({ positions }: { positions: Parameters<Session["store"]["place"]>[0] }) => {
       session.store.place(positions);
+      return { ok: true };
+    },
+    "map:mark": (r: {
+      section: string;
+      status?: Parameters<Session["store"]["mark"]>[1]["status"];
+      owner?: string | null;
+    }) => {
+      session.store.mark(r.section, {
+        ...(r.status !== undefined ? { status: r.status } : {}),
+        ...(r.owner !== undefined ? { owner: r.owner } : {}),
+      });
+      return { ok: true };
+    },
+    "people:list": () => ({ people: session.store.people() }),
+    "people:set": ({
+      key,
+      icon,
+    }: {
+      key: string;
+      icon: Parameters<Session["store"]["setPerson"]>[1];
+    }) => {
+      session.store.setPerson(key.trim(), icon);
+      queueMicrotask(() => {
+        emit("people:changed", {});
+      });
       return { ok: true };
     },
     "map:ink": () => ({ strokes: session.store.ink() }),
@@ -73,7 +100,7 @@ export function installBridge(session: Session) {
     "image:save": () => failed,
     "drawing:read": () => failed,
     "drawing:create": () => failed,
-    "menu:popup": () => ({ id: null }),
+    "menu:popup": ({ items }: { items: MenuEntry[] }) => popupMenu(items),
     "app:startup-mark": () => ({}),
     "app:slow": () => ({}),
     "doc:reveal": none,

@@ -409,11 +409,35 @@ const TERMINAL_TOOLS = [
   {
     name: "anur_outline",
     description:
-      "A doc's headings, as a tree, each with its section ID and how many threads it has in Anur.",
+      "A doc's headings, as a tree, each with its section ID, how many threads it has in Anur, and its status and its owner when set.",
     inputSchema: {
       type: "object",
       properties: { doc: docArg },
       required: ["doc"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "anur_set_mark",
+    description:
+      "Set a section's status, or its owner, as the map shows them. anur_outline lists each section's current ones. Not the doc's title.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        doc: docArg,
+        section: sectionArg,
+        status: {
+          type: "string",
+          enum: ["none", "in_progress", "pending", "blocked", "cancelled", "done"],
+          description: "The section's status; none clears it.",
+        },
+        owner: {
+          type: "string",
+          description:
+            "The person's handle or name, as the doc's owner property and anur_outline use them; someone new is added by that name. An empty string clears it.",
+        },
+      },
+      required: ["doc", "section"],
       additionalProperties: false,
     },
   },

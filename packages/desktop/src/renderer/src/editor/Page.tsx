@@ -29,6 +29,8 @@ import { editorFilter } from "./editor-filter.ts";
 import { changeWithin, diffSpan, mergeOutside, putBack } from "./outside.ts";
 import { settled, track } from "./pending-saves.ts";
 import { sectionsOf } from "./sections.ts";
+import { headingMarks, setPageMarks } from "./marks/heading-marks.ts";
+import { markPicked, statusMenu, ownerMenu, type Marks, type Person } from "../layout/marks.tsx";
 import { pageTheme } from "./theme.ts";
 import {
   previewActions,
@@ -76,6 +78,14 @@ export type OpenDoc = {
  * save. A change made outside Anur is folded in at once (2.17), with Undo on
  * a toast, never on the editor's own undo stack.
  */
+/** A section's marks as `map:read` sends them, without the fields that aren't set. */
+const marksOf = (
+  m: { status?: Marks["status"]; owner?: string | undefined } | undefined,
+): Marks => ({
+  ...(m?.status ? { status: m.status } : {}),
+  ...(m?.owner ? { owner: m.owner } : {}),
+});
+
 export function Page({
   doc,
   docs,
@@ -545,6 +555,7 @@ export function Page({
           ...(markdownDoc
             ? [
                 sectionFolding(doc.path),
+                headingMarks(),
                 preview.current.of(previewFor(sourceNow.current)),
                 known.current.of(knownDocs.of({ docs: docsNow.current, path: doc.path })),
               ]
@@ -570,6 +581,7 @@ export function Page({
             sectionsTimer = setTimeout(
               () => {
                 if (markdownDoc) onSections(sectionsOf(editor.state, fileName));
+                marksIfHeadingsMoved();
                 setConflicts(conflictsIn(editor.state.doc.toString()).length);
               },
               fromMap ? 0 : 300,
@@ -794,7 +806,85 @@ export function Page({
     onView(editor);
     startupMark("page shown");
     onSections(markdownDoc ? sectionsOf(editor.state, fileName) : null);
+
+    // Map marks beside the headings, by the IDs main gives the page's sections.
+    let people: Person[] = [];
+    let markedFor = "";
+    const headingKey = () =>
+      sectionsOf(editor.state, fileName)
+        .sections.map((x) => `${String(x.level)}\u0000${x.path.join("\u0000")}`)
+        .join("\u0001");
+    /** Owners on this page, top to bottom: the Owner menu lists them first. */
+    const ownersOnPage = () => {
+      const out: string[] = [];
+      for (const h of editor.state.field(headingMarks()).value?.headings ?? [])
+        if (h.marks.owner && !out.includes(h.marks.owner)) out.push(h.marks.owner);
+      return out;
+    };
+    const pickMark = (section: string, kind: "status" | "owner") => {
+      const now = editor.state
+        .field(headingMarks())
+        .value?.headings.find((h) => h.section === section);
+      if (!now) return;
+      void anur
+        .call("menu:popup", {
+          items:
+            kind === "status"
+              ? statusMenu(now.marks)
+              : ownerMenu(now.marks, people, ownersOnPage()),
+        })
+        .then(async (r) => {
+          const set = markPicked(r.id);
+          if (!set || closed) return;
+          const text = editor.state.doc.toString();
+          await anur.call("map:mark", { path: doc.path, text, section, ...set });
+          window.dispatchEvent(
+            new CustomEvent("anur:marks-changed", { detail: { path: doc.path } }),
+          );
+        });
+    };
+    const loadMarks = () => {
+      if (!markdownDoc) return;
+      const text = editor.state.doc.toString();
+      const key = headingKey();
+      void Promise.all([
+        anur.call("map:read", { path: doc.path, text }),
+        people.length
+          ? Promise.resolve(null)
+          : anur.call("people:list", {}).then((r) => (people = r.people)),
+      ]).then(([r]) => {
+        if (closed || editor.state.doc.toString() !== text) return;
+        markedFor = key;
+        const marks = r.marks;
+        if (!marks) return;
+        const tree = sectionsOf(editor.state, fileName);
+        const headings = r.ids.flatMap((section, i) => {
+          const h = tree.sections[i]?.headingRange;
+          return i > 0 && h ? [{ at: h.from, section, marks: marksOf(marks[section]) }] : [];
+        });
+        editor.dispatch({ effects: setPageMarks.of({ headings, people, pick: pickMark }) });
+      });
+    };
+    const marksIfHeadingsMoved = () => {
+      if (markdownDoc && headingKey() !== markedFor) loadMarks();
+    };
+    loadMarks();
+    const onMarksChanged = (e: Event) => {
+      if ((e as CustomEvent<{ path: string }>).detail.path === doc.path) loadMarks();
+    };
+    window.addEventListener("anur:marks-changed", onMarksChanged);
+    const onPeopleChanged = () => {
+      people = [];
+      loadMarks();
+    };
+    const offPeople = anur.on("people:changed", onPeopleChanged);
+    const offMarks = anur.on("map:marks-changed", ({ path }) => {
+      if (path === doc.path) loadMarks();
+    });
     return () => {
+      window.removeEventListener("anur:marks-changed", onMarksChanged);
+      offPeople();
+      offMarks();
       window.removeEventListener("beforeunload", beforeUnload);
       dropHold();
       window.removeEventListener("anur:show-preview", onShowPreview);

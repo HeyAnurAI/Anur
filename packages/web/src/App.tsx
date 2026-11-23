@@ -114,6 +114,21 @@ function TheMap({
       onRedo={step(redo)}
       writable
       docs={[]}
+      copyLinks={false}
+      onMenu={() => {
+        // The canvas's right-click: the ⋯ menu's tools.
+        void window.anur
+          .call("menu:popup", {
+            items: [
+              { id: "legend", label: "Show Legend", checked: edits.mapLegend() },
+              { id: "pen", label: "Draw on the Map" },
+            ],
+          })
+          .then(({ id }) => {
+            if (id === "legend" || id === "pen")
+              window.dispatchEvent(new CustomEvent("anur:map-tool", { detail: { tool: id } }));
+          });
+      }}
     />
   );
 }

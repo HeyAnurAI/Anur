@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PreviewPart } from "@anur/core";
+import { PersonIcon, PreviewPart, SectionStatus } from "@anur/core";
 import { AGENT_IDS } from "./agents.ts";
 
 const AgentIdSchema = z.enum(AGENT_IDS);
@@ -64,7 +64,14 @@ const Moves = z
 
 /** An item in a native menu: a choice, a line, or a submenu of more. */
 export type MenuEntry =
-  | { id: string; label: string; enabled?: boolean | undefined; checked?: boolean | undefined }
+  | {
+      id: string;
+      label: string;
+      enabled?: boolean | undefined;
+      checked?: boolean | undefined;
+      /** The key that does the same, shown beside it (an Electron accelerator). */
+      key?: string | undefined;
+    }
   | { separator: true }
   | { label: string; submenu: MenuEntry[] };
 export const MenuEntry: z.ZodType<MenuEntry, MenuEntry> = z.lazy(() =>
@@ -74,6 +81,7 @@ export const MenuEntry: z.ZodType<MenuEntry, MenuEntry> = z.lazy(() =>
       label: z.string().max(200),
       enabled: z.boolean().optional(),
       checked: z.boolean().optional(),
+      key: z.string().max(40).optional(),
     }),
     z.object({ separator: z.literal(true) }),
     z.object({ label: z.string().max(200), submenu: z.array(MenuEntry).max(300) }),
@@ -1003,8 +1011,15 @@ export const ipcContract = {
   "people:list": {
     request: z.object({}).strict(),
     response: z.object({
-      people: z.array(z.object({ handle: z.string().nullable(), name: z.string() })),
+      people: z.array(
+        z.object({ handle: z.string().nullable(), name: z.string(), icon: PersonIcon }),
+      ),
     }),
+  },
+  /** Add someone by name, or give a person an icon (owners); `key` is a handle or a name. */
+  "people:set": {
+    request: z.object({ key: z.string().min(1).max(80), icon: PersonIcon.nullable() }).strict(),
+    response: z.object({ ok: z.boolean() }),
   },
   "folder:search": {
     request: z.object({ query: z.string().max(500) }).strict(),
@@ -1323,7 +1338,27 @@ export const ipcContract = {
     response: z.object({
       ids: z.array(z.string()),
       positions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
+      /** Each section's status and its owner, by section ID (map marks). */
+      marks: z
+        .record(
+          z.string(),
+          z.object({ status: SectionStatus.optional(), owner: z.string().optional() }),
+        )
+        .optional(),
     }),
+  },
+  /** A section's status or its owner, set; null clears it. */
+  "map:mark": {
+    request: z
+      .object({
+        path: z.string().max(4096),
+        text: z.string(),
+        section: z.string().max(200),
+        status: SectionStatus.nullable().optional(),
+        owner: z.string().min(1).max(80).nullable().optional(),
+      })
+      .strict(),
+    response: z.object({ ok: z.boolean() }),
   },
   /** Pen strokes on a doc's map, every device's, less any erased. */
   "map:ink": {
@@ -1940,6 +1975,8 @@ export const ipcEvents = {
   "app:update-state": UpdateState,
   /** A doc's previews changed, as when a thread's turn ended with edits. */
   "preview:changed": z.object({ path: z.string() }),
+  /** A doc's map marks changed outside the window, as when an agent set a status. */
+  "map:marks-changed": z.object({ path: z.string() }),
   /** A thread changed: all of it, or a reply arriving piece by piece. */
   "thread:event": z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("thread"), path: z.string(), thread: ThreadView }),

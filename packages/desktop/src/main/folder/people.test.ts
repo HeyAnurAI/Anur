@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEVICE_ONLY } from "@anur/core";
 import { openAnurFolder } from "../../vault/anur-folder.ts";
-import { notePerson, peopleIn } from "./people.ts";
+import { notePerson, peopleIn, setPerson } from "./people.ts";
 import { namesOf, noteOpened } from "./storage.ts";
 
 const temp = (p: string) => mkdtempSync(path.join(tmpdir(), p));
@@ -22,6 +22,7 @@ describe("one person across their Macs", () => {
       handle: "harshit-pi",
       name: "Harshit K",
       devices: expect.arrayContaining(["mac-a", "mac-b"]) as string[],
+      icon: expect.any(String) as string,
     });
     const names = await namesOf(folder);
     expect([names.get("mac-a"), names.get("mac-b"), names.get("mac-c")]).toEqual([
@@ -66,5 +67,26 @@ describe("names reach a teammate's clone (regression: names were only in the per
   it("never lists people or decisions among the per-Mac files", () => {
     for (const shared of ["people", "decisions"])
       expect(DEVICE_ONLY.some((d) => d.startsWith(shared))).toBe(false);
+  });
+});
+
+describe("people added by name (owners)", () => {
+  it("lists someone added on another Mac, with the icon picked for them", async () => {
+    const folder = temp("anur-people-added-");
+    await notePerson(folder, "mac-a", "Harshit", "harshit-pi");
+    await setPerson(folder, "mac-a", "Priyanka", "octopus");
+    await setPerson(folder, "mac-b", "harshit-pi", "whale");
+    const people = await peopleIn(folder);
+    expect(people.map((p) => [p.handle, p.name, p.icon])).toEqual([
+      ["harshit-pi", "Harshit", "whale"],
+      [null, "Priyanka", "octopus"],
+    ]);
+  });
+
+  it("doesn't add a name the folder already has", async () => {
+    const folder = temp("anur-people-known-");
+    await notePerson(folder, "mac-a", "Priyanka", "priyanka-gh");
+    await setPerson(folder, "mac-b", "priyanka", null);
+    expect((await peopleIn(folder)).map((p) => p.name)).toEqual(["Priyanka"]);
   });
 });

@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { MapMarks } from "../folder/map-marks.ts";
+import { peopleIn, personKey, setPerson } from "../folder/people.ts";
+import type { SectionStatus } from "@anur/core";
 import { usedText } from "./used-list.ts";
 import { SnapshotStore } from "../../vault/snapshot-store.ts";
 import { sameWork } from "./same-work.ts";
@@ -3032,13 +3035,54 @@ export class Threads {
     const at = await this.d.locate(rel, text);
     if (!at) return null;
     const counts = await this.threadCounts(at, rel, text);
+    // Each heading's status and its owner, so an agent can act on them (map marks).
+    const marks = await new MapMarks(this.homeDirOf(at.doc), this.d.device).read(at.doc);
+    const people = await peopleIn(this.d.folder);
+    const ownerName = (key: string) => {
+      const p = people.find((x) => personKey(x) === key);
+      return p && p.name !== key ? `${p.name} (${key})` : key;
+    };
     return at.tree.sections
       .map((s) => {
         const c = counts.get(s.index);
         const threads = c ? `, ${String(c.open)} thread${c.open === 1 ? "" : "s"}` : "";
-        return `${"  ".repeat(Math.max(0, s.path.length - 1))}- ${s.path.at(-1) ?? ""} [${at.ids[s.index] ?? ""}${threads}]`;
+        const m = marks[at.ids[s.index] ?? ""];
+        const marked = [m?.status, m?.owner ? `owner: ${ownerName(m.owner)}` : null]
+          .filter(Boolean)
+          .join(", ");
+        return `${"  ".repeat(Math.max(0, s.path.length - 1))}- ${s.path.at(-1) ?? ""} [${at.ids[s.index] ?? ""}${threads}${marked ? `, ${marked}` : ""}]`;
       })
       .join("\n");
+  }
+
+  /** anur_set_mark: a section's status or its owner; null clears. Its heading path, or null. */
+  async markOf(
+    rel: string,
+    text: string,
+    query: string,
+    mark: { status?: SectionStatus | null; owner?: string | null },
+  ): Promise<string[] | null> {
+    const at = await this.d.locate(rel, text);
+    if (!at) return null;
+    const index = Threads.findSection(at, query);
+    const id = at.ids[index];
+    if (index <= 0 || !id) return null;
+    // An owner by handle or name, as `owner` lists store people; a new name is added.
+    let owner = mark.owner;
+    if (owner) {
+      const said = owner.toLowerCase();
+      const people = await peopleIn(this.d.folder);
+      const p = people.find(
+        (x) => x.handle?.toLowerCase() === said || x.name.toLowerCase() === said,
+      );
+      if (p) owner = personKey(p);
+      else await setPerson(this.d.folder, this.d.device, owner, null);
+    }
+    await new MapMarks(this.homeDirOf(at.doc), this.d.device).set(at.doc, id, {
+      ...mark,
+      ...(owner !== undefined ? { owner } : {}),
+    });
+    return at.tree.sections[index]?.path ?? null;
   }
 
   /** anur_list_threads: each section with threads, how many, and whether any is running. */

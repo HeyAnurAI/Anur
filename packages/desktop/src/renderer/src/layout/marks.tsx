@@ -1,0 +1,120 @@
+/**
+ * Map marks: a section's status (right of its name) and its owner (left of
+ * it), as the mock has them. Stored in `.anur` by section ID (main/folder/map-marks.ts).
+ */
+import { defaultIcon, type PersonIcon, type SectionStatus } from "@anur/core";
+import type { MenuEntry } from "../../../shared/ipc-contract.ts";
+
+export type Marks = { status?: SectionStatus; owner?: string };
+
+/** In the order people pick them, each with its key on the map. */
+export const STATUSES: readonly { id: SectionStatus; label: string; key: string }[] = [
+  { id: "in_progress", label: "In progress", key: "1" },
+  { id: "pending", label: "Pending", key: "2" },
+  { id: "blocked", label: "Blocked", key: "3" },
+  { id: "cancelled", label: "Cancelled", key: "4" },
+  { id: "done", label: "Done", key: "5" },
+];
+
+export const statusLabel = (s: SectionStatus) => STATUSES.find((x) => x.id === s)?.label ?? s;
+
+/** Each status's icon, drawn in a 16×16 box, for the map and the page. */
+export const STATUS_SVG: Record<SectionStatus, string> = {
+  in_progress:
+    '<circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--mark-progress)" stroke-width="1.6"/><path d="M8 3.2a4.8 4.8 0 0 1 0 9.6z" fill="var(--mark-progress)"/>',
+  pending:
+    '<circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--mark-pending)" stroke-width="1.6" stroke-dasharray="2.4 2"/>',
+  blocked:
+    '<circle cx="8" cy="8" r="7" fill="var(--mark-blocked)"/><rect x="4" y="7" width="8" height="2" rx="1" fill="#fff"/>',
+  cancelled:
+    '<circle cx="8" cy="8" r="7" fill="var(--mark-cancelled)"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>',
+  done: '<circle cx="8" cy="8" r="7" fill="var(--mark-done)"/><path d="M4.8 8.2l2.2 2.2 4.2-4.6" stroke="#fff" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+};
+
+export function StatusIcon({ status }: { status: SectionStatus }) {
+  return (
+    <svg
+      className="map-mark-status"
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      dangerouslySetInnerHTML={{ __html: STATUS_SVG[status] }}
+    />
+  );
+}
+
+/** Each person icon's look: its emoji in a ring of its colour. */
+export const ICON_LOOK: Record<PersonIcon, { emoji: string; ring: string; label: string }> = {
+  fox: { emoji: "🦊", ring: "#e07b39", label: "Fox" },
+  turtle: { emoji: "🐢", ring: "#3b9c4a", label: "Turtle" },
+  octopus: { emoji: "🐙", ring: "#c2417a", label: "Octopus" },
+  owl: { emoji: "🦉", ring: "#b8860b", label: "Owl" },
+  bee: { emoji: "🐝", ring: "#d6a01d", label: "Bee" },
+  dolphin: { emoji: "🐬", ring: "#2f6fde", label: "Dolphin" },
+  butterfly: { emoji: "🦋", ring: "#7b5bd6", label: "Butterfly" },
+  whale: { emoji: "🐳", ring: "#1f9d8f", label: "Whale" },
+  lion: { emoji: "🦁", ring: "#d6453d", label: "Lion" },
+  panda: { emoji: "🐼", ring: "#555555", label: "Panda" },
+  penguin: { emoji: "🐧", ring: "#2b4a7a", label: "Penguin" },
+  giraffe: { emoji: "🦒", ring: "#a8742c", label: "Giraffe" },
+};
+
+/** A person as the folder's people list has them (owners). */
+export type Person = { handle: string | null; name: string; icon: PersonIcon };
+
+/** How an `owner` list stores a person: their handle, else their name. */
+export const personKey = (p: { handle: string | null; name: string }) => p.handle ?? p.name;
+
+/** The person an owner key names; someone not in the list yet shows by the key, with an icon from it. */
+export const ownerOf = (key: string, people: readonly Person[]): Person =>
+  people.find((p) => personKey(p) === key) ?? { handle: null, name: key, icon: defaultIcon(key) };
+
+export function IconMark({ icon, title }: { icon: PersonIcon; title?: string }) {
+  const { emoji, ring } = ICON_LOOK[icon];
+  return (
+    <span className="map-owner" title={title} style={{ boxShadow: `inset 0 0 0 2px ${ring}` }}>
+      {emoji}
+    </span>
+  );
+}
+
+/** The Status menu's items; a pick's id is `status:<id>`, or `status:` for none. */
+export const statusMenu = (now: Marks): MenuEntry[] => [
+  { id: "status:", label: "No status", checked: !now.status, key: "0" },
+  ...STATUSES.map((st) => ({
+    id: `status:${st.id}`,
+    label: st.label,
+    checked: now.status === st.id,
+    key: st.key,
+  })),
+];
+
+/** The Owner menu's items, people already owning boxes on this map first; a pick's id is `owner:<key>`, or `owner:` for no one. */
+export const ownerMenu = (
+  now: Marks,
+  people: readonly Person[],
+  onMap: readonly string[] = [],
+): MenuEntry[] => {
+  const first = onMap.map((k) => ownerOf(k, people));
+  const rest = people.filter((p) => !onMap.includes(personKey(p)));
+  const item = (p: Person) => ({
+    id: `owner:${personKey(p)}`,
+    label: `${ICON_LOOK[p.icon].emoji}  ${p.name}`,
+    checked: now.owner === personKey(p),
+  });
+  return [
+    ...first.map(item),
+    ...(first.length && rest.length ? [{ separator: true as const }] : []),
+    ...rest.map(item),
+    { separator: true as const },
+    { id: "owner:", label: "No owner", checked: !now.owner },
+  ];
+};
+
+/** What a picked menu id sets, or null for an id that isn't a mark. */
+export function markPicked(
+  id: string | null,
+): { status: SectionStatus | null } | { owner: string | null } | null {
+  if (id?.startsWith("status:")) return { status: (id.slice(7) || null) as SectionStatus | null };
+  if (id?.startsWith("owner:")) return { owner: id.slice(6) || null };
+  return null;
+}

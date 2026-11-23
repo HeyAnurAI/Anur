@@ -3,7 +3,14 @@ import { mkdir, readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { ANUR_DIR, anurPaths } from "@anur/core";
+import {
+  ANUR_DIR,
+  PeopleAddedFile,
+  anurPaths,
+  defaultIcon,
+  mergePeopleAdded,
+  type PersonIcon,
+} from "@anur/core";
 import { readFile } from "../../vault/anur-copy.ts";
 import { writeFileAtomic } from "../../vault/anur-folder.ts";
 
@@ -39,7 +46,16 @@ export async function personName(folder: string, chosen: string | null): Promise
  * `.anur/people/<device>.json`, committed with the folder so teammates see
  * names; `.anur/open/` stays on each Mac and never carries them.
  */
-export type Person = { handle: string | null; name: string; devices: string[] };
+export type Person = {
+  handle: string | null;
+  name: string;
+  devices: string[];
+  /** The icon they go by (owners): picked, else from their key. */
+  icon: PersonIcon;
+};
+
+/** How an `owner` list stores a person: their handle, else their name. */
+export const personKey = (p: { handle: string | null; name: string }) => p.handle ?? p.name;
 
 type PersonNote = { device: string; handle: string | null; name: string; at: string };
 
@@ -80,14 +96,17 @@ async function notes(folder: string): Promise<PersonNote[]> {
   return out;
 }
 
-/** Everyone in the folder, one entry per handle; a device with no handle is its own person. */
+/** Everyone in the folder, one entry per handle; a device with no handle is its own person. People added by name follow. */
 export async function peopleIn(folder: string): Promise<Person[]> {
   const byKey = new Map<string, { person: Person; at: string }>();
   for (const n of await notes(folder)) {
     const key = n.handle ?? `device:${n.device}`;
     const seen = byKey.get(key);
     if (!seen) {
-      byKey.set(key, { person: { handle: n.handle, name: n.name, devices: [n.device] }, at: n.at });
+      byKey.set(key, {
+        person: { handle: n.handle, name: n.name, devices: [n.device], icon: "fox" },
+        at: n.at,
+      });
       continue;
     }
     seen.person.devices.push(n.device);
@@ -97,7 +116,57 @@ export async function peopleIn(folder: string): Promise<Person[]> {
       seen.at = n.at;
     }
   }
-  return [...byKey.values()].map((v) => v.person);
+  const people = [...byKey.values()].map((v) => v.person);
+  const { added, icons } = mergePeopleAdded(await addedFiles(folder));
+  const known = new Set(people.flatMap((p) => [p.name.toLowerCase(), p.handle?.toLowerCase()]));
+  for (const name of added)
+    if (!known.has(name.toLowerCase()))
+      people.push({ handle: null, name, devices: [], icon: "fox" });
+  for (const p of people) p.icon = icons.get(personKey(p)) ?? defaultIcon(personKey(p));
+  return people;
+}
+
+async function addedFiles(folder: string): Promise<PeopleAddedFile[]> {
+  const dir = path.join(folder, ANUR_DIR, "people", "added");
+  const out: PeopleAddedFile[] = [];
+  for (const n of await readdir(dir).catch(() => [] as string[])) {
+    if (!n.endsWith(".json")) continue;
+    try {
+      const f = PeopleAddedFile.safeParse(JSON.parse(await readFile(path.join(dir, n), "utf8")));
+      if (f.success) out.push(f.data);
+    } catch {
+      // Being synced: its people show once it lands.
+    }
+  }
+  return out;
+}
+
+/**
+ * Add someone by name, or give a person an icon, from this device (owners).
+ * A key nobody in the folder has is added as a person by that name.
+ */
+export async function setPerson(
+  folder: string,
+  device: string,
+  key: string,
+  icon: PersonIcon | null,
+  now = new Date(),
+): Promise<void> {
+  const file = path.join(folder, ANUR_DIR, anurPaths.peopleAdded(device));
+  const was = await readFile(file, "utf8")
+    .then((t) => PeopleAddedFile.parse(JSON.parse(t)))
+    .catch(() => null);
+  const at = now.toISOString();
+  const people = await peopleIn(folder);
+  const known = people.some((p) => personKey(p) === key);
+  const out = PeopleAddedFile.parse({
+    v: 1,
+    dev: device,
+    added: { ...(was?.added ?? {}), ...(known ? {} : { [key]: { at } }) },
+    icons: { ...(was?.icons ?? {}), ...(icon ? { [key]: { at, icon } } : {}) },
+  });
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFileAtomic(file, `${JSON.stringify(out, null, 1)}\n`);
 }
 
 /** Each device's person's name, by device ID. */

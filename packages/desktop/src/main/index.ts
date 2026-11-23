@@ -74,6 +74,7 @@ import {
 } from "@anur/core";
 import { readImage, saveImage } from "./folder/images.ts";
 import { MapInk } from "./folder/map-ink.ts";
+import { MapMarks } from "./folder/map-marks.ts";
 import { MapLayouts } from "./folder/map-layout.ts";
 import { writeFileAtomic } from "../vault/anur-folder.ts";
 import { createDoc, searchFolder } from "./folder/search.ts";
@@ -98,7 +99,7 @@ import { lastSavedIn } from "./folder/versions.ts";
 import { HomeVersions } from "./folder/home-versions.ts";
 import { sectionCommits } from "./folder/git-history.ts";
 import { tidyGone } from "./folder/orphans.ts";
-import { notePerson, peopleIn, personName } from "./folder/people.ts";
+import { notePerson, peopleIn, personName, setPerson } from "./folder/people.ts";
 import { Plugins } from "./plugins/plugins.ts";
 import { inICloud } from "./folder/icloud.ts";
 import { inOrder } from "./folder/in-order.ts";
@@ -523,6 +524,19 @@ async function startClaudeSkill(): Promise<void> {
       outline: async (_f, rel, text) => {
         const at = front();
         return at ? ((await t(at.win.webContents.id)?.outlineOf(rel, text)) ?? null) : null;
+      },
+      mark: async (_f, rel, text, section, mark) => {
+        const at = front();
+        const path = at
+          ? ((await t(at.win.webContents.id)?.markOf(rel, text, section, mark)) ?? null)
+          : null;
+        // The map shows it at once.
+        if (at && path) {
+          send(at.win, "map:marks-changed", { path: rel });
+          // An owner new to the folder was added by name.
+          if (mark.owner) send(at.win, "people:changed", {});
+        }
+        return path;
       },
       bundle: async (_f, rel, text, section) => {
         const at = front();
@@ -1296,6 +1310,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
               : {
                   label: item.label,
                   enabled: item.enabled ?? true,
+                  ...(item.key ? { accelerator: item.key, registerAccelerator: false } : {}),
                   ...(item.checked === undefined
                     ? {}
                     : { type: "checkbox" as const, checked: item.checked }),
@@ -1893,9 +1908,17 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     return {
       people: folder
-        ? (await peopleIn(folder.path)).map(({ handle, name }) => ({ handle, name }))
+        ? (await peopleIn(folder.path)).map(({ handle, name, icon }) => ({ handle, name, icon }))
         : [],
     };
+  },
+  "people:set": async ({ key, icon }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder || folder.mode !== "writable" || !device) return { ok: false };
+    await setPerson(folder.path, device, key.trim(), icon);
+    const win = windows.get(webContentsId);
+    if (win) send(win, "people:changed", {});
+    return { ok: true };
   },
   "folder:search": async ({ query }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -2118,10 +2141,28 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
       const at = await ids.locate(doc, text);
       if (!at) return { ids: [], positions: {} };
+      const home = homeDir(folder.path, ids, doc);
       return {
         ids: at.ids,
-        positions: await new MapLayouts(homeDir(folder.path, ids, doc), me).read(at.doc),
+        positions: await new MapLayouts(home, me).read(at.doc),
+        marks: await new MapMarks(home, me).read(at.doc),
       };
+    });
+  },
+  "map:mark": async ({ path: doc, text, section, status, owner }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const ids = folder ? versionsFor(folder) : null;
+    if (!folder || folder.mode !== "writable" || !ids || !device || !folder.docs.includes(doc))
+      return { ok: false };
+    const me = device;
+    return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
+      const at = await ids.locate(doc, text);
+      if (!at?.ids.some((x) => x === section)) return { ok: false };
+      await new MapMarks(homeDir(folder.path, ids, doc), me).set(at.doc, section, {
+        ...(status !== undefined ? { status } : {}),
+        ...(owner !== undefined ? { owner } : {}),
+      });
+      return { ok: true };
     });
   },
   "map:ink": async ({ path: doc, text }, { webContentsId }) => {

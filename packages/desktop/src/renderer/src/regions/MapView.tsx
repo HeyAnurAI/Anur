@@ -7,11 +7,33 @@ import {
 } from "../icons/services/index.tsx";
 import { ChevronDownIcon } from "./Icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { FOLDER_DOC, samePath, type SectionNode, type SectionTree } from "@anur/core";
-import type { InkStroke, PreviewView, ThreadView } from "../../../shared/ipc-contract.ts";
+import {
+  FOLDER_DOC,
+  samePath,
+  type PersonIcon,
+  type SectionNode,
+  type SectionTree,
+} from "@anur/core";
+import type {
+  InkStroke,
+  MenuEntry,
+  PreviewView,
+  ThreadView,
+} from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { addedInDoc } from "../layout/added-in-doc.ts";
+import {
+  STATUSES,
+  StatusIcon,
+  IconMark,
+  ownerOf,
+  personKey,
+  markPicked,
+  type Marks,
+  type Person,
+} from "../layout/marks.tsx";
+import { OwnerPicker } from "./OwnerPicker.tsx";
 import { choiceActs } from "../layout/map-acts.ts";
 import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
@@ -59,8 +81,25 @@ const answered = new Set<number>();
 /** After a map returned to is in, how long the title is held as fonts and sizes settle. */
 const HELD_MS = 600;
 
+/** Marks as `map:read` sends them, without the fields that aren't set. */
+const marksOf = (
+  raw: Record<string, { status?: Marks["status"] | undefined; owner?: string | undefined }>,
+): Record<string, Marks> =>
+  Object.fromEntries(
+    Object.entries(raw).map(([id, m]) => [
+      id,
+      { ...(m.status ? { status: m.status } : {}), ...(m.owner ? { owner: m.owner } : {}) },
+    ]),
+  );
+
 /** The hover card's width with its edge, as `.map-peek` draws it. */
 const PEEK_W = 342;
+
+/** A change to a heading's status or owner; null clears it. */
+type MarkPatch = { status?: Marks["status"] | null; owner?: string | null };
+
+/** Items a host adds to a box's right-click menu, and what picking one does. */
+export type BoxMenuExtras = { items: MenuEntry[]; pick: (id: string) => void };
 
 export function MapView({
   docPath,
@@ -84,7 +123,8 @@ export function MapView({
   docs,
   childOnOpen = false,
   onMenu,
-  onBoxMenu,
+  boxMenuExtras,
+  copyLinks = true,
   show = null,
 }: {
   docPath: string;
@@ -132,8 +172,10 @@ export function MapView({
   childOnOpen?: boolean;
   /** Right-click on the empty canvas: the doc's menu, as the path row's ⋯ has. */
   onMenu?: () => void;
-  /** Right-click on a box: its own menu. `id` is null until the box has one. */
-  onBoxMenu?: (index: number, id: string | null) => void;
+  /** What a box's right-click menu adds here, as the Mac's bookmark. `id` is null until the box has one. */
+  boxMenuExtras?: (index: number, id: string | null) => BoxMenuExtras | null;
+  /** Whether a box's menu offers Copy link: a wiki link means nothing outside the folder. */
+  copyLinks?: boolean;
   /** Asked for from outside, as by a bookmark: this box is brought into view. */
   show?: { index: number; n: number } | null;
 }) {
@@ -167,6 +209,14 @@ export function MapView({
   /** Section IDs by heading path, so a heading added above can't hand a box another's ID. */
   const [ids, setIds] = useState<Map<string, string>>(new Map());
   const [moved, setMoved] = useState<Record<string, Pos>>({});
+  /** Each heading's status and its owner; null where marks aren't kept (the web map). */
+  const [marks, setMarks] = useState<Record<string, Marks> | null>(null);
+  const [people, setPeople] = useState<Person[]>([]);
+  /** A mark's picker, open beside a box: status or owner. */
+  const [markPick, setMarkPick] = useState<{
+    kind: "status" | "owner";
+    id: string;
+  } | null>(null);
   /** Folds of made choices the person opened, to see the options passed over. */
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(came?.unfolded ?? new Set());
   /** Lane groups ("▶ 3 planned", "✓ 2 done") the person opened. */
@@ -189,6 +239,142 @@ export function MapView({
       // A remembered fold is a nicety.
     }
   };
+  // The folder's people, who own headings (owners): read again when someone's added.
+  const [peopleN, setPeopleN] = useState(0);
+  useEffect(() => {
+    if (marks === null) return;
+    let current = true;
+    void anur.call("people:list", {}).then((r) => {
+      if (current) setPeople(r.people);
+    });
+    return () => {
+      current = false;
+    };
+  }, [marks === null, peopleN]);
+  useEffect(
+    () =>
+      anur.on("people:changed", () => {
+        setPeopleN((n) => n + 1);
+      }),
+    [],
+  );
+  /** Someone new, by name and icon, made the owner of the box `id`. */
+  const addOwner = (id: string, name: string, icon: PersonIcon) => {
+    setMarkPick(null);
+    // A name the folder already has is that person, not someone new.
+    const known = people.find(
+      (p) =>
+        p.name.toLowerCase() === name.toLowerCase() ||
+        p.handle?.toLowerCase() === name.toLowerCase(),
+    );
+    if (known) {
+      setMark(id, { owner: personKey(known) });
+      return;
+    }
+    setPeople((ps) => [...ps, { handle: null, name, icon }]);
+    void anur.call("people:set", { key: name, icon });
+    setMark(id, { owner: name });
+  };
+  /** A heading's status or owner, set: shown at once, kept in .anur by its section ID. */
+  /** Marks as drawn now, for the undo step a change records. */
+  const marksNow = useRef(marks);
+  marksNow.current = marks;
+  /** A status or owner, changed and kept, as one step ⌘Z takes back. */
+  const setMark = (id: string, patch: MarkPatch) => {
+    const was = marksNow.current?.[id] ?? {};
+    const before: MarkPatch = {
+      ...(patch.status !== undefined ? { status: was.status ?? null } : {}),
+      ...(patch.owner !== undefined ? { owner: was.owner ?? null } : {}),
+    };
+    if (
+      (patch.status === undefined || (patch.status ?? null) === before.status) &&
+      (patch.owner === undefined || (patch.owner ?? null) === before.owner)
+    )
+      return;
+    record({ kind: "mark", id, before, after: patch });
+    applyMark(id, patch);
+  };
+  const applyMark = useCallback(
+    (id: string, patch: MarkPatch) => {
+      setMarks((all) => {
+        const next = { ...(all ?? {}) };
+        const m: Marks = { ...(next[id] ?? {}) };
+        if (patch.status !== undefined) {
+          if (patch.status) m.status = patch.status;
+          else delete m.status;
+        }
+        if (patch.owner !== undefined) {
+          if (patch.owner) m.owner = patch.owner;
+          else delete m.owner;
+        }
+        next[id] = m;
+        return next;
+      });
+      void anur
+        .call("map:mark", { path: docPath, text: textNow.current(), section: id, ...patch })
+        .then(() =>
+          window.dispatchEvent(
+            new CustomEvent("anur:marks-changed", { detail: { path: docPath } }),
+          ),
+        );
+    },
+    [docPath],
+  );
+  // A mark an agent (anur_set_mark) or the page set: read the doc's marks again.
+  useEffect(() => {
+    const reread = (path: string) => {
+      if (path !== docPath) return;
+      void anur.call("map:read", { path: docPath, text: textNow.current() }).then((r) => {
+        if (r.marks) setMarks(marksOf(r.marks));
+      });
+    };
+    const onPage = (e: Event) => {
+      reread((e as CustomEvent<{ path: string }>).detail.path);
+    };
+    window.addEventListener("anur:marks-changed", onPage);
+    const off = anur.on("map:marks-changed", ({ path }) => {
+      reread(path);
+    });
+    return () => {
+      window.removeEventListener("anur:marks-changed", onPage);
+      off();
+    };
+  }, [docPath]);
+  /** The status picker's highlighted row (0 is No status), moved by ↑↓; null: the box's own. */
+  const [statusAt, setStatusAt] = useState<number | null>(null);
+  useEffect(() => {
+    setStatusAt(null);
+  }, [markPick]);
+  const statusLit =
+    statusAt ??
+    (markPick ? STATUSES.findIndex((x) => x.id === marks?.[markPick.id]?.status) + 1 : 0);
+  // A picker that would run past the map's bottom, or under its tools, opens upward.
+  const [markUp, setMarkUp] = useState(false);
+  useLayoutEffect(() => {
+    if (!markPick) {
+      setMarkUp(false);
+      return;
+    }
+    const pick = host.current?.querySelector<HTMLElement>(".map-mark-pick");
+    const view = host.current?.getBoundingClientRect();
+    if (!pick || !view) return;
+    const box = pick.parentElement?.getBoundingClientRect();
+    if (!box) return;
+    // Room for it below the box, clear of the zoom and Fit bar.
+    setMarkUp(box.bottom + 6 + pick.getBoundingClientRect().height > view.bottom - 64);
+  }, [markPick]);
+  // A click anywhere else closes a mark's picker.
+  useEffect(() => {
+    if (!markPick) return;
+    const away = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest(".map-mark-pick")) setMarkPick(null);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+    };
+  }, [markPick]);
+
   // A section chosen elsewhere, such as the outline, opens the branches it's folded in.
   useEffect(() => {
     if (folded.size === 0) return;
@@ -309,6 +495,7 @@ export function MapView({
    * for its edits to the file, which the page's history undoes.
    */
   type Step =
+    | { kind: "mark"; id: string; before: MarkPatch; after: MarkPatch }
     | {
         kind: "moves";
         before: Record<string, Pos | null>;
@@ -432,6 +619,7 @@ export function MapView({
       });
       // A move or Tidy since it was asked is newer than what it read.
       if (placedN.current === asked) setMoved(r.positions);
+      setMarks(r.marks ? marksOf(r.marks) : null);
       setLoaded(true);
     });
     return () => {
@@ -491,6 +679,15 @@ export function MapView({
     },
     [ids, keys, renamedOnly],
   );
+  /** Owners on this map, in the doc's order: the picker lists them first. */
+  const ownersOnMap = useMemo(() => {
+    const out: string[] = [];
+    for (const sec of tree.sections) {
+      const o = marks?.[idOf(sec.index)]?.owner;
+      if (o && !out.includes(o)) out.push(o);
+    }
+    return out;
+  }, [tree, marks, idOf]);
 
   // The layout: sections, with each section's threads as its nearest children.
   // Labels are measured in the page's font: once it has loaded, the map lays out again.
@@ -530,6 +727,7 @@ export function MapView({
           sidesKept.current = new Map([...sidesKept.current, ...sides]);
         },
         folded,
+        marks: marks ?? {},
       }),
     // docText and writable are read as they are when something else changes, as before.
     [
@@ -547,6 +745,7 @@ export function MapView({
       fontsIn,
       tidied,
       folded,
+      marks,
     ],
   );
 
@@ -981,6 +1180,10 @@ export function MapView({
       return;
     }
     undone.current.push(step);
+    if (step.kind === "mark") {
+      applyMark(step.id, step.before);
+      return;
+    }
     if (step.kind === "moves") place(step.before, "undo");
     if (step.kind !== "moves" || step.doc) onUndo();
   };
@@ -991,6 +1194,10 @@ export function MapView({
       return;
     }
     done.current.push(step);
+    if (step.kind === "mark") {
+      applyMark(step.id, step.after);
+      return;
+    }
     if (step.kind === "moves") place(step.after, "undo");
     if (step.kind !== "moves" || step.doc) onRedo();
   };
@@ -1274,6 +1481,67 @@ export function MapView({
     window.addEventListener("pointercancel", cancel);
   };
 
+  /** A box's right-click menu (mock: Rename, Add, Status, Owner, Copy link, Delete). */
+  const openBoxMenu = (b: Box) => {
+    const at = tree.sections[b.index];
+    if (!at || b.kind !== "section") return;
+    onSelect(b.index);
+    const id = b.id.startsWith("new:") ? null : b.id;
+    const title = b.index === 0;
+    const now = id && marks !== null && writable && !title ? (marks[id] ?? {}) : null;
+    const extras = boxMenuExtras?.(b.index, id) ?? null;
+    const items: MenuEntry[] = [
+      ...(writable
+        ? [
+            { id: "rename", label: "Rename", key: "CmdOrCtrl+Enter" },
+            { id: "under", label: "Add under", key: "Tab" },
+            ...(title ? [] : [{ id: "beside", label: "Add beside", key: "Enter" }]),
+            { separator: true as const },
+          ]
+        : []),
+      ...(now
+        ? [
+            { id: "pick-status", label: "Status…", key: "S" },
+            { id: "pick-owner", label: "Owner…", key: "A" },
+            { separator: true as const },
+          ]
+        : []),
+      ...(title || !copyLinks ? [] : [{ id: "copy-link", label: "Copy link" }]),
+      ...(extras?.items ?? []),
+      ...(writable && !title
+        ? [{ separator: true as const }, { id: "delete", label: "Delete", key: "Backspace" }]
+        : []),
+    ];
+    // No line at either end, nor two in a row.
+    const tidy = items.filter(
+      (x, i) =>
+        !("separator" in x) ||
+        (i > 0 && i < items.length - 1 && !("separator" in (items[i + 1] ?? {}))),
+    );
+    void anur.call("menu:popup", { items: tidy }).then(({ id: picked }) => {
+      if (!picked) return;
+      const set = markPicked(picked);
+      if (set && id) setMark(id, set);
+      else if ((picked === "pick-status" || picked === "pick-owner") && id) {
+        setMarkPick({ kind: picked === "pick-status" ? "status" : "owner", id });
+        // Its keys work at once, as after S or A.
+        host.current?.focus();
+      } else if (picked === "rename") setRenaming(b.index);
+      else if (picked === "under" || picked === "beside")
+        addFrom(picked === "under" ? "Tab" : "Enter", b.index);
+      else if (picked === "copy-link") {
+        const doc = (docPath.split("/").pop() ?? docPath).replace(/\.md$/i, "");
+        void anur.call("clipboard:write", { text: `[[${doc}#${at.path.at(-1) ?? ""}]]` });
+      } else if (picked === "delete") {
+        if (onDelete(b.index) === "deleted") {
+          record({ kind: "doc" });
+          onSelect(at.parent ?? 0);
+          host.current?.focus();
+        }
+      } else extras?.pick(picked);
+    });
+  };
+
   // Arrow keys move between boxes; Shift+arrow nudges the selected one.
   /** Tab: a section under `at`; Enter: one beside it. Each writes its heading into the doc, then opens for its name. */
   const addFrom = (key: "Tab" | "Enter", at: number) => {
@@ -1356,6 +1624,46 @@ export function MapView({
       setCutId(null);
       return;
     }
+    // S and A open a heading's status and owner pickers; 0 to 5 set its status; ⌘. marks it Done.
+    const markable = marks !== null && writable && selected !== 0 && !e.altKey;
+    const selId = idOf(selected);
+    if (markable && !selId.startsWith("new:")) {
+      const k = e.key.toLowerCase();
+      if ((k === "s" || k === "a") && !mod) {
+        e.preventDefault();
+        setMarkPick({ kind: k === "s" ? "status" : "owner", id: selId });
+        return;
+      }
+      // ⌘.: Done, or back to no status, as in Linear.
+      if (mod && e.key === ".") {
+        e.preventDefault();
+        setMark(selId, { status: marks[selId]?.status === "done" ? null : "done" });
+        return;
+      }
+      if (/^[0-5]$/.test(e.key) && !mod) {
+        e.preventDefault();
+        setMark(selId, { status: STATUSES.find((x) => x.key === e.key)?.id ?? null });
+        setMarkPick(null);
+        return;
+      }
+    }
+    if (e.key === "Escape" && markPick) {
+      setMarkPick(null);
+      return;
+    }
+    // An open picker takes ↑↓ and ↵, not the map.
+    if (markPick && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter")) {
+      e.preventDefault();
+      if (markPick.kind !== "status") return;
+      const own = STATUSES.findIndex((x) => x.id === marks?.[markPick.id]?.status) + 1;
+      const at = statusAt ?? own;
+      const n = STATUSES.length + 1;
+      if (e.key === "Enter") {
+        setMark(markPick.id, { status: STATUSES[at - 1]?.id ?? null });
+        setMarkPick(null);
+      } else setStatusAt((at + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+      return;
+    }
     if (mod && e.key.toLowerCase() === "z") {
       e.preventDefault();
       if (e.shiftKey) redo();
@@ -1365,6 +1673,22 @@ export function MapView({
     if (mod && e.key.toLowerCase() === "y") {
       e.preventDefault();
       redo();
+      return;
+    }
+    // ⌘D: bookmark the selected box, where bookmarks are kept.
+    if (mod && e.key.toLowerCase() === "d" && !e.shiftKey) {
+      const id = idOf(selected);
+      const extras = boxMenuExtras?.(selected, id.startsWith("new:") ? null : id);
+      if (extras?.items.some((x) => "id" in x && x.id === "bookmark")) {
+        e.preventDefault();
+        extras.pick("bookmark");
+      }
+      return;
+    }
+    // ⌘↵: rename the selected box, as its menu says.
+    if (e.key === "Enter" && mod && writable && tree.sections[selected]) {
+      e.preventDefault();
+      setRenaming(selected);
       return;
     }
     // Tab: a section under the selected one; Enter: one beside it (mock 8).
@@ -1624,9 +1948,9 @@ export function MapView({
       onPointerDown={onBackgroundDown}
       onDoubleClick={onDoubleClick}
       onContextMenu={(e) => {
-        if (e.target !== e.currentTarget || !onMenu) return;
+        // The map's own menus, never the browser's, on the web as on the Mac.
         e.preventDefault();
-        onMenu();
+        if (e.target === e.currentTarget) onMenu?.();
       }}
       onPointerOver={onHover}
       onPointerEnter={() => {
@@ -1869,7 +2193,7 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.index === selected ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${ghost && lifted.has(b.id) ? " faded" : ""}${openLinks === b.id ? " links-open" : ""}${dropInto === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.index === selected ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${ghost && lifted.has(b.id) ? " faded" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${dropInto === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
@@ -1879,10 +2203,10 @@ export function MapView({
                 if (writable) setRenaming(b.index);
               }}
               onContextMenu={(e) => {
-                if (!onBoxMenu || renaming === b.index) return;
                 e.preventDefault();
                 e.stopPropagation();
-                onBoxMenu(b.index, b.id.startsWith("new:") ? null : b.id);
+                if (renaming === b.index) return;
+                openBoxMenu(b);
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
@@ -1959,7 +2283,114 @@ export function MapView({
                     }}
                   />
                 ) : (
-                  <span className="map-box-name">{b.heading}</span>
+                  <>
+                    {marks !== null && b.side !== 0 ? (
+                      b.marks?.owner ? (
+                        <button
+                          type="button"
+                          className="map-mark owner"
+                          aria-label="Owner"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMarkPick({ kind: "owner", id: b.id });
+                          }}
+                        >
+                          <IconMark
+                            icon={ownerOf(b.marks.owner, people).icon}
+                            title={ownerOf(b.marks.owner, people).name}
+                          />
+                        </button>
+                      ) : null
+                    ) : null}
+                    <span className="map-box-name">{b.heading}</span>
+                    {marks !== null && b.side !== 0 ? (
+                      b.marks?.status ? (
+                        <button
+                          type="button"
+                          className="map-mark status"
+                          aria-label={`Status: ${STATUSES.find((x) => x.id === b.marks?.status)?.label ?? ""}`}
+                          title={STATUSES.find((x) => x.id === b.marks?.status)?.label}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMarkPick({ kind: "status", id: b.id });
+                          }}
+                        >
+                          <StatusIcon status={b.marks.status} />
+                        </button>
+                      ) : null
+                    ) : null}
+                    {markPick?.id === b.id ? (
+                      <div
+                        className={`map-mark-pick${markUp ? " up" : ""}`}
+                        role="menu"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                      >
+                        {markPick.kind === "status" ? (
+                          <>
+                            <button
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={!b.marks?.status}
+                              className={statusLit === 0 ? "lit" : ""}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMark(b.id, { status: null });
+                                setMarkPick(null);
+                              }}
+                            >
+                              <span className="map-mark-status" />
+                              No status<span className="map-mark-key">0</span>
+                            </button>
+                            {STATUSES.map((st, i) => (
+                              <button
+                                key={st.id}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={b.marks?.status === st.id}
+                                className={statusLit === i + 1 ? "lit" : ""}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMark(b.id, { status: st.id });
+                                  setMarkPick(null);
+                                }}
+                              >
+                                <StatusIcon status={st.id} />
+                                {st.label}
+                                <span className="map-mark-key">{st.key}</span>
+                              </button>
+                            ))}
+                          </>
+                        ) : (
+                          <OwnerPicker
+                            now={b.marks?.owner}
+                            people={people}
+                            onMap={ownersOnMap}
+                            onClose={() => {
+                              setMarkPick(null);
+                              host.current?.focus();
+                            }}
+                            onPick={(key) => {
+                              setMark(b.id, { owner: key });
+                              setMarkPick(null);
+                              host.current?.focus();
+                            }}
+                            onAdd={(name, icon) => {
+                              addOwner(b.id, name, icon);
+                              host.current?.focus();
+                            }}
+                          />
+                        )}
+                      </div>
+                    ) : null}
+                  </>
                 )}
                 {b.outLinks ? (
                   <button

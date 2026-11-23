@@ -398,3 +398,61 @@ a.settings-button {
 .web-more-check {
   width: 14px;
 }
+
+/* The right-click menu, drawn as the Mac's native one reads. */
+.web-ctx-menu {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+}
+
+.web-ctx-menu button {
+  outline: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  text-align: left;
+  cursor: default;
+}
+
+.web-ctx-menu button:hover:not(:disabled),
+.web-ctx-menu button:focus {
+  background: var(--hover);
+}
+
+.web-ctx-menu button:disabled {
+  color: var(--graphite);
+}
+
+.web-ctx-menu hr {
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.web-ctx-check {
+  width: 14px;
+  text-align: center;
+}
+
+.web-ctx-label {
+  flex: 1;
+}
+
+.web-ctx-key {
+  padding-left: 18px;
+  color: var(--graphite);
+}
