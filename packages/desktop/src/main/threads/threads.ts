@@ -214,7 +214,7 @@ export type RecentThread = {
 type Live = {
   /** Where its agent runs: a repo for a repo's doc (18.15.6), else the opened folder. */
   cwd?: string;
-  /** It explores an option (30.31): its edits wait for Use, whatever the mode. */
+  /** It explores an option (30.31). */
   explores?: boolean;
   threadId: string;
   doc: DocId;
@@ -1587,10 +1587,8 @@ export class Threads {
 
   /**
    * Edits land as they come in a mode that acts without asking; otherwise they're proposals.
-   * An explored option's edits always wait: nothing from an option reaches the doc until Use (30.31).
    */
   private editsLand(thread: string): boolean {
-    if (this.live.get(thread)?.explores) return false;
     return editsLand(
       this.options.get(thread) ??
         this.d.knownOptions?.(this.picked.get(thread) ?? this.d.defaultAgent()),
@@ -2975,8 +2973,6 @@ export class Threads {
         "",
         c.text,
       ]),
-      "",
-      "Nothing you write reaches the doc until the person picks this option: an edit you make waits as a proposal under it. So don't write the doc as if it were chosen.",
       "",
       set.several
         ? "The person may keep this one beside others, so work it through on its own: what it would take and what could go wrong. If it splits into narrower ways to do it, offer those as options: each the person keeps goes in under this one."

@@ -692,7 +692,7 @@ describe("Threads", () => {
     expect(view?.action?.state).toBe("done");
   });
 
-  it("explores a part as a part: narrower ways come back as parts, nothing reaches the doc", async () => {
+  it("explores a part as a part: narrower ways come back as parts", async () => {
     const { threads: t, reply, sent } = await setup();
     const tool = (
       t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
@@ -716,7 +716,6 @@ describe("Threads", () => {
     const asked = sent.filter((m) => m.type === "prompt").at(-1);
     const text = asked?.type === "prompt" ? asked.text : "";
     expect(text).toContain("may keep this one beside others");
-    expect(text).toContain("Nothing you write reaches the doc");
     await tool(e.thread.id, "anur_offer_options", {
       several: true,
       options: [
@@ -730,7 +729,7 @@ describe("Threads", () => {
     expect(narrower?.kind === "options" && narrower.within).toBe(part.id);
   });
 
-  it("keeps an explored option's edits as a proposal in Auto, where a plain thread's land (30.31)", async () => {
+  it("lands an explored option's edits in Auto, as a plain thread's, as Claude Code would", async () => {
     const auto = [
       {
         id: "mode",
@@ -769,26 +768,25 @@ describe("Threads", () => {
     const e = await t.exploreOption("plan.md", DOC, a.thread.id, fly.id);
     if (e.kind !== "started") throw new Error(e.reason);
     const asked = sent.filter((m) => m.type === "prompt").at(-1);
-    expect(asked?.type === "prompt" && asked.text).toContain("Nothing you write reaches the doc");
+    expect(asked?.type === "prompt" && asked.text).not.toContain(
+      "Nothing you write reaches the doc",
+    );
     // The explore thread writes its deep-dive into the section, as an agent may.
     const copy = path.join(support, "agent", "copies", e.thread.id, "plan.md");
     await writeFile(copy, DOC.replace("The host is untested.", "Working option: Fly."));
     await reply(e.thread.id, "Worked through.");
-    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toBe(DOC);
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("Working option: Fly.");
     const view = (await t.list("plan.md", DOC)).find((x) => x.id === e.thread.id);
     expect(view?.explores).toEqual({ thread: a.thread.id, option: fly.id });
-    expect(view?.items.some((i) => i.kind === "auto-used")).toBe(false);
-    const previews = await t.listPreviews("plan.md", DOC);
-    expect(
-      previews.some((p) => p.parts.some((x) => x.proposed.includes("Working option: Fly."))),
-    ).toBe(true);
+    expect(view?.items.some((i) => i.kind === "auto-used")).toBe(true);
     // A plain thread in the same mode still lands its edit.
     const b = await t.start("plan.md", DOC, risks, "Tighten the risk.");
     if (b.kind !== "started") throw new Error(b.reason);
     const copyB = path.join(support, "agent", "copies", b.thread.id, "plan.md");
-    await writeFile(copyB, DOC.replace("The host is untested.", "The host has no tests yet."));
+    const now = await readFile(path.join(folder, "plan.md"), "utf8");
+    await writeFile(copyB, now.replace("Ship in March.", "Ship in April."));
     await reply(b.thread.id, "Done.");
-    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("no tests yet");
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("Ship in April.");
   });
 
   it("offers options so the person keeps any number of them, the agent never choosing one", async () => {

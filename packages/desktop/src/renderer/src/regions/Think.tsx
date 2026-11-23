@@ -2053,11 +2053,7 @@ export function Think({
           : null}
         {/* Last before the reply box, so Use all is on screen where the chat ends. */}
         {!thread.busy ? (
-          <ChangeSet
-            thread={thread}
-            writable={writable}
-            autoApply={!thread.explores && editsLand(thread.options)}
-          />
+          <ChangeSet thread={thread} writable={writable} autoApply={editsLand(thread.options)} />
         ) : null}
         {/* Pinned at the panel's foot, the thread scrolling under it, as the list's box is. */}
         <div className="think-reply-foot">
