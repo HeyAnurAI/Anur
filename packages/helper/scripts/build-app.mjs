@@ -17,9 +17,9 @@ import { shared } from "../src/shared.ts";
 
 const { values: o } = parseArgs({
   options: {
-    "map-url": { type: "string", default: "https://web-live.dbsf8wq83u08t.amplifyapp.com" },
+    "map-url": { type: "string", default: "https://web-live.dsdgo1z69t65d.amplifyapp.com" },
     identity: { type: "string" },
-    version: { type: "string", default: "0.2.0" },
+    version: { type: "string", default: "0.3.0" },
   },
 });
 
@@ -45,6 +45,7 @@ const mac = path.join(pkg, "mac");
 const sources = [
   path.join(mac, "main.swift"),
   path.join(mac, "AnurConnect.swift"),
+  path.join(mac, "Updater.swift"),
   ...readdirSync(path.join(mac, "Helper")).map((f) => path.join(mac, "Helper", f)),
 ];
 const builds = ["arm64", "x86_64"].map((arch) => {

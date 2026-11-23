@@ -13,6 +13,7 @@ mkdirSync(out, { recursive: true });
 const sources = [
   path.join(mac, "main.swift"),
   path.join(mac, "AnurConnect.swift"),
+  path.join(mac, "Updater.swift"),
   ...readdirSync(path.join(mac, "Helper")).map((f) => path.join(mac, "Helper", f)),
 ];
 const binary = path.join(out, "AnurConnect");

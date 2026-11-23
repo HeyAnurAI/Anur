@@ -48,6 +48,7 @@ final class Connect: NSObject, NSApplicationDelegate {
   private let state = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
   private let atLogin = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
   private var helper: Helper?
+  private var updater: Updater?
   /// Listening; until then there's no link to open.
   private var ready = false
   private let settings = Settings.read(mapURL: Bundle.main.object(forInfoDictionaryKey: "AnurMapURL") as? String)
@@ -104,6 +105,9 @@ final class Connect: NSObject, NSApplicationDelegate {
           self.ready = true
           self.state.title = "Waiting for your map"
           self.wake()
+          let updater = Updater(idle: { [weak self] in self?.helper?.idle ?? true })
+          self.updater = updater
+          updater.checkOnce()
         case .failure(let error):
           self.state.title = "Couldn't start: \(error)"
         }

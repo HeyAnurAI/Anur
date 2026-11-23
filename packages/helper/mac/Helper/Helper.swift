@@ -138,6 +138,8 @@ final class Helper {
   }
 
   var pageCount: Int { pages.values.filter { $0.open }.count }
+  /// No agent turn is running: the app can be swapped and reopened without losing one.
+  var idle: Bool { running.isEmpty }
 
   /// Listens on `port` (0 for any); done on the main queue. With `retry`, a
   /// port in use is tried again every 2 s, telling `taken` each time.
