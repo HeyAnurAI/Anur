@@ -20,6 +20,7 @@ import {
   usePeek,
 } from "./shared-ui.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
+import { setShareUsage, shareUsage } from "./usage.ts";
 
 function status(link: Link): string {
   switch (link.kind) {
@@ -243,10 +244,11 @@ const RAIL = 48;
 const chatWidth = (w: number) =>
   Math.round(Math.min(edits.PANEL.right.max, Math.max(edits.PANEL.right.min, w)));
 
-/** The map's less used tools, as the Mac app's ⋯ has them: the legend and the pen. */
+/** The map's less used tools, as the Mac app's ⋯ has them, and whether usage data is shared. */
 function MoreMenu({ onReport }: { onReport: () => void }) {
   const [open, setOpen] = useState(false);
   const [legend, setLegend] = useState(edits.mapLegend);
+  const [sharing, setSharing] = useState(shareUsage);
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => {
@@ -315,6 +317,20 @@ function MoreMenu({ onReport }: { onReport: () => void }) {
           >
             <span className="web-more-check" />
             Report a bug
+          </button>
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={sharing}
+            title="Sends Anur which features you use, never your map or what you type."
+            onClick={() => {
+              setShareUsage(!sharing);
+              setSharing(!sharing);
+              setOpen(false);
+            }}
+          >
+            <span className="web-more-check">{sharing ? "✓" : ""}</span>
+            Share Usage Data
           </button>
         </div>
       ) : null}

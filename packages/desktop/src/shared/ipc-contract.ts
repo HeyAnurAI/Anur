@@ -671,6 +671,8 @@ export const ipcContract = {
       commitAnur: z.boolean().nullable(),
       defaultAgent: AgentIdSchema,
       autoApply: z.boolean(),
+      /** Send usage events; on by default. */
+      shareUsage: z.boolean(),
       /** The name others see on this person's threads. */
       name: z.string(),
     }),
@@ -681,6 +683,7 @@ export const ipcContract = {
         commitAnur: z.boolean().optional(),
         defaultAgent: AgentIdSchema.optional(),
         autoApply: z.boolean().optional(),
+        shareUsage: z.boolean().optional(),
         /** Empty goes back to git's name, else the Mac's. */
         name: z.string().max(80).optional(),
       })
@@ -689,6 +692,7 @@ export const ipcContract = {
       commitAnur: z.boolean().nullable(),
       defaultAgent: AgentIdSchema,
       autoApply: z.boolean(),
+      shareUsage: z.boolean(),
       /** The name others see on this person's threads. */
       name: z.string(),
     }),

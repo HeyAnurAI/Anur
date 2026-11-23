@@ -24,6 +24,17 @@ describe("settings main acts on", () => {
     });
   });
 
+  it("share usage data unless turned off, and remember turning it off", async () => {
+    const d = dir();
+    expect((await new AppSettingsStore(d).load()).shareUsage).toBe(true);
+    const store = new AppSettingsStore(d);
+    await store.load();
+    await store.set({ shareUsage: false });
+    expect((await new AppSettingsStore(d).load()).shareUsage).toBe(false);
+    writeFileSync(path.join(d, "app-settings.json"), JSON.stringify({ shareUsage: "no" }));
+    expect((await new AppSettingsStore(d).load()).shareUsage).toBe(true);
+  });
+
   it("carry the old history switch over once", async () => {
     const d = dir();
     writeFileSync(path.join(d, "app-settings.json"), JSON.stringify({ sectionHistory: false }));

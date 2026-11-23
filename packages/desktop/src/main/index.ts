@@ -1498,10 +1498,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
       commitAnur: folder ? await commitsAnur(folder.path) : null,
       defaultAgent: appSettings.get().defaultAgent,
       autoApply: appSettings.get().autoApply,
+      shareUsage: appSettings.get().shareUsage,
       name: await personName(folder?.path ?? homedir(), appSettings.get().name),
     };
   },
-  "settings:set": async ({ commitAnur, defaultAgent, autoApply, name }, { webContentsId }) => {
+  "settings:set": async (
+    { commitAnur, defaultAgent, autoApply, shareUsage, name },
+    { webContentsId },
+  ) => {
     const folder = folders.current(webContentsId);
     if (name !== undefined) {
       await appSettings.set({ name: name.trim().slice(0, 80) || null });
@@ -1519,6 +1523,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     }
     if (defaultAgent !== undefined) await appSettings.set({ defaultAgent });
     if (autoApply !== undefined) await appSettings.set({ autoApply });
+    if (shareUsage !== undefined) await appSettings.set({ shareUsage });
     if (commitAnur !== undefined && folder?.mode === "writable") {
       await setCommitsAnur(folder.path, commitAnur);
     }
@@ -1526,6 +1531,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       commitAnur: folder ? await commitsAnur(folder.path) : null,
       defaultAgent: appSettings.get().defaultAgent,
       autoApply: appSettings.get().autoApply,
+      shareUsage: appSettings.get().shareUsage,
       name: await personName(folder?.path ?? homedir(), appSettings.get().name),
     };
   },
@@ -3280,6 +3286,7 @@ void app.whenReady().then(async () => {
       appSupport: app.getPath("userData"),
       version: app.getVersion(),
       release: isRelease,
+      enabled: () => appSettings.get().shareUsage,
       log: (message) => {
         logLine("warn", "usage", message);
       },

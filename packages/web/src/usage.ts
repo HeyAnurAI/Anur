@@ -12,6 +12,8 @@ declare const __ANUR_WEB_VERSION__: string | undefined;
 
 /** This browser's anonymous Cognito id. */
 const ID_KEY = "anur.usageIdentity";
+/** "off" once the person turns Share Usage Data off in the ⋯ menu; on otherwise. */
+const OFF_KEY = "anur.shareUsage";
 
 function read(key: string): string | null {
   try {
@@ -29,6 +31,11 @@ function write(key: string, value: string | null) {
   }
 }
 
+export const shareUsage = () => read(OFF_KEY) !== "off";
+export const setShareUsage = (on: boolean) => {
+  write(OFF_KEY, on ? null : "off");
+};
+
 // Usage events from the web map: localhost sends them as `dev`, the hosted map as `release`.
 export function startWebUsage(): Analytics & { first: boolean; reports: Reports } {
   const first = read(ID_KEY) === null;
@@ -45,6 +52,7 @@ export function startWebUsage(): Analytics & { first: boolean; reports: Reports 
     channel: local ? "dev" : "release",
     platform: "web",
     appVersion,
+    enabled: shareUsage,
     log: (message) => {
       console.warn(message);
     },
