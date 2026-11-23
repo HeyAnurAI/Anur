@@ -40,6 +40,7 @@ beforeAll(() => {
     binary,
     path.join(pkg, "mac", "main.swift"),
     path.join(pkg, "mac", "AnurConnect.swift"),
+    path.join(pkg, "mac", "Updater.swift"),
     ...swift,
   ]);
   writeFileSync(path.join(build, "shared.json"), JSON.stringify(shared()));

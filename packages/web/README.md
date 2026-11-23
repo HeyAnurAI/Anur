@@ -22,13 +22,12 @@ Threads work as on the desktop: one direction on one box, each with its own sess
 
 ## Hosting
 
-AWS Amplify Hosting (us-east-2) builds `packages/web` from the `web-live` branch with `amplify.yml`, and serves it with the headers in `customHttp.yml`. Merging to main deploys nothing: moving `web-live` to main is the deploy.
+AWS Amplify Hosting (app `map`, us-east-1, aws-anur) builds `packages/web` from the `web-live` branch with `amplify.yml`, and serves it at `https://web-live.dsdgo1z69t65d.amplifyapp.com` with the headers in `customHttp.yml`. Merging to main deploys nothing: moving `web-live` to main is the deploy.
 
 For a hosted page, start the helper with its address, as its Connect screen shows: `ANUR_MAP_URL=https://<the address> pnpm map:helper`.
 
 ## Not in the demo
 
-- Notarising and publishing Anur Connect (`apps/Anur-Connect.dmg` on spaces.hianur.com), and updating it by itself.
 - The domain.
 - Safari, and a browser on another device: both need a relay.
 - Images and drawings in boxes, proposed actions with Run, branching a thread, files and the web for the agent.
