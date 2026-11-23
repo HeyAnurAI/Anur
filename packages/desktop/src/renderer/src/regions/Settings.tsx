@@ -764,7 +764,9 @@ export function Settings({
   };
   const [pageFont, setPageFont] = useState<PageFont>(() => loadPageFont(window.localStorage));
   const [mapStyle, setMapStyle] = useState<MapStyle>(() => loadMapStyle(window.localStorage));
-  const [docView, setDocView] = useState<DocView>(() => loadDocView(window.localStorage));
+  const [docView, setDocView] = useState<DocView>(() =>
+    loadDocView(window.localStorage, folder?.path ?? null),
+  );
   const pickPageFont = (f: PageFont) => {
     setPageFont(f);
     savePageFont(window.localStorage, f);
@@ -787,8 +789,12 @@ export function Settings({
                 {folder ? "Open another folder…" : "Open a folder…"}
               </button>
             </Row>
-            <Row title="Open docs in">
-              <div className="segmented" role="radiogroup" aria-label="Open docs in">
+            <Row title={folder ? "Docs in this space open in" : "Open docs in"}>
+              <div
+                className="segmented"
+                role="radiogroup"
+                aria-label={folder ? "Docs in this space open in" : "Open docs in"}
+              >
                 {(["map", "page"] as const).map((v) => (
                   <button
                     key={v}
@@ -798,7 +804,7 @@ export function Settings({
                     className="segmented-option"
                     onClick={() => {
                       setDocView(v);
-                      saveDocView(window.localStorage, v);
+                      saveDocView(window.localStorage, v, folder?.path ?? null);
                     }}
                   >
                     {v === "map" ? "Map" : "Page"}
