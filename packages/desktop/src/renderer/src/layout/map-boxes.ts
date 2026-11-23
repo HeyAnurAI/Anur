@@ -112,6 +112,17 @@ export const labelWidth = (title: string) => {
   // The label's padding (6px a side), and a pixel so the last letter never wraps.
   return Math.min(360, Math.ceil(measurer.measureText(title).width) + 14);
 };
+/** A section box's name as drawn: measured in the app's font, else about 7.4px a letter. */
+const nameWidth = (heading: string, title: boolean) => {
+  const guess = Math.round(heading.length * (title ? 8.8 : 7.4));
+  if (typeof document === "undefined") return guess;
+  measurer ??= document.createElement("canvas").getContext("2d");
+  if (!measurer) return guess;
+  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim();
+  measurer.font = `${title ? "700 15px" : "600 13px"} ${font || "sans-serif"}`;
+  // A pixel more, so the last letter never wraps.
+  return Math.ceil(measurer.measureText(heading).width) + 1;
+};
 /**
  * A section box's size: room for its name beside the links badge, and for
  * the status chip beside the thread count on one line, so neither wraps a
@@ -125,15 +136,14 @@ export const sectionSize = (
   title = false,
 ) => {
   const base = boxSize(heading, sub);
-  // The title's name is 15px bold with 16px of padding a side; the rest 13px semibold, 12px.
-  const name = Math.round(
-    heading.length * (title ? 8.8 : 7.4) + (title ? 34 : 26) + (links > 0 ? 52 : 0),
-  );
+  // The title's name is 15px bold with 16px of padding a side; the rest 13px semibold, 12px;
+  // a 1px border each side. Measured, so the room right of the name matches the left.
+  const name = nameWidth(heading, title) + (title ? 34 : 26) + (links > 0 ? 52 : 0);
   const line = Math.round(
     26 + (status ? status.label.length * 6.6 + 24 : 0) + (sub ? sub.length * 6.8 + 8 : 0),
   );
   return {
-    w: Math.min(340, Math.max(base.w, Math.min(name, 300), line)),
+    w: Math.min(340, Math.max(Math.min(name, 300), line)),
     h: base.h + (status ? 6 : 0) + (title ? 6 : 0),
   };
 };
@@ -664,10 +674,31 @@ export function mapBoxes({
     info.delete(n.id);
   }
   const drawn = new Set(nodes.map((n) => n.id));
+  const squash = (x: string) => x.replace(/\s+/g, " ").trim().toLowerCase();
+  /** The heading a used option became, under the section it was offered on. */
+  const headingOf = (t: ThreadView): string | null => {
+    if (!t.explores) return null;
+    const { thread: from, option } = t.explores;
+    const offered = threads.find((x) => x.id === from);
+    const title = offered?.items
+      .flatMap((x) => (x.kind === "options" ? x.options : []))
+      .find((o) => o.id === option)?.title;
+    const at = offered?.path;
+    if (!title || !at) return null;
+    const s = tree.sections.find(
+      (x) =>
+        x.path.length > at.length &&
+        samePath(x.path.slice(0, at.length), at) &&
+        squash(x.path.at(-1) ?? "") === squash(title),
+    );
+    return s ? idOf(s.index) : null;
+  };
   for (const n of nodes) {
     if (n.parent === null || drawn.has(n.parent)) continue;
     const i = info.get(n.id);
-    const section = i ? idOf(i.index) : null;
+    // A thread exploring an option that's now a heading hangs off that heading.
+    const became = i?.thread ? headingOf(i.thread) : null;
+    const section = became && drawn.has(became) ? became : i ? idOf(i.index) : null;
     n.parent = section && section !== n.id ? section : null;
     if (i) i.parent = n.parent;
   }

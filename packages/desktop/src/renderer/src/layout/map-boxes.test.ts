@@ -92,6 +92,27 @@ describe("the doc map's boxes", () => {
     expect(bs.find((b) => b.id === "t:a")?.parent).toBe(pricing);
   });
 
+  it("hangs a thread exploring an option off the heading it became once used", () => {
+    const text = PLAN.replace(
+      "Free for up to 3 people.\n",
+      "Free for up to 3 people.\n\n### Option x\n\nPicked.\n",
+    );
+    const used = buildSectionTree(text, { fileName: "Launch Plan.md" });
+    const heading = used.sections.findIndex((x) => x.path.at(-1) === "Option x");
+    const bs = boxes({
+      tree: used,
+      docText: () => text,
+      threads: [
+        thread("a", PRICING, [options(["x", "y"], { used: "x" })]),
+        {
+          ...thread("b", PRICING, [options(["p", "q"])]),
+          explores: { thread: "a", option: "x" },
+        },
+      ],
+    });
+    expect(bs.find((b) => b.id === "t:b")?.parent).toBe(idOf(heading));
+  });
+
   it("makes room for the spinner on an option being explored, and only then", () => {
     const exploring = (busy: boolean) =>
       boxes({
