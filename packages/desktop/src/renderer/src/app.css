@@ -3362,6 +3362,33 @@ body.resizing * {
   color: var(--blue);
 }
 
+/* An option being explored: a small spinner before its name, so the map shows it's running. */
+.map-option-spin {
+  flex: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  /* Centred on the name's 20px line, which sits at the bottom of the option. */
+  align-self: flex-end;
+  margin-bottom: 4px;
+  border: 1.5px solid var(--blue);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: map-option-spin 0.9s linear infinite;
+}
+
+@keyframes map-option-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-option-spin {
+    animation: think-working-pulse 1.6s ease-in-out infinite;
+  }
+}
+
 .map-use {
   flex: none;
   padding: 2px 10px;

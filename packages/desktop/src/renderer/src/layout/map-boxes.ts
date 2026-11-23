@@ -735,7 +735,8 @@ export function mapBoxes({
       // An option is text on a dashed line too: its reason shows on hover.
       if (i?.kind === "option" && i.option && !i.fold) {
         i.textual = true;
-        return { ...n, w: textWidth(i.option.title, 0), h: TEXT_H };
+        // Being explored: a spinner before its name takes room too.
+        return { ...n, w: textWidth(i.option.title, 0) + (i.exploring ? 20 : 0), h: TEXT_H };
       }
       const level = i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 : 0;
       if (!i || level < 2) return n;
