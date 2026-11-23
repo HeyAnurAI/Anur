@@ -29,6 +29,7 @@ import { editorFilter } from "./editor-filter.ts";
 import { changeWithin, diffSpan, mergeOutside, putBack } from "./outside.ts";
 import { settled, track } from "./pending-saves.ts";
 import { sectionsOf } from "./sections.ts";
+import { findHighlight } from "./find/find.ts";
 import { pageTheme } from "./theme.ts";
 import {
   previewActions,
@@ -545,6 +546,7 @@ export function Page({
           ...(markdownDoc
             ? [
                 sectionFolding(doc.path),
+                findHighlight(),
                 preview.current.of(previewFor(sourceNow.current)),
                 known.current.of(knownDocs.of({ docs: docsNow.current, path: doc.path })),
               ]

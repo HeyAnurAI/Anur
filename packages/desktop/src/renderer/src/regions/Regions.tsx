@@ -477,6 +477,7 @@ export function Center({
   docNote,
   docError,
   spaceNotice = null,
+  overlay = null,
   spaceOpening = null,
   openOnMap = false,
   onOpenFolder,
@@ -508,6 +509,8 @@ export function Center({
   docError: string | null;
   /** A note about the space, shown once: a folder asked for opened as part of its space. */
   spaceNotice?: string | null;
+  /** Over the top of the page or the map, as ⌘F's bar. */
+  overlay?: ReactNode;
   /** The space this window is opening, before it's in: shown in place of the start page. */
   spaceOpening?: string | null;
   /** Docs open on the map by default: a space opening shows on the map's canvas. */
@@ -659,12 +662,16 @@ export function Center({
       ) : null}
       {page ? (
         <>
+          {overlay ? <div className="center-overlay">{overlay}</div> : null}
           {page}
           {map}
         </>
       ) : map ? (
         // The doc is away for a moment (moved, renamed, reopening): the map stays.
-        map
+        <>
+          {overlay ? <div className="center-overlay">{overlay}</div> : null}
+          {map}
+        </>
       ) : opening ? (
         <div className="page-empty">
           <p className="quiet">{opening}</p>

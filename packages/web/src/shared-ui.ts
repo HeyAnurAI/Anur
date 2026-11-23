@@ -13,3 +13,4 @@ export { Resizer } from "../../desktop/src/renderer/src/layout/Resizer.tsx";
 export { RightRail } from "../../desktop/src/renderer/src/regions/Regions.tsx";
 export { usePeek } from "../../desktop/src/renderer/src/layout/use-peek.ts";
 export { ReportBug } from "../../desktop/src/renderer/src/regions/ReportBug.tsx";
+export { FindBar } from "../../desktop/src/renderer/src/regions/FindBar.tsx";
