@@ -212,6 +212,9 @@ const senders = trustedSenders(rendererUrl);
 // Checks run in a throwaway profile.
 const isRelease = app.isPackaged && app.getName() === "Anur";
 app.setName(isRelease ? "Anur" : "Anur Dev");
+// Chromium's own guess that a window is covered (MacWebContentsOcclusion) marked Anur's
+// windows hidden while macOS showed them, so clicks drew nothing for seconds: go by macOS.
+app.commandLine.appendSwitch("disable-features", "MacWebContentsOcclusion");
 const sharedProfile = path.join(app.getPath("appData"), "Anur Desktop");
 /** A check run's own profile, deleted when it quits; none when checks share one. */
 const throwawayProfile =
