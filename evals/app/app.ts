@@ -511,12 +511,32 @@ export class Session {
     );
   }
 
-  pills(): Promise<string[]> {
+  /** The map's steps, as "1. Draft the email · planned". */
+  steps(): Promise<string[]> {
     return this.win.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>(".map-pill, .map-pill-group")].map((p) =>
-        p.innerText.replace(/\s+/g, " ").trim(),
-      ),
+      [...document.querySelectorAll<HTMLElement>(".map-step")].map((p) => {
+        const state =
+          ["planned", "running", "needs", "done", "failed", "stopped"].find((c) =>
+            p.classList.contains(c),
+          ) ?? "";
+        return `${p.querySelector(".map-box-name")?.textContent.trim() ?? ""} · ${state}`;
+      }),
     );
+  }
+
+  /** Hover a box or a step and press one of its buttons (Do it, Skip, Fact-check). */
+  async press(box: string | RegExp, button: string, nth = 0): Promise<boolean> {
+    await this.win.mouse.move(5, 5);
+    const el = this.win.locator(".map-box, .map-step", { hasText: box }).nth(nth);
+    if ((await el.count()) === 0) return false;
+    await el.hover();
+    await this.win.waitForTimeout(400);
+    // Only the hovered box shows its buttons.
+    const b = this.win.locator(".map-acts button:visible", { hasText: button }).first();
+    if ((await b.count()) === 0) return false;
+    await b.click();
+    await this.win.waitForTimeout(2500);
+    return true;
   }
 
   /** Where a section's box is on the map, in map units (not moved by Fit or zoom). */
@@ -555,7 +575,7 @@ export class Session {
   overlaps(): Promise<string[]> {
     return this.win.evaluate(() => {
       const els = [
-        ...document.querySelectorAll<HTMLElement>(".map-box, .map-option, .map-pill, .map-fold"),
+        ...document.querySelectorAll<HTMLElement>(".map-box, .map-option, .map-fold"),
       ].filter((e) => e.offsetParent !== null);
       const rects = els.map((e) => ({
         r: e.getBoundingClientRect(),

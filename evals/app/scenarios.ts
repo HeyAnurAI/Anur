@@ -246,70 +246,59 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     name: "plans",
-    about: "Three planned actions with Run all, then two more run by Do it",
+    about: "Three planned steps run by Do it on their box, then a skipped one stays off the run",
     async run(s, check) {
       await s.newThread("Launch steps");
       await s.ask(
         "Turn these launch steps into three actions I can run: draft the beta email, write the FAQ, and draft the two community posts, each as a note in this folder, not in Gmail or any other service. Don't do them yet.",
       );
+      const planned = await s.steps();
       check(
         "planned",
-        (await s.pills()).some((p) => /3 planned/.test(p)),
-        "Three actions show as planned",
-        await s.pills(),
+        planned.length === 3 && planned.every((p, i) => p.startsWith(`${String(i + 1)}. `)),
+        "Three numbered steps show under the box",
+        planned,
       );
-      await s.click(".map-pill-group button", "Run all");
+      const docsBefore = (await s.docs()).length;
+      await s.press("Launch steps", "Do it");
       await s.shot("running");
-      const running = await s.pills();
-      check(
-        "next",
-        running.filter((p) => / Next$/.test(p)).length === 2,
-        "The two after the first say Next",
-        running,
+      const running = await s.win.evaluate(() =>
+        [...document.querySelectorAll(".map-step .map-action-waits")].map((e) => e.textContent),
       );
+      check("next", running.length === 2, "The two after the first say Next", running);
       await s.idle();
       await s.shot("ran");
       check(
-        "run-all-done",
-        (await s.pills()).some((p) => /3 done/.test(p)),
-        "Run all runs all three in turn",
-        await s.pills(),
+        "all-done",
+        (await s.steps()).filter((p) => p.endsWith("· done")).length === 3,
+        "Do it on the box runs all three in turn",
+        await s.steps(),
       );
-      const made = (await s.docs()).length - 1;
-      check(
-        "run-all-docs",
-        made === 3,
-        "Each action makes its doc beside the plan",
-        await s.docs(),
-      );
-
+      const made = (await s.docs()).length - docsBefore;
+      check("docs", made === 3, "Each step makes its doc beside the plan", await s.docs());
       await s.newThread("Launch steps");
       await s.ask(
         "Plan two more actions here: a launch-day checklist note and a thank-you email draft for beta flats, each as a note in this folder, not in Gmail or any other service. Don't do them yet.",
       );
-      await s.click("aside.right-sidebar .think-back", /.*/);
+      const skipped = await s.press("thank-you", "Skip");
+      check("skip", skipped, "A step can be skipped from the map");
       const builds = (await s.threads()).filter((t) => t.purpose === "build").length;
-      await s.click("aside.right-sidebar .think-actions button", "Do it");
+      await s.press("Launch steps", "Do it");
       await s.idle();
       await s.shot("built");
-      check(
-        "build-runs-plan",
-        (await s.pills()).some((p) => /5 done/.test(p)),
-        "Do it runs the section's planned actions",
-        await s.pills(),
-      );
       const after = (await s.threads()).filter((t) => t.purpose === "build");
       check(
-        "no-free-build",
-        after.length === builds + 2,
-        "It starts one Build per planned action, no free-form Build",
+        "only-kept",
+        after.length === builds + 1,
+        "Do it runs only the step left, no free-form Build",
         after.map((t) => t.title),
       );
       check(
-        "nothing-planned",
-        !(await s.pills()).some((p) => /planned|Run$/.test(p)),
-        "Nothing built is left planned",
-        await s.pills(),
+        "quiet",
+        (await s.steps()).every((p) => p.endsWith("· done")) &&
+          !(await s.steps()).some((p) => /thank/i.test(p)),
+        "Every step left is done; the skipped one is off the map",
+        await s.steps(),
       );
     },
   },
@@ -403,9 +392,9 @@ export const SCENARIOS: readonly Scenario[] = [
       await s.shot("lane");
       check(
         "lane-room",
-        (await s.pills()).length > 0 && (await s.overlaps()).length === 0,
-        "A lane under a section with cards beside it makes room too",
-        { pills: await s.pills(), overlaps: await s.overlaps() },
+        (await s.steps()).length > 0 && (await s.overlaps()).length === 0,
+        "Steps under a section with cards beside it make room too",
+        { steps: await s.steps(), overlaps: await s.overlaps() },
       );
     },
   },

@@ -383,7 +383,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       await pageSame(s, check, "page-same-3", settled);
       const beforeUse = await s.file();
       // Use for a choice, Add for a part: the card's primary button either way.
-      await s.click("aside.right-sidebar .think-offer button", /^(Use|Add)$/, 0);
+      await s.click("aside.right-sidebar .think-offer button", /^(Pick|Add)$/, 0);
       await s.win.waitForTimeout(3000);
       await s.shot("used");
       const now = await s.file();
@@ -449,8 +449,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       await pageSame(s, check, "page-same", start);
       const docsBefore = await s.docs();
-      await s.click(".map-pill-group button", "Run all");
-      await s.win.waitForTimeout(2500);
+      await s.press("Launch steps", "Do it");
       const waiting = await s.win.evaluate(() =>
         [...document.querySelectorAll(".map-action-waits")].map((e) => e.textContent),
       );
@@ -519,14 +518,14 @@ export const MAP_SCENARIOS: Scenario[] = [
       const set = (await sets(s)).at(-1);
       const pick = set?.options[1];
       const others = (set?.options ?? []).filter((o) => o !== pick).map((o) => o.title);
-      await s.click("aside.right-sidebar .think-offer button", /^(Use|Add)$/, 1);
+      await s.click("aside.right-sidebar .think-offer button", /^(Pick|Add)$/, 1);
       await s.win.waitForTimeout(3000);
       // The prices the Use put in Pricing: the page should carry them.
       const usedPrices = [
         ...section(await s.file(), "Pricing").matchAll(/£\s?\d+(?:\.\d{1,2})?/g),
       ].map((m) => m[0].replace(/\s/g, ""));
       const docsBefore = await s.docs();
-      const ran = await s.click(".map-pill button", /Run/);
+      const ran = await s.press(/^\d+\. /, "Do it");
       check("runs-after-use", ran, "After the Use it can run");
       await s.idle();
       await s.shot("ran");
@@ -663,10 +662,7 @@ export const MAP_SCENARIOS: Scenario[] = [
         "Can you organize this? Give each part we'll need to dig into its own map, in a folder, so we can go into each one in detail from here.",
       );
       // Planned as actions instead of done: run them, as a person would.
-      if (
-        (await allDocs(s)).length === before.length &&
-        (await s.click(".map-pill-group button", "Run all"))
-      )
+      if ((await allDocs(s)).length === before.length && (await s.press("Launch Plan", "Do it")))
         await s.idle();
       await s.shot("organized");
       const docs = await allDocs(s);
