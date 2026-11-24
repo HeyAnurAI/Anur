@@ -52,7 +52,7 @@ import { SectionEditor } from "../editor/section-editor.tsx";
 import type { ClickedLink } from "../editor/link-click.ts";
 import { Markdown, bodyOf } from "./Markdown.tsx";
 import { DO_TIP, FACT_TIP, PURPOSE, ThreadName } from "./ThreadList.tsx";
-import { queued, usePlanQueue } from "./plan-queue.ts";
+import { runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
 import { startupMark } from "../startup.ts";
 import { when } from "./thread-time.ts";
 import { track } from "../usage.ts";
@@ -3209,7 +3209,8 @@ function StepActs({ b, docPath, docText }: { b: Box; docPath: string; docText: (
         <ActionControl act={act} thread={b.thread} docPath={docPath} docText={docText} />
       </div>
     );
-  if (proposal && queued(queue, proposal))
+  const now = proposal ? stepNow(queue, proposal, act.waits ?? null) : null;
+  if (now?.kind === "next")
     return (
       <div className="map-acts" role="group">
         <span className="map-action-waits" title="Runs when the one before is done">
@@ -3228,10 +3229,10 @@ function StepActs({ b, docPath, docText }: { b: Box; docPath: string; docText: (
     });
   };
   // Can't run yet (a pick to make first): it says why, and can still be skipped.
-  if (act.waits)
+  if (now?.kind === "waits")
     return (
       <div className="map-acts" role="group">
-        <span className="map-action-waits" title={act.waits}>
+        <span className="map-action-waits" title={now.why}>
           Waits
         </span>
         <button
@@ -3257,8 +3258,7 @@ function StepActs({ b, docPath, docText }: { b: Box; docPath: string; docText: (
           title: act.what ?? "",
           primary: true,
           run: () => {
-            if (proposal)
-              window.dispatchEvent(new CustomEvent("anur:run-action", { detail: proposal }));
+            if (proposal) runStep(proposal);
           },
         },
         {
@@ -3295,7 +3295,6 @@ function ActionControl({
   docPath: string;
   docText: () => string;
 }) {
-  const queue = usePlanQueue();
   const say = (message: string) => {
     void anur.call("thread:send", { thread: thread.id, path: docPath, text: docText(), message });
   };
@@ -3315,28 +3314,6 @@ function ActionControl({
     </button>
   );
   switch (act.state) {
-    case "planned":
-      // Part of a plan running in order: it starts when the one before is done.
-      if (act.proposal && queued(queue, act.proposal))
-        return (
-          <span className="map-action-waits" title="Runs when the one before is done">
-            Next
-          </span>
-        );
-      if (act.waits)
-        return (
-          <span className="map-action-waits" title={act.waits}>
-            Waits
-          </span>
-        );
-      return button(
-        "Do it",
-        () => {
-          if (act.proposal)
-            window.dispatchEvent(new CustomEvent("anur:run-action", { detail: act.proposal }));
-        },
-        true,
-      );
     case "running":
       return button("■ Stop", () => {
         void anur.call("thread:stop", { thread: thread.id });

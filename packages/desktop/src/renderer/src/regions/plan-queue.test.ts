@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
-import { advance, plannedOn } from "./plan-queue.ts";
+import { advance, plannedOn, stepNow } from "./plan-queue.ts";
 
 type Item = ThreadView["items"][number];
 const LAUNCH = ["Plan", "Launch"];
@@ -95,5 +95,19 @@ describe("a plan run in order", () => {
   it("lists a section's planned actions not yet run, in order", () => {
     expect(plannedOn([plan(["b0", null, null])], LAUNCH)).toEqual(Q.slice(1));
     expect(plannedOn([plan([null])], ["Plan", "Other"])).toEqual([]);
+  });
+});
+
+describe("stepNow", () => {
+  const s = { thread: "t", action: "a" };
+  it("says Next for a step queued behind another, before any wait", () => {
+    expect(stepNow([s], s, "Pick a tier first")).toEqual({ kind: "next" });
+  });
+  it("says why a step waits, else that it's ready", () => {
+    expect(stepNow([], s, "Pick a tier first")).toEqual({
+      kind: "waits",
+      why: "Pick a tier first",
+    });
+    expect(stepNow([], s, null)).toEqual({ kind: "ready" });
   });
 });

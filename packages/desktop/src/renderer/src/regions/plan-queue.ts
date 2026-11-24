@@ -97,3 +97,21 @@ export function plannedOn(threads: readonly ThreadView[], path: readonly string[
     ),
   );
 }
+
+/** Running a step, from the map or its chat: the one way in, so both act alike. */
+export const runStep = (s: Step) => {
+  window.dispatchEvent(new CustomEvent("anur:run-action", { detail: s }));
+};
+
+/**
+ * What a planned step offers now, the same on the map and in its chat: Do it,
+ * Next while the step before it in a plan runs, or why it waits (30.26).
+ */
+export function stepNow(
+  q: readonly Step[],
+  s: Step,
+  waits: string | null,
+): { kind: "ready" } | { kind: "next" } | { kind: "waits"; why: string } {
+  if (queued(q, s)) return { kind: "next" };
+  return waits ? { kind: "waits", why: waits } : { kind: "ready" };
+}

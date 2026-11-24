@@ -23,7 +23,7 @@ import type {
 import { AGENTS, runsThreads, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { mergeLanded } from "../layout/landed-notes.ts";
-import { advance, planQueue, plannedOn, queued as inPlan, usePlanQueue } from "./plan-queue.ts";
+import { advance, planQueue, plannedOn, runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
 import { landedUndo } from "../editor/landed-undo.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { useFeatures } from "../features.ts";
@@ -1909,9 +1909,14 @@ export function Think({
                     </div>
                   ) : writable && !item.run ? (
                     (() => {
-                      const waits = inPlan(queue, { thread: thread.id, action: item.id })
-                        ? "Next: runs when the one before is done"
-                        : actionWaits(threads, thread, item.id);
+                      const step = { thread: thread.id, action: item.id };
+                      const now = stepNow(queue, step, actionWaits(threads, thread, item.id));
+                      const waits =
+                        now.kind === "next"
+                          ? "Next: runs when the one before is done"
+                          : now.kind === "waits"
+                            ? now.why
+                            : null;
                       return (
                         <div className="think-offer-actions">
                           {waits ? (
@@ -1921,7 +1926,7 @@ export function Think({
                               type="button"
                               className="think-button primary"
                               onClick={() => {
-                                void runAction(thread, item);
+                                runStep(step);
                               }}
                             >
                               {PURPOSE.build}
