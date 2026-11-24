@@ -19,6 +19,11 @@ const FIRST_CHECK_MS = 30_000;
 const SETUP_MS = 5 * 60 * 1000;
 
 const { autoUpdater } = electronUpdater;
+/**
+ * macOS installs through its own installer, which takes a downloaded update a
+ * while longer to hold. On Windows the download is the installer, ready as it lands.
+ */
+const HAS_INSTALLER = process.platform === "darwin";
 let flow: ReturnType<typeof createUpdateFlow> | null = null;
 
 /** What went wrong, in words: no connection, or the server. */
@@ -62,6 +67,11 @@ function prepare(on: { progress: (percent: number) => void; settingUp: () => voi
     };
     const downloaded = (info: { version: string; releaseNotes?: unknown }) => {
       got = { version: info.version, notes: notesFrom(info.releaseNotes) };
+      if (!HAS_INSTALLER) {
+        done();
+        resolve(got);
+        return;
+      }
       on.settingUp();
       installer.on("update-downloaded", held);
       installer.on("error", refused);
@@ -86,13 +96,15 @@ export function startUpdates(opts: {
   // The flow decides when to download; whatever it downloads installs on quit.
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
-  const oneFeed = keepOneFeed(installer).then(
-    () => true,
-    (e: unknown) => {
-      console.warn(`Anur: no local update feed: ${String(e)}`);
-      return false;
-    },
-  );
+  const oneFeed = HAS_INSTALLER
+    ? keepOneFeed(installer).then(
+        () => true,
+        (e: unknown) => {
+          console.warn(`Anur: no local update feed: ${String(e)}`);
+          return false;
+        },
+      )
+    : Promise.resolve(true);
   let preparedOnce = false;
 
   const started = createUpdateFlow(

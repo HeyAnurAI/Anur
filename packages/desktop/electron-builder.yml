@@ -59,6 +59,17 @@ mac:
             - markdown
           public.mime-type:
             - text/markdown
+# Windows: one installer that needs no administrator, into the person's own
+# account. `pnpm package:win` builds it unsigned; Windows warns before running one.
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch: x64
+nsis:
+  oneClick: true
+  perMachine: false
+  artifactName: Anur-Setup-${version}.${ext}
 publish:
   provider: generic
   url: https://spaces.hianur.com/

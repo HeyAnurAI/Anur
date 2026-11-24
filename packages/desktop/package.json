@@ -46,6 +46,7 @@
     "build": "electron-vite build",
     "start": "pnpm ensure-electron && electron-vite preview",
     "package": "electron-vite build && electron-builder --mac --dir -c.productName=\"Anur Dev\" -c.appId=ai.heyanur.anur-desktop.dev -c.extraMetadata.productName=\"Anur Dev\"",
+    "package:win": "electron-vite build && electron-builder --win -c.productName=\"Anur Dev\" -c.appId=ai.heyanur.anur-desktop.dev -c.extraMetadata.productName=\"Anur Dev\" -c.extraMetadata.name=anur-dev",
     "ensure-electron": "node node_modules/electron/install.js",
     "release": "node scripts/release.mjs",
     "test:browser": "vitest run --config vitest.browser.config.ts"

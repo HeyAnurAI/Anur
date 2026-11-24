@@ -2,6 +2,7 @@ import { THREAD_SESSION_ENV } from "@anur/system";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { AgentId } from "../shared/agents.ts";
+import { rulePath } from "./deny-rules.ts";
 
 /**
  * Each agent Anur can drive, behind one interface. The host speaks ACP to
@@ -24,6 +25,23 @@ export type Guard = {
   /** This thread's working copies, part of the agent's workspace. */
   copies: string;
 };
+
+/**
+ * How an agent starts Anur's hook: Electron itself, run as Node. On a Mac
+ * `env` sets that for the hook alone. Windows has no such program, and a hook
+ * there must be a program with no shell around it: the hook inherits the
+ * setting from the agent, which Anur started with it.
+ */
+export function hookCommand(
+  node: string,
+  script: string,
+  config: string,
+  platform: NodeJS.Platform = process.platform,
+): Guard["hook"] {
+  return platform === "win32"
+    ? { command: node, args: [script, config] }
+    : { command: "/usr/bin/env", args: ["ELECTRON_RUN_AS_NODE=1", node, script, config] };
+}
 
 export type Launch = {
   command: string;
@@ -121,6 +139,13 @@ export function kiro(opts: {
   };
 }
 
+/**
+ * A folder as a permission rule names it. Claude Code reads a Windows path
+ * in POSIX form: `C:\Users\ana` is `/c/Users/ana`.
+ */
+export const ruleDir = (dir: string, platform: NodeJS.Platform = process.platform) =>
+  rulePath(dir, platform === "win32");
+
 /** Claude Code, through its ACP adapter, run as the person's own install. */
 export function claudeCode(opts: {
   node: string;
@@ -128,7 +153,11 @@ export function claudeCode(opts: {
   adapter: string;
   adapterVersion: string;
   locate: () => Promise<{ claude: string | null; version: string | null; path: string }>;
+  /** Git for Windows' bash.exe, which a thread on Windows needs; never asked elsewhere. */
+  gitBash?: (pathEnv: string) => Promise<string | null>;
+  platform?: NodeJS.Platform;
 }): AgentAdapter {
+  const platform = opts.platform ?? process.platform;
   return {
     id: "claude-code",
     name: "Claude Code",
@@ -139,12 +168,22 @@ export function claudeCode(opts: {
         return {
           fail: "Claude Code isn't installed. Install it, sign in once in a terminal, then try again.",
         };
+      // On Windows the agent has two shells. Anur's guard reads commands as
+      // bash does, so a thread runs with Git's bash and PowerShell off.
+      const bash = platform === "win32" ? ((await opts.gitBash?.(found.path)) ?? null) : null;
+      if (platform === "win32" && !bash)
+        return {
+          fail: "Git for Windows isn't installed. A thread runs its commands in Git's shell. Install it from git-scm.com, then try again.",
+        };
       return {
         command: opts.node,
         args: [opts.adapter],
         env: {
           ...opts.nodeEnv,
           PATH: found.path,
+          ...(bash
+            ? { CLAUDE_CODE_GIT_BASH_PATH: bash, CLAUDE_CODE_USE_POWERSHELL_TOOL: "0" }
+            : {}),
           // The person's own install, not the one bundled in the adapter's SDK.
           CLAUDE_CODE_EXECUTABLE: found.claude,
           // A thread's session: the person's task hooks leave it out of their tasks.
@@ -167,7 +206,7 @@ export function claudeCode(opts: {
               permissions: {
                 // "//abs/path" is the absolute-path form of a permission rule.
                 deny: [...new Set([guard.anurDir, ...(guard.anurDirs ?? [])])].flatMap((d) =>
-                  ["Read", "Edit", "Write"].map((t) => `${t}(/${d}/**)`),
+                  ["Read", "Edit", "Write"].map((t) => `${t}(/${ruleDir(d, platform)}/**)`),
                 ),
                 additionalDirectories: [guard.copies],
               },
