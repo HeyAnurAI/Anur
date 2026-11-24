@@ -12,7 +12,6 @@ export type MapPlace = {
   selected: string;
   sides: ReadonlyMap<string, -1 | 1>;
   unfolded: ReadonlySet<string>;
-  laneOpen: ReadonlySet<string>;
 };
 
 type View = { x: number; y: number; z: number };

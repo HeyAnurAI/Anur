@@ -216,6 +216,8 @@ export const ThreadItem = z.discriminatedUnion("kind", [
     run: z.string().nullable(),
     /** The service the agent said will do it ("gmail"), so its mark shows before it runs. */
     service: z.string().nullable().optional(),
+    /** The person skipped it: off the map, and not run with the rest. */
+    skipped: z.boolean().optional(),
   }),
   /** A check of the section (15.5): each claim, its verdict and source. */
   z.object({

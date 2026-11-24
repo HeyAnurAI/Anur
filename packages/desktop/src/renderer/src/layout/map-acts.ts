@@ -13,7 +13,7 @@ export function choiceActs(b: {
 }): { use: string; explore: boolean; skip: boolean } | null {
   if (b.exploring) return null;
   return {
-    use: b.several ? "Add" : b.notPicked ? "Use instead" : "Use",
+    use: b.several ? "Add" : b.notPicked ? "Pick instead" : "Pick",
     explore: !b.explored,
     // A part can be passed over; one already skipped is only added, from its fold.
     skip: !!b.several && !b.skipped,

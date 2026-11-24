@@ -5960,83 +5960,6 @@ button.file-card-name:hover {
   text-decoration: underline;
 }
 
-.map-lane {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  z-index: 1;
-}
-
-.map-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 280px;
-  height: 26px;
-  box-sizing: border-box;
-  padding: 0 10px 0 9px;
-  border: 0;
-  border-radius: 999px;
-  font: 600 12px var(--font-ui);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.map-pill.indent {
-  margin-left: 16px;
-}
-
-.map-pill-name {
-  min-width: 0;
-}
-
-.map-pill .service-icon {
-  margin-right: 0;
-}
-
-.map-pill .map-action-go {
-  margin-left: 4px;
-  padding: 0;
-  background: transparent;
-  color: inherit;
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.map-pill .map-action-go.primary {
-  background: transparent;
-  color: inherit;
-}
-
-.map-pill.planned,
-.map-pill.stopped {
-  background: var(--hover);
-  color: var(--ink);
-}
-
-.map-pill.running {
-  background: var(--accent-wash);
-  color: var(--accent);
-}
-
-.map-pill.needs {
-  background: var(--amber-wash);
-  color: var(--amber);
-}
-
-.map-pill.failed {
-  background: #fdecec;
-  color: #b42318;
-}
-
-.map-pill.done {
-  background: var(--green-wash);
-  color: var(--green);
-}
-
 .map-peek-use {
   margin: 2px 0 6px;
   font-size: 12px;
@@ -6046,6 +5969,35 @@ button.file-card-name:hover {
   border: 1.5px dashed var(--blue);
   border-radius: 5px;
   background: var(--blue-wash);
+}
+
+.map-key.step {
+  border: 0;
+  border-bottom: 1.5px dashed var(--blue);
+  border-radius: 0;
+}
+
+.map-peek-run {
+  margin: 2px 0 6px;
+  color: var(--graphite);
+  font: 500 12px var(--font-ui);
+}
+
+.map-peek-run.done {
+  color: var(--green);
+}
+
+.map-peek-run .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.map-peek-run .link:hover {
+  text-decoration: underline;
 }
 
 .map-key.action {
@@ -7369,6 +7321,58 @@ button.file-card-name:hover {
   opacity: 0.55;
 }
 
+/* A step: blue on a dashed line as an option is, numbered; solid and quiet once run. */
+.map .map-option.textual.map-step:not(.planned) {
+  border-bottom-style: solid;
+  border-bottom-color: var(--rule);
+  color: var(--ink);
+}
+
+.map .map-step .map-box-head {
+  gap: 6px;
+}
+
+/* A run's one mark (spinner, !, ✓, ×), on its step or its section's box. */
+.map-run {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font: 700 10.5px/1 var(--font-ui);
+}
+
+.map-run[role="button"] {
+  cursor: pointer;
+}
+
+.map-run.done {
+  background: var(--green-wash);
+  color: var(--green);
+}
+
+.map-run.needs {
+  background: var(--amber-wash);
+  color: var(--amber);
+}
+
+.map-run.failed {
+  background: #fdecec;
+  color: #b42318;
+}
+
+.map-run.stopped {
+  background: var(--hover);
+  color: var(--graphite);
+}
+
+.map-run .map-option-spin {
+  align-self: center;
+  margin: 0;
+}
+
 .map-option.textual > .map-acts {
   left: 0;
   transform: translateY(calc(-100% - 4px));
@@ -7644,27 +7648,6 @@ button.file-card-name:hover {
     animation: none;
     transition: none;
   }
-}
-
-/* "▶ N planned": the fold and, beside it, Run all (30.28). */
-.map-pill-group {
-  padding-right: 4px;
-}
-
-.map-pill-fold {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.map-pill-group .map-action-go {
-  margin-left: 6px;
 }
 
 /* A planned action that can't run yet (30.26): why, on hover. */

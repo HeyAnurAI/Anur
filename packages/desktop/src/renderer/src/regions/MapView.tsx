@@ -1,10 +1,5 @@
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
-import {
-  ServiceIcon,
-  serviceByKey,
-  servicesNamed,
-  servicesUsed,
-} from "../icons/services/index.tsx";
+import { ServiceIcon, servicesUsed } from "../icons/services/index.tsx";
 import { ChevronDownIcon } from "./Icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -39,7 +34,14 @@ import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
 import { dropAmong, dropSlot, type Among } from "../layout/map-reorder.ts";
-import { keysOf, mapBoxes, type ActionState, type Box, type Pos } from "../layout/map-boxes.ts";
+import {
+  keysOf,
+  mapBoxes,
+  runMark,
+  type ActionState,
+  type Box,
+  type Pos,
+} from "../layout/map-boxes.ts";
 import { mapSkeleton } from "../layout/map-drawing.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
 import { useMapStyle } from "./map-style-pref.ts";
@@ -51,6 +53,7 @@ import { Markdown, bodyOf } from "./Markdown.tsx";
 import { DO_TIP, FACT_TIP, PURPOSE, ThreadName } from "./ThreadList.tsx";
 import { queued, usePlanQueue } from "./plan-queue.ts";
 import { startupMark } from "../startup.ts";
+import { when } from "./thread-time.ts";
 import { track } from "../usage.ts";
 
 /**
@@ -279,8 +282,6 @@ export function MapView({
   } | null>(null);
   /** Folds of made choices the person opened, to see the options passed over. */
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(came?.unfolded ?? new Set());
-  /** Lane groups ("▶ 3 planned", "✓ 2 done") the person opened. */
-  const [laneOpen, setLaneOpen] = useState<ReadonlySet<string>>(came?.laneOpen ?? new Set());
   // Branches folded on this map, remembered on this Mac: a view, never written to the doc.
   const foldKey = `anur.map-folded:${docPath}`;
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => {
@@ -782,7 +783,6 @@ export function MapView({
         docPath,
         links: features.links,
         unfolded,
-        laneOpen,
         writable,
         docText,
         sidesKept: sidesKept.current,
@@ -807,7 +807,6 @@ export function MapView({
       docPath,
       features.links,
       unfolded,
-      laneOpen,
       fontsIn,
       tidied,
       folded,
@@ -848,18 +847,6 @@ export function MapView({
   useEffect(() => {
     if (loaded && boxes.length > 0) startupMark("map drawn");
   }, [loaded, boxes.length]);
-
-  // A box's drawn height, by section index: a name that wraps makes it taller than
-  // the layout's estimate, and the lane under it must start below it.
-  const [drawnH, setDrawnH] = useState<ReadonlyMap<number, number>>(new Map());
-  useLayoutEffect(() => {
-    const els = host.current?.querySelectorAll<HTMLElement>(".map-box[data-section]") ?? [];
-    const next = new Map<number, number>();
-    for (const el of els) next.set(Number(el.dataset.section), el.offsetHeight);
-    setDrawnH((was) =>
-      was.size === next.size && [...next].every(([k, v]) => was.get(k) === v) ? was : next,
-    );
-  });
 
   const startChild = useRef(childOnOpen);
   useEffect(() => {
@@ -1082,9 +1069,8 @@ export function MapView({
       selected: keys[selected] ?? "",
       sides: sidesKept.current,
       unfolded,
-      laneOpen,
     });
-  }, [view, boxes, held, docPath, keys, selected, unfolded, laneOpen]);
+  }, [view, boxes, held, docPath, keys, selected, unfolded]);
 
   // A box asked for is brought to the middle if it's out of sight, even one already selected.
   useEffect(() => {
@@ -2184,6 +2170,33 @@ export function MapView({
                 <ChevronDownIcon />
               </span>
             </button>
+          ) : b.kind === "action" && b.act && b.thread ? (
+            <div
+              key={b.id}
+              role="button"
+              tabIndex={-1}
+              className={
+                `map-option textual map-step ${b.act.state}` +
+                (b.side === -1 ? " left" : "") +
+                (focusBox === b.id ? " selected" : "") +
+                (find ? " find-dim" : "")
+              }
+              data-peek={b.id}
+              style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
+              onPointerDown={(e) => {
+                onBoxDown(e, b);
+              }}
+            >
+              <div className="map-box-head">
+                <span className="map-box-name">
+                  {String(b.step ?? "")}. {b.heading}
+                </span>
+                {b.act.state === "planned" ? null : (
+                  <RunMark state={b.act.state} title={ACTION_STATE[b.act.state]} />
+                )}
+              </div>
+              {writable ? <StepActs b={b} docPath={docPath} docText={docText} /> : null}
+            </div>
           ) : (b.kind === "option" || b.kind === "edit") && b.option ? (
             <div
               key={b.id}
@@ -2479,6 +2492,21 @@ export function MapView({
                         </button>
                       ) : null
                     ) : null}
+                    {b.run && runMark(b.run, !!b.marks?.status) ? (
+                      <RunMark
+                        state={b.run.state}
+                        title={runSays(b.run)}
+                        warn={b.run.purpose === "check" && b.run.state === "done"}
+                        onOpen={() => {
+                          clickedAt.current = Date.now();
+                          const t = b.run?.thread.id;
+                          if (t)
+                            window.dispatchEvent(
+                              new CustomEvent("anur:open-thread", { detail: { thread: t } }),
+                            );
+                        }}
+                      />
+                    ) : null}
                     {markPick?.id === b.id ? (
                       <div
                         className={`map-mark-pick${markUp ? " up" : ""}`}
@@ -2664,145 +2692,6 @@ export function MapView({
             </button>
           );
         })}
-        {/* Each section's work, in a lane under its box (Mock 11). */}
-        {boxes.map((b) =>
-          b.lane ? (
-            <div
-              key={`lane:${b.id}`}
-              className="map-lane"
-              style={{
-                // Every lane reads down from its box's left edge, whichever side the box is on;
-                // the title's, centred in its slot, is centred under it so it stays clear of its children.
-                left: b.laneCentred ? b.x : b.x - b.w / 2 + 10,
-                ...(b.laneCentred ? { transform: "translateX(-50%)" } : {}),
-                top: b.y + Math.max(b.h, drawnH.get(b.index) ?? 0) / 2 + 6,
-              }}
-            >
-              {b.lane.map((pl) =>
-                pl.kind === "group" ? (
-                  <div key={pl.key} className={`map-pill map-pill-group ${pl.state}`}>
-                    <button
-                      type="button"
-                      className="map-pill-fold"
-                      aria-expanded={pl.open}
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                      }}
-                      onClick={() => {
-                        clickedAt.current = Date.now();
-                        setLaneOpen((o) => {
-                          const next = new Set(o);
-                          if (next.has(pl.key)) next.delete(pl.key);
-                          else next.add(pl.key);
-                          return next;
-                        });
-                      }}
-                    >
-                      <span className="map-pill-icon">{PILL_ICON[pl.state]}</span>
-                      {String(pl.count)} {pl.state}
-                      <span className={`map-chevron${pl.open ? " open" : ""}`}>
-                        <ChevronDownIcon />
-                      </span>
-                    </button>
-                    {writable && pl.ready.length > 0 ? (
-                      <button
-                        type="button"
-                        className="map-action-go primary"
-                        title={`Run all ${String(pl.count)}, each after the one before`}
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          clickedAt.current = Date.now();
-                          window.dispatchEvent(
-                            new CustomEvent("anur:run-actions", {
-                              detail: pl.planned.flatMap((it) =>
-                                it.proposal ? [it.proposal] : [],
-                              ),
-                            }),
-                          );
-                          // Open the group, so each shows as it runs.
-                          setLaneOpen((o) => new Set([...o, pl.key]));
-                        }}
-                      >
-                        ▶ Run all
-                      </button>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div
-                    key={pl.item.key}
-                    role="button"
-                    tabIndex={-1}
-                    className={`map-pill ${pl.item.state}${pl.indent ? " indent" : ""}${pl.item.waits ? " waits" : ""}`}
-                    title={pl.item.waits ?? pl.item.detail}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                    }}
-                    onClick={() => {
-                      clickedAt.current = Date.now();
-                      onSelect(b.index);
-                      const t = pl.item.proposal?.thread ?? pl.item.thread.id;
-                      window.dispatchEvent(
-                        new CustomEvent("anur:open-thread", { detail: { thread: t } }),
-                      );
-                      // A planned action: its card in the thread, as an option's is.
-                      const action = pl.item.proposal?.action;
-                      if (action)
-                        window.setTimeout(() => {
-                          window.dispatchEvent(
-                            new CustomEvent("anur:show-option", { detail: { action } }),
-                          );
-                        }, 250);
-                    }}
-                  >
-                    {pl.item.state === "planned" ? (
-                      // Planned: the service that will do it, named by the agent or by
-                      // the action's words; the plain action mark when there's none.
-                      <ServiceIcon
-                        service={
-                          serviceByKey(pl.item.service) ??
-                          servicesNamed(`${pl.item.title} ${pl.item.detail}`)[0] ??
-                          null
-                        }
-                      />
-                    ) : (
-                      <>
-                        <span className="map-pill-icon">{PILL_ICON[pl.item.state]}</span>
-                        {servicesUsed(pl.item.thread.items)
-                          .slice(0, 2)
-                          .map((sv) => (
-                            <ServiceIcon key={sv.name} service={sv} />
-                          ))}
-                      </>
-                    )}
-                    <span className="map-pill-name truncate">
-                      {pl.item.state === "running" || pl.item.state === "failed"
-                        ? `${pl.item.title}: ${pl.item.detail}`
-                        : pl.item.title}
-                    </span>
-                    {writable ? (
-                      <ActionControl
-                        act={{
-                          state: pl.item.state,
-                          tag: "BUILD",
-                          detail: pl.item.detail,
-                          ask: pl.item.ask,
-                          ...(pl.item.proposal ? { proposal: pl.item.proposal } : {}),
-                          waits: pl.item.waits ?? null,
-                        }}
-                        thread={pl.item.thread}
-                        docPath={docPath}
-                        docText={docText}
-                      />
-                    ) : null}
-                  </div>
-                ),
-              )}
-            </div>
-          ) : null,
-        )}
         <svg className={`map-ink${pen === "erase" ? " erasing" : ""}`} aria-hidden="true">
           {ink.map((st) => {
             const pts = inkPoints(st);
@@ -2929,6 +2818,24 @@ export function MapView({
               ) : null}
             </div>
             {opt ? <p className="map-peek-use quiet">{useSays(opt)}</p> : null}
+            {/* Its last Do it or Fact-check, in one line: what it made, and Do it again. */}
+            {!opt && s && b.run ? (
+              <RunLine
+                run={b.run}
+                again={
+                  writable && docPath !== FOLDER_DOC
+                    ? () => {
+                        clickedAt.current = Date.now();
+                        window.dispatchEvent(
+                          new CustomEvent("anur:map-section-action", {
+                            detail: { index: s.index, path: s.path, purpose: b.run?.purpose },
+                          }),
+                        );
+                      }
+                    : null
+                }
+              />
+            ) : null}
             {s && canEdit ? (
               // The page's own editor, reading and typing alike: a click puts the caret there.
               <PeekEditor
@@ -2962,7 +2869,7 @@ export function MapView({
         const keys = [
           { cls: "section", label: "Section", on: true },
           { cls: "choice", label: "Choice · proposed", on: has("option") || has("edit") },
-          { cls: "action", label: "Action", on: boxes.some((b) => b.lane?.length) },
+          { cls: "step", label: "Step · proposed", on: has("action") },
           {
             cls: "thread",
             label: "Thread",
@@ -2970,7 +2877,7 @@ export function MapView({
           },
         ].filter((k) => k.on);
         // The legend shows only when turned on from ⋯ (30.44); the first hint still shows.
-        if (!has("thread") && !boxes.some((b) => b.chats?.length || b.lane?.length))
+        if (!has("thread") && !has("action") && !boxes.some((b) => b.chats?.length))
           return (
             <div className="map-legend map-hint">
               Ask about a box and its thread appears here, under it.
@@ -3175,15 +3082,164 @@ function KeyBar() {
   );
 }
 
-/** Each state's mark on a lane pill (Mock 11). */
-const PILL_ICON: Record<ActionState, string> = {
-  planned: "▶",
-  running: "⟳",
-  needs: "!",
-  done: "✓",
-  failed: "×",
-  stopped: "■",
-};
+/**
+ * A run's one mark, on its section's or step's box: a spinner while it works,
+ * ! when it needs the person, ✓ done, × failed. A click opens its thread.
+ */
+function RunMark({
+  state,
+  title,
+  warn = false,
+  onOpen,
+}: {
+  state: ActionState;
+  title: string;
+  warn?: boolean;
+  onOpen?: () => void;
+}) {
+  const glyph = warn
+    ? "!"
+    : { planned: "", running: "", needs: "!", done: "✓", failed: "×", stopped: "■" }[state];
+  return (
+    <span
+      className={`map-run ${warn ? "needs" : state}`}
+      role={onOpen ? "button" : "status"}
+      aria-label={title}
+      title={title}
+      onPointerDown={(e) => {
+        if (onOpen) e.stopPropagation();
+      }}
+      onClick={(e) => {
+        if (!onOpen) return;
+        e.stopPropagation();
+        onOpen();
+      }}
+    >
+      {state === "running" && !warn ? <span className="map-option-spin" /> : glyph}
+    </span>
+  );
+}
+
+/** A section's last run in its hover card: "✓ Done 3 min ago · Plan.md ↗ · Do it again". */
+function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => void) | null }) {
+  const t = run.thread;
+  const made = t.items.flatMap((x) => (x.kind === "created" && !x.undone ? [x.doc] : []));
+  const open = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    window.dispatchEvent(new CustomEvent("anur:open-thread", { detail: { thread: t.id } }));
+  };
+  const said =
+    run.purpose === "check" && run.state === "done"
+      ? run.issues > 0
+        ? `! ${String(run.issues)} to look at`
+        : "✓ Checked"
+      : run.state === "done"
+        ? "✓ Done"
+        : run.state === "running"
+          ? "Working on it…"
+          : ACTION_STATE[run.state];
+  return (
+    <p className={`map-peek-run ${run.state}`}>
+      <button type="button" className="link" onClick={open}>
+        {said}
+        {t.startedAt ? ` ${when(t.startedAt)}` : ""}
+      </button>
+      {made.slice(0, 2).map((doc) => (
+        <span key={doc}>
+          {" · "}
+          <button
+            type="button"
+            className="link"
+            onClick={(e) => {
+              e.stopPropagation();
+              window.dispatchEvent(new CustomEvent("anur:open-path", { detail: { path: doc } }));
+            }}
+          >
+            {doc.split("/").pop()?.replace(/\.md$/i, "")} ↗
+          </button>
+        </span>
+      ))}
+      {again && run.state !== "running" && run.state !== "needs" ? (
+        <>
+          {" · "}
+          <button
+            type="button"
+            className="link"
+            onClick={(e) => {
+              e.stopPropagation();
+              again();
+            }}
+          >
+            {run.purpose === "build" ? PURPOSE.build : PURPOSE.check} again
+          </button>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+/** What a section's run mark says on hover. */
+function runSays(run: NonNullable<Box["run"]>): string {
+  const what = run.purpose === "build" ? PURPOSE.build : PURPOSE.check;
+  if (run.purpose === "check" && run.state === "done")
+    return `${what}: ${String(run.issues)} to look at`;
+  return `${what} · ${ACTION_STATE[run.state]}`;
+}
+
+/** A step's buttons on hover: Do it and Skip while planned; Stop, Approve or Retry once run. */
+function StepActs({ b, docPath, docText }: { b: Box; docPath: string; docText: () => string }) {
+  const queue = usePlanQueue();
+  const act = b.act;
+  const proposal = act?.proposal;
+  if (!act || !b.thread || act.state === "done") return null;
+  if (act.state !== "planned")
+    return (
+      <div className="map-acts" role="group">
+        <ActionControl act={act} thread={b.thread} docPath={docPath} docText={docText} />
+      </div>
+    );
+  if (proposal && queued(queue, proposal))
+    return (
+      <div className="map-acts" role="group">
+        <span className="map-action-waits" title="Runs when the one before is done">
+          Next
+        </span>
+      </div>
+    );
+  return (
+    <MapActs
+      acts={[
+        ...(act.waits
+          ? []
+          : [
+              {
+                label: PURPOSE.build,
+                title: act.what ?? "",
+                primary: true,
+                run: () => {
+                  if (proposal)
+                    window.dispatchEvent(new CustomEvent("anur:run-action", { detail: proposal }));
+                },
+              },
+            ]),
+        {
+          label: "Skip",
+          title: act.waits ?? "Take it off the plan",
+          run: () => {
+            if (!proposal) return;
+            void anur.call("thread:skip-option", {
+              thread: proposal.thread,
+              path: docPath,
+              text: docText(),
+              option: proposal.action,
+              skip: true,
+            });
+          },
+        },
+      ]}
+    />
+  );
+}
 
 const ACTION_STATE: Record<NonNullable<Box["act"]>["state"], string> = {
   planned: "Planned",
@@ -3244,7 +3300,7 @@ function ActionControl({
           </span>
         );
       return button(
-        "▶ Run",
+        "Do it",
         () => {
           if (act.proposal)
             window.dispatchEvent(new CustomEvent("anur:run-action", { detail: act.proposal }));
@@ -3296,8 +3352,8 @@ function useSays(b: Box): string {
   if (set?.kind === "options" && set.several)
     return `Add puts this under § ${section} as its own box.`;
   return heading
-    ? `Use puts this under § ${heading}, in § ${section}.`
-    : `Use replaces § ${section}'s text with this.`;
+    ? `Pick puts this under § ${heading}, in § ${section}.`
+    : `Pick replaces § ${section}'s text with this.`;
 }
 
 /**

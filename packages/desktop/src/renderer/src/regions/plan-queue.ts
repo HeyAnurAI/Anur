@@ -91,7 +91,7 @@ export function plannedOn(threads: readonly ThreadView[], path: readonly string[
     !!p && p.length === path.length && p.every((x, i) => x === path[i]);
   return threads.flatMap((t) =>
     t.items.flatMap((x) =>
-      x.kind === "proposed-action" && !x.run && same(x.path ?? t.path)
+      x.kind === "proposed-action" && !x.run && !x.skipped && same(x.path ?? t.path)
         ? [{ thread: t.id, action: x.id }]
         : [],
     ),

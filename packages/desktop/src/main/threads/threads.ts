@@ -705,6 +705,7 @@ export class Threads {
           path: l.path ?? null,
           run: ran.get(l.action) ?? null,
           service: l.service ?? null,
+          ...(skipped.has(l.action) ? { skipped: true } : {}),
         });
         continue;
       }
@@ -2831,7 +2832,7 @@ export class Threads {
     };
   }
 
-  /** anur_propose_action: a planned action on the map, for the person to ▶ Run (Mock 10). */
+  /** anur_propose_action: a numbered step under its section on the map, for the person to Do. */
   private async proposeAction(thread: string, args: unknown): Promise<ToolAnswer> {
     const live = this.live.get(thread);
     if (!live?.turn) return { error: "Actions can only be proposed during a turn." };
@@ -2890,7 +2891,7 @@ export class Threads {
     });
     await this.refresh(live.rel, live.docText, thread);
     return {
-      text: "On the map as a planned action with ▶ Run. Nothing has run; say so if you mention it.",
+      text: "On the map as a numbered step under its section, with Do it. Nothing has run; say so if you mention it.",
     };
   }
 

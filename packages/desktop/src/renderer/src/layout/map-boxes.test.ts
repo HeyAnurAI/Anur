@@ -63,7 +63,6 @@ const boxes = (over: Partial<MapInput> = {}) =>
     docPath: "Launch Plan.md",
     links: false,
     unfolded: new Set(),
-    laneOpen: new Set(),
     writable: true,
     docText: () => PLAN,
     sidesKept: new Map(),
@@ -175,20 +174,56 @@ describe("the doc map's boxes", () => {
     expect(bs.find((b) => b.id === pricing)?.chats?.map((t) => t.id)).toEqual(["a"]);
   });
 
-  it("puts planned work in the section's lane, folded when there's more than one", () => {
-    const planned = (id: string): Item => ({
+  it("draws planned work as numbered steps under its section, leaving out skipped ones", () => {
+    const planned = (id: string, skipped = false): Item => ({
       kind: "proposed-action",
       id,
       title: `Do ${id}`,
       what: id,
       path: null,
       run: null,
+      ...(skipped ? { skipped: true } : {}),
     });
-    const bs = boxes({ threads: [thread("a", PRICING, [planned("one"), planned("two")])] });
-    const section = bs.find((b) => b.id === pricing);
-    expect(section?.lane).toHaveLength(1);
-    expect(section?.lane?.[0]).toMatchObject({ kind: "group", state: "planned", count: 2 });
-    expect(section?.laneH).toBeGreaterThan(0);
+    const bs = boxes({
+      threads: [thread("a", PRICING, [planned("one"), planned("gone", true), planned("two")])],
+    });
+    const steps = bs.filter((b) => b.kind === "action");
+    expect(steps.map((b) => [b.id, b.step, b.parent])).toEqual([
+      ["a:one", 1, pricing],
+      ["a:two", 2, pricing],
+    ]);
+    expect(steps[0]?.act).toMatchObject({
+      state: "planned",
+      proposal: { thread: "a", action: "one" },
+    });
+  });
+
+  it("shows a step's run as its state, and a section's own run as one mark", () => {
+    const step: Item = {
+      kind: "proposed-action",
+      id: "one",
+      title: "Do one",
+      what: "one",
+      path: null,
+      run: "r1",
+    };
+    const ran = {
+      ...thread("r1", PRICING, []),
+      purpose: "build" as const,
+      action: { state: "running" as const, detail: "", ask: null },
+    };
+    const own = {
+      ...thread("r2", PRICING, []),
+      purpose: "build" as const,
+      action: { state: "done" as const, detail: "", ask: null },
+    };
+    const bs = boxes({ threads: [thread("a", PRICING, [step]), ran, own] });
+    expect(bs.find((b) => b.id === "a:one")?.act?.state).toBe("running");
+    expect(bs.find((b) => b.id === pricing)?.run).toMatchObject({
+      state: "done",
+      purpose: "build",
+    });
+    expect(bs.some((b) => b.id === "t:r1" || b.id === "t:r2")).toBe(false);
   });
 
   it("moves a section by its offset from the layout, its choices with it", () => {
@@ -241,7 +276,6 @@ describe("text headings and folding", () => {
       docPath: "Party.md",
       links: false,
       unfolded: new Set(),
-      laneOpen: new Set(),
       writable: true,
       docText: () => PARTY,
       sidesKept: new Map(),
