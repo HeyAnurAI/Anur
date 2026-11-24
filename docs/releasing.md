@@ -27,7 +27,9 @@ aws sso login --profile aws-anur
 
 ## Windows
 
-Windows is released apart from the Mac, by its own command, from a checkout with no changes, on a Mac or on Windows:
+Windows lives on the branch `windows`; `main` is the Mac app only and has none of its code. To bring `main`'s newer work in: `git switch windows && git merge origin/main`, settle what conflicts, run the tests on a Windows PC, then release.
+
+Windows is released apart from the Mac, by its own command, from a checkout of `windows` with no changes, on a Mac or on Windows:
 
 ```bash
 pnpm --filter @anur/desktop release:win 0.1.0
