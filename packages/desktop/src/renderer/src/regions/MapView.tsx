@@ -31,6 +31,7 @@ import {
 } from "../layout/marks.tsx";
 import { OwnerPicker } from "./OwnerPicker.tsx";
 import { choiceActs } from "../layout/map-acts.ts";
+import { foldY, lineY, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
@@ -51,7 +52,7 @@ import { EditorView } from "@codemirror/view";
 import { SectionEditor } from "../editor/section-editor.tsx";
 import type { ClickedLink } from "../editor/link-click.ts";
 import { Markdown, bodyOf } from "./Markdown.tsx";
-import { DO_TIP, FACT_TIP, PURPOSE, ThreadName } from "./ThreadList.tsx";
+import { PURPOSE, ThreadName } from "./ThreadList.tsx";
 import { runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
 import { startupMark } from "../startup.ts";
 import { when } from "./thread-time.ts";
@@ -2003,9 +2004,6 @@ export function MapView({
           lifted.add(b.id);
           break;
         }
-  type Shape = { x: number; y: number; w: number; h: number; textual?: boolean };
-  /** Where a line meets a box: its middle, or a text heading's underline. */
-  const lineY = (s: Shape) => (s.textual ? s.y + s.h / 2 : s.y);
   /** A line from parent to child: sideways, as the mind map branches; a soft S
    * from the parent's bottom to the child's top when one sits above or below. */
   const pathOf = (p: Shape, b: Shape) => {
@@ -2059,6 +2057,14 @@ export function MapView({
     ];
   };
   const edges = boxes.filter((b) => !lifted.has(b.id)).flatMap(edgeOf);
+  // Each box's children still in place, so its fold circle sits on their lines.
+  const kidsOf = new Map<string, Box[]>();
+  for (const b of boxes) {
+    if (!b.parent || lifted.has(b.id)) continue;
+    const kids = kidsOf.get(b.parent);
+    if (kids) kids.push(b);
+    else kidsOf.set(b.parent, [b]);
+  }
   const liftedEdges = [
     ...boxes.filter((b) => lifted.has(b.id)).flatMap(edgeOf),
     ...(ghost && target ? line("joining", "map-edge joining", pathOf(target, ghost)) : []),
@@ -2628,26 +2634,6 @@ export function MapView({
                   ))}
                 </div>
               ) : null}
-              {/* Do it and Fact-check on the section's box (30.32), as in Think. */}
-              {features.actions && writable && docPath !== FOLDER_DOC && renaming !== b.index ? (
-                <MapActs
-                  acts={(["build", "check"] as const).map((purpose) => ({
-                    label: PURPOSE[purpose],
-                    title: purpose === "build" ? DO_TIP : FACT_TIP,
-                    primary: purpose === "build",
-                    run: () => {
-                      clickedAt.current = Date.now();
-                      const path = tree.sections[b.index]?.path;
-                      if (!path) return;
-                      window.dispatchEvent(
-                        new CustomEvent("anur:map-section-action", {
-                          detail: { index: b.index, path, purpose },
-                        }),
-                      );
-                    },
-                  }))}
-                />
-              ) : null}
               {/* A section is just its name (Mock 10): its threads and actions hang off it. */}
               {/* One dot, on the side the box's children grow: click adds one, drag places it. */}
               {writable ? (
@@ -2670,6 +2656,7 @@ export function MapView({
         {boxes.map((b) => {
           if (!b.branch || b.side === 0 || lifted.has(b.id)) return null;
           const shut = b.branch.folded;
+          const foldX = b.x + (b.side * b.w) / 2 + b.side * 34;
           return (
             <button
               key={`fold:${b.id}`}
@@ -2679,10 +2666,7 @@ export function MapView({
               title={
                 shut ? `Show ${String(b.branch.hidden)} under ${b.heading}` : `Fold ${b.heading}`
               }
-              style={{
-                left: b.x + (b.side * b.w) / 2 + b.side * 34,
-                top: lineY(b),
-              }}
+              style={{ left: foldX, top: foldY(b, b.side, kidsOf.get(b.id) ?? [], foldX) }}
               onPointerDown={(e) => {
                 e.stopPropagation();
               }}

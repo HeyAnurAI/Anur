@@ -2859,11 +2859,6 @@ body.resizing * {
   opacity: 0.12;
 }
 
-/* No Do it or Fact-check on a box being dragged. */
-.map-box.dragging .map-acts {
-  display: none;
-}
-
 /* The dragged branch's lines, above the other boxes until it's dropped. */
 .map-edges.lifted {
   z-index: 3;
@@ -6993,9 +6988,9 @@ button.file-card-name:hover {
 }
 
 /*
- * Use and Explore on a choice, Build and Check on a section (30.32): a
- * toolbar on the box's top edge. A choice shows it while hovered or picked;
- * a section only while hovered, since one is always selected.
+ * Use and Explore on a choice, Do it and Skip on a step (30.32): a toolbar
+ * on its top edge, shown while it is hovered or picked. A section has none:
+ * its Do it and Fact-check are in its chat.
  */
 .map-acts {
   position: absolute;
@@ -7013,36 +7008,8 @@ button.file-card-name:hover {
 }
 
 .map-option:hover > .map-acts,
-.map-option.selected > .map-acts,
-.map-box:hover > .map-acts {
+.map-option.selected > .map-acts {
   display: flex;
-}
-
-/* Away from the middle, where the box's card opens: on the left side, from the box's right edge. */
-.map-box.left > .map-acts {
-  right: 12px;
-  left: auto;
-}
-
-/* A text heading is one line tall: the toolbar sits clear above it, not on its words. */
-.map-box.textual > .map-acts {
-  left: 0;
-  transform: translateY(calc(-100% - 4px));
-}
-
-/* The gap between them stays part of the heading, so the pointer reaches the toolbar. */
-.map-box.textual > .map-acts::after {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  left: 0;
-  height: 8px;
-  content: "";
-}
-
-.map-box.textual.left > .map-acts {
-  right: 0;
-  left: auto;
 }
 
 .map-act {
