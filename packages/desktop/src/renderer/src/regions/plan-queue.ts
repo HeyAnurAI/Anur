@@ -3,7 +3,7 @@ import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import { actionWaits } from "./action-waits.ts";
 
 /**
- * A plan run in order (Run all, or Build this section on a section with
+ * A plan run in order (Run all, or Do it on a section with
  * planned actions): each action starts when the one before it is done.
  */
 export type Step = { thread: string; action: string };

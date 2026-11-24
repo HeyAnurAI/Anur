@@ -990,7 +990,7 @@ export class Threads {
     // An action: Anur writes what it asks for; the person's words ride along.
     const note = message === "-" ? "" : message.trim();
     const shown = purpose
-      ? `${purpose === "build" ? "Build" : "Check"} this section${note ? `: ${note}` : ""}`
+      ? `${purpose === "build" ? "Do it" : "Fact-check"}${note ? `: ${note}` : ""}`
       : explore?.shown;
     if (purpose) message = actionPrompt(purpose, name, note);
     this.picked.set(thread, agent ?? this.d.defaultAgent());
@@ -1215,7 +1215,8 @@ export class Threads {
       const first = said.findIndex((l) => l.role === "person");
       if (purpose && first >= 0) {
         const m = said[first];
-        const note = m?.text.replace(/^(Build|Check) this section:? ?/, "") ?? "";
+        const note =
+          m?.text.replace(/^((Build|Check) this section|Do it|Fact-check):? ?/, "") ?? "";
         const name = at.tree.sections[index]?.path.at(-1) ?? "";
         if (m) said[first] = { ...m, text: actionPrompt(purpose, name, note) };
       }

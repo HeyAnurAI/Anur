@@ -897,7 +897,7 @@ export function Think({
       if (!ok) planQueue.set([]);
     });
   }, [queue, threads, runAction]);
-  /** Build this section: a section with planned actions runs them in order; else a Build as before. */
+  /** Do it: a section with planned actions runs them in order; else a Build as before. */
   const build = useCallback(
     (on?: { index: number; path: string[] }) => {
       const at = on ?? section;
