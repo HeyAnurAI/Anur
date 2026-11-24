@@ -666,7 +666,9 @@ async function syncAgent(id: AgentId, on: boolean): Promise<void> {
   // Not installed yet: nothing to put Anur into; the next launch after it is installed does.
   if (!(await claudeSkill.status()).claude) return;
   if (!(await claudeSkill.state()).added) await claudeSkill.add();
-  if (!(await taskHooks.status()).added) await taskHooks.add();
+  // The task hooks are a shell script Claude Code runs itself, and on Windows
+  // it has no shell they can count on, so they stay off there.
+  if (process.platform !== "win32" && !(await taskHooks.status()).added) await taskHooks.add();
 }
 
 /** Agents whose choices were read this run; once per run is enough. */
@@ -3469,7 +3471,12 @@ app.on("will-quit", (event) => {
       console.error("Anur couldn't finish cleaning up before quitting:", e);
     })
     .finally(() => {
-      if (throwawayProfile) rmSync(throwawayProfile, { recursive: true, force: true });
+      // Windows won't remove a folder this process still holds open; the exit comes either way.
+      try {
+        if (throwawayProfile) rmSync(throwawayProfile, { recursive: true, force: true });
+      } catch {
+        // Left in the temp folder, which the system clears.
+      }
       app.exit(0);
     });
 });

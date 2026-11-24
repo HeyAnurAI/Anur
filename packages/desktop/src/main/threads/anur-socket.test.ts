@@ -4,7 +4,7 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AnurSocket } from "./anur-socket.ts";
+import { AnurSocket, socketPath } from "./anur-socket.ts";
 import { readSection } from "./threads.ts";
 
 const DOC = `# Notifications
@@ -63,6 +63,13 @@ const ask = (path: string, line: object) =>
   });
 
 describe("Anur's tool socket", () => {
+  it("is a file in its folder, and on Windows a pipe with a name of its own", () => {
+    expect(socketPath("/tmp/anur-x", "darwin")).toBe(path.join("/tmp/anur-x", "s"));
+    const pipe = socketPath("C:\\Temp\\anur-x", "win32");
+    expect(pipe).toMatch(/^\\\\\.\\pipe\\anur-[0-9a-f]{24}$/);
+    expect(socketPath("C:\\Temp\\anur-x", "win32")).not.toBe(pipe);
+  });
+
   it("answers a token it gave out, and refuses any other", async () => {
     socket = new AnurSocket(await mkdtemp(path.join(tmpdir(), "anur-s-")));
     await socket.start();

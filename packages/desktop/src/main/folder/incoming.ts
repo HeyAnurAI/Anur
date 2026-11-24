@@ -93,7 +93,7 @@ export async function resolveIncoming(
       }
     } catch {
       // Not an address; a plain path, perhaps.
-      if (line.startsWith("/") && (await exists(line))) paths.push(line);
+      if (path.isAbsolute(line) && (await exists(line))) paths.push(line);
     }
   }
   if (paths.length) return { paths: [...new Set(paths)], text: null };

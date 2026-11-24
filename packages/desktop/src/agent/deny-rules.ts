@@ -12,6 +12,17 @@ import path from "node:path";
  * `x` or `./x` relative to the working folder; patterns are gitignore-style.
  */
 
+/**
+ * A path in the form Claude Code's rules use everywhere: "/" between parts,
+ * and on Windows `/c/Users/ana` for `C:\Users\ana`.
+ */
+export function rulePath(p: string, windows = path.sep === "\\"): string {
+  if (!windows) return p;
+  const drive = /^([a-zA-Z]):[\\/]*(.*)$/.exec(p);
+  const rest = (drive?.[2] ?? p).replace(/\\/g, "/");
+  return drive?.[1] ? `/${drive[1].toLowerCase()}/${rest}` : rest;
+}
+
 export type DenyRule = {
   /** "read" for Read rules; "edit" for Edit and Write rules, which cover every edit tool. */
   kind: "read" | "edit";
@@ -40,7 +51,7 @@ export function denyRulesOf(
         : p.startsWith("/")
           ? path.join(opts.project, p.slice(1))
           : path.join(opts.cwd, p.replace(/^\.\//, ""));
-    return [{ kind: m[1] === "Read" ? "read" : "edit", rule: raw.trim(), pattern: abs }];
+    return [{ kind: m[1] === "Read" ? "read" : "edit", rule: raw.trim(), pattern: rulePath(abs) }];
   });
 }
 
@@ -72,5 +83,6 @@ export function denies(
   kind: "read" | "edit",
   docAbs: string,
 ): DenyRule | null {
-  return rules.find((r) => r.kind === kind && patternRegExp(r.pattern).test(docAbs)) ?? null;
+  const doc = rulePath(docAbs);
+  return rules.find((r) => r.kind === kind && patternRegExp(r.pattern).test(doc)) ?? null;
 }
