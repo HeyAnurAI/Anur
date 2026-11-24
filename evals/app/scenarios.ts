@@ -293,7 +293,13 @@ export const SCENARIOS: readonly Scenario[] = [
         [...document.querySelectorAll(".tab-title")].map((e) => e.textContent.trim()),
       );
       check("opens-made", tabs.includes(note), "The note's link opens that note", { note, tabs });
-      await s.click(".tab-title", "Launch Plan");
+      // The note may open in the plan's own tab: open the plan again.
+      await s.win.evaluate(() => {
+        window.dispatchEvent(
+          new CustomEvent("anur:open-path", { detail: { path: "Launch Plan.md" } }),
+        );
+      });
+      await s.win.waitForTimeout(2000);
       await s.win.mouse.move(5, 5);
       await s.win.locator(".map-step").first().hover();
       await s.win.waitForTimeout(1200);
