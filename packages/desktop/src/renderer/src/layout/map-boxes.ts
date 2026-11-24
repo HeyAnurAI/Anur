@@ -185,12 +185,14 @@ export const textWidth = (heading: string, links: number) => {
 export type ActionState = "planned" | "running" | "needs" | "done" | "failed" | "stopped";
 
 /**
- * Whether a section's run shows a mark: while it works, waits or failed;
- * once done, a ✓ only where the heading has no status of its own, and a
- * Fact-check only when something didn't hold.
+ * Whether a section's run shows a mark of its own. A Do it sets the box's
+ * status instead; only a run waiting on the person, or a Fact-check that
+ * found something, shows beside it.
  */
-export const runMark = (run: Box["run"], status: boolean) =>
-  !!run && (run.state !== "done" || (run.purpose === "build" ? !status : run.issues > 0));
+export const runMark = (run: Box["run"]) =>
+  !!run &&
+  (run.state === "needs" || (run.purpose === "check" && run.state === "done" && run.issues > 0));
+
 /** A line of Markdown as plain words, for a box's second line. */
 export const plainLine = (text: string) =>
   (text.split("\n").find((l) => l.trim() && !/^\s*(#|\||```)/.test(l)) ?? "")
@@ -714,7 +716,7 @@ export function mapBoxes({
   const marksRoom = (n: MapNode) => {
     const i = info.get(n.id);
     const m = i?.kind === "section" && n.parent !== null ? marks[n.id] : undefined;
-    const ran = runMark(i?.run, !!m?.status);
+    const ran = runMark(i?.run);
     if (!i || ((!m || (!m.status && !m.owner)) && !ran)) return n;
     if (m) i.marks = m;
     const extra =

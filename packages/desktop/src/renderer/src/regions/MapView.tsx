@@ -15,6 +15,7 @@ import type {
   PreviewView,
   ThreadView,
 } from "../../../shared/ipc-contract.ts";
+import type { SectionStatus } from "@anur/core";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { addedInDoc } from "../layout/added-in-doc.ts";
@@ -2191,8 +2192,13 @@ export function MapView({
                 <span className="map-box-name">
                   {String(b.step ?? "")}. {b.heading}
                 </span>
-                {b.act.state === "planned" ? null : (
-                  <RunMark state={b.act.state} title={ACTION_STATE[b.act.state]} />
+                {b.act.state === "planned" ? null : b.act.state === "needs" ? (
+                  <RunMark state="needs" title={ACTION_STATE.needs} />
+                ) : (
+                  // The status a box would show for the same: one set of icons on the map.
+                  <span className="map-step-status" title={ACTION_STATE[b.act.state]}>
+                    <StatusIcon status={STEP_STATUS[b.act.state]} />
+                  </span>
                 )}
               </div>
               {writable ? <StepActs b={b} docPath={docPath} docText={docText} /> : null}
@@ -2492,7 +2498,7 @@ export function MapView({
                         </button>
                       ) : null
                     ) : null}
-                    {b.run && runMark(b.run, !!b.marks?.status) ? (
+                    {b.run && runMark(b.run) ? (
                       <RunMark
                         state={b.run.state}
                         title={runSays(b.run)}
@@ -2737,22 +2743,16 @@ export function MapView({
         />
       ) : null}
       {(() => {
-        // An action: what it will do, or what its thread last said it did.
+        // A step: what it will do; once run, one line of what it made (the rest is in its chat).
         const act = peek ? byId.get(peek) : undefined;
         if (act?.kind === "action" && act.act && act.thread && !drag && !linking) {
-          const said = act.thread.items.findLast((x) => x.kind === "message" && x.role === "agent");
-          const body =
-            act.act.state === "planned"
-              ? (act.act.what ?? "")
-              : said?.kind === "message"
-                ? said.text
-                : "";
           const r = host.current?.getBoundingClientRect();
           const x = peekX(act, r?.width);
           const y = Math.max(
             8,
             Math.min((act.y - act.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60),
           );
+          const ran = act.act.state !== "planned";
           return (
             <div
               className="map-peek"
@@ -2760,11 +2760,15 @@ export function MapView({
               role="note"
               aria-label={act.heading}
             >
-              <div className="map-peek-name">
-                {act.act.tag === "CHECK" ? PURPOSE.check : PURPOSE.build} ·{" "}
-                {ACTION_STATE[act.act.state]}: {act.heading}
-              </div>
-              {body ? <Markdown text={body} /> : <p className="quiet">Nothing said yet.</p>}
+              <div className="map-peek-name">{act.heading}</div>
+              {ran ? (
+                <RunLine
+                  run={{ state: act.act.state, purpose: "build", thread: act.thread, issues: 0 }}
+                  again={null}
+                />
+              ) : act.act.what ? (
+                <Markdown text={act.act.what} />
+              ) : null}
             </div>
           );
         }
@@ -3132,51 +3136,58 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
     run.purpose === "check" && run.state === "done"
       ? run.issues > 0
         ? `! ${String(run.issues)} to look at`
-        : "✓ Checked"
+        : "Checked"
       : run.state === "done"
-        ? "✓ Done"
+        ? "Done"
         : run.state === "running"
           ? "Working on it…"
           : ACTION_STATE[run.state];
   return (
     <p className={`map-peek-run ${run.state}`}>
-      <button type="button" className="link" onClick={open}>
+      <button type="button" className="link" onClick={open} title="Open its chat">
+        {run.purpose === "build" && run.state !== "needs" ? (
+          <StatusIcon status={STEP_STATUS[run.state === "planned" ? "running" : run.state]} />
+        ) : null}
         {said}
         {t.startedAt ? ` ${when(t.startedAt)}` : ""}
       </button>
       {made.slice(0, 2).map((doc) => (
-        <span key={doc}>
-          {" · "}
-          <button
-            type="button"
-            className="link"
-            onClick={(e) => {
-              e.stopPropagation();
-              window.dispatchEvent(new CustomEvent("anur:open-path", { detail: { path: doc } }));
-            }}
-          >
-            {doc.split("/").pop()?.replace(/\.md$/i, "")} ↗
-          </button>
-        </span>
+        <button
+          key={doc}
+          type="button"
+          className="link made"
+          title={`Open ${doc}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            window.dispatchEvent(new CustomEvent("anur:open-path", { detail: { path: doc } }));
+          }}
+        >
+          {doc.split("/").pop()?.replace(/\.md$/i, "")} ↗
+        </button>
       ))}
       {again && run.state !== "running" && run.state !== "needs" ? (
-        <>
-          {" · "}
-          <button
-            type="button"
-            className="link"
-            onClick={(e) => {
-              e.stopPropagation();
-              again();
-            }}
-          >
-            {run.purpose === "build" ? PURPOSE.build : PURPOSE.check} again
-          </button>
-        </>
+        <button
+          type="button"
+          className="link"
+          onClick={(e) => {
+            e.stopPropagation();
+            again();
+          }}
+        >
+          {run.purpose === "build" ? PURPOSE.build : PURPOSE.check} again
+        </button>
       ) : null}
     </p>
   );
 }
+
+/** A step's state as the status a box would show for it. */
+const STEP_STATUS: Record<Exclude<ActionState, "planned" | "needs">, SectionStatus> = {
+  running: "in_progress",
+  done: "done",
+  failed: "blocked",
+  stopped: "pending",
+};
 
 /** What a section's run mark says on hover. */
 function runSays(run: NonNullable<Box["run"]>): string {

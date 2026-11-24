@@ -276,6 +276,42 @@ export const SCENARIOS: readonly Scenario[] = [
       );
       const made = (await s.docs()).length - docsBefore;
       check("docs", made === 3, "Each step makes its doc beside the plan", await s.docs());
+      // How a ran step and its box look hovered.
+      await s.win.mouse.move(5, 5);
+      await s.win.locator(".map-step").first().hover();
+      await s.win.waitForTimeout(1200);
+      await s.shot("hover-step");
+      // Its line's two kinds of link: the note it made, and its chat.
+      const note = await s.win.evaluate(
+        () =>
+          document.querySelector(".map-peek-run .link.made")?.textContent.replace("↗", "").trim() ??
+          "",
+      );
+      await s.win.locator(".map-peek-run .link.made").first().click();
+      await s.win.waitForTimeout(1500);
+      const tabs = await s.win.evaluate(() =>
+        [...document.querySelectorAll(".tab-title")].map((e) => e.textContent.trim()),
+      );
+      check("opens-made", tabs.includes(note), "The note's link opens that note", { note, tabs });
+      await s.click(".tab-title", "Launch Plan");
+      await s.win.mouse.move(5, 5);
+      await s.win.locator(".map-step").first().hover();
+      await s.win.waitForTimeout(1200);
+      await s.win.locator(".map-peek-run .link").first().click();
+      await s.win.waitForTimeout(1500);
+      const title = await s.win.evaluate(
+        () => document.querySelector("aside.right-sidebar .think-title")?.textContent ?? "",
+      );
+      check("opens-chat", /^Do it/.test(title), "Its first words open its chat", title);
+      await s.win.mouse.move(5, 5);
+      await s.win.locator(".map-box", { hasText: "Launch steps" }).first().hover();
+      await s.win.waitForTimeout(1200);
+      await s.shot("hover-box");
+      check(
+        "status-done",
+        (await s.win.locator(".map-box.is-done", { hasText: "Launch steps" }).count()) > 0,
+        "The box's own status turns Done once its steps are done",
+      );
       await s.newThread("Launch steps");
       await s.ask(
         "Plan two more actions here: a launch-day checklist note and a thank-you email draft for beta flats, each as a note in this folder, not in Gmail or any other service. Don't do them yet.",

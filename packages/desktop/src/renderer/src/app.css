@@ -5978,6 +5978,9 @@ button.file-card-name:hover {
 }
 
 .map-peek-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   margin: 2px 0 6px;
   color: var(--graphite);
   font: 500 12px var(--font-ui);
@@ -5988,12 +5991,24 @@ button.file-card-name:hover {
 }
 
 .map-peek-run .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
   padding: 0;
+  line-height: 20px;
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+/* A dot between the line's parts. */
+.map-peek-run .link + .link::before {
+  margin: 0 6px;
+  color: var(--graphite);
+  content: "·";
 }
 
 .map-peek-run .link:hover {
@@ -7366,6 +7381,12 @@ button.file-card-name:hover {
 .map-run.stopped {
   background: var(--hover);
   color: var(--graphite);
+}
+
+.map-step-status {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
 }
 
 .map-run .map-option-spin {
