@@ -644,8 +644,8 @@ export function MapView({
   const fitAll = useRef(false);
   /** A section just made by Tab or Enter: named next, and removed if left untouched (mock 8). */
   const freshNew = useRef<{ path: string[]; armed: boolean } | null>(null);
-  /** Tab or Enter pressed while naming: the section to add next, once the name has landed. */
-  const nextAdd = useRef<{ key: "Tab" | "Enter"; at: number; wait: boolean } | null>(null);
+  /** Tab pressed while naming: the child to add next, once the name has landed. */
+  const nextAdd = useRef<{ key: "Tab"; at: number; wait: boolean } | null>(null);
   const [freshIndex, setFreshIndex] = useState<number | null>(null);
   /** Set by Escape so the blur that follows doesn't save the name. */
   const cancelRename = useRef(false);
@@ -1725,7 +1725,7 @@ export function MapView({
     }
   };
 
-  // A name typed, then Tab or Enter: the next section goes in once the name is in the doc.
+  // A name typed, then Tab: the child goes in once the name is in the doc.
   useEffect(() => {
     const next = nextAdd.current;
     if (!next?.wait) return;
@@ -2450,10 +2450,11 @@ export function MapView({
                     }}
                     onKeyDown={(e) => {
                       e.stopPropagation();
-                      // Enter or Tab names it and goes on, as in Miro: Tab to a child, Enter to a sibling.
+                      // Enter keeps the name and nothing more; Tab keeps it and goes on to a child.
                       if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
                         e.preventDefault();
-                        nextAdd.current = { key: e.key, at: b.index, wait: false };
+                        if (e.key === "Tab")
+                          nextAdd.current = { key: "Tab", at: b.index, wait: false };
                         e.currentTarget.blur();
                         return;
                       }
