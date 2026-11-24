@@ -2740,7 +2740,6 @@ body.resizing * {
   min-height: 0;
   overflow: hidden;
   outline: none;
-  cursor: grab;
   /*
    * Warm paper with dots that are part of the map: they move as it is panned
    * and grow as it is zoomed (the view sets --map-zoom and where they start),
@@ -2758,8 +2757,39 @@ body.resizing * {
   user-select: none;
 }
 
-.map:active {
+/* Space held: a drag moves the map; without it, a drag on empty map draws a selection box. */
+.map.space-pan {
+  cursor: grab;
+}
+
+.map.space-pan:active {
   cursor: grabbing;
+}
+
+/* The selection box dragged out on empty map: the sections it touches are picked together. */
+.map-marquee {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--blue);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* On the copy that follows the pointer: how many sections move together. */
+.map-carried-count {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: var(--blue);
+  color: var(--sheet);
+  font: 600 11px/18px var(--font-ui);
+  text-align: center;
 }
 
 .map-world {

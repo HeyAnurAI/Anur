@@ -35,6 +35,7 @@ import { foldY, lineY, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
+import { branches, tops, touched } from "../layout/map-group.ts";
 import { landingAt, type Landing } from "../layout/map-landing.ts";
 import {
   keysOf,
@@ -503,10 +504,24 @@ export function MapView({
    */
   const [carry, setCarry] = useState<{
     id: string;
+    /** The sections that move: the one dragged, or each of several picked together. */
+    ids: readonly string[];
     x: number;
     y: number;
     landing: Landing | null;
   } | null>(null);
+  /** Sections picked together, by box id, with a box dragged out on empty map: they move and go together. */
+  const [group, setGroup] = useState<ReadonlySet<string>>(() => new Set());
+  /** That box while it is dragged out, in the map's own units. */
+  const [marquee, setMarquee] = useState<{
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+  } | null>(null);
+  /** Space held: a drag on empty map moves the map, as the trackpad does. */
+  const spaceDown = useRef(false);
+  const [spacePan, setSpacePan] = useState(false);
   /** A section cut with ⌘X: it moves, threads and all, where ⌘V is pressed. */
   const [cutId, setCutId] = useState<string | null>(null);
   /** Naming a new box: where it goes, and its parent when it was drawn from a box. */
@@ -586,10 +601,11 @@ export function MapView({
         kind: "moves";
         before: Record<string, Pos | null>;
         after: Record<string, Pos | null>;
-        /** A reorder: the page's edit goes with the move, as one step. */
-        doc?: boolean;
+        /** A reorder: the page's edits go with the move, as one step; how many. */
+        doc?: number;
       }
-    | { kind: "doc" };
+    /** Edits to the page, `times` of them when several boxes went as one step. */
+    | { kind: "doc"; times?: number };
   const done = useRef<Step[]>([]);
   const undone = useRef<Step[]>([]);
   const record = (step: Step) => {
@@ -1251,7 +1267,11 @@ export function MapView({
     });
     save(positions, why);
   };
-  const moveBoxes = (positions: Record<string, Pos | null>, doc = false, tidy = false) => {
+  const moveBoxes = (
+    positions: Record<string, Pos | null>,
+    doc: boolean | number = false,
+    tidy = false,
+  ) => {
     noteAction(
       tidy
         ? "Tidy"
@@ -1260,9 +1280,12 @@ export function MapView({
           : `Move ${String(Object.keys(positions).length)} box(es)`,
     );
     const before = Object.fromEntries(Object.keys(positions).map((id) => [id, moved[id] ?? null]));
-    record({ kind: "moves", before, after: positions, doc });
+    record({ kind: "moves", before, after: positions, doc: Number(doc) });
     place(positions, tidy ? "tidy" : "move");
   };
+  /** How many of the page's edits a step holds: each is taken back or redone with it. */
+  const pageEdits = (step: Step) =>
+    step.kind === "moves" ? (step.doc ?? 0) : step.kind === "doc" ? (step.times ?? 1) : 0;
   const undo = () => {
     noteAction("Undo");
     const step = done.current.pop();
@@ -1276,7 +1299,7 @@ export function MapView({
       return;
     }
     if (step.kind === "moves") place(step.before, "undo");
-    if (step.kind !== "moves" || step.doc) onUndo();
+    for (let n = pageEdits(step); n > 0; n--) onUndo();
   };
   const redo = () => {
     noteAction("Redo");
@@ -1291,10 +1314,12 @@ export function MapView({
       return;
     }
     if (step.kind === "moves") place(step.after, "undo");
-    if (step.kind !== "moves" || step.doc) onRedo();
+    for (let n = pageEdits(step); n > 0; n--) onRedo();
   };
 
-  // Background: drag to pan.
+  // Empty map: a drag draws a selection box, and the sections it touches are
+  // picked together (as on Living Map). The map itself moves with the trackpad,
+  // or with a drag while Space is held.
   const onBackgroundDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || e.target !== e.currentTarget || !view) return;
     host.current?.focus();
@@ -1305,19 +1330,81 @@ export function MapView({
     } catch {
       // A pointer that is already gone.
     }
+    if (spaceDown.current) {
+      const move = (ev: PointerEvent) => {
+        userMoved.current = true;
+        setView((v) =>
+          v ? { ...v, x: start.vx + ev.clientX - start.x, y: start.vy + ev.clientY - start.y } : v,
+        );
+      };
+      const up = () => {
+        el.removeEventListener("pointermove", move);
+        el.removeEventListener("pointerup", up);
+        el.removeEventListener("pointercancel", up);
+      };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up);
+      el.addEventListener("pointercancel", up);
+      return;
+    }
+    const from = toWorld(start.x, start.y);
+    let far = false;
+    let hit: string[] = [];
     const move = (ev: PointerEvent) => {
-      userMoved.current = true;
-      setView((v) =>
-        v ? { ...v, x: start.vx + ev.clientX - start.x, y: start.vy + ev.clientY - start.y } : v,
-      );
+      // Within four pixels on screen it is still a click, at any zoom.
+      if (!far && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
+      far = true;
+      const to = toWorld(ev.clientX, ev.clientY);
+      const box = { x0: from.x, y0: from.y, x1: to.x, y1: to.y };
+      hit = touched(boxes, box);
+      setMarquee(box);
+      setGroup(new Set(hit));
     };
     const up = () => {
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+      setMarquee(null);
+      // A click on empty map lets go of them all; one box in the selection box is picked the usual way.
+      const one = hit.length === 1 ? boxes.find((b) => b.id === hit[0]) : undefined;
+      if (far && one) {
+        picked.current = null;
+        clickedAt.current = Date.now();
+        onSelect(one.index);
+      }
+      if (!far || hit.length < 2) setGroup(new Set());
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
   };
+
+  // Space held on the map: the pointer drags the map, not a selection box.
+  useEffect(() => {
+    const set = (on: boolean) => {
+      spaceDown.current = on;
+      setSpacePan(on);
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.target !== host.current) return;
+      e.preventDefault();
+      if (!spaceDown.current) set(true);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === "Space" && spaceDown.current) set(false);
+    };
+    const away = () => {
+      if (spaceDown.current) set(false);
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", away);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", away);
+    };
+  }, []);
 
   // Scroll pans; pinch or ⌘-scroll zooms around the pointer.
   useEffect(() => {
@@ -1437,6 +1524,10 @@ export function MapView({
       return;
     }
     picked.current = null;
+    // One of several picked together: they all move with it. Any other box lets go of them.
+    const many =
+      writable && group.size > 1 && group.has(b.id) ? tops(laid, group) : ([] as typeof laid);
+    if (group.size && many.length < 2) setGroup(new Set());
     onSelect(b.index);
     const start = { x: e.clientX, y: e.clientY };
     const el = e.currentTarget as HTMLElement;
@@ -1476,11 +1567,22 @@ export function MapView({
     const grab = toWorld(e.clientX, e.clientY);
     const off = { x: b.x - grab.x, y: b.y - grab.y };
     let landing: Landing | null = null;
+    // What moves: this section, or each of the picked ones (with all under it), as the page orders them.
+    const movers = many.length > 1 ? many : [b];
+    // The one that leads: where it would land, they all land.
+    const lead = movers.find((m) => branches(laid, [m.id]).has(b.id)) ?? b;
+    const rest = branches(
+      laid,
+      movers.filter((m) => m.id !== lead.id).map((m) => m.id),
+    );
+    // None of them can take the others in.
+    const field = rest.size ? laid.filter((o) => !rest.has(o.id)) : laid;
+    const ids = movers.map((m) => m.id);
     const move = (ev: PointerEvent) => {
       if (!far(ev)) return;
       const at = toWorld(ev.clientX, ev.clientY);
-      landing = landingAt(laid, b.id, at.x, at.y, z);
-      setCarry({ id: b.id, x: at.x + off.x, y: at.y + off.y, landing });
+      landing = landingAt(field, lead.id, at.x, at.y, z);
+      setCarry({ id: b.id, ids, x: at.x + off.x, y: at.y + off.y, landing });
     };
     // On the window, as for a handle: a box drawn again mid-drag still hears the let-go.
     const end = () => {
@@ -1502,32 +1604,50 @@ export function MapView({
       // Let go with nowhere to land, it is back where it was.
       const land = landing;
       const to = land ? laid.find((o) => o.id === land.parent) : undefined;
-      if (!moving || !land || !to) return;
+      if (!moving) {
+        // A click on one of several picked lets go of the rest.
+        if (group.size) setGroup(new Set());
+        return;
+      }
+      if (!land || !to) return;
       // The map keeps the keys as the dropped box is drawn again, so ⌘Z takes it back.
       host.current?.focus({ preventScroll: true });
-      if (to.id === b.parent && land.place) onMoveSection(b.index, land.place);
-      else {
-        const why = onMoveUnder(b.index, to.index, land.place ?? undefined);
-        if (why) {
-          setNote(why);
-          return;
+      // After a box, the last goes in first, so several keep the page's order.
+      const order = land.place && land.place.before === null ? [...movers].reverse() : movers;
+      const under = tree.sections[to.index]?.path;
+      let edits = 0;
+      let first: string[] | null = null;
+      for (const m of order) {
+        const was = docText();
+        if (to.id === m.parent && land.place) onMoveSection(m.index, land.place);
+        else {
+          const why = onMoveUnder(m.index, to.index, land.place ?? undefined);
+          if (why) {
+            setNote(why);
+            break;
+          }
+        }
+        if (docText() !== was) edits++;
+        // Where its heading now is in the doc.
+        const name = tree.sections[m.index]?.path.at(-1);
+        const path = name !== undefined && under ? [...under, name] : null;
+        if (m.id === lead.id) first = path;
+        // Under the title, it takes the side it was dropped on. Come from under
+        // another box, its heading has a new path, and until its ID is read
+        // again it is known by that path.
+        if (land.side) {
+          sidesKept.current.set(m.id, land.side);
+          if (path) sidesKept.current.set(`new:${path.join("\u0000")}\u00010`, land.side);
         }
       }
-      // Where its heading now is in the doc: it stays the one picked there.
-      const name = tree.sections[b.index]?.path.at(-1);
-      const under = tree.sections[to.index]?.path;
-      const path = name !== undefined && under ? [...under, name] : null;
-      movedTo.current = path ? { path, from: tree, until: Date.now() + 2000 } : null;
-      // Under the title, it takes the side it was dropped on. Come from under
-      // another box, its heading has a new path, and until its ID is read
-      // again it is known by that path.
-      if (land.side) {
-        sidesKept.current.set(b.id, land.side);
-        if (path) sidesKept.current.set(`new:${path.join("\u0000")}\u00010`, land.side);
-      }
+      setGroup(new Set());
+      if (!edits) return;
+      // The one dragged stays the one picked, where it now is.
+      movedTo.current = first ? { path: first, from: tree, until: Date.now() + 2000 } : null;
       // Dropped on a folded box, that box opens to show it.
       if (folded.has(to.id)) fold(new Set([...folded].filter((id) => id !== to.id)));
-      moveBoxes({ [b.id]: null }, true);
+      // One step, however many moved: ⌘Z takes them all back.
+      moveBoxes(Object.fromEntries(ids.map((id) => [id, null])), edits);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -1876,6 +1996,28 @@ export function MapView({
       addFrom(e.key, selected);
       return;
     }
+    // Several picked together: Escape lets go of them; Backspace or Delete takes them all, as one step.
+    if (e.key === "Escape" && group.size) {
+      e.preventDefault();
+      setGroup(new Set());
+      return;
+    }
+    if ((e.key === "Backspace" || e.key === "Delete") && writable && group.size > 1) {
+      e.preventDefault();
+      const going = tops(laid, group);
+      const back = tree.sections[going[0]?.index ?? 0]?.parent ?? 0;
+      noteAction("Delete");
+      let gone = 0;
+      // From the end of the page, so those before keep their place.
+      for (const m of [...going].reverse()) if (onDelete(m.index) === "deleted") gone++;
+      setGroup(new Set());
+      if (gone) {
+        record({ kind: "doc", times: gone });
+        onSelect(back);
+        host.current?.focus();
+      }
+      return;
+    }
     // Backspace or Delete: a section goes with everything under it, as in XMind; ⌘Z brings it back.
     if ((e.key === "Backspace" || e.key === "Delete") && picked.current) {
       e.preventDefault();
@@ -2084,14 +2226,7 @@ export function MapView({
   // A section being dragged: its own branch, marked while its copy is out, and
   // the box it would land under.
   const carried = carry ? byId.get(carry.id) : undefined;
-  const source = new Set<string>();
-  if (carry)
-    for (const b of boxes)
-      for (let at: Box | undefined = b; at; at = at.parent ? byId.get(at.parent) : undefined)
-        if (at.id === carry.id) {
-          source.add(b.id);
-          break;
-        }
+  const source = carry ? branches(boxes, carry.ids) : new Set<string>();
   const landing = carry?.landing ?? null;
   const landOn = landing ? byId.get(landing.parent) : undefined;
   const edgeOf = (b: Box) => {
@@ -2139,7 +2274,7 @@ export function MapView({
   return (
     <div
       ref={host}
-      className="map"
+      className={`map${spacePan ? " space-pan" : ""}`}
       data-style={hand ? "hand" : "clean"}
       style={dotsAt(v)}
       tabIndex={0}
@@ -2198,7 +2333,23 @@ export function MapView({
             }}
           >
             <span className="map-box-name">{carried.heading}</span>
+            {/* Several move together: how many. */}
+            {carry.ids.length > 1 ? (
+              <span className="map-carried-count">{carry.ids.length}</span>
+            ) : null}
           </div>
+        ) : null}
+        {marquee ? (
+          <div
+            className="map-marquee"
+            aria-hidden="true"
+            style={{
+              left: Math.min(marquee.x0, marquee.x1),
+              top: Math.min(marquee.y0, marquee.y1),
+              width: Math.abs(marquee.x1 - marquee.x0),
+              height: Math.abs(marquee.y1 - marquee.y0),
+            }}
+          />
         ) : null}
         <svg className="map-edges">
           {edges}
@@ -2446,7 +2597,7 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={textBeside ? undefined : `s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.index === selected ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
