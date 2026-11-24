@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { inICloudGiven, syncedHomeFolders } from "./icloud.ts";
+import { inICloud, inICloudGiven, onSyncedHome } from "./icloud.ts";
 
 const home = "/Users/a";
 const docs = path.join(home, "Documents");
@@ -20,16 +20,23 @@ describe("folders in iCloud Drive", () => {
     expect(inICloudGiven(`${home}/workspace/AnurCore`, home, [docs])).toBe(false);
   });
 
-  it("asks which of Desktop and Documents iCloud keeps, once per home", async () => {
+  it("asks about Desktop or Documents only for a space inside it, once each", async () => {
     const asked: string[] = [];
     const kept = (dir: string) => {
       asked.push(dir);
       return Promise.resolve(dir.endsWith("Documents"));
     };
-    const h = "/Users/b";
-    const want = process.platform === "darwin" ? [path.join(h, "Documents")] : [];
-    expect(await syncedHomeFolders(h, kept)).toEqual(want);
-    expect(await syncedHomeFolders(h, kept)).toEqual(want);
-    expect(asked.length).toBe(process.platform === "darwin" ? 2 : 0);
+    const h = "/Users/c";
+    const mac = process.platform === "darwin";
+    const heard: string[][] = [];
+    onSyncedHome((s) => heard.push(s));
+    // A space elsewhere: macOS is asked about neither folder.
+    expect(await inICloud(`${h}/workspace/Party`, h, kept)).toBe(false);
+    expect(asked).toEqual([]);
+    expect(await inICloud(`${h}/Documents/Party`, h, kept)).toBe(mac);
+    expect(await inICloud(`${h}/Documents/Other`, h, kept)).toBe(mac);
+    expect(await inICloud(`${h}/Desktop/Notes`, h, kept)).toBe(false);
+    expect(asked).toEqual(mac ? [`${h}/Documents`, `${h}/Desktop`] : []);
+    expect(heard.at(-1)).toEqual(mac ? [`${h}/Documents`] : []);
   });
 });
