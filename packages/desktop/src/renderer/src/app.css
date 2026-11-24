@@ -8200,6 +8200,17 @@ button.file-card-name:hover {
   cursor: pointer;
 }
 
+/* Only under the pointer: a selected box (the title, as a map opens) doesn't keep it showing. */
+.map .map-box.selected .map-handle.map-plus {
+  opacity: 0;
+}
+
+.map .map-box:hover .map-handle.map-plus,
+.map .map-box.title .map-handle.map-plus:hover {
+  background: var(--blue);
+  opacity: 1;
+}
+
 .map .map-handle.map-plus.right {
   left: calc(100% + 12px);
 }

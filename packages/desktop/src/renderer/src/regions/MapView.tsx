@@ -1530,6 +1530,8 @@ export function MapView({
       const i = hit ? Number(hit.dataset.section) : NaN;
       return Number.isNaN(i) || i === b.index ? null : i;
     };
+    const sx = e.clientX;
+    const sy = e.clientY;
     const move = (ev: PointerEvent) => {
       setLinking({ from: b.id, to: toWorld(ev.clientX, ev.clientY), over: target(ev) });
     };
@@ -1546,14 +1548,15 @@ export function MapView({
     };
     const up = (ev: PointerEvent) => {
       stop();
-      // Let go on another box: nothing. A link between sections is written in the text.
-      if (target(ev) !== null) return;
-      const at = toWorld(ev.clientX, ev.clientY);
       // A click, not a drag: a box under this one, as Tab adds it.
-      if (Math.hypot(at.x - b.x, at.y - b.y) < Math.max(b.w, b.h) / 2 + 24) {
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) {
         if (writable) addFrom("Tab", b.index);
         return;
       }
+      // Let go on another box: nothing. A link between sections is written in the text.
+      if (target(ev) !== null) return;
+      const at = toWorld(ev.clientX, ev.clientY);
+      if (Math.hypot(at.x - b.x, at.y - b.y) < Math.max(b.w, b.h) / 2 + 12) return;
       const r = host.current?.getBoundingClientRect();
       setAdding({
         at,
