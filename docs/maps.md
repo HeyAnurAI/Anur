@@ -35,7 +35,10 @@ Thread    italic text on a line, or 💬 N on a box
 - A choice raised by a running action hangs under its own label, never loose round the section.
 - Fit frames the sections and the choices waiting at the top level, never below 60% (`FIT_MIN`), centred on what it frames (30.27). Opening a map centres on the title at 75% or more (`READABLE`), once its threads and proposals are in, so nothing shifts it after. A map returned to, from another tab or the Page, is where it was left: zoom, pan, folds and sides (2026-11-22; it used to frame itself again on each return, and shift as its options loaded).
 - The canvas carries Fit, Tidy and zoom (30.44). Legend, Sketch and Draw live in the doc's ⋯ menu while the map shows; the keys strip shows on a person's first map only, and a section's link count on hover only.
-- A new box appears from Tab, Enter, double-clicking empty space, or dragging a box's handle onto empty space. Moving a box never changes the file.
+- A new box appears from Tab, Enter, double-clicking empty space, or dragging a box's handle onto empty space.
+- Dragging a section moves it in the doc, as Living Map's mind map does it (`layout/map-landing.ts`). The section stays where it is, outlined blue with all under it, and a faint copy follows the pointer. The nearest section within 120px on screen takes it: on its middle or out past its end, the section goes under it, after what is there; just above or below it (up to 48px to either side), beside it, in that place. Under the title it takes the side it is dropped on. A green ring on the box it would go under, a green line and a green marker show the landing before the let-go: a thin slot among the boxes there, or a box its size beside a box with nothing under it. Let go with no marker, or press Escape, and it is back where it was. Dragging the title moves the map. A choice, a thread or an edit still goes wherever it is dropped.
+- The dots are part of the map: they move as it is panned and grow as it is zoomed, on the doc map and the system map (`layout/map-dots.ts`).
+- A branch's fold circle always shows: − while open, and filled with the count of what it hides when folded.
 - Nothing on the map covers anything else (`layout/map-room.ts`). When choices or work arrive on a section, the sections in their way slide apart just enough, with their own cards, in a short glide; the one that got them stays put. When cards go (a Use, a fold), nothing moves and the gap stays until Tidy.
 - The map holds still under the pointer (30.40): while the pointer is on the map, nothing refits, zooms or pans it; when the layout shifts, as when an edit lands, the selected box keeps its place on screen and the map moves around it. With the pointer elsewhere, a map the person hasn't moved refits to show new boxes, as before.
 
@@ -64,6 +67,8 @@ Thread    italic text on a line, or 💬 N on a box
 - A map change that adds a mark adds its row here, or it doesn't ship.
 
 ## History
+
+- 2026-11-24: dragging a section works as on Living Map. Duy, comparing the two: a section dropped on empty space stayed there, off its branch, its line run across other boxes; one moved between its own siblings or to the other side showed no landing until it was let go; a drop had to put the box's middle exactly on another's. A section can no longer be left anywhere by a drag: let go away from every box, it goes back. The dots, which stood still while the map moved under them, now move and zoom with it, and are as strong as Living Map's; the fold circle no longer hides until the pointer is on the map.
 
 - 2026-11-20: a lane appearing under a section makes room too. A section's size counted its boxes and its overall height, so a lane under a section whose cards already stood taller beside it went unseen, and the box below was covered.
 - 2026-11-20: a part can be explored, as a choice can: Add · Explore this on its card, Skip as the × on hover. Narrower parts hang under it, and Add on one puts it under the part, which comes with it if new. Found by the app eval's `map-brainstorm`: brainstorm ideas come back as parts, which couldn't be explored.
