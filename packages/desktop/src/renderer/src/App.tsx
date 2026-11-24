@@ -1018,6 +1018,22 @@ export function App() {
       }, 60);
     }, 60);
   }, []);
+  // Do it or Fact-check on a box: the panel opens on the thread it starts, so you see
+  // what it's about to make and can stop it, and any question it asks.
+  useEffect(() => {
+    const on = () => {
+      setOpen((o) => {
+        if (o.right) return o;
+        const next = { ...o, right: true };
+        saveOpen(window.localStorage, next);
+        return next;
+      });
+    };
+    window.addEventListener("anur:map-section-action", on);
+    return () => {
+      window.removeEventListener("anur:map-section-action", on);
+    };
+  }, []);
   // Start a new thread from a box's hover card on the map: a deliberate ask, so the
   // panel opens for it, as the agent's mark opens it (selecting a box alone doesn't).
   useEffect(() => {
