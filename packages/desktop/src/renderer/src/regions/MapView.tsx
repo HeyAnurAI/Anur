@@ -2817,7 +2817,7 @@ export function MapView({
                     window.dispatchEvent(new CustomEvent("anur:map-new-thread"));
                   }}
                 >
-                  Start a new thread
+                  New chat
                 </button>
               ) : null}
             </div>

@@ -26,7 +26,7 @@ Nothing but your own click on a thread moves you out of the thread you're in.
 | Click another box on the map                   | Selects it; your thread stays open (30.37)                     |
 | Move the cursor to another section on the page | The same: your thread stays open                               |
 | ▶ Run on a proposed action                     | The Build runs beside you; the action's title opens it (30.36) |
-| Start a new thread, in a section's hover card  | Selects the section, with its box to type in focused (30.37)   |
+| New chat, in a section's hover card            | Selects the section, with its box to type in focused (30.37)   |
 | ← in the thread's header                       | The selected box's threads                                     |
 | Click a choice, a thread label or a capsule    | Opens that thread: you asked for it                            |
 
@@ -53,7 +53,7 @@ Nothing but your own click on a thread moves you out of the thread you're in.
 
 ## How to check a change
 
-- Live, in Anur Dev: open a thread, click three other boxes on the map and type on the page; the thread stays. Run a proposed action from the thread and from the map; you stay. Hover a section, press Start a new thread in its card and type: a new thread on that section.
+- Live, in Anur Dev: open a thread, click three other boxes on the map and type on the page; the thread stays. Run a proposed action from the thread and from the map; you stay. Hover a section, press New chat in its card and type: a new thread on that section.
 - Replay a real session as a person would, recorded, before changing how threads start or move (see "Checking a change in the real app" in `docs/patterns.md`).
 
 ## History
