@@ -13,22 +13,12 @@ import { createUpdateFlow, SetupError, type Found, type UpdateDeps } from "./upd
  * Anur only says one is available. Anur Dev never updates.
  */
 export const FEED_URL = "https://spaces.hianur.com/";
-/** Windows' own feed, beside the installer heyanur.ai offers: `latest.yml` and each version's file. */
-export const WINDOWS_FEED_URL = "https://apps.heyanur.ai/windows/";
-/** Where a system's updates are published. */
-export const feedFor = (platform: NodeJS.Platform = process.platform) =>
-  platform === "win32" ? WINDOWS_FEED_URL : FEED_URL;
 const EVERY_MS = 4 * 60 * 60 * 1000;
 const WAITING_EVERY_MS = 30 * 60 * 1000;
 const FIRST_CHECK_MS = 30_000;
 const SETUP_MS = 5 * 60 * 1000;
 
 const { autoUpdater } = electronUpdater;
-/**
- * macOS installs through its own installer, which takes a downloaded update a
- * while longer to hold. On Windows the download is the installer, ready as it lands.
- */
-const HAS_INSTALLER = process.platform === "darwin";
 let flow: ReturnType<typeof createUpdateFlow> | null = null;
 
 /** What went wrong, in words: no connection, or the server. */
@@ -72,11 +62,6 @@ function prepare(on: { progress: (percent: number) => void; settingUp: () => voi
     };
     const downloaded = (info: { version: string; releaseNotes?: unknown }) => {
       got = { version: info.version, notes: notesFrom(info.releaseNotes) };
-      if (!HAS_INSTALLER) {
-        done();
-        resolve(got);
-        return;
-      }
       on.settingUp();
       installer.on("update-downloaded", held);
       installer.on("error", refused);
@@ -97,19 +82,17 @@ export function startUpdates(opts: {
   beforeInstall: () => Promise<void>;
   url?: string;
 }) {
-  autoUpdater.setFeedURL({ provider: "generic", url: opts.url ?? feedFor() });
+  autoUpdater.setFeedURL({ provider: "generic", url: opts.url ?? FEED_URL });
   // The flow decides when to download; whatever it downloads installs on quit.
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
-  const oneFeed = HAS_INSTALLER
-    ? keepOneFeed(installer).then(
-        () => true,
-        (e: unknown) => {
-          console.warn(`Anur: no local update feed: ${String(e)}`);
-          return false;
-        },
-      )
-    : Promise.resolve(true);
+  const oneFeed = keepOneFeed(installer).then(
+    () => true,
+    (e: unknown) => {
+      console.warn(`Anur: no local update feed: ${String(e)}`);
+      return false;
+    },
+  );
   let preparedOnce = false;
 
   const started = createUpdateFlow(

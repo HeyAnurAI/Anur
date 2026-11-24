@@ -1,14 +1,7 @@
 import path from "node:path";
 import adapterPackage from "@agentclientprotocol/claude-agent-acp/package.json" with { type: "json" };
 import { claudeCode, kiro } from "./adapters.ts";
-import {
-  claudeVersion,
-  findClaude,
-  findGitBash,
-  findKiro,
-  kiroVersion,
-  loginPath,
-} from "./find-claude.ts";
+import { claudeVersion, findClaude, findKiro, kiroVersion, loginPath } from "./find-claude.ts";
 import { kiroDir, kiroGuarded } from "./kiro-hook.ts";
 import { AgentHost } from "./host.ts";
 import type { ToHost, ToMain } from "./protocol.ts";
@@ -46,7 +39,6 @@ const host = new AgentHost(
           const claude = await findClaude(pathEnv);
           return { claude, version: claude ? await claudeVersion(claude) : null, path: pathEnv };
         },
-        gitBash: findGitBash,
       }),
       kiro: kiro({
         dir: kiroFolder,

@@ -1,4 +1,3 @@
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -19,7 +18,7 @@ const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").rep
 /** The paths in Finder's property list, or in a list of file URLs when that's all there is. */
 export function readFilePaths(plist: string, uriList: string): string[] {
   const listed = [...plist.matchAll(/<string>([^<]*)<\/string>/g)].map((m) => unescape(m[1] ?? ""));
-  if (listed.length > 0) return listed.filter((p) => path.isAbsolute(p));
+  if (listed.length > 0) return listed.filter((p) => p.startsWith("/"));
   return uriList.split(/\r?\n/).flatMap((line) => {
     const url = line.trim();
     if (!url.startsWith("file://")) return [];

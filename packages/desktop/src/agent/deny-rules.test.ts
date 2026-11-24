@@ -1,7 +1,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { decide, type HookConfig } from "./hook-rules.ts";
-import { denies, denyRulesOf, patternRegExp, rulePath } from "./deny-rules.ts";
+import { denies, denyRulesOf, patternRegExp } from "./deny-rules.ts";
 
 const opts = { project: "/Users/p/Vault", cwd: "/Users/p/Vault", home: "/Users/p" };
 
@@ -61,15 +61,5 @@ describe("the person's deny rules", () => {
     expect(call("Edit", "/support/copies/t1/plan.md")).toContain("Edit(./plan.md)");
     expect(call("Edit", "/support/copies/t1/other.md")).toBeNull();
     expect(denies(rules, "read", "/Users/p/Vault/notes.md")).toBeNull();
-  });
-});
-
-describe("deny rules on Windows", () => {
-  it("are matched in the form Claude Code writes a Windows path", () => {
-    expect(rulePath("C:\\Users\\ana\\Vault\\private\\a.md", true)).toBe(
-      "/c/Users/ana/Vault/private/a.md",
-    );
-    expect(rulePath("/c/Users/ana/**", true)).toBe("/c/Users/ana/**");
-    expect(rulePath("/Users/ana/Vault", false)).toBe("/Users/ana/Vault");
   });
 });
