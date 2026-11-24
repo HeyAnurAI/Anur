@@ -141,6 +141,7 @@ export function MapView({
   writable,
   docs,
   childOnOpen = false,
+  textBeside = false,
   onMenu,
   boxMenuExtras,
   find = null,
@@ -188,6 +189,11 @@ export function MapView({
   writable: boolean;
   /** The folder's docs, to place links to other docs (8.6). */
   docs: readonly string[];
+  /**
+   * A section's text shows beside the map (the app's right-hand panel), so no
+   * card opens over a section here; choices and steps keep theirs.
+   */
+  textBeside?: boolean;
   /** A map just named with Tab: a box under its title, open for a name. */
   childOnOpen?: boolean;
   /** Right-click on the empty canvas: the doc's menu, as the path row's ⋯ has. */
@@ -2411,7 +2417,7 @@ export function MapView({
               tabIndex={-1}
               aria-pressed={b.index === selected}
               data-section={b.index}
-              data-peek={`s:${String(b.index)}`}
+              data-peek={textBeside ? undefined : `s:${String(b.index)}`}
               className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.index === selected ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
@@ -2830,25 +2836,6 @@ export function MapView({
                     ? `Option: ${name}`
                     : name}
               </span>
-              {/* A new thread on the section hovered (30.37): selected, its box to type in focused. */}
-              {s && writable && docPath !== FOLDER_DOC ? (
-                <button
-                  type="button"
-                  className="map-peek-new"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    clickedAt.current = Date.now();
-                    setPeek(null);
-                    onSelect(s.index);
-                    window.dispatchEvent(new CustomEvent("anur:map-new-thread"));
-                  }}
-                >
-                  New chat
-                </button>
-              ) : null}
             </div>
             {opt ? <p className="map-peek-use quiet">{useSays(opt)}</p> : null}
             {/* Its last Do it or Fact-check, in one line: what it made, and Do it again. */}

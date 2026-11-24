@@ -26,7 +26,6 @@ Nothing but your own click on a thread moves you out of the thread you're in.
 | Click another box on the map                   | Selects it; your thread stays open (30.37)                     |
 | Move the cursor to another section on the page | The same: your thread stays open                               |
 | ▶ Run on a proposed action                     | The Build runs beside you; the action's title opens it (30.36) |
-| New chat, in a section's hover card            | Selects the section, with its box to type in focused (30.37)   |
 | ← in the thread's header                       | The selected box's threads                                     |
 | Click a choice, a thread label or a capsule    | Opens that thread: you asked for it                            |
 
@@ -53,11 +52,12 @@ Nothing but your own click on a thread moves you out of the thread you're in.
 
 ## How to check a change
 
-- Live, in Anur Dev: open a thread, click three other boxes on the map and type on the page; the thread stays. Run a proposed action from the thread and from the map; you stay. Hover a section, press New chat in its card and type: a new thread on that section.
+- Live, in Anur Dev: open a thread, click three other boxes on the map and type on the page; the thread stays. Run a proposed action from the thread and from the map; you stay. With a thread open, click another section, press ← and type: a new thread on that section.
 - Replay a real session as a person would, recorded, before changing how threads start or move (see "Checking a change in the real app" in `docs/patterns.md`).
 
 ## History
 
+- 2026-11-24: a section has no hover card on the map, so New chat in it is gone: its text covered the boxes beside it (Duy, dragging on the map). A new thread on another section is a click on its box, then ← in the open thread's header, which names that box.
 - 2026-11-22: a doc renamed or moved takes its threads with it between turns (`Threads.moved`); mid-turn a thread keeps the old path, where its working copy is. A map made from "What's on your mind?" is renamed to the agent's name for its thread once the first turn ends, so this now happens on most new maps.
 - 2026-11-20 (30.43): a thread removes pages it replaced, recoverably, and skips pages for sections removed while it ran.
 - 2026-11-20 (30.42): two threads in Auto on one doc no longer multiply sections; clashes merge like git with the newer text winning, so the person is never asked.

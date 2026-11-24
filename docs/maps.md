@@ -39,6 +39,7 @@ Thread    italic text on a line, or 💬 N on a box
 - Dragging a section moves it in the doc, as Living Map's mind map does it (`layout/map-landing.ts`). The section stays where it is, outlined blue with all under it, and a faint copy follows the pointer. The nearest section within 120px on screen takes it: on its middle or out past its end, the section goes under it, after what is there; just above or below it (up to 48px to either side), beside it, in that place. Under the title it takes the side it is dropped on. A green ring on the box it would go under, a green line and a green marker show the landing before the let-go: a thin slot among the boxes there, or a box its size beside a box with nothing under it. Let go with no marker, or press Escape, and it is back where it was. Dragging the title moves the map. A choice, a thread or an edit still goes wherever it is dropped.
 - The dots are part of the map: they move as it is panned and grow as it is zoomed, on the doc map and the system map (`layout/map-dots.ts`).
 - A branch's fold circle always shows: − while open, and filled with the count of what it hides when folded.
+- Resting the pointer on a section opens nothing over the map in the app: the picked box's text is in the panel on the right. A choice or a step keeps its card, and so does every box on the web map, which has no panel.
 - Nothing on the map covers anything else (`layout/map-room.ts`). When choices or work arrive on a section, the sections in their way slide apart just enough, with their own cards, in a short glide; the one that got them stays put. When cards go (a Use, a fold), nothing moves and the gap stays until Tidy.
 - The map holds still under the pointer (30.40): while the pointer is on the map, nothing refits, zooms or pans it; when the layout shifts, as when an edit lands, the selected box keeps its place on screen and the map moves around it. With the pointer elsewhere, a map the person hasn't moved refits to show new boxes, as before.
 
@@ -68,6 +69,7 @@ Thread    italic text on a line, or 💬 N on a box
 
 ## History
 
+- 2026-11-24: no card over a section in the app. Duy: the card covered the boxes he was reaching for; its text moved to the panel on the right.
 - 2026-11-24: dragging a section works as on Living Map. Duy, comparing the two: a section dropped on empty space stayed there, off its branch, its line run across other boxes; one moved between its own siblings or to the other side showed no landing until it was let go; a drop had to put the box's middle exactly on another's. A section can no longer be left anywhere by a drag: let go away from every box, it goes back. The dots, which stood still while the map moved under them, now move and zoom with it, and are as strong as Living Map's; the fold circle no longer hides until the pointer is on the map.
 
 - 2026-11-20: a lane appearing under a section makes room too. A section's size counted its boxes and its overall height, so a lane under a section whose cards already stood taller beside it went unseen, and the box below was covered.

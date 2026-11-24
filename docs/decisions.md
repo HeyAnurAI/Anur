@@ -225,6 +225,7 @@ any Claude Code session, any folder
 - A parent's children sit in rows of at most four, wrapping in reading order, so a doc with many sections grows down rather than endlessly sideways and opens readable. Lines run as a trunk from the parent, a rail along each row and a short drop to each box, with a spine down the left joining the rows; a dragged box goes back to a curve.
 - A section's links to other docs are one badge on its box ("→ 6"); a click lists them, each opening where it is. The list opens upward from a box low in the view.
 - Think no longer repeats the section's text under its heading: the page shows it, and so does hovering a map box. It sits behind `SHOW_SECTION_TEXT`, off, to turn back on if missed.
+  - 2026-11-24: back on, beside the map only. The map's hover card on a section covered the boxes beside it, so the card is gone in the app and Think shows the picked box's text under its name; beside the page it stays off, as the page shows it. The web map has no panel and keeps the card (`textBeside` on `MapView`).
 
 ## Findings (16.1, 16.2)
 

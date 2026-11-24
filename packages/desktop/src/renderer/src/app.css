@@ -1574,6 +1574,10 @@ body.resizing * {
   font-family: var(--font-doc);
   font-size: 14px;
   line-height: 1.5;
+}
+
+/* Long text fades out at the bottom until it's opened or typed in. */
+.think-text.long {
   mask-image: linear-gradient(to bottom, #000 70%, transparent);
 }
 
@@ -3230,23 +3234,6 @@ body.resizing * {
   gap: 12px;
   margin-bottom: 6px;
   font-weight: 600;
-}
-
-/* Start a new thread, in a section's hover card (30.37): quiet until hovered. */
-.map-peek-new {
-  flex: none;
-  border: 0;
-  padding: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.map-peek-new:hover {
-  text-decoration: underline;
 }
 
 .map-peek p {
