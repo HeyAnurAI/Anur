@@ -1800,8 +1800,8 @@ export function MapView({
         : []),
       ...(now
         ? [
-            { id: "pick-status", label: "Status…", key: "S" },
-            { id: "pick-owner", label: "Owner…", key: "A" },
+            { id: "pick-status", label: "Status…" },
+            { id: "pick-owner", label: "Owner…" },
             { separator: true as const },
           ]
         : []),
@@ -1906,13 +1906,13 @@ export function MapView({
     }
     const mod = e.metaKey || e.ctrlKey;
     const key = e.key.toLowerCase();
-    // A box just made, still with the name it came with: the first key typed starts its name.
-    const made = tree.sections[selected];
+    // Typing on the picked box goes into its name: on after what is there, or,
+    // on a box just made and still named as it came, in place of that name.
+    const typed = tree.sections[selected];
     if (
       writable &&
-      made &&
-      freshPath.current &&
-      samePath(made.path, freshPath.current) &&
+      typed &&
+      !markPick &&
       e.key.length === 1 &&
       e.key !== " " &&
       !mod &&
@@ -1920,8 +1920,9 @@ export function MapView({
       !e.nativeEvent.isComposing
     ) {
       e.preventDefault();
-      typedFirst.current = e.key;
-      setFreshIndex(selected);
+      const made = !!freshPath.current && samePath(typed.path, freshPath.current);
+      typedFirst.current = made ? e.key : `${typed.path.at(-1) ?? ""}${e.key}`;
+      if (made) setFreshIndex(selected);
       setRenaming(selected);
       return;
     }
@@ -1958,23 +1959,19 @@ export function MapView({
       setCutId(null);
       return;
     }
-    // S and A open a heading's status and owner pickers; 0 to 5 set its status; ⌘. marks it Done.
+    // ⌘. marks a heading Done; with its status picker open, 0 to 5 set its status.
+    // Letters and digits on a picked box are its name being typed, so the pickers
+    // open from the box's menu and its marks, not from a key.
     const markable = marks !== null && writable && selected !== 0 && !e.altKey;
     const selId = idOf(selected);
     if (markable && !selId.startsWith("new:")) {
-      const k = e.key.toLowerCase();
-      if ((k === "s" || k === "a") && !mod) {
-        e.preventDefault();
-        setMarkPick({ kind: k === "s" ? "status" : "owner", id: selId });
-        return;
-      }
       // ⌘.: Done, or back to no status, as in Linear.
       if (mod && e.key === ".") {
         e.preventDefault();
         setMark(selId, { status: marks[selId]?.status === "done" ? null : "done" });
         return;
       }
-      if (/^[0-5]$/.test(e.key) && !mod) {
+      if (markPick?.kind === "status" && /^[0-5]$/.test(e.key) && !mod) {
         e.preventDefault();
         setMark(selId, { status: STATUSES.find((x) => x.key === e.key)?.id ?? null });
         setMarkPick(null);
