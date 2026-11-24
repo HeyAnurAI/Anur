@@ -210,8 +210,8 @@ function OpenThread({
         <button
           type="button"
           className="think-back"
-          aria-label={`Threads on ${backTo}`}
-          title={`Threads on ${backTo}`}
+          aria-label={`Chats on ${backTo}`}
+          title={`Chats on ${backTo}`}
           onClick={() => {
             session.openThread(null);
           }}
@@ -227,7 +227,7 @@ function OpenThread({
           onClick={() => {
             if (
               window.confirm(
-                `Delete “${thread.title}”? Its chat and options go at once. This can't be undone.`,
+                `Delete “${thread.title}”? Its messages and options go at once. This can't be undone.`,
               )
             )
               session.deleteThread(thread.id);
@@ -349,7 +349,7 @@ export function Panel({
 
   const whole = selectedBox === TITLE_ID;
   return (
-    <aside className="web-chat think" aria-label="Threads">
+    <aside className="web-chat think" aria-label="Chats">
       {thread ? (
         <OpenThread
           key={thread.id}

@@ -987,7 +987,7 @@ export class Threads {
         const v = await this.view(at, rel, text, thread);
         return v
           ? { kind: "started", thread: v }
-          : { kind: "refused", reason: "The thread couldn't be read back." };
+          : { kind: "refused", reason: "The chat couldn't be read back." };
       }
     }
     // An action: Anur writes what it asks for; the person's words ride along.
@@ -1004,7 +1004,7 @@ export class Threads {
     const v = await this.view(at, rel, text, thread);
     return v
       ? { kind: "started", thread: v }
-      : { kind: "refused", reason: "The thread couldn't be read back." };
+      : { kind: "refused", reason: "The chat couldn't be read back." };
   }
 
   /** The next message in a thread. */
@@ -1028,7 +1028,7 @@ export class Threads {
     const doc = knownDoc ?? at.doc;
     const lines = await this.linesOf(doc, thread);
     const start = lines.find((l) => l.kind === "thread");
-    if (!start) return { kind: "refused", reason: "That thread isn't in this doc." };
+    if (!start) return { kind: "refused", reason: "That chat isn't in this doc." };
     let live = this.live.get(thread);
     // Another send took the turn meanwhile: this one waits its turn again.
     if (live?.turn) return this.send(thread, rel, text, message, knownDoc, exploring, shown);
@@ -1142,7 +1142,7 @@ export class Threads {
       resume === null ? lines : null,
     );
     if (!prompt) {
-      await this.endTurn(thread, live, "error: The section this thread is on is gone.");
+      await this.endTurn(thread, live, "error: The section this chat is on is gone.");
       return { kind: "sent" };
     }
     this.d.hub.route(thread, (m) => {
@@ -2097,7 +2097,7 @@ export class Threads {
     if (action === "doc")
       return this.decideFinding(where.thread, { id, status: "kept", claim: null, scope: "doc" });
     const own = await this.docOfThread(where.thread);
-    if (!own) return { kind: "refused", reason: "That thread isn't in this folder." };
+    if (!own) return { kind: "refused", reason: "That chat isn't in this folder." };
     await this.append(own, where.thread, {
       kind: "finding-decided",
       finding: id,
@@ -2122,7 +2122,7 @@ export class Threads {
       | { add: { claim: string; source: string | null } },
   ): Promise<{ kind: "ok" } | { kind: "refused"; reason: string }> {
     const own = await this.docOfThread(thread);
-    if (!own) return { kind: "refused", reason: "That thread isn't in this folder." };
+    if (!own) return { kind: "refused", reason: "That chat isn't in this folder." };
     let id: string;
     let status: "kept" | "dropped";
     let claim: string | null;
@@ -3939,9 +3939,9 @@ export class Threads {
   async deleteThread(
     thread: string,
   ): Promise<{ kind: "ok" } | { kind: "refused"; reason: string }> {
-    if (this.live.get(thread)?.turn) return { kind: "refused", reason: "Stop the thread first." };
+    if (this.live.get(thread)?.turn) return { kind: "refused", reason: "Stop the chat first." };
     const own = await this.docOfThread(thread);
-    if (!own) return { kind: "refused", reason: "That thread is gone already." };
+    if (!own) return { kind: "refused", reason: "That chat is gone already." };
     await this.forgetThread(own, thread);
     return { kind: "ok" };
   }

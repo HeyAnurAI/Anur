@@ -384,7 +384,7 @@ export class SectionVersions {
           cause: "apply",
           text,
           path: sectionPath.length > 0 ? sectionPath : [path.basename(doc)],
-          summary: `From a thread: ${lower(describeChange(before, text))}`,
+          summary: `From a chat: ${lower(describeChange(before, text))}`,
           preview,
           thread,
         });

@@ -296,7 +296,7 @@ export function createSession(
             read_map: "Reading the map…",
             change_map: "Changing the map…",
             offer_options: "Finding options…",
-            name_thread: "Naming the thread…",
+            name_thread: "Naming the chat…",
           }[message.tool.name],
         );
         helper.send({ type: "tool-result", call: message.call, ...runTool(id, message.tool) });
@@ -380,8 +380,8 @@ export function createSession(
   function send(id: string, item: Extract<Item, { kind: "person" }>): string | null {
     const thread = threadOf(id);
     const { text, tree, selected } = shown;
-    if (!thread || text === null) return "That thread is gone.";
-    if (turnOf(id)) return "This thread is still answering.";
+    if (!thread || text === null) return "That chat is gone.";
+    if (turnOf(id)) return "This chat is still answering.";
     const said: Ask["history"] = thread.items
       .flatMap((i) =>
         i.kind === "person" || i.kind === "agent"

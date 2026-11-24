@@ -1826,7 +1826,7 @@ export function MapView({
       if (!thread) return;
       if (
         !window.confirm(
-          `Delete “${thread.title}”? Its chat and the edits it proposes go at once. This can't be undone.`,
+          `Delete “${thread.title}”? Its messages and the edits it proposes go at once. This can't be undone.`,
         )
       )
         return;
@@ -2226,12 +2226,12 @@ export function MapView({
               data-peek={b.id}
               title={
                 b.kind === "edit"
-                  ? "An edit a thread proposed: Use puts it in the doc"
+                  ? "An edit a chat proposed: Use puts it in the doc"
                   : b.notPicked
                     ? "Not picked: open it to explore, or to use it instead"
                     : b.textual && b.sub
                       ? b.sub
-                      : "An option from a thread: open it to pick"
+                      : "An option from a chat: open it to pick"
               }
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
@@ -2876,7 +2876,7 @@ export function MapView({
           { cls: "step", label: "Step · proposed", on: has("action") },
           {
             cls: "thread",
-            label: "Thread",
+            label: "Chat",
             on: has("thread") || boxes.some((b) => b.chats?.length),
           },
         ].filter((k) => k.on);
@@ -2884,7 +2884,7 @@ export function MapView({
         if (!has("thread") && !has("action") && !boxes.some((b) => b.chats?.length))
           return (
             <div className="map-legend map-hint">
-              Ask about a box and its thread appears here, under it.
+              Ask about a box and its chat appears here, under it.
             </div>
           );
         if (!legendOn) return null;

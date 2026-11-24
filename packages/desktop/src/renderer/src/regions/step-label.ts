@@ -48,7 +48,7 @@ export function listOf(names: string[], max = 2): string {
 
 /** Anur's own tools, named for the person rather than by their ids: done, and while running. */
 export const TOOL_NAMES: Record<string, { done: string; doing: string }> = {
-  anur_name_thread: { done: "Named the thread", doing: "Naming the thread" },
+  anur_name_thread: { done: "Named the chat", doing: "Naming the chat" },
   anur_list_inputs: {
     done: "Looked at the section's inputs",
     doing: "Looking at the section's inputs",
@@ -64,13 +64,13 @@ export const TOOL_NAMES: Record<string, { done: string; doing: string }> = {
   anur_search_sections: { done: "Searched the doc", doing: "Searching the doc" },
   anur_read_section: { done: "Read a section", doing: "Reading a section" },
   anur_section_bundle: {
-    done: "Read what a thread starts with",
-    doing: "Reading what a thread starts with",
+    done: "Read what a chat starts with",
+    doing: "Reading what a chat starts with",
   },
   anur_outline: { done: "Read the doc's headings", doing: "Reading the doc's headings" },
   anur_set_mark: { done: "Marked a section", doing: "Marking a section" },
   anur_links: { done: "Looked up the section's links", doing: "Looking up the section's links" },
-  anur_list_threads: { done: "Looked at the doc's threads", doing: "Looking at the doc's threads" },
+  anur_list_threads: { done: "Looked at the doc's chats", doing: "Looking at the doc's chats" },
   anur_create_doc: { done: "Made a doc", doing: "Making a doc" },
   anur_open: { done: "Opened a doc", doing: "Opening a doc" },
   anur_remove_doc: { done: "Removed a page", doing: "Removing a page" },

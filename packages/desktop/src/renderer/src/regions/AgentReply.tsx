@@ -103,7 +103,7 @@ export function AgentReply({
           <button
             type="button"
             aria-label="Branch from here"
-            title="Branch from here: a new thread that knows this chat up to this reply"
+            title="Branch from here: a new chat that knows this one up to this reply"
             onClick={onBranch}
           >
             <Icon name="branch" />
@@ -113,7 +113,7 @@ export function AgentReply({
           <button
             type="button"
             aria-label="Use in doc"
-            title="Use in doc: add this reply at the end of the thread's section; ⌘Z takes it back"
+            title="Use in doc: add this reply at the end of the chat's section; ⌘Z takes it back"
             onClick={onUse}
           >
             <Icon name="use" />

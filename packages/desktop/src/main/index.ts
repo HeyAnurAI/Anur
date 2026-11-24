@@ -2323,7 +2323,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
     if (!folder || !t || !threadable(folder, doc))
-      return { kind: "refused", reason: "Threads need a doc in a folder Anur can write to." };
+      return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
     const r = await t.start(
       doc,
       text,
@@ -2344,7 +2344,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
     if (!folder || !t || !threadable(folder, doc))
-      return { kind: "refused", reason: "Threads need a doc in a folder Anur can write to." };
+      return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
     if (files?.length) await t.attach(doc, text, thread, files);
     return t.send(thread, doc, text, message);
   },
@@ -2748,7 +2748,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
     if (!folder || !t || !threadable(folder, rel))
-      return { kind: "refused", reason: "Threads need a doc in a folder Anur can write to." };
+      return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
     return t.exploreOption(rel, text, thread, option);
   },
   "thread:use-option": async ({ thread, path: rel, text, option, how }, { webContentsId }) => {

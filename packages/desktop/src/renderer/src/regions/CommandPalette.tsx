@@ -124,8 +124,8 @@ export function CommandPalette({
         : null,
     },
     { kind: "command" as const, name: "Switch Page and Map", hint: "⇧⌘M", run: onSwitchView },
-    { kind: "command" as const, name: "Start a thread on this section", hint: "", run: onThread },
-    { kind: "command" as const, name: "Thread on the whole doc", hint: "", run: onAsk },
+    { kind: "command" as const, name: "Start a chat on this section", hint: "", run: onThread },
+    { kind: "command" as const, name: "Chat on the whole doc", hint: "", run: onAsk },
     ...(onSystem
       ? [{ kind: "command" as const, name: "Open the system map", hint: "", run: onSystem }]
       : []),

@@ -284,7 +284,7 @@ export function Page({
         flash(
           auto
             ? `Kept the agent's edit to ${part.path.at(-1) ?? "a section"} as a proposal: that section changed where it did.`
-            : "This section changed where the preview did. Ask in the thread again, and it works from the new text.",
+            : "This section changed where the preview did. Ask in the chat again, and it works from the new text.",
           null,
           9000,
         );
@@ -483,8 +483,8 @@ export function Page({
         const docs = `${String(r.used)} doc${r.used === 1 ? "" : "s"}`;
         flash(
           r.kept.length > 0
-            ? `Used this thread's edits in ${docs}. Kept as proposals, as their sections changed: ${r.kept.join(", ")}.`
-            : `Used this thread's edits in ${docs}. Undo is in the thread.`,
+            ? `Used this chat's edits in ${docs}. Kept as proposals, as their sections changed: ${r.kept.join(", ")}.`
+            : `Used this chat's edits in ${docs}. Undo is in the chat.`,
           null,
           9000,
         );
