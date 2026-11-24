@@ -2627,9 +2627,28 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={textBeside ? undefined : `s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
-              style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
+              // While its name is typed it grows with the name, away from its parent.
+              style={
+                renaming !== b.index
+                  ? { left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }
+                  : b.side === -1
+                    ? {
+                        left: b.x + b.w / 2,
+                        top: b.y,
+                        width: "max-content",
+                        minWidth: b.w,
+                        transform: "translate(-100%, -50%)",
+                      }
+                    : {
+                        left: b.x - b.w / 2,
+                        top: b.y,
+                        width: "max-content",
+                        minWidth: b.w,
+                        transform: "translateY(-50%)",
+                      }
+              }
               onPointerDown={(e) => {
                 onBoxDown(e, b);
               }}

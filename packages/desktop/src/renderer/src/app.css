@@ -3015,6 +3015,18 @@ body.resizing * {
   outline: none;
 }
 
+/* A box's name being typed: the field is as wide as the name, and the box grows with it, over its neighbours. */
+.map-box .map-rename {
+  flex: 1 0 auto;
+  min-width: 2ch;
+  max-width: 560px;
+  field-sizing: content;
+}
+
+.map-box.renaming {
+  z-index: 4;
+}
+
 .map-add {
   position: absolute;
   transform: translate(-50%, -50%);
