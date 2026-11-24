@@ -463,6 +463,11 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - The helper runs the installed `claude` directly, not the Agent SDK, and never reads or passes on a sign-in.
 - The page allows no outside images or requests, so what an agent writes can't send the map anywhere.
 - The page is hosted on AWS Amplify from the `web-live` branch, with no password (2026-11-22). Merging to main never deploys it.
+- Only people a founder approved get into the hosted page (2026-11-24, Duy's call). A visitor joins the waitlist on the page; a founder approves or denies at admin.heyanur.ai, signed in with Google; approving emails the person one link, and that link is what lets a browser in. Still no account: Duy chose a personal link over signing in, knowing a forwarded link lets a friend in too.
+  - The link is kept in the browser and checked on every load, so Deny or a newer link ends it. With no answer from the server, a browser already let in stays in: the map itself needs no server of ours.
+  - The waitlist, its emails and the admin page are in HeyAnurAI/AnurService, not HiAnur/AnurService: it already had the waitlist, email sending out of AWS's sandbox, Google sign-in and the heyanur.ai domain.
+  - The check runs in the page, so it keeps out people without a link, not someone who reads the page's code. The map holds nothing of ours to guard; a real lock means serving the page from behind a check, when that matters.
+  - A page served from this Mac keeps nobody out.
 - People connect their agent with **Anur Connect** (2026-11-22), a menu-bar app downloaded from the first screen, not a terminal command. Not "Anur Helper": that's the name of every Electron app's own helper processes. It's Swift around the same helper, packed with an official Node; universal, about 113 MB as a disk image.
 - The page says "your agent" wherever any agent would do, and names one only as a fact or a step (which is connected, which to install, which sign-in runs), from what the helper found (2026-11-22).
 

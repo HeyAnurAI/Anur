@@ -1,6 +1,6 @@
 # The map on the web (demo)
 
-One map in the browser, and the person's own Claude Code on their Mac. No account, no server of ours.
+One map in the browser, and the person's own Claude Code on their Mac. No account, and no server of ours holds the map; the hosted page lets in only people a founder approved.
 
 ```
 page (static) ── WebSocket on 127.0.0.1 ── helper ── claude -p ── Anthropic
@@ -19,6 +19,21 @@ People without the repo use **Anur Connect**, the menu-bar app that is the helpe
 `ANUR_MAP_URL` is the one setting for where the map lives; the helper pairs only with that origin. `ANUR_MAP_MODEL` picks the model, `ANUR_MAP_PORT` the helper's port, `ANUR_MAP_OPEN=0` prints the link instead of opening it.
 
 Threads work as on the desktop: one direction on one box, each with its own session, never seeing another's chat. Options hang on the map under the box they're for, with Add, Explore and Skip.
+
+## Who gets in
+
+The hosted page opens only with a link made for one person. Anyone else sees one screen: leave an email to join the waitlist.
+
+```
+visitor ── joins on the page ──▶ "You're on the list" email
+founder ── admin.heyanur.ai ──▶ Approve ──▶ "You're in" email, with the person's link
+person ── opens the link ──▶ the map; the link is kept in that browser and checked on every load
+```
+
+- The waitlist, the two emails and the admin page live in HeyAnurAI/AnurService (`lambda/waitlist`, the public API at `api.heyanur.ai/unauthenticated`). `packages/services/src/waitlist` calls it; `src/gate.ts` decides, `src/Waitlist.tsx` is the screen.
+- Deny, or Send link again, on the admin page ends a link: the next load shows the waitlist with "Your link no longer works."
+- A page served from this Mac (`localhost`) keeps nobody out. To see the gate locally, build with `VITE_WAITLIST_API=/api` and follow `lambda/waitlist/local_server_test.go` in AnurService: it serves this page at `http://map.localhost:4392`, fakes the admin sign-in and shows the emails instead of sending them.
+- The check runs in the page. It keeps out people without a link, not someone who reads the page's code.
 
 ## Hosting
 
