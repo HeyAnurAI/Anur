@@ -13,6 +13,11 @@ import { createUpdateFlow, SetupError, type Found, type UpdateDeps } from "./upd
  * Anur only says one is available. Anur Dev never updates.
  */
 export const FEED_URL = "https://spaces.hianur.com/";
+/** Windows' own feed, beside the installer heyanur.ai offers: `latest.yml` and each version's file. */
+export const WINDOWS_FEED_URL = "https://apps.heyanur.ai/windows/";
+/** Where a system's updates are published. */
+export const feedFor = (platform: NodeJS.Platform = process.platform) =>
+  platform === "win32" ? WINDOWS_FEED_URL : FEED_URL;
 const EVERY_MS = 4 * 60 * 60 * 1000;
 const WAITING_EVERY_MS = 30 * 60 * 1000;
 const FIRST_CHECK_MS = 30_000;
@@ -92,7 +97,7 @@ export function startUpdates(opts: {
   beforeInstall: () => Promise<void>;
   url?: string;
 }) {
-  autoUpdater.setFeedURL({ provider: "generic", url: opts.url ?? FEED_URL });
+  autoUpdater.setFeedURL({ provider: "generic", url: opts.url ?? feedFor() });
   // The flow decides when to download; whatever it downloads installs on quit.
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;

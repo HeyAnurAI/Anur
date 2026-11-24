@@ -66,6 +66,10 @@ win:
   target:
     - target: nsis
       arch: x64
+  # Windows' updates are published beside its installer (scripts/release-win.mjs).
+  publish:
+    provider: generic
+    url: https://apps.heyanur.ai/windows/
 nsis:
   oneClick: true
   perMachine: false
