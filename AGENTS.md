@@ -28,7 +28,6 @@ How people and agents work in this repo. Keep it short; it grows as the build do
 - `pnpm test`, `pnpm lint`, `pnpm typecheck` and `pnpm format` run one step each.
 - `pnpm --filter @anur/desktop dev` runs the app with live reload; `build` then `start` runs the built app.
 - `pnpm --filter @anur/desktop package` builds an unsigned `Anur.app` in `packages/desktop/dist/mac-arm64/`; signing and notarising come with group 13.
-- `pnpm --filter @anur/desktop package:win` builds an unsigned Windows installer, `packages/desktop/dist/Anur-Setup-<version>.exe`, on a Mac or on Windows. It is Anur Dev, installed for one account with no administrator; `pnpm release` makes the Mac app only; Windows has its own, `release:win` (`docs/releasing.md`).
 - Logs: `~/Library/Logs/Anur/main.log` (Anur Dev: `~/Library/Logs/Anur Dev/`; a check run: `logs/` in its profile). Window freezes, page crashes, page errors and the main process's output, append-only, rolled at 5 MB.
 - `ANUR_SCREENSHOT=<file.png>` saves the first window and quits, in a throwaway profile; `ANUR_SCREENSHOT_PALETTE=1` opens the palette first, `ANUR_SCREENSHOT_DRAG=1` drags both dividers first (`=narrow` to their minimum), and `ANUR_THEME=light` or `dark` overrides the system theme, `ANUR_OPEN_FOLDER=<path>` opens a folder, `ANUR_CHECK_HOME=<path>` stands in for the home folder (to fake an iCloud path), and `ANUR_SCREENSHOT_CLICK="A,B"` clicks buttons by their text first.
 

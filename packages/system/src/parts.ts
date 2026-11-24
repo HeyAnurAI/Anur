@@ -70,8 +70,7 @@ export function partsOf(folder: string, repo: Repo, problems: ScanProblem[]): Fo
   const repoAbs = path.join(folder, repo.dir);
   const out: FoundPart[] = [];
   for (const abs of buildFiles(repoAbs)) {
-    // As the map names a file on every system: "/" between parts.
-    const file = path.relative(folder, abs).split(path.sep).join("/");
+    const file = path.relative(folder, abs);
     let text: string;
     try {
       text = readFileSync(abs, "utf8");

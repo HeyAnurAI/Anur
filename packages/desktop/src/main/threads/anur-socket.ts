@@ -6,19 +6,9 @@ import path from "node:path";
 /**
  * The one path into Anur for an agent's tools (Agents and Models, "How the
  * MCP server is reached"): a local socket in a folder only this account can
- * open, or on Windows a named pipe only this account can write to. Every
- * request carries a token made for one thread's session, and a request
- * without a known token is refused.
+ * open. Every request carries a token made for one thread's session, and a
+ * request without a known token is refused.
  */
-
-/**
- * Where the socket listens. Windows has no socket files: a pipe takes their
- * place, named at random because pipe names are one list for the whole PC.
- */
-export function socketPath(dir: string, platform: NodeJS.Platform = process.platform): string {
-  if (platform !== "win32") return path.join(dir, "s");
-  return `\\\\.\\pipe\\anur-${randomBytes(12).toString("hex")}`;
-}
 
 /** A tool's answer; an image rides along for inputs a person added (10.3). */
 export type ToolAnswer =
@@ -30,14 +20,11 @@ export class AnurSocket {
   private readonly tokens = new Map<string, ToolHandler>();
   readonly path: string;
   private readonly dir: string;
-  /** A pipe is no file: there is nothing to remove first or to close with chmod. */
-  private readonly file: boolean;
 
   /** `dir` holds the socket; its path stays short, as Unix sockets need. */
-  constructor(dir: string, platform: NodeJS.Platform = process.platform) {
+  constructor(dir: string) {
     this.dir = dir;
-    this.path = socketPath(dir, platform);
-    this.file = platform !== "win32";
+    this.path = path.join(dir, "s");
   }
 
   private starting: Promise<void> | null = null;
@@ -50,11 +37,9 @@ export class AnurSocket {
 
   private async listen(): Promise<void> {
     if (this.server) return;
-    if (this.file) {
-      await mkdir(this.dir, { recursive: true });
-      await chmod(this.dir, 0o700);
-      await rm(this.path, { force: true });
-    }
+    await mkdir(this.dir, { recursive: true });
+    await chmod(this.dir, 0o700);
+    await rm(this.path, { force: true });
     const server = createServer((conn) => {
       let buf = "";
       conn.on("data", (d) => {
@@ -73,8 +58,7 @@ export class AnurSocket {
       server.once("error", reject);
       server.listen(this.path, resolve);
     });
-    // Windows gives a new pipe to its maker alone for writing; others can't send a request.
-    if (this.file) await chmod(this.path, 0o600);
+    await chmod(this.path, 0o600);
     this.server = server;
   }
 
