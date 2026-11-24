@@ -6,6 +6,7 @@ import {
   type MapLine,
   type MapNode,
 } from "../layout/system-map.ts";
+import { dotsAt } from "../layout/map-dots.ts";
 import { endName, type SystemEdge, type SystemSection } from "../layout/system-levels.ts";
 import { SystemIcon } from "../icons/system/index.tsx";
 
@@ -295,6 +296,7 @@ export function SystemMap({
     <div
       ref={host}
       className="map system-map"
+      style={dotsAt(v)}
       role="figure"
       aria-label="The system's repos and the calls between them"
       onPointerDown={onBackgroundDown}

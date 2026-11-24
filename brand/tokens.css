@@ -34,7 +34,7 @@
 
   /* The map's canvas: warm paper, faint dots; its boxes and lines, light */
   --canvas: light-dark(#faf9f6, #1b1916);
-  --canvas-dot: light-dark(#e9e6df, #2c2924);
+  --canvas-dot: light-dark(#dad9d6, #2c2924);
   --map-rule: light-dark(#dcd8cf, #3b3732);
   --map-title-rule: light-dark(#c9c4b9, #514b43);
   --map-line: light-dark(#a8a398, #807a6f);

@@ -35,7 +35,7 @@ import { foldY, lineY, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
-import { dropAmong, dropSlot, type Among } from "../layout/map-reorder.ts";
+import { landingAt, type Landing } from "../layout/map-landing.ts";
 import {
   keysOf,
   mapBoxes,
@@ -45,6 +45,7 @@ import {
   type Pos,
 } from "../layout/map-boxes.ts";
 import { mapSkeleton } from "../layout/map-drawing.ts";
+import { dotsAt } from "../layout/map-dots.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
 import { useMapStyle } from "./map-style-pref.ts";
 import "../editor/drawings/assets.ts";
@@ -63,12 +64,13 @@ import { track } from "../usage.ts";
  * middle, threads hanging off their sections. It is drawn from the
  * headings, so editing the page redraws it.
  *
- * As on a whiteboard (Excalidraw, draw.io): drag the background or scroll to
- * pan, pinch or ⌘-scroll to zoom, drag a box anywhere and it stays there,
- * double-click empty space to add a section there, or drag from a box's
- * handle onto empty space for a new box under it. A click on a box shows
- * its section in Think. Arrow keys move between boxes; Shift+arrow nudges
- * the selected box. Moving a box never changes the file.
+ * Drag the background or scroll to pan, pinch or ⌘-scroll to zoom. A section
+ * dragged onto another goes under it, and just above or below one goes
+ * beside it, in the doc too; let go anywhere else, it is back where it was
+ * (as Living Map's mind map does it; see docs/maps.md). Double-click empty
+ * space to add a section there, or drag from a box's handle onto empty space
+ * for a new box under it. A click on a box shows its section in Think. Arrow
+ * keys move between boxes; Shift+arrow nudges the selected box.
  */
 
 type View = { x: number; y: number; z: number };
@@ -111,6 +113,9 @@ type MarkPatch = { status?: Marks["status"] | null; owner?: string | null };
  * from the box and tight against their own circle.
  */
 const LABEL_TOWARD_BOX = 24;
+
+/** How far out from its box a branch's fold circle sits. */
+const FOLD_OUT = 34;
 
 /** Items a host adds to a box's right-click menu, and what picking one does. */
 export type BoxMenuExtras = { items: MenuEntry[]; pick: (id: string) => void };
@@ -486,10 +491,16 @@ export function MapView({
   /** The pointer is over the map: nothing moves the view on its own while it is (30.40). */
   const pointerIn = useRef(false);
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
-  /** The box a dragged section would go under, ringed while it's over it. */
-  const [dropInto, setDropInto] = useState<string | null>(null);
-  // Dragged between another parent's children: where it would go (30.47).
-  const [among, setAmong] = useState<Among | null>(null);
+  /**
+   * A section being dragged: it stays where it is, a copy follows the pointer
+   * (its middle at x, y), and `landing` is where a drop would put it.
+   */
+  const [carry, setCarry] = useState<{
+    id: string;
+    x: number;
+    y: number;
+    landing: Landing | null;
+  } | null>(null);
   /** A section cut with ⌘X: it moves, threads and all, where ⌘V is pressed. */
   const [cutId, setCutId] = useState<string | null>(null);
   /** Naming a new box: where it goes, and its parent when it was drawn from a box. */
@@ -678,13 +689,15 @@ export function MapView({
       if (!current) return;
       setIds(new Map(r.ids.map((id, i) => [keys[i] ?? id, id])));
       readFor.current = { keys, levels };
-      // A section made before it had an ID keeps the side it was given.
+      // A section drawn before its ID was read keeps the side it was drawn on:
+      // one just made, or one moved to a new place, whose ID still carries
+      // the side of the branch it came from.
       r.ids.forEach((id, i) => {
         const temp = `new:${keys[i] ?? ""}`;
         const side = sidesKept.current.get(temp);
         if (side === undefined) return;
         sidesKept.current.delete(temp);
-        if (!sidesKept.current.has(id)) sidesKept.current.set(id, side);
+        sidesKept.current.set(id, side);
       });
       // A move or Tidy since it was asked is newer than what it read.
       if (placedN.current === asked) setMoved(r.positions);
@@ -829,22 +842,7 @@ export function MapView({
   // Drawn sliding to their places, except under a drag or as the map first draws.
   const ready = loaded && threadsIn && previewsIn;
   const tweened = useTweened(laid, drag !== null || !loaded || held || !view);
-  // Children parting to make room for a box dragged between them, with what hangs off them.
-  const boxes = useMemo(() => {
-    if (!among) return tweened;
-    const byIdT = new Map(tweened.map((b) => [b.id, b]));
-    const shift = (b: Box): number => {
-      for (let at: Box | undefined = b; at; at = at.parent ? byIdT.get(at.parent) : undefined) {
-        const d = among.part[at.id];
-        if (d !== undefined) return d;
-      }
-      return 0;
-    };
-    return tweened.map((b) => {
-      const d = shift(b);
-      return d ? { ...b, y: b.y + d } : b;
-    });
-  }, [tweened, among]);
+  const boxes = tweened;
   const byId = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes]);
   useEffect(() => {
     if (loaded && boxes.length > 0) startupMark("map drawn");
@@ -873,6 +871,17 @@ export function MapView({
     setRenaming(at.index);
   }, [tree, onSelect]);
 
+  // A section dropped somewhere new stays the one picked, once the doc has it there.
+  const movedTo = useRef<{ path: string[]; from: SectionTree; until: number } | null>(null);
+  useEffect(() => {
+    const want = movedTo.current;
+    // Only the doc as the drop changed it: not the one before, nor a later edit.
+    if (!want || want.from === tree) return;
+    movedTo.current = null;
+    const at = tree.sections.find((x) => samePath(x.path, want.path));
+    if (at && Date.now() < want.until) onSelect(at.index);
+  }, [tree, onSelect]);
+
   // A section added by double-click is put where it was drawn, once it has an ID.
   useEffect(() => {
     const want = placeNew.current;
@@ -899,7 +908,7 @@ export function MapView({
     const el = host.current;
     if (!el || held || view || (!ready && !waited) || boxes.length === 0) return;
     // Not on last commit's boxes: those just in are part of what's framed.
-    if (ready && !among && !drag && boxes !== laid) return;
+    if (ready && !drag && boxes !== laid) return;
     const r = el.getBoundingClientRect();
     // Fit frames what matters (30.27): the sections, and the choices waiting
     // on the person. Choices found exploring one, and the options passed
@@ -937,7 +946,7 @@ export function MapView({
     else if (z > all && title)
       setView({ x: r.width / 2 - title.x * z, y: r.height / 2 - title.y * z, z });
     else setView({ x: r.width / 2 - cx * z, y: r.height / 2 - cy * z, z });
-  }, [boxes, laid, view, ready, waited, held, among, drag]);
+  }, [boxes, laid, view, ready, waited, held, drag]);
 
   // Returned to: the title where it was, until what hangs off it is in and drawn.
   useLayoutEffect(() => {
@@ -1334,28 +1343,7 @@ export function MapView({
     );
   };
 
-  /** The section box a dragged one's centre is over, outside its own branch. */
-  const intoBox = (b: Box, x: number, y: number): Box | null => {
-    // Where the layout puts them, not where they part to under a drag: no flicker.
-    const byIdNow = new Map(laid.map((o) => [o.id, o]));
-    const inBranch = (o: Box) => {
-      for (let at: Box | undefined = o; at; at = at.parent ? byIdNow.get(at.parent) : undefined)
-        if (at.id === b.id) return true;
-      return false;
-    };
-    return (
-      laid.find(
-        (o) =>
-          o.kind === "section" &&
-          !inBranch(o) &&
-          Math.abs(x - o.x) < o.w / 2 &&
-          // Its middle: near its top or bottom edge is between it and the next (30.47).
-          Math.abs(y - o.y) < o.h * 0.3,
-      ) ?? null
-    );
-  };
-
-  // A box: click selects it, drag moves it anywhere.
+  // A box: click selects it. A section dragged lands under or beside another; a choice goes anywhere.
   const onBoxDown = (e: React.PointerEvent, b: Box) => {
     // Control-click is a right-click: its menu, never a drag.
     if (e.button !== 0 || e.ctrlKey) return;
@@ -1435,7 +1423,6 @@ export function MapView({
     }
     picked.current = null;
     onSelect(b.index);
-    const z = view?.z ?? 1;
     const start = { x: e.clientX, y: e.clientY };
     const el = e.currentTarget as HTMLElement;
     try {
@@ -1444,58 +1431,93 @@ export function MapView({
       // A pointer that is already gone.
     }
     let moving = false;
+    // Within four pixels on screen it is still a click, at any zoom.
+    const far = (ev: PointerEvent) =>
+      moving || (moving = Math.hypot(ev.clientX - start.x, ev.clientY - start.y) >= 4);
+    // The title has nowhere to go, nor has any box of a doc that can't be edited: the map moves.
+    if (b.parent === null || !writable) {
+      const from = view ? { x: view.x, y: view.y } : null;
+      const pan = (ev: PointerEvent) => {
+        if (!from || !far(ev)) return;
+        userMoved.current = true;
+        setView((v) =>
+          v ? { ...v, x: from.x + ev.clientX - start.x, y: from.y + ev.clientY - start.y } : v,
+        );
+      };
+      const done = () => {
+        window.removeEventListener("pointermove", pan);
+        window.removeEventListener("pointerup", done);
+        window.removeEventListener("pointercancel", done);
+      };
+      window.addEventListener("pointermove", pan);
+      window.addEventListener("pointerup", done);
+      window.addEventListener("pointercancel", done);
+      return;
+    }
+    // The section stays where it is until let go: a copy follows the pointer,
+    // held where the pointer took hold of the box, and a green marker shows
+    // where it would land.
+    const z = view?.z ?? 1;
+    const grab = toWorld(e.clientX, e.clientY);
+    const off = { x: b.x - grab.x, y: b.y - grab.y };
+    let landing: Landing | null = null;
     const move = (ev: PointerEvent) => {
-      const dx = (ev.clientX - start.x) / z;
-      const dy = (ev.clientY - start.y) / z;
-      if (!moving && Math.hypot(dx, dy) < 3) return;
-      moving = true;
-      setDrag({ id: b.id, dx, dy });
-      const into = writable ? intoBox(b, b.x + dx, b.y + dy) : null;
-      setDropInto(into?.id ?? null);
-      setAmong(writable && !into ? dropAmong(laid, b.id, b.y + dy, b.x + dx) : null);
+      if (!far(ev)) return;
+      const at = toWorld(ev.clientX, ev.clientY);
+      landing = landingAt(laid, b.id, at.x, at.y, z);
+      setCarry({ id: b.id, x: at.x + off.x, y: at.y + off.y, landing });
     };
     // On the window, as for a handle: a box drawn again mid-drag still hears the let-go.
-    const up = (ev: PointerEvent) => {
+    const end = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      setDrag(null);
-      setDropInto(null);
-      setAmong(null);
-      if (!moving) return;
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("keydown", esc, true);
+      setCarry(null);
+    };
+    // Escape puts it back.
+    const esc = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      end();
+    };
+    const up = () => {
+      end();
+      // Let go with nowhere to land, it is back where it was.
+      const land = landing;
+      const to = land ? laid.find((o) => o.id === land.parent) : undefined;
+      if (!moving || !land || !to) return;
       // The map keeps the keys as the dropped box is drawn again, so ⌘Z takes it back.
       host.current?.focus({ preventScroll: true });
-      const dx = (ev.clientX - start.x) / z;
-      const dy = (ev.clientY - start.y) / z;
-      // Dropped onto another box: it goes under it, with everything under it.
-      const into = writable ? intoBox(b, b.x + dx, b.y + dy) : null;
-      if (into) {
-        const why = onMoveUnder(b.index, into.index);
-        if (why) setNote(why);
-        else moveBoxes({ [b.id]: null }, true);
-        return;
-      }
-      // Dropped between another parent's children: it goes there, in that place.
-      const amid = writable ? dropAmong(laid, b.id, b.y + dy, b.x + dx) : null;
-      const to = amid ? laid.find((o) => o.id === amid.parent) : undefined;
-      if (amid && to) {
-        const why = onMoveUnder(b.index, to.index, amid.place);
-        if (why) setNote(why);
-        else {
-          if (amid.side) sidesKept.current.set(b.id, amid.side);
-          moveBoxes({ [b.id]: null }, true);
+      if (to.id === b.parent && land.place) onMoveSection(b.index, land.place);
+      else {
+        const why = onMoveUnder(b.index, to.index, land.place ?? undefined);
+        if (why) {
+          setNote(why);
+          return;
         }
-        return;
       }
-      const drop = writable ? dropSlot(laid, b.id, b.y + dy, b.x + dx) : null;
-      // Reordered, it slides into its new slot; else it keeps how far it was moved.
-      const was = moved[b.id] ?? { x: 0, y: 0 };
-      // Dropped among those on the other side, it changes sides.
-      if (drop?.side) sidesKept.current.set(b.id, drop.side);
-      moveBoxes({ [b.id]: drop ? null : { x: was.x + dx, y: was.y + dy } }, !!drop);
-      if (drop) onMoveSection(b.index, drop);
+      // Where its heading now is in the doc: it stays the one picked there.
+      const name = tree.sections[b.index]?.path.at(-1);
+      const under = tree.sections[to.index]?.path;
+      const path = name !== undefined && under ? [...under, name] : null;
+      movedTo.current = path ? { path, from: tree, until: Date.now() + 2000 } : null;
+      // Under the title, it takes the side it was dropped on. Come from under
+      // another box, its heading has a new path, and until its ID is read
+      // again it is known by that path.
+      if (land.side) {
+        sidesKept.current.set(b.id, land.side);
+        if (path) sidesKept.current.set(`new:${path.join("\u0000")}\u00010`, land.side);
+      }
+      // Dropped on a folded box, that box opens to show it.
+      if (folded.has(to.id)) fold(new Set([...folded].filter((id) => id !== to.id)));
+      moveBoxes({ [b.id]: null }, true);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("keydown", esc, true);
   };
 
   // A box's handle: drag out an arrow. Dropped on a box, it links the two
@@ -2025,26 +2047,22 @@ export function MapView({
     const y2 = lineY(b);
     return `M ${String(x1)} ${String(y1)} C ${String(mid)} ${String(y1)}, ${String(mid)} ${String(y2)}, ${String(x2)} ${String(y2)}`;
   };
-  // Dragged over a box it would go under: a dashed copy shows in the slot it
-  // would take beside that box, joined to it, so neither is hidden by the drag.
-  const dragged = drag ? byId.get(drag.id) : undefined;
-  const target = dropInto ? byId.get(dropInto) : among ? byId.get(among.parent) : undefined;
-  const ghost = (() => {
-    if (!dragged || !target) return null;
-    if (among && !dropInto)
-      return { ...among.at, w: dragged.w, h: dragged.h, heading: dragged.heading };
-    const side = target.side === 0 ? (dragged.x < target.x ? -1 : 1) : target.side;
-    const kids = boxes.filter(
-      (o) => o.kind === "section" && o.parent === target.id && o.id !== dragged.id,
-    );
-    const last = kids.filter((o) => o.side === side || target.side !== 0).at(-1);
-    const y = last ? last.y + last.h / 2 + 18 + dragged.h / 2 : target.y;
-    const x = last ? last.x : target.x + side * (target.w / 2 + 72 + dragged.w / 2);
-    return { x, y, w: dragged.w, h: dragged.h, heading: dragged.heading };
-  })();
+  // A section being dragged: its own branch, marked while its copy is out, and
+  // the box it would land under.
+  const carried = carry ? byId.get(carry.id) : undefined;
+  const source = new Set<string>();
+  if (carry)
+    for (const b of boxes)
+      for (let at: Box | undefined = b; at; at = at.parent ? byId.get(at.parent) : undefined)
+        if (at.id === carry.id) {
+          source.add(b.id);
+          break;
+        }
+  const landing = carry?.landing ?? null;
+  const landOn = landing ? byId.get(landing.parent) : undefined;
   const edgeOf = (b: Box) => {
     const p = b.parent ? byId.get(b.parent) : undefined;
-    if (!p || (ghost && b.id === drag?.id)) return [];
+    if (!p) return [];
     let d = pathOf(p, b);
     // A label's line runs on under its words to its own circle, so the room either side of them is one line.
     if (b.kind === "thread" && Math.abs(b.x - p.x) > (b.w + p.w) / 2) {
@@ -2056,7 +2074,21 @@ export function MapView({
       ...threadHit(b, p, d),
     ];
   };
-  const edges = boxes.filter((b) => !lifted.has(b.id)).flatMap(edgeOf);
+  const edges = [
+    ...boxes.filter((b) => !lifted.has(b.id)).flatMap(edgeOf),
+    // A folded branch's count ends a short line from its box, so it reads as that box's.
+    ...boxes
+      .filter((b) => b.branch?.folded && b.side !== 0 && !lifted.has(b.id))
+      .flatMap((b) => {
+        const x = b.x + (b.side * b.w) / 2;
+        const y = lineY(b);
+        return line(
+          `folded:${b.id}`,
+          "map-edge",
+          `M ${String(x)} ${String(y)} L ${String(x + b.side * FOLD_OUT)} ${String(y)}`,
+        );
+      }),
+  ];
   // Each box's children still in place, so its fold circle sits on their lines.
   const kidsOf = new Map<string, Box[]>();
   for (const b of boxes) {
@@ -2067,7 +2099,7 @@ export function MapView({
   }
   const liftedEdges = [
     ...boxes.filter((b) => lifted.has(b.id)).flatMap(edgeOf),
-    ...(ghost && target ? line("joining", "map-edge joining", pathOf(target, ghost)) : []),
+    ...(landing && landOn ? line("joining", "map-edge joining", pathOf(landOn, landing.mark)) : []),
   ];
 
   return (
@@ -2075,6 +2107,7 @@ export function MapView({
       ref={host}
       className="map"
       data-style={hand ? "hand" : "clean"}
+      style={dotsAt(v)}
       tabIndex={0}
       role="application"
       aria-label="Map of the doc's sections"
@@ -2107,18 +2140,30 @@ export function MapView({
         }}
       >
         {liftedEdges.length ? <svg className="map-edges lifted">{liftedEdges}</svg> : null}
-        {ghost ? (
+        {landing ? (
           <div
-            className="map-box ghost"
+            className={`map-landing${landing.mark.slot ? " slot" : ""}`}
             aria-hidden="true"
             style={{
-              left: ghost.x - ghost.w / 2,
-              top: ghost.y - ghost.h / 2,
-              width: ghost.w,
-              height: ghost.h,
+              left: landing.mark.x - landing.mark.w / 2,
+              top: landing.mark.y - landing.mark.h / 2,
+              width: landing.mark.w,
+              height: landing.mark.h,
+            }}
+          />
+        ) : null}
+        {carry && carried ? (
+          <div
+            className={`map-box carried${carried.textual ? " textual" : ""}${landing ? " landing" : ""}`}
+            aria-hidden="true"
+            style={{
+              left: carry.x - carried.w / 2,
+              top: carry.y,
+              width: carried.w,
+              transform: "translateY(-50%)",
             }}
           >
-            <span className="map-box-name">{ghost.heading}</span>
+            <span className="map-box-name">{carried.heading}</span>
           </div>
         ) : null}
         <svg className="map-edges">
@@ -2367,7 +2412,7 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.index === selected ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${ghost && lifted.has(b.id) ? " faded" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${dropInto === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.index === selected ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
@@ -2656,7 +2701,7 @@ export function MapView({
         {boxes.map((b) => {
           if (!b.branch || b.side === 0 || lifted.has(b.id)) return null;
           const shut = b.branch.folded;
-          const foldX = b.x + (b.side * b.w) / 2 + b.side * 34;
+          const foldX = b.x + (b.side * b.w) / 2 + b.side * FOLD_OUT;
           return (
             <button
               key={`fold:${b.id}`}
@@ -2729,7 +2774,7 @@ export function MapView({
       {(() => {
         // A step: what it will do; once run, one line of what it made (the rest is in its chat).
         const act = peek ? byId.get(peek) : undefined;
-        if (act?.kind === "action" && act.act && act.thread && !drag && !linking) {
+        if (act?.kind === "action" && act.act && act.thread && !drag && !carry && !linking) {
           const r = host.current?.getBoundingClientRect();
           const x = peekX(act, r?.width);
           const y = Math.max(
@@ -2764,7 +2809,7 @@ export function MapView({
             : undefined;
         const canEdit = !!s && writable && docPath !== FOLDER_DOC;
         const b = opt ?? (s ? byId.get(idOf(s.index)) : undefined);
-        if (!b || drag || linking || (!s && !opt?.option)) return null;
+        if (!b || drag || carry || linking || (!s && !opt?.option)) return null;
         const name = opt?.option ? opt.option.title : (s?.path.at(-1) ?? "");
         const body = opt?.option ? opt.option.text : s ? bodyOf(docText(), s) : "";
         const r = host.current?.getBoundingClientRect();

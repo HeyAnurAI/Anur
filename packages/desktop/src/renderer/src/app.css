@@ -2737,10 +2737,19 @@ body.resizing * {
   overflow: hidden;
   outline: none;
   cursor: grab;
-  /* Warm paper with faint dots, so boxes and lines lead. */
+  /*
+   * Warm paper with dots that are part of the map: they move as it is panned
+   * and grow as it is zoomed (the view sets --map-zoom and where they start),
+   * so the surface is felt to move, as on Living Map.
+   */
+  --dot-gap: calc(20px * var(--map-zoom, 1));
   background-color: var(--canvas);
-  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
-  background-size: 20px 20px;
+  background-image: radial-gradient(
+    circle,
+    var(--canvas-dot) calc(1px * var(--map-zoom, 1)),
+    transparent calc(1.3px * var(--map-zoom, 1))
+  );
+  background-size: var(--dot-gap) var(--dot-gap);
   touch-action: none;
   user-select: none;
 }
@@ -2774,10 +2783,10 @@ body.resizing * {
   stroke-linecap: round;
 }
 
-/* A dragged box's line to the box it would go under. */
+/* From the box a dragged section would go under to where it would land. */
 .map-edge.joining {
-  stroke: var(--accent);
-  stroke-width: 2.5;
+  stroke: var(--green);
+  stroke-width: 3;
 }
 
 .map-edge.thread {
@@ -2828,10 +2837,10 @@ body.resizing * {
   outline: none;
 }
 
-/* The box a dragged one would go under. */
+/* The box a dragged section would go under. */
 .map-box.drop-into {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 4px var(--accent-wash);
+  outline: 3px solid var(--green);
+  outline-offset: 3px;
 }
 
 /* Cut with ⌘X, until ⌘V puts it somewhere. */
@@ -2846,17 +2855,39 @@ body.resizing * {
   z-index: 4;
 }
 
-/* Where a dragged box would go under another: a dashed copy in that slot. */
-.map-box.ghost {
-  border: 1.5px dashed var(--accent);
-  background: color-mix(in srgb, var(--accent-wash) 60%, var(--sheet));
+/* Where a dragged section would land: a box its size, or a thin slot among the boxes there. */
+.map-landing {
+  position: absolute;
+  box-sizing: border-box;
+  border: 3px solid var(--green);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--green) 34%, var(--sheet));
   pointer-events: none;
   z-index: 3;
 }
 
-/* The dragged box while its copy shows where it'll go. */
-.map-box.faded {
-  opacity: 0.12;
+.map-landing.slot {
+  border-radius: 8px;
+}
+
+/* A section being dragged stays where it is, marked, with all under it, until let go. */
+.map-box.drag-source {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  background: var(--blue-wash);
+}
+
+/* Its copy, following the pointer; out of the way once the green marker shows where it lands. */
+.map-box.carried {
+  border: 2px solid var(--blue);
+  opacity: 0.75;
+  cursor: grabbing;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.map-box.carried.landing {
+  opacity: 0;
 }
 
 /* The dragged branch's lines, above the other boxes until it's dropped. */
@@ -7522,27 +7553,28 @@ button.file-card-name:hover {
   font: 600 10px/14px var(--font-ui);
   transform: translate(-50%, -50%);
   cursor: pointer;
-  opacity: 0;
-  transition: opacity 120ms;
 }
 
-.map:hover .map-branch-fold,
-.map-branch-fold.shut,
-.map-branch-fold:focus-visible {
-  opacity: 1;
-}
-
+/* Folded, it is the count of what it hides, filled so a closed branch reads at a glance. */
 .map-branch-fold.shut {
   min-width: 20px;
   height: 20px;
+  border-color: var(--ink);
   border-radius: 10px;
+  background: var(--ink);
+  color: var(--sheet);
   line-height: 18px;
-  color: var(--ink);
 }
 
 .map-branch-fold:hover {
   border-color: var(--ink);
   color: var(--ink);
+}
+
+.map-branch-fold.shut:hover {
+  border-color: var(--graphite);
+  background: var(--graphite);
+  color: var(--sheet);
 }
 
 /* The doc's own box, the map's anchor: white like the rest, its name larger and bolder. */
