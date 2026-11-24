@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type PointerEvent } from "react";
 import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
-import { REPO_URL } from "../layout/github.ts";
 import {
   GROUP_COLORS,
   close,
@@ -25,7 +24,7 @@ import {
   type Tab,
   type Tabs,
 } from "../layout/tabs.ts";
-import { ChevronDownIcon, GitHubIcon, CloseIcon, DocIcon, PlusIcon, AnurIcon } from "./Icons.tsx";
+import { ChevronDownIcon, CloseIcon, DocIcon, PlusIcon, AnurIcon } from "./Icons.tsx";
 
 const COLOR_NAMES: Record<Group["color"], string> = {
   blue: "Blue",
@@ -379,17 +378,6 @@ export function TabBar({
           ))}
         </div>
       ) : null}
-      <button
-        className="icon-button"
-        type="button"
-        aria-label="Anur on GitHub"
-        title="Anur on GitHub: star it, or ask for a feature"
-        onClick={() => {
-          void anur.call("link:open-external", { url: REPO_URL });
-        }}
-      >
-        <GitHubIcon />
-      </button>
       {space ? (
         <>
           <button
