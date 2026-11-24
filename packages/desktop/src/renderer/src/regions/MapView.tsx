@@ -3206,35 +3206,54 @@ function StepActs({ b, docPath, docText }: { b: Box; docPath: string; docText: (
         </span>
       </div>
     );
+  const skip = () => {
+    if (!proposal) return;
+    void anur.call("thread:skip-option", {
+      thread: proposal.thread,
+      path: docPath,
+      text: docText(),
+      option: proposal.action,
+      skip: true,
+    });
+  };
+  // Can't run yet (a pick to make first): it says why, and can still be skipped.
+  if (act.waits)
+    return (
+      <div className="map-acts" role="group">
+        <span className="map-action-waits" title={act.waits}>
+          Waits
+        </span>
+        <button
+          type="button"
+          className="map-act"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            skip();
+          }}
+        >
+          Skip
+        </button>
+      </div>
+    );
   return (
     <MapActs
       acts={[
-        ...(act.waits
-          ? []
-          : [
-              {
-                label: PURPOSE.build,
-                title: act.what ?? "",
-                primary: true,
-                run: () => {
-                  if (proposal)
-                    window.dispatchEvent(new CustomEvent("anur:run-action", { detail: proposal }));
-                },
-              },
-            ]),
+        {
+          label: PURPOSE.build,
+          title: act.what ?? "",
+          primary: true,
+          run: () => {
+            if (proposal)
+              window.dispatchEvent(new CustomEvent("anur:run-action", { detail: proposal }));
+          },
+        },
         {
           label: "Skip",
-          title: act.waits ?? "Take it off the plan",
-          run: () => {
-            if (!proposal) return;
-            void anur.call("thread:skip-option", {
-              thread: proposal.thread,
-              path: docPath,
-              text: docText(),
-              option: proposal.action,
-              skip: true,
-            });
-          },
+          title: "Take it off the plan",
+          run: skip,
         },
       ]}
     />

@@ -56,7 +56,7 @@ export const TOOL_NAMES: Record<string, { done: string; doing: string }> = {
   anur_read_input: { done: "Read an input", doing: "Reading an input" },
   anur_report_check: { done: "Reported the check", doing: "Reporting the check" },
   anur_offer_options: { done: "Offered options", doing: "Offering options" },
-  anur_propose_action: { done: "Proposed an action", doing: "Proposing an action" },
+  anur_propose_action: { done: "Proposed a step", doing: "Proposing a step" },
   anur_propose_preview: { done: "Proposed an edit", doing: "Proposing an edit" },
   anur_note_decision: { done: "Noted a decision", doing: "Noting a decision" },
   anur_drop_decision: { done: "Took back a decision", doing: "Taking back a decision" },

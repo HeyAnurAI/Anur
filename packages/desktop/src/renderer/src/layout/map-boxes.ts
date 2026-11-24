@@ -297,7 +297,9 @@ export function mapBoxes({
     // on one runs it, Do it on the section runs them in order.
     const stepRuns = new Set<string>();
     let step = 0;
-    for (const t of threads)
+    // Numbered in the order they were proposed: the oldest thread's first.
+    const byAge = [...threads].sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+    for (const t of byAge)
       for (const it of t.items) {
         if (it.kind !== "proposed-action") continue;
         const on = it.path ?? t.path;
