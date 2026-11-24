@@ -12,14 +12,14 @@ const set = (o: Partial<OptionSet> = {}): OptionSet => ({
 
 describe("a choice's buttons on the map (30.32)", () => {
   it("offers Use and Explore, as its card does", () => {
-    expect(choiceActs({})).toEqual({ use: "Use", explore: true, skip: false });
+    expect(choiceActs({})).toEqual({ use: "Pick", explore: true, skip: false });
   });
 
   it("says Use instead on one passed over, Add on a part, and Explore until explored", () => {
-    expect(choiceActs({ notPicked: true })).toMatchObject({ use: "Use instead", explore: true });
+    expect(choiceActs({ notPicked: true })).toMatchObject({ use: "Pick instead", explore: true });
     expect(choiceActs({ several: true })).toEqual({ use: "Add", explore: true, skip: true });
     expect(choiceActs({ several: true, explored: true })).toMatchObject({ explore: false });
-    expect(choiceActs({ explored: true })).toMatchObject({ use: "Use", explore: false });
+    expect(choiceActs({ explored: true })).toMatchObject({ use: "Pick", explore: false });
   });
 
   it("offers nothing while the agent is exploring it", () => {

@@ -45,7 +45,7 @@ export type Box = {
    * and hasn't run. Its state, a few words, and the thread behind it.
    */
   act?: {
-    state: "planned" | "running" | "needs" | "done" | "failed" | "stopped";
+    state: ActionState;
     tag: "BUILD" | "CHECK";
     detail: string;
     ask: { request: string; option: string } | null;
@@ -56,13 +56,16 @@ export type Box = {
     /** For a planned one that can't run yet: why (30.26). */
     waits?: string | null;
   };
-  /** For a section: its lane of work, and the lane's height under the box. */
-  lane?: LanePill[];
-  laneH?: number;
-  /** The title's lane, wider than its box: centred under it, inside the room the layout made. */
-  laneCentred?: boolean;
-  /** For a section whose lane is wider than it: its own width. */
-  boxW?: number;
+  /** A step's place in its section's plan, from 1. */
+  step?: number;
+  /** A section's latest Do it or Fact-check, shown as one mark on its box. */
+  run?: {
+    state: ActionState;
+    purpose: "build" | "check";
+    thread: ThreadView;
+    /** A Fact-check's claims that don't hold. */
+    issues: number;
+  };
   /** For a section: threads with nothing drawn off them yet, shown as a 💬 count. */
   chats?: ThreadView[];
   /** For a label naming one of a thread's choices: that choice's heading, shown instead of the thread's title. */
@@ -179,65 +182,16 @@ export const textWidth = (heading: string, links: number) => {
   return Math.min(340, Math.ceil(measurer.measureText(heading).width) + 8 + badge);
 };
 
-/** One row of a section's lane (Mock 11): a pill. */
-export const LANE_ROW = 30;
-
 export type ActionState = "planned" | "running" | "needs" | "done" | "failed" | "stopped";
 
-/** A piece of work under a section: a Build or Check thread, or an action a thread proposed. */
-export type LaneItem = {
-  key: string;
-  state: ActionState;
-  title: string;
-  thread: ThreadView;
-  detail: string;
-  ask: { request: string; option: string } | null;
-  proposal?: { thread: string; action: string };
-  /** The service the agent said will do it, for its mark before it runs. */
-  service?: string | null;
-  /** Planned but not runnable yet: what it waits on (30.26). */
-  waits?: string | null;
-};
-
-/** What the lane draws: one pill per item, or a folded group of planned or done ones. */
-export type LanePill =
-  | { kind: "item"; item: LaneItem; indent: boolean }
-  | {
-      kind: "group";
-      state: "planned" | "done";
-      count: number;
-      key: string;
-      open: boolean;
-      /** Planned ones that can run now: Run all shows while there are any (30.28). */
-      ready: LaneItem[];
-      /** Every planned one, in order: Run all runs them all, each after the one before. */
-      planned: LaneItem[];
-    };
-
 /**
- * The lane's pills: what's under way, waiting or failed, each on its own;
- * planned and done ones folded into "▶ N planned" and "✓ N done" when more
- * than one, opening on a click to each by name.
+ * Whether a section's run shows a mark of its own. A Do it sets the box's
+ * status instead; only a run waiting on the person, or a Fact-check that
+ * found something, shows beside it.
  */
-export function lanePills(lane: readonly LaneItem[], section: string, open: ReadonlySet<string>) {
-  const out: LanePill[] = [];
-  for (const it of lane)
-    if (it.state !== "planned" && it.state !== "done")
-      out.push({ kind: "item", item: it, indent: false });
-  for (const state of ["planned", "done"] as const) {
-    const these = lane.filter((it) => it.state === state);
-    if (these.length === 1 && these[0]) out.push({ kind: "item", item: these[0], indent: false });
-    else if (these.length > 1) {
-      const key = `${section}:${state}`;
-      const isOpen = open.has(key);
-      const ready = state === "planned" ? these.filter((it) => !it.waits) : [];
-      const planned = state === "planned" ? these : [];
-      out.push({ kind: "group", state, count: these.length, key, open: isOpen, ready, planned });
-      if (isOpen) for (const it of these) out.push({ kind: "item", item: it, indent: true });
-    }
-  }
-  return out;
-}
+export const runMark = (run: Box["run"]) =>
+  !!run &&
+  (run.state === "needs" || (run.purpose === "check" && run.state === "done" && run.issues > 0));
 
 /** A line of Markdown as plain words, for a box's second line. */
 export const plainLine = (text: string) =>
@@ -281,7 +235,6 @@ export type MapInput = {
   /** Links to other docs are drawn (the links feature). */
   links: boolean;
   unfolded: ReadonlySet<string>;
-  laneOpen: ReadonlySet<string>;
   writable: boolean;
   docText: () => string;
   /** The side each branch was on, so a Use never swaps the map round (30.35). */
@@ -307,8 +260,6 @@ export function mapBoxes({
   docPath,
   links,
   unfolded,
-  laneOpen,
-  writable,
   docText,
   sidesKept,
   moved,
@@ -344,38 +295,49 @@ export function mapBoxes({
       const source = here.find((x) => x.id === from);
       return source ? 1 + depth(source, new Set([...seen, t.id])) : 0;
     };
-    // Work goes in a lane under its section (Mock 11): Build and Check threads,
-    // and actions any thread here proposed and nobody has run.
-    const lane: LaneItem[] = [];
-    for (const t of threads)
+    // Steps a thread proposed for this section, numbered, each its own box: Do it
+    // on one runs it, Do it on the section runs them in order.
+    const stepRuns = new Set<string>();
+    let step = 0;
+    // Numbered in the order they were proposed: the oldest thread's first.
+    const byAge = [...threads].sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+    for (const t of byAge)
       for (const it of t.items) {
-        if (it.kind !== "proposed-action" || it.run) continue;
+        if (it.kind !== "proposed-action") continue;
         const on = it.path ?? t.path;
         if (!on || !samePath(on, s.path)) continue;
-        lane.push({
-          key: `a:${it.id}`,
-          state: "planned",
-          title: it.title,
-          thread: t,
-          detail: it.what,
-          ask: null,
-          proposal: { thread: t.id, action: it.id },
-          service: it.service ?? null,
-          waits: actionWaits(threads, t, it.id),
+        if (it.run) stepRuns.add(it.run);
+        if (it.skipped) continue;
+        step += 1;
+        const ran = it.run ? threads.find((x) => x.id === it.run) : undefined;
+        const aid = `a:${it.id}`;
+        nodes.push({ id: aid, parent: id, w: 150, h: TEXT_H });
+        info.set(aid, {
+          id: aid,
+          kind: "action",
+          index: s.index,
+          thread: ran ?? t,
+          step,
+          heading: it.title,
+          parent: id,
+          act: {
+            // Run but its thread not loaded yet: under way.
+            state: ran?.action?.state ?? (it.run ? "running" : "planned"),
+            tag: "BUILD",
+            detail: ran?.action?.detail ?? it.what,
+            ask: ran?.action?.ask ?? null,
+            proposal: { thread: t.id, action: it.id },
+            what: it.what,
+            waits: it.run ? null : actionWaits(threads, t, it.id),
+          },
         });
       }
+    // The section's own Do it and Fact-check: the latest shows as one mark on its box.
+    let run: ThreadView | undefined;
     for (const t of [...here].sort((a, b) => depth(a) - depth(b))) {
       const tid = `t:${t.id}`;
       if (t.purpose && t.action) {
-        lane.push({
-          key: tid,
-          state: t.action.state,
-          title:
-            t.title.replace(/^(Build|Check|Do it|Fact-check)( this section)?:?\s*/i, "") || t.title,
-          thread: t,
-          detail: t.action.detail,
-          ask: t.action.ask,
-        });
+        if (!stepRuns.has(t.id)) run = t;
         continue;
       }
       const from = t.branchedFrom?.thread;
@@ -425,31 +387,13 @@ export function mapBoxes({
       if (node)
         Object.assign(node, sectionSize(heading, null, "", outLinks.length, s.parent === null));
     }
-    // The lane's rows add to the section's height, so the layout leaves room under it.
-    {
-      const pills = lanePills(lane, id, laneOpen);
+    if (run?.action && run.purpose) {
       const own = info.get(id);
-      if (own && pills.length) {
-        own.lane = pills;
-        own.laneH = pills.length * LANE_ROW + 6;
-        // Its widest pill, so a lane opened by name doesn't run into the next box.
-        const laneW = Math.max(
-          ...pills.map((pl) =>
-            pl.kind === "group"
-              ? pl.ready.length > 0 && writable
-                ? 190
-                : 110
-              : Math.min(280, Math.round(pl.item.title.length * 7 + 70)) + (pl.indent ? 16 : 0),
-          ),
-        );
-        const node = nodes.find((n) => n.id === id);
-        if (node) {
-          node.h += own.laneH;
-          if (laneW + 10 > node.w) {
-            own.boxW = node.w;
-            node.w = laneW + 10;
-          }
-        }
+      if (own) {
+        const issues =
+          run.items.findLast((x) => x.kind === "check")?.claims.filter((c) => c.verdict !== "holds")
+            .length ?? 0;
+        own.run = { state: run.action.state, purpose: run.purpose, thread: run, issues };
       }
     }
     // Each thread's option sets, one family per choice: a first set and the
@@ -520,16 +464,16 @@ export function mapBoxes({
                   x.path.at(-1)?.trim().toLowerCase() === name,
               )
             : undefined;
-        // An action's thread is a capsule in the lane, not a label: its
+        // A Do it's thread isn't drawn as a label: its
         // choices still need a line of their own, or they scatter round the section.
-        const inLane = Boolean(t.purpose && t.action);
+        const isRun = Boolean(t.purpose && t.action);
         if (home) {
           // Under its own section, which already names the decision: no label
           // between them, or the thread's title would repeat on every choice.
           tid = idOf(home.index);
-        } else if ((f.heading && !f.several && named) || inLane) {
+        } else if ((f.heading && !f.several && named) || isRun) {
           const did = `d:${t.id}:${f.options[0]?.id ?? f.heading ?? t.id}`;
-          const at = inLane ? id : tid;
+          const at = isRun ? id : tid;
           const label = f.heading ?? null;
           nodes.push({ id: did, parent: at, w: labelWidth(label ?? t.title), h: 36 });
           info.set(did, {
@@ -665,6 +609,7 @@ export function mapBoxes({
       n.id.startsWith("t:") ||
         n.id.startsWith("d:") ||
         n.id.startsWith("o:") ||
+        n.id.startsWith("a:") ||
         n.id.startsWith("p:") ||
         n.id.startsWith("l:"),
     );
@@ -760,7 +705,9 @@ export function mapBoxes({
     const under = below(n.id);
     if (under.length === 0) continue;
     // What folding hides, counted as the person sees it: headings and choices.
-    const count = under.filter((u) => info.get(u)?.kind === "section" || u.startsWith("o:")).length;
+    const count = under.filter(
+      (u) => info.get(u)?.kind === "section" || u.startsWith("o:") || u.startsWith("a:"),
+    ).length;
     i.branch = { folded: folded.has(n.id), hidden: Math.max(1, count) };
     if (folded.has(n.id)) for (const u of under) hidden.add(u);
   }
@@ -769,11 +716,12 @@ export function mapBoxes({
   const marksRoom = (n: MapNode) => {
     const i = info.get(n.id);
     const m = i?.kind === "section" && n.parent !== null ? marks[n.id] : undefined;
-    if (!i || !m || (!m.status && !m.owner)) return n;
-    i.marks = m;
-    const extra = (m.owner ? OWNER_ROOM : 0) + (m.status ? STATUS_ROOM : 0);
+    const ran = runMark(i?.run);
+    if (!i || ((!m || (!m.status && !m.owner)) && !ran)) return n;
+    if (m) i.marks = m;
+    const extra =
+      (m?.owner ? OWNER_ROOM : 0) + (m?.status ? STATUS_ROOM : 0) + (ran ? STATUS_ROOM : 0);
     markW.set(n.id, extra);
-    if (i.boxW !== undefined) i.boxW += extra;
     return { ...n, w: n.w + extra };
   };
   const visible = ordered
@@ -782,6 +730,11 @@ export function mapBoxes({
       const n = marksRoom(raw);
       const i = info.get(n.id);
       // An option is text on a dashed line too: its reason shows on hover.
+      // A step too, numbered, with room for its state's mark.
+      if (i?.kind === "action" && i.step) {
+        i.textual = true;
+        return { ...n, w: textWidth(`${String(i.step)}. ${i.heading}`, 0) + 22, h: TEXT_H };
+      }
       if (i?.kind === "option" && i.option && !i.fold) {
         i.textual = true;
         // Being explored: a spinner before its name takes room too.
@@ -791,30 +744,14 @@ export function mapBoxes({
       if (!i || level < 2) return n;
       i.textual = true;
       const w = textWidth(i.heading, i.outLinks?.length ?? 0) + (markW.get(n.id) ?? 0);
-      // A lane wider than the name keeps its room; the name is drawn at its own width.
-      if (i.boxW !== undefined) i.boxW = w;
-      return { ...n, w: i.boxW !== undefined ? Math.max(n.w, w) : w, h: TEXT_H + (i.laneH ?? 0) };
+      return { ...n, w, h: TEXT_H };
     });
   const placed = mindLayout(visible, sides);
   const out: Box[] = [];
   for (const [id, p] of placed) {
     const i = info.get(id);
     if (!i) continue;
-    // A section with a lane: its box sits at the top of its slot, the lane below it.
-    const lane = i.laneH ?? 0;
-    // A lane wider than its box: the box keeps its width at the slot's inner edge.
-    const own = i.boxW !== undefined && i.boxW < p.w ? i.boxW : p.w;
-    const x =
-      p.side === 1 ? p.x - p.w / 2 + own / 2 : p.side === -1 ? p.x + p.w / 2 - own / 2 : p.x;
-    out.push({
-      ...i,
-      x,
-      y: p.y - lane / 2,
-      w: own,
-      h: p.h - lane,
-      side: p.side,
-      ...(p.side === 0 && own < p.w ? { laneCentred: true } : {}),
-    });
+    out.push({ ...i, x: p.x, y: p.y, w: p.w, h: p.h, side: p.side });
   }
   // Each box sits where the layout puts it, moved by its own offset and every
   // parent's: a dragged branch carries everything under it.

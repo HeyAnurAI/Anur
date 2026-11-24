@@ -34,7 +34,7 @@ describe("listOf", () => {
 
 describe("doingOf", () => {
   it("names a running Anur tool by what it does, never by its id", () => {
-    expect(doingOf("mcp__anur__anur_propose_action")).toBe("Proposing an action");
+    expect(doingOf("mcp__anur__anur_propose_action")).toBe("Proposing a step");
     expect(doingOf("mcp__anur__anur_note_decision")).toBe("Noting a decision");
     expect(doingOf("mcp__anur__anur_new_thing")).toBe("new thing");
     expect(doingOf("Read working copy of Anur.md")).toBe("Read working copy of Anur.md");

@@ -33,7 +33,7 @@ export const FEATURES = [
   {
     id: "actions",
     name: "Build and check",
-    what: "Build this section and Check this section in Think: your agent builds what a section decides, or tests its claims against its sources.",
+    what: "Do it and Fact-check, on a box and in its chat: your agent does what a box says, or tests its claims against its sources.",
     always: false,
   },
 ] as const;

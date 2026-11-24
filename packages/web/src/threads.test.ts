@@ -64,7 +64,6 @@ const drawn = (threads: Thread[]) =>
     docPath: "Map.md",
     links: false,
     unfolded: new Set(),
-    laneOpen: new Set(),
     writable: true,
     docText: () => TEXT,
     sidesKept: new Map(),

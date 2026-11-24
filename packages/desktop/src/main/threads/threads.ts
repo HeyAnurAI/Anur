@@ -184,6 +184,8 @@ export type ThreadDeps = {
   emit: (event: EventPayload<"thread:event">) => void;
   /** A doc's previews changed, so the page shows them again. */
   previewsChanged: (rel: string) => void;
+  /** A doc's map marks changed here (a Do it set its box's status), so the map reads them again. */
+  marksChanged?: (rel: string) => void;
   /** The agent new threads run on, from settings. */
   defaultAgent: () => AgentId;
   /** Anur's MCP tools: the socket they reach Anur over, and the server program the agent runs (3.12). */
@@ -705,6 +707,7 @@ export class Threads {
           path: l.path ?? null,
           run: ran.get(l.action) ?? null,
           service: l.service ?? null,
+          ...(skipped.has(l.action) ? { skipped: true } : {}),
         });
         continue;
       }
@@ -990,7 +993,7 @@ export class Threads {
     // An action: Anur writes what it asks for; the person's words ride along.
     const note = message === "-" ? "" : message.trim();
     const shown = purpose
-      ? `${purpose === "build" ? "Build" : "Check"} this section${note ? `: ${note}` : ""}`
+      ? `${purpose === "build" ? "Do it" : "Fact-check"}${note ? `: ${note}` : ""}`
       : explore?.shown;
     if (purpose) message = actionPrompt(purpose, name, note);
     this.picked.set(thread, agent ?? this.d.defaultAgent());
@@ -1067,6 +1070,7 @@ export class Threads {
       tokensOf(lines.filter((l): l is KnownThreadLine => "kind" in l))?.window ??
       this.windows.get(agent) ??
       null;
+    void this.runStatus(thread, doc, live.rel, text, "start");
     const status = this.d.hub.status(agent);
     await this.append(doc, thread, {
       kind: "turn",
@@ -1215,7 +1219,8 @@ export class Threads {
       const first = said.findIndex((l) => l.role === "person");
       if (purpose && first >= 0) {
         const m = said[first];
-        const note = m?.text.replace(/^(Build|Check) this section:? ?/, "") ?? "";
+        const note =
+          m?.text.replace(/^((Build|Check) this section|Do it|Fact-check):? ?/, "") ?? "";
         const name = at.tree.sections[index]?.path.at(-1) ?? "";
         if (m) said[first] = { ...m, text: actionPrompt(purpose, name, note) };
       }
@@ -1415,6 +1420,7 @@ export class Threads {
     for (const go of waiting) go();
     this.watchCopies(thread, live);
     await this.refresh(live.rel, live.docText, thread);
+    await this.runStatus(thread, live.doc, live.rel, live.docText, "end");
     // A push, by hand or through Git, leaves this turn's last lines (and by hand, .anur/) behind.
     if (pushed) void this.syncAfterPush();
   }
@@ -2830,7 +2836,7 @@ export class Threads {
     };
   }
 
-  /** anur_propose_action: a planned action on the map, for the person to ▶ Run (Mock 10). */
+  /** anur_propose_action: a numbered step under its section on the map, for the person to Do. */
   private async proposeAction(thread: string, args: unknown): Promise<ToolAnswer> {
     const live = this.live.get(thread);
     if (!live?.turn) return { error: "Actions can only be proposed during a turn." };
@@ -2889,7 +2895,7 @@ export class Threads {
     });
     await this.refresh(live.rel, live.docText, thread);
     return {
-      text: "On the map as a planned action with ▶ Run. Nothing has run; say so if you mention it.",
+      text: "On the map as a numbered step under its section, with Do it. Nothing has run; say so if you mention it.",
     };
   }
 
@@ -3049,6 +3055,52 @@ export class Threads {
         return `${"  ".repeat(Math.max(0, s.path.length - 1))}- ${s.path.at(-1) ?? ""} [${at.ids[s.index] ?? ""}${threads}${marked ? `, ${marked}` : ""}]`;
       })
       .join("\n");
+  }
+
+  /**
+   * A Do it sets its box's status, the field a person sets by hand: In progress
+   * while it works, Done once it and the box's other steps are done, Blocked if
+   * it failed. Fact-checks and plain threads leave it alone.
+   */
+  private async runStatus(
+    thread: string,
+    doc: DocId,
+    rel: string,
+    text: string,
+    phase: "start" | "end",
+  ): Promise<void> {
+    try {
+      const lines = await this.linesOf(doc, thread);
+      const begun = lines.find((l) => l.kind === "thread");
+      if (begun?.kind !== "thread" || begun.purpose !== "build") return;
+      let status: SectionStatus | null = phase === "start" ? "in_progress" : null;
+      if (phase === "end") {
+        const views = await this.list(rel, text);
+        const own = views.find((v) => v.id === thread);
+        const state = own?.action?.state;
+        if (state === "failed") status = "blocked";
+        else if (state === "done") {
+          const at = own?.path;
+          // Other steps on the box still to run: it's still in progress.
+          const left = views.some((v) =>
+            v.items.some(
+              (x) =>
+                x.kind === "proposed-action" &&
+                !x.run &&
+                !x.skipped &&
+                !!at &&
+                (x.path ?? v.path)?.join("\u0000") === at.join("\u0000"),
+            ),
+          );
+          status = left ? "in_progress" : "done";
+        }
+      }
+      if (!status) return;
+      await new MapMarks(this.homeDirOf(doc), this.d.device).set(doc, begun.section, { status });
+      this.d.marksChanged?.(rel);
+    } catch (e: unknown) {
+      console.error("Anur couldn't set the box's status for its Do it:", e);
+    }
   }
 
   /** anur_set_mark: a section's status or its owner; null clears. Its heading path, or null. */

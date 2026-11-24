@@ -1,6 +1,6 @@
 /**
  * What Anur asks the person's agent for an action on a section (group 15;
- * Actions, "Build this section" and "Check this section"). Both run in the
+ * Actions, Do it and Fact-check on a box). Both run in the
  * mode the person picked, as any reply does: in plan mode the plan shows as a
  * card to approve, and Auto acts at once, as it would in Claude Code. The
  * Build button names the mode it will run in.
@@ -9,7 +9,7 @@
 export type Purpose = "build" | "check";
 
 export function actionTitle(purpose: Purpose, section: string): string {
-  return `${purpose === "build" ? "Build" : "Check"}: ${section}`;
+  return `${purpose === "build" ? "Do it" : "Fact-check"}: ${section}`;
 }
 
 export function actionPrompt(purpose: Purpose, section: string, note: string): string {

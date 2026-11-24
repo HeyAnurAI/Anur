@@ -1027,6 +1027,12 @@ function threadsFor(folder: FolderState): Threads | null {
             send(win, "preview:changed", { path: rel });
         }
       },
+      marksChanged: (rel) => {
+        for (const [id, win] of windows) {
+          if (folders.current(id)?.path === folder.path)
+            send(win, "map:marks-changed", { path: rel });
+        }
+      },
     });
     threads.set(folder.path, t);
   }

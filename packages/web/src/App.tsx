@@ -383,7 +383,11 @@ export function App({ session }: { session: Session }) {
               "Fact-check what this box says against the map and what you know, changing nothing.",
               "check",
             );
-      if (problem) setNotice(problem);
+      if (problem) {
+        // Not started, as with no agent: the chat shows the box pressed, not the last thread.
+        session.openThread(null);
+        setNotice(problem);
+      }
     };
     const openThread = (e: Event) => {
       session.openThread((e as CustomEvent<{ thread: string }>).detail.thread);
@@ -424,6 +428,18 @@ export function App({ session }: { session: Session }) {
   const connect = useConnect(link, () => {
     session.signIn();
   });
+  // Do it or Fact-check on a box: the chat opens on the thread it starts, as on the Mac.
+  useEffect(() => {
+    const open = () => {
+      peek.reset();
+      setDocked(true);
+      keep(CHAT.shown, "1");
+    };
+    window.addEventListener("anur:map-section-action", open);
+    return () => {
+      window.removeEventListener("anur:map-section-action", open);
+    };
+  }, [peek]);
 
   return (
     <div className="web-shell">

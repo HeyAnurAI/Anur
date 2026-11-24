@@ -23,14 +23,7 @@ import type {
 import { AGENTS, runsThreads, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { mergeLanded } from "../layout/landed-notes.ts";
-import {
-  advance,
-  planQueue,
-  plannedOn,
-  queued as inPlan,
-  usePlanQueue,
-  type Step,
-} from "./plan-queue.ts";
+import { advance, planQueue, plannedOn, runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
 import { landedUndo } from "../editor/landed-undo.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { useFeatures } from "../features.ts";
@@ -839,7 +832,7 @@ export function Think({
   );
 
   /**
-   * ▶ Run on an action a thread proposed (Mock 10): a Build on its section,
+   * Do it on a step a thread proposed: a Build on its section,
    * with what the proposal said to do, in the mode picked for new threads.
    */
   /** Actions started here: a second Run before the first shows as run doesn't start another. */
@@ -897,7 +890,7 @@ export function Think({
       if (!ok) planQueue.set([]);
     });
   }, [queue, threads, runAction]);
-  /** Build this section: a section with planned actions runs them in order; else a Build as before. */
+  /** Do it: a section with planned actions runs them in order; else a Build as before. */
   const build = useCallback(
     (on?: { index: number; path: string[] }) => {
       const at = on ?? section;
@@ -938,7 +931,7 @@ export function Think({
     };
   }, [tree, start, build]);
 
-  // ▶ Run pressed on a planned box on the map.
+  // Do it pressed on a step on the map.
   useEffect(() => {
     const onRun = (e: Event) => {
       const { thread, action } = (e as CustomEvent<{ thread: string; action: string }>).detail;
@@ -947,15 +940,9 @@ export function Think({
       if (from && a?.kind === "proposed-action" && !a.run && !actionWaits(threads, from, a.id))
         void runAction(from, a);
     };
-    // Run all on a "▶ N planned" group: the whole plan, in order (plan-queue.ts).
-    const onRunAll = (e: Event) => {
-      planQueue.set((e as CustomEvent<Step[]>).detail);
-    };
     window.addEventListener("anur:run-action", onRun);
-    window.addEventListener("anur:run-actions", onRunAll);
     return () => {
       window.removeEventListener("anur:run-action", onRun);
-      window.removeEventListener("anur:run-actions", onRunAll);
     };
   }, [threads, runAction]);
 
@@ -1682,7 +1669,7 @@ export function Think({
                                 useOption(thread, o, "replace", item.heading);
                               }}
                             >
-                              {item.used ? "Use instead" : "Use"}
+                              {item.used ? "Pick instead" : "Pick"}
                             </button>
                             {item.explored.includes(o.id) ? null : (
                               <button
@@ -1884,7 +1871,7 @@ export function Think({
                   className="think-proposed-action"
                   data-action={item.id}
                   role="group"
-                  aria-label="Proposed action"
+                  aria-label="Proposed step"
                 >
                   <div className="think-offer-head">
                     {item.run ? (
@@ -1901,38 +1888,63 @@ export function Think({
                         {item.title}
                       </button>
                     ) : (
-                      <strong>
-                        <span className="map-pill-icon">▶</span> {item.title}
-                      </strong>
+                      <strong className={item.skipped ? "quiet" : undefined}>{item.title}</strong>
                     )}
                   </div>
                   <div className="think-offer-text">
                     <Markdown text={item.what} />
                   </div>
-                  {writable && !item.run
-                    ? (() => {
-                        const waits = inPlan(queue, { thread: thread.id, action: item.id })
+                  {writable && !item.run && item.skipped ? (
+                    <div className="think-offer-actions">
+                      <span className="think-action-waits">Skipped</span>
+                      <button
+                        type="button"
+                        className="think-button"
+                        onClick={() => {
+                          skipOption(thread, item.id, false);
+                        }}
+                      >
+                        Undo
+                      </button>
+                    </div>
+                  ) : writable && !item.run ? (
+                    (() => {
+                      const step = { thread: thread.id, action: item.id };
+                      const now = stepNow(queue, step, actionWaits(threads, thread, item.id));
+                      const waits =
+                        now.kind === "next"
                           ? "Next: runs when the one before is done"
-                          : actionWaits(threads, thread, item.id);
-                        return (
-                          <div className="think-offer-actions">
-                            {waits ? (
-                              <span className="think-action-waits">{waits}</span>
-                            ) : (
-                              <button
-                                type="button"
-                                className="think-button primary"
-                                onClick={() => {
-                                  void runAction(thread, item);
-                                }}
-                              >
-                                ▶ Run
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })()
-                    : null}
+                          : now.kind === "waits"
+                            ? now.why
+                            : null;
+                      return (
+                        <div className="think-offer-actions">
+                          {waits ? (
+                            <span className="think-action-waits">{waits}</span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="think-button primary"
+                              onClick={() => {
+                                runStep(step);
+                              }}
+                            >
+                              {PURPOSE.build}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="think-button"
+                            onClick={() => {
+                              skipOption(thread, item.id, true);
+                            }}
+                          >
+                            Skip
+                          </button>
+                        </div>
+                      );
+                    })()
+                  ) : null}
                 </div>
               ) : item.kind === "page-gone" ? (
                 // A page this thread took out (30.43), with the way to bring it back.

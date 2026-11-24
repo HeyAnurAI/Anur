@@ -72,7 +72,7 @@ export function installBridge(
     },
     // The agent's edits land, or wait as options: nothing previews.
     "preview:list": () => ({ previews: [] }),
-    "features:get": () => ({ links: true, history: false, actions: false }),
+    "features:get": () => ({ links: true, history: false, actions: true }),
     "agents:list": () => ({
       agents: [
         {
