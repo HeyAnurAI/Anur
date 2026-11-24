@@ -8192,11 +8192,11 @@ button.file-card-name:hover {
   width: 16px;
   height: 16px;
   border: 0;
-  background: var(--accent);
+  background: var(--blue);
   color: #fff;
   font: 600 13px/1 var(--font-ui);
   place-items: center;
-  box-shadow: 0 1px 4px var(--accent-wash);
+  box-shadow: 0 1px 4px var(--blue-wash);
   cursor: pointer;
 }
 
@@ -8209,6 +8209,6 @@ button.file-card-name:hover {
 }
 
 .map .map-handle.map-plus:hover {
-  background: var(--accent);
+  background: var(--blue);
   transform: translate(-50%, -50%) scale(1.15);
 }
