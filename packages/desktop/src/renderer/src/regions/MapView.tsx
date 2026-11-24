@@ -642,8 +642,12 @@ export function MapView({
   const clickedAt = useRef(0);
   /** Fit was pressed: the next framing shows the whole map, however small. */
   const fitAll = useRef(false);
-  /** A section just made by Tab or Enter: named next, and removed if left untouched (mock 8). */
+  /** A section just made by Tab or Enter: picked once it is in the tree. */
   const freshNew = useRef<{ path: string[]; armed: boolean } | null>(null);
+  /** That section's heading path while it still has the name it was made with: typing names it. */
+  const freshPath = useRef<string[] | null>(null);
+  /** The key that opened a name for typing: the name starts as it, in place of the old one. */
+  const typedFirst = useRef<string | null>(null);
   /** Tab pressed while naming: the child to add next, once the name has landed. */
   const nextAdd = useRef<{ key: "Tab"; at: number; wait: boolean } | null>(null);
   const [freshIndex, setFreshIndex] = useState<number | null>(null);
@@ -865,17 +869,22 @@ export function MapView({
     }
   }, [tree, writable, onAddSection]);
 
-  // A section made by a key opens for its name once it's in the tree.
+  // A section made by a key is picked once it's in the tree, not opened: typing then names it.
   useEffect(() => {
     const want = freshNew.current;
     if (!want?.armed) return;
     const at = tree.sections.find((x) => samePath(x.path, want.path));
     if (!at) return;
     want.armed = false;
+    freshPath.current = at.path;
     onSelect(at.index);
-    setFreshIndex(at.index);
-    setRenaming(at.index);
+    host.current?.focus();
   }, [tree, onSelect]);
+
+  // The key that opened a name is its start only for that naming.
+  useEffect(() => {
+    if (renaming === null) typedFirst.current = null;
+  }, [renaming]);
 
   // A section dropped somewhere new stays the one picked, once the doc has it there.
   const movedTo = useRef<{ path: string[]; from: SectionTree; until: number } | null>(null);
@@ -1692,7 +1701,7 @@ export function MapView({
   };
 
   // Arrow keys move between boxes; Shift+arrow nudges the selected one.
-  /** Tab: a section under `at`; Enter: one beside it. Each writes its heading into the doc, then opens for its name. */
+  /** Tab: a section under `at`; Enter: one beside it. Each writes its heading into the doc and is picked; typing names it. */
   const addFrom = (key: "Tab" | "Enter", at: number) => {
     noteAction(key === "Tab" ? "Add under" : "Add beside");
     const here = tree.sections[at];
@@ -1741,6 +1750,25 @@ export function MapView({
     }
     const mod = e.metaKey || e.ctrlKey;
     const key = e.key.toLowerCase();
+    // A box just made, still with the name it came with: the first key typed starts its name.
+    const made = tree.sections[selected];
+    if (
+      writable &&
+      made &&
+      freshPath.current &&
+      samePath(made.path, freshPath.current) &&
+      e.key.length === 1 &&
+      e.key !== " " &&
+      !mod &&
+      !e.altKey &&
+      !e.nativeEvent.isComposing
+    ) {
+      e.preventDefault();
+      typedFirst.current = e.key;
+      setFreshIndex(selected);
+      setRenaming(selected);
+      return;
+    }
     // Cut, copy and paste a box with everything under it, as in XMind.
     if (mod && (key === "c" || key === "x") && writable) {
       const s = tree.sections[selected];
@@ -2440,10 +2468,15 @@ export function MapView({
                   <input
                     className="map-rename"
                     aria-label="Section name"
-                    defaultValue={b.heading}
+                    defaultValue={typedFirst.current ?? b.heading}
                     autoFocus
                     onFocus={(e) => {
-                      e.currentTarget.select();
+                      // Opened by typing: the caret after that key. Otherwise the whole name, to replace.
+                      if (typedFirst.current === null) e.currentTarget.select();
+                      else {
+                        const end = e.currentTarget.value.length;
+                        e.currentTarget.setSelectionRange(end, end);
+                      }
                     }}
                     onPointerDown={(e) => {
                       e.stopPropagation();
