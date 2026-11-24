@@ -1549,7 +1549,11 @@ export function MapView({
       // Let go on another box: nothing. A link between sections is written in the text.
       if (target(ev) !== null) return;
       const at = toWorld(ev.clientX, ev.clientY);
-      if (Math.hypot(at.x - b.x, at.y - b.y) < Math.max(b.w, b.h) / 2 + 12) return;
+      // A click, not a drag: a box under this one, as Tab adds it.
+      if (Math.hypot(at.x - b.x, at.y - b.y) < Math.max(b.w, b.h) / 2 + 24) {
+        if (writable) addFrom("Tab", b.index);
+        return;
+      }
       const r = host.current?.getBoundingClientRect();
       setAdding({
         at,
@@ -2608,18 +2612,20 @@ export function MapView({
                 />
               ) : null}
               {/* A section is just its name (Mock 10): its threads and actions hang off it. */}
-              {writable
-                ? (["left", "right", "top", "bottom"] as const).map((h) => (
-                    <span
-                      key={h}
-                      className={`map-handle ${h}`}
-                      title="Drag to make a new box under this one"
-                      onPointerDown={(e) => {
-                        onHandleDown(e, b);
-                      }}
-                    />
-                  ))
-                : null}
+              {/* One dot, on the side the box's children grow: click adds one, drag places it. */}
+              {writable ? (
+                <span
+                  className={`map-handle map-plus ${b.side === -1 ? "left" : "right"}`}
+                  role="button"
+                  aria-label={`Add under ${b.heading}`}
+                  title="Add under (drag to place it)"
+                  onPointerDown={(e) => {
+                    onHandleDown(e, b);
+                  }}
+                >
+                  +
+                </span>
+              ) : null}
             </div>
           ),
         )}
@@ -2637,7 +2643,7 @@ export function MapView({
                 shut ? `Show ${String(b.branch.hidden)} under ${b.heading}` : `Fold ${b.heading}`
               }
               style={{
-                left: b.x + (b.side * b.w) / 2 + b.side * 11,
+                left: b.x + (b.side * b.w) / 2 + b.side * 34,
                 top: lineY(b),
               }}
               onPointerDown={(e) => {

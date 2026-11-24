@@ -8185,3 +8185,30 @@ button.file-card-name:hover {
   color: #6b5300;
   opacity: 1;
 }
+
+/* The one dot (map mock): a filled + just past the side the children grow, clear of the name. */
+.map .map-handle.map-plus {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+  font: 600 13px/1 var(--font-ui);
+  place-items: center;
+  box-shadow: 0 1px 4px var(--accent-wash);
+  cursor: pointer;
+}
+
+.map .map-handle.map-plus.right {
+  left: calc(100% + 12px);
+}
+
+.map .map-handle.map-plus.left {
+  left: -12px;
+}
+
+.map .map-handle.map-plus:hover {
+  background: var(--accent);
+  transform: translate(-50%, -50%) scale(1.15);
+}
