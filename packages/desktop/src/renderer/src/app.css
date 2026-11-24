@@ -1565,8 +1565,12 @@ body.resizing * {
 }
 
 .think-text {
-  max-height: 8.5em;
-  overflow: hidden;
+  /* Room to type in from the start; its bottom edge drags to give more or less. */
+  flex: none;
+  min-height: 7.5em;
+  cursor: text;
+  overflow: auto;
+  resize: vertical;
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--paper);
@@ -1576,8 +1580,9 @@ body.resizing * {
   line-height: 1.5;
 }
 
-/* Long text fades out at the bottom until it's opened or typed in. */
+/* Long text stops short and fades out at the bottom until it's opened or typed in. */
 .think-text.long {
+  max-height: 14em;
   mask-image: linear-gradient(to bottom, #000 70%, transparent);
 }
 
@@ -3264,6 +3269,23 @@ body.resizing * {
   gap: 12px;
   margin-bottom: 6px;
   font-weight: 600;
+}
+
+/* Start a new thread, in a section's card (30.37). */
+.map-peek-new {
+  flex: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.map-peek-new:hover {
+  text-decoration: underline;
 }
 
 .map-peek p {
@@ -8171,12 +8193,39 @@ button.file-card-name:hover {
   opacity: 1;
 }
 
+/*
+ * − then +, side by side on the line out of the box: the fold circle nearest
+ * the box, the + just past it, where the lines to what is under it part. A box
+ * with nothing under it has only the +, in the nearer place.
+ */
 .map .map-handle.map-plus.right {
-  left: calc(100% + 12px);
+  left: calc(100% + 14px);
 }
 
 .map .map-handle.map-plus.left {
-  left: -12px;
+  left: -14px;
+}
+
+.map .map-box.has-branch .map-handle.map-plus.right {
+  left: calc(100% + 34px);
+}
+
+.map .map-box.has-branch .map-handle.map-plus.left {
+  left: -34px;
+}
+
+/* On a text heading the line is its underline. */
+.map .map-box.textual .map-handle.map-plus {
+  top: calc(100% - 0.5px);
+}
+
+/* It stays a moment after the pointer leaves the box, long enough to reach it. */
+.map .map-handle.map-plus {
+  transition: opacity 0.1s 0.4s;
+}
+
+.map .map-box:hover .map-handle.map-plus {
+  transition-delay: 0s;
 }
 
 .map .map-handle.map-plus:hover {

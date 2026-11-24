@@ -1037,6 +1037,17 @@ export function App() {
       window.removeEventListener("anur:run-action", on);
     };
   }, []);
+  // Start a new thread from a box's card on the map: a deliberate ask, so the
+  // panel opens for it, as the agent's mark opens it (selecting a box alone doesn't).
+  useEffect(() => {
+    const on = () => {
+      thinkOn(null);
+    };
+    window.addEventListener("anur:map-new-thread", on);
+    return () => {
+      window.removeEventListener("anur:map-new-thread", on);
+    };
+  }, [thinkOn]);
   /** The ◆ in the tab bar: Think on the whole space, ready to ask. */
   const ask = useCallback(() => {
     window.dispatchEvent(new CustomEvent(SCOPE_EVENT, { detail: { scope: "folder" } }));
