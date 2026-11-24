@@ -63,7 +63,7 @@ export function CheckCard({
               <button
                 type="button"
                 className="think-link"
-                title="New threads on this box will know it, with its source"
+                title="New chats on this box will know it, with its source"
                 onClick={() => {
                   onKeep(c.note, c.source || null);
                   setKept((k) => new Set(k).add(claims.indexOf(c)));
@@ -168,7 +168,7 @@ export function FindingCard({
           <button
             type="button"
             className="think-more think-finding-undo"
-            title="New threads stop following it"
+            title="New chats stop following it"
             onClick={() => {
               decide("dropped");
             }}
@@ -177,7 +177,7 @@ export function FindingCard({
           </button>
         ) : null}
         <span className="think-finding-label">
-          {item.status === "kept" ? "Kept · new threads follow it" : "Not kept"}
+          {item.status === "kept" ? "Kept · new chats follow it" : "Not kept"}
         </span>{" "}
         {item.claim}
         {item.source ? <span className="quiet"> · {item.source}</span> : null}
@@ -204,7 +204,7 @@ export function FindingCard({
           <button
             type="button"
             className="think-button primary"
-            title="New threads on this box will know it"
+            title="New chats on this box will know it"
             onClick={() => {
               decide("kept", editing && text.trim() !== item.claim ? text : null);
             }}
@@ -288,7 +288,7 @@ export function DecisionCard({
           <button
             type="button"
             className="think-more"
-            title="It won't reach new threads"
+            title="It won't reach new chats"
             onClick={() => {
               decide("dropped");
             }}
@@ -313,7 +313,7 @@ export function DecisionCard({
           <button
             type="button"
             className="think-button primary"
-            title="New threads where it applies will follow it"
+            title="New chats where it applies will follow it"
             onClick={() => {
               decide("kept", null, item.scope);
             }}

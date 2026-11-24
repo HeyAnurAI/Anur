@@ -121,10 +121,10 @@ function PublicRepoCard({
     done();
   };
   return (
-    <aside className="skill-card" role="alertdialog" aria-label="Threads in a public repo">
+    <aside className="skill-card" role="alertdialog" aria-label="Chats in a public repo">
       <strong>{repo} is public on GitHub</strong>
       <p>
-        Anur commits this folder's threads with it, so anyone could read them after your next push.
+        Anur commits this folder's chats with it, so anyone could read them after your next push.
       </p>
       <div className="skill-card-actions">
         <button
@@ -136,7 +136,7 @@ function PublicRepoCard({
             void anur.call("settings:set", { commitAnur: false }).then(finish);
           }}
         >
-          {busy ? "Working…" : "Keep threads on this Mac"}
+          {busy ? "Working…" : "Keep chats on this Mac"}
         </button>
         <button type="button" className="think-more" disabled={busy} onClick={finish}>
           Commit them

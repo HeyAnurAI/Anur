@@ -85,7 +85,7 @@ export function reportRows(
     rows.push({
       key: "threads",
       mark: "💬",
-      label: `This doc's ${String(count)} thread${count === 1 ? "" : "s"}`,
+      label: `This doc's ${String(count)} chat${count === 1 ? "" : "s"}`,
       detail: "Their chats, options and proposals",
       look: { text: head(prepared.threads) },
       files: [{ name: "threads.json", text: prepared.threads }],

@@ -1022,7 +1022,7 @@ export function Think({
     const main = page();
     const section = tree?.sections.find((x) => t.path && samePath(t.path, x.path));
     if (!main || !docPath || !section) {
-      setError("This thread's box is gone, so the option has nowhere to go.");
+      setError("This chat's box is gone, so the option has nowhere to go.");
       return;
     }
     window.dispatchEvent(new CustomEvent("anur:option-used"));
@@ -1053,7 +1053,7 @@ export function Think({
             "subsection",
           );
       if (!ok) {
-        setError("This thread's box is gone, so the option has nowhere to go.");
+        setError("This chat's box is gone, so the option has nowhere to go.");
         return;
       }
       shownUsed(t.id, option.id);
@@ -1096,7 +1096,7 @@ export function Think({
       }
     }
     if (!putOption(main, docPath.split("/").pop() ?? docPath, node, put, mode, picked)) {
-      setError("This thread's box is gone, so the option has nowhere to go.");
+      setError("This chat's box is gone, so the option has nowhere to go.");
       return;
     }
     shownUsed(t.id, option.id);
@@ -1175,7 +1175,7 @@ export function Think({
     const main = page();
     const node = tree?.sections.find((x) => t.path && samePath(t.path, x.path));
     if (!main || !node) {
-      setError("This thread's box is gone, so the reply has nowhere to go.");
+      setError("This chat's box is gone, so the reply has nowhere to go.");
       return;
     }
     const at = node.ownRange.to;
@@ -1188,8 +1188,7 @@ export function Think({
     main.focus();
   };
 
-  if (!docPath || !tree)
-    return <p className="quiet">Threads on the section you're in show here.</p>;
+  if (!docPath || !tree) return <p className="quiet">Chats on the section you're in show here.</p>;
   if (!section) return <p className="quiet">Put the cursor in a section to think about it.</p>;
 
   /** Why the agent can't run threads now, with Try again; nothing when it can. */
@@ -1254,8 +1253,8 @@ export function Think({
           <button
             type="button"
             className="think-back"
-            aria-label={`Threads on ${backTo}`}
-            title={`Threads on ${backTo}`}
+            aria-label={`Chats on ${backTo}`}
+            title={`Chats on ${backTo}`}
             onClick={() => {
               setOpen(null);
             }}
@@ -1333,11 +1332,11 @@ export function Think({
               <button
                 type="button"
                 className={thread.closed ? "think-more" : "think-icon"}
-                aria-label={thread.closed ? "Reopen" : "Close thread"}
+                aria-label={thread.closed ? "Reopen" : "Close chat"}
                 title={
                   thread.closed
-                    ? `Show it with this ${part}'s threads again`
-                    : `Close: hide it from this ${part}'s threads; nothing is deleted`
+                    ? `Show it with this ${part}'s chats again`
+                    : `Close: hide it from this ${part}'s chats; nothing is deleted`
                 }
                 disabled={thread.busy}
                 onClick={() => {
@@ -1369,13 +1368,13 @@ export function Think({
               <button
                 type="button"
                 className="think-icon danger"
-                aria-label="Delete thread"
-                title="Delete thread"
+                aria-label="Delete chat"
+                title="Delete chat"
                 disabled={thread.busy}
                 onClick={() => {
                   if (
                     !window.confirm(
-                      `Delete “${thread.title}”? Its chat and the edits it proposes go at once. This can't be undone.`,
+                      `Delete “${thread.title}”? Its messages and the edits it proposes go at once. This can't be undone.`,
                     )
                   )
                     return;
@@ -2073,7 +2072,7 @@ export function Think({
             <Composer
               key={`thread:${thread.id}`}
               draftKey={`thread:${thread.id}`}
-              placeholder="Reply in this thread"
+              placeholder="Reply in this chat"
               sendLabel="Send"
               {...composerAttach}
               pickers={
@@ -2302,7 +2301,7 @@ export function Think({
                       <span className="think-lapsed-why">
                         Needs a look:{" "}
                         {f.lapsed === "until"
-                          ? `"until ${f.until ?? ""}" has passed, so new threads don't follow it`
+                          ? `"until ${f.until ?? ""}" has passed, so new chats don't follow it`
                           : `it was on ${f.section}`}
                       </span>
                       {writable ? (
@@ -2337,7 +2336,7 @@ export function Think({
                     <button
                       type="button"
                       className="think-more think-follows-undo"
-                      title="Undo: new threads stop following it"
+                      title="Undo: new chats stop following it"
                       onClick={() => {
                         setFindings((all) => all.filter((x) => x.id !== f.id));
                         // One only committed, as a teammate's, is dropped where it's kept.
@@ -2364,13 +2363,13 @@ export function Think({
         </details>
       ) : null}
       {wasIn.length > 0 ? (
-        <section className="think-was-in" aria-label="Threads you were in">
+        <section className="think-was-in" aria-label="Chats you were in">
           <h3 className="think-subhead">You were in</h3>
           <ThreadList threads={wasIn} onOpen={setOpen} showSection />
         </section>
       ) : null}
       {here.length === 0 && loading ? (
-        <h3 className="think-subhead think-loading">Loading threads…</h3>
+        <h3 className="think-subhead think-loading">Loading chats…</h3>
       ) : here.length === 0 ? null : (
         <GroupedThreads threads={here} stateOf={stateOf} onOpen={setOpen} />
       )}
@@ -2390,7 +2389,7 @@ export function Think({
         </>
       ) : null}
       {underBox.length > 0 ? (
-        <section className="think-under" aria-label={`Threads under this ${part}`}>
+        <section className="think-under" aria-label={`Chats under this ${part}`}>
           <h3 className="think-subhead">Under this {part}</h3>
           <ThreadList
             threads={allUnder ? underBox : underBox.slice(0, UNDER_SHOWN)}
@@ -2416,7 +2415,7 @@ export function Think({
           <details className="think-inputs">
             <summary
               className="think-subhead"
-              title="What threads here read; new threads here get them too"
+              title="What chats here read; new chats here get them too"
             >
               Sources ({String(inputs.length)})
             </summary>
@@ -2441,7 +2440,7 @@ export function Think({
                       type="button"
                       className="think-input-remove"
                       aria-label={`Remove ${i.label}`}
-                      title="Remove: new threads won't receive it"
+                      title="Remove: new chats won't receive it"
                       onClick={() => {
                         setInputs((all) => all.filter((x) => x.id !== i.id));
                         void anur.call("inputs:remove", {
@@ -2581,7 +2580,7 @@ export function Think({
                 draftKey={`new:${space}:${docPath}#${section.path.join(" › ")}`}
                 placeholder={
                   !writable
-                    ? "Threads need a folder Anur can write to"
+                    ? "Chats need a folder Anur can write to"
                     : scope?.value === "folder"
                       ? `Ask about everything in ${scope.folderName}…`
                       : scope?.value === "doc" || section.index === 0
@@ -2591,7 +2590,7 @@ export function Think({
                 chip={
                   scope ? <ScopeChip scope={scope} section={section} disabled={!!branch} /> : null
                 }
-                sendLabel="Start thread"
+                sendLabel="Start chat"
                 {...composerAttach}
                 pickers={
                   <>

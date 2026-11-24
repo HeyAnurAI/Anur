@@ -256,7 +256,7 @@ function SessionsRow() {
       title="Live sessions"
       detail={
         s
-          ? `${s.live === 0 ? "None live now" : `${String(s.live)} live now${memory}`}. Past the limit, sessions idle for a few minutes close; each reopens with its chat when its thread is next used.`
+          ? `${s.live === 0 ? "None live now" : `${String(s.live)} live now${memory}`}. Past the limit, sessions idle for a few minutes close; each reopens where it left off when its chat is next used.`
           : "Checking…"
       }
     >
@@ -357,7 +357,7 @@ function StoragePane({ folder }: { folder: FolderState | null }) {
     <>
       <Row
         title="What .anur/ holds"
-        detail={`${sizeOf(total)} of threads, history and what threads read, kept beside your files.`}
+        detail={`${sizeOf(total)} of chats, history and what chats read, kept beside your files.`}
       />
       <table className="settings-storage">
         <tbody>
@@ -406,7 +406,7 @@ function StoragePane({ folder }: { folder: FolderState | null }) {
         detail={
           s.attachments.length === 0
             ? "None: every image and attached file is linked or used."
-            : "Images and attached files no doc links and no thread uses. Each goes to the Trash only when you say."
+            : "Images and attached files no doc links and no chat uses. Each goes to the Trash only when you say."
         }
       />
       {s.attachments.length > 0 ? (
@@ -815,7 +815,7 @@ export function Settings({
             </Row>
             <Row
               title="Your name"
-              detail="Shown on threads you start, to others who open a shared folder. Empty uses git's name, else your Mac account's."
+              detail="Shown on chats you start, to others who open a shared folder. Empty uses git's name, else your Mac account's."
             >
               <input
                 key={main?.name ?? ""}
@@ -835,7 +835,7 @@ export function Settings({
             <UpdateRows />
             <Row
               title="Share usage data"
-              detail="Sends Anur which features you use, such as opening the map or starting a thread, so we can make it better. Never your docs, their names or what you type."
+              detail="Sends Anur which features you use, such as opening the map or starting a chat, so we can make it better. Never your docs, their names or what you type."
             >
               <Switch
                 on={main?.shareUsage ?? true}
@@ -868,7 +868,7 @@ export function Settings({
               title="Commit Anur's data with git"
               detail={
                 folder?.mode === "writable"
-                  ? "Threads, previews and history live in .anur/ in this folder. Off, git ignores it; on, it's committed with your files."
+                  ? "Chats, previews and history live in .anur/ in this folder. Off, git ignores it; on, it's committed with your files."
                   : "Needs a folder Anur can write to."
               }
             >

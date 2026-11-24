@@ -187,7 +187,7 @@ class TabsWidget extends WidgetType {
     wrap.className = "cm-preview-tabs";
     wrap.contentEditable = "false";
     wrap.setAttribute("role", "tablist");
-    wrap.setAttribute("aria-label", "This section: in the doc, or as a thread proposes");
+    wrap.setAttribute("aria-label", "This section: in the doc, or as a chat proposes");
     const tab = (label: string, thread: string | null) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -284,11 +284,11 @@ class BodyWidget extends WidgetType {
       : button("Keep discussing", false, () => actions?.back(this.thread));
     if (this.clash) {
       note.textContent =
-        "You've since changed lines this preview changes too. Ask the thread to redo its edit on your text, or use its version of those lines.";
-      const again = button("Ask the thread again", false, () =>
+        "You've since changed lines this preview changes too. Ask the chat to redo its edit on your text, or use its version of those lines.";
+      const again = button("Ask the chat again", false, () =>
         actions?.refresh(this.thread, this.part),
       );
-      const force = button("Use the thread's version", true, () =>
+      const force = button("Use the chat's version", true, () =>
         actions?.apply(this.thread, this.part, true),
       );
       foot.append(note, back, again, force);

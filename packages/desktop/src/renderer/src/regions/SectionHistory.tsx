@@ -23,7 +23,7 @@ export type HistoryList = {
 export const CAUSE: Record<string, string> = {
   start: "First seen",
   typing: "Typed",
-  apply: "From a thread",
+  apply: "From a chat",
   restore: "Restored",
   outside: "Changed outside",
 };
@@ -179,7 +179,7 @@ export function SectionHistory({
                           if (r.thread) onThread(r.thread);
                         }}
                       >
-                        Open its thread
+                        Open its chat
                       </button>
                     ) : null}
                   </div>
@@ -234,7 +234,7 @@ export function ChangeSet({
   if (count < 2) return null;
   const docs = set.map((d) => d.doc.replace(/\.md$/i, "")).join(", ");
   return (
-    <div className="think-changeset" role="group" aria-label="Edits from this thread">
+    <div className="think-changeset" role="group" aria-label="Edits from this chat">
       <div className="think-changeset-text">
         <strong>{autoApply ? `${countOf(count, "edit")} kept` : countOf(count, "edit")}</strong>
         {autoApply ? " as proposals" : ` in ${docs}`}

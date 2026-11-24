@@ -385,8 +385,8 @@ export function SystemView({ folder }: { folder: string | null }) {
               <SystemThink sections={all} edges={shown.edges} selected={picked} writable />
             ) : (
               <p className="quiet system-side-note">
-                Pick a repo or part on the map to start a thread on it, and to see what people
-                decided there.
+                Pick a repo or part on the map to start a chat on it, and to see what people decided
+                there.
               </p>
             ),
             slot,

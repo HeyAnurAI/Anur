@@ -710,8 +710,8 @@ export function Center({
         <div className="page-empty">
           <h1>Open a space</h1>
           <p>
-            Think on maps with your own agent. Ask about any box and the thread starts from it, what
-            it links to and what earlier threads settled.
+            Think on maps with your own agent. Ask about any box and the chat starts from it, what
+            it links to and what earlier chats settled.
           </p>
           <p>
             A space is a folder you work in and share. Every map is also a Markdown file in it, so
@@ -973,8 +973,8 @@ function AgentState() {
         : status?.connected === false
           ? `${AGENTS[status.id].name} not connected`
           : status
-            ? `${AGENTS[status.id].name} connects with the first thread`
-            : "Agent connects with the first thread"}
+            ? `${AGENTS[status.id].name} connects with the first chat`
+            : "Agent connects with the first chat"}
     </span>
   );
 }
@@ -1035,10 +1035,10 @@ export function StatusBar({
       {threads ? (
         <span className="status-item">
           {threads.count === 0
-            ? "No threads"
+            ? "No chats"
             : threads.count === 1
-              ? "1 thread"
-              : `${String(threads.count)} threads`}
+              ? "1 chat"
+              : `${String(threads.count)} chats`}
         </span>
       ) : null}
       <UpdatePill />
