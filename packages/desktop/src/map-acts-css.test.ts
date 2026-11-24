@@ -1,6 +1,6 @@
-// 30.32: Use and Explore on a choice, Do it and Fact-check on a section, in a
-// toolbar on the box's edge. Showing it must never resize the box, or the
-// map would shift under the pointer as it moves.
+// 30.32: Use and Explore on a choice, Do it and Skip on a step, in a toolbar
+// on its edge. Showing it must never resize the box, or the map would shift
+// under the pointer as it moves.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -17,14 +17,10 @@ describe("the toolbar on a box", () => {
     expect(rule(".map-acts")).toMatch(/display:\s*none/);
   });
 
-  it("shows on a choice while hovered or picked, on a section only while hovered", () => {
-    for (const sel of [
-      ".map-option:hover > .map-acts",
-      ".map-option.selected > .map-acts",
-      ".map-box:hover > .map-acts",
-    ])
+  it("shows on a choice while hovered or picked, never on a section", () => {
+    for (const sel of [".map-option:hover > .map-acts", ".map-option.selected > .map-acts"])
       expect(css).toContain(sel);
-    // A section is always selected: its Do it and Fact-check would never go away.
-    expect(css).not.toContain(".map-box.selected > .map-acts");
+    // A section's Do it and Fact-check are in its chat, not over the map.
+    expect(css).not.toMatch(/\.map-box[^,{]*\.map-acts/);
   });
 });
