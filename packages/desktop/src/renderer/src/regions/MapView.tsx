@@ -119,6 +119,12 @@ const marksOf = (
     ]),
   );
 
+/** Whether two boxes, by their middles and sizes, would touch, with a little room between kept clear. */
+const overlaps = (
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number },
+) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 8 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 8;
+
 /** How long the pointer rests on a box before its card opens: a rest, not a pass or a click. */
 const HOVER_MS = 700;
 
@@ -1675,9 +1681,9 @@ export function MapView({
       window.addEventListener("pointercancel", done);
       return;
     }
-    // The section stays where it is until let go: a copy follows the pointer,
-    // held where the pointer took hold of the box, and a green marker shows
-    // where it would land.
+    // The section and all under it follow the pointer, held where the pointer took
+    // hold of the box. Near a box, a marker shows where it would land in the doc;
+    // anywhere else, it stays where it's let go.
     const z = view?.z ?? 1;
     const grab = toWorld(e.clientX, e.clientY);
     const off = { x: b.x - grab.x, y: b.y - grab.y };
@@ -1693,10 +1699,15 @@ export function MapView({
     // None of them can take the others in.
     const field = rest.size ? laid.filter((o) => !rest.has(o.id)) : laid;
     const ids = movers.map((m) => m.id);
+    /** Where the dragged box was last drawn, by its own anchor: where a free drop leaves it. */
+    let dropAt: Pos | null = null;
     const move = (ev: PointerEvent) => {
       if (!far(ev)) return;
       const at = toWorld(ev.clientX, ev.clientY);
+      dropAt = { x: at.x + off.x, y: at.y + off.y };
       landing = landingAt(field, lead.id, at.x, at.y, z);
+      // One box moves live, with all under it and its lines; several follow as one copy.
+      if (movers.length === 1) setDrag({ id: b.id, dx: at.x - grab.x, dy: at.y - grab.y });
       setCarry({ id: b.id, ids, x: at.x + off.x, y: at.y + off.y, landing });
     };
     // On the window, as for a handle: a box drawn again mid-drag still hears the let-go.
@@ -1706,6 +1717,7 @@ export function MapView({
       window.removeEventListener("pointercancel", end);
       window.removeEventListener("keydown", esc, true);
       setCarry(null);
+      setDrag(null);
     };
     // Escape puts it back.
     const esc = (ev: KeyboardEvent) => {
@@ -1718,7 +1730,6 @@ export function MapView({
       end();
       // A click, not a drag: its bar shows above it.
       if (!moving) setToolsOn(b.id);
-      // Let go with nowhere to land, it is back where it was.
       const land = landing;
       const to = land ? laid.find((o) => o.id === land.parent) : undefined;
       if (!moving) {
@@ -1726,7 +1737,26 @@ export function MapView({
         if (group.size) setGroup(new Set());
         return;
       }
-      if (!land || !to) return;
+      // Let go away from every box: they stay where they were dropped, the doc unchanged.
+      if (!land || !to) {
+        const at = dropAt;
+        if (!at) return;
+        const dx = at.x - b.x;
+        const dy = at.y - b.y;
+        // Only into clear space: on or against another box, it goes back where it was.
+        const going = branches(laid, ids);
+        if (laid.some((o) => !going.has(o.id) && overlaps(o, { ...b, x: at.x, y: at.y }))) return;
+        moveBoxes(
+          Object.fromEntries(
+            movers.map((m) => {
+              const was = moved[m.id] ?? { x: 0, y: 0 };
+              return [m.id, { x: was.x + dx, y: was.y + dy }];
+            }),
+          ),
+        );
+        setGroup(new Set());
+        return;
+      }
       // The map keeps the keys as the dropped box is drawn again, so ⌘Z takes it back.
       host.current?.focus({ preventScroll: true });
       // After a box, the last goes in first, so several keep the page's order.
@@ -2457,7 +2487,8 @@ export function MapView({
   // A section being dragged: its own branch, marked while its copy is out, and
   // the box it would land under.
   const carried = carry ? byId.get(carry.id) : undefined;
-  const source = carry ? branches(boxes, carry.ids) : new Set<string>();
+  // Several dragged together stay put, faded, while one copy follows; one box moves itself.
+  const source = carry && carry.ids.length > 1 ? branches(boxes, carry.ids) : new Set<string>();
   const landing = carry?.landing ?? null;
   const landOn = landing ? byId.get(landing.parent) : undefined;
   const edgeOf = (b: Box) => {
@@ -2560,7 +2591,7 @@ export function MapView({
             }}
           />
         ) : null}
-        {carry && carried ? (
+        {carry && carried && carry.ids.length > 1 ? (
           <div
             className={`map-box carried${carried.textual ? " textual" : ""}${landing ? " landing" : ""}`}
             aria-hidden="true"

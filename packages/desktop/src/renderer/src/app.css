@@ -2931,8 +2931,9 @@ body.resizing * {
 
 /* From the box a dragged section would go under to where it would land. */
 .map-edge.joining {
-  stroke: var(--green);
-  stroke-width: 3;
+  stroke: var(--blue);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
 }
 
 .map-edge.thread {
@@ -2983,10 +2984,10 @@ body.resizing * {
   outline: none;
 }
 
-/* The box a dragged section would go under. */
+/* The box a dragged section would go under: a thin ring, as XMind marks it. */
 .map-box.drop-into {
-  outline: 3px solid var(--green);
-  outline-offset: 3px;
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 
 /* Cut with ⌘X, until ⌘V puts it somewhere. */
@@ -3001,39 +3002,39 @@ body.resizing * {
   z-index: 4;
 }
 
-/* Where a dragged section would land: a box its size, or a thin slot among the boxes there. */
+/* Where a dragged section would land: a quiet dashed place its size, or a thin slot. */
 .map-landing {
   position: absolute;
   box-sizing: border-box;
-  border: 3px solid var(--green);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--green) 34%, var(--sheet));
+  border: 1.5px dashed var(--blue);
+  border-radius: 8px;
+  background: var(--blue-wash);
   pointer-events: none;
   z-index: 3;
 }
 
 .map-landing.slot {
-  border-radius: 8px;
+  border-style: solid;
+  border-radius: 4px;
 }
 
-/* A section being dragged stays where it is, marked, with all under it, until let go. */
+/* A section being dragged stays where it is, faded with all under it, until let go. */
 .map-box.drag-source {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
-  background: var(--blue-wash);
+  opacity: 0.35;
 }
 
 /* Its copy, following the pointer; out of the way once the green marker shows where it lands. */
 .map-box.carried {
-  border: 2px solid var(--blue);
-  opacity: 0.75;
+  box-shadow: 0 6px 18px var(--shadow);
+  opacity: 0.9;
   cursor: grabbing;
   pointer-events: none;
   z-index: 5;
 }
 
+/* Over a landing, the copy steps back so the place shows. */
 .map-box.carried.landing {
-  opacity: 0;
+  opacity: 0.5;
 }
 
 /* The dragged branch's lines, above the other boxes until it's dropped. */
