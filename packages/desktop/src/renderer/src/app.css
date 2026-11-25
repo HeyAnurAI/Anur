@@ -3363,6 +3363,45 @@ body.resizing * {
   color: var(--amber);
 }
 
+/* The map's keys, each with what it does, at the top left (Settings → Appearance turns it off). */
+.map-keys {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  font: 12px var(--font-ui);
+  color: var(--graphite);
+  cursor: default;
+}
+
+.map-keys > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.map-keys kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--hover);
+  color: var(--ink);
+  font:
+    11px ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+}
+
 /* What a key just did to the doc. */
 .map-note {
   position: absolute;
@@ -7389,29 +7428,19 @@ body:has(.right-rail) .right-main .think-home > .think-section:first-child {
   font-size: 13px;
 }
 
-/* The legend shows its marks; hovered, each opens to its name, as the key bar's keys do. */
+/* The legend, once turned on, shows each mark with its name. */
 .map-legend span.map-legend-what {
   display: inline;
-  max-width: 0;
-  overflow: hidden;
+  margin-left: 6px;
   white-space: nowrap;
-  transition: max-width 160ms ease;
 }
 
 .map-legend:not(.map-hint) {
-  gap: 8px;
-}
-
-.map-legend:hover span.map-legend-what {
-  max-width: 160px;
+  gap: 12px;
 }
 
 .map-legend:not(.map-hint) > span {
   gap: 0;
-}
-
-.map-legend:hover span.map-legend-what {
-  margin-left: 6px;
 }
 
 /* A wide, unseen band along a decision's line to its choices: hovered it shows faintly and names the thread. */

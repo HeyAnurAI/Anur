@@ -12,6 +12,7 @@ import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font
 import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
 import { type MapStyle, loadMapStyle, saveMapStyle } from "./map-style-pref.ts";
 import { loadStyleTab, saveStyleTab } from "./style-tab-pref.ts";
+import { loadMapKeys, saveMapKeys } from "./map-keys-pref.ts";
 import { type MapBackground, loadMapBackground, saveMapBackground } from "./map-background-pref.ts";
 
 /**
@@ -768,6 +769,7 @@ export function Settings({
   const [pageFont, setPageFont] = useState<PageFont>(() => loadPageFont(window.localStorage));
   const [mapStyle, setMapStyle] = useState<MapStyle>(() => loadMapStyle(window.localStorage));
   const [styleTab, setStyleTab] = useState(() => loadStyleTab(window.localStorage));
+  const [mapKeys, setMapKeys] = useState(() => loadMapKeys(window.localStorage));
   const [mapBackground, setMapBackground] = useState<MapBackground>(() =>
     loadMapBackground(window.localStorage),
   );
@@ -993,6 +995,19 @@ export function Settings({
                 onChange={(on) => {
                   setStyleTab(on);
                   saveStyleTab(window.localStorage, on);
+                }}
+              />
+            </Row>
+            <Row
+              title="Map shortcuts"
+              detail="The strip of keys on the map: Tab, Enter, Double-click, ⌫ and the arrows, with what each does."
+            >
+              <Switch
+                on={mapKeys}
+                label="Map shortcuts"
+                onChange={(on) => {
+                  setMapKeys(on);
+                  saveMapKeys(window.localStorage, on);
                 }}
               />
             </Row>

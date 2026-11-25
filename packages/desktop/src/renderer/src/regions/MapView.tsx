@@ -63,6 +63,7 @@ import { dotsAt } from "../layout/map-dots.ts";
 import { zoomAfter } from "../layout/map-zoom.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
 import { useMapStyle } from "./map-style-pref.ts";
+import { useMapKeys } from "./map-keys-pref.ts";
 import "../editor/drawings/assets.ts";
 import { EditorView } from "@codemirror/view";
 import { SectionEditor } from "../editor/section-editor.tsx";
@@ -549,6 +550,7 @@ export function MapView({
   const [makingDrawing, setMakingDrawing] = useState(false);
   /** Hand-drawn, as Excalidraw draws, when picked in Settings → Appearance. */
   const hand = useMapStyle() === "hand";
+  const keysShown = useMapKeys();
   /** A line as the map style draws it: one path, or its sketched strokes. */
   const line = (key: string, className: string, d: string, marker?: string) =>
     hand
@@ -3608,7 +3610,7 @@ export function MapView({
           );
         if (!legendOn) return null;
         return (
-          // Just the marks; hovered, each says what it is, as the key bar does.
+          // Each mark with its name: turned on, the legend is there to be read.
           <div className="map-legend" aria-label="Legend">
             {keys.map((k) => (
               <span key={k.label} title={k.label}>
@@ -3619,6 +3621,7 @@ export function MapView({
           </div>
         );
       })()}
+      {writable && keysShown ? <KeyBar /> : null}
       {lineTip ? (
         <div className="map-line-tip" style={{ left: lineTip.x, top: lineTip.y }}>
           {lineTip.text}
@@ -3829,6 +3832,28 @@ function PeekEditor({
         onOpenLink={onOpenLink}
         notify={notify}
       />
+    </div>
+  );
+}
+
+/** The map's keys, in the strip on every map (Settings → Appearance turns it off). */
+const KEYS: readonly (readonly [string, string])[] = [
+  ["Tab", "add under"],
+  ["Enter", "add below"],
+  ["Double-click", "rename"],
+  ["⌫", "delete"],
+  ["← → ↑ ↓", "move"],
+];
+
+function KeyBar() {
+  return (
+    <div className="map-keys" aria-label="Map keys">
+      {KEYS.map(([k, what]) => (
+        <span key={k}>
+          <kbd>{k}</kbd>
+          <span className="map-keys-what">{what}</span>
+        </span>
+      ))}
     </div>
   );
 }
