@@ -24,6 +24,7 @@ import { AGENTS, runsThreads, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { mergeLanded } from "../layout/landed-notes.ts";
 import { advance, planQueue, plannedOn, runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
+import { toBase64 } from "../editor/images/image-widget.ts";
 import { landedUndo } from "../editor/landed-undo.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { useFeatures } from "../features.ts";
@@ -394,6 +395,18 @@ export function Think({
         add(files);
       });
   }, []);
+  /** A copied image pasted into the box, such as a screenshot: kept as a file, then attached. */
+  const attachImage = useCallback(
+    (image: File) => {
+      void toBase64(image)
+        .then((data) => anur.call("inputs:paste-image", { type: image.type, data }))
+        .then((r) => {
+          if (r.kind === "saved") attach([r.path]);
+          else setError(r.reason);
+        });
+    },
+    [attach],
+  );
   /** A reply sent to a thread: shown at once, the thread marked working; false if refused. */
   const sendReply = async (id: string, message: string, files: readonly Attachment[]) => {
     setError(null);
@@ -447,6 +460,7 @@ export function Think({
     attached,
     inserted,
     onAttach: attach,
+    onAttachImage: attachImage,
     onUnattach: (p: string) => {
       setAttached((a) => a.filter((x) => x.path !== p));
     },

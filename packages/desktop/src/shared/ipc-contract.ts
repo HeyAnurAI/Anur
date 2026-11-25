@@ -1628,6 +1628,31 @@ export const ipcContract = {
     request: z.object({}).strict(),
     response: z.object({ files: z.array(z.string()) }),
   },
+  /** Keep a copied image pasted into a message as a file, so it can be attached like one. */
+  "inputs:paste-image": {
+    request: z
+      .object({
+        type: z.string().max(50),
+        /** The image's bytes, base64. */
+        data: z.string().max(36_000_000),
+      })
+      .strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("saved"), path: z.string() }),
+      z.object({ kind: z.literal("failed"), reason: z.string() }),
+    ]),
+  },
+  /**
+   * An attached image as a small picture, for its card. `path` is where the file is: anywhere
+   * on disk before its message is sent, in the folder after.
+   */
+  "inputs:picture": {
+    request: z.object({ path: z.string().max(4096) }).strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("picture"), dataUrl: z.string() }),
+      z.object({ kind: z.literal("none") }),
+    ]),
+  },
   /** The inputs new threads on a section receive: picked up by earlier threads on it or above (4.4). */
   "inputs:list": {
     request: z
