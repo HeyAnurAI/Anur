@@ -8497,7 +8497,8 @@ button.file-card-name:hover {
   display: flex;
   gap: 4px;
   margin: -16px -16px 8px;
-  padding: 10px 16px 0;
+  /* The tabs' words on the line of Claude's mark on the rail. */
+  padding: 14px 16px 0;
   border-bottom: 1px solid var(--rule);
   background: var(--sheet);
 }
@@ -8529,7 +8530,7 @@ button.file-card-name:hover {
 
 /* Under the tabs, the chat's own head sticks below them, not over them. */
 .panel-tabs ~ .think .think-head {
-  top: 25px;
+  top: 29px;
   margin-top: -8px;
 }
 
