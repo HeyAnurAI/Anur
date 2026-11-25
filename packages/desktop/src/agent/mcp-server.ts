@@ -387,6 +387,51 @@ const sectionArg = {
     'The section\'s heading, such as "Retry timing", its path from the title, such as "Plan > Retry timing", or its ID from anur_outline.',
 };
 
+/**
+ * Sections' marks, as the map's Style tab sets them: one row a section, so a
+ * whole map is marked in one call, by anur_set_mark or as anur_create_doc makes it.
+ */
+const marksArg = (section: object, description: string) => ({
+  type: "array",
+  description,
+  minItems: 1,
+  maxItems: 200,
+  items: {
+    type: "object",
+    properties: {
+      section,
+      status: {
+        type: "string",
+        enum: [
+          "none",
+          "pending",
+          "quarter",
+          "in_progress",
+          "three_quarters",
+          "done",
+          "blocked",
+          "cancelled",
+        ],
+        description:
+          "The section's status; none clears it. Progress: pending (not started), quarter (25%), in_progress (50%), three_quarters (75%), done.",
+      },
+      owner: {
+        type: "string",
+        description:
+          "The person's handle or name, as the doc's owner property and anur_outline use them; someone new is added by that name, and Anur gives them an icon. An empty string clears it.",
+      },
+      priority: {
+        type: "string",
+        enum: ["none", "one-thing", "high", "medium", "low"],
+        description:
+          "The section's priority, shown as a flag; none clears it. one-thing is the one that matters most.",
+      },
+    },
+    required: ["section"],
+    additionalProperties: false,
+  },
+});
+
 /** The tools an agent in the person's own terminal gets (6.5 to 6.9). */
 const TERMINAL_TOOLS = [
   {
@@ -409,7 +454,7 @@ const TERMINAL_TOOLS = [
   {
     name: "anur_outline",
     description:
-      "A doc's headings, as a tree, each with its section ID, how many threads it has in Anur, and its status and its owner when set.",
+      "A doc's headings, as a tree, each with its section ID, how many threads it has in Anur, and its status, owner and priority when set.",
     inputSchema: {
       type: "object",
       properties: { doc: docArg },
@@ -420,34 +465,17 @@ const TERMINAL_TOOLS = [
   {
     name: "anur_set_mark",
     description:
-      "Set a section's status, or its owner, as the map shows them. anur_outline lists each section's current ones. Not the doc's title.",
+      "Set sections' status, owner or priority, as the map shows them as icons on each box: every section you're marking in one call. anur_outline lists each section's current ones. Not the doc's title.",
     inputSchema: {
       type: "object",
       properties: {
         doc: docArg,
-        section: sectionArg,
-        status: {
-          type: "string",
-          enum: [
-            "none",
-            "pending",
-            "quarter",
-            "in_progress",
-            "three_quarters",
-            "done",
-            "blocked",
-            "cancelled",
-          ],
-          description:
-            "The section's status; none clears it. Progress: pending (not started), quarter (25%), in_progress (50%), three_quarters (75%), done.",
-        },
-        owner: {
-          type: "string",
-          description:
-            "The person's handle or name, as the doc's owner property and anur_outline use them; someone new is added by that name. An empty string clears it.",
-        },
+        marks: marksArg(
+          sectionArg,
+          "One row for each section to mark. A mark left out of a row stays as it is.",
+        ),
       },
-      required: ["doc", "section"],
+      required: ["doc", "marks"],
       additionalProperties: false,
     },
   },
@@ -513,7 +541,7 @@ const TERMINAL_TOOLS = [
   {
     name: "anur_create_doc",
     description:
-      "Make a doc in the folder open in Anur and open it there. For /anur map, give the drafted Markdown, a summary of this chat and the inputs you used: Anur keeps the chat on the doc's title. For /anur new, give the headings only.",
+      "Make a doc in the folder open in Anur and open it there as a map, each heading a box. For /anur map, give the drafted Markdown, a summary of this chat and the inputs you used: Anur keeps the chat on the doc's title. For /anur new, give the headings only. When the chat says who owns a section, how far along it is or how much it matters, give those as marks in the same call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -527,6 +555,14 @@ const TERMINAL_TOOLS = [
           description: "The whole doc: a title as an H1, then its sections.",
         },
         summary: { type: "string", description: "For /anur map: the chat in five to ten lines." },
+        marks: marksArg(
+          {
+            type: "string",
+            description:
+              'A heading in the Markdown, such as "Retry timing", or its path from the title, such as "Plan > Retry timing", when two headings share a name.',
+          },
+          "The icons the new map's boxes start with: one row for each section that has an owner, a status or a priority. Leave out sections with none, and leave this out when the chat gave none.",
+        ),
         inputs: {
           type: "array",
           description: "For /anur map: what you used in this chat.",

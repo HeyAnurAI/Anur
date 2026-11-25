@@ -2149,3 +2149,32 @@ describe("landingNote (30.38)", () => {
     expect(landingNote(false)).toMatch(/wait as proposals/);
   });
 });
+
+describe("marks an agent sets from the person's terminal", () => {
+  const text = "# Plan\n\n## Risks\n\nx\n\n## Pricing\n\ny\n";
+
+  it("sets many sections' status, owner and priority together, and the outline lists them", async () => {
+    const { threads: t } = await setup();
+    const at = await t.marksOf("plan.md", text, [
+      { section: "Risks", status: "in_progress", owner: "Sam", priority: "high" },
+      { section: "Plan > Pricing", owner: "sam", priority: "one-thing" },
+      { section: "Nowhere", status: "done" },
+      // The title has no marks.
+      { section: "Plan", status: "done" },
+    ]);
+    expect(at).toEqual([["Plan", "Risks"], ["Plan", "Pricing"], null, null]);
+    const outline = await t.outlineOf("plan.md", text);
+    expect(outline).toContain("in_progress, owner: Sam, priority: high]");
+    // Sam, added by the first row, is the same person in the second.
+    expect(outline).toContain("owner: Sam, priority: one-thing]");
+  });
+
+  it("leaves a mark that's left out, and clears one given as null", async () => {
+    const { threads: t } = await setup();
+    await t.marksOf("plan.md", text, [{ section: "Risks", status: "done", priority: "low" }]);
+    await t.marksOf("plan.md", text, [{ section: "Risks", priority: null }]);
+    const outline = await t.outlineOf("plan.md", text);
+    expect(outline).toContain(", done]");
+    expect(outline).not.toContain("priority");
+  });
+});

@@ -538,18 +538,18 @@ async function startClaudeSkill(): Promise<void> {
         const at = front();
         return at ? ((await t(at.win.webContents.id)?.outlineOf(rel, text)) ?? null) : null;
       },
-      mark: async (_f, rel, text, section, mark) => {
+      mark: async (_f, rel, text, marks) => {
         const at = front();
-        const path = at
-          ? ((await t(at.win.webContents.id)?.markOf(rel, text, section, mark)) ?? null)
+        const paths = at
+          ? ((await t(at.win.webContents.id)?.marksOf(rel, text, marks)) ?? null)
           : null;
-        // The map shows it at once.
-        if (at && path) {
+        // The map shows them at once, all together.
+        if (at && paths?.some(Boolean)) {
           send(at.win, "map:marks-changed", { path: rel });
           // An owner new to the folder was added by name.
-          if (mark.owner) send(at.win, "people:changed", {});
+          if (marks.some((m) => m.owner)) send(at.win, "people:changed", {});
         }
-        return path;
+        return paths ?? marks.map(() => null);
       },
       bundle: async (_f, rel, text, section) => {
         const at = front();
