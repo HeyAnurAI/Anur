@@ -1344,6 +1344,14 @@ export const ipcContract = {
     response: z.object({ ok: z.boolean() }),
   },
   /**
+   * Opens Report a Bug from the page, as Help's menu item does: main takes the
+   * window's screenshot first, then tells the page to open the dialog.
+   */
+  "report:open": {
+    request: z.object({}).strict(),
+    response: z.object({ ok: z.boolean() }),
+  },
+  /**
    * A bug report's parts the page can't gather itself: a screenshot of the
    * window as it is now (the Mac only), Anur's recent log, the doc's threads,
    * and the app and machine. The page adds the doc, its map and its last steps.

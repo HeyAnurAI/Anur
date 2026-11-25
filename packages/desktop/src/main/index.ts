@@ -1118,6 +1118,18 @@ function letGoOf(windowId: number, docs: readonly string[]) {
   }
 }
 
+/** Opens Report a Bug in a window: its screenshot is the window as it was, before the dialog draws over it. */
+function openReport(win: BrowserWindow) {
+  const id = win.webContents.id;
+  void win.webContents
+    .capturePage()
+    .catch(() => null)
+    .then((shot) => {
+      if (shot && !shot.isEmpty()) reportShots.set(id, { png: shot.toDataURL(), at: Date.now() });
+      send(win, "app:command", { command: "report-bug" });
+    });
+}
+
 function send<E extends EventName>(win: BrowserWindow, event: E, payload: EventPayload<E>) {
   if (!win.isDestroyed()) win.webContents.send(event, payload);
   usage?.fromEvent(event, payload);
@@ -1312,6 +1324,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     if (folder) await journal.drop(folder.path, id);
     return { ok: Boolean(folder) };
+  },
+  "report:open": (_req, { webContentsId }) => {
+    const win = windows.get(webContentsId);
+    if (win) openReport(win);
+    return { ok: Boolean(win) };
   },
   "report:prepare": async ({ path: rel, text }, { webContentsId }) => {
     const win = windows.get(webContentsId);
@@ -3093,17 +3110,8 @@ async function refreshAppMenu(): Promise<void> {
             ? (BrowserWindow.getAllWindows().find((w) => w.isVisible()) ?? null)
             : null);
         if (!win) return;
-        // A bug report's screenshot is the window as it was, before the dialog draws over it.
         if (command === "report-bug") {
-          const id = win.webContents.id;
-          void win.webContents
-            .capturePage()
-            .catch(() => null)
-            .then((shot) => {
-              if (shot && !shot.isEmpty())
-                reportShots.set(id, { png: shot.toDataURL(), at: Date.now() });
-              send(win, "app:command", { command });
-            });
+          openReport(win);
           return;
         }
         send(win, "app:command", { command });

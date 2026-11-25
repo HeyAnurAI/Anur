@@ -14,6 +14,7 @@ import { NoticeBar } from "./NoticeBar.tsx";
 import { SORTS, type Sort } from "../layout/file-tree.ts";
 import {
   BackIcon,
+  BugIcon,
   CollapseAllIcon,
   FolderIcon,
   ForwardIcon,
@@ -47,6 +48,7 @@ export function Ribbon({
   onSearch,
   onSettings,
   onPlugins,
+  onReport,
 }: {
   /** A space is open, so there are files to show. */
   files: boolean;
@@ -61,6 +63,8 @@ export function Ribbon({
   onSearch: () => void;
   onSettings: () => void;
   onPlugins: () => void;
+  /** Opens Report a Bug, as Help's menu item does. */
+  onReport: () => void;
 }) {
   return (
     <nav
@@ -96,6 +100,15 @@ export function Ribbon({
         <SearchIcon />
       </button>
       <div className="ribbon-spacer" />
+      <button
+        className="ribbon-button"
+        type="button"
+        aria-label="Report a bug"
+        title="Report a bug (⌥⌘B)"
+        onClick={onReport}
+      >
+        <BugIcon />
+      </button>
       <button
         className="ribbon-button"
         type="button"
