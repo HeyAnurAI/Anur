@@ -127,7 +127,7 @@ How the Mac app and the web map count what people do. The backend is HiAnur/Anur
 
 ## The map's waitlist
 
-Who gets into the map on the web. The backend is HeyAnurAI/AnurService (`lambda/waitlist`, `api.heyanur.ai/unauthenticated`, admin.heyanur.ai), a different one from usage events.
+Who gets Anur: approval emails the app's downloads and a link into the map on the web. The backend is HeyAnurAI/AnurService (`lambda/waitlist`, `api.heyanur.ai/unauthenticated`, admin.heyanur.ai), a different one from usage events.
 
 - `packages/services/src/waitlist`: `join` and `checkLink`, unsigned calls that return structured results instead of throwing. The web map's CSP names `api.heyanur.ai`, and that API allows the map's origin: change them with `waitlist/config.ts`.
 - Off for now (2026-11-24): `main.tsx` runs the gate only in a build with `VITE_WAITLIST=on`; otherwise the map opens for anyone.
