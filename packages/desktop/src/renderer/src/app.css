@@ -1619,6 +1619,30 @@ body.resizing * {
   line-height: 1.3;
 }
 
+/* A box's name over its text: a step above the text, with room for its **bold** to show. */
+.think-section {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.think-section .md-bold {
+  font-weight: 650;
+}
+
+.think-section .md-italic {
+  font-style: italic;
+}
+
+.think-section .md-code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.think-section .md-strike {
+  text-decoration: line-through;
+}
+
 /* A thread's name: the panel's own text, two lines at most. */
 .think-title {
   font-family: var(--font-ui);

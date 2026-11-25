@@ -1,4 +1,5 @@
 import { ServiceIcon, serviceOf } from "../icons/services/index.tsx";
+import { inlineRuns } from "../layout/inline-markdown.ts";
 import { editsLand } from "../../../shared/edits-land.ts";
 import {
   Fragment,
@@ -470,6 +471,8 @@ export function Think({
   const [showText, setShowText] = useState(false);
   /** Typing in the text opens it all, as Show more does. */
   const [textFocused, setTextFocused] = useState(false);
+  /** The name being edited shows its Markdown as typed; otherwise **bold** and the rest show as marks. */
+  const [nameEditing, setNameEditing] = useState(false);
   /** The edits threads proposed on this doc: each a card, like an option. */
   const [previews, setPreviews] = useState<PreviewView[]>([]);
   const textNow = useRef(docText);
@@ -2187,36 +2190,64 @@ export function Think({
   const long = body.split("\n").length > 6 || body.length > 400;
   return (
     <div className={`think think-home${dropOver ? " think-drop" : ""}`} {...dropProps()}>
-      <h2
-        className="think-section"
-        // The heading is the section's name: edit it here as on the page.
-        contentEditable={
-          writable && section.headingRange && docPath !== FOLDER_DOC ? "plaintext-only" : false
-        }
-        suppressContentEditableWarning
-        spellCheck={false}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            e.currentTarget.blur();
+      {nameEditing ? (
+        <h2
+          className="think-section"
+          // The heading is the section's name: edit it here as on the page, its Markdown as typed.
+          contentEditable="plaintext-only"
+          suppressContentEditableWarning
+          spellCheck={false}
+          ref={(el) => {
+            if (!el || el === document.activeElement) return;
+            el.focus();
+            // The caret at the end, as a click past the words would leave it.
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            range.collapse(false);
+            const sel = window.getSelection();
+            sel?.removeAllRanges();
+            sel?.addRange(range);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+            if (e.key === "Escape") {
+              e.currentTarget.textContent = section.path.at(-1) ?? "";
+              e.currentTarget.blur();
+            }
+          }}
+          onBlur={(e) => {
+            const name = e.currentTarget.textContent.replace(/\s+/g, " ").trim();
+            setNameEditing(false);
+            const main = page();
+            if (!name || !main || !docPath || name === section.path.at(-1)) return;
+            renameSection(main, docPath.split("/").pop() ?? docPath, section, name);
+          }}
+        >
+          {section.path.at(-1)}
+        </h2>
+      ) : (
+        <h2
+          className="think-section"
+          // Shown with its Markdown as marks; a click opens it to edit where it can be.
+          onClick={() => {
+            if (writable && section.headingRange && docPath !== FOLDER_DOC) setNameEditing(true);
+          }}
+          style={
+            writable && section.headingRange && docPath !== FOLDER_DOC
+              ? { cursor: "text" }
+              : undefined
           }
-          if (e.key === "Escape") {
-            e.currentTarget.textContent = section.path.at(-1) ?? "";
-            e.currentTarget.blur();
-          }
-        }}
-        onBlur={(e) => {
-          const name = e.currentTarget.textContent.replace(/\s+/g, " ").trim();
-          const main = page();
-          if (!name || !main || !docPath) {
-            e.currentTarget.textContent = section.path.at(-1) ?? "";
-            return;
-          }
-          renameSection(main, docPath.split("/").pop() ?? docPath, section, name);
-        }}
-      >
-        {section.path.at(-1)}
-      </h2>
+        >
+          {inlineRuns(section.path.at(-1) ?? "").map((r, i) => (
+            <span key={i} className={r.marks.map((m) => `md-${m}`).join(" ") || undefined}>
+              {r.text}
+            </span>
+          ))}
+        </h2>
+      )}
       {/* Beside the map, the box's text: the map shows only names. Beside the page it would repeat the page. */}
       {view === "map" ? (
         <>
