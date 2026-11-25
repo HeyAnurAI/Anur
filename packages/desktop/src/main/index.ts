@@ -38,6 +38,7 @@ import {
   type MenuItemConstructorOptions,
   app,
   dialog,
+  nativeImage,
   ipcMain,
   nativeTheme,
   screen,
@@ -73,7 +74,7 @@ import {
   type CreatedProperties,
   type FeedPlugin,
 } from "@anur/core";
-import { readImage, saveImage, savePasted } from "./folder/images.ts";
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, readImage, saveImage, savePasted } from "./folder/images.ts";
 import { MapInk } from "./folder/map-ink.ts";
 import { MapMarks } from "./folder/map-marks.ts";
 import { MapLayouts } from "./folder/map-layout.ts";
@@ -2516,6 +2517,26 @@ const handlers: { [C in Channel]: Handler<C> } = {
   },
   "inputs:paste-image": ({ type, data }) =>
     savePasted(pastedImages, type, Buffer.from(data, "base64")),
+  "inputs:picture": async ({ path: file }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const full = path.isAbsolute(file) ? file : folder ? path.resolve(folder.path, file) : null;
+    const type = full ? IMAGE_TYPES[path.extname(full).toLowerCase()] : undefined;
+    if (!full || !type) return { kind: "none" };
+    // A PNG or JPEG is made small, in its own shape: a card needs no more.
+    const whole = nativeImage.createFromPath(full);
+    if (!whole.isEmpty()) {
+      const small = whole.getSize().height > 256 ? whole.resize({ height: 256 }) : whole;
+      return { kind: "picture", dataUrl: small.toDataURL() };
+    }
+    // Any other kind goes whole, as the page draws it.
+    try {
+      if ((await stat(full)).size > MAX_IMAGE_BYTES) return { kind: "none" };
+      const bytes = await readFile(full);
+      return { kind: "picture", dataUrl: `data:${type};base64,${bytes.toString("base64")}` };
+    } catch {
+      return { kind: "none" };
+    }
+  },
   "inputs:remove": async ({ path: rel, text, thread, input }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;

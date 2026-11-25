@@ -1642,6 +1642,17 @@ export const ipcContract = {
       z.object({ kind: z.literal("failed"), reason: z.string() }),
     ]),
   },
+  /**
+   * An attached image as a small picture, for its card. `path` is where the file is: anywhere
+   * on disk before its message is sent, in the folder after.
+   */
+  "inputs:picture": {
+    request: z.object({ path: z.string().max(4096) }).strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("picture"), dataUrl: z.string() }),
+      z.object({ kind: z.literal("none") }),
+    ]),
+  },
   /** The inputs new threads on a section receive: picked up by earlier threads on it or above (4.4). */
   "inputs:list": {
     request: z

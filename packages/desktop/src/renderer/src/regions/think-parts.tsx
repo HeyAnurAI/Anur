@@ -1,6 +1,7 @@
 /**
  * Small pieces Think's cards and rows share: counts, icons, a file's card, and the permission prompt's type.
  */
+import { useEffect, useState } from "react";
 import type { EventPayload } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
 
@@ -46,7 +47,25 @@ export function openFile(rel: string) {
   else void anur.call("doc:reveal", { path: rel, how: "default-app" });
 }
 
-/** A file as a card: its type, its name; a folder says so (10.4). */
+const PICTURE = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i;
+
+/** An attached image, small, for its card; null until it's read, or when it can't be. */
+function usePicture(path: string): string | null {
+  const [got, setGot] = useState<{ path: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!PICTURE.test(path)) return;
+    let live = true;
+    void anur.call("inputs:picture", { path }).then((r) => {
+      if (live && r.kind === "picture") setGot({ path, url: r.dataUrl });
+    });
+    return () => {
+      live = false;
+    };
+  }, [path]);
+  return got?.path === path ? got.url : null;
+}
+
+/** A file as a card: its type, its name; a folder says so (10.4). An image is its picture. */
 export function FileCard({
   path,
   onOpen,
@@ -58,6 +77,29 @@ export function FileCard({
 }) {
   const name = path.split("/").pop() ?? path;
   const ext = /\.([a-z0-9]{1,5})$/i.exec(name)?.[1]?.toUpperCase() ?? "";
+  const picture = usePicture(path);
+  if (picture)
+    return (
+      <span className="file-card file-card-picture" title={path}>
+        {onOpen ? (
+          <button type="button" aria-label={`Open ${name}`} onClick={onOpen}>
+            <img src={picture} alt={name} />
+          </button>
+        ) : (
+          <img src={picture} alt={name} />
+        )}
+        {onRemove ? (
+          <button
+            type="button"
+            className="file-card-x"
+            aria-label={`Remove ${name}`}
+            onClick={onRemove}
+          >
+            ×
+          </button>
+        ) : null}
+      </span>
+    );
   return (
     <span className="file-card" title={path}>
       <span className={`file-card-type${ext ? "" : " folder"}`} aria-hidden="true">
