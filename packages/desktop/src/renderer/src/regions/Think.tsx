@@ -277,6 +277,16 @@ export function Think({
     }
     if (docPath) saveOpenThread(window.localStorage, docPath, open);
   }, [docPath, open]);
+  // ⌘-click on a box: its own chats, not a chat left open from another box.
+  useEffect(() => {
+    const home = () => {
+      setOpen(null);
+    };
+    window.addEventListener("anur:open-panel", home);
+    return () => {
+      window.removeEventListener("anur:open-panel", home);
+    };
+  }, []);
   // A thread deleted from the map: gone from the list, and closed if it was open here.
   useEffect(() => {
     const onDeleted = (e: Event) => {
