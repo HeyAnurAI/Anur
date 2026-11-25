@@ -73,7 +73,7 @@ import {
   type CreatedProperties,
   type FeedPlugin,
 } from "@anur/core";
-import { readImage, saveImage } from "./folder/images.ts";
+import { readImage, saveImage, savePasted } from "./folder/images.ts";
 import { MapInk } from "./folder/map-ink.ts";
 import { MapMarks } from "./folder/map-marks.ts";
 import { MapLayouts } from "./folder/map-layout.ts";
@@ -449,6 +449,8 @@ function rememberChoices(agent: AgentId, options: SessionOption[]) {
 }
 /** The socket Anur's MCP tools reach it over, in a folder only this account can open (3.12). */
 const anurSocket = new AnurSocket(mkdtempSync(path.join(tmpdir(), "anur-")));
+/** Copied images pasted into a message wait here until it is sent; removed on quit. */
+const pastedImages = mkdtempSync(path.join(tmpdir(), "anur-pasted-"));
 void anurSocket.start().catch((e: unknown) => {
   console.error("Anur's tool socket didn't start; threads run without Anur's tools:", e);
 });
@@ -2512,6 +2514,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
     });
     return { files: picked.canceled ? [] : picked.filePaths };
   },
+  "inputs:paste-image": ({ type, data }) =>
+    savePasted(pastedImages, type, Buffer.from(data, "base64")),
   "inputs:remove": async ({ path: rel, text, thread, input }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
@@ -3449,6 +3453,7 @@ app.on("will-quit", (event) => {
     reportWatch.stop();
     anurSocket.close();
     await Promise.all([...threads.values()].map((t) => t.close()));
+    await rm(pastedImages, { recursive: true, force: true });
     // Windows close before will-quit: their notes are written by now or soon (11.4).
     await Promise.all(quitNotes);
     await Promise.all(
