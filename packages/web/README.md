@@ -22,7 +22,7 @@ Threads work as on the desktop: one direction on one box, each with its own sess
 
 ## Who gets in
 
-The hosted page opens only with a link made for one person. Anyone else sees one screen: leave an email to join the waitlist.
+The waitlist is off for now: the hosted page opens for anyone. Built with `VITE_WAITLIST=on`, it opens only with a link made for one person, and anyone else sees one screen: leave an email to join the waitlist.
 
 ```
 visitor ── joins on the page ──▶ "You're on the list" email

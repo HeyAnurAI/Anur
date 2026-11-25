@@ -123,7 +123,8 @@ How the Mac app and the web map count what people do. The backend is HiAnur/Anur
 Who gets into the map on the web. The backend is HeyAnurAI/AnurService (`lambda/waitlist`, `api.heyanur.ai/unauthenticated`, admin.heyanur.ai), a different one from usage events.
 
 - `packages/services/src/waitlist`: `join` and `checkLink`, unsigned calls that return structured results instead of throwing. The web map's CSP names `api.heyanur.ai`, and that API allows the map's origin: change them with `waitlist/config.ts`.
-- `packages/web/src/gate.ts` runs before anything else in `main.tsx`: it reads `#invite=<token>` from the address, keeps it in localStorage (`anur.invite`), and asks the server on every load. `Waitlist.tsx` is what everyone else sees.
+- Off for now (2026-11-24): `main.tsx` runs the gate only in a build with `VITE_WAITLIST=on`; otherwise the map opens for anyone.
+- `packages/web/src/gate.ts` runs before anything else in `main.tsx`, when on: it reads `#invite=<token>` from the address, keeps it in localStorage (`anur.invite`), and asks the server on every load. `Waitlist.tsx` is what everyone else sees.
 - A change to the gate is tried against the real backend code on this Mac: see "Who gets in" in `packages/web/README.md`.
 
 ## Gotchas found the hard way
