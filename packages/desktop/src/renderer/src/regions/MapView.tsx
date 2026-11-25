@@ -1301,6 +1301,8 @@ export function MapView({
     step.kind === "moves" ? (step.doc ?? 0) : step.kind === "doc" ? (step.times ?? 1) : 0;
   const undo = () => {
     noteAction("Undo");
+    // The person's own step back: the map holds still while the boxes return.
+    ownMoveUntil.current = Date.now() + 800;
     const step = done.current.pop();
     if (!step) {
       onUndo();
@@ -1316,6 +1318,7 @@ export function MapView({
   };
   const redo = () => {
     noteAction("Redo");
+    ownMoveUntil.current = Date.now() + 800;
     const step = undone.current.pop();
     if (!step) {
       onRedo();
@@ -1391,6 +1394,50 @@ export function MapView({
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
+  };
+
+  // The right button held: a drag moves the map, from anywhere on it, a box
+  // included (as on Living Map). Let go without moving, and the menu of what
+  // was under the pointer opens, as a right-click does.
+  const rightHold = useRef<{ moved: boolean; menu: (() => void) | null } | null>(null);
+  const rightMovedAt = useRef(0);
+  const onRightDown = (e: React.PointerEvent) => {
+    if (e.button !== 2 || !view) return;
+    const start = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+    const hold: { moved: boolean; menu: (() => void) | null } = { moved: false, menu: null };
+    rightHold.current = hold;
+    const move = (ev: PointerEvent) => {
+      // Within four pixels on screen it is still a click, at any zoom.
+      if (!hold.moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
+      hold.moved = true;
+      userMoved.current = true;
+      host.current?.classList.add("right-pan");
+      setView((v) =>
+        v ? { ...v, x: start.vx + ev.clientX - start.x, y: start.vy + ev.clientY - start.y } : v,
+      );
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      host.current?.classList.remove("right-pan");
+      rightHold.current = null;
+      if (hold.moved) rightMovedAt.current = Date.now();
+      else hold.menu?.();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+  /**
+   * A menu asked for while the right button is down (a Mac asks on the press)
+   * waits for the let-go, so a drag can move the map instead; asked for just
+   * after such a drag (Windows asks on the let-go), it doesn't open at all.
+   */
+  const menuOr = (open: () => void) => {
+    const hold = rightHold.current;
+    if (hold) hold.menu = open;
+    else if (Date.now() - rightMovedAt.current > 300) open();
   };
 
   // Space held on the map: the pointer drags the map, not a selection box.
@@ -1788,6 +1835,9 @@ export function MapView({
    * hasn't changed, and the one beside it once the doc has the delete.
    */
   const pickOnceGone = (next: Box | null, parent: number) => {
+    // The person's own delete: the map holds still while the boxes beside it close up,
+    // rather than moving under the box now picked.
+    ownMoveUntil.current = Date.now() + 800;
     onSelect(parent);
     const to = next ? tree.sections[next.index] : undefined;
     if (to && to.index !== parent)
@@ -2333,8 +2383,9 @@ export function MapView({
       onContextMenu={(e) => {
         // The map's own menus, never the browser's, on the web as on the Mac.
         e.preventDefault();
-        if (e.target === e.currentTarget) onMenu?.();
+        if (e.target === e.currentTarget && onMenu) menuOr(onMenu);
       }}
+      onPointerDownCapture={onRightDown}
       onPointerOver={onHover}
       onPointerEnter={() => {
         pointerIn.current = true;
@@ -2677,7 +2728,9 @@ export function MapView({
                 e.preventDefault();
                 e.stopPropagation();
                 if (renaming === b.index) return;
-                openBoxMenu(b);
+                menuOr(() => {
+                  openBoxMenu(b);
+                });
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}

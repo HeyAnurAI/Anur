@@ -2771,6 +2771,12 @@ body.resizing * {
   cursor: grabbing;
 }
 
+/* The right button held and dragged: the map is in the hand, whatever is under the pointer. */
+.map.right-pan,
+.map.right-pan * {
+  cursor: grabbing;
+}
+
 /* The selection box dragged out on empty map: the sections it touches are picked together. */
 .map-marquee {
   position: absolute;
