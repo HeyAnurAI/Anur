@@ -107,7 +107,7 @@ final class Connect: NSObject, NSApplicationDelegate {
           self.wake()
           let updater = Updater(idle: { [weak self] in self?.helper?.idle ?? true })
           self.updater = updater
-          updater.checkOnce()
+          updater.start()
         case .failure(let error):
           self.state.title = "Couldn't start: \(error)"
         }

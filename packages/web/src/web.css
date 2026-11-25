@@ -518,6 +518,25 @@ a.settings-button {
   font-size: 15px;
 }
 
+/* Sign in: the same card, one Google button. */
+.web-sign-in h1 {
+  margin-bottom: 22px;
+}
+
+.web-sign-in-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  font-size: 15px;
+}
+
+.web-sign-in-google {
+  flex: none;
+}
+
 .web-waitlist p.web-waitlist-error {
   margin-top: 12px;
   color: var(--red);

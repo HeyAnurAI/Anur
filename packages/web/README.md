@@ -22,7 +22,9 @@ Threads work as on the desktop: one direction on one box, each with its own sess
 
 ## Who gets in
 
-The hosted page opens only with a link made for one person. Anyone else sees one screen: leave an email to join the waitlist.
+The map opens after signing in with Google (`src/sign-in.ts`, `src/SignIn.tsx`): Anur's Cognito user pool in HiAnur/AnurService (`AuthStack`, client `web`), the authorization-code flow with PKCE. Its client returns only to `https://spaces.heyanur.ai/` and `http://localhost:4390/`, so try it locally on port 4390; `VITE_SIGN_IN=off` skips it.
+
+The waitlist is off for now: the hosted page opens for anyone. Built with `VITE_WAITLIST=on`, it opens only with a link made for one person, and anyone else sees one screen: leave an email to join the waitlist.
 
 ```
 visitor ── joins on the page ──▶ "You're on the list" email

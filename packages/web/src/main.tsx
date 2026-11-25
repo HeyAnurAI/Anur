@@ -11,6 +11,8 @@ import { startWebUsage } from "./usage.ts";
 import { keepRecentLog } from "./recent-log.ts";
 import { checkGate, inviteIn, keptInBrowser } from "./gate.ts";
 import { Waitlist } from "./Waitlist.tsx";
+import { SIGN_IN_CONFIG, signInAddress, signedIn, storeIn } from "./sign-in.ts";
+import { SignIn } from "./SignIn.tsx";
 import { createWaitlistService, WAITLIST_CONFIG } from "@anur/services";
 
 keepRecentLog();
@@ -90,32 +92,76 @@ function start() {
     });
 }
 
-// Only someone holding an approved link gets the map; anyone else can join the waitlist.
-// VITE_WAITLIST_API points a build at another copy of the waitlist API, for trying this locally.
-const waitlistApi = import.meta.env.VITE_WAITLIST_API as string | undefined;
-const waitlist = createWaitlistService(waitlistApi ? { apiUrl: waitlistApi } : WAITLIST_CONFIG);
-void checkGate({
-  hostname: location.hostname,
-  hash: location.hash,
-  store: keptInBrowser,
-  waitlist,
-  clearAddress: () => {
-    history.replaceState(null, "", location.pathname);
-  },
-}).then((gate) => {
-  if (gate.kind === "open") {
-    start();
+// The map opens for someone signed in with Google. VITE_SIGN_IN=off skips it, for trying the
+// page locally. The waitlist is off for now: VITE_WAITLIST=on puts it after sign-in, and then
+// only someone holding an approved link gets the map. VITE_WAITLIST_API points a build at
+// another copy of the waitlist API.
+const enter = () => {
+  if (import.meta.env.VITE_WAITLIST === "on") gated();
+  else start();
+};
+if (import.meta.env.VITE_SIGN_IN === "off") enter();
+else void signInFirst(enter);
+
+async function signInFirst(then: () => void) {
+  const pending = storeIn(() => sessionStorage);
+  const now = await signedIn({
+    config: SIGN_IN_CONFIG,
+    url: new URL(location.href),
+    store: storeIn(() => localStorage),
+    pending,
+    now: Date.now(),
+    fetch: (...a) => fetch(...a),
+    clearAddress: () => {
+      history.replaceState(null, "", location.pathname);
+    },
+  });
+  if (now.kind === "in") {
+    then();
     return;
   }
-  // A link pasted into this tab changes only the address: load again so it is read.
-  addEventListener("hashchange", () => {
-    if (inviteIn(location.hash)) location.reload();
+  if (now.kind === "unreachable") {
+    say("Signing in couldn't finish. Check your connection.", "Try again");
+    return;
+  }
+  root.render(
+    <StrictMode>
+      <SignIn
+        failed={now.failed}
+        begin={async () => {
+          location.assign(await signInAddress(SIGN_IN_CONFIG, location.origin, pending));
+        }}
+      />
+    </StrictMode>,
+  );
+}
+
+function gated() {
+  const waitlistApi = import.meta.env.VITE_WAITLIST_API as string | undefined;
+  const waitlist = createWaitlistService(waitlistApi ? { apiUrl: waitlistApi } : WAITLIST_CONFIG);
+  void checkGate({
+    hostname: location.hostname,
+    hash: location.hash,
+    store: keptInBrowser,
+    waitlist,
+    clearAddress: () => {
+      history.replaceState(null, "", location.pathname);
+    },
+  }).then((gate) => {
+    if (gate.kind === "open") {
+      start();
+      return;
+    }
+    // A link pasted into this tab changes only the address: load again so it is read.
+    addEventListener("hashchange", () => {
+      if (inviteIn(location.hash)) location.reload();
+    });
+    if (gate.kind === "unreachable") say("Your link couldn't be checked.", "Try again");
+    else
+      root.render(
+        <StrictMode>
+          <Waitlist waitlist={waitlist} ended={gate.ended} />
+        </StrictMode>,
+      );
   });
-  if (gate.kind === "unreachable") say("Your link couldn't be checked.", "Try again");
-  else
-    root.render(
-      <StrictMode>
-        <Waitlist waitlist={waitlist} ended={gate.ended} />
-      </StrictMode>,
-    );
-});
+}

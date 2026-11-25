@@ -118,12 +118,19 @@ How the Mac app and the web map count what people do. The backend is HiAnur/Anur
 - Anur Dev and localhost send `channel: "dev"`; the released app and hosted map send `release`. Reports read `release` only. Check runs send none unless `ANUR_CHECK_USAGE=1`.
 - On by default, with a switch: Settings → General → Share usage data on the Mac (`shareUsage` in app settings), Share Usage Data in the web map's ⋯ menu (`anur.shareUsage` in localStorage). Off, nothing is queued, and what was queued is dropped. Bug reports are sent either way. The web map's CSP names the two AWS hosts; change it with `aws/config.ts`.
 
+## Signing in to the map on the web
+
+- `packages/web/src/sign-in.ts` runs first in `main.tsx`: back from Google with `?code=` it checks the state, trades the code (PKCE) at the pool's `/oauth2/token`, keeps the tokens in localStorage (`anur.sign-in`) and clears the address; signed in already, it renews the tokens a minute before they expire; otherwise `SignIn.tsx` shows one button. The pool's sign-in host is in the page's CSP `connect-src`.
+- Signed in, the map's usage events and bug reports are signed with the person's own identity-pool credentials (`createAwsService`'s `signedIn`), so AnurService puts their `sub` on each event; a token Cognito refuses falls back to guest credentials.
+- The pool and its `web` client are in HiAnur/AnurService (`AuthStack`); a new address the page is served from needs adding to the client's callbacks there.
+
 ## The map's waitlist
 
 Who gets into the map on the web. The backend is HeyAnurAI/AnurService (`lambda/waitlist`, `api.heyanur.ai/unauthenticated`, admin.heyanur.ai), a different one from usage events.
 
 - `packages/services/src/waitlist`: `join` and `checkLink`, unsigned calls that return structured results instead of throwing. The web map's CSP names `api.heyanur.ai`, and that API allows the map's origin: change them with `waitlist/config.ts`.
-- `packages/web/src/gate.ts` runs before anything else in `main.tsx`: it reads `#invite=<token>` from the address, keeps it in localStorage (`anur.invite`), and asks the server on every load. `Waitlist.tsx` is what everyone else sees.
+- Off for now (2026-11-24): `main.tsx` runs the gate only in a build with `VITE_WAITLIST=on`; otherwise the map opens for anyone.
+- `packages/web/src/gate.ts` runs before anything else in `main.tsx`, when on: it reads `#invite=<token>` from the address, keeps it in localStorage (`anur.invite`), and asks the server on every load. `Waitlist.tsx` is what everyone else sees.
 - A change to the gate is tried against the real backend code on this Mac: see "Who gets in" in `packages/web/README.md`.
 
 ## Gotchas found the hard way
