@@ -594,11 +594,16 @@ export function Center({
             {preview ? (
               <button
                 type="button"
-                className="path-text-button"
-                title="Switch between live preview and source (⌘E)"
+                role="switch"
+                aria-checked={preview.source}
+                className="path-switch"
+                title="Show the Markdown source (⌘E)"
                 onClick={preview.onToggle}
               >
-                {preview.source ? "Source" : "Live preview"}
+                Source
+                <span className="path-switch-track" aria-hidden="true">
+                  <span className="path-switch-knob" />
+                </span>
               </button>
             ) : null}
             <button

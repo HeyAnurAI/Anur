@@ -5,7 +5,7 @@ How Anur should feel to use. Read this before mocking or changing anything a per
 - Never make the experience worse than what people already use: a doc editor like Google Docs or Quip, or an agent like Claude Code. Anur works behind the scenes; the page reads and types as people expect.
 - Not supporting something yet is fine. Removing or blocking something those tools already let people do is not.
 - A collapsed panel stays collapsed: hovering the left bar or the window's edge never slides the files back out. The folder button and ⌘\ bring them back (Duy, 2026-11-24, finding the file list over his map when he only passed the bar).
-- A control sits where it applies: Live preview or Source switches the page, so it shows beside the link and ⋯ while the page is in view and not at all on the map, never in the status bar (Duy, 2026-11-24).
+- A control sits where it applies: the Source switch (on shows the Markdown, off the live preview) only changes the page, so it shows beside the link and ⋯ while the page is in view and not at all on the map, never in the status bar (Duy, 2026-11-24). An on/off choice is a switch, not words that change.
 - Get the core working and strong before adding features. Prefer fixing what exists to adding a new button, mark or panel.
 - It should feel intuitive at first use. Mock a screen before building it, and drop anything a person would have to learn.
 - No words explaining what people already know from those tools: no caption on a queued message, no banner saying what just happened, no mark saying a thing is done. If Claude Code or Google Docs shows it without words, so does Anur. Check every mock for such text before showing it.

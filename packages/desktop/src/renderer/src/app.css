@@ -402,10 +402,13 @@ button {
   margin-left: auto;
 }
 
-/* Live preview or Source, as words beside the header's icon buttons. */
-.path-text-button {
-  margin-right: 4px;
-  padding: 3px 8px;
+/* Source, an on/off switch beside the header's icon buttons: on shows the Markdown. */
+.path-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+  padding: 3px 6px;
   border: 0;
   border-radius: 6px;
   background: none;
@@ -414,9 +417,44 @@ button {
   cursor: pointer;
 }
 
-.path-text-button:hover {
+.path-switch:hover {
   background: var(--hover);
   color: var(--ink);
+}
+
+.path-switch-track {
+  position: relative;
+  width: 24px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--pencil);
+  transition: background 120ms ease;
+}
+
+.path-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--sheet);
+  transition: transform 120ms ease;
+}
+
+.path-switch[aria-checked="true"] .path-switch-track {
+  background: var(--ink);
+}
+
+.path-switch[aria-checked="true"] .path-switch-knob {
+  transform: translateX(10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .path-switch-track,
+  .path-switch-knob {
+    transition: none;
+  }
 }
 
 /* The page's column: a comfortable line, without wasting the width. */
