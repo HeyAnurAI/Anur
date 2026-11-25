@@ -86,4 +86,44 @@ describe("createAwsService", () => {
       error: "offline",
     });
   });
+
+  it("signs as the signed-in person, with their token, and keeps the guest id for guests", async () => {
+    const store = memoryStore();
+    const fetch = vi.fn(() => Promise.resolve(new Response("{}", { status: 202 })));
+    const c = cognito();
+    const login = { provider: "cognito-idp.us-east-1.amazonaws.com/pool", idToken: "jwt" };
+    const aws = createAwsService(config, store, {
+      cognito: c,
+      fetch,
+      signedIn: () => Promise.resolve(login),
+    });
+    await aws.send({ method: "POST", path: "/events", body: "{}" });
+    const sent = c.send.mock.calls.map(([cmd]) => cmd as { input: Record<string, unknown> });
+    expect(sent.map((cmd) => cmd.input["Logins"])).toEqual([
+      { [login.provider]: "jwt" },
+      { [login.provider]: "jwt" },
+    ]);
+    expect(store.id).toBeNull();
+  });
+
+  it("falls back to guest credentials when Cognito refuses the person's token", async () => {
+    const store = memoryStore();
+    const fetch = vi.fn(() => Promise.resolve(new Response("{}", { status: 202 })));
+    const base = cognito();
+    const c = {
+      send: vi.fn((cmd: { input: { Logins?: unknown } }) =>
+        cmd.input.Logins
+          ? Promise.reject(Object.assign(new Error("expired"), { name: "NotAuthorizedException" }))
+          : base.send(cmd),
+      ),
+    } as unknown as typeof base;
+    const aws = createAwsService(config, store, {
+      cognito: c,
+      fetch,
+      signedIn: () => Promise.resolve({ provider: "p", idToken: "old" }),
+    });
+    const res = await aws.send({ method: "POST", path: "/events", body: "{}" });
+    expect(res.kind).toBe("answered");
+    expect(store.id).toBe("id-1");
+  });
 });
