@@ -286,7 +286,7 @@ button {
   }
 }
 
-/* The right rail: the section panel's edge, left out when it closes; it slides out from under it. */
+/* The web map's right rail (the Mac app has none): the section panel's edge, left out when it closes. */
 .right-rail {
   grid-area: rail;
   position: relative;
@@ -515,6 +515,30 @@ button {
 
 .status-spacer {
   flex: 1;
+}
+
+/* The agent's mark at the bottom bar's right end: it opens or hides the right panel. */
+.status-panel {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+
+.status-panel:hover,
+.status-panel.pressed {
+  background: var(--hover);
+}
+
+.status-panel svg,
+.status-panel img {
+  width: 14px;
+  height: 14px;
 }
 
 .dot {
@@ -4535,13 +4559,14 @@ body.resizing * {
 }
 
 /* A section's links to other docs (8.6): one badge, a list on a click. */
+/* White with a darker edge, so it reads on the map's paper as well as in a box. */
 .map-linkcount {
   flex: none;
   padding: 1px 7px;
-  border: 1px solid var(--accent-wash);
+  border: 1px solid var(--map-title-rule);
   border-radius: 10px;
-  background: var(--paper);
-  color: var(--accent);
+  background: var(--sheet);
+  color: var(--ink);
   font: 600 11.5px/16px var(--font-ui);
   cursor: pointer;
 }
@@ -7278,14 +7303,18 @@ button.file-card-name:hover {
   background: var(--sheet);
 }
 
-/* Think's top line stops short of the rail's mark, with the gap its own buttons keep. */
-.right-main .think-head {
+/* On the web map, Think's top line stops short of the rail's mark, with the gap its own
+   buttons keep. The Mac app has no rail: its panel's toggle is in the bottom bar. */
+body:has(.right-rail) .right-main .think-head {
   padding-right: 44px;
 }
 
 .right-main .think-home > .think-section:first-child {
   /* On the line of the mark, as a thread's title is. */
   margin-top: 2px;
+}
+
+body:has(.right-rail) .right-main .think-home > .think-section:first-child {
   padding-right: 28px;
 }
 

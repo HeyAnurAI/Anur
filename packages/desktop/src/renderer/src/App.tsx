@@ -94,7 +94,6 @@ import {
   LeftSidebar,
   OutlinePanel,
   Ribbon,
-  RightRail,
   RightSidebar,
   StatusBar,
 } from "./regions/Regions.tsx";
@@ -118,8 +117,8 @@ import { useStyleTab } from "./regions/style-tab-pref.ts";
 import { useMapBackground } from "./regions/map-background-pref.ts";
 import { usePeek } from "./layout/use-peek.ts";
 
-/** The right rail: the section panel's edge, still there when the panel closes. */
-const RAIL = 48;
+/** No rail on the right: the panel's toggle is in the bottom bar (Duy, 2026-11-24). */
+const RAIL = 0;
 import { redo as redoEdit, undo as undoEdit } from "@codemirror/commands";
 import { loadAhead } from "./editor/drawings/drawing-widget.ts";
 import { startupMark, watchLongTasks } from "./startup.ts";
@@ -2133,15 +2132,6 @@ export function App() {
             : null
         }
       />
-      {/* Before the panel, so it hears which agent Think shows from the start. */}
-      {folder ? (
-        <RightRail
-          open={rightOpen}
-          peek={rightPeek.state === "on" && !rightOpen}
-          onToggle={toggleRight}
-          onHover={rightPeek.onHover}
-        />
-      ) : null}
       <RightSidebar
         hidden={!(rightOpen || rightPeek.state !== "off") || !folder}
         peek={
@@ -2229,6 +2219,7 @@ export function App() {
         docMode={doc?.mode ?? null}
         saveStatus={doc ? save.status : null}
         threads={docThreads}
+        panel={folder ? { open: rightOpen, onToggle: toggleRight } : null}
       />
       {/* Collapsed, the files stay away until the folder button or ⌘\ brings them back:
           no hover slides them out over the map or the page (Duy, 2026-11-24). */}
