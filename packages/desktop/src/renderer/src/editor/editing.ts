@@ -2,6 +2,7 @@ import { indentLess, indentMore } from "@codemirror/commands";
 import { markdownKeymap } from "@codemirror/lang-markdown";
 import type { Extension } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
+import { bulletUnderTextInput } from "./bullet-under-text.ts";
 import { formattingKeymap } from "./commands.ts";
 import { imagePasteDrop, imageSelection } from "./images/image-widget.ts";
 import { insertMenu } from "./insert-menu.ts";
@@ -37,7 +38,9 @@ export function markdownEditing(o: {
     ]),
     markdownSupport(),
     pageHighlight,
-    ...(o.editable ? [insertMenu(o.docs), linkEditor, imagePasteDrop(o.notify)] : []),
+    ...(o.editable
+      ? [insertMenu(o.docs), linkEditor, imagePasteDrop(o.notify), bulletUnderTextInput]
+      : []),
     linkClicks(o.onOpenLink),
     imageSelection,
   ];
