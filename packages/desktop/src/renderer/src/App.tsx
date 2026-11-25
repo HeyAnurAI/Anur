@@ -1920,7 +1920,6 @@ export function App() {
         onFiles={() => {
           toggle("left");
         }}
-        onFilesHover={leftPeek.onHover}
         searchOpen={paletteOpen}
         onSearch={() => {
           setPaletteOpen((o) => !o);
@@ -2183,18 +2182,8 @@ export function App() {
         }}
         threads={docThreads}
       />
-      {folder && !open.left ? (
-        <div
-          className="peek-edge"
-          aria-hidden="true"
-          onMouseEnter={() => {
-            leftPeek.onHover(true);
-          }}
-          onMouseLeave={() => {
-            leftPeek.onHover(false);
-          }}
-        />
-      ) : null}
+      {/* Collapsed, the files stay away until the folder button or ⌘\ brings them back:
+          no hover slides them out over the map or the page (Duy, 2026-11-24). */}
       {open.left || (folder && peek === "on") ? (
         <Resizer
           side="left"
