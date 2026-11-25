@@ -168,7 +168,6 @@ export function MapView({
   writable,
   docs,
   childOnOpen = false,
-  textBeside = false,
   onMenu,
   boxMenuExtras,
   find = null,
@@ -216,11 +215,6 @@ export function MapView({
   writable: boolean;
   /** The folder's docs, to place links to other docs (8.6). */
   docs: readonly string[];
-  /**
-   * A section's text shows beside the map (the app's right-hand panel), so no
-   * card opens over a section here; choices and steps keep theirs.
-   */
-  textBeside?: boolean;
   /** A map just named with Tab: a box under its title, open for a name. */
   childOnOpen?: boolean;
   /** Right-click on the empty canvas: the doc's menu, as the path row's ⋯ has. */
@@ -2830,7 +2824,7 @@ export function MapView({
               tabIndex={-1}
               aria-pressed={b.index === selected}
               data-section={b.index}
-              data-peek={textBeside ? undefined : `s:${String(b.index)}`}
+              data-peek={`s:${String(b.index)}`}
               className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.

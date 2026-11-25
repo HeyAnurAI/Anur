@@ -2076,7 +2076,6 @@ export function App() {
               writable={folder?.mode === "writable" && doc.mode === "editable"}
               docs={folder?.docs ?? []}
               childOnOpen={childFor === doc.path}
-              textBeside
               onMenu={showMore}
               boxMenuExtras={boxMenuExtras}
               find={mapFind}
