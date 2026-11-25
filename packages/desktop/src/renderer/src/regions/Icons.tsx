@@ -185,3 +185,19 @@ export const TrashIcon = (p: IconProps) => (
     <path d="M2.75 4.25h10.5M6.25 4.25V2.75h3.5v1.5M4 4.25l.6 8.6a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9l.6-8.6M6.75 7v4M9.25 7v4" />
   </Svg>
 );
+
+/** A mind map: a box with lines out to two more. */
+export const MapViewIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="1.75" y="6" width="5" height="4" rx="1" />
+    <path d="M6.75 8h1.5c1 0 1.5-.5 1.5-1.5v-1c0-1 .5-1.5 1.5-1.5h1M8.25 8c1 0 1.5.5 1.5 1.5v1c0 1 .5 1.5 1.5 1.5h1" />
+  </Svg>
+);
+
+/** A page of text. */
+export const PageViewIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 1.75h5.5l2.75 2.75v9.75H4z" />
+    <path d="M6 7h4.5M6 9.5h4.5M6 12h3" />
+  </Svg>
+);

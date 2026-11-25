@@ -24,7 +24,15 @@ import {
   type Tab,
   type Tabs,
 } from "../layout/tabs.ts";
-import { ChevronDownIcon, CloseIcon, DocIcon, PlusIcon, AnurIcon } from "./Icons.tsx";
+import {
+  ChevronDownIcon,
+  CloseIcon,
+  DocIcon,
+  MapViewIcon,
+  PageViewIcon,
+  PlusIcon,
+  AnurIcon,
+} from "./Icons.tsx";
 
 const COLOR_NAMES: Record<Group["color"], string> = {
   blue: "Blue",
@@ -348,7 +356,7 @@ export function TabBar({
       {space ? (
         // A file with no map or page (a drawing, an image) hides the toggle, keeping its room so nothing beside it moves.
         <div
-          className="segmented"
+          className="segmented view-switch"
           role="radiogroup"
           aria-label="View"
           aria-hidden={view === null}
@@ -373,6 +381,7 @@ export function TabBar({
                 onView(v);
               }}
             >
+              {v === "page" ? <PageViewIcon /> : <MapViewIcon />}
               {v === "page" ? "Page" : "Map"}
             </button>
           ))}

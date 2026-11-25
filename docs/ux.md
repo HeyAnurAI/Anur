@@ -4,6 +4,7 @@ How Anur should feel to use. Read this before mocking or changing anything a per
 
 - Never make the experience worse than what people already use: a doc editor like Google Docs or Quip, or an agent like Claude Code. Anur works behind the scenes; the page reads and types as people expect.
 - Not supporting something yet is fine. Removing or blocking something those tools already let people do is not.
+- Map or Page, top right, is a dark pill on the side showing, each with its icon, so it is seen at a glance; grey on grey went unnoticed (Duy, 2026-11-24).
 - A collapsed panel stays collapsed: hovering the left bar or the window's edge never slides the files back out. The folder button and ⌘\ bring them back (Duy, 2026-11-24, finding the file list over his map when he only passed the bar).
 - The right panel opens and hides from Claude's mark in the bottom bar, beside the chat count, or ⌥⌘\; there is no strip down the window's right edge (Duy, 2026-11-24: the mark belonged at the bottom, not the top). The links badge on a box is white with a darker edge, so it reads on the map's paper.
 - A control sits where it applies: the Preview / Source switch, named on both sides with the side showing in ink, only changes the page, so it shows beside the link and ⋯ while the page is in view and not at all on the map, never in the status bar (Duy, 2026-11-24). A choice between two views names both, never one word that changes.

@@ -185,6 +185,33 @@ button {
   cursor: default;
 }
 
+/* Map or Page in the tab bar: the side showing is a dark pill, each with its icon, so the
+   switch is seen at a glance (Duy, 2026-11-24: grey on grey, people would miss it). */
+.view-switch {
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.view-switch .segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  color: var(--slate);
+  font-weight: 500;
+}
+
+.view-switch .segment:hover:not(.selected, :disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.view-switch .segment.selected {
+  background: var(--ink);
+  color: var(--sheet);
+  font-weight: 600;
+}
+
 .ask-button {
   border: 1px solid var(--rule);
   border-radius: 8px;
