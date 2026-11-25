@@ -7850,16 +7850,6 @@ button.file-card-name:hover {
   text-decoration: underline;
 }
 
-/* A section's link count shows on hover only, never on every box at once (30.44). */
-.map .map-box .map-linkcount {
-  visibility: hidden;
-}
-
-.map .map-box:hover .map-linkcount,
-.map .map-linkcount.open {
-  visibility: visible;
-}
-
 /* A box whose list of links is open sits above its neighbours, so the list isn't covered (30.44). */
 /* A box with its links or a mark's picker open sits over its neighbours. */
 .map .map-box.links-open {
