@@ -1581,6 +1581,18 @@ export const ipcContract = {
       .strict(),
     response: z.object({ ok: z.boolean() }),
   },
+  /** ⌘Z took back an option's use on the page: the thread shows it not picked. */
+  "thread:unuse-option": {
+    request: z
+      .object({
+        thread: z.string().max(200),
+        path: z.string().max(4096),
+        text: z.string(),
+        option: z.string().max(100),
+      })
+      .strict(),
+    response: z.object({ ok: z.boolean() }),
+  },
   /** Skip a proposed part, or undo that: it folds away, and nothing in the doc changes. */
   "thread:skip-option": {
     request: z

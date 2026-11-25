@@ -1,4 +1,5 @@
 import { ServiceIcon, serviceOf } from "../icons/services/index.tsx";
+import { asOneStep, chatDid } from "../editor/map-history.ts";
 import { inlineRuns } from "../layout/inline-markdown.ts";
 import { editsLand } from "../../../shared/edits-land.ts";
 import {
@@ -1063,18 +1064,32 @@ export function Think({
           samePath(x.path.slice(0, section.path.length), section.path) &&
           x.path.at(-1)?.trim().toLowerCase() === parent.title.trim().toLowerCase(),
       );
-      const ok = own
-        ? putOption(main, docPath.split("/").pop() ?? docPath, own, option, "subsection")
-        : putOption(
-            main,
-            docPath.split("/").pop() ?? docPath,
-            section,
-            {
-              title: parent.title,
-              text: `${parent.text.trim()}\n\n${nestedSection(section, option.title, option.text)}`,
-            },
-            "subsection",
-          );
+      // The option's text and its use in the thread are one step for ⌘Z.
+      const ok = asOneStep(main, () => {
+        const wrote = own
+          ? putOption(main, docPath.split("/").pop() ?? docPath, own, option, "subsection")
+          : putOption(
+              main,
+              docPath.split("/").pop() ?? docPath,
+              section,
+              {
+                title: parent.title,
+                text: `${parent.text.trim()}\n\n${nestedSection(section, option.title, option.text)}`,
+              },
+              "subsection",
+            );
+        if (wrote)
+          main.dispatch({
+            effects: chatDid({
+              type: "option",
+              thread: t.id,
+              path: docPath,
+              option: option.id,
+              how: "subsection",
+            }),
+          });
+        return wrote;
+      });
       if (!ok) {
         setError("This chat's box is gone, so the option has nowhere to go.");
         return;
@@ -1117,7 +1132,22 @@ export function Think({
         mode = "subsection";
       }
     }
-    if (!putOption(main, docPath.split("/").pop() ?? docPath, node, put, mode, picked)) {
+    const usedHow = how === "also" ? "also" : mode === "beside" ? "subsection" : mode;
+    const landed = asOneStep(main, () => {
+      const ok = putOption(main, docPath.split("/").pop() ?? docPath, node, put, mode, picked);
+      if (ok)
+        main.dispatch({
+          effects: chatDid({
+            type: "option",
+            thread: t.id,
+            path: docPath,
+            option: option.id,
+            how: usedHow,
+          }),
+        });
+      return ok;
+    });
+    if (!landed) {
       setError("This chat's box is gone, so the option has nowhere to go.");
       return;
     }
@@ -1127,7 +1157,7 @@ export function Think({
       path: docPath,
       text: main.state.doc.toString(),
       option: option.id,
-      how: how === "also" ? "also" : mode === "beside" ? "subsection" : mode,
+      how: usedHow,
     });
   };
 

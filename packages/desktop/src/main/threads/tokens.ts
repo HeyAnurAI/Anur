@@ -12,6 +12,7 @@ export const KNOWN = new Set([
   "state",
   "options",
   "option-used",
+  "option-unused",
   "option-explored",
   "option-skipped",
   "input",

@@ -11,7 +11,11 @@ import {
 } from "@anur/core";
 import type { Ask, ToolCall, ToPage } from "@anur/helper/protocol";
 import { isolateHistory, undo } from "@codemirror/commands";
-import { docHistory } from "../../desktop/src/renderer/src/editor/map-history.ts";
+import {
+  chatDid,
+  docHistory,
+  type ChatStepEvent,
+} from "../../desktop/src/renderer/src/editor/map-history.ts";
 import { EditorState, type ChangeDesc, type TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { changesFor, FILE, findBox, fitsInBox } from "./agent-changes.ts";
@@ -480,8 +484,23 @@ export function createSession(
     if (shown.text === null) return "There's no map.";
     const landed = addOption(shown.text, shown.threads, boxes, option);
     if ("refused" in landed) return landed.refused;
-    land({ changes: landed.changes, userEvent: "input.option" });
-    const ids = addedWith(shown.threads, option);
+    const had = new Set(
+      shown.threads.flatMap((t) => t.items.flatMap((i) => (i.kind === "options" ? i.added : []))),
+    );
+    const ids = [...addedWith(shown.threads, option)].filter((id) => !had.has(id));
+    // ⌘Z on it takes the option off the map's list of added ones too.
+    land({
+      changes: landed.changes,
+      userEvent: "input.option",
+      effects: chatDid({ type: "web-option", ids }),
+    });
+    markAdded(ids, true);
+    return null;
+  }
+
+  /** Options shown as added to the map, or not. */
+  function markAdded(ids: readonly string[], on: boolean) {
+    const set = new Set(ids);
     show({
       threads: shown.threads.map((t) => ({
         ...t,
@@ -490,7 +509,7 @@ export function createSession(
             ? {
                 ...i,
                 added: i.options
-                  .filter((o) => ids.has(o.id) || i.added.includes(o.id))
+                  .filter((o) => (set.has(o.id) ? on : i.added.includes(o.id)))
                   .map((o) => o.id),
               }
             : i,
@@ -498,8 +517,12 @@ export function createSession(
       })),
     });
     saveSoon();
-    return null;
   }
+  // ⌘Z or ⇧⌘Z reaching an option added here.
+  window.addEventListener("anur:chat-step", (e) => {
+    const { act, done } = (e as CustomEvent<ChatStepEvent>).detail;
+    if (act.type === "web-option") markAdded(act.ids, done);
+  });
 
   return {
     get: () => shown,

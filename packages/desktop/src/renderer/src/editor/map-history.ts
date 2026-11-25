@@ -58,6 +58,39 @@ function apply(step: MapStep, text: string) {
   window.dispatchEvent(new CustomEvent<MapStep>("anur:map-step", { detail: step }));
 }
 
+/**
+ * What a chat did along with an edit to the page, so the chat follows when ⌘Z takes
+ * the edit back or ⇧⌘Z does it again: an option used, a proposed edit applied, an
+ * agent's edit that landed by itself, or an option added on the web map.
+ */
+export type ChatAct =
+  | {
+      type: "option";
+      thread: string;
+      path: string;
+      option: string;
+      how: "replace" | "subsection" | "also";
+    }
+  | { type: "preview"; thread: string; path: string; before: unknown[]; after: unknown[] }
+  | { type: "landed"; thread: string; path: string; section: string[] }
+  | { type: "web-option"; ids: string[] };
+
+/** A chat act, done (as it first was) or undone. */
+type ChatStep = { act: ChatAct; done: boolean };
+const chatStep = StateEffect.define<ChatStep>();
+
+/** Told on `anur:chat-step` when ⌘Z or ⇧⌘Z reaches a chat act: the chat makes it so. */
+export type ChatStepEvent = ChatStep & { text: string };
+
+/** The chat acts an undo or redo reaches, in what they now are; none for the first doing. */
+export const chatStepsIn = (tr: Transaction): ChatStep[] =>
+  tr.isUserEvent("undo") || tr.isUserEvent("redo")
+    ? tr.effects.flatMap((e) => (e.is(chatStep) ? [e.value] : []))
+    : [];
+
+/** The effect that keeps `act` with the edit it goes with: dispatch it in that edit's transaction. */
+export const chatDid = (act: ChatAct) => chatStep.of({ act, done: true });
+
 /** The group the edits dispatched now belong to: taken back and redone together. */
 let joining: number | null = null;
 let groups = 0;
@@ -69,7 +102,7 @@ export function docHistory(): Extension {
     history(),
     // Inside asOneStep, each edit carries its group, kept with it in the history.
     EditorState.transactionExtender.of((tr) =>
-      joining !== null && (tr.docChanged || tr.effects.some((e) => e.is(mapStep)))
+      joining !== null && (tr.docChanged || tr.effects.some((e) => e.is(mapStep) || e.is(chatStep)))
         ? { effects: stepGroup.of(joining) }
         : null,
     ),
@@ -77,15 +110,24 @@ export function docHistory(): Extension {
       tr.effects.flatMap((e): StateEffect<unknown>[] =>
         e.is(mapStep)
           ? [mapStep.of(invertStep(e.value))]
-          : e.is(stepGroup)
-            ? [stepGroup.of(e.value)]
-            : [],
+          : e.is(chatStep)
+            ? [chatStep.of({ ...e.value, done: !e.value.done })]
+            : e.is(stepGroup)
+              ? [stepGroup.of(e.value)]
+              : [],
       ),
     ),
     // Done, undone or redone, a map step is applied as it says.
     EditorView.updateListener.of((u) => {
-      for (const tr of u.transactions)
+      for (const tr of u.transactions) {
         for (const step of stepsIn(tr)) apply(step, u.state.doc.toString());
+        for (const step of chatStepsIn(tr))
+          window.dispatchEvent(
+            new CustomEvent<ChatStepEvent>("anur:chat-step", {
+              detail: { ...step, text: u.state.doc.toString() },
+            }),
+          );
+      }
     }),
   ];
 }
