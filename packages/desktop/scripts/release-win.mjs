@@ -7,7 +7,7 @@
  * reaches Windows unless this runs.
  *
  * Needs, once per computer:
- *   aws sso login --profile pioneerinvesting
+ *   aws sso login --profile aws-anur
  *
  * `--build-only` stops before the upload, leaving the files in `dist/`.
  */
@@ -17,10 +17,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Arch, Platform, build } from "electron-builder";
 
-const BUCKET = "pinebulainfrastack-appsbucket0b78b832-odljtnrtkz31";
-const DISTRIBUTION = "E1S879SCQ03BZQ";
+// The same bucket and CloudFront the Mac release publishes to (release.mjs).
+const BUCKET = "anur-releases";
+const DISTRIBUTION = "EVKBSGJARHF1U";
 const SITE = "https://apps.heyanur.ai/windows";
-const AWS = { ...process.env, AWS_PROFILE: process.env.ANUR_WIN_AWS_PROFILE ?? "pioneerinvesting" };
+const AWS = { ...process.env, AWS_PROFILE: process.env.ANUR_WIN_AWS_PROFILE ?? "aws-anur" };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = path.resolve(here, "..");

@@ -35,13 +35,13 @@ Windows is released apart from the Mac, by its own command, from a checkout of `
 pnpm --filter @anur/desktop release:win 0.1.0
 ```
 
-It builds the installer, unsigned, and uploads it to the `apps.heyanur.ai` bucket (AWS account 483863386551, CloudFront `E1S879SCQ03BZQ`), under `windows/`:
+It builds the installer, unsigned, and uploads it to the bucket behind `apps.heyanur.ai` that the Mac release uses (`anur-releases`, CloudFront `EVKBSGJARHF1U`), under `windows/`:
 
 - `AnurSetup.exe`: always the newest; the link heyanur.ai gives out.
 - `Anur-Setup-<version>.exe` and its `.blockmap`: that version, kept.
 - `latest.yml`: the feed a Windows app checks, on the same schedule as the Mac's. An update installs when Anur quits, or on Restart to update.
 
-Once per computer, first: `aws sso login --profile pioneerinvesting` (`ANUR_WIN_AWS_PROFILE` names another profile). `--build-only` builds into `packages/desktop/dist/` and uploads nothing. It makes no tag and no GitHub release: use the version the Mac release has, so both read the same.
+Once per computer, first: `aws sso login --profile aws-anur` (`ANUR_WIN_AWS_PROFILE` names another profile). `--build-only` builds into `packages/desktop/dist/` and uploads nothing. It makes no tag and no GitHub release: use the version the Mac release has, so both read the same.
 
 ## Plugins
 
