@@ -12,7 +12,7 @@ import { createUpdateFlow, SetupError, type Found, type UpdateDeps } from "./upd
  * automatic installs on (the default) a new version downloads quietly; off,
  * Anur only says one is available. Anur Dev never updates.
  */
-export const FEED_URL = "https://spaces.hianur.com/";
+export const FEED_URL = "https://apps.heyanur.ai/";
 const EVERY_MS = 4 * 60 * 60 * 1000;
 const WAITING_EVERY_MS = 30 * 60 * 1000;
 const FIRST_CHECK_MS = 30_000;
