@@ -2218,8 +2218,6 @@ export function App() {
                 request={threadRequest}
                 onJump={jumpTo}
                 page={wholeFolder ? () => null : pageView}
-                onOpenLink={openLinkInSection}
-                notify={tell}
                 noun={wholeFolder ? "space" : scope === "doc" ? "doc" : "section"}
                 view={centerView}
                 scope={

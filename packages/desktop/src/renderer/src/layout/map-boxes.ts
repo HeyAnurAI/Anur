@@ -191,12 +191,10 @@ export type ActionState = "planned" | "running" | "needs" | "done" | "failed" | 
 
 /**
  * Whether a section's run shows a mark of its own. An Execute sets the box's
- * status instead; only a run waiting on the person, or a Fact-check that
- * found something, shows beside it.
+ * status instead; only a run waiting on the person shows beside it. A finished
+ * Fact-check doesn't: what it found is in its chat (Harshit, 2026-11-25).
  */
-export const runMark = (run: Box["run"]) =>
-  !!run &&
-  (run.state === "needs" || (run.purpose === "check" && run.state === "done" && run.issues > 0));
+export const runMark = (run: Box["run"]) => !!run && run.state === "needs";
 
 /** A line of Markdown as plain words, for a box's second line. */
 export const plainLine = (text: string) =>

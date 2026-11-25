@@ -152,7 +152,7 @@ export function SectionEditor({
           ...(known ? [knownDocs.of(known)] : []),
           pagePath.of(docPath),
           sectionTheme,
-          placeholder("No input description."),
+          placeholder("Add notes"),
           EditorView.contentAttributes.of({ "aria-label": "The section's text" }),
         ],
       }),
