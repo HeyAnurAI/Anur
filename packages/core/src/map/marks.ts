@@ -76,7 +76,12 @@ export function mergeMarks(files: readonly MapMarksFile[]): Record<string, Secti
     const m: Record<string, string> = {};
     for (const k of MARK_KEYS) {
       const value = e[k]?.value;
-      if (value) m[k] = value;
+      // 25% and 75% from progress in steps read as In progress, so every reader sees Linear's five.
+      if (value)
+        m[k] =
+          k === "status" && (value === "quarter" || value === "three_quarters")
+            ? "in_progress"
+            : value;
     }
     if (Object.keys(m).length) out[id] = m;
   }
