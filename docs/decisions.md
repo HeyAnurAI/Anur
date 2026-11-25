@@ -482,6 +482,8 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
   - The waitlist, its emails and the admin page are in HeyAnurAI/AnurService, not HiAnur/AnurService: it already had the waitlist, email sending out of AWS's sandbox, Google sign-in and the heyanur.ai domain.
   - The check runs in the page, so it keeps out people without a link, not someone who reads the page's code. The map holds nothing of ours to guard; a real lock means serving the page from behind a check, when that matters.
   - A page served from this Mac keeps nobody out.
+- You get Anur by being approved from the waitlist (2026-11-25, Duy's call). heyanur.ai has no Download button, only the waitlist box; approving emails the Mac and Windows downloads along with the person's map link. One waitlist for both: a sign-up on heyanur.ai or on the map page lands on the same list.
+  - The files stay at their public addresses on `apps.heyanur.ai`, because the Mac app's updates read them there. A forwarded email still lets a friend download; Duy accepted that, as he did for the map's link.
 - People connect their agent with **Anur Connect** (2026-11-22), a menu-bar app downloaded from the first screen, not a terminal command. Not "Anur Helper": that's the name of every Electron app's own helper processes. It's Swift around the same helper, packed with an official Node; universal, about 113 MB as a disk image.
 - The page says "your agent" wherever any agent would do, and names one only as a fact or a step (which is connected, which to install, which sign-in runs), from what the helper found (2026-11-22).
 
