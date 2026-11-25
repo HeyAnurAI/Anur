@@ -544,9 +544,10 @@ button {
   flex: 1;
 }
 
-/* The agent's mark at the bottom bar's right end: it opens or hides the right panel. */
+/* Anur's mark at the bottom bar's right end: it opens or hides the right panel. */
 .status-panel {
   display: inline-grid;
+  color: inherit;
   width: 22px;
   height: 22px;
   place-items: center;

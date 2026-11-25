@@ -213,16 +213,12 @@ export function App() {
   const [panelTab, setPanelTab] = useState<"claude" | "style">("claude");
   /** Settings → Appearance can turn the Style tab off; then the panel is Claude alone. */
   const styleTab = useStyleTab();
-  const styleShown = styleTab && centerView === "map";
+  const onMap = styleTab && centerView === "map";
   // Settings → Appearance → Map background: both maps read it from the page's root.
   const mapBackground = useMapBackground();
   useEffect(() => {
     document.documentElement.dataset.mapBackground = mapBackground;
   }, [mapBackground]);
-  // The map finds the Style tab's slot when it shows, and fills it.
-  useEffect(() => {
-    window.dispatchEvent(new Event("anur:panel-tab"));
-  }, [panelTab, styleShown]);
   const sectionsNow = useRef(sections);
   sectionsNow.current = sections;
   const onCursor = useCallback((pos: number) => {
@@ -1053,7 +1049,7 @@ export function App() {
     };
   }, []);
   // Start a new thread from a box's card on the map: a deliberate ask, so the
-  // panel opens for it, as the agent's mark opens it (selecting a box alone doesn't).
+  // panel opens for it, as Anur's mark opens it (selecting a box alone doesn't).
   useEffect(() => {
     const on = () => {
       thinkOn(null);
@@ -1608,6 +1604,14 @@ export function App() {
     };
   }, []);
   const wholeFolder = !!folder && (scope === "folder" || !doc || !sections);
+  // The tabs show whenever a map is in view, whatever the chat below them is about:
+  // Style marks the boxes picked on the map, so a chat on the whole space keeps it
+  // (Duy, 2026-11-24, with the switch on and no Style tab).
+  const styleShown = onMap && !!doc && !!sections;
+  // The map finds the Style tab's slot when it shows, and fills it.
+  useEffect(() => {
+    window.dispatchEvent(new Event("anur:panel-tab"));
+  }, [panelTab, styleShown]);
   const folderText = useMemo(
     () => (folder ? folderDocText(folder.name, folder.docs) : ""),
     [folder],
@@ -2150,7 +2154,7 @@ export function App() {
             <div id="system-panel" className="system-panel" />
           ) : (
             <>
-              {styleShown && doc && !wholeFolder ? (
+              {styleShown ? (
                 <div
                   className={`panel-tabs${panelTab === "style" ? " style-on" : ""}`}
                   role="tablist"
@@ -2171,7 +2175,7 @@ export function App() {
                   ))}
                 </div>
               ) : null}
-              {styleShown && doc && !wholeFolder && panelTab === "style" ? (
+              {styleShown && panelTab === "style" ? (
                 <div id="map-style-panel" role="tabpanel" aria-label="Style" />
               ) : null}
               <Think

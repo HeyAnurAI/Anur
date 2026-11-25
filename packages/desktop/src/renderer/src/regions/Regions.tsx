@@ -13,6 +13,7 @@ import { SpaceList, SpaceSwitcher } from "./Spaces.tsx";
 import { NoticeBar } from "./NoticeBar.tsx";
 import { SORTS, type Sort } from "../layout/file-tree.ts";
 import {
+  AnurIcon,
   BackIcon,
   CollapseAllIcon,
   FolderIcon,
@@ -1020,7 +1021,7 @@ export function StatusBar({
 }: {
   /** The open doc's threads and the tokens they've used (4.10); null with no doc open. */
   threads: { count: number; tokens: number } | null;
-  /** The right panel's toggle, the agent's mark at the bar's right end; null with no folder open. */
+  /** The right panel's toggle, Anur's mark at the bar's right end; null with no folder open. */
   panel?: { open: boolean; onToggle: () => void } | null;
   version: string | null;
   folder: FolderState | null;
@@ -1067,9 +1068,8 @@ export function StatusBar({
   );
 }
 
-/** The agent's mark in the bottom bar, beside the chat count: it opens or hides the right panel. */
+/** Anur's mark in the bottom bar, beside the chat count: it opens or hides the right panel. */
 function PanelToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  const agent = useShownAgent();
   return (
     <button
       type="button"
@@ -1079,7 +1079,7 @@ function PanelToggle({ open, onToggle }: { open: boolean; onToggle: () => void }
       title={open ? "Hide the section panel (⌥⌘\\)" : "Show the section panel (⌥⌘\\)"}
       onClick={onToggle}
     >
-      {agent ? <AgentMark agent={agent} /> : null}
+      <AnurIcon />
     </button>
   );
 }
