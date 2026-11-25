@@ -7,7 +7,7 @@ import { readyAgent, type Link } from "./connection.ts";
 import { helperCommand } from "./helper-command.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
 
-export const DOWNLOAD_URL = "https://spaces.hianur.com/apps/Anur-Connect.dmg";
+export const DOWNLOAD_URL = "https://apps.heyanur.ai/apps/Anur-Connect.dmg";
 /** Opens Anur Connect; Chrome asks first, and a Mac without it does nothing. */
 export const OPEN_URL = "anur-connect://open";
 

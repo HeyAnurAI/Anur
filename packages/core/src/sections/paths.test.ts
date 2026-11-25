@@ -26,4 +26,12 @@ describe("withoutHeading", () => {
     expect(withoutHeading("#hashtag\nBody")).toBe("#hashtag\nBody");
     expect(withoutHeading("## Only")).toBe("");
   });
+  it("drops a bullet's own line when given its name, the rest flush left", () => {
+    expect(withoutHeading("  - [ ] Deep\n\n    Its text.\n    - Under\n", "Deep")).toBe(
+      "\nIts text.\n- Under\n",
+    );
+    expect(withoutHeading("- Deep", "Deep")).toBe("");
+    expect(withoutHeading("- a list\n- of things", "Title")).toBe("- a list\n- of things");
+    expect(withoutHeading("- Deep\n  text")).toBe("- Deep\n  text");
+  });
 });

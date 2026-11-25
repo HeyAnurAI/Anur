@@ -1,6 +1,13 @@
 import { EditorSelection, EditorState, type TransactionSpec } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
-import { bodyRange, putOption, renameSection, sectionNow } from "./section-range.ts";
+import {
+  appendToSection,
+  bodyRange,
+  nestedSection,
+  putOption,
+  renameSection,
+  sectionNow,
+} from "./section-range.ts";
 import { markdownSupport, sectionsOf } from "./sections.ts";
 
 const state = (doc: string) => EditorState.create({ doc, extensions: [markdownSupport()] });
@@ -195,5 +202,95 @@ describe("Use this keeps the cursor in the thread's section (17.4)", () => {
         });
       }),
     ).toEqual([]);
+  });
+});
+
+describe("past the sixth level, where a section is a bullet", () => {
+  const SIX = "# T\n\n## A\n\n### B\n\n#### C\n\n##### D\n\n###### E\n";
+  const deep = `${SIX}\nText of E.\n\n- Seven\n\n  Its text.\n  - Eight\n- Other\n`;
+  const page = (doc: string) => {
+    let now = state(doc);
+    return {
+      get state() {
+        return now;
+      },
+      dispatch: (spec: TransactionSpec) => {
+        now = now.update(spec).state;
+      },
+    };
+  };
+  const option = { title: "Smart retry", text: "Retry later.\n\nThen stop." };
+  const levels = (doc: string) =>
+    sectionsOf(state(doc), "doc.md")
+      .sections.slice(5)
+      .map((s) => `${String(s.level)} ${s.path.at(-1) ?? ""}`);
+
+  it("renames a bullet: only its words change", () => {
+    const p = page(deep);
+    expect(renameSection(p, "doc.md", section(deep, "Eight"), "Eighth")).toBe(true);
+    expect(p.state.doc.toString()).toContain("  - Eighth\n- Other\n");
+    expect(renameSection(p, "doc.md", section(p.state.doc.toString(), "Eighth"), "Eighth")).toBe(
+      false,
+    );
+  });
+
+  it("replaces a bullet's own text behind its mark, keeping the bullets under it", () => {
+    const p = page(deep);
+    expect(putOption(p, "doc.md", section(deep, "Seven"), option, "replace")).toBe(true);
+    const now = p.state.doc.toString();
+    expect(now).toContain("- Seven\n\n  Retry later.\n\n  Then stop.\n  - Eight\n- Other\n");
+    expect(levels(now)).toEqual(levels(deep));
+  });
+
+  it("adds an option under a level-six section, and under a bullet, as a bullet", () => {
+    const p = page(deep);
+    putOption(p, "doc.md", section(deep, "E"), option, "subsection");
+    expect(p.state.doc.toString()).toContain(
+      "- Other\n- Smart retry\n\n  Retry later.\n\n  Then stop.\n",
+    );
+    const q = page(deep);
+    putOption(q, "doc.md", section(deep, "Eight"), option, "subsection");
+    const now = q.state.doc.toString();
+    expect(now).toContain("  - Eight\n    - Smart retry\n\n      Retry later.\n");
+    expect(levels(now)).toEqual(["6 E", "7 Seven", "8 Eight", "9 Smart retry", "7 Other"]);
+  });
+
+  it("adds a second option beside the pick: each its own bullet, the pick's text with it", () => {
+    const p = page(deep);
+    putOption(p, "doc.md", section(deep, "Seven"), option, "beside", { title: "First pick" });
+    const now = p.state.doc.toString();
+    expect(levels(now)).toEqual([
+      "6 E",
+      "7 Seven",
+      "8 Eight",
+      "8 First pick",
+      "8 Smart retry",
+      "7 Other",
+    ]);
+    expect(now).toContain("- Seven\n  - Eight\n  - First pick\n\n    Its text.\n  - Smart retry\n");
+  });
+
+  it("adds a reply to the end of a bullet's text, and before a level-six section's bullets", () => {
+    const p = page(deep);
+    appendToSection(p, section(deep, "Seven"), "More.");
+    expect(p.state.doc.toString()).toContain("- Seven\n\n  Its text.\n\n  More.\n  - Eight\n");
+    const q = page(deep);
+    appendToSection(q, section(deep, "E"), "More.");
+    expect(q.state.doc.toString()).toContain("Text of E.\n\nMore.\n\n- Seven\n");
+    expect(levels(q.state.doc.toString())).toEqual(levels(deep));
+  });
+
+  it("adds a reply to an ordinary section as it always did, no blank line more", () => {
+    const plain = "# Plan\n\n## Retry\n\nThree tries.\n\n### Payday\n";
+    const p = page(plain);
+    appendToSection(p, section(plain, "Retry"), "More.");
+    expect(p.state.doc.toString()).toBe(
+      "# Plan\n\n## Retry\n\nThree tries.\n\nMore.\n### Payday\n",
+    );
+  });
+
+  it("writes a section inside a new section's text as a heading, or a bullet past the sixth", () => {
+    expect(nestedSection(section(deep, "A"), "Part", "Text.")).toBe("#### Part\n\nText.");
+    expect(nestedSection(section(deep, "D"), "Part", "Text.")).toBe("- Part\n\n  Text.");
   });
 });

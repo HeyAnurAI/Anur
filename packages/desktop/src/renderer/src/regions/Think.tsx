@@ -30,7 +30,12 @@ import { useFeatures } from "../features.ts";
 import { formatTokens } from "../layout/tokens.ts";
 import { SectionEditor } from "../editor/section-editor.tsx";
 import type { ClickedLink } from "../editor/link-click.ts";
-import { putOption, renameSection } from "../editor/section-range.ts";
+import {
+  appendToSection,
+  nestedSection,
+  putOption,
+  renameSection,
+} from "../editor/section-range.ts";
 import type { EditorView } from "@codemirror/view";
 import { actionWaits } from "./action-waits.ts";
 import { bodyOf, Markdown } from "./Markdown.tsx";
@@ -1039,7 +1044,6 @@ export function Think({
           samePath(x.path.slice(0, section.path.length), section.path) &&
           x.path.at(-1)?.trim().toLowerCase() === parent.title.trim().toLowerCase(),
       );
-      const nested = "#".repeat(Math.min(6, section.path.length + 2));
       const ok = own
         ? putOption(main, docPath.split("/").pop() ?? docPath, own, option, "subsection")
         : putOption(
@@ -1048,7 +1052,7 @@ export function Think({
             section,
             {
               title: parent.title,
-              text: `${parent.text.trim()}\n\n${nested} ${option.title}\n\n${option.text.trim()}`,
+              text: `${parent.text.trim()}\n\n${nestedSection(section, option.title, option.text)}`,
             },
             "subsection",
           );
@@ -1079,7 +1083,6 @@ export function Think({
         )
         .sort((a, b) => a.path.length - b.path.length)[0];
       // Kept among several: its own subsection under the decision's, made with it if new.
-      const nested = "#".repeat(Math.min(6, section.path.length + 2));
       if (own) {
         node = own;
         mode = how === "subsection" ? "subsection" : how === "also" ? "beside" : "replace";
@@ -1087,7 +1090,7 @@ export function Think({
         put = {
           ...option,
           title: heading,
-          text: `${nested} ${option.title}\n\n${option.text.trim()}`,
+          text: nestedSection(section, option.title, option.text),
         };
         mode = "subsection";
       } else {
@@ -1178,13 +1181,7 @@ export function Think({
       setError("This chat's box is gone, so the reply has nowhere to go.");
       return;
     }
-    const at = node.ownRange.to;
-    const before = main.state.doc.sliceString(Math.max(0, at - 2), at);
-    const lead = before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
-    main.dispatch({
-      changes: { from: at, insert: `${lead}${text.trim()}\n` },
-      userEvent: "input.use-reply",
-    });
+    appendToSection(main, node, text);
     main.focus();
   };
 

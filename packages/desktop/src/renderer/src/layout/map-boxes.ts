@@ -577,8 +577,8 @@ export function mapBoxes({
       const eid = `p:${p.thread}`;
       // The change itself ("£5 → £2.99"), not the section's opening words (17.2).
       const firstLine = changeSummary(
-        plainText(withoutHeading(docText().slice(s.ownRange.from, s.ownRange.to))),
-        plainText(withoutHeading(part.proposed)),
+        plainText(withoutHeading(docText().slice(s.ownRange.from, s.ownRange.to), s.path.at(-1))),
+        plainText(withoutHeading(part.proposed, s.path.at(-1))),
       );
       // Under its thread when the thread is on this section; else under the section it edits.
       const under = samePath(t.path, s.path) ? `t:${t.id}` : id;
@@ -595,7 +595,7 @@ export function mapBoxes({
         option: {
           id: eid,
           title: "Proposed edit",
-          text: withoutHeading(part.proposed).trim(),
+          text: withoutHeading(part.proposed, s.path.at(-1)).trim(),
         },
         heading: "Proposed edit",
         sub: firstLine,
