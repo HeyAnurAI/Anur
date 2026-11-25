@@ -1,5 +1,6 @@
 import { formatPath, type Range } from "../sections/section.ts";
-import type { SectionTree } from "../sections/tree.ts";
+import { bulletBlock, bulletText, indentLines, sectionBody } from "../sections/bullets.ts";
+import { DEEPEST_HEADING, isBullet, type SectionTree } from "../sections/tree.ts";
 
 /**
  * A thread's section bundle (task 3.4; Data Model, "What a person sees and
@@ -165,9 +166,7 @@ const slice = (text: string, r: Range) => text.slice(r.from, r.to).trim();
 /** A section's own text with its heading line taken off: the heading path already names it. */
 function bodyOf(text: string, tree: SectionTree, i: number): string {
   const s = tree.sections[i];
-  if (!s) return "";
-  const from = s.headingRange ? s.headingRange.to : s.ownRange.from;
-  return text.slice(from, s.ownRange.to).trim();
+  return s ? sectionBody(text, s) : "";
 }
 
 /** The first non-blank line of a section's body, without list or quote marks. */
@@ -221,7 +220,11 @@ export function buildBundle({
         kind: "section",
         label: section.path.at(-1) ?? "",
         detail: "this section, its text",
-        text: expandEmbeds(slice(text, section.subtreeRange), embeds),
+        // A bullet goes flush left, by its own lines: the last one's range runs on past the list.
+        text: expandEmbeds(
+          isBullet(section) ? bulletText(text, section) : slice(text, section.subtreeRange),
+          embeds,
+        ),
       });
     } else if (rule === "fetch-hint") {
       // Only the header changes; see below.
@@ -251,8 +254,15 @@ export function buildBundle({
           ? tree.sections
               .filter((node) => !own.has(node.index) && !above.has(node.index))
               .map((node) => {
-                const heading = `${"#".repeat(Math.min(6, Math.max(1, node.path.length)))} ${node.path.at(-1) ?? ""}`;
+                const name = node.path.at(-1) ?? "";
                 const body = expandEmbeds(bodyOf(text, tree, node.index), embeds);
+                // Past the sixth level a section is a bullet, set in a step for each level below it.
+                if (isBullet(node))
+                  return indentLines(
+                    bulletBlock(name, body),
+                    "  ".repeat(node.level - DEEPEST_HEADING - 1),
+                  );
+                const heading = `${"#".repeat(Math.min(6, Math.max(1, node.path.length)))} ${name}`;
                 return body ? `${heading}\n\n${body}` : heading;
               })
               .join("\n\n")

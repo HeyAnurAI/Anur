@@ -15,6 +15,10 @@ import type { Range, Section, SectionId, SectionLink } from "./section.ts";
  * - Text before the first other heading belongs to the title.
  * - Frontmatter belongs to the file and is never in a section.
  * - A later H1 is a section under the title, at level 1.
+ * - Markdown has six heading levels. Past the sixth, a bullet is a section:
+ *   each bullet of a list right under a level-six heading, and each bullet
+ *   under one of those, a level deeper every time. Its first line is its
+ *   name, as a heading's is; its ranges are whole lines, as a heading's are.
  *
  * The open doc passes the editor's own parse tree, so the page and its
  * sections can never disagree; anything else lets this parse the text.
@@ -40,6 +44,12 @@ export type SectionNode = {
   headingRange: Range | null;
   ownRange: Range;
   subtreeRange: Range;
+  /**
+   * A bullet only: where Markdown ends it, with the bullets under it. Its
+   * ranges run on to the next section, as a heading's do, so text after the
+   * list is in the last bullet's range without being part of the bullet.
+   */
+  itemTo?: number;
   linksOut: TreeLink[];
 };
 
@@ -54,6 +64,15 @@ export type SectionTree = {
 
 type Heading = { from: number; to: number; level: number; text: string };
 
+/** The deepest level Markdown has a heading for; a section deeper than this is a bullet. */
+export const DEEPEST_HEADING = 6;
+
+/** A section written as a bullet, past the sixth heading level. */
+export const isBullet = (s: { level: number }): boolean => s.level > DEEPEST_HEADING;
+
+/** A bullet's first line: the space before its mark, the mark with any checkbox, then its name. */
+export const BULLET_LINE = /^([ \t]*)([-*+])([ \t]+\[[ xX]\](?=[ \t]|$))?([ \t]*)(.*)$/;
+
 const HEADING = /^(ATXHeading|SetextHeading)([1-6])$/;
 
 function headingText(doc: string, node: SyntaxNode): string {
@@ -67,15 +86,17 @@ function headingText(doc: string, node: SyntaxNode): string {
   return doc.slice(from, to).replace(/\s+/g, " ").trim();
 }
 
-/** Only headings that are direct children of the document. */
+/** Only headings, and bullet lists, that are direct children of the document. */
 function topLevelHeadings(
   doc: string,
   tree: Tree,
-): { headings: Heading[]; frontmatter: Range | null } {
+): { headings: Heading[]; lists: SyntaxNode[]; frontmatter: Range | null } {
   const headings: Heading[] = [];
+  const lists: SyntaxNode[] = [];
   let frontmatter: Range | null = null;
   for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
     if (node.name === "Frontmatter") frontmatter = { from: node.from, to: node.to };
+    if (node.name === "BulletList") lists.push(node);
     const m = HEADING.exec(node.name);
     if (m?.[2])
       headings.push({
@@ -85,7 +106,67 @@ function topLevelHeadings(
         text: headingText(doc, node),
       });
   }
-  return { headings, frontmatter };
+  return { headings, lists, frontmatter };
+}
+
+const lineStart = (doc: string, pos: number): number => doc.lastIndexOf("\n", pos - 1) + 1;
+
+/** The bullet lists right inside `item` whose bullets start their own lines: `- - a` is one bullet. */
+function listsIn(doc: string, item: SyntaxNode): SyntaxNode[] {
+  const out: SyntaxNode[] = [];
+  for (let c = item.firstChild; c; c = c.nextSibling)
+    if (c.name === "BulletList" && !/\S/.test(doc.slice(lineStart(doc, c.from), c.from)))
+      out.push(c);
+  return out;
+}
+
+/**
+ * The bullets of `lists` as sections under `parentIndex`, each with the
+ * bullets under it, in page order. They share out the text up to `end`, where
+ * their parent ends, as headings do: each runs to the next, the last to `end`.
+ */
+function addBullets(
+  doc: string,
+  lists: readonly SyntaxNode[],
+  parentIndex: number,
+  end: number,
+  sections: SectionNode[],
+): void {
+  const parent = sections[parentIndex];
+  if (!parent) return;
+  const items: SyntaxNode[] = [];
+  for (const list of lists)
+    for (let item = list.firstChild; item; item = item.nextSibling)
+      if (item.name === "ListItem") items.push(item);
+  items.forEach((item, k) => {
+    const from = lineStart(doc, item.from);
+    const nl = doc.indexOf("\n", item.from);
+    const headTo = nl < 0 || nl > item.to ? item.to : nl;
+    const after = items[k + 1];
+    const subtreeTo = after ? lineStart(doc, after.from) : end;
+    const inner = listsIn(doc, item);
+    const first = inner[0];
+    const name = (BULLET_LINE.exec(doc.slice(from, headTo))?.[5] ?? "").replace(/\s+/g, " ").trim();
+    const siblings = parent.children.map((c) => sections[c]);
+    const node: SectionNode = {
+      index: sections.length,
+      parent: parentIndex,
+      children: [],
+      source: "markdown",
+      path: [...parent.path, name],
+      level: parent.level + 1,
+      ordinal: siblings.filter((s) => s?.path.at(-1) === name).length,
+      order: siblings.length,
+      headingRange: { from, to: headTo },
+      ownRange: { from, to: first ? lineStart(doc, first.from) : subtreeTo },
+      subtreeRange: { from, to: subtreeTo },
+      itemTo: item.to,
+      linksOut: [],
+    };
+    parent.children.push(node.index);
+    sections.push(node);
+    addBullets(doc, inner, node.index, subtreeTo, sections);
+  });
 }
 
 function firstNonBlank(doc: string, from: number): number {
@@ -103,7 +184,7 @@ export function buildSectionTree(
   opts: { fileName: string; tree?: Tree },
 ): SectionTree {
   const tree = opts.tree ?? markdownParser.parse(doc);
-  const { headings, frontmatter } = topLevelHeadings(doc, tree);
+  const { headings, lists, frontmatter } = topLevelHeadings(doc, tree);
   const bodyFrom = firstNonBlank(doc, frontmatter ? frontmatter.to : 0);
   const body: Range = { from: bodyFrom, to: doc.length };
 
@@ -156,6 +237,15 @@ export function buildSectionTree(
     parent.children.push(node.index);
     sections.push(node);
     stack.push({ index: node.index, level: h.level });
+    // No heading goes deeper: the bullets of the lists in its own text are its sections.
+    if (h.level === DEEPEST_HEADING) {
+      const mine = lists.filter((l) => l.from >= h.to && l.from < node.ownRange.to);
+      const first = mine[0];
+      if (first) {
+        node.ownRange = { from: h.from, to: lineStart(doc, first.from) };
+        addBullets(doc, mine, node.index, subtreeEnd, sections);
+      }
+    }
   });
 
   addLinks(doc, tree, opts.fileName, sections);

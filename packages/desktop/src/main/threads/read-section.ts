@@ -1,5 +1,5 @@
 import path from "node:path";
-import { buildSectionTree } from "@anur/core";
+import { buildSectionTree, bulletBlock, isBullet, sectionBody } from "@anur/core";
 import type { ToolAnswer } from "./anur-socket.ts";
 
 /**
@@ -33,7 +33,10 @@ export function readSection(
     };
   const s = matches[0];
   if (!s) return { error: "No section." };
-  const own = text.slice(s.ownRange.from, s.ownRange.to).trimEnd();
+  // A bullet goes flush left, by its own lines: the last one's range runs on past the list.
+  const own = isBullet(s)
+    ? bulletBlock(s.path.at(-1) ?? "", sectionBody(text, s))
+    : text.slice(s.ownRange.from, s.ownRange.to).trimEnd();
   const subs = s.children.map((c) => tree.sections[c]?.path.at(-1) ?? "").filter(Boolean);
   return {
     text: [

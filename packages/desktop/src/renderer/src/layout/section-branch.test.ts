@@ -85,17 +85,13 @@ describe("moving a branch to another parent", () => {
     ]);
   });
 
-  it("refuses the title, a box into itself, and past six levels", () => {
+  it("refuses the title and a box into itself", () => {
     const t = tree(DOC);
     expect(moveUnder(DOC, t, 0, at(DOC, "Risks"))).toEqual({
       refused: "The title stays where it is",
     });
     expect(moveUnder(DOC, t, at(DOC, "Growth"), at(DOC, "Ads"))).toEqual({
       refused: "A box can't go inside itself",
-    });
-    const deep = "# T\n\n## A\n\n### B\n\n#### C\n\n##### D\n\n###### E\n\n## X\n\n### Y\n";
-    expect(moveUnder(deep, tree(deep), at(deep, "X"), at(deep, "E"))).toEqual({
-      refused: "A map goes six levels deep at most",
     });
   });
 
@@ -127,16 +123,12 @@ describe("copying and pasting a branch", () => {
     expect(out.trimEnd().endsWith("and well known")).toBe(true);
   });
 
-  it("keeps text before the first heading under it, and refuses pasting too deep", () => {
+  it("keeps text before the first heading under it", () => {
     const r = pasteUnder(DOC, tree(DOC), 0, "Intro line\n\n# Big\n\n## Small\n");
     if ("refused" in r) throw new Error(r.refused);
     const out = apply(DOC, r);
     expect(outline(out).slice(-2)).toEqual(["## Big", "### Small"]);
     expect(out).toContain("## Big\n\nIntro line");
-    const deep = "# T\n\n## A\n\n### B\n\n#### C\n\n##### D\n\n###### E\n";
-    expect(pasteUnder(deep, tree(deep), at(deep, "D"), "## X\n\n### Y\n")).toEqual({
-      refused: "A map goes six levels deep at most",
-    });
   });
 });
 
@@ -183,5 +175,97 @@ describe("moving a branch between another parent's children (30.47)", () => {
         after: null,
       }),
     ).toEqual({ refused: "That box is gone" });
+  });
+});
+
+/** Each section as the map draws it: its level, then its name. */
+const levels = (t: string) =>
+  tree(t)
+    .sections.slice(1)
+    .map((s) => `${String(s.level)} ${s.path.at(-1) ?? ""}`);
+const SIX = "# T\n\n## A\n\n### B\n\n#### C\n\n##### D\n\n###### E\n";
+
+describe("past the sixth level, where a section is a bullet", () => {
+  const deep = `${SIX}\n- Seven\n  - Eight\n- Other\n\n## X\n\nText of X.\n\n### Y\n`;
+
+  it("moves headings under a level-six section as bullets, their text behind the mark", () => {
+    const out = move(deep, "X", "E");
+    expect(levels(out).slice(4)).toEqual(["6 E", "7 Seven", "8 Eight", "7 Other", "7 X", "8 Y"]);
+    expect(out).toContain("- Other\n- X\n\n  Text of X.\n\n  - Y\n");
+    expect(out).not.toContain("## X");
+  });
+
+  it("moves a bullet out to where there are headings as headings", () => {
+    const out = move(deep, "Seven", "A");
+    expect(levels(out)).toEqual([
+      "2 A",
+      "3 B",
+      "4 C",
+      "5 D",
+      "6 E",
+      "7 Other",
+      "3 Seven",
+      "4 Eight",
+      "2 X",
+      "3 Y",
+    ]);
+    expect(out).toContain("### Seven\n\n#### Eight\n");
+  });
+
+  it("moves a bullet under another bullet, set in behind it", () => {
+    const out = move(deep, "Other", "Eight");
+    expect(out).toContain("- Seven\n  - Eight\n    - Other\n\n## X");
+    expect(levels(out).slice(5, 8)).toEqual(["7 Seven", "8 Eight", "9 Other"]);
+  });
+
+  it("moves a bullet before or after a sibling it was dropped by", () => {
+    const t = tree(deep);
+    const r = moveUnder(deep, t, at(deep, "Other"), at(deep, "E"), {
+      before: at(deep, "Seven"),
+      after: null,
+    });
+    if ("refused" in r) throw new Error(r.refused);
+    expect(apply(deep, r)).toContain("###### E\n\n- Other\n- Seven\n  - Eight\n\n## X");
+  });
+
+  it("keeps a level-six heading's bullets as sections when it moves up a level", () => {
+    const out = move(deep, "E", "B");
+    expect(levels(out)).toEqual([
+      "2 A",
+      "3 B",
+      "4 C",
+      "5 D",
+      "4 E",
+      "5 Seven",
+      "6 Eight",
+      "5 Other",
+      "2 X",
+      "3 Y",
+    ]);
+  });
+
+  it("copies a bullet as a list of its own, and pastes it back as boxes", () => {
+    const md = branchText(deep, tree(deep), at(deep, "Seven"));
+    expect(md).toBe("- Seven\n  - Eight\n");
+    const under = pasteUnder(deep, tree(deep), at(deep, "Other"), md);
+    if ("refused" in under) throw new Error(under.refused);
+    expect(apply(deep, under)).toContain("- Other\n  - Seven\n    - Eight\n");
+    const up = pasteUnder(deep, tree(deep), at(deep, "X"), md);
+    if ("refused" in up) throw new Error(up.refused);
+    expect(levels(apply(deep, up)).slice(-3)).toEqual(["3 Y", "3 Seven", "4 Eight"]);
+  });
+
+  it("pastes headings under a level-six section as bullets", () => {
+    const r = pasteUnder(SIX, tree(SIX), at(SIX, "E"), "Lead.\n\n## X\n\n### Y\n");
+    if ("refused" in r) throw new Error(r.refused);
+    const out = apply(SIX, r);
+    expect(levels(out).slice(-3)).toEqual(["6 E", "7 X", "8 Y"]);
+    expect(out).toContain("- X\n\n  Lead.\n\n  - Y\n");
+  });
+
+  it("pastes plain text under a bullet as a bullet", () => {
+    const r = pasteUnder(deep, tree(deep), at(deep, "Eight"), "A thought\nand more");
+    if ("refused" in r) throw new Error(r.refused);
+    expect(apply(deep, r)).toContain("  - Eight\n    - A thought\n\n      and more\n- Other");
   });
 });

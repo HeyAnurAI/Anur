@@ -1,14 +1,29 @@
-import { buildSectionTree, type SectionNode, type SectionTree } from "@anur/core";
+import {
+  DEEPEST_HEADING,
+  buildSectionTree,
+  bulletBlock,
+  bulletInsertEdit,
+  bulletRemoveEdit,
+  bulletText,
+  isBullet,
+  onlyBullets,
+  renderBranch,
+  type SectionNode,
+  type SectionTree,
+} from "@anur/core";
 
 /**
  * A section with everything under it, as the map moves, copies and pastes
  * it: to another parent, its headings shifted to fit there, as one edit.
  * Only real headings shift: a "#" line in a code block is left alone.
+ * Past the sixth level a section is a bullet: a branch that has one, or gets
+ * one where it lands, is written out again, headings and bullets as its new
+ * levels ask.
  */
 export type Edit = { from: number; to: number; insert: string };
 export type Refused = { refused: string };
 
-const TOO_DEEP = "A map goes six levels deep at most";
+const GONE = "That box is gone";
 
 /** The level a new child of `parent` takes: its children's, else one under it (never the title's). */
 function childLevel(tree: SectionTree, parent: SectionNode): number {
@@ -62,6 +77,8 @@ function placed(text: string, at: number, block: string): Edit {
 export function branchText(text: string, tree: SectionTree, index: number): string {
   const s = tree.sections[index];
   if (!s) return "";
+  // A bullet goes flush left, as a list of its own.
+  if (isBullet(s)) return `${bulletText(text, s)}\n`;
   return `${text.slice(s.subtreeRange.from, s.subtreeRange.to).trimEnd()}\n`;
 }
 
@@ -89,15 +106,24 @@ export function moveUnder(
   if (sibling === null && s.parent === parent && p.children.at(-1) === index) return [];
   const level = childLevel(tree, p);
   const by = level - s.level;
-  if (Math.max(...branch.map((b) => b.level)) + by > 6) return { refused: TOO_DEEP };
-  const from = s.subtreeRange.from;
-  const moved = shift(text.slice(from, s.subtreeRange.to), from, branch, by);
   const sib = sibling === null ? undefined : tree.sections[sibling];
   const at = !sib
     ? p.subtreeRange.to
     : place?.before !== null && place?.before !== undefined
       ? sib.subtreeRange.from
       : sib.subtreeRange.to;
+  const from = s.subtreeRange.from;
+  const deepest = Math.max(...branch.map((b) => b.level));
+  if (deepest > DEEPEST_HEADING || deepest + by > DEEPEST_HEADING) {
+    const block = renderBranch(text, tree, index, level);
+    const add =
+      level > DEEPEST_HEADING
+        ? bulletInsertEdit(text, tree, parent, block, sib && place)
+        : placed(text, at, block);
+    if (!add) return { refused: GONE };
+    return [bulletRemoveEdit(text, s) ?? { from, to: s.subtreeRange.to, insert: "" }, add];
+  }
+  const moved = shift(text.slice(from, s.subtreeRange.to), from, branch, by);
   const add = placed(text, at, moved);
   return [{ from, to: s.subtreeRange.to, insert: "" }, add];
 }
@@ -118,8 +144,14 @@ export function pasteUnder(
   const clean = md.replace(/\r\n?/g, "\n").trim();
   if (!clean) return { refused: "Nothing to paste" };
   const level = childLevel(tree, p);
-  if (level > 6) return { refused: TOO_DEEP };
-  const pasted = buildSectionTree(clean, { fileName: "Pasted" });
+  const into = (block: string): Edit | Refused =>
+    level > DEEPEST_HEADING
+      ? (bulletInsertEdit(text, tree, parent, block) ?? { refused: GONE })
+      : placed(text, p.subtreeRange.to, block);
+  // Bullets and nothing else: each is a box, as a bullet box copied here is.
+  const list = onlyBullets(clean);
+  let source = list ? `${"#".repeat(DEEPEST_HEADING)} Pasted\n\n${clean}` : clean;
+  let pasted = buildSectionTree(source, { fileName: "Pasted" });
   const heads = pasted.sections.filter((s) => s.headingRange);
   if (heads.length === 0) {
     const [first = "", ...rest] = clean.split("\n");
@@ -129,22 +161,35 @@ export function pasteUnder(
         .trim()
         .slice(0, 120) || "Pasted";
     const body = rest.join("\n").trim();
-    return placed(
-      text,
-      p.subtreeRange.to,
-      `${"#".repeat(level)} ${name}${body ? `\n\n${body}` : ""}`,
+    return into(
+      level > DEEPEST_HEADING
+        ? bulletBlock(name, body)
+        : `${"#".repeat(level)} ${name}${body ? `\n\n${body}` : ""}`,
     );
   }
   const top = Math.min(...heads.map((s) => s.level));
   const by = level - top;
-  if (Math.max(...heads.map((s) => s.level)) + by > 6) return { refused: TOO_DEEP };
+  const deepest = Math.max(...heads.map((s) => s.level));
   // Text before the first heading has no box of its own: it goes under the first.
   const start = heads[0]?.headingRange?.from ?? 0;
   const lead = clean.slice(0, start).trim();
-  let block = shift(clean.slice(start), start, heads, by);
-  if (lead) {
+  const withLead = (block: string) => {
+    if (!lead) return block;
     const nl = block.indexOf("\n");
-    block = nl < 0 ? `${block}\n\n${lead}` : `${block.slice(0, nl)}\n\n${lead}${block.slice(nl)}`;
+    return nl < 0 ? `${block}\n\n${lead}` : `${block.slice(0, nl)}\n\n${lead}${block.slice(nl)}`;
+  };
+  if (!list && deepest <= DEEPEST_HEADING && deepest + by <= DEEPEST_HEADING)
+    return placed(text, p.subtreeRange.to, withLead(shift(clean.slice(start), start, heads, by)));
+  if (!list && lead) {
+    source = withLead(clean.slice(start));
+    pasted = buildSectionTree(source, { fileName: "Pasted" });
   }
-  return placed(text, p.subtreeRange.to, block);
+  const title = pasted.sections[0];
+  const roots = list
+    ? (pasted.sections[1]?.children ?? [])
+    : title?.headingRange
+      ? [0]
+      : (title?.children ?? []);
+  const blocks = roots.map((r) => renderBranch(source, pasted, r, level));
+  return into(blocks.join(level > DEEPEST_HEADING ? "\n" : "\n\n"));
 }
