@@ -488,9 +488,12 @@ export function Center({
   onCrumb,
   onCopyLink,
   onMore,
+  preview = null,
 }: {
   folder: FolderState | null;
   selected: string | null;
+  /** Live preview or source, beside the link and ⋯: only while the page shows, as only the page has it. */
+  preview?: { source: boolean; onToggle: () => void } | null;
   /** A breadcrumb was pressed: show a menu of what the folder it names holds. */
   onCrumb: (folder: string) => void;
   /** Copy a link to the section at the cursor; resolves with it once copied, or null. */
@@ -587,6 +590,16 @@ export function Center({
               <span className="copied" role="status">
                 Copied <span className="copied-link">{copied}</span>
               </span>
+            ) : null}
+            {preview ? (
+              <button
+                type="button"
+                className="path-text-button"
+                title="Switch between live preview and source (⌘E)"
+                onClick={preview.onToggle}
+              >
+                {preview.source ? "Source" : "Live preview"}
+              </button>
             ) : null}
             <button
               className="icon-button"
@@ -985,8 +998,6 @@ export function StatusBar({
   folder,
   docMode,
   saveStatus,
-  source,
-  onToggleSource,
   threads,
 }: {
   /** The open doc's threads and the tokens they've used (4.10); null with no doc open. */
@@ -995,8 +1006,6 @@ export function StatusBar({
   folder: FolderState | null;
   docMode: "editable" | "read-only" | "plain-text" | null;
   saveStatus: SaveStatus | null;
-  source: boolean;
-  onToggleSource: () => void;
 }) {
   return (
     <footer className="status-bar" aria-label="Status">
@@ -1022,16 +1031,6 @@ export function StatusBar({
       ) : null}
       <PluginStatuses folder={folder?.path ?? null} />
       <span className="status-spacer" />
-      {docMode && docMode !== "plain-text" ? (
-        <button
-          type="button"
-          className="status-item status-button"
-          title="Switch between live preview and source (⌘E)"
-          onClick={onToggleSource}
-        >
-          {source ? "Source" : "Live preview"}
-        </button>
-      ) : null}
       {threads ? (
         <span className="status-item">
           {threads.count === 0

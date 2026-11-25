@@ -397,8 +397,26 @@ button {
 
 .path-actions {
   display: flex;
+  align-items: center;
   gap: 2px;
   margin-left: auto;
+}
+
+/* Live preview or Source, as words beside the header's icon buttons. */
+.path-text-button {
+  margin-right: 4px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--graphite);
+  font: 12px var(--font-ui);
+  cursor: pointer;
+}
+
+.path-text-button:hover {
+  background: var(--hover);
+  color: var(--ink);
 }
 
 /* The page's column: a comfortable line, without wasting the width. */
@@ -920,22 +938,6 @@ body.resizing * {
   margin: 0 -8px;
   padding: 0;
   list-style: none;
-}
-
-.status-button {
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
-  padding: 2px 6px;
-  margin: 0 -6px;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.status-button:hover {
-  background: var(--hover);
-  color: var(--ink);
 }
 
 /* A change made outside Anur, with Undo (2.17). */

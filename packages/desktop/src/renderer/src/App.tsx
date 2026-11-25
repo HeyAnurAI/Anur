@@ -1980,6 +1980,16 @@ export function App() {
       <Center
         folder={shown}
         selected={selected}
+        preview={
+          centerView === "page" && doc && doc.path === selected && doc.mode !== "plain-text"
+            ? {
+                source,
+                onToggle: () => {
+                  setSource((s) => !s);
+                },
+              }
+            : null
+        }
         page={
           // Only the doc the tab shows: after a rename the old one mustn't mount for a moment.
           selected === SYSTEM_TAB ? (
@@ -2176,10 +2186,6 @@ export function App() {
         folder={shown}
         docMode={doc?.mode ?? null}
         saveStatus={doc ? save.status : null}
-        source={source}
-        onToggleSource={() => {
-          setSource((s) => !s);
-        }}
         threads={docThreads}
       />
       {/* Collapsed, the files stay away until the folder button or ⌘\ brings them back:
