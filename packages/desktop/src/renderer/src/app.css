@@ -1565,8 +1565,12 @@ body.resizing * {
 }
 
 .think-text {
-  max-height: 8.5em;
-  overflow: hidden;
+  /* Room to type in from the start; its bottom edge drags to give more or less. */
+  flex: none;
+  min-height: 7.5em;
+  cursor: text;
+  overflow: auto;
+  resize: vertical;
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--paper);
@@ -1574,6 +1578,11 @@ body.resizing * {
   font-family: var(--font-doc);
   font-size: 14px;
   line-height: 1.5;
+}
+
+/* Long text stops short and fades out at the bottom until it's opened or typed in. */
+.think-text.long {
+  max-height: 14em;
   mask-image: linear-gradient(to bottom, #000 70%, transparent);
 }
 
@@ -2736,7 +2745,6 @@ body.resizing * {
   min-height: 0;
   overflow: hidden;
   outline: none;
-  cursor: grab;
   /*
    * Warm paper with dots that are part of the map: they move as it is panned
    * and grow as it is zoomed (the view sets --map-zoom and where they start),
@@ -2754,8 +2762,39 @@ body.resizing * {
   user-select: none;
 }
 
-.map:active {
+/* Space held: a drag moves the map; without it, a drag on empty map draws a selection box. */
+.map.space-pan {
+  cursor: grab;
+}
+
+.map.space-pan:active {
   cursor: grabbing;
+}
+
+/* The selection box dragged out on empty map: the sections it touches are picked together. */
+.map-marquee {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--blue);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* On the copy that follows the pointer: how many sections move together. */
+.map-carried-count {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: var(--blue);
+  color: var(--sheet);
+  font: 600 11px/18px var(--font-ui);
+  text-align: center;
 }
 
 .map-world {
@@ -2974,6 +3013,18 @@ body.resizing * {
   font: inherit;
   font-weight: 600;
   outline: none;
+}
+
+/* A box's name being typed: the field is as wide as the name, and the box grows with it, over its neighbours. */
+.map-box .map-rename {
+  flex: 1 0 auto;
+  min-width: 2ch;
+  max-width: 560px;
+  field-sizing: content;
+}
+
+.map-box.renaming {
+  z-index: 4;
 }
 
 .map-add {
@@ -3232,7 +3283,7 @@ body.resizing * {
   font-weight: 600;
 }
 
-/* Start a new thread, in a section's hover card (30.37): quiet until hovered. */
+/* Start a new thread, in a section's card (30.37). */
 .map-peek-new {
   flex: none;
   border: 0;
@@ -8154,12 +8205,39 @@ button.file-card-name:hover {
   opacity: 1;
 }
 
+/*
+ * − then +, side by side on the line out of the box: the fold circle nearest
+ * the box, the + just past it, where the lines to what is under it part. A box
+ * with nothing under it has only the +, in the nearer place.
+ */
 .map .map-handle.map-plus.right {
-  left: calc(100% + 12px);
+  left: calc(100% + 14px);
 }
 
 .map .map-handle.map-plus.left {
-  left: -12px;
+  left: -14px;
+}
+
+.map .map-box.has-branch .map-handle.map-plus.right {
+  left: calc(100% + 34px);
+}
+
+.map .map-box.has-branch .map-handle.map-plus.left {
+  left: -34px;
+}
+
+/* On a text heading the line is its underline. */
+.map .map-box.textual .map-handle.map-plus {
+  top: calc(100% - 0.5px);
+}
+
+/* It stays a moment after the pointer leaves the box, long enough to reach it. */
+.map .map-handle.map-plus {
+  transition: opacity 0.1s 0.4s;
+}
+
+.map .map-box:hover .map-handle.map-plus {
+  transition-delay: 0s;
 }
 
 .map .map-handle.map-plus:hover {

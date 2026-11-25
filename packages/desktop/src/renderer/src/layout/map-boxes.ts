@@ -82,7 +82,7 @@ export type Box = {
   shifted?: boolean;
   /** A heading below the first level: text on its line, not a box. */
   textual?: boolean;
-  /** A section with something under it: folded or not, and how much folding hides. */
+  /** A section with something under it: folded or not, and how many sit right under it. */
   branch?: { folded: boolean; hidden: number };
   /** A heading's status and its owner (map marks). */
   marks?: Marks;
@@ -704,8 +704,8 @@ export function mapBoxes({
     if ((i?.kind !== "section" && i?.kind !== "thread") || n.parent === null) continue;
     const under = below(n.id);
     if (under.length === 0) continue;
-    // What folding hides, counted as the person sees it: headings and choices.
-    const count = under.filter(
+    // What a folded one says it holds: the headings and choices right under it, not all below those.
+    const count = (kidsOf.get(n.id) ?? []).filter(
       (u) => info.get(u)?.kind === "section" || u.startsWith("o:") || u.startsWith("a:"),
     ).length;
     i.branch = { folded: folded.has(n.id), hidden: Math.max(1, count) };

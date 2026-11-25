@@ -901,7 +901,7 @@ export function Think({
     [section, threads, start],
   );
 
-  // Start a new thread pressed in a section's hover card on the map (30.37): the map selected it; its box to type in is ready.
+  // Start a new thread pressed in a section's card on the map (30.37): the map selected it; its box to type in is ready.
   useEffect(() => {
     const on = () => {
       setOpen(null);
@@ -2170,6 +2170,8 @@ export function Think({
   }
 
   const body = bodyOf(docText(), section);
+  /** More text than the panel shows at first: it fades out, with Show all its text under it. */
+  const long = body.split("\n").length > 6 || body.length > 400;
   return (
     <div className={`think think-home${dropOver ? " think-drop" : ""}`} {...dropProps()}>
       <h2
@@ -2202,9 +2204,17 @@ export function Think({
       >
         {section.path.at(-1)}
       </h2>
-      {SHOW_SECTION_TEXT ? (
+      {/* Beside the map, the box's text: the map shows only names. Beside the page it would repeat the page. */}
+      {view === "map" ? (
         <>
-          <div className={`think-text${showText ? " open" : ""}`}>
+          <div
+            className={`think-text${long ? " long" : ""}${showText ? " open" : ""}`}
+            // The whole field takes a click, not only the lines already typed.
+            onClick={(e) => {
+              if (!(e.target as HTMLElement).closest(".cm-content"))
+                e.currentTarget.querySelector<HTMLElement>(".cm-content")?.focus();
+            }}
+          >
             {docPath && page() ? (
               <SectionEditor
                 key={`${section.path.join("\u0000")}#${String(section.ordinal)}`}
@@ -2218,10 +2228,10 @@ export function Think({
             ) : body ? (
               <Markdown text={body} />
             ) : (
-              <p className="quiet">No text yet.</p>
+              <p className="quiet">No input description.</p>
             )}
           </div>
-          {body.split("\n").length > 6 || body.length > 400 ? (
+          {long ? (
             <button
               type="button"
               className="think-more"
@@ -2633,10 +2643,3 @@ const linkLabel = (doc: string, heading: string | null) =>
   [doc.replace(/\.md$/i, "").split("/").pop() ?? doc, ...(heading ? heading.split("#") : [])].join(
     " › ",
   );
-
-/**
- * Think's copy of the section's text, under its heading. Off for now: the
- * page shows the text, and hovering a map box shows it too. Kept, to turn
- * back on if it's missed.
- */
-const SHOW_SECTION_TEXT: boolean = false;

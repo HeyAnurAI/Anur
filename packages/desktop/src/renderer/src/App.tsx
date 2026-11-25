@@ -874,7 +874,7 @@ export function App() {
     },
     [folder, selected, openDoc],
   );
-  /** A link clicked in a section's text off the page (Think, the map's hover card): opened as on the page. */
+  /** A link clicked in a section's text off the page (Think, a card on the map): opened as on the page. */
   const openLinkInSection = useCallback(
     (link: ClickedLink, inNewTab: boolean) => {
       const problem = openLink(link, inNewTab);
@@ -1037,7 +1037,7 @@ export function App() {
       window.removeEventListener("anur:run-action", on);
     };
   }, []);
-  // Start a new thread from a box's hover card on the map: a deliberate ask, so the
+  // Start a new thread from a box's card on the map: a deliberate ask, so the
   // panel opens for it, as the agent's mark opens it (selecting a box alone doesn't).
   useEffect(() => {
     const on = () => {
@@ -2035,6 +2035,7 @@ export function App() {
               writable={folder?.mode === "writable" && doc.mode === "editable"}
               docs={folder?.docs ?? []}
               childOnOpen={childFor === doc.path}
+              textBeside
               onMenu={showMore}
               boxMenuExtras={boxMenuExtras}
               find={mapFind}

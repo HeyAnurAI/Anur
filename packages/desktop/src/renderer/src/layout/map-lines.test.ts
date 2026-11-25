@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { curveY, foldY, lineY, LINE_W, type Shape } from "./map-lines.ts";
+import { curveY, FOLD_OUT, lineY, LINE_W, sideways, type Shape } from "./map-lines.ts";
 
 const box = (x: number, y: number, o: Partial<Shape> = {}): Shape => ({
   x,
@@ -38,33 +38,30 @@ describe("a sideways line", () => {
 
 describe("a branch's fold circle", () => {
   const parent = box(0, 0);
-  const out = 50 + 34;
 
-  it("sits on the line to its one child", () => {
-    const child = text(50 + 72 + 41, 0);
-    expect(foldY(parent, 1, [child], out)).toBeCloseTo(curveY(50, 0, 50 + 72, lineY(child), out));
-    expect(foldY(parent, 1, [child], out)).toBeGreaterThan(5);
+  it("sits on a level line out of its box, however far up or down the children go", () => {
+    const up = sideways(parent, text(50 + 72 + 41, -300), true);
+    const down = sideways(parent, text(50 + 72 + 41, 90), true);
+    // Level from the box out past the circle and the +, then the bend.
+    expect(up.startsWith(`M 50 0 L ${String(50 + FOLD_OUT)} 0 C `)).toBe(true);
+    expect(down.startsWith(`M 50 0 L ${String(50 + FOLD_OUT)} 0 C `)).toBe(true);
   });
 
   it("stays on the underline along a row of headings", () => {
     const a = text(0, 0);
     const b = text(41 + 72 + 41, 0);
-    expect(foldY(a, 1, [b], 41 + 34)).toBeCloseTo(lineY(a));
+    expect(sideways(a, b, true)).toContain(`L ${String(41 + FOLD_OUT)} ${String(lineY(a))}`);
+    expect(sideways(a, b, true).endsWith(`${String(41 + 72)} ${String(lineY(b))}`)).toBe(true);
   });
 
-  it("sits in the middle of the lines to several", () => {
-    const kids = [box(172, -40), box(172, 0), box(172, 40)];
-    expect(foldY(parent, 1, kids, out)).toBeCloseTo(0);
-  });
-
-  it("sits where the lines would leave when folded, or when nothing is beside it", () => {
-    expect(foldY(parent, 1, [], out)).toBe(0);
-    expect(foldY(parent, 1, [box(0, 80)], out)).toBe(0);
-    expect(foldY(parent, 1, [box(-172, 0)], out)).toBe(0);
+  it("leaves a line alone from a box with no circle, or with no room past it", () => {
+    expect(sideways(parent, box(172, 40), false)).toBe("M 50 0 C 86 0, 86 40, 122 40");
+    // 40 across: the level part takes 34, which leaves too little to bend in.
+    expect(sideways(parent, box(140, 40), true)).toBe("M 50 0 C 70 0, 70 40, 90 40");
   });
 
   it("works on the left side", () => {
-    const child = text(-(50 + 72 + 41), 0);
-    expect(foldY(parent, -1, [child], -out)).toBeCloseTo(foldY(parent, 1, [text(163, 0)], out));
+    const d = sideways(parent, text(-(50 + 72 + 41), 60), true);
+    expect(d.startsWith(`M -50 0 L ${String(-50 - FOLD_OUT)} 0 C `)).toBe(true);
   });
 });
