@@ -63,6 +63,7 @@ import { dotsAt } from "../layout/map-dots.ts";
 import { zoomAfter } from "../layout/map-zoom.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
 import { useMapStyle } from "./map-style-pref.ts";
+import { loadMapKeys, saveMapKeys, useMapKeys } from "./map-keys-pref.ts";
 import "../editor/drawings/assets.ts";
 import { EditorView } from "@codemirror/view";
 import { SectionEditor } from "../editor/section-editor.tsx";
@@ -549,6 +550,7 @@ export function MapView({
   const [makingDrawing, setMakingDrawing] = useState(false);
   /** Hand-drawn, as Excalidraw draws, when picked in Settings → Appearance. */
   const hand = useMapStyle() === "hand";
+  const keysShown = useMapKeys();
   /** A line as the map style draws it: one path, or its sketched strokes. */
   const line = (key: string, className: string, d: string, marker?: string) =>
     hand
@@ -701,6 +703,8 @@ export function MapView({
   const typedFirst = useRef<string | null>(null);
   /** Tab pressed while naming: the child to add next, once the name has landed. */
   const nextAdd = useRef<{ key: "Tab"; at: number; wait: boolean } | null>(null);
+  /** ⌘S or ⌘A pressed while naming: the picker to open once the name has landed. */
+  const nextPick = useRef<{ kind: "status" | "owner"; until: number } | null>(null);
   const [freshIndex, setFreshIndex] = useState<number | null>(null);
   /** A command typed in the name being edited: it shows as a pill, and the name's Enter runs it. */
   const [runNamed, setRunNamed] = useState<NameCommand | null>(null);
@@ -1276,6 +1280,8 @@ export function MapView({
     if (tool === "legend") {
       setMapLegend(!legendOn);
       setLegendOn(!legendOn);
+    } else if (tool === "keys") {
+      saveMapKeys(window.localStorage, !loadMapKeys(window.localStorage));
     } else if (tool === "sketch" && writable && !makingDrawing) {
       setMakingDrawing(true);
       void openAsDrawing(false).finally(() => {
@@ -1946,7 +1952,7 @@ export function MapView({
       ...(now
         ? [
             { id: "pick-status", label: "Status…", key: "CmdOrCtrl+S" },
-            { id: "pick-owner", label: "Owner…" },
+            { id: "pick-owner", label: "Owner…", key: "CmdOrCtrl+A" },
             { id: "pick-priority", label: "Priority…" },
             { separator: true as const },
           ]
@@ -2034,6 +2040,23 @@ export function MapView({
     nextAdd.current = null;
     addFrom(next.key, next.at);
   }, [tree]);
+
+  // A name typed, then ⌘S or ⌘A: its picker opens once the box has its ID.
+  useEffect(() => {
+    const next = nextPick.current;
+    if (!next || renaming !== null) return;
+    if (Date.now() > next.until) {
+      nextPick.current = null;
+      return;
+    }
+    // Only with IDs read for these very headings, never one kept by place for a moment.
+    if (readFor.current.keys.join("\u0001") !== keys.join("\u0001")) return;
+    const id = idOf(selected);
+    if (id.startsWith("new:")) return;
+    nextPick.current = null;
+    setMarkPick({ kind: next.kind, id });
+    host.current?.focus();
+  }, [tree, ids, keys, renaming, selected, idOf]);
 
   /** Whether Execute and Fact-check float above this box: clicked alone, still the one picked, not being named or dragged. */
   const toolsAt = (b: Box) =>
@@ -2175,10 +2198,10 @@ export function MapView({
     const markable = marks !== null && writable && selected !== 0 && !e.altKey;
     const selId = idOf(selected);
     if (markable && !selId.startsWith("new:")) {
-      // ⌘S: the Status list, its keys working at once (S alone types the box's name).
-      if (mod && e.key.toLowerCase() === "s" && !e.shiftKey) {
+      // ⌘S: the Status list, its keys working at once; ⌘A: the Owner list (S or A alone type the name).
+      if (mod && (key === "s" || key === "a") && !e.shiftKey) {
         e.preventDefault();
-        setMarkPick({ kind: "status", id: selId });
+        setMarkPick({ kind: key === "s" ? "status" : "owner", id: selId });
         return;
       }
       // ⌘.: Done, or back to no status, as in Linear.
@@ -3001,6 +3024,24 @@ export function MapView({
                         setRunNamed(null);
                         return;
                       }
+                      // ⌘S or ⌘A keeps the name and opens the Status or Owner list.
+                      const pickKey = e.key.toLowerCase();
+                      if (
+                        (e.metaKey || e.ctrlKey) &&
+                        (pickKey === "s" || pickKey === "a") &&
+                        !e.shiftKey &&
+                        !e.altKey &&
+                        marks !== null &&
+                        b.index !== 0
+                      ) {
+                        e.preventDefault();
+                        nextPick.current = {
+                          kind: pickKey === "s" ? "status" : "owner",
+                          until: Date.now() + 3000,
+                        };
+                        e.currentTarget.blur();
+                        return;
+                      }
                       // Enter keeps the name and nothing more; Tab keeps it and goes on to a child.
                       // With the pill on, either names it and runs it, adding nothing.
                       if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
@@ -3608,7 +3649,7 @@ export function MapView({
           );
         if (!legendOn) return null;
         return (
-          // Just the marks; hovered, each says what it is, as the key bar does.
+          // Each mark with its name: turned on, the legend is there to be read.
           <div className="map-legend" aria-label="Legend">
             {keys.map((k) => (
               <span key={k.label} title={k.label}>
@@ -3619,6 +3660,7 @@ export function MapView({
           </div>
         );
       })()}
+      {writable && keysShown ? <KeyBar marks={marks !== null} /> : null}
       {lineTip ? (
         <div className="map-line-tip" style={{ left: lineTip.x, top: lineTip.y }}>
           {lineTip.text}
@@ -3829,6 +3871,28 @@ function PeekEditor({
         onOpenLink={onOpenLink}
         notify={notify}
       />
+    </div>
+  );
+}
+
+/** The map's keys, in the strip on every map (⋯ → Show Shortcuts turns it off). */
+const KEYS: readonly (readonly [string, string])[] = [
+  ["Tab", "add under"],
+  ["Enter", "add below"],
+  ["⌘S", "status"],
+  ["⌘A", "owner"],
+];
+
+/** Without marks (status and owner), only the keys that add. */
+function KeyBar({ marks }: { marks: boolean }) {
+  return (
+    <div className="map-keys" aria-label="Map keys">
+      {KEYS.slice(0, marks ? KEYS.length : 2).map(([k, what]) => (
+        <span key={k}>
+          <kbd>{k}</kbd>
+          <span className="map-keys-what">{what}</span>
+        </span>
+      ))}
     </div>
   );
 }

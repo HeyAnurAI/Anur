@@ -834,8 +834,8 @@ export function OutlinePanel({
 
 /** 5. Right sidebar: Think, on the section in focus. */
 /**
- * The rail on the web map's right (the Mac app has none: its panel toggle is
- * Anur's mark, top right), the section panel's edge left out when it closes: the agent's mark docks the panel, or hides it when docked; hovered anywhere, the panel floats over the page.
+ * The rail on the window's right, the section panel's edge left out when it
+ * closes: the agent's mark docks the panel, or hides it when docked; hovered anywhere, the panel floats over the page.
  */
 export function RightRail({
   open,
@@ -877,8 +877,8 @@ export function RightRail({
 }
 
 /**
- * The agent Think last said it shows, heard from the page's start: the bottom
- * bar draws after Think, so its own listener would miss Think's first word.
+ * The agent Think last said it shows, heard from the page's start: a parent's listener
+ * is added after Think's first word, so it would miss it.
  */
 let lastShown: AgentId | null = null;
 window.addEventListener("anur:agent-shown", (e) => {
@@ -886,10 +886,11 @@ window.addEventListener("anur:agent-shown", (e) => {
 });
 
 /** The agent Think is working with: the open thread's, or the one picked for a new thread, else the default. */
-function useShownAgent(): AgentId | null {
+export function useShownAgent(): AgentId | null {
   const [agent, setAgent] = useState<AgentId | null>(lastShown);
   useEffect(() => {
     let shown = lastShown !== null;
+    if (lastShown) setAgent(lastShown);
     const onShown = (e: Event) => {
       shown = true;
       setAgent((e as CustomEvent<{ agent: AgentId }>).detail.agent);

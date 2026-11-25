@@ -202,18 +202,23 @@ export const TrashIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** A mind map: a box with lines out to two more. */
+/** A map: a box with lines down to two more (Tabler's sitemap, drawn on a 24 grid). */
 export const MapViewIcon = (p: IconProps) => (
   <Svg {...p}>
-    <rect x="1.75" y="6" width="5" height="4" rx="1" />
-    <path d="M6.75 8h1.5c1 0 1.5-.5 1.5-1.5v-1c0-1 .5-1.5 1.5-1.5h1M8.25 8c1 0 1.5.5 1.5 1.5v1c0 1 .5 1.5 1.5 1.5h1" />
+    <g transform="scale(0.6667)" strokeWidth="2.1">
+      <path d="M3 17a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM15 17a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2zM9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2z" />
+      <path d="M6 15v-1a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1M12 9v3" />
+    </g>
   </Svg>
 );
 
-/** A page of text. */
+/** A page of text, its corner folded (Tabler's file-text, drawn on a 24 grid). */
 export const PageViewIcon = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M4 1.75h5.5l2.75 2.75v9.75H4z" />
-    <path d="M6 7h4.5M6 9.5h4.5M6 12h3" />
+    <g transform="scale(0.6667)" strokeWidth="2.1">
+      <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+      <path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z" />
+      <path d="M9 9h1M9 13h6M9 17h6" />
+    </g>
   </Svg>
 );

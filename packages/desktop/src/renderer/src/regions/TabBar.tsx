@@ -381,7 +381,8 @@ export function TabBar({
                 onView(v);
               }}
             >
-              {v === "page" ? <PageViewIcon /> : <MapViewIcon />}
+              {/* Only the view showing carries its icon. */}
+              {view !== v ? null : v === "page" ? <PageViewIcon /> : <MapViewIcon />}
               {v === "page" ? "Page" : "Map"}
             </button>
           ))}
