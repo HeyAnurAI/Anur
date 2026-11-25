@@ -7,9 +7,8 @@ import { DeviceId } from "../ids.ts";
  * priority, as on Living Map. Each mark changes apart: for each, the newest entry on any device wins.
  */
 /**
- * Progress as EdrawMind draws it, then two that aren't progress. `pending` is
- * Start (not begun), `quarter` 25%, `in_progress` 50%, `three_quarters` 75%,
- * `done` the check; the names stay as they were so marks already kept read the same.
+ * The statuses Linear and most trackers use. `quarter` and `three_quarters` were set
+ * while status was progress in steps (2026-11-24): still read, shown as In progress.
  */
 export const SECTION_STATUSES = [
   "pending",

@@ -33,6 +33,7 @@ import {
   PriorityMark,
   PRIORITIES,
   isProgress,
+  statusLabel,
   type Marks,
   type Person,
 } from "../layout/marks.tsx";
@@ -2164,7 +2165,7 @@ export function MapView({
         setMark(selId, { status: marks[selId]?.status === "done" ? null : "done" });
         return;
       }
-      if (markPick?.kind === "status" && /^[0-7]$/.test(e.key) && !mod) {
+      if (markPick?.kind === "status" && /^[0-5]$/.test(e.key) && !mod) {
         e.preventDefault();
         setMark(selId, { status: STATUSES.find((x) => x.key === e.key)?.id ?? null });
         setMarkPick(null);
@@ -3142,8 +3143,8 @@ export function MapView({
                         <button
                           type="button"
                           className="map-mark status"
-                          aria-label={`Status: ${STATUSES.find((x) => x.id === b.marks?.status)?.label ?? ""}`}
-                          title={STATUSES.find((x) => x.id === b.marks?.status)?.label}
+                          aria-label={`Status: ${statusLabel(b.marks.status)}`}
+                          title={statusLabel(b.marks.status)}
                           onPointerDown={(e) => {
                             e.stopPropagation();
                           }}
