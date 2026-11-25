@@ -427,6 +427,8 @@ export function App({ session }: { session: Session }) {
   useEffect(() => {
     const onPanel = (e: Event) => {
       (e as CustomEvent<{ handled: boolean }>).detail.handled = true;
+      // Its own chats, not a chat left open from another box.
+      session.openThread(null);
       keep(CHAT.shown, "1");
       setDocked(true);
     };
