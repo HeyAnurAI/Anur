@@ -19,7 +19,7 @@ const { values: o } = parseArgs({
   options: {
     "map-url": { type: "string", default: "https://spaces.heyanur.ai" },
     identity: { type: "string" },
-    version: { type: "string", default: "0.4.0" },
+    version: { type: "string", default: "0.4.1" },
   },
 });
 
