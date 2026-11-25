@@ -31,8 +31,6 @@ import { landedUndo } from "../editor/landed-undo.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { useFeatures } from "../features.ts";
 import { formatTokens } from "../layout/tokens.ts";
-import { SectionEditor } from "../editor/section-editor.tsx";
-import type { ClickedLink } from "../editor/link-click.ts";
 import {
   appendToSection,
   nestedSection,
@@ -41,7 +39,7 @@ import {
 } from "../editor/section-range.ts";
 import type { EditorView } from "@codemirror/view";
 import { actionWaits } from "./action-waits.ts";
-import { bodyOf, Markdown } from "./Markdown.tsx";
+import { Markdown } from "./Markdown.tsx";
 import { sentWhen } from "./thread-time.ts";
 import { loadOpenThread, loadTrail, pushTrail, saveOpenThread } from "./think-memory.ts";
 import { exploresPath, foldSteps, partParent, runningStep, toolLabel } from "./thread-steps.ts";
@@ -184,8 +182,6 @@ export function Think({
   request,
   onJump,
   page,
-  onOpenLink,
-  notify,
   noun = "section",
   view = "map",
   extra = null,
@@ -202,10 +198,6 @@ export function Think({
   scope?: ScopeChoice | null;
   /** The page's own view: the section's text is edited here through it. */
   page: () => EditorView | null;
-  /** Opens a link clicked in the section's text, as on the page. */
-  onOpenLink: (link: ClickedLink, inNewTab: boolean) => void;
-  /** Says a problem with an edit there, such as an image that couldn't be added. */
-  notify: (message: string) => void;
   /** What a section is called here: a doc's section, or a repo or part on the system map (29.1). */
   noun?: string;
   /** The view beside it, for its words: a box on the map, a section on the page. */
@@ -469,9 +461,6 @@ export function Think({
   };
   /** Files or links held over the panel, to add as inputs. */
   const [dropOver, setDropOver] = useState(false);
-  const [showText, setShowText] = useState(false);
-  /** Typing in the text opens it all, as Show more does. */
-  const [textFocused, setTextFocused] = useState(false);
   /** The name being edited shows its Markdown as typed; otherwise **bold** and the rest show as marks. */
   const [nameEditing, setNameEditing] = useState(false);
   /** The edits threads proposed on this doc: each a card, like an option. */
@@ -2215,9 +2204,6 @@ export function Think({
     );
   }
 
-  const body = bodyOf(docText(), section);
-  /** More text than the panel shows at first: it fades out, with Show more under it. */
-  const long = body.split("\n").length > 6 || body.length > 400;
   return (
     <div className={`think think-home${dropOver ? " think-drop" : ""}`} {...dropProps()}>
       {nameEditing ? (
@@ -2278,59 +2264,7 @@ export function Think({
           ))}
         </h2>
       )}
-      {/* Beside the map, the box's text: the map shows only names. Beside the page it would repeat the page. */}
-      {view === "map" ? (
-        <>
-          <div
-            className={`think-text${long ? " long" : ""}${showText ? " open" : ""}`}
-            onFocus={() => {
-              setTextFocused(true);
-            }}
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget)) setTextFocused(false);
-            }}
-            // The whole field takes a click, not only the lines already typed.
-            onClick={(e) => {
-              if (!(e.target as HTMLElement).closest(".cm-content"))
-                e.currentTarget.querySelector<HTMLElement>(".cm-content")?.focus();
-            }}
-          >
-            {docPath && page() ? (
-              <SectionEditor
-                key={`${section.path.join("\u0000")}#${String(section.ordinal)}`}
-                page={page}
-                onOpenLink={onOpenLink}
-                notify={notify}
-                docPath={docPath}
-                section={section}
-                editable={writable}
-              />
-            ) : body ? (
-              <Markdown text={body} />
-            ) : (
-              <p className="quiet">No input description.</p>
-            )}
-          </div>
-          {long ? (
-            <button
-              type="button"
-              className="think-more"
-              // The text keeps the caret until the click says what to do.
-              onPointerDown={(e) => {
-                e.preventDefault();
-              }}
-              onClick={() => {
-                if (showText || textFocused) {
-                  setShowText(false);
-                  (document.activeElement as HTMLElement | null)?.blur();
-                } else setShowText(true);
-              }}
-            >
-              {showText || textFocused ? "Show less" : "Show more"}
-            </button>
-          ) : null}
-        </>
-      ) : null}
+      {/* A section's text is on the page, and in the card that opens over its box on the map. */}
       {/* What agents follow here first (feedback 2026-11-20 #11-18): no wrapper to open. */}
       {findings.length > 0 ? (
         <details className="think-inputs think-follows" open>

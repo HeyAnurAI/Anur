@@ -119,6 +119,9 @@ const marksOf = (
     ]),
   );
 
+/** How long the pointer rests on a box before its card opens: a rest, not a pass or a click. */
+const HOVER_MS = 1000;
+
 /** The key held with Z to undo, as this computer names it. */
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 /** The hover card's width with its edge, as `.map-peek` draws it. */
@@ -661,7 +664,7 @@ export function MapView({
     window.clearTimeout(peekTimer.current);
     peekTimer.current = window.setTimeout(() => {
       setPeek(i);
-    }, 450);
+    }, HOVER_MS);
   };
   const placeNew = useRef<{ path: string[]; at: Pos } | null>(null);
   /** The side each box under the title sits on in the mind map, so adding one moves no other. */
@@ -1541,6 +1544,12 @@ export function MapView({
   const onBoxDown = (e: React.PointerEvent, b: Box) => {
     // Control-click is a right-click: its menu, never a drag.
     if (e.button !== 0 || e.ctrlKey) return;
+    // A click isn't a rest: no card on its way, one from hovering goes, and none
+    // opens again until the pointer moves to another box.
+    window.clearTimeout(peekTimer.current);
+    peekWant.current =
+      (e.target as HTMLElement).closest<HTMLElement>("[data-peek]")?.dataset.peek ?? null;
+    if (!peekHeld.current) setPeek(null);
     clickedAt.current = Date.now();
     e.stopPropagation();
     setFocusBox(b.id);
@@ -3338,8 +3347,9 @@ export function MapView({
                         setOpenLinks(null);
                         if (l.doc)
                           window.dispatchEvent(
+                            // Always beside the map, in a new tab: the map stays where it was.
                             new CustomEvent("anur:open-path", {
-                              detail: { path: l.doc, heading: l.heading },
+                              detail: { path: l.doc, heading: l.heading, newTab: true },
                             }),
                           );
                       }}
@@ -3568,7 +3578,7 @@ export function MapView({
             ) : body ? (
               <Markdown text={body} />
             ) : (
-              <p className="quiet">No input description.</p>
+              <p className="quiet">Add notes</p>
             )}
           </div>
         );
