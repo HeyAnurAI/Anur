@@ -402,18 +402,8 @@ const marksArg = (section: object, description: string) => ({
       section,
       status: {
         type: "string",
-        enum: [
-          "none",
-          "pending",
-          "quarter",
-          "in_progress",
-          "three_quarters",
-          "done",
-          "blocked",
-          "cancelled",
-        ],
-        description:
-          "The section's status; none clears it. Progress: pending (not started), quarter (25%), in_progress (50%), three_quarters (75%), done.",
+        enum: ["none", "pending", "in_progress", "done", "blocked", "cancelled"],
+        description: "The section's status; none clears it.",
       },
       owner: {
         type: "string",

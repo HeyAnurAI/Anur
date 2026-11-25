@@ -45,39 +45,42 @@ export function PriorityMark({ priority }: { priority: SectionPriority }) {
 }
 
 /**
- * In the order people pick them, each with its key while the list is open:
- * progress as EdrawMind draws it, from Start to Done, then Blocked and Cancelled.
+ * In the order people pick them, each with its key while the list is open: the
+ * statuses Linear and most trackers use, Pending to Done, then Blocked and Cancelled.
  */
 export const STATUSES: readonly { id: SectionStatus; label: string; key: string }[] = [
-  { id: "pending", label: "Start", key: "1" },
-  { id: "quarter", label: "25%", key: "2" },
-  { id: "in_progress", label: "50%", key: "3" },
-  { id: "three_quarters", label: "75%", key: "4" },
-  { id: "done", label: "Done", key: "5" },
-  { id: "blocked", label: "Blocked", key: "6" },
-  { id: "cancelled", label: "Cancelled", key: "7" },
+  { id: "pending", label: "Pending", key: "1" },
+  { id: "in_progress", label: "In progress", key: "2" },
+  { id: "done", label: "Done", key: "3" },
+  { id: "blocked", label: "Blocked", key: "4" },
+  { id: "cancelled", label: "Cancelled", key: "5" },
 ];
 
-/** Where the progress steps end and Blocked and Cancelled begin, for the line between. */
+/** Where the steps toward Done end and Blocked and Cancelled begin, for the line between. */
 export const isProgress = (s: SectionStatus) => s !== "blocked" && s !== "cancelled";
 
-/** A progress step's ring, with a wedge of `d` filled from the top. */
-const ring = (wedge: string) =>
-  `<circle cx="8" cy="8" r="7.25" fill="var(--mark-step)"/><circle cx="8" cy="8" r="5.5" fill="#fff"/>${wedge}`;
+/** 25% and 75%, kept by marks set while progress had steps, read as In progress. */
+const shown = (s: SectionStatus): SectionStatus =>
+  s === "quarter" || s === "three_quarters" ? "in_progress" : s;
 
-export const statusLabel = (s: SectionStatus) => STATUSES.find((x) => x.id === s)?.label ?? s;
+export const statusLabel = (s: SectionStatus) =>
+  STATUSES.find((x) => x.id === shown(s))?.label ?? s;
+
+const IN_PROGRESS =
+  '<circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--mark-progress)" stroke-width="1.6"/><path d="M8 3.2a4.8 4.8 0 0 1 0 9.6z" fill="var(--mark-progress)"/>';
 
 /** Each status's icon, drawn in a 16×16 box, for the map and the page. */
 export const STATUS_SVG: Record<SectionStatus, string> = {
-  pending: ring('<path d="M6.7 5.3v5.4l4.3-2.7z" fill="var(--mark-step)"/>'),
-  quarter: ring('<path d="M8 8V3.6A4.4 4.4 0 0 1 12.4 8z" fill="var(--mark-step)"/>'),
-  in_progress: ring('<path d="M8 8V3.6A4.4 4.4 0 0 1 8 12.4z" fill="var(--mark-step)"/>'),
-  three_quarters: ring('<path d="M8 8V3.6A4.4 4.4 0 1 1 3.6 8z" fill="var(--mark-step)"/>'),
+  pending:
+    '<circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--mark-pending)" stroke-width="1.6" stroke-dasharray="2.4 2"/>',
+  in_progress: IN_PROGRESS,
+  quarter: IN_PROGRESS,
+  three_quarters: IN_PROGRESS,
   blocked:
     '<circle cx="8" cy="8" r="7" fill="var(--mark-blocked)"/><rect x="4" y="7" width="8" height="2" rx="1" fill="#fff"/>',
   cancelled:
     '<circle cx="8" cy="8" r="7" fill="var(--mark-cancelled)"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>',
-  done: '<circle cx="8" cy="8" r="7.25" fill="var(--mark-step)"/><path d="M4.8 8.2l2.2 2.2 4.2-4.6" stroke="#fff" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+  done: '<circle cx="8" cy="8" r="7" fill="var(--mark-done)"/><path d="M4.8 8.2l2.2 2.2 4.2-4.6" stroke="#fff" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
 };
 
 export function StatusIcon({ status }: { status: SectionStatus }) {
