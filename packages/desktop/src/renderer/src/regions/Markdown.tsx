@@ -1,13 +1,12 @@
 /**
  * Markdown as Think and the map show it: tables, lists, quotes and callouts, from an agent's reply or a section's text.
  */
-import { type SectionNode } from "@anur/core";
+import { sectionBody, type SectionNode } from "@anur/core";
 import { inlineRuns } from "../layout/inline-markdown.ts";
 
-/** A section's own text, without its heading line. */
+/** A section's own text, without its heading line; a bullet's, flush left. */
 export function bodyOf(text: string, s: SectionNode): string {
-  const from = s.headingRange ? s.headingRange.to : s.ownRange.from;
-  return text.slice(from, s.ownRange.to).trim();
+  return sectionBody(text, s);
 }
 
 /** A table row's cells; `\\|`, as in a wiki link's alias, stays in its cell. */

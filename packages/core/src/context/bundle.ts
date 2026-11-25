@@ -1,5 +1,6 @@
 import { formatPath, type Range } from "../sections/section.ts";
-import type { SectionTree } from "../sections/tree.ts";
+import { bulletBlock, bulletText, indentLines, sectionText } from "../sections/bullets.ts";
+import { DEEPEST_HEADING, isBullet, type SectionTree } from "../sections/tree.ts";
 
 /**
  * A thread's section bundle (task 3.4; Data Model, "What a person sees and
@@ -165,9 +166,7 @@ const slice = (text: string, r: Range) => text.slice(r.from, r.to).trim();
 /** A section's own text with its heading line taken off: the heading path already names it. */
 function bodyOf(text: string, tree: SectionTree, i: number): string {
   const s = tree.sections[i];
-  if (!s) return "";
-  const from = s.headingRange ? s.headingRange.to : s.ownRange.from;
-  return text.slice(from, s.ownRange.to).trim();
+  return s ? sectionText(text, tree, s) : "";
 }
 
 /** The first non-blank line of a section's body, without list or quote marks. */
@@ -221,7 +220,11 @@ export function buildBundle({
         kind: "section",
         label: section.path.at(-1) ?? "",
         detail: "this section, its text",
-        text: expandEmbeds(slice(text, section.subtreeRange), embeds),
+        // A bullet goes flush left, by its own lines: the last one's range runs on past the list.
+        text: expandEmbeds(
+          isBullet(section) ? bulletText(text, section) : slice(text, section.subtreeRange),
+          embeds,
+        ),
       });
     } else if (rule === "fetch-hint") {
       // Only the header changes; see below.
@@ -251,8 +254,15 @@ export function buildBundle({
           ? tree.sections
               .filter((node) => !own.has(node.index) && !above.has(node.index))
               .map((node) => {
-                const heading = `${"#".repeat(Math.min(6, Math.max(1, node.path.length)))} ${node.path.at(-1) ?? ""}`;
+                const name = node.path.at(-1) ?? "";
                 const body = expandEmbeds(bodyOf(text, tree, node.index), embeds);
+                // Past the sixth level a section is a bullet, set in a step for each level below it.
+                if (isBullet(node))
+                  return indentLines(
+                    bulletBlock(name, body),
+                    "  ".repeat(node.level - DEEPEST_HEADING - 1),
+                  );
+                const heading = `${"#".repeat(Math.min(6, Math.max(1, node.path.length)))} ${name}`;
                 return body ? `${heading}\n\n${body}` : heading;
               })
               .join("\n\n")
@@ -329,7 +339,7 @@ export function buildBundle({
     "",
     "Whenever the person has a choice to make, offer it with Anur's anur_offer_options tool instead of listing alternatives in your reply: two or more ways this section could read, or a decision such as a date, an approach or a fallback. One call per choice; several choices are several calls. A question that asks two things, such as who to target first and what to offer them, is two choices: two calls, each with its own `heading`, never one set of combined options. Each option is a short title and its text, without a heading. For a decision that isn't this section itself, give the call a `heading` naming it, such as \"Launch date\": the picked option goes under a subsection of that name, a new branch on the map. When they aren't alternatives but parts that can all belong, such as workstreams or sections of a plan, set `several`: the person adds any of them, each as its own subsection. The person sees the options as cards and on the map, and picks one. Your reply then says in a line or two which you'd pick and why; the cards carry the rest, so don't list the options, not even their titles. When you write parts into the doc yourself, give each its own subsection, a heading, never a bold item in a list: each heading is its own box on the map.",
     "",
-    "When the person is planning, or asks what you could do, and you see work worth doing later, such as drafting emails, filing issues or writing a spec, propose each with Anur's anur_propose_action tool instead of doing it: each shows on the map as a numbered step under its section, and Do it on the step, or on the section for all of them in order, starts it. When they ask you to do it now, do it.",
+    "When the person is planning, or asks what you could do, and you see work worth doing later, such as drafting emails, filing issues or writing a spec, propose each with Anur's anur_propose_action tool instead of doing it: each shows on the map as a numbered step under its section, and Execute on the step, or on the section for all of them in order, starts it. When they ask you to do it now, do it.",
     "",
     "Notes in this folder link to each other, as in Obsidian: when you write a note, link the notes it relates to with [[Note name]], or [[Note name#Heading]] for one section, by file name without .md. When you make several notes together, also make an overview note that links each of them, and link each back to it. Put a new note beside this doc, never in the attachments folder or a folder the person attached: those hold what people add. When you split or replace a page with others, repoint links to it and remove it with Anur's anur_remove_doc tool, so no stale copy stays. A CLAUDE.md in the folder that says otherwise wins.",
     "",

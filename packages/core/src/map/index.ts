@@ -11,6 +11,10 @@ export {
   MapMarksFile,
   SECTION_STATUSES,
   SectionStatus,
+  SECTION_PRIORITIES,
+  SectionPriority,
+  MARK_KEYS,
+  type MarkKey,
   mergeMarks,
   type SectionMarks,
 } from "./marks.ts";

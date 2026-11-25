@@ -18,6 +18,11 @@ export type MapNode = {
   parent: string | null;
   w: number;
   h: number;
+  /**
+   * Where lines meet it, down from its centre: 0 for a box, whose lines meet
+   * its middle; a text heading's underline runs along its foot.
+   */
+  line?: number;
 };
 
 export type Placed = {
@@ -42,10 +47,14 @@ export function boxSize(heading: string, firstLine: string): { w: number; h: num
   return { w, h: 14 + headingLines * 20 + bodyLines * 20 + (bodyLines ? 4 : 0) };
 }
 
-/** Between a box and the column of its children, in the mind map. */
-const GAP_DEPTH = 72;
-/** Between stacked siblings, in the mind map. */
-const GAP_STACK = 18;
+/**
+ * Between a box and the column of its children, in the mind map: room for the
+ * fold circle and the + on the box's line, then a short bend (2026-11-24,
+ * closer to EdrawMind's spacing; it was 72).
+ */
+const GAP_DEPTH = 52;
+/** Between stacked siblings, in the mind map (2026-11-24, as EdrawMind's; it was 18). */
+const GAP_STACK = 8;
 
 /**
  * The sides the title's children keep in the next mind map (30.35): each its
@@ -123,10 +132,21 @@ export function mindLayout(
   const place = (n: MapNode, side: -1 | 1, edge: number, cy: number) => {
     const cx = edge + (side * n.w) / 2;
     placed.set(n.id, { id: n.id, x: cx, y: cy, w: n.w, h: n.h, side });
-    column(children.get(n.id) ?? [], side, cx + (side * n.w) / 2 + side * GAP_DEPTH, cy);
+    column(
+      children.get(n.id) ?? [],
+      side,
+      cx + (side * n.w) / 2 + side * GAP_DEPTH,
+      cy + (n.line ?? 0),
+    );
   };
-  const column = (kids: readonly MapNode[], side: -1 | 1, edge: number, cy: number) => {
-    let top = cy - stack(kids) / 2;
+  /**
+   * A parent's children, stacked about the height its line leaves at, `at`:
+   * by where their own lines meet them, so a box's one text child sits with
+   * its underline level with the box's line and the line between runs straight.
+   */
+  const column = (kids: readonly MapNode[], side: -1 | 1, edge: number, at: number) => {
+    const lines = kids.reduce((sum, k) => sum + (k.line ?? 0), 0) / Math.max(1, kids.length);
+    let top = at - lines - stack(kids) / 2;
     for (const k of kids) {
       const h = height.get(k.id) ?? k.h;
       place(k, side, edge, top + h / 2);

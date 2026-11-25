@@ -51,13 +51,13 @@ export const Section = z
     source: SectionSource,
     /** Heading texts from the title down to this section, title first. */
     path: z.array(z.string()).min(1),
-    /** Heading level, 1 to 6; the title section is 1. */
-    level: z.int().min(1).max(6),
+    /** Heading level, 1 to 6; the title section is 1. Past 6 the section is a bullet, a level deeper each time. */
+    level: z.int().min(1),
     /** Position among siblings with the same heading text, from 0; used only when minting IDs. */
     ordinal: z.int().nonnegative(),
     /** Position among all siblings, from 0. */
     order: z.int().nonnegative(),
-    /** The heading line itself; null for a title section with no H1, which starts at the top of the text. */
+    /** The heading line itself, or the bullet's first line; null for a title section with no H1, which starts at the top of the text. */
     headingRange: Range.nullable(),
     /** From the heading to the first subheading. */
     ownRange: Range,

@@ -25,4 +25,19 @@ describe("map marks", () => {
     ]);
     expect(merged).toEqual({});
   });
+
+  it("keeps a priority, newest first, beside status and owner", () => {
+    const merged = mergeMarks([
+      file("dev1", {
+        s1: {
+          priority: { at: at(1), value: "high" },
+          owner: { at: at(3), value: "duy" },
+        },
+      }),
+      file("dev2", {
+        s1: { priority: { at: at(2), value: "low" } },
+      }),
+    ]);
+    expect(merged).toEqual({ s1: { owner: "duy", priority: "low" } });
+  });
 });

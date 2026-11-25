@@ -12,7 +12,7 @@ import { createUpdateFlow, SetupError, type Found, type UpdateDeps } from "./upd
  * automatic installs on (the default) a new version downloads quietly; off,
  * Anur only says one is available. Anur Dev never updates.
  */
-export const FEED_URL = "https://spaces.hianur.com/";
+export const FEED_URL = "https://apps.heyanur.ai/";
 /** Windows' own feed, beside the installer heyanur.ai offers: `latest.yml` and each version's file. */
 export const WINDOWS_FEED_URL = "https://apps.heyanur.ai/windows/";
 /** Where a system's updates are published. */

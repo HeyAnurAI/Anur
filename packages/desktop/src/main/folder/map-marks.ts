@@ -4,10 +4,10 @@ import {
   ANUR_DIR,
   MapMarksFile,
   anurPaths,
+  MARK_KEYS,
   mergeMarks,
   type DocId,
   type SectionMarks,
-  type SectionStatus,
 } from "@anur/core";
 import { writeFileAtomic } from "../../vault/anur-folder.ts";
 import { readFile } from "../../vault/anur-copy.ts";
@@ -46,11 +46,11 @@ export class MapMarks {
     return mergeMarks(files.filter((f): f is MapMarksFile => f !== null));
   }
 
-  /** A section's status or owner, set here now; null clears it for everyone. */
+  /** A section's marks, set here now; null clears one for everyone, a mark left out stays. */
   async set(
     doc: DocId,
     section: string,
-    mark: { status?: SectionStatus | null; owner?: string | null },
+    mark: { [K in keyof SectionMarks]?: SectionMarks[K] | null | undefined },
   ): Promise<void> {
     const file = path.join(this.folder, ANUR_DIR, anurPaths.marks(doc, this.device));
     let sections: MapMarksFile["sections"] = {};
@@ -62,11 +62,9 @@ export class MapMarks {
     }
     const at = new Date().toISOString();
     const had = sections[section] ?? {};
-    sections[section] = {
-      ...had,
-      ...(mark.status !== undefined ? { status: { at, value: mark.status } } : {}),
-      ...(mark.owner !== undefined ? { owner: { at, value: mark.owner } } : {}),
-    };
+    const next: Record<string, unknown> = { ...had };
+    for (const k of MARK_KEYS) if (mark[k] !== undefined) next[k] = { at, value: mark[k] };
+    sections[section] = next;
     const out = MapMarksFile.parse({ v: 1, dev: this.device, sections });
     await mkdir(path.dirname(file), { recursive: true });
     await writeFileAtomic(file, `${JSON.stringify(out, null, 1)}\n`);

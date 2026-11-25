@@ -212,9 +212,6 @@ const senders = trustedSenders(rendererUrl);
 // Checks run in a throwaway profile.
 const isRelease = app.isPackaged && app.getName() === "Anur";
 app.setName(isRelease ? "Anur" : "Anur Dev");
-// Chromium's own guess that a window is covered (MacWebContentsOcclusion) marked Anur's
-// windows hidden while macOS showed them, so clicks drew nothing for seconds: go by macOS.
-app.commandLine.appendSwitch("disable-features", "MacWebContentsOcclusion");
 const sharedProfile = path.join(app.getPath("appData"), "Anur Desktop");
 /** A check run's own profile, deleted when it quits; none when checks share one. */
 const throwawayProfile =
@@ -2224,7 +2221,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       };
     });
   },
-  "map:mark": async ({ path: doc, text, section, status, owner }, { webContentsId }) => {
+  "map:mark": async ({ path: doc, text, section, ...mark }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const ids = folder ? versionsFor(folder) : null;
     if (!folder || folder.mode !== "writable" || !ids || !device || !folder.docs.includes(doc))
@@ -2233,10 +2230,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
       const at = await ids.locate(doc, text);
       if (!at?.ids.some((x) => x === section)) return { ok: false };
-      await new MapMarks(homeDir(folder.path, ids, doc), me).set(at.doc, section, {
-        ...(status !== undefined ? { status } : {}),
-        ...(owner !== undefined ? { owner } : {}),
-      });
+      await new MapMarks(homeDir(folder.path, ids, doc), me).set(at.doc, section, mark);
       return { ok: true };
     });
   },
@@ -2852,6 +2846,9 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
       webSecurity: true,
       spellcheck: true,
+      // Chromium missed macOS showing a window again: its page stayed hidden, drew
+      // nothing and clicks waited for a focus change. Always drawn, it never goes hidden.
+      backgroundThrottling: false,
     },
   });
   const id = win.webContents.id;
@@ -2932,7 +2929,8 @@ function windowState(win: BrowserWindow): string {
   const yes = (b: boolean) => (b ? "yes" : "no");
   return [
     `window ${String(win.webContents.id)} (${win.getTitle()})`,
-    `focused ${yes(win.isFocused())}, visible ${yes(win.isVisible())}, minimised ${yes(win.isMinimized())}`,
+    // Electron's shown: not hidden or minimised. Whether macOS had it visible is in its own log.
+    `focused ${yes(win.isFocused())}, shown ${yes(win.isVisible())}, minimised ${yes(win.isMinimized())}`,
     `display ${String(all.findIndex((d) => d.id === shown.id) + 1)} of ${String(all.length)} at ${String(shown.displayFrequency)} Hz`,
     `front window ${String(BrowserWindow.getFocusedWindow()?.webContents.id ?? "none")}`,
     `GPU process ${gpu ? `${String(Math.round(gpu.cpu.percentCPUUsage))}% CPU` : "not found"}`,

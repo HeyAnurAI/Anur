@@ -16,7 +16,7 @@ describe("update errors", () => {
 
 describe("where updates are", () => {
   it("is each system's own place: the Mac's beside its DMG, Windows' beside its installer", () => {
-    expect(feedFor("darwin")).toBe("https://spaces.hianur.com/");
+    expect(feedFor("darwin")).toBe("https://apps.heyanur.ai/");
     expect(feedFor("win32")).toBe("https://apps.heyanur.ai/windows/");
   });
 });

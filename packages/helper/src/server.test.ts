@@ -2,7 +2,7 @@
  * Anur Connect's helper, the Swift binary itself, driven as the page drives it,
  * with a fake `claude`. macOS only: it's skipped elsewhere.
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
@@ -49,6 +49,10 @@ beforeAll(() => {
     `#!${process.execPath}\nimport(${JSON.stringify(path.join(pkg, "src", "fake-claude.mjs"))});\n`,
   );
   chmodSync(path.join(build, "claude"), 0o755);
+  // A stand-in for the login shell too: the helper starts $SHELL before every
+  // agent step, and the person's own takes as long as their dotfiles do.
+  writeFileSync(path.join(build, "shell"), `#!/bin/sh\nexec /bin/sh -c "$2"\n`);
+  chmodSync(path.join(build, "shell"), 0o755);
 }, 300_000);
 afterAll(() => {
   if (build) rmSync(build, { recursive: true, force: true });
@@ -57,6 +61,9 @@ afterAll(() => {
 const undo: (() => void)[] = [];
 afterEach(() => {
   for (const f of undo.splice(0).reverse()) f();
+  // Every fake `claude` this run started, by its own path: killing the helper
+  // leaves its agents running, and a test that hangs one never ends it.
+  if (build) spawnSync("pkill", ["-KILL", "-f", path.join(build, "claude")]);
 });
 
 type Event = { event: string; [k: string]: unknown };
@@ -70,6 +77,7 @@ async function setup(mode: string, env: Record<string, string> = {}) {
     env: {
       ...process.env,
       ...env,
+      SHELL: path.join(build, "shell"),
       ANUR_SHARED: path.join(build, "shared.json"),
       ANUR_CLAUDE: path.join(build, "claude"),
       ANUR_FAKE: dir,

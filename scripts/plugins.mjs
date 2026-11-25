@@ -84,7 +84,7 @@ export async function buildFeed(out) {
   return plugins;
 }
 
-const SITE = "https://spaces.hianur.com/plugins/";
+const SITE = "https://apps.heyanur.ai/plugins/";
 
 const newer = (a, b) => {
   const pa = a.split(".").map(Number);

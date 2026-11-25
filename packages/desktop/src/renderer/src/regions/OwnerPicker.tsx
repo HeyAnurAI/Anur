@@ -32,9 +32,6 @@ export function OwnerPicker({
   const [at, setAt] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
   const taken = new Set(ordered.map((p) => p.icon));
-  const [icon, setIcon] = useState<PersonIcon>(
-    () => PERSON_ICONS.find((i) => !taken.has(i)) ?? "fox",
-  );
 
   const q = query.trim().toLowerCase();
   const found = ordered.filter(
@@ -57,45 +54,14 @@ export function OwnerPicker({
 
   if (adding !== null)
     return (
-      <div className="map-owner-add">
-        <h4>Add someone</h4>
-        <div className="map-owner-add-row">
-          <IconMark icon={icon} />
-          <input
-            autoFocus
-            value={adding}
-            placeholder="Their name"
-            aria-label="Their name"
-            onChange={(e) => {
-              setAdding(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter" && adding.trim()) onAdd(adding.trim(), icon);
-              if (e.key === "Escape") setAdding(null);
-            }}
-          />
-        </div>
-        <div className="map-owner-icons" role="radiogroup" aria-label="Their icon">
-          {PERSON_ICONS.map((i) => (
-            <button
-              key={i}
-              type="button"
-              role="radio"
-              aria-checked={icon === i}
-              aria-label={ICON_LOOK[i].label}
-              title={ICON_LOOK[i].label}
-              className={taken.has(i) ? "taken" : ""}
-              onClick={(e) => {
-                e.stopPropagation();
-                setIcon(i);
-              }}
-            >
-              <IconMark icon={i} />
-            </button>
-          ))}
-        </div>
-      </div>
+      <AddPerson
+        name={adding}
+        taken={taken}
+        onAdd={onAdd}
+        onCancel={() => {
+          setAdding(null);
+        }}
+      />
     );
 
   return (
@@ -180,5 +146,68 @@ export function OwnerPicker({
         ),
       )}
     </>
+  );
+}
+
+/**
+ * Adding someone by name, with an icon to pick (owners mock): the box's owner
+ * picker and the Style tab's Person row both use it. Icons people already
+ * have are dimmed, and the first free one is picked to start.
+ */
+export function AddPerson({
+  name: start,
+  taken,
+  onAdd,
+  onCancel,
+}: {
+  name: string;
+  taken: ReadonlySet<PersonIcon>;
+  onAdd: (name: string, icon: PersonIcon) => void;
+  onCancel: () => void;
+}) {
+  const [adding, setAdding] = useState(start);
+  const [icon, setIcon] = useState<PersonIcon>(
+    () => PERSON_ICONS.find((i) => !taken.has(i)) ?? "fox",
+  );
+  return (
+    <div className="map-owner-add">
+      <h4>Add someone</h4>
+      <div className="map-owner-add-row">
+        <IconMark icon={icon} />
+        <input
+          autoFocus
+          value={adding}
+          placeholder="Their name"
+          aria-label="Their name"
+          onChange={(e) => {
+            setAdding(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter" && adding.trim()) onAdd(adding.trim(), icon);
+            if (e.key === "Escape") onCancel();
+          }}
+        />
+      </div>
+      <div className="map-owner-icons" role="radiogroup" aria-label="Their icon">
+        {PERSON_ICONS.map((i) => (
+          <button
+            key={i}
+            type="button"
+            role="radio"
+            aria-checked={icon === i}
+            aria-label={ICON_LOOK[i].label}
+            title={ICON_LOOK[i].label}
+            className={taken.has(i) ? "taken" : ""}
+            onClick={(e) => {
+              e.stopPropagation();
+              setIcon(i);
+            }}
+          >
+            <IconMark icon={i} />
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

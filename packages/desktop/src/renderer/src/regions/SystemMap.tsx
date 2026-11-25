@@ -6,6 +6,8 @@ import {
   type MapLine,
   type MapNode,
 } from "../layout/system-map.ts";
+import { dotsAt } from "../layout/map-dots.ts";
+import { zoomAfter } from "../layout/map-zoom.ts";
 import { endName, type SystemEdge, type SystemSection } from "../layout/system-levels.ts";
 import { SystemIcon } from "../icons/system/index.tsx";
 
@@ -161,7 +163,7 @@ export function SystemMap({
           const r = el.getBoundingClientRect();
           const px = e.clientX - r.left;
           const py = e.clientY - r.top;
-          const z = Math.min(2.5, Math.max(0.2, v.z * Math.exp(-e.deltaY * 0.01)));
+          const z = zoomAfter(v.z, e.deltaY, e.ctrlKey);
           return { x: px - ((px - v.x) / v.z) * z, y: py - ((py - v.y) / v.z) * z, z };
         }
         return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };
@@ -295,6 +297,7 @@ export function SystemMap({
     <div
       ref={host}
       className="map system-map"
+      style={dotsAt(v)}
       role="figure"
       aria-label="The system's repos and the calls between them"
       onPointerDown={onBackgroundDown}

@@ -12,5 +12,5 @@ export type AwsConfig = {
 export const AWS_CONFIG: AwsConfig = {
   region: "us-east-1",
   identityPoolId: "us-east-1:8ac9264e-5202-4667-8253-0d1910ef3459",
-  guestApiUrl: "https://fa5vugyfda.execute-api.us-east-1.amazonaws.com/prod",
+  guestApiUrl: "https://api.heyanur.ai/guest",
 };

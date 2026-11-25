@@ -82,11 +82,14 @@ describe("the section record", () => {
     expect(Section.safeParse(title).success).toBe(true);
   });
 
+  it("takes a level past six: a bullet, where Markdown has no heading", () => {
+    expect(Section.safeParse({ ...retry, level: 7 }).success).toBe(true);
+  });
+
   it.each([
     ["an empty id", { id: "" }],
     ["an empty path", { path: [] }],
     ["level 0", { level: 0 }],
-    ["level 7", { level: 7 }],
     ["a negative ordinal", { ordinal: -1 }],
     ["a fractional order", { order: 1.5 }],
     ["a backwards range", { ownRange: { from: 10, to: 5 } }],

@@ -51,7 +51,7 @@ Once per computer, first: `aws sso login --profile pioneerinvesting` (`ANUR_WIN_
 
 ## Where it goes
 
-- Bucket `anur-releases` in the aws-anur account (516737685507), private; CloudFront `EVKBSGJARHF1U` reads it and serves it at `spaces.hianur.com` (DNS for hianur.com is at Hostinger: `spaces` is a CNAME to `do7t8q39ulre5.cloudfront.net`; the certificate is in ACM us-east-1). Older installs use the CloudFront address, which still works.
-- `https://spaces.hianur.com/apps/Anur.dmg`: always the newest; the link to share. `…/Anur.dmg` at the root is the same file, kept for links sent before.
+- Bucket `anur-releases` in the aws-anur account (516737685507), private; CloudFront `EVKBSGJARHF1U` reads it and serves it at `apps.heyanur.ai` (zone `heyanur.ai` in Route 53 in the same account; the certificate, in ACM us-east-1, also covers the old `spaces.hianur.com`). Installs from 0.1.68 on read updates and plugins from `apps.heyanur.ai`; older ones still read `spaces.hianur.com` (a CNAME at Hostinger to `do7t8q39ulre5.cloudfront.net`), which must stay until they've updated.
+- `https://apps.heyanur.ai/mac/Anur.dmg`: always the newest; the link to share, beside `windows/AnurSetup.exe`. `apps/Anur.dmg` and `Anur.dmg` at the root are the same file, kept for links sent before.
 - `…/Anur-<version>-universal.dmg`: that version, kept.
 - `…/latest-mac.yml`: the feed Anur checks on launch, every 4 hours, and on Anur → Check for Updates…. A version waiting for its restart is checked against the feed every 30 minutes and again on Restart (up to 2 seconds), and replaced by a newer one, so one restart lands on the newest. With Install updates automatically on (the default, in Settings → General), updates download quietly, the status bar offers Restart to update, and an update not restarted for installs on quit; off, Anur says one is available and downloads when asked. On, Anur also restarts by itself when nobody could notice (`quiet-restart.ts`).

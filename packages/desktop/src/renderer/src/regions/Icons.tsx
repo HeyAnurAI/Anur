@@ -116,6 +116,20 @@ export const CloseIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Undo: an arrow turning back. */
+export const UndoIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5.5 3.5L2.75 6.25 5.5 9M2.75 6.25h6.5a3.75 3.75 0 010 7.5H6.5" />
+  </Svg>
+);
+
+/** Redo: the same arrow, turning forward. */
+export const RedoIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M10.5 3.5l2.75 2.75L10.5 9M13.25 6.25h-6.5a3.75 3.75 0 000 7.5H9.5" />
+  </Svg>
+);
+
 /** Collapse all: two chevrons folding toward the middle. */
 export const CollapseAllIcon = (p: IconProps) => (
   <Svg {...p}>
@@ -163,5 +177,27 @@ export const AnurIcon = (p: IconProps) => (
       fill="currentColor"
       stroke="none"
     />
+  </Svg>
+);
+
+export const TrashIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M2.75 4.25h10.5M6.25 4.25V2.75h3.5v1.5M4 4.25l.6 8.6a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9l.6-8.6M6.75 7v4M9.25 7v4" />
+  </Svg>
+);
+
+/** A mind map: a box with lines out to two more. */
+export const MapViewIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="1.75" y="6" width="5" height="4" rx="1" />
+    <path d="M6.75 8h1.5c1 0 1.5-.5 1.5-1.5v-1c0-1 .5-1.5 1.5-1.5h1M8.25 8c1 0 1.5.5 1.5 1.5v1c0 1 .5 1.5 1.5 1.5h1" />
+  </Svg>
+);
+
+/** A page of text. */
+export const PageViewIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 1.75h5.5l2.75 2.75v9.75H4z" />
+    <path d="M6 7h4.5M6 9.5h4.5M6 12h3" />
   </Svg>
 );

@@ -16,6 +16,7 @@ import type { PreviewView, ThreadView } from "../../../shared/ipc-contract.ts";
 import type { BoxStatus } from "./box-status.ts";
 import { changeSummary } from "./change-summary.ts";
 import { offsetsOf } from "./map-moves.ts";
+import { lineY } from "./map-lines.ts";
 import { sidesSeen, withNames } from "./map-sides.ts";
 import { actionWaits } from "../regions/action-waits.ts";
 import type { Marks } from "./marks.tsx";
@@ -58,7 +59,7 @@ export type Box = {
   };
   /** A step's place in its section's plan, from 1. */
   step?: number;
-  /** A section's latest Do it or Fact-check, shown as one mark on its box. */
+  /** A section's latest Execute or Fact-check, shown as one mark on its box. */
   run?: {
     state: ActionState;
     purpose: "build" | "check";
@@ -82,7 +83,7 @@ export type Box = {
   shifted?: boolean;
   /** A heading below the first level: text on its line, not a box. */
   textual?: boolean;
-  /** A section with something under it: folded or not, and how much folding hides. */
+  /** A section with something under it: folded or not, and how many sit right under it. */
   branch?: { folded: boolean; hidden: number };
   /** A heading's status and its owner (map marks). */
   marks?: Marks;
@@ -133,6 +134,8 @@ let labelProbe: HTMLSpanElement | null = null;
  */
 export const OWNER_ROOM = 22 + 8;
 export const STATUS_ROOM = 16 + 8;
+/** A priority flag, left of a heading's name with its owner and status, with the head's 8px gap. */
+export const LOOK_ROOM = 16 + 8;
 /** A section box's name as drawn: measured in the app's font, else about 7.4px a letter. */
 const nameWidth = (heading: string, title: boolean) => {
   const guess = Math.round(heading.length * (title ? 8.8 : 7.4));
@@ -171,6 +174,8 @@ export const sectionSize = (
 
 /** A text heading's height: its name on the line, as Miro's are. */
 export const TEXT_H = 26;
+/** Where a text heading's line meets it, down from its centre: its underline, as `lineY` has it. */
+const TEXT_LINE = lineY({ x: 0, y: 0, w: 0, h: TEXT_H, textual: true });
 /** A text heading's width: its name at 13px medium, and its links badge. */
 export const textWidth = (heading: string, links: number) => {
   const badge = links > 0 ? 52 : 0;
@@ -185,7 +190,7 @@ export const textWidth = (heading: string, links: number) => {
 export type ActionState = "planned" | "running" | "needs" | "done" | "failed" | "stopped";
 
 /**
- * Whether a section's run shows a mark of its own. A Do it sets the box's
+ * Whether a section's run shows a mark of its own. An Execute sets the box's
  * status instead; only a run waiting on the person, or a Fact-check that
  * found something, shows beside it.
  */
@@ -295,8 +300,8 @@ export function mapBoxes({
       const source = here.find((x) => x.id === from);
       return source ? 1 + depth(source, new Set([...seen, t.id])) : 0;
     };
-    // Steps a thread proposed for this section, numbered, each its own box: Do it
-    // on one runs it, Do it on the section runs them in order.
+    // Steps a thread proposed for this section, numbered, each its own box: Execute
+    // on one runs it, Execute on the section runs them in order.
     const stepRuns = new Set<string>();
     let step = 0;
     // Numbered in the order they were proposed: the oldest thread's first.
@@ -332,7 +337,7 @@ export function mapBoxes({
           },
         });
       }
-    // The section's own Do it and Fact-check: the latest shows as one mark on its box.
+    // The section's own Execute and Fact-check: the latest shows as one mark on its box.
     let run: ThreadView | undefined;
     for (const t of [...here].sort((a, b) => depth(a) - depth(b))) {
       const tid = `t:${t.id}`;
@@ -464,7 +469,7 @@ export function mapBoxes({
                   x.path.at(-1)?.trim().toLowerCase() === name,
               )
             : undefined;
-        // A Do it's thread isn't drawn as a label: its
+        // An Execute's thread isn't drawn as a label: its
         // choices still need a line of their own, or they scatter round the section.
         const isRun = Boolean(t.purpose && t.action);
         if (home) {
@@ -577,8 +582,8 @@ export function mapBoxes({
       const eid = `p:${p.thread}`;
       // The change itself ("£5 → £2.99"), not the section's opening words (17.2).
       const firstLine = changeSummary(
-        plainText(withoutHeading(docText().slice(s.ownRange.from, s.ownRange.to))),
-        plainText(withoutHeading(part.proposed)),
+        plainText(withoutHeading(docText().slice(s.ownRange.from, s.ownRange.to), s.path.at(-1))),
+        plainText(withoutHeading(part.proposed, s.path.at(-1))),
       );
       // Under its thread when the thread is on this section; else under the section it edits.
       const under = samePath(t.path, s.path) ? `t:${t.id}` : id;
@@ -595,7 +600,7 @@ export function mapBoxes({
         option: {
           id: eid,
           title: "Proposed edit",
-          text: withoutHeading(part.proposed).trim(),
+          text: withoutHeading(part.proposed, s.path.at(-1)).trim(),
         },
         heading: "Proposed edit",
         sub: firstLine,
@@ -704,8 +709,8 @@ export function mapBoxes({
     if ((i?.kind !== "section" && i?.kind !== "thread") || n.parent === null) continue;
     const under = below(n.id);
     if (under.length === 0) continue;
-    // What folding hides, counted as the person sees it: headings and choices.
-    const count = under.filter(
+    // What a folded one says it holds: the headings and choices right under it, not all below those.
+    const count = (kidsOf.get(n.id) ?? []).filter(
       (u) => info.get(u)?.kind === "section" || u.startsWith("o:") || u.startsWith("a:"),
     ).length;
     i.branch = { folded: folded.has(n.id), hidden: Math.max(1, count) };
@@ -717,10 +722,13 @@ export function mapBoxes({
     const i = info.get(n.id);
     const m = i?.kind === "section" && n.parent !== null ? marks[n.id] : undefined;
     const ran = runMark(i?.run);
-    if (!i || ((!m || (!m.status && !m.owner)) && !ran)) return n;
+    if (!i || ((!m || (!m.status && !m.owner && !m.priority)) && !ran)) return n;
     if (m) i.marks = m;
     const extra =
-      (m?.owner ? OWNER_ROOM : 0) + (m?.status ? STATUS_ROOM : 0) + (ran ? STATUS_ROOM : 0);
+      (m?.owner ? OWNER_ROOM : 0) +
+      (m?.priority ? LOOK_ROOM : 0) +
+      (m?.status ? STATUS_ROOM : 0) +
+      (ran ? STATUS_ROOM : 0);
     markW.set(n.id, extra);
     return { ...n, w: n.w + extra };
   };
@@ -733,18 +741,28 @@ export function mapBoxes({
       // A step too, numbered, with room for its state's mark.
       if (i?.kind === "action" && i.step) {
         i.textual = true;
-        return { ...n, w: textWidth(`${String(i.step)}. ${i.heading}`, 0) + 22, h: TEXT_H };
+        return {
+          ...n,
+          w: textWidth(`${String(i.step)}. ${i.heading}`, 0) + 22,
+          h: TEXT_H,
+          line: TEXT_LINE,
+        };
       }
       if (i?.kind === "option" && i.option && !i.fold) {
         i.textual = true;
         // Being explored: a spinner before its name takes room too.
-        return { ...n, w: textWidth(i.option.title, 0) + (i.exploring ? 20 : 0), h: TEXT_H };
+        return {
+          ...n,
+          w: textWidth(i.option.title, 0) + (i.exploring ? 20 : 0),
+          h: TEXT_H,
+          line: TEXT_LINE,
+        };
       }
       const level = i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 : 0;
       if (!i || level < 2) return n;
       i.textual = true;
       const w = textWidth(i.heading, i.outLinks?.length ?? 0) + (markW.get(n.id) ?? 0);
-      return { ...n, w, h: TEXT_H };
+      return { ...n, w, h: TEXT_H, line: TEXT_LINE };
     });
   const placed = mindLayout(visible, sides);
   const out: Box[] = [];

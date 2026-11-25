@@ -7,6 +7,13 @@
   --mark-blocked: #d6453d;
   --mark-cancelled: #a9a39a;
   --mark-done: #2e9b5f;
+  /* Progress from Start to Done, in EdrawMind's blue. */
+  --mark-step: #2f7fe6;
+  /* A priority's dot, as Living Map colours them. */
+  --mark-one-thing: #8246c6;
+  --mark-high: #c52e3b;
+  --mark-medium: #d9a400;
+  --mark-low: #0075af;
 }
 
 /* The page's font (Settings → Appearance): a serif close to Claude's by default. */
@@ -178,6 +185,33 @@ button {
   cursor: default;
 }
 
+/* Map or Page in the tab bar: the side showing is a dark pill, each with its icon, so the
+   switch is seen at a glance (Duy, 2026-11-24: grey on grey, people would miss it). */
+.view-switch {
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.view-switch .segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  color: var(--slate);
+  font-weight: 500;
+}
+
+.view-switch .segment:hover:not(.selected, :disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.view-switch .segment.selected {
+  background: var(--ink);
+  color: var(--sheet);
+  font-weight: 600;
+}
+
 .ask-button {
   border: 1px solid var(--rule);
   border-radius: 8px;
@@ -259,13 +293,6 @@ button {
   }
 }
 
-.peek-edge {
-  grid-area: left;
-  position: relative;
-  width: 6px;
-  z-index: 29;
-}
-
 /* The same for the section panel, from under the right rail. */
 .right-sidebar.peek {
   position: relative;
@@ -286,7 +313,7 @@ button {
   }
 }
 
-/* The right rail: the section panel's edge, left out when it closes; it slides out from under it. */
+/* The web map's right rail (the Mac app has none): the section panel's edge, left out when it closes. */
 .right-rail {
   grid-area: rail;
   position: relative;
@@ -404,8 +431,62 @@ button {
 
 .path-actions {
   display: flex;
+  align-items: center;
   gap: 2px;
   margin-left: auto;
+}
+
+/* Preview or Source, a switch named on both sides beside the header's icon buttons. */
+.path-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--graphite);
+  font: 12px var(--font-ui);
+  cursor: pointer;
+}
+
+.path-switch:hover {
+  background: var(--hover);
+}
+
+/* The side showing now. */
+.path-switch .on {
+  color: var(--ink);
+}
+
+.path-switch-track {
+  position: relative;
+  width: 24px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--ink);
+}
+
+.path-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--sheet);
+  transition: transform 120ms ease;
+}
+
+.path-switch[aria-checked="true"] .path-switch-knob {
+  transform: translateX(10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .path-switch-knob {
+    transition: none;
+  }
 }
 
 /* The page's column: a comfortable line, without wasting the width. */
@@ -461,6 +542,30 @@ button {
 
 .status-spacer {
   flex: 1;
+}
+
+/* The agent's mark at the bottom bar's right end: it opens or hides the right panel. */
+.status-panel {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+
+.status-panel:hover,
+.status-panel.pressed {
+  background: var(--hover);
+}
+
+.status-panel svg,
+.status-panel img {
+  width: 14px;
+  height: 14px;
 }
 
 .dot {
@@ -927,22 +1032,6 @@ body.resizing * {
   margin: 0 -8px;
   padding: 0;
   list-style: none;
-}
-
-.status-button {
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
-  padding: 2px 6px;
-  margin: 0 -6px;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.status-button:hover {
-  background: var(--hover);
-  color: var(--ink);
 }
 
 /* A change made outside Anur, with Undo (2.17). */
@@ -1565,8 +1654,12 @@ body.resizing * {
 }
 
 .think-text {
-  max-height: 8.5em;
-  overflow: hidden;
+  /* Room to type in from the start; its bottom edge drags to give more or less. */
+  flex: none;
+  min-height: 7.5em;
+  cursor: text;
+  overflow: auto;
+  resize: vertical;
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--paper);
@@ -1574,6 +1667,11 @@ body.resizing * {
   font-family: var(--font-doc);
   font-size: 14px;
   line-height: 1.5;
+}
+
+/* Long text stops short and fades out at the bottom until it's opened or typed in. */
+.think-text.long {
+  max-height: 14em;
   mask-image: linear-gradient(to bottom, #000 70%, transparent);
 }
 
@@ -2736,17 +2834,68 @@ body.resizing * {
   min-height: 0;
   overflow: hidden;
   outline: none;
-  cursor: grab;
-  /* Warm paper with faint dots, so boxes and lines lead. */
+  /*
+   * Warm paper with dots that are part of the map: they move as it is panned
+   * and grow as it is zoomed (the view sets --map-zoom and where they start),
+   * so the surface is felt to move, as on Living Map.
+   */
+  --dot-gap: calc(20px * var(--map-zoom, 1));
   background-color: var(--canvas);
-  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
-  background-size: 20px 20px;
+  background-image: radial-gradient(
+    circle,
+    var(--canvas-dot) calc(1px * var(--map-zoom, 1)),
+    transparent calc(1.3px * var(--map-zoom, 1))
+  );
+  background-size: var(--dot-gap) var(--dot-gap);
   touch-action: none;
   user-select: none;
 }
 
-.map:active {
+/* Settings → Appearance → Map background: None leaves plain paper behind both maps. */
+:root[data-map-background="none"] .map {
+  background-image: none;
+}
+
+/* Space held: a drag moves the map; without it, a drag on empty map draws a selection box. */
+.map.space-pan {
+  cursor: grab;
+}
+
+.map.space-pan:active {
   cursor: grabbing;
+}
+
+/* The right button held: the map is in the hand from the press, whatever is under the
+   pointer. It has to win over every part's own pointer, the + beside a box included. */
+.map.right-pan,
+.map.right-pan * {
+  cursor: grabbing !important;
+}
+
+/* The selection box dragged out on empty map: the sections it touches are picked together. */
+.map-marquee {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--blue);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* On the copy that follows the pointer: how many sections move together. */
+.map-carried-count {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: var(--blue);
+  color: var(--sheet);
+  font: 600 11px/18px var(--font-ui);
+  text-align: center;
 }
 
 .map-world {
@@ -2774,10 +2923,10 @@ body.resizing * {
   stroke-linecap: round;
 }
 
-/* A dragged box's line to the box it would go under. */
+/* From the box a dragged section would go under to where it would land. */
 .map-edge.joining {
-  stroke: var(--accent);
-  stroke-width: 2.5;
+  stroke: var(--green);
+  stroke-width: 3;
 }
 
 .map-edge.thread {
@@ -2828,10 +2977,10 @@ body.resizing * {
   outline: none;
 }
 
-/* The box a dragged one would go under. */
+/* The box a dragged section would go under. */
 .map-box.drop-into {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 4px var(--accent-wash);
+  outline: 3px solid var(--green);
+  outline-offset: 3px;
 }
 
 /* Cut with ⌘X, until ⌘V puts it somewhere. */
@@ -2846,22 +2995,39 @@ body.resizing * {
   z-index: 4;
 }
 
-/* Where a dragged box would go under another: a dashed copy in that slot. */
-.map-box.ghost {
-  border: 1.5px dashed var(--accent);
-  background: color-mix(in srgb, var(--accent-wash) 60%, var(--sheet));
+/* Where a dragged section would land: a box its size, or a thin slot among the boxes there. */
+.map-landing {
+  position: absolute;
+  box-sizing: border-box;
+  border: 3px solid var(--green);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--green) 34%, var(--sheet));
   pointer-events: none;
   z-index: 3;
 }
 
-/* The dragged box while its copy shows where it'll go. */
-.map-box.faded {
-  opacity: 0.12;
+.map-landing.slot {
+  border-radius: 8px;
 }
 
-/* No Do it or Fact-check on a box being dragged. */
-.map-box.dragging .map-acts {
-  display: none;
+/* A section being dragged stays where it is, marked, with all under it, until let go. */
+.map-box.drag-source {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  background: var(--blue-wash);
+}
+
+/* Its copy, following the pointer; out of the way once the green marker shows where it lands. */
+.map-box.carried {
+  border: 2px solid var(--blue);
+  opacity: 0.75;
+  cursor: grabbing;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.map-box.carried.landing {
+  opacity: 0;
 }
 
 /* The dragged branch's lines, above the other boxes until it's dropped. */
@@ -2950,6 +3116,75 @@ body.resizing * {
   outline: none;
 }
 
+/* A box's name being typed: the field is as wide as the name, and the box grows with it, over its neighbours. */
+.map-box .map-rename {
+  flex: 1 0 auto;
+  min-width: 2ch;
+  max-width: 560px;
+  field-sizing: content;
+}
+
+.map-box.renaming {
+  z-index: 4;
+}
+
+/* A command typed in a box's name: a pill beside the name, run by the name's Enter. */
+.map-run-pill {
+  flex: none;
+  align-self: center;
+  padding: 0 8px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent-wash);
+  color: var(--accent);
+  font: 500 12px/1.6 var(--font-ui);
+  cursor: pointer;
+}
+
+/* "/" typed in a box's name: the commands, under the box, the first one picked by Enter or Tab. */
+.map-run-offer {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: 320px;
+  margin-top: 6px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 10px 28px var(--shadow);
+  cursor: default;
+}
+
+.map-run-offer-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: 600 13px/1.4 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.map-run-offer-item.on,
+.map-run-offer-item:hover {
+  background: var(--hover);
+}
+
+.map-run-offer-detail {
+  color: var(--graphite);
+  font-weight: 400;
+  font-size: 12px;
+}
+
 .map-add {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -2990,6 +3225,23 @@ body.resizing * {
 
 .map-tools {
   right: 12px;
+}
+
+/* Undo and redo, in the middle under the map: the arrows alone, their keys said on hover. */
+.map-tools.map-history {
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 2px;
+  padding: 4px 6px;
+}
+
+.map-history .map-tool {
+  display: grid;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  place-items: center;
 }
 
 .map-legend span {
@@ -3111,59 +3363,6 @@ body.resizing * {
   color: var(--amber);
 }
 
-/* The map's keys (mock 8): in full once, then just the keys until hovered. */
-.map-keys {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--sheet);
-  font: 12px var(--font-ui);
-  color: var(--graphite);
-  cursor: default;
-}
-
-.map-keys > span {
-  display: flex;
-  align-items: center;
-}
-
-.map-keys kbd {
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--hover);
-  color: var(--ink);
-  font:
-    11px ui-monospace,
-    "SF Mono",
-    Menlo,
-    monospace;
-}
-
-.map-keys-what {
-  max-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  transition: max-width 160ms ease;
-}
-
-.map-keys.open .map-keys-what,
-.map-keys:hover .map-keys-what {
-  max-width: 160px;
-  margin-left: 5px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .map-keys-what {
-    transition: none;
-  }
-}
-
 /* What a key just did to the doc. */
 .map-note {
   position: absolute;
@@ -3183,7 +3382,7 @@ body.resizing * {
   position: absolute;
   z-index: 3;
   width: 340px;
-  max-height: 320px;
+  max-height: 420px;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 12px 14px;
@@ -3206,7 +3405,7 @@ body.resizing * {
   font-weight: 600;
 }
 
-/* Start a new thread, in a section's hover card (30.37): quiet until hovered. */
+/* Start a new thread, in a section's card (30.37). */
 .map-peek-new {
   flex: none;
   border: 0;
@@ -3228,7 +3427,12 @@ body.resizing * {
 }
 
 /* A section's text in its hover card: a faint tint says it can be typed in; a ring while it is. */
+/* Room for a few lines from the start; its bottom edge drags to give more or less. */
 .map-peek-edit {
+  min-height: 6.5em;
+  max-height: 18em;
+  overflow: auto;
+  resize: vertical;
   margin: 0 -6px;
   padding: 4px 6px;
   border-radius: 6px;
@@ -4382,13 +4586,14 @@ body.resizing * {
 }
 
 /* A section's links to other docs (8.6): one badge, a list on a click. */
+/* White with a darker edge, so it reads on the map's paper as well as in a box. */
 .map-linkcount {
   flex: none;
   padding: 1px 7px;
-  border: 1px solid var(--accent-wash);
+  border: 1px solid var(--map-title-rule);
   border-radius: 10px;
-  background: var(--paper);
-  color: var(--accent);
+  background: var(--sheet);
+  color: var(--ink);
   font: 600 11.5px/16px var(--font-ui);
   cursor: pointer;
 }
@@ -6993,9 +7198,9 @@ button.file-card-name:hover {
 }
 
 /*
- * Use and Explore on a choice, Build and Check on a section (30.32): a
- * toolbar on the box's top edge. A choice shows it while hovered or picked;
- * a section only while hovered, since one is always selected.
+ * Use and Explore on a choice, Execute and Skip on a step (30.32): a toolbar
+ * on its top edge, shown while it is hovered or picked. A section has none:
+ * its Execute and Fact-check are in its chat.
  */
 .map-acts {
   position: absolute;
@@ -7013,36 +7218,26 @@ button.file-card-name:hover {
 }
 
 .map-option:hover > .map-acts,
-.map-option.selected > .map-acts,
-.map-box:hover > .map-acts {
+.map-option.selected > .map-acts {
   display: flex;
 }
 
-/* Away from the middle, where the box's card opens: on the left side, from the box's right edge. */
-.map-box.left > .map-acts {
-  right: 12px;
-  left: auto;
-}
-
-/* A text heading is one line tall: the toolbar sits clear above it, not on its words. */
-.map-box.textual > .map-acts {
-  left: 0;
-  transform: translateY(calc(-100% - 4px));
-}
-
-/* The gap between them stays part of the heading, so the pointer reaches the toolbar. */
-.map-box.textual > .map-acts::after {
+/* A section's box, clicked: Execute and Fact-check float above it with room between, as Miro's toolbar does. */
+.map-box-tools {
   position: absolute;
-  top: 100%;
-  right: 0;
-  left: 0;
-  height: 8px;
-  content: "";
-}
-
-.map-box.textual.left > .map-acts {
-  right: 0;
-  left: auto;
+  bottom: 100%;
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 14%, transparent);
+  transform: translateX(-50%);
+  cursor: default;
 }
 
 .map-act {
@@ -7135,14 +7330,18 @@ button.file-card-name:hover {
   background: var(--sheet);
 }
 
-/* Think's top line stops short of the rail's mark, with the gap its own buttons keep. */
-.right-main .think-head {
+/* On the web map, Think's top line stops short of the rail's mark, with the gap its own
+   buttons keep. The Mac app has no rail: its panel's toggle is in the bottom bar. */
+body:has(.right-rail) .right-main .think-head {
   padding-right: 44px;
 }
 
 .right-main .think-home > .think-section:first-child {
   /* On the line of the mark, as a thread's title is. */
   margin-top: 2px;
+}
+
+body:has(.right-rail) .right-main .think-home > .think-section:first-child {
   padding-right: 28px;
 }
 
@@ -7353,13 +7552,15 @@ button.file-card-name:hover {
   content: "";
 }
 
-/* Map marks: owner's on a heading left of its name, its status right of it. */
+/* Map marks: a heading's owner, status and priority, all left of its name, as EdrawMind sets them. */
 .map-box .map-box-head {
   align-items: center;
 }
 
 .map-mark {
+  display: inline-flex;
   flex: none;
+  align-self: center;
   padding: 0;
   border: 0;
   background: none;
@@ -7555,27 +7756,28 @@ button.file-card-name:hover {
   font: 600 10px/14px var(--font-ui);
   transform: translate(-50%, -50%);
   cursor: pointer;
-  opacity: 0;
-  transition: opacity 120ms;
 }
 
-.map:hover .map-branch-fold,
-.map-branch-fold.shut,
-.map-branch-fold:focus-visible {
-  opacity: 1;
-}
-
+/* Folded, it is the count of what it hides, filled so a closed branch reads at a glance. */
 .map-branch-fold.shut {
   min-width: 20px;
   height: 20px;
+  border-color: var(--ink);
   border-radius: 10px;
+  background: var(--ink);
+  color: var(--sheet);
   line-height: 18px;
-  color: var(--ink);
 }
 
 .map-branch-fold:hover {
   border-color: var(--ink);
   color: var(--ink);
+}
+
+.map-branch-fold.shut:hover {
+  border-color: var(--graphite);
+  background: var(--graphite);
+  color: var(--sheet);
 }
 
 /* The doc's own box, the map's anchor: white like the rest, its name larger and bolder. */
@@ -7707,16 +7909,6 @@ button.file-card-name:hover {
 
 .think-offer-name:hover {
   text-decoration: underline;
-}
-
-/* A section's link count shows on hover only, never on every box at once (30.44). */
-.map .map-box .map-linkcount {
-  visibility: hidden;
-}
-
-.map .map-box:hover .map-linkcount,
-.map .map-linkcount.open {
-  visibility: visible;
 }
 
 /* A box whose list of links is open sits above its neighbours, so the list isn't covered (30.44). */
@@ -8155,15 +8347,230 @@ button.file-card-name:hover {
   opacity: 1;
 }
 
+/*
+ * − then +, side by side on the line out of the box: the fold circle nearest
+ * the box, the + just past it, where the lines to what is under it part. A box
+ * with nothing under it has only the +, in the nearer place.
+ */
 .map .map-handle.map-plus.right {
-  left: calc(100% + 12px);
+  left: calc(100% + 14px);
 }
 
 .map .map-handle.map-plus.left {
-  left: -12px;
+  left: -14px;
+}
+
+.map .map-box.has-branch .map-handle.map-plus.right {
+  left: calc(100% + 34px);
+}
+
+.map .map-box.has-branch .map-handle.map-plus.left {
+  left: -34px;
+}
+
+/* On a text heading the line is its underline. */
+.map .map-box.textual .map-handle.map-plus {
+  top: calc(100% - 0.5px);
+}
+
+/* It stays a moment after the pointer leaves the box, long enough to reach it. */
+.map .map-handle.map-plus {
+  transition: opacity 0.1s 0.4s;
+}
+
+.map .map-box:hover .map-handle.map-plus {
+  transition-delay: 0s;
 }
 
 .map .map-handle.map-plus:hover {
   background: var(--blue);
   transform: translate(-50%, -50%) scale(1.15);
+}
+
+/* A box's priority, a white flag on a disc of its colour, left of its name after its status. */
+.map-look {
+  display: inline-grid;
+  flex: none;
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+}
+
+.map-look svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.map-look.priority {
+  border-radius: 50%;
+  background: var(--look);
+}
+
+.map-look.priority[data-priority="one-thing"] {
+  --look: var(--mark-one-thing);
+}
+
+.map-look.priority[data-priority="high"] {
+  --look: var(--mark-high);
+}
+
+.map-look.priority[data-priority="medium"] {
+  --look: var(--mark-medium);
+}
+
+.map-look.priority[data-priority="low"] {
+  --look: var(--mark-low);
+}
+
+/* In the Status list, the line between progress and Blocked or Cancelled. */
+.map-mark-line {
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+/* The trash row at a mark list's foot: it takes the mark off. */
+.map-mark-pick .map-mark-remove {
+  color: var(--slate);
+}
+
+.map-mark-pick .map-mark-remove .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* On the map, the right-hand panel's tabs: Claude (the box's text and chats) and Style. */
+.panel-tabs {
+  position: sticky;
+  top: -16px;
+  z-index: 5;
+  display: flex;
+  gap: 4px;
+  margin: -16px -16px 8px;
+  padding: 10px 16px 0;
+  border-bottom: 1px solid var(--rule);
+  background: var(--sheet);
+}
+
+.panel-tabs button {
+  margin-bottom: -1px;
+  padding: 6px 10px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--graphite);
+  font: 500 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.panel-tabs button:hover {
+  color: var(--ink);
+}
+
+.panel-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+}
+
+/* The chat stays mounted under Style, so a draft or an open chat is there on the way back. */
+.panel-tabs.style-on ~ .think {
+  display: none;
+}
+
+/* Under the tabs, the chat's own head sticks below them, not over them. */
+.panel-tabs ~ .think .think-head {
+  top: 25px;
+  margin-top: -8px;
+}
+
+/* The Style tab: a person, a status and a priority for the picked boxes. */
+.style-panel {
+  display: flex;
+  flex-direction: column;
+  font: 13px var(--font-ui);
+  color: var(--ink);
+}
+
+.style-panel h3 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.style-target {
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--slate);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.style-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.style-choice {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 32px;
+  height: 32px;
+  justify-content: center;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.style-choice:hover {
+  background: var(--hover);
+}
+
+.style-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.style-add {
+  color: var(--graphite);
+  font-size: 16px;
+}
+
+.style-panel .map-owner-add {
+  width: auto;
+  margin-top: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+.style-panel .map-owner-add h4 {
+  margin: 6px 6px 2px;
+}
+
+.style-panel .map-owner-icons button {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.style-panel .map-owner-icons button.taken {
+  opacity: 0.4;
+}
+
+.style-panel .map-owner-icons button[aria-checked="true"] {
+  background: var(--hover);
+  opacity: 1;
+  outline: 1.5px solid var(--accent);
 }

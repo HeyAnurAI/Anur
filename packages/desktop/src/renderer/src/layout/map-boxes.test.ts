@@ -296,11 +296,12 @@ describe("text headings and folding", () => {
     expect(named(all, "Drinks One")?.h).toBe(26);
   });
 
-  it("hides what's under a folded branch and counts it", () => {
+  it("hides what's under a folded branch, and counts those right under it", () => {
     const all = draw(new Set([food]));
-    expect(named(all, "Food")?.branch).toEqual({ folded: true, hidden: 24 });
+    // Six headings sit right under Food; the eighteen under those aren't counted.
+    expect(named(all, "Food")?.branch).toEqual({ folded: true, hidden: 6 });
     expect(named(all, "Drinks")).toBeUndefined();
-    expect(named(draw(), "Food")?.branch).toEqual({ folded: false, hidden: 24 });
+    expect(named(draw(), "Food")?.branch).toEqual({ folded: false, hidden: 6 });
   });
 
   it("keeps every branch on its side whether text, folded or not", () => {
@@ -359,6 +360,16 @@ describe("a heading's status and owner", () => {
     expect(marked?.marks).toEqual({ status: "done", owner: "harshit" });
     // The owner's 22px ring and the 16px status icon, each with the 8px gap before it.
     expect((marked?.w ?? 0) - (plain?.w ?? 0)).toBe(54);
+  });
+
+  it("makes room for a priority flag after its name", () => {
+    const plain = boxes().find((b) => b.id === pricing);
+    const marked = boxes({ marks: { [pricing]: { priority: "high" } } }).find(
+      (b) => b.id === pricing,
+    );
+    expect(marked?.marks).toEqual({ priority: "high" });
+    // A 16px flag with the 8px gap before it.
+    expect((marked?.w ?? 0) - (plain?.w ?? 0)).toBe(24);
   });
 
   it("never marks the title", () => {

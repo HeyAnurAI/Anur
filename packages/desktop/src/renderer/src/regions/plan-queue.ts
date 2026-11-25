@@ -3,7 +3,7 @@ import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import { actionWaits } from "./action-waits.ts";
 
 /**
- * A plan run in order (Run all, or Do it on a section with
+ * A plan run in order (Run all, or Execute on a section with
  * planned actions): each action starts when the one before it is done.
  */
 export type Step = { thread: string; action: string };
@@ -104,7 +104,7 @@ export const runStep = (s: Step) => {
 };
 
 /**
- * What a planned step offers now, the same on the map and in its chat: Do it,
+ * What a planned step offers now, the same on the map and in its chat: Execute,
  * Next while the step before it in a plan runs, or why it waits (30.26).
  */
 export function stepNow(

@@ -1,5 +1,14 @@
 import type { EditorState, TransactionSpec } from "@codemirror/state";
-import type { SectionNode } from "@anur/core";
+import {
+  DEEPEST_HEADING,
+  bulletAppendEdit,
+  bulletBlock,
+  bulletBodyEdit,
+  bulletInsertEdit,
+  bulletRenameEdit,
+  sectionBody,
+  type SectionNode,
+} from "@anur/core";
 import { sectionsOf } from "./sections.ts";
 
 /** Where a section's text sits in the page, for Think's section editor. */
@@ -36,6 +45,51 @@ export function bodyRange(
   return body ? { from: start + lead, to: start + lead + body.length } : { from: start, to: start };
 }
 
+/** The edit that clears a heading's own text; null when it has no place. */
+function bodyEdit(
+  state: EditorState,
+  fileName: string,
+  section: SectionNode,
+): { from: number; to: number; insert: string } | null {
+  const r = bodyRange(state, fileName, section);
+  return r && { from: r.from, to: r.to, insert: "" };
+}
+
+/** A reply's text added at the end of a section's own text. */
+export function appendToSection(
+  main: { state: EditorState; dispatch: (spec: TransactionSpec) => void },
+  node: SectionNode,
+  text: string,
+): void {
+  const bullet = bulletAppendEdit(main.state.doc.toString(), node, text);
+  if (bullet) {
+    main.dispatch({ changes: bullet, userEvent: "input.use-reply" });
+    return;
+  }
+  const at = node.ownRange.to;
+  const before = main.state.doc.sliceString(Math.max(0, at - 2), at);
+  const lead = before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+  const bullets = node.level === DEEPEST_HEADING && at < node.subtreeRange.to;
+  main.dispatch({
+    // Before the bullets under a level-six heading, a blank line keeps the text its own paragraph.
+    changes: {
+      from: at,
+      insert: `${lead}${text.trim()}\n${bullets ? "\n" : ""}`,
+    },
+    userEvent: "input.use-reply",
+  });
+}
+
+/**
+ * A section named `title` with `text`, as it is written inside the text of a
+ * new section under `section`: a heading one level deeper, or a bullet where
+ * Markdown has no heading that deep.
+ */
+export function nestedSection(section: SectionNode, title: string, text: string): string {
+  if (section.level + 2 > DEEPEST_HEADING) return bulletBlock(title, text);
+  return `${"#".repeat(Math.max(3, section.level + 2))} ${title}\n\n${text.trim()}`;
+}
+
 /** Rename a section on the page: only its heading's words change, never its level or marks. */
 export function renameSection(
   main: { state: EditorState; dispatch: (spec: TransactionSpec) => void },
@@ -45,7 +99,14 @@ export function renameSection(
 ): boolean {
   const s = sectionNow(main.state, fileName, section);
   const h = s?.headingRange;
-  if (!h) return false;
+  if (!s || !h) return false;
+  // A bullet: its words change, its mark and any checkbox stay.
+  const bullet = bulletRenameEdit(main.state.doc.toString(), s, name);
+  if (bullet) {
+    if (s.path.at(-1) === name) return false;
+    main.dispatch({ changes: bullet, userEvent: "input.rename" });
+    return true;
+  }
   const line = main.state.doc.sliceString(h.from, h.to);
   const atx = /^(\s{0,3}#{1,6}[ \t]+)(.*?)([ \t]+#+[ \t]*)?$/.exec(line.split("\n")[0] ?? "");
   const [from, to] = atx
@@ -74,7 +135,40 @@ export function putOption(
   const s = sectionNow(main.state, fileName, section);
   if (!s) return false;
   const text = option.text.trim();
-  const level = Math.min(6, Math.max(2, s.level + 1));
+  const doc = main.state.doc.toString();
+  // Past the sixth level a section is a bullet (core's bullets.ts): its text and what goes under it sit behind its mark.
+  if (s.level >= DEEPEST_HEADING) {
+    const tree = sectionsOf(main.state, fileName);
+    if (how === "subsection") {
+      const add = bulletInsertEdit(doc, tree, s.index, bulletBlock(option.title, text));
+      if (add) main.dispatch({ changes: add, userEvent: "input.option" });
+      return !!add;
+    }
+    if (how === "beside") {
+      // The pick's text moves under its own name, the new one after it.
+      const own = picked ? sectionBody(doc, s) : "";
+      const add = bulletInsertEdit(
+        doc,
+        tree,
+        s.index,
+        own && picked
+          ? `${bulletBlock(picked.title, own)}\n${bulletBlock(option.title, text)}`
+          : bulletBlock(option.title, text),
+      );
+      if (!add) return false;
+      const emptied = own
+        ? (bulletBodyEdit(doc, s, "") ?? bodyEdit(main.state, fileName, s))
+        : null;
+      main.dispatch({ changes: emptied ? [emptied, add] : add, userEvent: "input.option" });
+      return true;
+    }
+    const bullet = bulletBodyEdit(doc, s, text);
+    if (bullet) {
+      main.dispatch({ changes: bullet, userEvent: "input.option" });
+      return true;
+    }
+  }
+  const level = Math.min(DEEPEST_HEADING, Math.max(2, s.level + 1));
   const hashes = "#".repeat(level);
   // A second option beside the pick: each is its own subsection, the pick's
   // text moving under its name in place, the new one after everything else.

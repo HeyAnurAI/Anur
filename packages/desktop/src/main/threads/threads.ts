@@ -40,6 +40,7 @@ import {
   type PreviewPart,
   type KnownThreadLine,
   type SectionId,
+  bulletBodyEdit,
 } from "@anur/core";
 import type {
   EventPayload,
@@ -185,7 +186,7 @@ export type ThreadDeps = {
   emit: (event: EventPayload<"thread:event">) => void;
   /** A doc's previews changed, so the page shows them again. */
   previewsChanged: (rel: string) => void;
-  /** A doc's map marks changed here (a Do it set its box's status), so the map reads them again. */
+  /** A doc's map marks changed here (an Execute set its box's status), so the map reads them again. */
   marksChanged?: (rel: string) => void;
   /** The agent new threads run on, from settings. */
   defaultAgent: () => AgentId;
@@ -994,7 +995,7 @@ export class Threads {
     // An action: Anur writes what it asks for; the person's words ride along.
     const note = message === "-" ? "" : message.trim();
     const shown = purpose
-      ? `${purpose === "build" ? "Do it" : "Fact-check"}${note ? `: ${note}` : ""}`
+      ? `${purpose === "build" ? "Execute" : "Fact-check"}${note ? `: ${note}` : ""}`
       : explore?.shown;
     if (purpose) message = actionPrompt(purpose, name, note);
     this.picked.set(thread, agent ?? this.d.defaultAgent());
@@ -1221,7 +1222,7 @@ export class Threads {
       if (purpose && first >= 0) {
         const m = said[first];
         const note =
-          m?.text.replace(/^((Build|Check) this section|Do it|Fact-check):? ?/, "") ?? "";
+          m?.text.replace(/^((Build|Check) this section|Do it|Execute|Fact-check):? ?/, "") ?? "";
         const name = at.tree.sections[index]?.path.at(-1) ?? "";
         if (m) said[first] = { ...m, text: actionPrompt(purpose, name, note) };
       }
@@ -2893,7 +2894,7 @@ export class Threads {
     });
     await this.refresh(live.rel, live.docText, thread);
     return {
-      text: "On the map as a numbered step under its section, with Do it. Nothing has run; say so if you mention it.",
+      text: "On the map as a numbered step under its section, with Execute. Nothing has run; say so if you mention it.",
     };
   }
 
@@ -3056,7 +3057,7 @@ export class Threads {
   }
 
   /**
-   * A Do it sets its box's status, the field a person sets by hand: In progress
+   * An Execute sets its box's status, the field a person sets by hand: In progress
    * while it works, Done once it and the box's other steps are done, Blocked if
    * it failed. Fact-checks and plain threads leave it alone.
    */
@@ -3097,7 +3098,7 @@ export class Threads {
       await new MapMarks(this.homeDirOf(doc), this.d.device).set(doc, begun.section, { status });
       this.d.marksChanged?.(rel);
     } catch (e: unknown) {
-      console.error("Anur couldn't set the box's status for its Do it:", e);
+      console.error("Anur couldn't set the box's status for its Execute:", e);
     }
   }
 
@@ -3189,7 +3190,11 @@ export class Threads {
     if (!s) return null;
     const from = s.headingRange ? s.headingRange.to : s.ownRange.from;
     const rest = text.slice(s.ownRange.to);
-    const proposed = `${text.slice(0, from)}${s.headingRange ? "\n\n" : ""}${body.trim()}\n${rest ? `\n${rest.replace(/^\n+/, "")}` : ""}`;
+    // A bullet's text sits behind its mark, or it would end the list it is in.
+    const bullet = bulletBodyEdit(text, s, body);
+    const proposed = bullet
+      ? `${text.slice(0, bullet.from)}${bullet.insert}${text.slice(bullet.to)}`
+      : `${text.slice(0, from)}${s.headingRange ? "\n\n" : ""}${body.trim()}\n${rest ? `\n${rest.replace(/^\n+/, "")}` : ""}`;
     const parts = previewParts(text, proposed, Threads.spans(at));
     if (parts.length === 0) return s.path.join(" > ");
     const existing = (await this.previews.read(at.doc, thread))?.parts ?? [];

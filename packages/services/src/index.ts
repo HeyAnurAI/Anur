@@ -17,3 +17,7 @@ export {
   type ReportResult,
   type Reports,
 } from "./reports/reports.ts";
+export { WAITLIST_CONFIG, type WaitlistConfig } from "./waitlist/config.ts";
+export { createWaitlistService, type WaitlistService } from "./waitlist/waitlist-service.ts";
+export type { CheckLinkRequest, JoinWaitlistRequest } from "./waitlist/request.ts";
+export type { CheckLinkResponse, JoinWaitlistResponse } from "./waitlist/response.ts";

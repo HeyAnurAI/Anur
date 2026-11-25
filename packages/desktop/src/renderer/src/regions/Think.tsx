@@ -30,7 +30,12 @@ import { useFeatures } from "../features.ts";
 import { formatTokens } from "../layout/tokens.ts";
 import { SectionEditor } from "../editor/section-editor.tsx";
 import type { ClickedLink } from "../editor/link-click.ts";
-import { putOption, renameSection } from "../editor/section-range.ts";
+import {
+  appendToSection,
+  nestedSection,
+  putOption,
+  renameSection,
+} from "../editor/section-range.ts";
 import type { EditorView } from "@codemirror/view";
 import { actionWaits } from "./action-waits.ts";
 import { bodyOf, Markdown } from "./Markdown.tsx";
@@ -44,7 +49,7 @@ import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
 import {
   type ThreadState,
-  DO_TIP,
+  EXECUTE_TIP,
   FACT_TIP,
   GroupedThreads,
   PURPOSE,
@@ -832,7 +837,7 @@ export function Think({
   );
 
   /**
-   * Do it on a step a thread proposed: a Build on its section,
+   * Execute on a step a thread proposed: a Build on its section,
    * with what the proposal said to do, in the mode picked for new threads.
    */
   /** Actions started here: a second Run before the first shows as run doesn't start another. */
@@ -890,7 +895,7 @@ export function Think({
       if (!ok) planQueue.set([]);
     });
   }, [queue, threads, runAction]);
-  /** Do it: a section with planned actions runs them in order; else a Build as before. */
+  /** Execute: a section with planned actions runs them in order; else a Build as before. */
   const build = useCallback(
     (on?: { index: number; path: string[] }) => {
       const at = on ?? section;
@@ -901,7 +906,7 @@ export function Think({
     [section, threads, start],
   );
 
-  // Start a new thread pressed in a section's hover card on the map (30.37): the map selected it; its box to type in is ready.
+  // Start a new thread pressed in a section's card on the map (30.37): the map selected it; its box to type in is ready.
   useEffect(() => {
     const on = () => {
       setOpen(null);
@@ -931,7 +936,7 @@ export function Think({
     };
   }, [tree, start, build]);
 
-  // Do it pressed on a step on the map.
+  // Execute pressed on a step on the map.
   useEffect(() => {
     const onRun = (e: Event) => {
       const { thread, action } = (e as CustomEvent<{ thread: string; action: string }>).detail;
@@ -1039,7 +1044,6 @@ export function Think({
           samePath(x.path.slice(0, section.path.length), section.path) &&
           x.path.at(-1)?.trim().toLowerCase() === parent.title.trim().toLowerCase(),
       );
-      const nested = "#".repeat(Math.min(6, section.path.length + 2));
       const ok = own
         ? putOption(main, docPath.split("/").pop() ?? docPath, own, option, "subsection")
         : putOption(
@@ -1048,7 +1052,7 @@ export function Think({
             section,
             {
               title: parent.title,
-              text: `${parent.text.trim()}\n\n${nested} ${option.title}\n\n${option.text.trim()}`,
+              text: `${parent.text.trim()}\n\n${nestedSection(section, option.title, option.text)}`,
             },
             "subsection",
           );
@@ -1079,7 +1083,6 @@ export function Think({
         )
         .sort((a, b) => a.path.length - b.path.length)[0];
       // Kept among several: its own subsection under the decision's, made with it if new.
-      const nested = "#".repeat(Math.min(6, section.path.length + 2));
       if (own) {
         node = own;
         mode = how === "subsection" ? "subsection" : how === "also" ? "beside" : "replace";
@@ -1087,7 +1090,7 @@ export function Think({
         put = {
           ...option,
           title: heading,
-          text: `${nested} ${option.title}\n\n${option.text.trim()}`,
+          text: nestedSection(section, option.title, option.text),
         };
         mode = "subsection";
       } else {
@@ -1178,13 +1181,7 @@ export function Think({
       setError("This chat's box is gone, so the reply has nowhere to go.");
       return;
     }
-    const at = node.ownRange.to;
-    const before = main.state.doc.sliceString(Math.max(0, at - 2), at);
-    const lead = before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
-    main.dispatch({
-      changes: { from: at, insert: `${lead}${text.trim()}\n` },
-      userEvent: "input.use-reply",
-    });
+    appendToSection(main, node, text);
     main.focus();
   };
 
@@ -2170,6 +2167,8 @@ export function Think({
   }
 
   const body = bodyOf(docText(), section);
+  /** More text than the panel shows at first: it fades out, with Show all its text under it. */
+  const long = body.split("\n").length > 6 || body.length > 400;
   return (
     <div className={`think think-home${dropOver ? " think-drop" : ""}`} {...dropProps()}>
       <h2
@@ -2202,9 +2201,17 @@ export function Think({
       >
         {section.path.at(-1)}
       </h2>
-      {SHOW_SECTION_TEXT ? (
+      {/* Beside the map, the box's text: the map shows only names. Beside the page it would repeat the page. */}
+      {view === "map" ? (
         <>
-          <div className={`think-text${showText ? " open" : ""}`}>
+          <div
+            className={`think-text${long ? " long" : ""}${showText ? " open" : ""}`}
+            // The whole field takes a click, not only the lines already typed.
+            onClick={(e) => {
+              if (!(e.target as HTMLElement).closest(".cm-content"))
+                e.currentTarget.querySelector<HTMLElement>(".cm-content")?.focus();
+            }}
+          >
             {docPath && page() ? (
               <SectionEditor
                 key={`${section.path.join("\u0000")}#${String(section.ordinal)}`}
@@ -2218,10 +2225,10 @@ export function Think({
             ) : body ? (
               <Markdown text={body} />
             ) : (
-              <p className="quiet">No text yet.</p>
+              <p className="quiet">No input description.</p>
             )}
           </div>
-          {body.split("\n").length > 6 || body.length > 400 ? (
+          {long ? (
             <button
               type="button"
               className="think-more"
@@ -2545,7 +2552,7 @@ export function Think({
             <button
               type="button"
               className="think-more"
-              title={`${DO_TIP}, in the mode picked below${buildMode ? ` (${buildMode})` : ""}`}
+              title={`${EXECUTE_TIP}, in the mode picked below${buildMode ? ` (${buildMode})` : ""}`}
               onClick={() => {
                 build();
               }}
@@ -2633,10 +2640,3 @@ const linkLabel = (doc: string, heading: string | null) =>
   [doc.replace(/\.md$/i, "").split("/").pop() ?? doc, ...(heading ? heading.split("#") : [])].join(
     " › ",
   );
-
-/**
- * Think's copy of the section's text, under its heading. Off for now: the
- * page shows the text, and hovering a map box shows it too. Kept, to turn
- * back on if it's missed.
- */
-const SHOW_SECTION_TEXT: boolean = false;

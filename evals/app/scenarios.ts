@@ -246,7 +246,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     name: "plans",
-    about: "Three planned steps run by Do it on their box, then a skipped one stays off the run",
+    about: "Three planned steps run by Execute on their box, then a skipped one stays off the run",
     async run(s, check) {
       await s.newThread("Launch steps");
       await s.ask(
@@ -260,7 +260,7 @@ export const SCENARIOS: readonly Scenario[] = [
         planned,
       );
       const docsBefore = (await s.docs()).length;
-      await s.press("Launch steps", "Do it");
+      await s.press("Launch steps", "Execute");
       await s.shot("running");
       const running = await s.win.evaluate(() =>
         [...document.querySelectorAll(".map-step .map-action-waits")].map((e) => e.textContent),
@@ -271,7 +271,7 @@ export const SCENARIOS: readonly Scenario[] = [
       check(
         "all-done",
         (await s.steps()).filter((p) => p.endsWith("· done")).length === 3,
-        "Do it on the box runs all three in turn",
+        "Execute on the box runs all three in turn",
         await s.steps(),
       );
       const made = (await s.docs()).length - docsBefore;
@@ -308,7 +308,7 @@ export const SCENARIOS: readonly Scenario[] = [
       const title = await s.win.evaluate(
         () => document.querySelector("aside.right-sidebar .think-title")?.textContent ?? "",
       );
-      check("opens-chat", /^Do it/.test(title), "Its first words open its chat", title);
+      check("opens-chat", /^Execute/.test(title), "Its first words open its chat", title);
       await s.win.mouse.move(5, 5);
       await s.win.locator(".map-box", { hasText: "Launch steps" }).first().hover();
       await s.win.waitForTimeout(1200);
@@ -325,14 +325,14 @@ export const SCENARIOS: readonly Scenario[] = [
       const skipped = await s.press("thank-you", "Skip");
       check("skip", skipped, "A step can be skipped from the map");
       const builds = (await s.threads()).filter((t) => t.purpose === "build").length;
-      await s.press("Launch steps", "Do it");
+      await s.press("Launch steps", "Execute");
       await s.idle();
       await s.shot("built");
       const after = (await s.threads()).filter((t) => t.purpose === "build");
       check(
         "only-kept",
         after.length === builds + 1,
-        "Do it runs only the step left, no free-form Build",
+        "Execute runs only the step left, no free-form Build",
         after.map((t) => t.title),
       );
       check(

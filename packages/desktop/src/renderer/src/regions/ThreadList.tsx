@@ -44,9 +44,9 @@ export function GroupedThreads({
   );
 }
 
-export const PURPOSE = { build: "Do it", check: "Fact-check" } as const;
+export const PURPOSE = { build: "Execute", check: "Fact-check" } as const;
 /** What each does, as their tooltips say. */
-export const DO_TIP = "The agent does what this box says, with its own tools";
+export const EXECUTE_TIP = "The agent does what this box says, with its own tools";
 export const FACT_TIP =
   "Checks what this box says against your notes and sources, changing nothing";
 

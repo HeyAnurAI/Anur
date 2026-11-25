@@ -87,7 +87,7 @@ export function changesFor(text: string, changes: readonly MapChange[]): Landed 
         const name = change.name.replace(/\s+/g, " ").trim();
         if (!name) return refuse("A box needs a name.");
         const path = addBox(fresh, at, name);
-        if (!path) return refuse("A map is six levels deep at most.");
+        if (!path) return refuse(`“${name}” couldn't be added there.`);
         const now = treeOf(state.doc.toString());
         const parent = now.sections[at];
         const made = parent?.children.at(-1);
