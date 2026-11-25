@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import map from "../regions/MapView.tsx?raw";
 
 vi.mock("../bridge.ts", () => ({ anur: { call: vi.fn(() => Promise.resolve({})) } }));
-const { asOneStep, changeMap, docHistory, redoStep, stepsIn, undoStep } =
+const { asOneStep, changeMap, chatDid, chatStepsIn, docHistory, redoStep, stepsIn, undoStep } =
   await import("./map-history.ts");
 type Step = ReturnType<typeof stepsIn>[number];
 
@@ -12,6 +12,7 @@ type Step = ReturnType<typeof stepsIn>[number];
 function page(doc = "# Plan\n") {
   let state = EditorState.create({ doc, extensions: docHistory() });
   const applied: Step[] = [];
+  const chat: { done: boolean; type: string }[] = [];
   const view = {
     get state() {
       return state;
@@ -20,12 +21,13 @@ function page(doc = "# Plan\n") {
       const tr = spec instanceof Transaction ? spec : state.update(spec);
       state = tr.state;
       applied.push(...stepsIn(tr));
+      chat.push(...chatStepsIn(tr).map((c) => ({ done: c.done, type: c.act.type })));
     },
   } as unknown as EditorView;
   const type = (text: string) => {
     view.dispatch({ changes: { from: state.doc.length, insert: text }, userEvent: "input.map" });
   };
-  return { view, applied, type, text: () => state.doc.toString() };
+  return { view, applied, chat, type, text: () => state.doc.toString() };
 }
 
 const mark = (after: string | null, before: string | null): Step => ({
@@ -88,6 +90,43 @@ describe("one history for the page and the map", () => {
     p.type("B\n");
     undoStep(p.view);
     expect(p.text()).toBe("# Plan\nA\n");
+  });
+});
+
+describe("the chat follows ⌘Z on what it landed", () => {
+  it("is told an option's use was taken back with its text, and done again on redo", () => {
+    const p = page();
+    asOneStep(p.view, () => {
+      p.type("Option text\n");
+      p.view.dispatch({
+        effects: chatDid({
+          type: "option",
+          thread: "t1",
+          path: "Plan.md",
+          option: "o1",
+          how: "replace",
+        }),
+      });
+    });
+    // The first doing is the chat's own: it isn't told again.
+    expect(p.chat).toEqual([]);
+    undoStep(p.view);
+    expect(p.text()).toBe("# Plan\n");
+    expect(p.chat).toEqual([{ done: false, type: "option" }]);
+    redoStep(p.view);
+    expect(p.text()).toBe("# Plan\nOption text\n");
+    expect(p.chat.at(-1)).toEqual({ done: true, type: "option" });
+  });
+
+  it("goes with an edit dispatched in the same transaction", () => {
+    const p = page();
+    p.view.dispatch({
+      changes: { from: 7, insert: "Applied\n" },
+      userEvent: "apply",
+      effects: chatDid({ type: "landed", thread: "t1", path: "Plan.md", section: ["Plan"] }),
+    });
+    undoStep(p.view);
+    expect(p.chat).toEqual([{ done: false, type: "landed" }]);
   });
 });
 

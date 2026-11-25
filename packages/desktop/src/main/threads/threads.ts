@@ -689,6 +689,10 @@ export class Threads {
         // Added beside the pick isn't the pick: only a use in its place is.
         if (l.how !== "also") usedAt.set(l.option, n);
       }
+      if (l.kind === "option-unused") {
+        used.delete(l.option);
+        usedAt.delete(l.option);
+      }
       if (l.kind === "option-explored") explored.add(l.option);
       if (l.kind === "option-skipped") {
         if (l.skipped) skipped.add(l.option);
@@ -2911,6 +2915,15 @@ export class Threads {
     const at = await this.d.locate(rel, text);
     if (!at) return false;
     await this.append(at.doc, thread, { kind: "option-used", option, how });
+    await this.refresh(rel, text, thread);
+    return true;
+  }
+
+  /** ⌘Z took back the use of an option: the thread shows it not picked. */
+  async unuseOption(rel: string, text: string, thread: string, option: string): Promise<boolean> {
+    const at = await this.d.locate(rel, text);
+    if (!at) return false;
+    await this.append(at.doc, thread, { kind: "option-unused", option });
     await this.refresh(rel, text, thread);
     return true;
   }

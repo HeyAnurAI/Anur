@@ -2770,6 +2770,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
       return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
     return t.exploreOption(rel, text, thread, option);
   },
+  "thread:unuse-option": async ({ thread, path: rel, text, option }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    return { ok: t ? await t.unuseOption(rel, text, thread, option) : false };
+  },
   "thread:use-option": async ({ thread, path: rel, text, option, how }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
