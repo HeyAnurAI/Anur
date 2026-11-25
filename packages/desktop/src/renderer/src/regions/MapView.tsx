@@ -1,10 +1,12 @@
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
 import { ServiceIcon, servicesUsed } from "../icons/services/index.tsx";
-import { ChevronDownIcon, RedoIcon, UndoIcon } from "./Icons.tsx";
+import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   FOLDER_DOC,
+  MARK_KEYS,
   samePath,
+  type MarkKey,
   type PersonIcon,
   type SectionNode,
   type SectionTree,
@@ -26,6 +28,9 @@ import {
   ownerOf,
   personKey,
   markPicked,
+  PriorityMark,
+  PRIORITIES,
+  isProgress,
   type Marks,
   type Person,
 } from "../layout/marks.tsx";
@@ -100,12 +105,12 @@ const HELD_MS = 600;
 
 /** Marks as `map:read` sends them, without the fields that aren't set. */
 const marksOf = (
-  raw: Record<string, { status?: Marks["status"] | undefined; owner?: string | undefined }>,
+  raw: Record<string, { [K in MarkKey]?: Marks[K] | undefined }>,
 ): Record<string, Marks> =>
   Object.fromEntries(
     Object.entries(raw).map(([id, m]) => [
       id,
-      { ...(m.status ? { status: m.status } : {}), ...(m.owner ? { owner: m.owner } : {}) },
+      Object.fromEntries(MARK_KEYS.flatMap((k) => (m[k] ? [[k, m[k]]] : []))) as Marks,
     ]),
   );
 
@@ -114,8 +119,15 @@ const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 /** The hover card's width with its edge, as `.map-peek` draws it. */
 const PEEK_W = 342;
 
-/** A change to a heading's status or owner; null clears it. */
-type MarkPatch = { status?: Marks["status"] | null; owner?: string | null };
+/** A change to a heading's marks; null clears one, one left out stays. */
+type MarkPatch = { [K in MarkKey]?: Marks[K] | null };
+
+/** What a mark change says in the map's note, as Undo would name it. */
+const markSays = (patch: MarkPatch) => {
+  const [k, v] = Object.entries(patch)[0] ?? ["status", null];
+  const name = { status: "Status", owner: "Owner", priority: "Priority" }[k as MarkKey];
+  return `${name}: ${typeof v === "string" ? v.replace(/[-_]/g, " ") : "none"}`;
+};
 
 /**
  * A thread label is drawn this far toward its box, so its words sit centred
@@ -302,7 +314,7 @@ export function MapView({
   const [people, setPeople] = useState<Person[]>([]);
   /** A mark's picker, open beside a box: status or owner. */
   const [markPick, setMarkPick] = useState<{
-    kind: "status" | "owner";
+    kind: "status" | "owner" | "priority";
     id: string;
   } | null>(null);
   /** Folds of made choices the person opened, to see the options passed over. */
@@ -367,39 +379,35 @@ export function MapView({
   const marksNow = useRef(marks);
   marksNow.current = marks;
   /** A status or owner, changed and kept, as one step ⌘Z takes back. */
+  /** One change to the marks of one box or several, as one step for ⌘Z. */
+  const setMarksOn = (ids: readonly string[], patch: MarkPatch) => {
+    const keys = MARK_KEYS.filter((k) => patch[k] !== undefined);
+    const items = ids.flatMap((id) => {
+      const was = marksNow.current?.[id] ?? {};
+      const before = Object.fromEntries(keys.map((k) => [k, was[k] ?? null])) as MarkPatch;
+      return keys.some((k) => (patch[k] ?? null) !== before[k])
+        ? [{ id, before, after: patch }]
+        : [];
+    });
+    if (!items.length) return;
+    record({ kind: "mark", items });
+    noteAction(markSays(patch));
+    for (const it of items) applyMark(it.id, patch);
+  };
   const setMark = (id: string, patch: MarkPatch) => {
-    const was = marksNow.current?.[id] ?? {};
-    const before: MarkPatch = {
-      ...(patch.status !== undefined ? { status: was.status ?? null } : {}),
-      ...(patch.owner !== undefined ? { owner: was.owner ?? null } : {}),
-    };
-    if (
-      (patch.status === undefined || (patch.status ?? null) === before.status) &&
-      (patch.owner === undefined || (patch.owner ?? null) === before.owner)
-    )
-      return;
-    record({ kind: "mark", id, before, after: patch });
-    noteAction(
-      patch.status !== undefined
-        ? `Status: ${patch.status ?? "none"}`
-        : `Owner: ${patch.owner ?? "none"}`,
-    );
-    applyMark(id, patch);
+    setMarksOn([id], patch);
   };
   const applyMark = useCallback(
     (id: string, patch: MarkPatch) => {
       setMarks((all) => {
         const next = { ...(all ?? {}) };
-        const m: Marks = { ...(next[id] ?? {}) };
-        if (patch.status !== undefined) {
-          if (patch.status) m.status = patch.status;
-          else delete m.status;
-        }
-        if (patch.owner !== undefined) {
-          if (patch.owner) m.owner = patch.owner;
-          else delete m.owner;
-        }
-        next[id] = m;
+        const was: Partial<Record<MarkKey, string>> = next[id] ?? {};
+        next[id] = Object.fromEntries(
+          MARK_KEYS.flatMap((k) => {
+            const v = patch[k] === undefined ? was[k] : patch[k];
+            return v ? [[k, v]] : [];
+          }),
+        );
         return next;
       });
       void anur
@@ -607,7 +615,7 @@ export function MapView({
    * for its edits to the file, which the page's history undoes.
    */
   type Step =
-    | { kind: "mark"; id: string; before: MarkPatch; after: MarkPatch }
+    | { kind: "mark"; items: { id: string; before: MarkPatch; after: MarkPatch }[] }
     | {
         kind: "moves";
         before: Record<string, Pos | null>;
@@ -1335,7 +1343,7 @@ export function MapView({
     }
     undone.current.push(step);
     if (step.kind === "mark") {
-      applyMark(step.id, step.before);
+      for (const it of step.items) applyMark(it.id, it.before);
       return;
     }
     if (step.kind === "moves") place(step.before, "undo");
@@ -1351,7 +1359,7 @@ export function MapView({
     }
     done.current.push(step);
     if (step.kind === "mark") {
-      applyMark(step.id, step.after);
+      for (const it of step.items) applyMark(it.id, it.after);
       return;
     }
     if (step.kind === "moves") place(step.after, "undo");
@@ -1922,8 +1930,9 @@ export function MapView({
         : []),
       ...(now
         ? [
-            { id: "pick-status", label: "Status…" },
+            { id: "pick-status", label: "Status…", key: "CmdOrCtrl+S" },
             { id: "pick-owner", label: "Owner…" },
+            { id: "pick-priority", label: "Priority…" },
             { separator: true as const },
           ]
         : []),
@@ -1943,9 +1952,16 @@ export function MapView({
       if (!picked) return;
       const set = markPicked(picked);
       if (set && id) setMark(id, set);
-      else if ((picked === "pick-status" || picked === "pick-owner") && id) {
-        setMarkPick({ kind: picked === "pick-status" ? "status" : "owner", id });
-        // Its keys work at once, as after S or A.
+      else if (
+        (picked === "pick-status" || picked === "pick-owner" || picked === "pick-priority") &&
+        id
+      ) {
+        setMarkPick({
+          kind:
+            picked === "pick-status" ? "status" : picked === "pick-owner" ? "owner" : "priority",
+          id,
+        });
+        // Its keys work at once.
         host.current?.focus();
       } else if (picked === "rename") setRenaming(b.index);
       else if (picked === "describe") showCard(b.index);
@@ -2144,13 +2160,19 @@ export function MapView({
     const markable = marks !== null && writable && selected !== 0 && !e.altKey;
     const selId = idOf(selected);
     if (markable && !selId.startsWith("new:")) {
+      // ⌘S: the Status list, its keys working at once (S alone types the box's name).
+      if (mod && e.key.toLowerCase() === "s" && !e.shiftKey) {
+        e.preventDefault();
+        setMarkPick({ kind: "status", id: selId });
+        return;
+      }
       // ⌘.: Done, or back to no status, as in Linear.
       if (mod && e.key === ".") {
         e.preventDefault();
         setMark(selId, { status: marks[selId]?.status === "done" ? null : "done" });
         return;
       }
-      if (markPick?.kind === "status" && /^[0-5]$/.test(e.key) && !mod) {
+      if (markPick?.kind === "status" && /^[0-7]$/.test(e.key) && !mod) {
         e.preventDefault();
         setMark(selId, { status: STATUSES.find((x) => x.key === e.key)?.id ?? null });
         setMarkPick(null);
@@ -3103,6 +3125,23 @@ export function MapView({
                     {find?.hits.get(b.index) === "text" && b.kind === "section" ? (
                       <span className="map-find-tag">in its text</span>
                     ) : null}
+                    {marks !== null && b.side !== 0 && b.marks?.priority ? (
+                      <button
+                        type="button"
+                        className="map-mark priority"
+                        aria-label={`Priority: ${PRIORITIES.find((p) => p.id === b.marks?.priority)?.label ?? ""}`}
+                        title={PRIORITIES.find((p) => p.id === b.marks?.priority)?.label}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMarkPick({ kind: "priority", id: b.id });
+                        }}
+                      >
+                        <PriorityMark priority={b.marks.priority} />
+                      </button>
+                    ) : null}
                     {marks !== null && b.side !== 0 ? (
                       b.marks?.status ? (
                         <button
@@ -3147,21 +3186,13 @@ export function MapView({
                       >
                         {markPick.kind === "status" ? (
                           <>
-                            <button
-                              type="button"
-                              role="menuitemradio"
-                              aria-checked={!b.marks?.status}
-                              className={statusLit === 0 ? "lit" : ""}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setMark(b.id, { status: null });
-                                setMarkPick(null);
-                              }}
-                            >
-                              <span className="map-mark-status" />
-                              No status<span className="map-mark-key">0</span>
-                            </button>
-                            {STATUSES.map((st, i) => (
+                            {STATUSES.map((st, i) => [
+                              // A line between progress and Blocked or Cancelled.
+                              i > 0 &&
+                              isProgress(STATUSES[i - 1]?.id ?? st.id) &&
+                              !isProgress(st.id) ? (
+                                <hr key="line" className="map-mark-line" />
+                              ) : null,
                               <button
                                 key={st.id}
                                 type="button"
@@ -3177,8 +3208,63 @@ export function MapView({
                                 <StatusIcon status={st.id} />
                                 {st.label}
                                 <span className="map-mark-key">{st.key}</span>
+                              </button>,
+                            ])}
+                            {b.marks?.status ? (
+                              <>
+                                <hr className="map-mark-line" />
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className={`map-mark-remove${statusLit === 0 ? " lit" : ""}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMark(b.id, { status: null });
+                                    setMarkPick(null);
+                                  }}
+                                >
+                                  <TrashIcon />
+                                  Remove<span className="map-mark-key">0</span>
+                                </button>
+                              </>
+                            ) : null}
+                          </>
+                        ) : markPick.kind === "priority" ? (
+                          <>
+                            {PRIORITIES.map((p) => (
+                              <button
+                                key={p.id}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={b.marks?.priority === p.id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMark(b.id, { priority: p.id });
+                                  setMarkPick(null);
+                                }}
+                              >
+                                <PriorityMark priority={p.id} />
+                                {p.label}
                               </button>
                             ))}
+                            {b.marks?.priority ? (
+                              <>
+                                <hr className="map-mark-line" />
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="map-mark-remove"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMark(b.id, { priority: null });
+                                    setMarkPick(null);
+                                  }}
+                                >
+                                  <TrashIcon />
+                                  Remove
+                                </button>
+                              </>
+                            ) : null}
                           </>
                         ) : (
                           <OwnerPicker

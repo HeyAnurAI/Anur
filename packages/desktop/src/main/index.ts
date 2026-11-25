@@ -2219,7 +2219,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       };
     });
   },
-  "map:mark": async ({ path: doc, text, section, status, owner }, { webContentsId }) => {
+  "map:mark": async ({ path: doc, text, section, ...mark }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const ids = folder ? versionsFor(folder) : null;
     if (!folder || folder.mode !== "writable" || !ids || !device || !folder.docs.includes(doc))
@@ -2228,10 +2228,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
       const at = await ids.locate(doc, text);
       if (!at?.ids.some((x) => x === section)) return { ok: false };
-      await new MapMarks(homeDir(folder.path, ids, doc), me).set(at.doc, section, {
-        ...(status !== undefined ? { status } : {}),
-        ...(owner !== undefined ? { owner } : {}),
-      });
+      await new MapMarks(homeDir(folder.path, ids, doc), me).set(at.doc, section, mark);
       return { ok: true };
     });
   },

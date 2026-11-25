@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PersonIcon, PreviewPart, SectionStatus } from "@anur/core";
+import { PersonIcon, PreviewPart, SectionPriority, SectionStatus } from "@anur/core";
 import { USAGE_EVENT_NAMES } from "@anur/services/usage-events";
 import { AGENT_IDS } from "./agents.ts";
 
@@ -1394,16 +1394,20 @@ export const ipcContract = {
     response: z.object({
       ids: z.array(z.string()),
       positions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
-      /** Each section's status and its owner, by section ID (map marks). */
+      /** Each section's marks (status, owner, priority), by section ID. */
       marks: z
         .record(
           z.string(),
-          z.object({ status: SectionStatus.optional(), owner: z.string().optional() }),
+          z.object({
+            status: SectionStatus.optional(),
+            owner: z.string().optional(),
+            priority: SectionPriority.optional(),
+          }),
         )
         .optional(),
     }),
   },
-  /** A section's status or its owner, set; null clears it. */
+  /** A section's marks, set; null clears one, one left out stays. */
   "map:mark": {
     request: z
       .object({
@@ -1412,6 +1416,7 @@ export const ipcContract = {
         section: z.string().max(200),
         status: SectionStatus.nullable().optional(),
         owner: z.string().min(1).max(80).nullable().optional(),
+        priority: SectionPriority.nullable().optional(),
       })
       .strict(),
     response: z.object({ ok: z.boolean() }),

@@ -7,6 +7,13 @@
   --mark-blocked: #d6453d;
   --mark-cancelled: #a9a39a;
   --mark-done: #2e9b5f;
+  /* Progress from Start to Done, in EdrawMind's blue. */
+  --mark-step: #2f7fe6;
+  /* A priority's dot, as Living Map colours them. */
+  --mark-one-thing: #8246c6;
+  --mark-high: #c52e3b;
+  --mark-medium: #d9a400;
+  --mark-low: #0075af;
 }
 
 /* The page's font (Settings → Appearance): a serif close to Claude's by default. */
@@ -7492,7 +7499,9 @@ button.file-card-name:hover {
 }
 
 .map-mark {
+  display: inline-flex;
   flex: none;
+  align-self: center;
   padding: 0;
   border: 0;
   background: none;
@@ -8327,4 +8336,58 @@ button.file-card-name:hover {
 .map .map-handle.map-plus:hover {
   background: var(--blue);
   transform: translate(-50%, -50%) scale(1.15);
+}
+
+/* A box's priority, a white flag on a disc of its colour, right of its name beside its status. */
+.map-look {
+  display: inline-grid;
+  flex: none;
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+}
+
+.map-look svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.map-look.priority {
+  border-radius: 50%;
+  background: var(--look);
+}
+
+.map-look.priority[data-priority="one-thing"] {
+  --look: var(--mark-one-thing);
+}
+
+.map-look.priority[data-priority="high"] {
+  --look: var(--mark-high);
+}
+
+.map-look.priority[data-priority="medium"] {
+  --look: var(--mark-medium);
+}
+
+.map-look.priority[data-priority="low"] {
+  --look: var(--mark-low);
+}
+
+/* In the Status list, the line between progress and Blocked or Cancelled. */
+.map-mark-line {
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+/* The trash row at a mark list's foot: it takes the mark off. */
+.map-mark-pick .map-mark-remove {
+  color: var(--slate);
+}
+
+.map-mark-pick .map-mark-remove .icon {
+  width: 16px;
+  height: 16px;
 }

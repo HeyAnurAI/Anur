@@ -133,6 +133,8 @@ let labelProbe: HTMLSpanElement | null = null;
  */
 export const OWNER_ROOM = 22 + 8;
 export const STATUS_ROOM = 16 + 8;
+/** A priority flag, right of a heading's name with its status, with the head's 8px gap. */
+export const LOOK_ROOM = 16 + 8;
 /** A section box's name as drawn: measured in the app's font, else about 7.4px a letter. */
 const nameWidth = (heading: string, title: boolean) => {
   const guess = Math.round(heading.length * (title ? 8.8 : 7.4));
@@ -717,10 +719,13 @@ export function mapBoxes({
     const i = info.get(n.id);
     const m = i?.kind === "section" && n.parent !== null ? marks[n.id] : undefined;
     const ran = runMark(i?.run);
-    if (!i || ((!m || (!m.status && !m.owner)) && !ran)) return n;
+    if (!i || ((!m || (!m.status && !m.owner && !m.priority)) && !ran)) return n;
     if (m) i.marks = m;
     const extra =
-      (m?.owner ? OWNER_ROOM : 0) + (m?.status ? STATUS_ROOM : 0) + (ran ? STATUS_ROOM : 0);
+      (m?.owner ? OWNER_ROOM : 0) +
+      (m?.priority ? LOOK_ROOM : 0) +
+      (m?.status ? STATUS_ROOM : 0) +
+      (ran ? STATUS_ROOM : 0);
     markW.set(n.id, extra);
     return { ...n, w: n.w + extra };
   };
