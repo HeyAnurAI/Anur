@@ -4,7 +4,7 @@
  * speaks of notes: a space can have none.
  */
 import { useEffect, useRef, useState } from "react";
-import type { AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts";
+import type { AgentRow, AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts";
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { sendable, STARTERS } from "../layout/first-question.ts";
@@ -33,6 +33,8 @@ export function FirstQuestion({
 }) {
   /** The agent to ask; null when none is on and ready, undefined until known. */
   const [agent, setAgent] = useState<AgentId | null | undefined>(found);
+  /** The agent to install, when none is on this computer to connect. */
+  const [toInstall, setToInstall] = useState<AgentRow | null>(null);
   const [options, setOptions] = useState<SessionOption[]>([]);
   const [auth, setAuth] = useState<AgentSignIn | null>(null);
   const [text, setText] = useState(() => loadDraft(window.localStorage, draftKey));
@@ -49,6 +51,9 @@ export function FirstQuestion({
           const ready = a.agents.filter((r) => r.on && r.ready && !r.soon).map((r) => r.id);
           found = ready.includes(s.defaultAgent) ? s.defaultAgent : (ready[0] ?? null);
           setAgent(found);
+          setToInstall(
+            a.agents.some((r) => r.ready) ? null : (a.agents.find((r) => r.install) ?? null),
+          );
         },
       );
     };
@@ -124,7 +129,7 @@ export function FirstQuestion({
         <h1>What&apos;s on your mind?</h1>
         <p className="first-question-why">
           {agent === null
-            ? "Connect an agent to turn what's on your mind into a map."
+            ? (toInstall?.fix ?? "Connect an agent to turn what's on your mind into a map.")
             : "Anur turns it into a mind map you can build on."}
         </p>
         {agent === undefined ? null : agent === null ? (
@@ -134,12 +139,15 @@ export function FirstQuestion({
                 type="button"
                 className="primary-button"
                 onClick={() => {
-                  window.dispatchEvent(
-                    new CustomEvent("anur:open-settings", { detail: { section: "agent" } }),
-                  );
+                  if (toInstall?.install)
+                    void anur.call("link:open-external", { url: toInstall.install });
+                  else
+                    window.dispatchEvent(
+                      new CustomEvent("anur:open-settings", { detail: { section: "agent" } }),
+                    );
                 }}
               >
-                Connect an agent
+                {toInstall ? `Install ${toInstall.name}` : "Connect an agent"}
               </button>
               {byHand}
             </div>

@@ -111,7 +111,13 @@ function AgentRows({
       });
     };
     read();
-    return anur.on("agents:changed", read);
+    // Installed meanwhile, in a terminal or a browser: seen on coming back.
+    window.addEventListener("focus", read);
+    const off = anur.on("agents:changed", read);
+    return () => {
+      window.removeEventListener("focus", read);
+      off();
+    };
   }, []);
   const on = (rows ?? []).filter((r) => r.on);
   return (
@@ -125,21 +131,34 @@ function AgentRows({
             r.soon ? "Coming soon" : (r.fix ?? (r.version ? `Version ${r.version}` : undefined))
           }
         >
-          <Switch
-            on={r.on}
-            label={r.name}
-            disabled={busy !== null || (!r.on && !r.ready)}
-            onChange={(next) => {
-              setBusy(r.id);
-              setError(null);
-              void anur.call("agents:set", { id: r.id, on: next }).then((res) => {
-                setRows(res.agents);
-                setError(res.error);
-                setBusy(null);
-                window.dispatchEvent(new CustomEvent("anur:settings-changed"));
-              });
-            }}
-          />
+          {!r.ready && r.install ? (
+            // Not on this computer: the one thing to do stands where its switch will be.
+            <button
+              type="button"
+              className="settings-button"
+              onClick={() => {
+                void anur.call("link:open-external", { url: r.install ?? "" });
+              }}
+            >
+              Install {r.name}
+            </button>
+          ) : (
+            <Switch
+              on={r.on}
+              label={r.name}
+              disabled={busy !== null || (!r.on && !r.ready)}
+              onChange={(next) => {
+                setBusy(r.id);
+                setError(null);
+                void anur.call("agents:set", { id: r.id, on: next }).then((res) => {
+                  setRows(res.agents);
+                  setError(res.error);
+                  setBusy(null);
+                  window.dispatchEvent(new CustomEvent("anur:settings-changed"));
+                });
+              }}
+            />
+          )}
         </Row>
       ))}
       {error ? <p className="settings-error">{error}</p> : null}

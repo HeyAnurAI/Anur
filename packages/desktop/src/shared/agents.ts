@@ -21,18 +21,35 @@ export const DEFAULT_AGENT: AgentId = "claude-code";
  */
 export type Listed = "available" | "soon" | "hidden";
 
-export const AGENTS: Record<AgentId, { name: string; listed: Listed; why: string | null }> = {
-  "claude-code": { name: "Claude Code", listed: "available", why: null },
-  kiro: { name: "Kiro", listed: "available", why: null },
+export const AGENTS: Record<
+  AgentId,
+  {
+    name: string;
+    listed: Listed;
+    why: string | null;
+    /** The maker's own page that installs it, offered when it isn't on this computer. */
+    install: string | null;
+  }
+> = {
+  "claude-code": {
+    name: "Claude Code",
+    listed: "available",
+    why: null,
+    // The page for a first install: its first step is the one line to run, per system.
+    install: "https://code.claude.com/docs/en/quickstart",
+  },
+  kiro: { name: "Kiro", listed: "available", why: null, install: null },
   codex: {
     name: "Codex",
     listed: "soon",
     why: "Not yet: its adapter has no hook before tool calls, so Anur can't keep other threads out.",
+    install: null,
   },
   "gemini-cli": {
     name: "Gemini CLI",
     listed: "hidden",
     why: "Not yet: its adapter has no hook before tool calls, so Anur can't keep other threads out.",
+    install: null,
   },
 };
 

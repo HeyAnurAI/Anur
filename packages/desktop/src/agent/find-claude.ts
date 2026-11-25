@@ -46,12 +46,15 @@ export async function loginPath(platform: NodeJS.Platform = process.platform): P
 
 /**
  * Every place `claude` may be, likeliest first. On Windows only the program
- * itself counts: a `.cmd` beside it can't be started without a shell.
+ * itself counts: a `.cmd` beside it can't be started without a shell. Its two
+ * installers' own folders are looked in by name, because Anur keeps the PATH
+ * it was opened with: one installed while Anur is open isn't on it yet.
  */
 export function claudeCandidates(
   pathEnv: string,
   home: string,
   platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   if (platform === "win32") {
     const p = path.win32;
@@ -61,6 +64,10 @@ export function claudeCandidates(
         .filter(Boolean)
         .map((d) => p.join(d, "claude.exe")),
       p.join(home, ".local", "bin", "claude.exe"),
+      // Where WinGet links a program it installed for one account.
+      ...(env.LOCALAPPDATA
+        ? [p.join(env.LOCALAPPDATA, "Microsoft", "WinGet", "Links", "claude.exe")]
+        : []),
     ];
   }
   const p = path.posix;
@@ -76,12 +83,45 @@ export function claudeCandidates(
   ];
 }
 
+/**
+ * Where npm leaves Claude Code on Windows: a `claude.cmd`, in a PATH folder
+ * or npm's own. Anur can't start it, so it is named and never run.
+ */
+export function npmClaudeCandidates(
+  pathEnv: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  const p = path.win32;
+  return [
+    ...pathEnv
+      .split(p.delimiter)
+      .filter(Boolean)
+      .map((d) => p.join(d, "claude.cmd")),
+    ...(env.APPDATA ? [p.join(env.APPDATA, "npm", "claude.cmd")] : []),
+  ];
+}
+
+/** One look for Claude Code: the program, an npm copy Anur can't start, and every place looked. */
+export type ClaudeLook = { claude: string | null; npm: string | null; looked: string[] };
+
+export async function lookForClaude(
+  pathEnv: string,
+  platform: NodeJS.Platform = process.platform,
+): Promise<ClaudeLook> {
+  const forced = process.env.ANUR_CLAUDE;
+  if (forced)
+    return { claude: (await executable(forced)) ? forced : null, npm: null, looked: [forced] };
+  const looked = claudeCandidates(pathEnv, os.homedir(), platform);
+  for (const c of looked) if (await executable(c)) return { claude: c, npm: null, looked };
+  if (platform === "win32")
+    for (const c of npmClaudeCandidates(pathEnv))
+      if (await executable(c)) return { claude: null, npm: c, looked };
+  return { claude: null, npm: null, looked };
+}
+
 /** Where `claude` is, or null when it isn't installed. */
 export async function findClaude(pathEnv: string): Promise<string | null> {
-  const forced = process.env.ANUR_CLAUDE;
-  if (forced) return (await executable(forced)) ? forced : null;
-  for (const c of claudeCandidates(pathEnv, os.homedir())) if (await executable(c)) return c;
-  return null;
+  return (await lookForClaude(pathEnv)).claude;
 }
 
 /**

@@ -1,10 +1,11 @@
 import { atLeast, KIRO_MIN } from "../../agent/adapters.ts";
 import {
+  type ClaudeLook,
   claudeVersion,
-  findClaude,
   findKiro,
   kiroVersion,
   loginPath,
+  lookForClaude,
 } from "../../agent/find-claude.ts";
 import { AGENT_IDS, AGENTS, type AgentId } from "../../shared/agents.ts";
 import type { AgentRow } from "../../shared/ipc-contract.ts";
@@ -13,10 +14,14 @@ import type { AgentRow } from "../../shared/ipc-contract.ts";
  * Settings → Agents: every agent that can run threads, found on this Mac or
  * not, with its version and, when it can't run, the one thing to do about it.
  */
-export async function agentRows(on: readonly AgentId[]): Promise<AgentRow[]> {
+export async function agentRows(
+  on: readonly AgentId[],
+  /** Told what each look for Claude Code found, so the caller can log it. */
+  note?: (look: ClaudeLook) => void,
+): Promise<AgentRow[]> {
   const pathEnv = await loginPath();
   const rows = AGENT_IDS.filter((id) => AGENTS[id].listed === "available").map(async (id) => {
-    const base = { id, name: AGENTS[id].name, on: on.includes(id), soon: false };
+    const base = { id, name: AGENTS[id].name, on: on.includes(id), soon: false, install: null };
     if (id === "kiro") {
       const kiro = await findKiro(pathEnv);
       const version = kiro ? await kiroVersion(kiro) : null;
@@ -31,15 +36,19 @@ export async function agentRows(on: readonly AgentId[]): Promise<AgentRow[]> {
         };
       return { ...base, ready: true, version, fix: null };
     }
-    const claude = await findClaude(pathEnv);
-    const version = claude ? await claudeVersion(claude) : null;
-    return claude
+    const look = await lookForClaude(pathEnv);
+    note?.(look);
+    const version = look.claude ? await claudeVersion(look.claude) : null;
+    return look.claude
       ? { ...base, ready: true, version, fix: null }
       : {
           ...base,
           ready: false,
           version,
-          fix: "Install Claude Code, then sign in once in a terminal",
+          fix: look.npm
+            ? "Anur can't run Claude Code installed with npm."
+            : "You don't have Claude Code installed.",
+          install: AGENTS[id].install,
         };
   });
   // Switched on but not here to run, such as Claude Code before it's installed: off, with its fix.
@@ -54,6 +63,7 @@ export async function agentRows(on: readonly AgentId[]): Promise<AgentRow[]> {
       soon: true,
       version: null,
       fix: null,
+      install: null,
     })),
   ];
 }

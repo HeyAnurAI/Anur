@@ -65,7 +65,7 @@ import { emptyDrawing, findDrawing, sceneOf, withScene } from "./drawings/drawin
 import { listDocs } from "./folder/list-docs.ts";
 import { ClaudeSkill, claudeHome } from "./claude-skill/install.ts";
 import { terminalHandler, writeTerminalFile } from "./claude-skill/terminal.ts";
-import { findClaude, findKiro, loginPath } from "../agent/find-claude.ts";
+import { type ClaudeLook, findClaude, findKiro, loginPath } from "../agent/find-claude.ts";
 import { SKILL_FILES } from "./claude-skill/skill-files.ts";
 import {
   baseAsMarkdown,
@@ -645,6 +645,33 @@ async function startClaudeSkill(): Promise<void> {
     if (fixed.length > 0) logLine("info", "agents", `Kiro brought up to date: ${fixed.join(", ")}`);
     void kiroInstall.refreshMcp();
   }
+}
+
+/** What the last look for Claude Code found: the log says it once per change. */
+let claudeLooked: string | null = null;
+/** Whether that look found it; null before the first. */
+let claudeHere: boolean | null = null;
+
+/**
+ * Every look for Claude Code passes through here. The log names where it was
+ * found, or every place looked, so a bug report can tell "not installed" from
+ * "installed where Anur doesn't look". One installed while Anur is open gets
+ * what a launch would have given it: Anur put into it, and a fresh connection
+ * in place of the one that failed for want of it.
+ */
+function noteClaude(look: ClaudeLook): void {
+  const line = look.claude
+    ? `Claude Code found at ${look.claude}`
+    : `Claude Code not found${look.npm ? `; an npm copy Anur can't start is at ${look.npm}` : ""}; looked in ${look.looked.join("; ")}`;
+  if (line !== claudeLooked) logLine("info", "agents", line);
+  claudeLooked = line;
+  const was = claudeHere;
+  claudeHere = look.claude !== null;
+  if (was !== false || !claudeHere || !appSettings.get().agents.includes("claude-code")) return;
+  void syncAgent("claude-code", true).catch((e: unknown) => {
+    logLine("warn", "agents", `Claude Code: ${(e as Error).message}`);
+  });
+  if (hub.status("claude-code").connected === false) void hub.connect("claude-code");
 }
 
 /**
@@ -1475,7 +1502,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder) return { kind: "failed", reason: "No folder is open." };
     return readEmbeddedBase(folder, target, from);
   },
-  "agents:list": async () => ({ agents: await agentRows(appSettings.get().agents) }),
+  "agents:list": async () => ({ agents: await agentRows(appSettings.get().agents, noteClaude) }),
   "agents:set": async ({ id, on }) => {
     let error: string | null = null;
     const was = appSettings.get().agents;

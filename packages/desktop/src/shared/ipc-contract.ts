@@ -13,8 +13,10 @@ export const AgentRow = z.object({
   /** Installed, and new enough; false shows `fix` and the switch can't turn on. */
   ready: z.boolean(),
   version: z.string().nullable(),
-  /** What to do so it can run, such as "Run kiro-cli update". */
+  /** What to do so it can run, such as "Run kiro-cli update", or what is missing. */
   fix: z.string().nullable(),
+  /** The page that installs it, when it isn't on this computer: offered in place of its switch. */
+  install: z.string().nullable(),
   /** Coming to Anur, not yet able to run threads. */
   soon: z.boolean(),
 });

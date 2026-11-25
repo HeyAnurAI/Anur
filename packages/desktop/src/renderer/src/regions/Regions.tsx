@@ -3,7 +3,7 @@ import { Bookmarks } from "./Bookmarks.tsx";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { crumbs } from "../layout/path-row.ts";
 import type { SectionTree } from "@anur/core";
-import type { AgentStatus, FolderState } from "../../../shared/ipc-contract.ts";
+import type { AgentRow, AgentStatus, FolderState } from "../../../shared/ipc-contract.ts";
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { AgentMark } from "./AgentMark.tsx";
@@ -997,17 +997,36 @@ function AgentState() {
       off();
     };
   }, [agent]);
+  // Not on this computer is said as that, never as a connection that failed.
+  const [rows, setRows] = useState<AgentRow[]>([]);
+  useEffect(() => {
+    const read = () => {
+      void anur.call("agents:list", {}).then((r) => {
+        setRows(r.agents);
+      });
+    };
+    read();
+    window.addEventListener("focus", read);
+    const off = anur.on("agents:changed", read);
+    return () => {
+      window.removeEventListener("focus", read);
+      off();
+    };
+  }, []);
   const on = status?.connected === true;
+  const missing = rows.find((r) => r.id === (status?.id ?? agent) && !r.ready && r.install);
   return (
     <span className="status-item" title={status?.reason ?? undefined}>
       <span className={`dot ${on ? "on" : "off"}`} aria-hidden="true" />
-      {on
-        ? `${AGENTS[status.id].name} connected`
-        : status?.connected === false
-          ? `${AGENTS[status.id].name} not connected`
-          : status
-            ? `${AGENTS[status.id].name} connects with the first chat`
-            : "Agent connects with the first chat"}
+      {missing
+        ? `${missing.name} not installed`
+        : on
+          ? `${AGENTS[status.id].name} connected`
+          : status?.connected === false
+            ? `${AGENTS[status.id].name} not connected`
+            : status
+              ? `${AGENTS[status.id].name} connects with the first chat`
+              : "Agent connects with the first chat"}
     </span>
   );
 }

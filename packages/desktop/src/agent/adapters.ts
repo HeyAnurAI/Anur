@@ -166,7 +166,7 @@ export function claudeCode(opts: {
       const found = await opts.locate();
       if (!found.claude)
         return {
-          fail: "Claude Code isn't installed. Install it, sign in once in a terminal, then try again.",
+          fail: "You don't have Claude Code installed. Install it, then try again.",
         };
       // On Windows the agent has two shells. Anur's guard reads commands as
       // bash does, so a thread runs with Git's bash and PowerShell off.

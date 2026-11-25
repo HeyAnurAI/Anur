@@ -1,5 +1,15 @@
-import { describe, expect, it } from "vitest";
-import { claudeCandidates, findKiro, gitBashCandidates, loginPath } from "./find-claude.ts";
+import { describe, expect, it, vi } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {
+  claudeCandidates,
+  findKiro,
+  gitBashCandidates,
+  loginPath,
+  lookForClaude,
+  npmClaudeCandidates,
+} from "./find-claude.ts";
 
 describe("finding Claude Code on Windows", () => {
   it("looks for claude.exe on the PATH, then where its installer puts it", () => {
@@ -8,6 +18,24 @@ describe("finding Claude Code on Windows", () => {
       "C:\\Tools\\claude.exe",
       "C:\\Users\\ana\\.local\\bin\\claude.exe",
     ]);
+  });
+
+  it("looks where WinGet links it too: installed while Anur is open, it isn't on Anur's PATH", () => {
+    expect(
+      claudeCandidates("C:\\Tools", "C:\\Users\\ana", "win32", {
+        LOCALAPPDATA: "C:\\Users\\ana\\AppData\\Local",
+      }),
+    ).toEqual([
+      "C:\\Tools\\claude.exe",
+      "C:\\Users\\ana\\.local\\bin\\claude.exe",
+      "C:\\Users\\ana\\AppData\\Local\\Microsoft\\WinGet\\Links\\claude.exe",
+    ]);
+  });
+
+  it("knows where npm leaves its copy, which Anur can't start", () => {
+    expect(
+      npmClaudeCandidates("C:\\Tools", { APPDATA: "C:\\Users\\ana\\AppData\\Roaming" }),
+    ).toEqual(["C:\\Tools\\claude.cmd", "C:\\Users\\ana\\AppData\\Roaming\\npm\\claude.cmd"]);
   });
 
   it("uses the PATH Windows gave Anur, with no shell asked", async () => {
@@ -42,5 +70,21 @@ describe("finding Claude Code on a Mac", () => {
       "/opt/homebrew/bin/claude",
       "/usr/local/bin/claude",
     ]);
+  });
+});
+
+describe("one look for Claude Code", () => {
+  it("says where it found it and every place it looked", async () => {
+    vi.stubEnv("ANUR_CLAUDE", "");
+    const dir = await mkdtemp(path.join(os.tmpdir(), "anur-look-"));
+    try {
+      await writeFile(path.join(dir, "claude"), "#!/bin/sh\n", { mode: 0o755 });
+      const look = await lookForClaude(dir, "darwin");
+      expect(look).toMatchObject({ claude: path.posix.join(dir, "claude"), npm: null });
+      expect(look.looked).toEqual(claudeCandidates(dir, os.homedir(), "darwin"));
+    } finally {
+      await rm(dir, { recursive: true });
+      vi.unstubAllEnvs();
+    }
   });
 });

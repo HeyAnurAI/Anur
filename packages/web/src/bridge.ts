@@ -82,6 +82,7 @@ export function installBridge(
           ready: ready(),
           version: null,
           fix: null,
+          install: null,
           soon: false,
         },
       ],

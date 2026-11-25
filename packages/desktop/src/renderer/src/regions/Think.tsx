@@ -15,6 +15,7 @@ import { choicePress } from "../layout/map-acts.ts";
 import { FOLDER_DOC, samePath, type SectionNode, type SectionTree } from "@anur/core";
 import { RecentThreads, ScopeChip, type ScopeChoice } from "./ThinkScope.tsx";
 import type {
+  AgentRow,
   AgentSignIn,
   SessionOption,
   AgentStatus,
@@ -299,6 +300,8 @@ export function Think({
   const [newAgent, setNewAgent] = useState<AgentId>("claude-code");
   /** The agents switched on in Settings → Agents; null until read. */
   const [agentsOn, setAgentsOn] = useState<AgentId[] | null>(null);
+  /** The agent to install, when none is on and none is on this computer to switch on. */
+  const [toInstall, setToInstall] = useState<AgentRow | null>(null);
   /** A new thread's mode and model: the agent's choices, as last seen, with the person's picks. */
   const [newChoices, setNewChoices] = useState<SessionOption[]>([]);
   /** The mode a Build started now runs in, named on its button: it acts as that mode does. */
@@ -487,15 +490,21 @@ export function Think({
         ([a, s]) => {
           const on = a.agents.filter((r) => r.on).map((r) => r.id);
           setAgentsOn(on);
+          setToInstall(
+            a.agents.some((r) => r.ready) ? null : (a.agents.find((r) => r.install) ?? null),
+          );
           setNewAgent(on.includes(s.defaultAgent) ? s.defaultAgent : (on[0] ?? s.defaultAgent));
         },
       );
     };
     read();
     window.addEventListener("anur:settings-changed", read);
+    // Installed meanwhile, in a terminal or a browser: seen on coming back.
+    window.addEventListener("focus", read);
     const off = anur.on("agents:changed", read);
     return () => {
       window.removeEventListener("anur:settings-changed", read);
+      window.removeEventListener("focus", read);
       off();
     };
   }, []);
@@ -2569,10 +2578,27 @@ export function Think({
         ) : null}
         {agentsOn?.length === 0 ? (
           <div className="think-no-agent" role="group" aria-label="No agent">
-            <p>Turn on an agent to ask about this.</p>
-            <button type="button" className="think-button" onClick={openAgents}>
-              Turn on an agent
-            </button>
+            {toInstall ? (
+              <>
+                <p>{toInstall.fix}</p>
+                <button
+                  type="button"
+                  className="think-button"
+                  onClick={() => {
+                    void anur.call("link:open-external", { url: toInstall.install ?? "" });
+                  }}
+                >
+                  Install {toInstall.name}
+                </button>
+              </>
+            ) : (
+              <>
+                <p>Turn on an agent to ask about this.</p>
+                <button type="button" className="think-button" onClick={openAgents}>
+                  Turn on an agent
+                </button>
+              </>
+            )}
           </div>
         ) : null}
         {agentsOn?.length === 0
