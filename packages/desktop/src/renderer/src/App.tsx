@@ -98,6 +98,7 @@ import {
   RightRail,
   RightSidebar,
   StatusBar,
+  useShownAgent,
 } from "./regions/Regions.tsx";
 import { TabBar } from "./regions/TabBar.tsx";
 import { Tour } from "./regions/Tour.tsx";
@@ -118,6 +119,7 @@ import { keepSame } from "./layout/keep-same.ts";
 import { useStyleTab } from "./regions/style-tab-pref.ts";
 import { useMapBackground } from "./regions/map-background-pref.ts";
 import { usePeek } from "./layout/use-peek.ts";
+import { AGENTS } from "../../shared/agents.ts";
 
 /** The right rail: the section panel's edge, still there when the panel closes. */
 const RAIL = 48;
@@ -215,6 +217,8 @@ export function App() {
   const [panelTab, setPanelTab] = useState<"claude" | "style">("claude");
   /** Settings → Appearance can turn the Style tab off; then the panel is Claude alone. */
   const styleTab = useStyleTab();
+  /** The panel's first tab is named for the agent Think shows (Claude, Kiro, …). */
+  const shownAgent = useShownAgent();
   const styleShown = styleTab && centerView === "map";
   // Settings → Appearance → Map background: both maps read it from the page's root.
   const mapBackground = useMapBackground();
@@ -2182,7 +2186,11 @@ export function App() {
                         setPanelTab(t);
                       }}
                     >
-                      {t === "claude" ? "Claude" : "Style"}
+                      {t === "style"
+                        ? "Style"
+                        : shownAgent && shownAgent !== "claude-code"
+                          ? AGENTS[shownAgent].name
+                          : "Claude"}
                     </button>
                   ))}
                 </div>

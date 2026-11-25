@@ -877,11 +877,21 @@ export function RightRail({
   );
 }
 
+/**
+ * The agent Think last said it shows, heard from the page's start: a parent's listener
+ * is added after Think's first word, so it would miss it.
+ */
+let lastShown: AgentId | null = null;
+window.addEventListener("anur:agent-shown", (e) => {
+  lastShown = (e as CustomEvent<{ agent: AgentId }>).detail.agent;
+});
+
 /** The agent Think is working with: the open thread's, or the one picked for a new thread, else the default. */
-function useShownAgent(): AgentId | null {
-  const [agent, setAgent] = useState<AgentId | null>(null);
+export function useShownAgent(): AgentId | null {
+  const [agent, setAgent] = useState<AgentId | null>(lastShown);
   useEffect(() => {
-    let shown = false;
+    let shown = lastShown !== null;
+    if (lastShown) setAgent(lastShown);
     const onShown = (e: Event) => {
       shown = true;
       setAgent((e as CustomEvent<{ agent: AgentId }>).detail.agent);
