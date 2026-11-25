@@ -68,7 +68,7 @@ export const TOOL_NAMES: Record<string, { done: string; doing: string }> = {
     doing: "Reading what a chat starts with",
   },
   anur_outline: { done: "Read the doc's headings", doing: "Reading the doc's headings" },
-  anur_set_mark: { done: "Marked a section", doing: "Marking a section" },
+  anur_set_mark: { done: "Marked sections", doing: "Marking sections" },
   anur_links: { done: "Looked up the section's links", doing: "Looking up the section's links" },
   anur_list_threads: { done: "Looked at the doc's chats", doing: "Looking at the doc's chats" },
   anur_create_doc: { done: "Made a doc", doing: "Making a doc" },
