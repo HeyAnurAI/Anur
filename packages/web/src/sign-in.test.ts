@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { signInAddress, signedIn, type SignInConfig, type Store } from "./sign-in.ts";
 
-const config: SignInConfig = { domain: "https://auth.example.com", clientId: "client" };
+const config: SignInConfig = {
+  domain: "https://auth.example.com",
+  clientId: "client",
+  provider: "cognito-idp.us-east-1.amazonaws.com/pool",
+};
 const memory = (): Store & { all: Map<string, string> } => {
   const all = new Map<string, string>();
   return {

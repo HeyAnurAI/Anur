@@ -9,11 +9,14 @@ export type SignInConfig = {
   readonly domain: string;
   /** The pool's `web` client. */
   readonly clientId: string;
+  /** The pool itself, as the identity pool names it: `cognito-idp.<region>.amazonaws.com/<pool id>`. */
+  readonly provider: string;
 };
 
 export const SIGN_IN_CONFIG: SignInConfig = {
   domain: "https://heyanur.auth.us-east-1.amazoncognito.com",
   clientId: "74vn8mb1mka7tn0bggtqh59v7s",
+  provider: "cognito-idp.us-east-1.amazonaws.com/us-east-1_5w7VnNeJn",
 };
 
 /** What a signed-in browser keeps. */

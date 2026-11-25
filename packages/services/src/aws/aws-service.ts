@@ -20,8 +20,13 @@ export type AwsService = {
   send(request: SignedRequest): Promise<SignedResponse>;
 };
 
+/** Someone signed in to Anur's user pool: its provider name and their current ID token. */
+export type SignedInLogin = { provider: string; idToken: string };
+
 export type AwsDeps = {
   cognito?: Pick<CognitoIdentityClient, "send">;
+  /** Who is signed in now, if anyone: their calls are signed as them, so AWS names them. */
+  signedIn?: () => Promise<SignedInLogin | null>;
   fetch?: typeof fetch;
   now?: () => number;
 };
@@ -38,6 +43,7 @@ export function createAwsService(
   let id: string | null = null;
   let creds: GuestCredentials | null = null;
   let pending: Promise<GuestCredentials> | null = null;
+  let mine: (GuestCredentials & { provider: string }) | null = null;
 
   async function identityId(): Promise<string> {
     id ??= store.load();
@@ -75,7 +81,40 @@ export function createAwsService(
     }
   }
 
+  /** A signed-in person's own identity and credentials, from their ID token. */
+  async function signedInCredentials(login: SignedInLogin): Promise<GuestCredentials> {
+    if (mine?.provider === login.provider && mine.expiresAt - now() > REFRESH_MS) return mine;
+    const logins = { [login.provider]: login.idToken };
+    const made = await cognito.send(
+      new GetIdCommand({ IdentityPoolId: config.identityPoolId, Logins: logins }),
+    );
+    if (!made.IdentityId) throw new Error("Cognito gave no identity id");
+    const got = await cognito.send(
+      new GetCredentialsForIdentityCommand({ IdentityId: made.IdentityId, Logins: logins }),
+    );
+    const c = got.Credentials;
+    if (!c?.AccessKeyId || !c.SecretKey || !c.SessionToken || !c.Expiration)
+      throw new Error("Cognito gave incomplete credentials");
+    mine = {
+      provider: login.provider,
+      accessKeyId: c.AccessKeyId,
+      secretAccessKey: c.SecretKey,
+      sessionToken: c.SessionToken,
+      expiresAt: c.Expiration.getTime(),
+    };
+    return mine;
+  }
+
   async function credentials(): Promise<GuestCredentials> {
+    const login = await deps.signedIn?.().catch(() => null);
+    if (login) {
+      try {
+        return await signedInCredentials(login);
+      } catch {
+        // A token Cognito refuses: send as a guest rather than not at all.
+        mine = null;
+      }
+    } else mine = null;
     if (creds && creds.expiresAt - now() > REFRESH_MS) return creds;
     pending ??= fetchCredentials()
       .then((c) => (creds = c))
