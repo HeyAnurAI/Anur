@@ -1,4 +1,4 @@
-// 30.32: Use and Explore on a choice, Do it and Skip on a step, in a toolbar
+// 30.32: Use and Explore on a choice, Execute and Skip on a step, in a toolbar
 // on its edge. Showing it must never resize the box, or the map would shift
 // under the pointer as it moves.
 import { readFileSync } from "node:fs";
@@ -20,7 +20,7 @@ describe("the toolbar on a box", () => {
   it("shows on a choice while hovered or picked, never on a section", () => {
     for (const sel of [".map-option:hover > .map-acts", ".map-option.selected > .map-acts"])
       expect(css).toContain(sel);
-    // A section's Do it and Fact-check are in its chat, not over the map.
+    // A section's Execute and Fact-check are in its chat, not over the map.
     expect(css).not.toMatch(/\.map-box[^,{]*\.map-acts/);
   });
 });

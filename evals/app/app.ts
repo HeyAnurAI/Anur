@@ -524,7 +524,7 @@ export class Session {
     );
   }
 
-  /** Hover a box or a step and press one of its buttons (Do it, Skip, Fact-check). */
+  /** Hover a box or a step and press one of its buttons (Execute, Skip, Fact-check). */
   async press(box: string | RegExp, button: string, nth = 0): Promise<boolean> {
     await this.win.mouse.move(5, 5);
     const el = this.win.locator(".map-box, .map-step", { hasText: box }).nth(nth);

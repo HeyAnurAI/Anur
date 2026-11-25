@@ -1018,7 +1018,7 @@ export function App() {
       }, 60);
     }, 60);
   }, []);
-  // Do it or Fact-check on a box or a step: the panel opens on the thread it starts, so you see
+  // Execute or Fact-check on a box or a step: the panel opens on the thread it starts, so you see
   // what it's about to make and can stop it, and any question it asks.
   useEffect(() => {
     const on = () => {
@@ -1029,7 +1029,7 @@ export function App() {
         return next;
       });
     };
-    // A step's Do it too.
+    // A step's Execute too.
     window.addEventListener("anur:map-section-action", on);
     window.addEventListener("anur:run-action", on);
     return () => {
