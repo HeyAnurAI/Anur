@@ -3185,7 +3185,6 @@ export function MapView({
                       <RunMark
                         state={b.run.state}
                         title={runSays(b.run)}
-                        warn={b.run.purpose === "check" && b.run.state === "done"}
                         onOpen={() => {
                           clickedAt.current = Date.now();
                           const t = b.run?.thread.id;
@@ -3860,20 +3859,18 @@ function KeyBar({ marks }: { marks: boolean }) {
 function RunMark({
   state,
   title,
-  warn = false,
   onOpen,
 }: {
   state: ActionState;
   title: string;
-  warn?: boolean;
   onOpen?: () => void;
 }) {
-  const glyph = warn
-    ? "!"
-    : { planned: "", running: "", needs: "!", done: "✓", failed: "×", stopped: "■" }[state];
+  const glyph = { planned: "", running: "", needs: "!", done: "✓", failed: "×", stopped: "■" }[
+    state
+  ];
   return (
     <span
-      className={`map-run ${warn ? "needs" : state}`}
+      className={`map-run ${state}`}
       role={onOpen ? "button" : "status"}
       aria-label={title}
       title={title}
@@ -3886,7 +3883,7 @@ function RunMark({
         onOpen();
       }}
     >
-      {state === "running" && !warn ? <span className="map-option-spin" /> : glyph}
+      {state === "running" ? <span className="map-option-spin" /> : glyph}
     </span>
   );
 }
