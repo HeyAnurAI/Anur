@@ -12,6 +12,7 @@ import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font
 import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
 import { type MapStyle, loadMapStyle, saveMapStyle } from "./map-style-pref.ts";
 import { loadStyleTab, saveStyleTab } from "./style-tab-pref.ts";
+import { type MapBackground, loadMapBackground, saveMapBackground } from "./map-background-pref.ts";
 
 /**
  * Settings (task 2.25), from the gear, the plugins icon or ⌘,. Laid out as
@@ -767,6 +768,9 @@ export function Settings({
   const [pageFont, setPageFont] = useState<PageFont>(() => loadPageFont(window.localStorage));
   const [mapStyle, setMapStyle] = useState<MapStyle>(() => loadMapStyle(window.localStorage));
   const [styleTab, setStyleTab] = useState(() => loadStyleTab(window.localStorage));
+  const [mapBackground, setMapBackground] = useState<MapBackground>(() =>
+    loadMapBackground(window.localStorage),
+  );
   const [docView, setDocView] = useState<DocView>(() =>
     loadDocView(window.localStorage, folder?.path ?? null),
   );
@@ -953,6 +957,28 @@ export function Settings({
                     }}
                   >
                     {m === "clean" ? "Clean" : "Hand-drawn"}
+                  </button>
+                ))}
+              </div>
+            </Row>
+            <Row
+              title="Map background"
+              detail="Behind the map's boxes: dots that move with it, or none."
+            >
+              <div className="segmented" role="radiogroup" aria-label="Map background">
+                {(["dots", "none"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={mapBackground === m}
+                    className="segmented-option"
+                    onClick={() => {
+                      setMapBackground(m);
+                      saveMapBackground(window.localStorage, m);
+                    }}
+                  >
+                    {m === "dots" ? "Dots" : "None"}
                   </button>
                 ))}
               </div>

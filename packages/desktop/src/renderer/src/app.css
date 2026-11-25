@@ -2800,6 +2800,11 @@ body.resizing * {
   user-select: none;
 }
 
+/* Settings → Appearance → Map background: None leaves plain paper behind both maps. */
+:root[data-map-background="none"] .map {
+  background-image: none;
+}
+
 /* Space held: a drag moves the map; without it, a drag on empty map draws a selection box. */
 .map.space-pan {
   cursor: grab;
