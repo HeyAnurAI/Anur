@@ -85,9 +85,9 @@ import { track } from "../usage.ts";
  * Drag the background or scroll to pan, pinch or ⌘-scroll to zoom. A section
  * dragged onto another goes under it, and just above or below one goes
  * beside it, in the doc too; let go anywhere else, it is back where it was
- * (as Living Map's mind map does it; see docs/maps.md). Double-click empty
- * space to add a section there, or drag from a box's handle onto empty space
- * for a new box under it. A click on a box shows its section in Think. Arrow
+ * (as Living Map's mind map does it; see docs/maps.md). Drag from a box's
+ * handle onto empty space for a new box under it; a double-click on empty
+ * space adds nothing. A click on a box shows its section in Think. Arrow
  * keys move between boxes; Shift+arrow nudges the selected box.
  */
 
@@ -616,7 +616,7 @@ export function MapView({
   };
   /** The section being renamed in its box, by index. */
   const [renaming, setRenaming] = useState<number | null>(null);
-  const [adding, setAdding] = useState<{ at: Pos; screen: Pos; parent?: number } | null>(null);
+  const [adding, setAdding] = useState<{ at: Pos; screen: Pos; parent: number } | null>(null);
   /** An arrow being drawn from a box's handle. */
   const [linking, setLinking] = useState<{ from: string; to: Pos; over: number | null } | null>(
     null,
@@ -950,7 +950,7 @@ export function MapView({
     if (at && Date.now() < want.until) onSelect(at.index);
   }, [tree, onSelect]);
 
-  // A section added by double-click is put where it was drawn, once it has an ID.
+  // A section drawn from a box's handle is put where it was let go, once it has an ID.
   useEffect(() => {
     const want = placeNew.current;
     if (!want) return;
@@ -2361,33 +2361,14 @@ export function MapView({
     onSelect(best.index);
   };
 
-  // Double-click empty space: name a new section, under the nearest box.
-  const onDoubleClick = (e: React.MouseEvent) => {
-    if (e.target !== e.currentTarget || !writable) return;
-    const r = host.current?.getBoundingClientRect();
-    setAdding({
-      at: toWorld(e.clientX, e.clientY),
-      screen: { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) },
-    });
-  };
+  // Names the box drawn from another's handle: it goes under that box.
   const add = (name: string) => {
-    const at = adding?.at;
-    const drawnFrom = adding?.parent;
+    const drawn = adding;
     setAdding(null);
-    if (!at || !name.trim()) return;
-    let parent = drawnFrom ?? 0;
-    let best = Infinity;
-    for (const b of boxes) {
-      if (drawnFrom !== undefined || b.kind !== "section") continue;
-      const d = Math.hypot(b.x - at.x, b.y - at.y);
-      if (d < best) {
-        best = d;
-        parent = b.index;
-      }
-    }
-    const path = onAddSection(parent, name.trim());
+    if (!drawn || !name.trim()) return;
+    const path = onAddSection(drawn.parent, name.trim());
     if (path) {
-      placeNew.current = { path, at };
+      placeNew.current = { path, at: drawn.at };
     }
   };
 
@@ -2550,7 +2531,6 @@ export function MapView({
       role="application"
       aria-label="Map of the doc's sections"
       onPointerDown={onBackgroundDown}
-      onDoubleClick={onDoubleClick}
       onContextMenu={(e) => {
         // The map's own menus, never the browser's, on the web as on the Mac.
         e.preventDefault();
@@ -2632,7 +2612,7 @@ export function MapView({
                 ) : null;
               })()
             : null}
-          {adding?.parent !== undefined
+          {adding
             ? (() => {
                 const a = boxes.find((x) => x.kind === "section" && x.index === adding.parent);
                 // To the near edge of the name field, which is 200px wide on screen.
