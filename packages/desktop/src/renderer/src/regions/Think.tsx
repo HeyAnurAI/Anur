@@ -468,6 +468,8 @@ export function Think({
   /** Files or links held over the panel, to add as inputs. */
   const [dropOver, setDropOver] = useState(false);
   const [showText, setShowText] = useState(false);
+  /** Typing in the text opens it all, as Show more does. */
+  const [textFocused, setTextFocused] = useState(false);
   /** The edits threads proposed on this doc: each a card, like an option. */
   const [previews, setPreviews] = useState<PreviewView[]>([]);
   const textNow = useRef(docText);
@@ -2181,7 +2183,7 @@ export function Think({
   }
 
   const body = bodyOf(docText(), section);
-  /** More text than the panel shows at first: it fades out, with Show all its text under it. */
+  /** More text than the panel shows at first: it fades out, with Show more under it. */
   const long = body.split("\n").length > 6 || body.length > 400;
   return (
     <div className={`think think-home${dropOver ? " think-drop" : ""}`} {...dropProps()}>
@@ -2220,6 +2222,12 @@ export function Think({
         <>
           <div
             className={`think-text${long ? " long" : ""}${showText ? " open" : ""}`}
+            onFocus={() => {
+              setTextFocused(true);
+            }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setTextFocused(false);
+            }}
             // The whole field takes a click, not only the lines already typed.
             onClick={(e) => {
               if (!(e.target as HTMLElement).closest(".cm-content"))
@@ -2246,11 +2254,18 @@ export function Think({
             <button
               type="button"
               className="think-more"
+              // The text keeps the caret until the click says what to do.
+              onPointerDown={(e) => {
+                e.preventDefault();
+              }}
               onClick={() => {
-                setShowText((s) => !s);
+                if (showText || textFocused) {
+                  setShowText(false);
+                  (document.activeElement as HTMLElement | null)?.blur();
+                } else setShowText(true);
               }}
             >
-              {showText ? "Show less" : "Show all its text"}
+              {showText || textFocused ? "Show less" : "Show more"}
             </button>
           ) : null}
         </>
