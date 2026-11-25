@@ -21,7 +21,7 @@ Thread    italic text on a line, or 💬 N on a box
 
 | Piece                     | What it is                                                                                                                       | Click                                                          |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Title and sections        | The doc's headings, as a mind map branching from the title                                                                       | Selects it; Think shows its threads                            |
+| Title and sections        | The doc's headings, as a mind map branching from the title; past the sixth level, the bullets under a level-six heading          | Selects it; Think shows its threads                            |
 | Choice card               | An option or proposed edit from a thread, not used yet; filled in once explored                                                  | Opens its thread at that card                                  |
 | "N not picked"            | The options passed over once one was used, folded; opening it keeps the view still                                               | Opens or folds them                                            |
 | Lane under a section      | The section's work: one capsule each for what's running, waiting or failed; planned and done fold into "▶ N planned", "✓ N done" | A capsule opens its thread at its card; Run, Stop, Approve act |
@@ -70,6 +70,7 @@ Thread    italic text on a line, or 💬 N on a box
 
 ## History
 
+- 2026-11-24: the map goes deeper than six levels. Tab on a level-six section stopped with "A map goes six levels deep at most", since Markdown has six heading levels; Duy, pressing Tab down a branch as on Living Map, which has no limit. Past the sixth, each box is a bullet under the level-six heading (decisions.md, "Deeper than six levels").
 - 2026-11-24: the fold circle sits where its lines part, and a folded one counts the next level only. The circle sat at the average height of its lines, so with two children far above and one below it floated off the box, up the lines; a folded section with 12 under it and 7 under those said 19. Duy, on a real map.
 - 2026-11-24: a drag on empty map picks several sections, where it used to move the map. Duy: "i need to be click and drag and select many items". The map still moves with the trackpad, the title, or Space held.
 - 2026-11-24: no card over a section in the app. Duy: the card covered the boxes he was reaching for; its text moved to the panel on the right.

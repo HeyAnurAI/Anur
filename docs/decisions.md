@@ -101,8 +101,18 @@ any Claude Code session, any folder
 - Moving a box works as on a whiteboard (Excalidraw, draw.io): it stays where it is dropped, and the file never changes. Boxes nobody moved follow the layout; Tidy puts moved ones back.
 - Positions are kept by section ID in `.anur/docs/<doc>/layout/<device>.json`; across devices the newest file wins per section.
 - The page stays mounted under the map, so a section added on the map goes through the editor like typing, with Undo.
-- A box is always a section: a box drawn from another's handle is a subsection of it. An arrow dropped on another box is a link, `[[#Heading]]` at the end of the source's text, so the file holds it and the map draws every same-doc link as an arrow.
+- A box is always a section (a heading, or past the sixth level a bullet: see "Deeper than six levels"): a box drawn from another's handle is a subsection of it. An arrow dropped on another box is a link, `[[#Heading]]` at the end of the source's text, so the file holds it and the map draws every same-doc link as an arrow.
 - Delete on the map removes the section with everything under it. ⌘Z on the map undoes the map's own steps in order: box moves are kept by the map, edits to the file are undone through the page's history.
+
+## Deeper than six levels: bullets (2026-11-24)
+
+- Markdown has six heading levels, and the map stopped there ("A map goes six levels deep at most"). Now it goes on: past the sixth, a section is a bullet. Each bullet of a list right under a level-six heading is a section, and each bullet under one of those, a level deeper every time. Its first line is its name; its own text and the bullets under it sit behind its mark. Asked by Duy, who chose this over writing seven or more `#`.
+- **Why bullets.** The file stays plain Markdown: Obsidian and GitHub show a heading with a nested list under it. Seven `#` is not a heading anywhere else, so those lines would show as text with their marks. Other Markdown mind maps (markmap) go from headings to lists the same way.
+- **Only under a level-six heading.** A list under a shallower heading is that section's text, as before: nothing in a doc that exists today changes unless it has a list right under a `######`.
+- **One tree, one set of ranges.** A bullet is a `SectionNode` with `level` 7 or more (`isBullet`), so IDs, threads, marks, links, History and the map need nothing new. Its ranges are whole lines and share the text out as headings' do (every character in one section's own text), which the conflict merge and previews rely on. So the last bullet's range runs on to its parent's end and holds any text after the list; `itemTo` is where Markdown ends the bullet itself, and every edit to a bullet stops there (`bulletEnd`).
+- **Every writer goes through core's `sections/bullets.ts`.** A heading's text sits flush under it; a bullet's must be set in, or it ends the list and its bullets land a level up. Add, rename, delete, reorder, a chat's proposed text, Use this, Add as subsection, Use in doc and the text in the panel all call it. The panel shows a bullet's text flush left and writes the whole of it back on each edit, where a heading's text is the page's own characters.
+- **Moving changes how a section is written.** A branch moved, or pasted, to where its levels pass six is written out again as bullets (`renderBranch`), and bullets moved up to where there is a heading become headings. No level is skipped on the way, since a bullet is a section only under a level-six heading or a bullet. Copying a bullet gives a list; pasted text that is bullets and nothing else becomes a box per bullet.
+- **Left out.** The system map's own doc still sets boxes past six beside their parent (`system-doc.ts`). A page made for a section is not noticed as stale when that section was a bullet (`stale-page.ts` reads headings). The page's ⌘⌥1–6 keys set headings only.
 
 ## Writing in Think
 

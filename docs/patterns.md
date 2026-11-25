@@ -24,6 +24,7 @@ Branded core types (IDs) arrive unbranded over IPC: parse them back with the cor
 - Block widgets, and decorations that replace whole lines, must come from editor state (`EditorView.decorations.compute`, or a `StateField`), never from a `ViewPlugin`.
 - A widget that needs the disk asks main. Import the bridge dynamically inside the widget (`import("../../bridge.ts")`), so the module still loads in tests.
 - The page's own path is the `pagePath` facet.
+- A section is a heading, or past the sixth level a bullet (`isBullet`). Never write a section's text or a section under it by its ranges alone: a bullet's must be set in behind its mark. Use core's `sections/bullets.ts` (`sectionBody`, `bulletBodyEdit`, `bulletInsertEdit`, `bulletEnd`), as `map-edits.ts` and `section-range.ts` do.
 - Find a section by its heading path, with a tree built from the page's text and the doc's **real** file name. A doc with text before its first heading names its title section after the file.
 - Return `true` from `ignoreEvent` and handle the widget's own mouse events, calling `preventDefault` on `mousedown` so the editor doesn't move the cursor under it.
 
