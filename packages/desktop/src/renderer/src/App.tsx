@@ -1,4 +1,5 @@
 import { mapLegend } from "./layout/map-legend-pref.ts";
+import { loadMapKeys } from "./regions/map-keys-pref.ts";
 import { bookmarks } from "./regions/Bookmarks.tsx";
 import {
   type Bookmark,
@@ -948,6 +949,11 @@ export function App() {
             ? [
                 { separator: true as const },
                 { id: "map:legend", label: "Show Legend", checked: mapLegend() },
+                {
+                  id: "map:keys",
+                  label: "Show Shortcuts",
+                  checked: loadMapKeys(window.localStorage),
+                },
                 { id: "map:sketch", label: "Sketch on a Copy" },
                 { id: "map:pen", label: "Draw on the Map" },
               ]

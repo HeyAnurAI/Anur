@@ -3363,7 +3363,7 @@ body.resizing * {
   color: var(--amber);
 }
 
-/* The map's keys, each with what it does, at the top left (Settings → Appearance turns it off). */
+/* The map's keys, each with what it does, at the top left (⋯ → Show Shortcuts turns it off). */
 .map-keys {
   position: absolute;
   top: 12px;

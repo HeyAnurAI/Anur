@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 /**
  * Whether the map shows its strip of keys (Tab, Enter, Double-click, ⌫, arrows)
- * (Settings → Appearance). On unless turned off; kept on this Mac, and every
+ * (the doc's ⋯ menu, Show Shortcuts). On unless turned off; kept on this Mac, and every
  * open window follows a change.
  */
 const KEY = "anur.mapKeys";
