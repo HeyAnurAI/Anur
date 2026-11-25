@@ -197,11 +197,31 @@ put(zip, zip, "application/zip", forever);
 for (const f of files.filter((f) => f.endsWith(".blockmap")))
   put(f, f, "application/octet-stream", forever);
 put(dmg, dmg, "application/x-apple-diskimage", forever);
+// The stable names are copies made inside S3 from the versioned DMG just uploaded, so
+// the DMG crosses the network once, not four times. REPLACE sets their own headers;
+// without it they'd keep the versioned file's year-long cache.
+const copy = (from, key, type, cache) =>
+  run(
+    "aws",
+    [
+      "s3",
+      "cp",
+      `s3://${BUCKET}/${from}`,
+      `s3://${BUCKET}/${key}`,
+      "--metadata-directive",
+      "REPLACE",
+      "--content-type",
+      type,
+      "--cache-control",
+      cache,
+    ],
+    { env: AWS },
+  );
 // The link to share is mac/Anur.dmg, beside windows/AnurSetup.exe. apps/Anur.dmg and the
 // root Anur.dmg stay for links already sent.
-put(dmg, "mac/Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
-put(dmg, "apps/Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
-put(dmg, "Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
+copy(dmg, "mac/Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
+copy(dmg, "apps/Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
+copy(dmg, "Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
 // The feed last, so no app hears of a version before its files are there.
 put("latest-mac.yml", "latest-mac.yml", "text/yaml", "public, max-age=60");
 run(
