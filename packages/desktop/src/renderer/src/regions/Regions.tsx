@@ -835,8 +835,8 @@ export function OutlinePanel({
 
 /** 5. Right sidebar: Think, on the section in focus. */
 /**
- * The rail on the web map's right (the Mac app has none: its panel toggle is in
- * the bottom bar), the section panel's edge left out when it closes: the agent's mark docks the panel, or hides it when docked; hovered anywhere, the panel floats over the page.
+ * The rail on the window's right, the section panel's edge left out when it
+ * closes: the agent's mark docks the panel, or hides it when docked; hovered anywhere, the panel floats over the page.
  */
 export function RightRail({
   open,
@@ -878,8 +878,8 @@ export function RightRail({
 }
 
 /**
- * The agent Think last said it shows, heard from the page's start: the bottom
- * bar draws after Think, so its own listener would miss Think's first word.
+ * The agent Think last said it shows, heard from the page's start: a parent's listener
+ * is added after Think's first word, so it would miss it.
  */
 let lastShown: AgentId | null = null;
 window.addEventListener("anur:agent-shown", (e) => {
@@ -887,10 +887,11 @@ window.addEventListener("anur:agent-shown", (e) => {
 });
 
 /** The agent Think is working with: the open thread's, or the one picked for a new thread, else the default. */
-function useShownAgent(): AgentId | null {
+export function useShownAgent(): AgentId | null {
   const [agent, setAgent] = useState<AgentId | null>(lastShown);
   useEffect(() => {
     let shown = lastShown !== null;
+    if (lastShown) setAgent(lastShown);
     const onShown = (e: Event) => {
       shown = true;
       setAgent((e as CustomEvent<{ agent: AgentId }>).detail.agent);
@@ -1016,12 +1017,9 @@ export function StatusBar({
   docMode,
   saveStatus,
   threads,
-  panel = null,
 }: {
   /** The open doc's threads and the tokens they've used (4.10); null with no doc open. */
   threads: { count: number; tokens: number } | null;
-  /** The right panel's toggle, the agent's mark at the bar's right end; null with no folder open. */
-  panel?: { open: boolean; onToggle: () => void } | null;
   version: string | null;
   folder: FolderState | null;
   docMode: "editable" | "read-only" | "plain-text" | null;
@@ -1060,27 +1058,9 @@ export function StatusBar({
               : `${String(threads.count)} chats`}
         </span>
       ) : null}
-      {panel ? <PanelToggle open={panel.open} onToggle={panel.onToggle} /> : null}
       <UpdatePill />
       {version ? <VersionItem version={version} /> : null}
     </footer>
-  );
-}
-
-/** The agent's mark in the bottom bar, beside the chat count: it opens or hides the right panel. */
-function PanelToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  const agent = useShownAgent();
-  return (
-    <button
-      type="button"
-      className={`status-panel${open ? " pressed" : ""}`}
-      aria-label={open ? "Hide the section panel" : "Show the section panel"}
-      aria-pressed={open}
-      title={open ? "Hide the section panel (⌥⌘\\)" : "Show the section panel (⌥⌘\\)"}
-      onClick={onToggle}
-    >
-      {agent ? <AgentMark agent={agent} /> : null}
-    </button>
   );
 }
 

@@ -1,4 +1,5 @@
 import { mapLegend } from "./layout/map-legend-pref.ts";
+import { loadMapKeys } from "./regions/map-keys-pref.ts";
 import { bookmarks } from "./regions/Bookmarks.tsx";
 import {
   type Bookmark,
@@ -94,8 +95,10 @@ import {
   LeftSidebar,
   OutlinePanel,
   Ribbon,
+  RightRail,
   RightSidebar,
   StatusBar,
+  useShownAgent,
 } from "./regions/Regions.tsx";
 import { TabBar } from "./regions/TabBar.tsx";
 import { Tour } from "./regions/Tour.tsx";
@@ -116,9 +119,10 @@ import { keepSame } from "./layout/keep-same.ts";
 import { useStyleTab } from "./regions/style-tab-pref.ts";
 import { useMapBackground } from "./regions/map-background-pref.ts";
 import { usePeek } from "./layout/use-peek.ts";
+import { AGENTS } from "../../shared/agents.ts";
 
-/** No rail on the right: the panel's toggle is in the bottom bar (Duy, 2026-11-24). */
-const RAIL = 0;
+/** The right rail: the section panel's edge, still there when the panel closes. */
+const RAIL = 48;
 import { redo as redoEdit, undo as undoEdit } from "@codemirror/commands";
 import { loadAhead } from "./editor/drawings/drawing-widget.ts";
 import { startupMark, watchLongTasks } from "./startup.ts";
@@ -213,6 +217,8 @@ export function App() {
   const [panelTab, setPanelTab] = useState<"claude" | "style">("claude");
   /** Settings → Appearance can turn the Style tab off; then the panel is Claude alone. */
   const styleTab = useStyleTab();
+  /** The panel's first tab is named for the agent Think shows (Claude, Kiro, …). */
+  const shownAgent = useShownAgent();
   const styleShown = styleTab && centerView === "map";
   // Settings → Appearance → Map background: both maps read it from the page's root.
   const mapBackground = useMapBackground();
@@ -948,6 +954,11 @@ export function App() {
             ? [
                 { separator: true as const },
                 { id: "map:legend", label: "Show Legend", checked: mapLegend() },
+                {
+                  id: "map:keys",
+                  label: "Show Shortcuts",
+                  checked: loadMapKeys(window.localStorage),
+                },
                 { id: "map:sketch", label: "Sketch on a Copy" },
                 { id: "map:pen", label: "Draw on the Map" },
               ]
@@ -2132,6 +2143,15 @@ export function App() {
             : null
         }
       />
+      {/* Before the panel, so it hears which agent Think shows from the start. */}
+      {folder ? (
+        <RightRail
+          open={rightOpen}
+          peek={rightPeek.state === "on" && !rightOpen}
+          onToggle={toggleRight}
+          onHover={rightPeek.onHover}
+        />
+      ) : null}
       <RightSidebar
         hidden={!(rightOpen || rightPeek.state !== "off") || !folder}
         peek={
@@ -2166,7 +2186,11 @@ export function App() {
                         setPanelTab(t);
                       }}
                     >
-                      {t === "claude" ? "Claude" : "Style"}
+                      {t === "style"
+                        ? "Style"
+                        : shownAgent && shownAgent !== "claude-code"
+                          ? AGENTS[shownAgent].name
+                          : "Claude"}
                     </button>
                   ))}
                 </div>
@@ -2219,7 +2243,6 @@ export function App() {
         docMode={doc?.mode ?? null}
         saveStatus={doc ? save.status : null}
         threads={docThreads}
-        panel={folder ? { open: rightOpen, onToggle: toggleRight } : null}
       />
       {/* Collapsed, the files stay away until the folder button or ⌘\ brings them back:
           no hover slides them out over the map or the page (Duy, 2026-11-24). */}
