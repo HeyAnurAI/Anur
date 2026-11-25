@@ -423,6 +423,18 @@ export function App({ session }: { session: Session }) {
   const [chatW, setChatW] = useState(() => chatWidth(Number(kept(CHAT.width) ?? CHAT_W) || CHAT_W));
   // As on the Mac: the rail's mark docks the chat or puts it away; hovering the rail floats it.
   const [docked, setDocked] = useState(() => kept(CHAT.shown) !== "0");
+  // ⌘-click on a box: the panel opens on its chats.
+  useEffect(() => {
+    const onPanel = (e: Event) => {
+      (e as CustomEvent<{ handled: boolean }>).detail.handled = true;
+      keep(CHAT.shown, "1");
+      setDocked(true);
+    };
+    window.addEventListener("anur:open-panel", onPanel);
+    return () => {
+      window.removeEventListener("anur:open-panel", onPanel);
+    };
+  }, []);
   const peek = usePeek(".web-chat-float");
   const floating = !docked && peek.state !== "off";
   const connect = useConnect(link, () => {
