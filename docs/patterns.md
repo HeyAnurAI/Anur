@@ -18,6 +18,7 @@ Branded core types (IDs) arrive unbranded over IPC: parse them back with the cor
 - `input.paste` and `input.drop` go through the paste guard, which reshapes multi-line text. Text Anur writes itself, such as an image embed, takes its own `input.…` tag instead.
 - Replacing a section's text (apply, undo, restore) goes through `changeWithin` in `outside.ts`, which dispatches only the span that differs. Replacing the whole section rebuilds every line and the page flashes.
 - A change made outside Anur is tagged `outside` and kept off the undo stack (`Transaction.addToHistory.of(false)`), so ⌘Z never undoes someone else's change.
+- A doc has one undo history, the page's (`editor/map-history.ts`). The map's edits to the Markdown are in it as they land; a change the map makes outside the Markdown (a mark, a box's place) goes in with `changeMap`, as an effect the history knows how to reverse, never as an `anur.call` of its own. Several edits that are one action (a multi-delete, a drag that reorders and moves) run inside `asOneStep`, and ⌘Z takes them back together. Undo and redo use `undoStep` and `redoStep`, never CodeMirror's `undo` and `redo`, or a grouped step comes back half. `map-history.test.ts` fails if `MapView` saves a mark or a place itself. Folding is a view, not a change: it stays out of undo.
 
 ## Widgets on the page
 

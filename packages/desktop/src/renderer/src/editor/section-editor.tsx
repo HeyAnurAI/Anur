@@ -1,4 +1,5 @@
-import { defaultKeymap, redo, undo } from "@codemirror/commands";
+import { defaultKeymap } from "@codemirror/commands";
+import { redoStep, undoStep } from "./map-history.ts";
 import { Annotation, EditorState, type Transaction } from "@codemirror/state";
 import { EditorView, keymap, placeholder, type ViewUpdate } from "@codemirror/view";
 import { bulletBody, isBullet, type BulletBody, type SectionNode } from "@anur/core";
@@ -130,9 +131,9 @@ export function SectionEditor({
           EditorView.lineWrapping,
           keymap.of([
             // One history, the page's: ⌘Z here undoes there, and the result shows here.
-            { key: "Mod-z", run: () => undo(main) },
-            { key: "Mod-Shift-z", run: () => redo(main) },
-            { key: "Mod-y", run: () => redo(main) },
+            { key: "Mod-z", run: () => undoStep(main) },
+            { key: "Mod-Shift-z", run: () => redoStep(main) },
+            { key: "Mod-y", run: () => redoStep(main) },
           ]),
           // Typed and clicked as on the page (editing.ts).
           ...markdownEditing({
