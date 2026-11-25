@@ -116,6 +116,20 @@ export const CloseIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Undo: an arrow turning back. */
+export const UndoIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5.5 3.5L2.75 6.25 5.5 9M2.75 6.25h6.5a3.75 3.75 0 010 7.5H6.5" />
+  </Svg>
+);
+
+/** Redo: the same arrow, turning forward. */
+export const RedoIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M10.5 3.5l2.75 2.75L10.5 9M13.25 6.25h-6.5a3.75 3.75 0 000 7.5H9.5" />
+  </Svg>
+);
+
 /** Collapse all: two chevrons folding toward the middle. */
 export const CollapseAllIcon = (p: IconProps) => (
   <Svg {...p}>

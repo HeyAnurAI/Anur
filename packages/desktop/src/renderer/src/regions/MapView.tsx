@@ -1,6 +1,6 @@
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
 import { ServiceIcon, servicesUsed } from "../icons/services/index.tsx";
-import { ChevronDownIcon } from "./Icons.tsx";
+import { ChevronDownIcon, RedoIcon, UndoIcon } from "./Icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   FOLDER_DOC,
@@ -35,7 +35,7 @@ import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
-import { branches, tops, touched } from "../layout/map-group.ts";
+import { branches, pickAfter, tops, touched } from "../layout/map-group.ts";
 import { landingAt, type Landing } from "../layout/map-landing.ts";
 import {
   keysOf,
@@ -102,6 +102,8 @@ const marksOf = (
     ]),
   );
 
+/** The key held with Z to undo, as this computer names it. */
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 /** The hover card's width with its edge, as `.map-peek` draws it. */
 const PEEK_W = 342;
 
@@ -1779,6 +1781,19 @@ export function MapView({
     return n;
   };
 
+  /**
+   * After a delete, the box beside the deleted one is picked (the next below,
+   * else the one above), so deleting down a list stays in it; with none left,
+   * the box it was under. That box is picked at once, as its place in the doc
+   * hasn't changed, and the one beside it once the doc has the delete.
+   */
+  const pickOnceGone = (next: Box | null, parent: number) => {
+    onSelect(parent);
+    const to = next ? tree.sections[next.index] : undefined;
+    if (to && to.index !== parent)
+      movedTo.current = { path: to.path, from: tree, until: Date.now() + 2000 };
+  };
+
   /** A box's right-click menu (mock: Rename, Add, Status, Owner, Copy link, Delete). */
   const openBoxMenu = (b: Box) => {
     const at = tree.sections[b.index];
@@ -1833,10 +1848,11 @@ export function MapView({
         const doc = (docPath.split("/").pop() ?? docPath).replace(/\.md$/i, "");
         void anur.call("clipboard:write", { text: `[[${doc}#${at.path.at(-1) ?? ""}]]` });
       } else if (picked === "delete") {
+        const next = pickAfter(laid, [b.id]);
         noteAction("Delete");
         if (onDelete(b.index) === "deleted") {
           record({ kind: "doc" });
-          onSelect(at.parent ?? 0);
+          pickOnceGone(next, at.parent ?? 0);
           host.current?.focus();
         }
       } else extras?.pick(picked);
@@ -2039,6 +2055,10 @@ export function MapView({
       e.preventDefault();
       const going = tops(laid, group);
       const back = tree.sections[going[0]?.index ?? 0]?.parent ?? 0;
+      const next = pickAfter(
+        laid,
+        going.map((m) => m.id),
+      );
       noteAction("Delete");
       let gone = 0;
       // From the end of the page, so those before keep their place.
@@ -2046,7 +2066,7 @@ export function MapView({
       setGroup(new Set());
       if (gone) {
         record({ kind: "doc", times: gone });
-        onSelect(back);
+        pickOnceGone(next, back);
         host.current?.focus();
       }
       return;
@@ -2079,10 +2099,11 @@ export function MapView({
       e.preventDefault();
       const s = tree.sections[selected];
       if (!s || selected === 0) return;
+      const next = pickAfter(laid, [idOf(selected)]);
       noteAction("Delete");
       if (onDelete(selected) === "deleted") {
         record({ kind: "doc" });
-        onSelect(s.parent ?? 0);
+        pickOnceGone(next, s.parent ?? 0);
         // The focused box is gone: the map keeps the keys, so ⌘Z brings it back.
         host.current?.focus();
       }
@@ -3182,6 +3203,41 @@ export function MapView({
       {note ? (
         <div className="map-note" role="status">
           {note}
+        </div>
+      ) : null}
+      {/* Undo and redo in the middle, as on Living Map: the arrows alone, their keys said on hover. */}
+      {writable ? (
+        <div className="map-tools map-history">
+          <button
+            type="button"
+            className="map-tool"
+            aria-label="Undo"
+            title={`Undo (${MOD}Z)`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+            }}
+            onClick={() => {
+              undo();
+              host.current?.focus();
+            }}
+          >
+            <UndoIcon />
+          </button>
+          <button
+            type="button"
+            className="map-tool"
+            aria-label="Redo"
+            title={`Redo (${MOD === "⌘" ? "⇧⌘Z" : "Ctrl+Shift+Z"})`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+            }}
+            onClick={() => {
+              redo();
+              host.current?.focus();
+            }}
+          >
+            <RedoIcon />
+          </button>
         </div>
       ) : null}
       <div className="map-tools">

@@ -3069,6 +3069,23 @@ body.resizing * {
   right: 12px;
 }
 
+/* Undo and redo, in the middle under the map: the arrows alone, their keys said on hover. */
+.map-tools.map-history {
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 2px;
+  padding: 4px 6px;
+}
+
+.map-history .map-tool {
+  display: grid;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  place-items: center;
+}
+
 .map-legend span {
   display: flex;
   align-items: center;
