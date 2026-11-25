@@ -33,6 +33,7 @@ import {
   PriorityMark,
   PRIORITIES,
   isProgress,
+  statusLabel,
   type Marks,
   type Person,
 } from "../layout/marks.tsx";
@@ -75,7 +76,7 @@ import { runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
 import { startupMark } from "../startup.ts";
 import { when } from "./thread-time.ts";
 import { track } from "../usage.ts";
-import { keyLabel, modHeld } from "../keys.ts";
+import { IS_MAC, keyLabel, modHeld } from "../keys.ts";
 
 /**
  * The map (task 7; Mock 3): the doc's sections as boxes, the title in the
@@ -118,6 +119,15 @@ const marksOf = (
       Object.fromEntries(MARK_KEYS.flatMap((k) => (m[k] ? [[k, m[k]]] : []))) as Marks,
     ]),
   );
+
+/** Whether two boxes, by their middles and sizes, would touch, with a little room between kept clear. */
+const overlaps = (
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number },
+) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 8 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 8;
+
+/** How long the pointer rests on a box before its card opens: a rest, not a pass or a click. */
+const HOVER_MS = 700;
 
 /** The key held with Z to undo, as this computer names it. */
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
@@ -168,7 +178,6 @@ export function MapView({
   writable,
   docs,
   childOnOpen = false,
-  textBeside = false,
   onMenu,
   boxMenuExtras,
   find = null,
@@ -216,11 +225,6 @@ export function MapView({
   writable: boolean;
   /** The folder's docs, to place links to other docs (8.6). */
   docs: readonly string[];
-  /**
-   * A section's text shows beside the map (the app's right-hand panel), so no
-   * card opens over a section here; choices and steps keep theirs.
-   */
-  textBeside?: boolean;
   /** A map just named with Tab: a box under its title, open for a name. */
   childOnOpen?: boolean;
   /** Right-click on the empty canvas: the doc's menu, as the path row's ⋯ has. */
@@ -667,7 +671,7 @@ export function MapView({
     window.clearTimeout(peekTimer.current);
     peekTimer.current = window.setTimeout(() => {
       setPeek(i);
-    }, 450);
+    }, HOVER_MS);
   };
   const placeNew = useRef<{ path: string[]; at: Pos } | null>(null);
   /** The side each box under the title sits on in the mind map, so adding one moves no other. */
@@ -1545,20 +1549,28 @@ export function MapView({
 
   // A box: click selects it. A section dragged lands under or beside another; a choice goes anywhere.
   const onBoxDown = (e: React.PointerEvent, b: Box) => {
-    // Control-click is a right-click: its menu, never a drag.
-    if (e.button !== 0 || e.ctrlKey) return;
+    // On a Mac, Control-click is a right-click: its menu, never a drag. Elsewhere Ctrl-click is the ⌘-click.
+    if (e.button !== 0 || (IS_MAC && e.ctrlKey)) return;
+    // A click isn't a rest: no card on its way, one from hovering goes, and none
+    // opens again until the pointer moves to another box.
+    window.clearTimeout(peekTimer.current);
+    peekWant.current =
+      (e.target as HTMLElement).closest<HTMLElement>("[data-peek]")?.dataset.peek ?? null;
+    if (!peekHeld.current) setPeek(null);
     clickedAt.current = Date.now();
     e.stopPropagation();
     setFocusBox(b.id);
     host.current?.focus();
     // Another box's bar goes, as does this one's for a ⌘-click; a plain click shows it once the press ends without a drag.
     if (modHeld(e) || toolsOn !== b.id) setToolsOn(null);
-    // ⌘-click a section: its description, in a card beside it, never a drag.
+    // ⌘-click a section: its chats, in the panel beside the map (its card where there's none), never a drag.
     if (modHeld(e) && b.kind === "section") {
       picked.current = null;
       if (group.size) setGroup(new Set());
       onSelect(b.index);
-      showCard(b.index);
+      const ask = { handled: false };
+      window.dispatchEvent(new CustomEvent("anur:open-panel", { detail: ask }));
+      if (!ask.handled) showCard(b.index);
       return;
     }
     closeCard();
@@ -1670,9 +1682,9 @@ export function MapView({
       window.addEventListener("pointercancel", done);
       return;
     }
-    // The section stays where it is until let go: a copy follows the pointer,
-    // held where the pointer took hold of the box, and a green marker shows
-    // where it would land.
+    // The section and all under it follow the pointer, held where the pointer took
+    // hold of the box. Near a box, a marker shows where it would land in the doc;
+    // anywhere else, it stays where it's let go.
     const z = view?.z ?? 1;
     const grab = toWorld(e.clientX, e.clientY);
     const off = { x: b.x - grab.x, y: b.y - grab.y };
@@ -1688,10 +1700,15 @@ export function MapView({
     // None of them can take the others in.
     const field = rest.size ? laid.filter((o) => !rest.has(o.id)) : laid;
     const ids = movers.map((m) => m.id);
+    /** Where the dragged box was last drawn, by its own anchor: where a free drop leaves it. */
+    let dropAt: Pos | null = null;
     const move = (ev: PointerEvent) => {
       if (!far(ev)) return;
       const at = toWorld(ev.clientX, ev.clientY);
+      dropAt = { x: at.x + off.x, y: at.y + off.y };
       landing = landingAt(field, lead.id, at.x, at.y, z);
+      // One box moves live, with all under it and its lines; several follow as one copy.
+      if (movers.length === 1) setDrag({ id: b.id, dx: at.x - grab.x, dy: at.y - grab.y });
       setCarry({ id: b.id, ids, x: at.x + off.x, y: at.y + off.y, landing });
     };
     // On the window, as for a handle: a box drawn again mid-drag still hears the let-go.
@@ -1701,6 +1718,7 @@ export function MapView({
       window.removeEventListener("pointercancel", end);
       window.removeEventListener("keydown", esc, true);
       setCarry(null);
+      setDrag(null);
     };
     // Escape puts it back.
     const esc = (ev: KeyboardEvent) => {
@@ -1713,7 +1731,6 @@ export function MapView({
       end();
       // A click, not a drag: its bar shows above it.
       if (!moving) setToolsOn(b.id);
-      // Let go with nowhere to land, it is back where it was.
       const land = landing;
       const to = land ? laid.find((o) => o.id === land.parent) : undefined;
       if (!moving) {
@@ -1721,7 +1738,26 @@ export function MapView({
         if (group.size) setGroup(new Set());
         return;
       }
-      if (!land || !to) return;
+      // Let go away from every box: they stay where they were dropped, the doc unchanged.
+      if (!land || !to) {
+        const at = dropAt;
+        if (!at) return;
+        const dx = at.x - b.x;
+        const dy = at.y - b.y;
+        // Only into clear space: on or against another box, it goes back where it was.
+        const going = branches(laid, ids);
+        if (laid.some((o) => !going.has(o.id) && overlaps(o, { ...b, x: at.x, y: at.y }))) return;
+        moveBoxes(
+          Object.fromEntries(
+            movers.map((m) => {
+              const was = moved[m.id] ?? { x: 0, y: 0 };
+              return [m.id, { x: was.x + dx, y: was.y + dy }];
+            }),
+          ),
+        );
+        setGroup(new Set());
+        return;
+      }
       // The map keeps the keys as the dropped box is drawn again, so ⌘Z takes it back.
       host.current?.focus({ preventScroll: true });
       // After a box, the last goes in first, so several keep the page's order.
@@ -2165,7 +2201,7 @@ export function MapView({
         setMark(selId, { status: marks[selId]?.status === "done" ? null : "done" });
         return;
       }
-      if (markPick?.kind === "status" && /^[0-7]$/.test(e.key) && !mod) {
+      if (markPick?.kind === "status" && /^[0-5]$/.test(e.key) && !mod) {
         e.preventDefault();
         setMark(selId, { status: STATUSES.find((x) => x.key === e.key)?.id ?? null });
         setMarkPick(null);
@@ -2452,7 +2488,8 @@ export function MapView({
   // A section being dragged: its own branch, marked while its copy is out, and
   // the box it would land under.
   const carried = carry ? byId.get(carry.id) : undefined;
-  const source = carry ? branches(boxes, carry.ids) : new Set<string>();
+  // Several dragged together stay put, faded, while one copy follows; one box moves itself.
+  const source = carry && carry.ids.length > 1 ? branches(boxes, carry.ids) : new Set<string>();
   const landing = carry?.landing ?? null;
   const landOn = landing ? byId.get(landing.parent) : undefined;
   const edgeOf = (b: Box) => {
@@ -2555,7 +2592,7 @@ export function MapView({
             }}
           />
         ) : null}
-        {carry && carried ? (
+        {carry && carried && carry.ids.length > 1 ? (
           <div
             className={`map-box carried${carried.textual ? " textual" : ""}${landing ? " landing" : ""}`}
             aria-hidden="true"
@@ -2830,7 +2867,7 @@ export function MapView({
               tabIndex={-1}
               aria-pressed={b.index === selected}
               data-section={b.index}
-              data-peek={textBeside ? undefined : `s:${String(b.index)}`}
+              data-peek={`s:${String(b.index)}`}
               className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
@@ -3143,8 +3180,8 @@ export function MapView({
                         <button
                           type="button"
                           className="map-mark status"
-                          aria-label={`Status: ${STATUSES.find((x) => x.id === b.marks?.status)?.label ?? ""}`}
-                          title={STATUSES.find((x) => x.id === b.marks?.status)?.label}
+                          aria-label={`Status: ${statusLabel(b.marks.status)}`}
+                          title={statusLabel(b.marks.status)}
                           onPointerDown={(e) => {
                             e.stopPropagation();
                           }}
@@ -3182,7 +3219,6 @@ export function MapView({
                       <RunMark
                         state={b.run.state}
                         title={runSays(b.run)}
-                        warn={b.run.purpose === "check" && b.run.state === "done"}
                         onOpen={() => {
                           clickedAt.current = Date.now();
                           const t = b.run?.thread.id;
@@ -3323,7 +3359,7 @@ export function MapView({
                       setOpenLinks((o) => (o === b.id ? null : b.id));
                     }}
                   >
-                    → {String(b.outLinks.length)}
+                    ↗ {String(b.outLinks.length)}
                   </button>
                 ) : null}
               </div>
@@ -3344,8 +3380,9 @@ export function MapView({
                         setOpenLinks(null);
                         if (l.doc)
                           window.dispatchEvent(
+                            // Always beside the map, in a new tab: the map stays where it was.
                             new CustomEvent("anur:open-path", {
-                              detail: { path: l.doc, heading: l.heading },
+                              detail: { path: l.doc, heading: l.heading, newTab: true },
                             }),
                           );
                       }}
@@ -3574,7 +3611,7 @@ export function MapView({
             ) : body ? (
               <Markdown text={body} />
             ) : (
-              <p className="quiet">No input description.</p>
+              <p className="quiet">Add notes</p>
             )}
           </div>
         );
@@ -3828,18 +3865,19 @@ function PeekEditor({
 }
 
 /** The map's keys, in the strip on every map (⋯ → Show Shortcuts turns it off). */
-const KEYS: readonly (readonly [string, string])[] = [
+const KEYS: readonly (readonly [string, string, "marks"?])[] = [
   ["Tab", "add under"],
   ["Enter", "add below"],
-  ["⌘S", "status"],
-  ["⌘A", "owner"],
+  ["⌘S", "status", "marks"],
+  ["⌘A", "owner", "marks"],
+  ["⌘-click", "chats"],
 ];
 
-/** Without marks (status and owner), only the keys that add. */
+/** Without marks (status and owner), their keys are left out. */
 function KeyBar({ marks }: { marks: boolean }) {
   return (
     <div className="map-keys" aria-label="Map keys">
-      {KEYS.slice(0, marks ? KEYS.length : 2).map(([k, what]) => (
+      {KEYS.filter(([, , needs]) => marks || !needs).map(([k, what]) => (
         <span key={k}>
           <kbd>{keyLabel(k)}</kbd>
           <span className="map-keys-what">{what}</span>
@@ -3856,20 +3894,18 @@ function KeyBar({ marks }: { marks: boolean }) {
 function RunMark({
   state,
   title,
-  warn = false,
   onOpen,
 }: {
   state: ActionState;
   title: string;
-  warn?: boolean;
   onOpen?: () => void;
 }) {
-  const glyph = warn
-    ? "!"
-    : { planned: "", running: "", needs: "!", done: "✓", failed: "×", stopped: "■" }[state];
+  const glyph = { planned: "", running: "", needs: "!", done: "✓", failed: "×", stopped: "■" }[
+    state
+  ];
   return (
     <span
-      className={`map-run ${warn ? "needs" : state}`}
+      className={`map-run ${state}`}
       role={onOpen ? "button" : "status"}
       aria-label={title}
       title={title}
@@ -3882,7 +3918,7 @@ function RunMark({
         onOpen();
       }}
     >
-      {state === "running" && !warn ? <span className="map-option-spin" /> : glyph}
+      {state === "running" ? <span className="map-option-spin" /> : glyph}
     </span>
   );
 }

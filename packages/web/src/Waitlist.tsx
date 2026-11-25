@@ -46,7 +46,8 @@ export function Waitlist({
           <>
             <h1>You&apos;re on the list</h1>
             <p role="status">
-              We&apos;ll email <strong>{state.email}</strong> a link when your spot opens.
+              We&apos;ll email <strong>{state.email}</strong> the app and your link to the map when
+              your spot opens.
             </p>
           </>
         ) : (
@@ -58,7 +59,10 @@ export function Waitlist({
                 one.
               </p>
             ) : (
-              <p>Leave your email and we&apos;ll send you a link when your spot opens.</p>
+              <p>
+                Leave your email. When your spot opens, we&apos;ll send you the app for Mac or
+                Windows and your own link to the map.
+              </p>
             )}
             <form
               className="web-waitlist-form"

@@ -19,6 +19,7 @@ Branded core types (IDs) arrive unbranded over IPC: parse them back with the cor
 - Replacing a section's text (apply, undo, restore) goes through `changeWithin` in `outside.ts`, which dispatches only the span that differs. Replacing the whole section rebuilds every line and the page flashes.
 - A change made outside Anur is tagged `outside` and kept off the undo stack (`Transaction.addToHistory.of(false)`), so ⌘Z never undoes someone else's change.
 - A doc has one undo history, the page's (`editor/map-history.ts`). The map's edits to the Markdown are in it as they land; a change the map makes outside the Markdown (a mark, a box's place) goes in with `changeMap`, as an effect the history knows how to reverse, never as an `anur.call` of its own. Several edits that are one action (a multi-delete, a drag that reorders and moves) run inside `asOneStep`, and ⌘Z takes them back together. Undo and redo use `undoStep` and `redoStep`, never CodeMirror's `undo` and `redo`, or a grouped step comes back half. `map-history.test.ts` fails if `MapView` saves a mark or a place itself. Folding is a view, not a change: it stays out of undo.
+- What a chat did with an edit goes in that edit's history step as `chatDid(act)`: an option used (`asOneStep` around its text and the act), a proposed edit applied, an agent's edit that landed by itself, an option added on the web map. The first doing is the chat's own; when ⌘Z or ⇧⌘Z reaches the step, `anur:chat-step` says it was undone or done again, and the thread follows (`editor/chat-undo.ts`; `thread:unuse-option` writes an `option-unused` line). The chat's own Undo button stays a new edit that ⌘Z can take back.
 
 ## Widgets on the page
 
@@ -127,7 +128,7 @@ How the Mac app and the web map count what people do. The backend is HiAnur/Anur
 
 ## The map's waitlist
 
-Who gets into the map on the web. The backend is HeyAnurAI/AnurService (`lambda/waitlist`, `api.heyanur.ai/unauthenticated`, admin.heyanur.ai), a different one from usage events.
+Who gets Anur: approval emails the app's downloads and a link into the map on the web. The backend is HeyAnurAI/AnurService (`lambda/waitlist`, `api.heyanur.ai/unauthenticated`, admin.heyanur.ai), a different one from usage events.
 
 - `packages/services/src/waitlist`: `join` and `checkLink`, unsigned calls that return structured results instead of throwing. The web map's CSP names `api.heyanur.ai`, and that API allows the map's origin: change them with `waitlist/config.ts`.
 - Off for now (2026-11-24): `main.tsx` runs the gate only in a build with `VITE_WAITLIST=on`; otherwise the map opens for anyone.

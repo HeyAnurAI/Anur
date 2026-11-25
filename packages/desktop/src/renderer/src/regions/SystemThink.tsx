@@ -66,8 +66,6 @@ export function SystemThink({
       onJump={() => undefined}
       page={() => null}
       // No page here, so no section editor: nothing to open or say.
-      onOpenLink={() => undefined}
-      notify={() => undefined}
       noun={noun}
       extra={
         count ? (

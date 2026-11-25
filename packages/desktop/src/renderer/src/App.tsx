@@ -1569,6 +1569,17 @@ export function App() {
       });
     };
     window.addEventListener("anur:open-thread", onThread);
+    // ⌘-click on a box: the panel opens on its chats.
+    const onPanel = (e: Event) => {
+      (e as CustomEvent<{ handled: boolean }>).detail.handled = true;
+      setOpen((o) => {
+        if (o.right) return o;
+        const next = { ...o, right: true };
+        saveOpen(window.localStorage, next);
+        return next;
+      });
+    };
+    window.addEventListener("anur:open-panel", onPanel);
     // From the map: show the page, then show the edit there once the page can scroll.
     const toPage = (e: Event) => {
       if (centerNow.current !== "map") return;
@@ -1581,6 +1592,7 @@ export function App() {
     window.addEventListener("anur:show-preview", toPage);
     return () => {
       window.removeEventListener("anur:open-thread", onThread);
+      window.removeEventListener("anur:open-panel", onPanel);
       window.removeEventListener("anur:show-preview", toPage);
     };
   }, []);
@@ -2077,7 +2089,6 @@ export function App() {
               writable={folder?.mode === "writable" && doc.mode === "editable"}
               docs={folder?.docs ?? []}
               childOnOpen={childFor === doc.path}
-              textBeside
               onMenu={showMore}
               boxMenuExtras={boxMenuExtras}
               find={mapFind}
@@ -2220,8 +2231,6 @@ export function App() {
                 request={threadRequest}
                 onJump={jumpTo}
                 page={wholeFolder ? () => null : pageView}
-                onOpenLink={openLinkInSection}
-                notify={tell}
                 noun={wholeFolder ? "space" : scope === "doc" ? "doc" : "section"}
                 view={centerView}
                 scope={

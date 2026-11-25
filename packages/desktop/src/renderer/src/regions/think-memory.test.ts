@@ -1,14 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  TRAIL_KEPT,
-  anyDraft,
-  loadDraft,
-  loadOpenThread,
-  loadTrail,
-  pushTrail,
-  saveDraft,
-  saveOpenThread,
-} from "./think-memory.ts";
+import { anyDraft, loadDraft, loadOpenThread, saveDraft, saveOpenThread } from "./think-memory.ts";
 
 function store() {
   const m = new Map<string, string>();
@@ -67,23 +58,5 @@ describe("what Think keeps across a restart", () => {
     }).not.toThrow();
     // Can't tell: treated as typing waiting, so nothing restarts over it.
     expect(anyDraft(broken)).toBe(true);
-  });
-});
-
-describe("the threads opened on a doc", () => {
-  it("keeps the latest first, each once, and only so many", () => {
-    const s = new Map<string, string>();
-    const store = {
-      getItem: (k: string) => s.get(k) ?? null,
-      setItem: (k: string, v: string) => s.set(k, v),
-      removeItem: (k: string) => s.delete(k),
-    };
-    pushTrail(store, "f:plan.md", "a");
-    pushTrail(store, "f:plan.md", "b");
-    expect(pushTrail(store, "f:plan.md", "a")).toEqual(["a", "b"]);
-    for (let i = 0; i < TRAIL_KEPT + 2; i++) pushTrail(store, "f:plan.md", `t${String(i)}`);
-    expect(loadTrail(store, "f:plan.md")).toHaveLength(TRAIL_KEPT);
-    // Another folder's doc of the same name keeps its own.
-    expect(loadTrail(store, "g:plan.md")).toEqual([]);
   });
 });

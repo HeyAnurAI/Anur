@@ -1,5 +1,6 @@
 import { defaultKeymap, historyKeymap } from "@codemirror/commands";
-import { docHistory, redoStep, undoStep } from "./map-history.ts";
+import { chatDid, docHistory, redoStep, undoStep, type ChatStepEvent } from "./map-history.ts";
+import { listenForChatSteps } from "./chat-undo.ts";
 import { Compartment, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import {
@@ -322,12 +323,22 @@ export function Page({
         return false;
       }
       const before = editor.state.field(previewState).previews.find((p) => p.thread === thread);
+      const remaining = withPart(thread, sectionKey(part.path), null);
       editor.dispatch({
         changes: changeWithin(s2.subtreeRange.from, now, again.text) ?? [],
         userEvent: "apply",
+        // ⌘Z on it puts the thread back as it was: the proposal open, or the edit not landed.
+        effects: auto
+          ? chatDid({ type: "landed", thread, path: doc.path, section: [...part.path] })
+          : chatDid({
+              type: "preview",
+              thread,
+              path: doc.path,
+              before: before?.parts ?? [],
+              after: remaining,
+            }),
       });
       const after = editor.state.doc;
-      const remaining = withPart(thread, sectionKey(part.path), null);
       await savePreview(thread, remaining);
       if (quiet) return true;
       // Back to the text before Apply, keeping any typing since in the section.
@@ -495,6 +506,16 @@ export function Page({
     window.addEventListener("anur:restore-section", onRestore);
     window.addEventListener("anur:use-preview", onUsePreview);
     window.addEventListener("anur:drop-preview", onDropPreview);
+    // ⌘Z or ⇧⌘Z on an Apply: its proposal open again, or used again.
+    const onChatStep = (e: Event) => {
+      const { act, done } = (e as CustomEvent<ChatStepEvent>).detail;
+      if (act.type !== "preview" || act.path !== doc.path) return;
+      void savePreview(act.thread, (done ? act.after : act.before) as PreviewPart[]).then(
+        loadPreviews,
+      );
+    };
+    window.addEventListener("anur:chat-step", onChatStep);
+    listenForChatSteps();
     const offPreviews = anur.on("preview:changed", ({ path }) => {
       if (path === doc.path) loadPreviews();
     });
@@ -812,6 +833,7 @@ export function Page({
       window.removeEventListener("anur:restore-section", onRestore);
       window.removeEventListener("anur:use-all", onUseAll);
       window.removeEventListener("anur:drop-preview", onDropPreview);
+      window.removeEventListener("anur:chat-step", onChatStep);
       offPreviews();
       offReplace();
       offRelink();

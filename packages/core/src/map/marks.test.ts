@@ -40,4 +40,14 @@ describe("map marks", () => {
     ]);
     expect(merged).toEqual({ s1: { owner: "duy", priority: "low" } });
   });
+
+  it("reads 25% and 75% from progress in steps as in_progress", () => {
+    const merged = mergeMarks([
+      file("dev1", {
+        s1: { status: { at: at(1), value: "quarter" } },
+        s2: { status: { at: at(1), value: "three_quarters" } },
+      }),
+    ]);
+    expect(merged).toEqual({ s1: { status: "in_progress" }, s2: { status: "in_progress" } });
+  });
 });

@@ -820,6 +820,11 @@ describe("Threads", () => {
     await t.useOption("plan.md", DOC, a.thread.id, render.id, "subsection");
     await t.skipOption("plan.md", DOC, a.thread.id, own.id, true);
     expect(await offer()).toMatchObject({ added: [fly.id, render.id], skipped: [own.id] });
+    // ⌘Z took one back on the page: the thread shows it not kept, until it's used again.
+    await t.unuseOption("plan.md", DOC, a.thread.id, render.id);
+    expect((await offer())?.added).toEqual([fly.id]);
+    await t.useOption("plan.md", DOC, a.thread.id, render.id, "subsection");
+    expect((await offer())?.added).toEqual([fly.id, render.id]);
   });
 
   it("remembers a skipped part, and an Undo, without touching the doc", async () => {

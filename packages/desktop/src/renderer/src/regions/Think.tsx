@@ -1,4 +1,5 @@
 import { ServiceIcon, serviceOf } from "../icons/services/index.tsx";
+import { asOneStep, chatDid } from "../editor/map-history.ts";
 import { inlineRuns } from "../layout/inline-markdown.ts";
 import { editsLand } from "../../../shared/edits-land.ts";
 import {
@@ -30,8 +31,6 @@ import { landedUndo } from "../editor/landed-undo.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { useFeatures } from "../features.ts";
 import { formatTokens } from "../layout/tokens.ts";
-import { SectionEditor } from "../editor/section-editor.tsx";
-import type { ClickedLink } from "../editor/link-click.ts";
 import {
   appendToSection,
   nestedSection,
@@ -40,9 +39,9 @@ import {
 } from "../editor/section-range.ts";
 import type { EditorView } from "@codemirror/view";
 import { actionWaits } from "./action-waits.ts";
-import { bodyOf, Markdown } from "./Markdown.tsx";
+import { Markdown } from "./Markdown.tsx";
 import { sentWhen } from "./thread-time.ts";
-import { loadOpenThread, loadTrail, pushTrail, saveOpenThread } from "./think-memory.ts";
+import { loadOpenThread, saveOpenThread } from "./think-memory.ts";
 import { exploresPath, foldSteps, partParent, runningStep, toolLabel } from "./thread-steps.ts";
 import { countOf, Icon, type Attachment, type Queued, openFile, FileCard } from "./think-parts.tsx";
 import { SectionHistory, ChangeSet } from "./SectionHistory.tsx";
@@ -172,8 +171,6 @@ const chatScroll = new Map<string, { top: number; atEnd: boolean }>();
 
 /** Threads under a box shown before "Show more". */
 const UNDER_SHOWN = 3;
-/** Threads you were in, at the head of a box's list. */
-const WAS_IN_SHOWN = 3;
 
 export function Think({
   docPath,
@@ -184,8 +181,6 @@ export function Think({
   request,
   onJump,
   page,
-  onOpenLink,
-  notify,
   noun = "section",
   view = "map",
   extra = null,
@@ -202,10 +197,6 @@ export function Think({
   scope?: ScopeChoice | null;
   /** The page's own view: the section's text is edited here through it. */
   page: () => EditorView | null;
-  /** Opens a link clicked in the section's text, as on the page. */
-  onOpenLink: (link: ClickedLink, inNewTab: boolean) => void;
-  /** Says a problem with an edit there, such as an image that couldn't be added. */
-  notify: (message: string) => void;
   /** What a section is called here: a doc's section, or a repo or part on the system map (29.1). */
   noun?: string;
   /** The view beside it, for its words: a box on the map, a section on the page. */
@@ -287,16 +278,6 @@ export function Think({
     }
     if (docPath) saveOpenThread(window.localStorage, docPath, open);
   }, [docPath, open]);
-  /** Threads opened on this doc, the latest first: the way back to one left behind. */
-  const trailKey = `${space}:${docPath ?? ""}`;
-  const [trail, setTrail] = useState<string[]>(() => loadTrail(window.localStorage, trailKey));
-  useEffect(() => {
-    setTrail(loadTrail(window.localStorage, trailKey));
-  }, [trailKey]);
-  const openIsThread = open !== null && threads.some((t) => t.id === open);
-  useEffect(() => {
-    if (open && openIsThread) setTrail(pushTrail(window.localStorage, trailKey, open));
-  }, [open, openIsThread, trailKey]);
   // A thread deleted from the map: gone from the list, and closed if it was open here.
   useEffect(() => {
     const onDeleted = (e: Event) => {
@@ -469,9 +450,6 @@ export function Think({
   };
   /** Files or links held over the panel, to add as inputs. */
   const [dropOver, setDropOver] = useState(false);
-  const [showText, setShowText] = useState(false);
-  /** Typing in the text opens it all, as Show more does. */
-  const [textFocused, setTextFocused] = useState(false);
   /** The name being edited shows its Markdown as typed; otherwise **bold** and the rest show as marks. */
   const [nameEditing, setNameEditing] = useState(false);
   /** The edits threads proposed on this doc: each a card, like an option. */
@@ -552,16 +530,6 @@ export function Think({
   const closedHere = useMemo(() => onSection.filter((t) => t.closed), [onSection]);
   const backTo = section?.path.at(-1) ?? "";
   /** The threads last opened on this doc that aren't on this box: one click back to them. */
-  const wasIn = useMemo(() => {
-    if (!section) return [];
-    return trail
-      .map((id) => threads.find((t) => t.id === id))
-      .filter(
-        (t): t is ThreadView =>
-          t !== undefined && !t.closed && !onSection.includes(t) && !samePath(t.path, section.path),
-      )
-      .slice(0, WAS_IN_SHOWN);
-  }, [trail, threads, onSection, section]);
   /**
    * Threads on the boxes under this one, the latest first, so a thread is
    * found from any box above it; the title's are every thread in the doc.
@@ -574,14 +542,13 @@ export function Think({
       .filter(
         (t) =>
           !onSection.includes(t) &&
-          !wasIn.includes(t) &&
           !t.closed &&
           (t.path
             ? t.path.length > top.length && samePath(t.path.slice(0, top.length), top)
             : top.length === 1),
       )
       .sort((a, b) => when(b).localeCompare(when(a)));
-  }, [threads, onSection, wasIn, section]);
+  }, [threads, onSection, section]);
   const [allUnder, setAllUnder] = useState(false);
   useEffect(() => {
     setAllUnder(false);
@@ -1064,18 +1031,32 @@ export function Think({
           samePath(x.path.slice(0, section.path.length), section.path) &&
           x.path.at(-1)?.trim().toLowerCase() === parent.title.trim().toLowerCase(),
       );
-      const ok = own
-        ? putOption(main, docPath.split("/").pop() ?? docPath, own, option, "subsection")
-        : putOption(
-            main,
-            docPath.split("/").pop() ?? docPath,
-            section,
-            {
-              title: parent.title,
-              text: `${parent.text.trim()}\n\n${nestedSection(section, option.title, option.text)}`,
-            },
-            "subsection",
-          );
+      // The option's text and its use in the thread are one step for ⌘Z.
+      const ok = asOneStep(main, () => {
+        const wrote = own
+          ? putOption(main, docPath.split("/").pop() ?? docPath, own, option, "subsection")
+          : putOption(
+              main,
+              docPath.split("/").pop() ?? docPath,
+              section,
+              {
+                title: parent.title,
+                text: `${parent.text.trim()}\n\n${nestedSection(section, option.title, option.text)}`,
+              },
+              "subsection",
+            );
+        if (wrote)
+          main.dispatch({
+            effects: chatDid({
+              type: "option",
+              thread: t.id,
+              path: docPath,
+              option: option.id,
+              how: "subsection",
+            }),
+          });
+        return wrote;
+      });
       if (!ok) {
         setError("This chat's box is gone, so the option has nowhere to go.");
         return;
@@ -1118,7 +1099,22 @@ export function Think({
         mode = "subsection";
       }
     }
-    if (!putOption(main, docPath.split("/").pop() ?? docPath, node, put, mode, picked)) {
+    const usedHow = how === "also" ? "also" : mode === "beside" ? "subsection" : mode;
+    const landed = asOneStep(main, () => {
+      const ok = putOption(main, docPath.split("/").pop() ?? docPath, node, put, mode, picked);
+      if (ok)
+        main.dispatch({
+          effects: chatDid({
+            type: "option",
+            thread: t.id,
+            path: docPath,
+            option: option.id,
+            how: usedHow,
+          }),
+        });
+      return ok;
+    });
+    if (!landed) {
       setError("This chat's box is gone, so the option has nowhere to go.");
       return;
     }
@@ -1128,7 +1124,7 @@ export function Think({
       path: docPath,
       text: main.state.doc.toString(),
       option: option.id,
-      how: how === "also" ? "also" : mode === "beside" ? "subsection" : mode,
+      how: usedHow,
     });
   };
 
@@ -2186,9 +2182,6 @@ export function Think({
     );
   }
 
-  const body = bodyOf(docText(), section);
-  /** More text than the panel shows at first: it fades out, with Show more under it. */
-  const long = body.split("\n").length > 6 || body.length > 400;
   return (
     <div className={`think think-home${dropOver ? " think-drop" : ""}`} {...dropProps()}>
       {nameEditing ? (
@@ -2249,59 +2242,7 @@ export function Think({
           ))}
         </h2>
       )}
-      {/* Beside the map, the box's text: the map shows only names. Beside the page it would repeat the page. */}
-      {view === "map" ? (
-        <>
-          <div
-            className={`think-text${long ? " long" : ""}${showText ? " open" : ""}`}
-            onFocus={() => {
-              setTextFocused(true);
-            }}
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget)) setTextFocused(false);
-            }}
-            // The whole field takes a click, not only the lines already typed.
-            onClick={(e) => {
-              if (!(e.target as HTMLElement).closest(".cm-content"))
-                e.currentTarget.querySelector<HTMLElement>(".cm-content")?.focus();
-            }}
-          >
-            {docPath && page() ? (
-              <SectionEditor
-                key={`${section.path.join("\u0000")}#${String(section.ordinal)}`}
-                page={page}
-                onOpenLink={onOpenLink}
-                notify={notify}
-                docPath={docPath}
-                section={section}
-                editable={writable}
-              />
-            ) : body ? (
-              <Markdown text={body} />
-            ) : (
-              <p className="quiet">No input description.</p>
-            )}
-          </div>
-          {long ? (
-            <button
-              type="button"
-              className="think-more"
-              // The text keeps the caret until the click says what to do.
-              onPointerDown={(e) => {
-                e.preventDefault();
-              }}
-              onClick={() => {
-                if (showText || textFocused) {
-                  setShowText(false);
-                  (document.activeElement as HTMLElement | null)?.blur();
-                } else setShowText(true);
-              }}
-            >
-              {showText || textFocused ? "Show less" : "Show more"}
-            </button>
-          ) : null}
-        </>
-      ) : null}
+      {/* A section's text is on the page, and in the card that opens over its box on the map. */}
       {/* What agents follow here first (feedback 2026-11-20 #11-18): no wrapper to open. */}
       {findings.length > 0 ? (
         <details className="think-inputs think-follows" open>
@@ -2429,12 +2370,6 @@ export function Think({
               ))}
           </ul>
         </details>
-      ) : null}
-      {wasIn.length > 0 ? (
-        <section className="think-was-in" aria-label="Chats you were in">
-          <h3 className="think-subhead">You were in</h3>
-          <ThreadList threads={wasIn} onOpen={setOpen} showSection />
-        </section>
       ) : null}
       {here.length === 0 && loading ? (
         <h3 className="think-subhead think-loading">Loading chats…</h3>
