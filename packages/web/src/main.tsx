@@ -90,32 +90,38 @@ function start() {
     });
 }
 
-// Only someone holding an approved link gets the map; anyone else can join the waitlist.
+// The waitlist is off for now: the map opens for anyone. VITE_WAITLIST=on turns it back on, and
+// then only someone holding an approved link gets the map; anyone else can join the waitlist.
 // VITE_WAITLIST_API points a build at another copy of the waitlist API, for trying this locally.
-const waitlistApi = import.meta.env.VITE_WAITLIST_API as string | undefined;
-const waitlist = createWaitlistService(waitlistApi ? { apiUrl: waitlistApi } : WAITLIST_CONFIG);
-void checkGate({
-  hostname: location.hostname,
-  hash: location.hash,
-  store: keptInBrowser,
-  waitlist,
-  clearAddress: () => {
-    history.replaceState(null, "", location.pathname);
-  },
-}).then((gate) => {
-  if (gate.kind === "open") {
-    start();
-    return;
-  }
-  // A link pasted into this tab changes only the address: load again so it is read.
-  addEventListener("hashchange", () => {
-    if (inviteIn(location.hash)) location.reload();
+if (import.meta.env.VITE_WAITLIST === "on") gated();
+else start();
+
+function gated() {
+  const waitlistApi = import.meta.env.VITE_WAITLIST_API as string | undefined;
+  const waitlist = createWaitlistService(waitlistApi ? { apiUrl: waitlistApi } : WAITLIST_CONFIG);
+  void checkGate({
+    hostname: location.hostname,
+    hash: location.hash,
+    store: keptInBrowser,
+    waitlist,
+    clearAddress: () => {
+      history.replaceState(null, "", location.pathname);
+    },
+  }).then((gate) => {
+    if (gate.kind === "open") {
+      start();
+      return;
+    }
+    // A link pasted into this tab changes only the address: load again so it is read.
+    addEventListener("hashchange", () => {
+      if (inviteIn(location.hash)) location.reload();
+    });
+    if (gate.kind === "unreachable") say("Your link couldn't be checked.", "Try again");
+    else
+      root.render(
+        <StrictMode>
+          <Waitlist waitlist={waitlist} ended={gate.ended} />
+        </StrictMode>,
+      );
   });
-  if (gate.kind === "unreachable") say("Your link couldn't be checked.", "Try again");
-  else
-    root.render(
-      <StrictMode>
-        <Waitlist waitlist={waitlist} ended={gate.ended} />
-      </StrictMode>,
-    );
-});
+}
