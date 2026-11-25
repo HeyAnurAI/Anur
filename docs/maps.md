@@ -75,6 +75,7 @@ Thread    italic text on a line, or 💬 N on a box
 
 ## History
 
+- 2026-11-24: boxes sit closer, and the card's text has room. Duy, beside EdrawMind: a decent amount of space in between. Rows went from 44 to 34 apart (`GAP_STACK` 18 to 8) and a box's children from 72 to 52 out (`GAP_DEPTH`), still past the fold circle and the +. The card's text field opens a few lines tall, takes a click anywhere and drags taller, where it was one line.
 - 2026-11-24: the map's keys moved to Help ▸ Map Shortcuts. Duy: the strip of keys on the map shouldn't be there; it belongs in the menu bar. Each key shows on the right of its item, and a click does what the key does.
 - 2026-11-24: ⌘ with the wheel zooms ten points a notch. Duy: zooming was too fast, and he wanted EdrawMind's. The map followed the distance the wheel reported, which a Mac multiplies on a fast spin, so a single fast event of 120 pixels more than tripled the zoom. Measured on EdrawMind that day: each wheel event with ⌘ moved its zoom ten points (70, 80, 90), a single slow notch and a fast five-notch flick alike. A pinch is unchanged.
 - 2026-11-24: the right button drags the map, and the map holds still on a delete. Duy: with the box beside it picked after a delete, the whole map moved to keep that box in place, which felt wrong; and he reached for the right button to move the map, as on Living Map. Then: the pointer should be a hand while he does, so it is one from the press.

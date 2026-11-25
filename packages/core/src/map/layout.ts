@@ -42,10 +42,14 @@ export function boxSize(heading: string, firstLine: string): { w: number; h: num
   return { w, h: 14 + headingLines * 20 + bodyLines * 20 + (bodyLines ? 4 : 0) };
 }
 
-/** Between a box and the column of its children, in the mind map. */
-const GAP_DEPTH = 72;
-/** Between stacked siblings, in the mind map. */
-const GAP_STACK = 18;
+/**
+ * Between a box and the column of its children, in the mind map: room for the
+ * fold circle and the + on the box's line, then a short bend (2026-11-24,
+ * closer to EdrawMind's spacing; it was 72).
+ */
+const GAP_DEPTH = 52;
+/** Between stacked siblings, in the mind map (2026-11-24, as EdrawMind's; it was 18). */
+const GAP_STACK = 8;
 
 /**
  * The sides the title's children keep in the next mind map (30.35): each its

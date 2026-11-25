@@ -3288,7 +3288,7 @@ body.resizing * {
   position: absolute;
   z-index: 3;
   width: 340px;
-  max-height: 320px;
+  max-height: 420px;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 12px 14px;
@@ -3333,7 +3333,12 @@ body.resizing * {
 }
 
 /* A section's text in its hover card: a faint tint says it can be typed in; a ring while it is. */
+/* Room for a few lines from the start; its bottom edge drags to give more or less. */
 .map-peek-edit {
+  min-height: 6.5em;
+  max-height: 18em;
+  overflow: auto;
+  resize: vertical;
   margin: 0 -6px;
   padding: 4px 6px;
   border-radius: 6px;

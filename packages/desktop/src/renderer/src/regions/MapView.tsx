@@ -3660,6 +3660,11 @@ function PeekEditor({
       onPointerDown={(e) => {
         e.stopPropagation();
       }}
+      // The whole field takes a click, not only the lines already typed.
+      onClick={(e) => {
+        if (!(e.target as HTMLElement).closest(".cm-content"))
+          e.currentTarget.querySelector<HTMLElement>(".cm-content")?.focus();
+      }}
       onFocus={onStart}
       onKeyDown={(e) => {
         // The map's keys (Tab, Enter, Delete) are for boxes, not this text.
