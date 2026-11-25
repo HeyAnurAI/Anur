@@ -126,6 +126,7 @@ const RAIL = 48;
 import { redoStep as redoEdit, undoStep as undoEdit } from "./editor/map-history.ts";
 import { loadAhead } from "./editor/drawings/drawing-widget.ts";
 import { startupMark, watchLongTasks } from "./startup.ts";
+import { keyLabel } from "./keys.ts";
 
 /** After an answer ends, before its map takes the agent's name. */
 const NAME_AFTER_MS = 1500;
@@ -944,7 +945,7 @@ export function App() {
               ]
             : []),
           { separator: true },
-          { id: "source", label: "Show Source (⌘E)", checked: source },
+          { id: "source", label: keyLabel("Show Source (⌘E)"), checked: source },
           // The map's less used tools live here, off the canvas (30.44).
           ...(centerView === "map"
             ? [

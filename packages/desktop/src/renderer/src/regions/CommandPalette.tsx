@@ -3,6 +3,7 @@ import type { FolderState, Response } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
 import { inlineRuns, splitMatches } from "../layout/inline-markdown.ts";
 import { findDocs } from "../layout/find-docs.ts";
+import { keyLabel } from "../keys.ts";
 
 /**
  * 7. Command palette, from the magnifier or ⌘K. Typing searches the folder:
@@ -201,7 +202,7 @@ export function CommandPalette({
                     return (
                       <li key={keyOf(it)} className="palette-item" aria-disabled="true">
                         <span>{it.name}</span>
-                        <span className="quiet">{it.hint || "needs a doc"}</span>
+                        <span className="quiet">{keyLabel(it.hint || "needs a doc")}</span>
                       </li>
                     );
                   }
@@ -234,7 +235,7 @@ export function CommandPalette({
                         ) : (
                           <>
                             <span className="truncate">{it.name}</span>
-                            <span className="quiet">{it.hint}</span>
+                            <span className="quiet">{keyLabel(it.hint)}</span>
                           </>
                         )}
                       </button>
@@ -257,7 +258,7 @@ export function CommandPalette({
         </ul>
         <p className="palette-note quiet">
           {folder
-            ? "↑ and ↓ to move, Enter to open, ⌘Enter to open in a new tab"
+            ? keyLabel("↑ and ↓ to move, Enter to open, ⌘Enter to open in a new tab")
             : "Search and commands work once a folder is open."}
         </p>
       </div>

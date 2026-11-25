@@ -70,6 +70,7 @@ import { useThreads } from "./useThreads.ts";
 import { addedInDoc } from "../layout/added-in-doc.ts";
 import { Disagreements } from "./Disagreements.tsx";
 import { OfferText, EditCard, ChangeRow } from "./OfferRows.tsx";
+import { keyLabel } from "../keys.ts";
 
 /**
  * The Think panel (task 3.5): the section the cursor is in, its text as it
@@ -1743,8 +1744,8 @@ export function Think({
                       Undo
                     </button>
                   ) : !item.undone && item.doc === docPath ? (
-                    <span className="quiet" title="⌘Z on the page takes it back">
-                      ⌘Z
+                    <span className="quiet" title={keyLabel("⌘Z on the page takes it back")}>
+                      {keyLabel("⌘Z")}
                     </span>
                   ) : null}
                 </ChangeRow>

@@ -10,6 +10,7 @@ import type { EditorView } from "@codemirror/view";
 import { INSERT_ITEMS, type InsertId } from "../../../shared/insert-items.ts";
 import { blankTable } from "./table/table-model.ts";
 import { focusTableWhenDrawn } from "./table/table-widget.ts";
+import { keyLabel } from "../keys.ts";
 
 /**
  * The insert menu (task 2.10). "/" at the start of a line or after a space
@@ -103,7 +104,7 @@ const APPLY: Record<InsertId, Apply> = {
 const ITEMS: (Completion & { id: InsertId })[] = INSERT_ITEMS.map((item) => ({
   id: item.id,
   label: item.label,
-  detail: "keys" in item ? item.keys : "detail" in item ? item.detail : "",
+  detail: "keys" in item ? keyLabel(item.keys) : "detail" in item ? item.detail : "",
   apply: APPLY[item.id],
 }));
 

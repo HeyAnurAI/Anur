@@ -22,6 +22,7 @@ import {
   type Sort,
   type TreeNode,
 } from "../layout/file-tree.ts";
+import { modHeld } from "../keys.ts";
 
 /** What the files panel can do to the folder; each resolves once the folder is read again. */
 export type FileActions = {
@@ -551,13 +552,13 @@ export function FileTree({
         if (parent) setFocused(parent);
       }
     } else if (e.key === "Enter" && node && editable) setEditing(node.path);
-    else if (e.key === "Backspace" && e.metaKey && node && editable) trash(pickedWith(node.path));
+    else if (e.key === "Backspace" && modHeld(e) && node && editable) trash(pickedWith(node.path));
     else if (e.key === "Escape" && (marked.size > 0 || clip?.mode === "cut")) {
       setMarked(new Set());
       if (clip?.mode === "cut") setClip(null);
-    } else if (e.key.toLowerCase() === "z" && e.metaKey && editable) {
+    } else if (e.key.toLowerCase() === "z" && modHeld(e) && editable) {
       turn(e.shiftKey ? "redo" : "undo");
-    } else if (e.key === "a" && e.metaKey) {
+    } else if (e.key === "a" && modHeld(e)) {
       setMarked(new Set(rows.map((n) => n.path)));
     } else return;
     e.preventDefault();

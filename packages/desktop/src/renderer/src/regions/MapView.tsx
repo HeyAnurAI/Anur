@@ -75,6 +75,7 @@ import { runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
 import { startupMark } from "../startup.ts";
 import { when } from "./thread-time.ts";
 import { track } from "../usage.ts";
+import { keyLabel, modHeld } from "../keys.ts";
 
 /**
  * The map (task 7; Mock 3): the doc's sections as boxes, the title in the
@@ -1551,9 +1552,9 @@ export function MapView({
     setFocusBox(b.id);
     host.current?.focus();
     // Another box's bar goes, as does this one's for a ⌘-click; a plain click shows it once the press ends without a drag.
-    if (e.metaKey || toolsOn !== b.id) setToolsOn(null);
+    if (modHeld(e) || toolsOn !== b.id) setToolsOn(null);
     // ⌘-click a section: its description, in a card beside it, never a drag.
-    if (e.metaKey && b.kind === "section") {
+    if (modHeld(e) && b.kind === "section") {
       picked.current = null;
       if (group.size) setGroup(new Set());
       onSelect(b.index);
@@ -3840,7 +3841,7 @@ function KeyBar({ marks }: { marks: boolean }) {
     <div className="map-keys" aria-label="Map keys">
       {KEYS.slice(0, marks ? KEYS.length : 2).map(([k, what]) => (
         <span key={k}>
-          <kbd>{k}</kbd>
+          <kbd>{keyLabel(k)}</kbd>
           <span className="map-keys-what">{what}</span>
         </span>
       ))}

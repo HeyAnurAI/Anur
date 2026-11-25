@@ -30,6 +30,7 @@ import {
 import { SYSTEM_TAB } from "../layout/system-levels.ts";
 import type { SaveStatus } from "../editor/autosave.ts";
 import { PROVIDERS, cloudSummary, markNoticeSeen, noticeSeen } from "./cloud-notice.ts";
+import { keyLabel } from "../keys.ts";
 
 /**
  * The seven regions, fixed from day 1 (FR10). Plugins and later groups add
@@ -79,7 +80,7 @@ export function Ribbon({
           type="button"
           aria-label="Files"
           aria-pressed={filesOpen}
-          title={filesOpen ? "Hide files (⌘\\)" : "Keep files open (⌘\\)"}
+          title={keyLabel(filesOpen ? "Hide files (⌘\\)" : "Keep files open (⌘\\)")}
           onClick={onFiles}
         >
           <FolderIcon />
@@ -90,7 +91,7 @@ export function Ribbon({
         type="button"
         aria-label="Search"
         aria-pressed={searchOpen}
-        title="Search (⌘K)"
+        title={keyLabel("Search (⌘K)")}
         onClick={onSearch}
       >
         <SearchIcon />
@@ -109,7 +110,7 @@ export function Ribbon({
         className="ribbon-button"
         type="button"
         aria-label="Settings"
-        title="Settings (⌘,)"
+        title={keyLabel("Settings (⌘,)")}
         onClick={onSettings}
       >
         <SettingsIcon />
@@ -543,7 +544,7 @@ export function Center({
             className="icon-button"
             type="button"
             aria-label="Back"
-            title="Back (⌘⌥←)"
+            title={keyLabel("Back (⌘⌥←)")}
             disabled={!onBack}
             onClick={onBack ?? undefined}
           >
@@ -553,7 +554,7 @@ export function Center({
             className="icon-button"
             type="button"
             aria-label="Forward"
-            title="Forward (⌘⌥→)"
+            title={keyLabel("Forward (⌘⌥→)")}
             disabled={!onForward}
             onClick={onForward ?? undefined}
           >
@@ -597,7 +598,7 @@ export function Center({
                 aria-checked={preview.source}
                 aria-label="Source"
                 className="path-switch"
-                title="Switch between preview and source (⌘E)"
+                title={keyLabel("Switch between preview and source (⌘E)")}
                 onClick={preview.onToggle}
               >
                 {/* Both sides named, the one showing in ink: the knob points at it. */}
@@ -742,7 +743,7 @@ export function Center({
               New space
             </button>
             <button className="secondary-button" type="button" onClick={onOpenFolder}>
-              Open folder as space <span className="kbd">⌘O</span>
+              Open folder as space <span className="kbd">{keyLabel("⌘O")}</span>
             </button>
             <OpenFromButtons />
           </div>
@@ -867,7 +868,9 @@ export function RightRail({
         type="button"
         aria-label={open ? "Hide the section panel" : "Keep the section panel open"}
         aria-pressed={open}
-        title={open ? "Hide the section panel (⌥⌘\\)" : "Keep the section panel open (⌥⌘\\)"}
+        title={keyLabel(
+          open ? "Hide the section panel (⌥⌘\\)" : "Keep the section panel open (⌥⌘\\)",
+        )}
         onClick={onToggle}
       >
         {agent ? <AgentMark agent={agent} /> : null}
