@@ -275,7 +275,8 @@ function imagesIn(data: DataTransfer | null): File[] {
   return [...data.files].filter((f) => f.type.startsWith("image/"));
 }
 
-const toBase64 = async (file: File) => {
+/** A file's bytes as base64, as they cross to the main process. */
+export const toBase64 = async (file: File) => {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000)

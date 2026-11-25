@@ -1,4 +1,5 @@
 import { mapLegend } from "./layout/map-legend-pref.ts";
+import { loadMapKeys } from "./regions/map-keys-pref.ts";
 import { bookmarks } from "./regions/Bookmarks.tsx";
 import {
   type Bookmark,
@@ -94,8 +95,10 @@ import {
   LeftSidebar,
   OutlinePanel,
   Ribbon,
+  RightRail,
   RightSidebar,
   StatusBar,
+  useShownAgent,
 } from "./regions/Regions.tsx";
 import { TabBar } from "./regions/TabBar.tsx";
 import { Tour } from "./regions/Tour.tsx";
@@ -116,10 +119,11 @@ import { keepSame } from "./layout/keep-same.ts";
 import { useStyleTab } from "./regions/style-tab-pref.ts";
 import { useMapBackground } from "./regions/map-background-pref.ts";
 import { usePeek } from "./layout/use-peek.ts";
+import { AGENTS } from "../../shared/agents.ts";
 
-/** No rail on the right: the panel's toggle is in the bottom bar (Duy, 2026-11-24). */
-const RAIL = 0;
-import { redo as redoEdit, undo as undoEdit } from "@codemirror/commands";
+/** The right rail: the section panel's edge, still there when the panel closes. */
+const RAIL = 48;
+import { redoStep as redoEdit, undoStep as undoEdit } from "./editor/map-history.ts";
 import { loadAhead } from "./editor/drawings/drawing-widget.ts";
 import { startupMark, watchLongTasks } from "./startup.ts";
 
@@ -213,16 +217,14 @@ export function App() {
   const [panelTab, setPanelTab] = useState<"claude" | "style">("claude");
   /** Settings → Appearance can turn the Style tab off; then the panel is Claude alone. */
   const styleTab = useStyleTab();
-  const styleShown = styleTab && centerView === "map";
+  /** The panel's first tab is named for the agent Think shows (Claude, Kiro, …). */
+  const shownAgent = useShownAgent();
+  const onMap = styleTab && centerView === "map";
   // Settings → Appearance → Map background: both maps read it from the page's root.
   const mapBackground = useMapBackground();
   useEffect(() => {
     document.documentElement.dataset.mapBackground = mapBackground;
   }, [mapBackground]);
-  // The map finds the Style tab's slot when it shows, and fills it.
-  useEffect(() => {
-    window.dispatchEvent(new Event("anur:panel-tab"));
-  }, [panelTab, styleShown]);
   const sectionsNow = useRef(sections);
   sectionsNow.current = sections;
   const onCursor = useCallback((pos: number) => {
@@ -948,6 +950,11 @@ export function App() {
             ? [
                 { separator: true as const },
                 { id: "map:legend", label: "Show Legend", checked: mapLegend() },
+                {
+                  id: "map:keys",
+                  label: "Show Shortcuts",
+                  checked: loadMapKeys(window.localStorage),
+                },
                 { id: "map:sketch", label: "Sketch on a Copy" },
                 { id: "map:pen", label: "Draw on the Map" },
               ]
@@ -1053,7 +1060,7 @@ export function App() {
     };
   }, []);
   // Start a new thread from a box's card on the map: a deliberate ask, so the
-  // panel opens for it, as the agent's mark opens it (selecting a box alone doesn't).
+  // panel opens for it, as Anur's mark opens it (selecting a box alone doesn't).
   useEffect(() => {
     const on = () => {
       thinkOn(null);
@@ -1608,6 +1615,14 @@ export function App() {
     };
   }, []);
   const wholeFolder = !!folder && (scope === "folder" || !doc || !sections);
+  // The tabs show whenever a map is in view, whatever the chat below them is about:
+  // Style marks the boxes picked on the map, so a chat on the whole space keeps it
+  // (Duy, 2026-11-24, with the switch on and no Style tab).
+  const styleShown = onMap && !!doc && !!sections;
+  // The map finds the Style tab's slot when it shows, and fills it.
+  useEffect(() => {
+    window.dispatchEvent(new Event("anur:panel-tab"));
+  }, [panelTab, styleShown]);
   const folderText = useMemo(
     () => (folder ? folderDocText(folder.name, folder.docs) : ""),
     [folder],
@@ -1926,7 +1941,7 @@ export function App() {
         mapOnly={selected === SYSTEM_TAB}
         space={folder !== null}
         onView={setCenterView}
-        onAsk={folder ? askSpace : null}
+        panel={folder ? { open: rightOpen, onToggle: toggleRight } : null}
       />
       <Ribbon
         files={folder !== null}
@@ -2132,6 +2147,15 @@ export function App() {
             : null
         }
       />
+      {/* Before the panel, so it hears which agent Think shows from the start. */}
+      {folder ? (
+        <RightRail
+          open={rightOpen}
+          peek={rightPeek.state === "on" && !rightOpen}
+          onToggle={toggleRight}
+          onHover={rightPeek.onHover}
+        />
+      ) : null}
       <RightSidebar
         hidden={!(rightOpen || rightPeek.state !== "off") || !folder}
         peek={
@@ -2150,7 +2174,7 @@ export function App() {
             <div id="system-panel" className="system-panel" />
           ) : (
             <>
-              {styleShown && doc && !wholeFolder ? (
+              {styleShown ? (
                 <div
                   className={`panel-tabs${panelTab === "style" ? " style-on" : ""}`}
                   role="tablist"
@@ -2166,12 +2190,16 @@ export function App() {
                         setPanelTab(t);
                       }}
                     >
-                      {t === "claude" ? "Claude" : "Style"}
+                      {t === "style"
+                        ? "Style"
+                        : shownAgent && shownAgent !== "claude-code"
+                          ? AGENTS[shownAgent].name
+                          : "Claude"}
                     </button>
                   ))}
                 </div>
               ) : null}
-              {styleShown && doc && !wholeFolder && panelTab === "style" ? (
+              {styleShown && panelTab === "style" ? (
                 <div id="map-style-panel" role="tabpanel" aria-label="Style" />
               ) : null}
               <Think
@@ -2219,7 +2247,6 @@ export function App() {
         docMode={doc?.mode ?? null}
         saveStatus={doc ? save.status : null}
         threads={docThreads}
-        panel={folder ? { open: rightOpen, onToggle: toggleRight } : null}
       />
       {/* Collapsed, the files stay away until the folder button or ⌘\ brings them back:
           no hover slides them out over the map or the page (Duy, 2026-11-24). */}

@@ -1,4 +1,4 @@
-import { redo, undo } from "@codemirror/commands";
+import { redoStep, undoStep } from "../../desktop/src/renderer/src/editor/map-history.ts";
 import appIcon from "../../../brand/app-icon-1024.png";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FILE } from "./agent-changes.ts";
@@ -127,7 +127,7 @@ function TheMap({
     };
   }, [finding?.query, tree, found.at, docText]);
   if (!tree) return null;
-  const step = (run: typeof undo) => () => {
+  const step = (run: typeof undoStep) => () => {
     const v = session.view();
     if (v) run(v);
   };
@@ -196,8 +196,8 @@ function TheMap({
             notify("Only web links open in the web map.");
         }}
         notify={notify}
-        onUndo={step(undo)}
-        onRedo={step(redo)}
+        onUndo={step(undoStep)}
+        onRedo={step(redoStep)}
         writable
         docs={[]}
         find={mapFind}

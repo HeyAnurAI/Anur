@@ -63,8 +63,10 @@ import { dotsAt } from "../layout/map-dots.ts";
 import { zoomAfter } from "../layout/map-zoom.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
 import { useMapStyle } from "./map-style-pref.ts";
+import { loadMapKeys, saveMapKeys, useMapKeys } from "./map-keys-pref.ts";
 import "../editor/drawings/assets.ts";
 import { EditorView } from "@codemirror/view";
+import { asOneStep, changeMap, type MapStep } from "../editor/map-history.ts";
 import { SectionEditor } from "../editor/section-editor.tsx";
 import type { ClickedLink } from "../editor/link-click.ts";
 import { Markdown, bodyOf } from "./Markdown.tsx";
@@ -392,36 +394,38 @@ export function MapView({
         : [];
     });
     if (!items.length) return;
-    record({ kind: "mark", items });
     noteAction(markSays(patch));
-    for (const it of items) applyMark(it.id, patch);
+    changeMap(page(), { kind: "marks", path: docPath, items });
   };
   const setMark = (id: string, patch: MarkPatch) => {
     setMarksOn([id], patch);
   };
-  const applyMark = useCallback(
-    (id: string, patch: MarkPatch) => {
-      setMarks((all) => {
-        const next = { ...(all ?? {}) };
-        const was: Partial<Record<MarkKey, string>> = next[id] ?? {};
-        next[id] = Object.fromEntries(
-          MARK_KEYS.flatMap((k) => {
-            const v = patch[k] === undefined ? was[k] : patch[k];
-            return v ? [[k, v]] : [];
-          }),
-        );
-        return next;
-      });
-      void anur
-        .call("map:mark", { path: docPath, text: textNow.current(), section: id, ...patch })
-        .then(() =>
-          window.dispatchEvent(
-            new CustomEvent("anur:marks-changed", { detail: { path: docPath } }),
-          ),
-        );
-    },
-    [docPath],
-  );
+  const applyMark = useCallback((id: string, patch: MarkPatch) => {
+    setMarks((all) => {
+      const next = { ...(all ?? {}) };
+      const was: Partial<Record<MarkKey, string>> = next[id] ?? {};
+      next[id] = Object.fromEntries(
+        MARK_KEYS.flatMap((k) => {
+          const v = patch[k] === undefined ? was[k] : patch[k];
+          return v ? [[k, v]] : [];
+        }),
+      );
+      return next;
+    });
+  }, []);
+  // A map step done, undone or redone, here or from the page: drawn at once (map-history keeps it).
+  useEffect(() => {
+    const on = (e: Event) => {
+      const step = (e as CustomEvent<MapStep>).detail;
+      if (step.path !== docPath) return;
+      if (step.kind === "marks") for (const it of step.items) applyMark(it.id, it.after);
+      else placeHere.current(step.after);
+    };
+    window.addEventListener("anur:map-step", on);
+    return () => {
+      window.removeEventListener("anur:map-step", on);
+    };
+  }, [docPath, applyMark]);
   // A mark an agent (anur_set_mark) or the page set: read the doc's marks again.
   useEffect(() => {
     const reread = (path: string) => {
@@ -549,6 +553,7 @@ export function MapView({
   const [makingDrawing, setMakingDrawing] = useState(false);
   /** Hand-drawn, as Excalidraw draws, when picked in Settings → Appearance. */
   const hand = useMapStyle() === "hand";
+  const keysShown = useMapKeys();
   /** A line as the map style draws it: one path, or its sketched strokes. */
   const line = (key: string, className: string, d: string, marker?: string) =>
     hand
@@ -612,27 +617,6 @@ export function MapView({
   const [linking, setLinking] = useState<{ from: string; to: Pos; over: number | null } | null>(
     null,
   );
-  /**
-   * The map's own undo: box moves, which never touch the file, and markers
-   * for its edits to the file, which the page's history undoes.
-   */
-  type Step =
-    | { kind: "mark"; items: { id: string; before: MarkPatch; after: MarkPatch }[] }
-    | {
-        kind: "moves";
-        before: Record<string, Pos | null>;
-        after: Record<string, Pos | null>;
-        /** A reorder: the page's edits go with the move, as one step; how many. */
-        doc?: number;
-      }
-    /** Edits to the page, `times` of them when several boxes went as one step. */
-    | { kind: "doc"; times?: number };
-  const done = useRef<Step[]>([]);
-  const undone = useRef<Step[]>([]);
-  const record = (step: Step) => {
-    done.current.push(step);
-    undone.current = [];
-  };
   /** The box under the pointer, after a moment: its section's text shows beside it. */
   /** What the pointer rests on: a section, "s:<index>", or an option, "o:<id>". */
   const [peek, setPeek] = useState<string | null>(null);
@@ -701,6 +685,8 @@ export function MapView({
   const typedFirst = useRef<string | null>(null);
   /** Tab pressed while naming: the child to add next, once the name has landed. */
   const nextAdd = useRef<{ key: "Tab"; at: number; wait: boolean } | null>(null);
+  /** ⌘S or ⌘A pressed while naming: the picker to open once the name has landed. */
+  const nextPick = useRef<{ kind: "status" | "owner"; until: number } | null>(null);
   const [freshIndex, setFreshIndex] = useState<number | null>(null);
   /** A command typed in the name being edited: it shows as a pill, and the name's Enter runs it. */
   const [runNamed, setRunNamed] = useState<NameCommand | null>(null);
@@ -928,7 +914,6 @@ export function MapView({
     startChild.current = false;
     const path = onAddSection(0, "New section");
     if (path) {
-      record({ kind: "doc" });
       freshNew.current = { path, armed: true };
     }
   }, [tree, writable, onAddSection]);
@@ -1276,6 +1261,8 @@ export function MapView({
     if (tool === "legend") {
       setMapLegend(!legendOn);
       setLegendOn(!legendOn);
+    } else if (tool === "keys") {
+      saveMapKeys(window.localStorage, !loadMapKeys(window.localStorage));
     } else if (tool === "sketch" && writable && !makingDrawing) {
       setMakingDrawing(true);
       void openAsDrawing(false).finally(() => {
@@ -1293,15 +1280,8 @@ export function MapView({
     };
   }, []);
 
-  const save = useCallback(
-    (positions: Record<string, Pos | null>, why: "move" | "tidy" | "undo") => {
-      void anur.call("map:save", { path: docPath, text: textNow.current(), positions, why });
-    },
-    [docPath],
-  );
-
-  /** Put boxes at `positions` (null: back in the layout), as one step to undo. */
-  const place = (positions: Record<string, Pos | null>, why: "move" | "tidy" | "undo" = "move") => {
+  /** Draw boxes at `positions` (null: back in the layout); map-history keeps them. */
+  const place = (positions: Readonly<Record<string, Pos | null>>) => {
     placedN.current++;
     // Boxes slide to their new places; the view stays where the person left it.
     ownMoveUntil.current = Date.now() + 800;
@@ -1313,8 +1293,9 @@ export function MapView({
       }
       return next;
     });
-    save(positions, why);
   };
+  const placeHere = useRef(place);
+  placeHere.current = place;
   const moveBoxes = (
     positions: Record<string, Pos | null>,
     doc: boolean | number = false,
@@ -1328,44 +1309,24 @@ export function MapView({
           : `Move ${String(Object.keys(positions).length)} box(es)`,
     );
     const before = Object.fromEntries(Object.keys(positions).map((id) => [id, moved[id] ?? null]));
-    record({ kind: "moves", before, after: positions, doc: Number(doc) });
-    place(positions, tidy ? "tidy" : "move");
+    changeMap(page(), {
+      kind: "places",
+      path: docPath,
+      before,
+      after: positions,
+      why: tidy ? "tidy" : "move",
+    });
   };
-  /** How many of the page's edits a step holds: each is taken back or redone with it. */
-  const pageEdits = (step: Step) =>
-    step.kind === "moves" ? (step.doc ?? 0) : step.kind === "doc" ? (step.times ?? 1) : 0;
   const undo = () => {
     noteAction("Undo");
     // The person's own step back: the map holds still while the boxes return.
     ownMoveUntil.current = Date.now() + 800;
-    const step = done.current.pop();
-    if (!step) {
-      onUndo();
-      return;
-    }
-    undone.current.push(step);
-    if (step.kind === "mark") {
-      for (const it of step.items) applyMark(it.id, it.before);
-      return;
-    }
-    if (step.kind === "moves") place(step.before, "undo");
-    for (let n = pageEdits(step); n > 0; n--) onUndo();
+    onUndo();
   };
   const redo = () => {
     noteAction("Redo");
     ownMoveUntil.current = Date.now() + 800;
-    const step = undone.current.pop();
-    if (!step) {
-      onRedo();
-      return;
-    }
-    done.current.push(step);
-    if (step.kind === "mark") {
-      for (const it of step.items) applyMark(it.id, it.after);
-      return;
-    }
-    if (step.kind === "moves") place(step.after, "undo");
-    for (let n = pageEdits(step); n > 0; n--) onRedo();
+    onRedo();
   };
 
   // Empty map: a drag draws a selection box, and the sections it touches are
@@ -1765,39 +1726,42 @@ export function MapView({
       // After a box, the last goes in first, so several keep the page's order.
       const order = land.place && land.place.before === null ? [...movers].reverse() : movers;
       const under = tree.sections[to.index]?.path;
-      let edits = 0;
-      let first: string[] | null = null;
-      for (const m of order) {
-        const was = docText();
-        if (to.id === m.parent && land.place) onMoveSection(m.index, land.place);
-        else {
-          const why = onMoveUnder(m.index, to.index, land.place ?? undefined);
-          if (why) {
-            setNote(why);
-            break;
+      // The page's edits and the boxes' places, as one step for ⌘Z.
+      asOneStep(page(), () => {
+        let edits = 0;
+        let first: string[] | null = null;
+        for (const m of order) {
+          const was = docText();
+          if (to.id === m.parent && land.place) onMoveSection(m.index, land.place);
+          else {
+            const why = onMoveUnder(m.index, to.index, land.place ?? undefined);
+            if (why) {
+              setNote(why);
+              break;
+            }
+          }
+          if (docText() !== was) edits++;
+          // Where its heading now is in the doc.
+          const name = tree.sections[m.index]?.path.at(-1);
+          const path = name !== undefined && under ? [...under, name] : null;
+          if (m.id === lead.id) first = path;
+          // Under the title, it takes the side it was dropped on. Come from under
+          // another box, its heading has a new path, and until its ID is read
+          // again it is known by that path.
+          if (land.side) {
+            sidesKept.current.set(m.id, land.side);
+            if (path) sidesKept.current.set(`new:${path.join("\u0000")}\u00010`, land.side);
           }
         }
-        if (docText() !== was) edits++;
-        // Where its heading now is in the doc.
-        const name = tree.sections[m.index]?.path.at(-1);
-        const path = name !== undefined && under ? [...under, name] : null;
-        if (m.id === lead.id) first = path;
-        // Under the title, it takes the side it was dropped on. Come from under
-        // another box, its heading has a new path, and until its ID is read
-        // again it is known by that path.
-        if (land.side) {
-          sidesKept.current.set(m.id, land.side);
-          if (path) sidesKept.current.set(`new:${path.join("\u0000")}\u00010`, land.side);
-        }
-      }
-      setGroup(new Set());
-      if (!edits) return;
-      // The one dragged stays the one picked, where it now is.
-      movedTo.current = first ? { path: first, from: tree, until: Date.now() + 2000 } : null;
-      // Dropped on a folded box, that box opens to show it.
-      if (folded.has(to.id)) fold(new Set([...folded].filter((id) => id !== to.id)));
-      // One step, however many moved: ⌘Z takes them all back.
-      moveBoxes(Object.fromEntries(ids.map((id) => [id, null])), edits);
+        setGroup(new Set());
+        if (!edits) return;
+        // The one dragged stays the one picked, where it now is.
+        movedTo.current = first ? { path: first, from: tree, until: Date.now() + 2000 } : null;
+        // Dropped on a folded box, that box opens to show it.
+        if (folded.has(to.id)) fold(new Set([...folded].filter((id) => id !== to.id)));
+        // One step, however many moved: ⌘Z takes them all back.
+        moveBoxes(Object.fromEntries(ids.map((id) => [id, null])), edits);
+      });
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -1946,7 +1910,7 @@ export function MapView({
       ...(now
         ? [
             { id: "pick-status", label: "Status…", key: "CmdOrCtrl+S" },
-            { id: "pick-owner", label: "Owner…" },
+            { id: "pick-owner", label: "Owner…", key: "CmdOrCtrl+A" },
             { id: "pick-priority", label: "Priority…" },
             { separator: true as const },
           ]
@@ -1989,7 +1953,6 @@ export function MapView({
         const next = pickAfter(laid, [b.id]);
         noteAction("Delete");
         if (onDelete(b.index) === "deleted") {
-          record({ kind: "doc" });
           pickOnceGone(next, at.parent ?? 0);
           host.current?.focus();
         }
@@ -2019,7 +1982,6 @@ export function MapView({
         : undefined;
     const path = onAddSection(parent, name, by);
     if (path) {
-      record({ kind: "doc" });
       freshNew.current = { path, armed: true };
       // On the side of the one picked, even where the page turns from one side to the other.
       if (titleLevel && key === "Enter" && side !== 0)
@@ -2034,6 +1996,23 @@ export function MapView({
     nextAdd.current = null;
     addFrom(next.key, next.at);
   }, [tree]);
+
+  // A name typed, then ⌘S or ⌘A: its picker opens once the box has its ID.
+  useEffect(() => {
+    const next = nextPick.current;
+    if (!next || renaming !== null) return;
+    if (Date.now() > next.until) {
+      nextPick.current = null;
+      return;
+    }
+    // Only with IDs read for these very headings, never one kept by place for a moment.
+    if (readFor.current.keys.join("\u0001") !== keys.join("\u0001")) return;
+    const id = idOf(selected);
+    if (id.startsWith("new:")) return;
+    nextPick.current = null;
+    setMarkPick({ kind: next.kind, id });
+    host.current?.focus();
+  }, [tree, ids, keys, renaming, selected, idOf]);
 
   /** Whether Execute and Fact-check float above this box: clicked alone, still the one picked, not being named or dragged. */
   const toolsAt = (b: Box) =>
@@ -2149,18 +2128,16 @@ export function MapView({
       e.preventDefault();
       const cut = cutId ? boxes.find((o) => o.id === cutId && o.kind === "section") : undefined;
       if (cut) {
-        const why = onMoveUnder(cut.index, selected);
+        const why = asOneStep(page(), () => onMoveUnder(cut.index, selected));
         if (why) setNote(why);
         else {
-          record({ kind: "doc" });
           setCutId(null);
         }
         return;
       }
       void anur.call("clipboard:read-text", {}).then(({ text }) => {
-        const why = onPasteBranch(selected, text);
+        const why = asOneStep(page(), () => onPasteBranch(selected, text));
         if (why) setNote(why);
-        else record({ kind: "doc" });
       });
       return;
     }
@@ -2175,10 +2152,10 @@ export function MapView({
     const markable = marks !== null && writable && selected !== 0 && !e.altKey;
     const selId = idOf(selected);
     if (markable && !selId.startsWith("new:")) {
-      // ⌘S: the Status list, its keys working at once (S alone types the box's name).
-      if (mod && e.key.toLowerCase() === "s" && !e.shiftKey) {
+      // ⌘S: the Status list, its keys working at once; ⌘A: the Owner list (S or A alone type the name).
+      if (mod && (key === "s" || key === "a") && !e.shiftKey) {
         e.preventDefault();
-        setMarkPick({ kind: "status", id: selId });
+        setMarkPick({ kind: key === "s" ? "status" : "owner", id: selId });
         return;
       }
       // ⌘.: Done, or back to no status, as in Linear.
@@ -2262,10 +2239,11 @@ export function MapView({
       noteAction("Delete");
       let gone = 0;
       // From the end of the page, so those before keep their place.
-      for (const m of [...going].reverse()) if (onDelete(m.index) === "deleted") gone++;
+      asOneStep(page(), () => {
+        for (const m of [...going].reverse()) if (onDelete(m.index) === "deleted") gone++;
+      });
       setGroup(new Set());
       if (gone) {
-        record({ kind: "doc", times: gone });
         pickOnceGone(next, back);
         host.current?.focus();
       }
@@ -2302,7 +2280,6 @@ export function MapView({
       const next = pickAfter(laid, [idOf(selected)]);
       noteAction("Delete");
       if (onDelete(selected) === "deleted") {
-        record({ kind: "doc" });
         pickOnceGone(next, s.parent ?? 0);
         // The focused box is gone: the map keeps the keys, so ⌘Z brings it back.
         host.current?.focus();
@@ -2374,7 +2351,6 @@ export function MapView({
     }
     const path = onAddSection(parent, name.trim());
     if (path) {
-      record({ kind: "doc" });
       placeNew.current = { path, at };
     }
   };
@@ -3001,6 +2977,24 @@ export function MapView({
                         setRunNamed(null);
                         return;
                       }
+                      // ⌘S or ⌘A keeps the name and opens the Status or Owner list.
+                      const pickKey = e.key.toLowerCase();
+                      if (
+                        (e.metaKey || e.ctrlKey) &&
+                        (pickKey === "s" || pickKey === "a") &&
+                        !e.shiftKey &&
+                        !e.altKey &&
+                        marks !== null &&
+                        b.index !== 0
+                      ) {
+                        e.preventDefault();
+                        nextPick.current = {
+                          kind: pickKey === "s" ? "status" : "owner",
+                          until: Date.now() + 3000,
+                        };
+                        e.currentTarget.blur();
+                        return;
+                      }
                       // Enter keeps the name and nothing more; Tab keeps it and goes on to a child.
                       // With the pill on, either names it and runs it, adding nothing.
                       if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
@@ -3038,7 +3032,6 @@ export function MapView({
                         // A section a key just made, left as it was: taken back out.
                         if (fresh) noteAction("Delete");
                         if (fresh && onDelete(b.index) === "deleted") {
-                          record({ kind: "doc" });
                           onSelect(tree.sections[b.index]?.parent ?? 0);
                         }
                         host.current?.focus();
@@ -3060,7 +3053,6 @@ export function MapView({
                       if (name && name !== b.heading) {
                         noteAction("Rename");
                         onRename(b.index, name);
-                        record({ kind: "doc" });
                         // The next one goes in once the new name is in the doc.
                         if (next) next.wait = true;
                         // So does what its pill runs.
@@ -3608,7 +3600,7 @@ export function MapView({
           );
         if (!legendOn) return null;
         return (
-          // Just the marks; hovered, each says what it is, as the key bar does.
+          // Each mark with its name: turned on, the legend is there to be read.
           <div className="map-legend" aria-label="Legend">
             {keys.map((k) => (
               <span key={k.label} title={k.label}>
@@ -3619,6 +3611,7 @@ export function MapView({
           </div>
         );
       })()}
+      {writable && keysShown ? <KeyBar marks={marks !== null} /> : null}
       {lineTip ? (
         <div className="map-line-tip" style={{ left: lineTip.x, top: lineTip.y }}>
           {lineTip.text}
@@ -3829,6 +3822,28 @@ function PeekEditor({
         onOpenLink={onOpenLink}
         notify={notify}
       />
+    </div>
+  );
+}
+
+/** The map's keys, in the strip on every map (⋯ → Show Shortcuts turns it off). */
+const KEYS: readonly (readonly [string, string])[] = [
+  ["Tab", "add under"],
+  ["Enter", "add below"],
+  ["⌘S", "status"],
+  ["⌘A", "owner"],
+];
+
+/** Without marks (status and owner), only the keys that add. */
+function KeyBar({ marks }: { marks: boolean }) {
+  return (
+    <div className="map-keys" aria-label="Map keys">
+      {KEYS.slice(0, marks ? KEYS.length : 2).map(([k, what]) => (
+        <span key={k}>
+          <kbd>{k}</kbd>
+          <span className="map-keys-what">{what}</span>
+        </span>
+      ))}
     </div>
   );
 }

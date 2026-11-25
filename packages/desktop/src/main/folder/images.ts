@@ -179,3 +179,33 @@ export async function saveImage(
   }
   return { kind: "failed", reason: "Too many images with that name." };
 }
+
+/**
+ * A copied image pasted into a message, such as a screenshot: it has no file
+ * of its own, so it is kept in `dir`, outside the folder, and attached from
+ * there. Sending the message copies it in, as any file from elsewhere (10.2).
+ */
+export async function savePasted(
+  dir: string,
+  type: string,
+  bytes: Buffer,
+): Promise<{ kind: "saved"; path: string } | { kind: "failed"; reason: string }> {
+  if (!EXT_OF[type]) return { kind: "failed", reason: "That isn't an image Anur can attach." };
+  if (bytes.length > MAX_IMAGE_BYTES)
+    return { kind: "failed", reason: "That image is over 25 MB." };
+  const named = pastedName(type);
+  const ext = path.extname(named);
+  const stem = named.slice(0, -ext.length);
+  await mkdir(dir, { recursive: true });
+  // Two pasted within a second share a name: the later ones are numbered.
+  for (let n = 0; n < 1000; n++) {
+    const full = path.join(dir, n === 0 ? named : `${stem} ${String(n)}${ext}`);
+    try {
+      await writeFile(full, bytes, { flag: "wx" });
+      return { kind: "saved", path: full };
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+  }
+  return { kind: "failed", reason: "Too many images with that name." };
+}

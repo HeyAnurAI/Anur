@@ -185,31 +185,33 @@ button {
   cursor: default;
 }
 
-/* Map or Page in the tab bar: the side showing is a dark pill, each with its icon, so the
-   switch is seen at a glance (Duy, 2026-11-24: grey on grey, people would miss it). */
+/* Map or Page in the tab bar: the side showing is a white chip raised on a grey track, as
+   macOS draws a two-way switch. Grey on grey went unnoticed (Duy, 2026-11-24); the dark pill
+   was too loud (Harshit, 2026-11-25). */
 .view-switch {
-  border: 1px solid var(--rule);
-  background: var(--paper);
+  padding: 2px;
+  background: var(--rule);
 }
 
 .view-switch .segment {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px;
+  padding: 3px 12px;
   color: var(--slate);
   font-weight: 500;
 }
 
 .view-switch .segment:hover:not(.selected, :disabled) {
-  background: var(--hover);
   color: var(--ink);
 }
 
 .view-switch .segment.selected {
-  background: var(--ink);
-  color: var(--sheet);
-  font-weight: 600;
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 12%),
+    0 1px 2px rgb(0 0 0 / 10%);
 }
 
 .ask-button {
@@ -313,7 +315,7 @@ button {
   }
 }
 
-/* The web map's right rail (the Mac app has none): the section panel's edge, left out when it closes. */
+/* The right rail: the section panel's edge, left out when it closes; it slides out from under it. */
 .right-rail {
   grid-area: rail;
   position: relative;
@@ -384,17 +386,13 @@ button {
   background: var(--sheet);
 }
 
+/* The file list's buttons, centred over the list as Obsidian has them (Duy, 2026-11-24). */
 .sidebar-head {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   margin: -4px 0 4px;
-}
-
-.sidebar-head .sidebar-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
 }
 
 .sidebar-title {
@@ -542,30 +540,6 @@ button {
 
 .status-spacer {
   flex: 1;
-}
-
-/* The agent's mark at the bottom bar's right end: it opens or hides the right panel. */
-.status-panel {
-  display: inline-grid;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: none;
-  cursor: pointer;
-}
-
-.status-panel:hover,
-.status-panel.pressed {
-  background: var(--hover);
-}
-
-.status-panel svg,
-.status-panel img {
-  width: 14px;
-  height: 14px;
 }
 
 .dot {
@@ -1641,6 +1615,30 @@ body.resizing * {
   line-height: 1.3;
 }
 
+/* A box's name over its text: a step above the text, with room for its **bold** to show. */
+.think-section {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.think-section .md-bold {
+  font-weight: 650;
+}
+
+.think-section .md-italic {
+  font-style: italic;
+}
+
+.think-section .md-code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.think-section .md-strike {
+  text-decoration: line-through;
+}
+
 /* A thread's name: the panel's own text, two lines at most. */
 .think-title {
   font-family: var(--font-ui);
@@ -1656,7 +1654,7 @@ body.resizing * {
 .think-text {
   /* Room to type in from the start; its bottom edge drags to give more or less. */
   flex: none;
-  min-height: 7.5em;
+  min-height: 4.5em;
   cursor: text;
   overflow: auto;
   resize: vertical;
@@ -1689,6 +1687,14 @@ body.resizing * {
 .think-section[contenteditable="plaintext-only"] {
   outline: none;
   cursor: text;
+}
+
+/* A long name shows two lines, then an ellipsis, until it's clicked to edit. */
+.think-section:not(:focus) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .think-text p,
@@ -3363,6 +3369,45 @@ body.resizing * {
   color: var(--amber);
 }
 
+/* The map's keys, each with what it does, at the top left (⋯ → Show Shortcuts turns it off). */
+.map-keys {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  font: 12px var(--font-ui);
+  color: var(--graphite);
+  cursor: default;
+}
+
+.map-keys > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.map-keys kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--hover);
+  color: var(--ink);
+  font:
+    11px ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+}
+
 /* What a key just did to the doc. */
 .map-note {
   position: absolute;
@@ -3429,7 +3474,8 @@ body.resizing * {
 /* A section's text in its hover card: a faint tint says it can be typed in; a ring while it is. */
 /* Room for a few lines from the start; its bottom edge drags to give more or less. */
 .map-peek-edit {
-  min-height: 6.5em;
+  /* Three lines when empty, more as it fills. */
+  min-height: 4.5em;
   max-height: 18em;
   overflow: auto;
   resize: vertical;
@@ -3873,9 +3919,13 @@ body.resizing * {
   color: var(--red);
 }
 
-/* The whole-doc thread (4.8), Anur's mark beside Page and Map. */
+/* Anur's mark beside Page and Map: it opens or hides the right panel. */
 .tab-ask {
   margin-left: 6px;
+}
+
+.tab-ask.pressed {
+  background: var(--hover);
 }
 
 /* The outline, folded under the files: it stays in view as the tree scrolls. */
@@ -5083,6 +5133,44 @@ button.file-card-name:hover {
   color: var(--graphite);
   font-size: 14px;
   cursor: pointer;
+}
+
+/* An attached image is its picture: the card's border around it, Remove on its corner. */
+.file-card-picture {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+}
+
+.file-card-picture > button:not(.file-card-x) {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.file-card-picture img {
+  display: block;
+  height: 64px;
+  min-width: 48px;
+  max-width: 160px;
+  object-fit: cover;
+}
+
+.file-card-picture .file-card-x {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: var(--sheet);
+  line-height: 1;
 }
 
 .think-sent-attachment {
@@ -7330,18 +7418,14 @@ button.file-card-name:hover {
   background: var(--sheet);
 }
 
-/* On the web map, Think's top line stops short of the rail's mark, with the gap its own
-   buttons keep. The Mac app has no rail: its panel's toggle is in the bottom bar. */
-body:has(.right-rail) .right-main .think-head {
+/* Think's top line stops short of the rail's mark, with the gap its own buttons keep. */
+.right-main .think-head {
   padding-right: 44px;
 }
 
 .right-main .think-home > .think-section:first-child {
   /* On the line of the mark, as a thread's title is. */
   margin-top: 2px;
-}
-
-body:has(.right-rail) .right-main .think-home > .think-section:first-child {
   padding-right: 28px;
 }
 
@@ -7351,29 +7435,19 @@ body:has(.right-rail) .right-main .think-home > .think-section:first-child {
   font-size: 13px;
 }
 
-/* The legend shows its marks; hovered, each opens to its name, as the key bar's keys do. */
+/* The legend, once turned on, shows each mark with its name. */
 .map-legend span.map-legend-what {
   display: inline;
-  max-width: 0;
-  overflow: hidden;
+  margin-left: 6px;
   white-space: nowrap;
-  transition: max-width 160ms ease;
 }
 
 .map-legend:not(.map-hint) {
-  gap: 8px;
-}
-
-.map-legend:hover span.map-legend-what {
-  max-width: 160px;
+  gap: 12px;
 }
 
 .map-legend:not(.map-hint) > span {
   gap: 0;
-}
-
-.map-legend:hover span.map-legend-what {
-  margin-left: 6px;
 }
 
 /* A wide, unseen band along a decision's line to its choices: hovered it shows faintly and names the thread. */
@@ -8449,7 +8523,8 @@ body:has(.right-rail) .right-main .think-home > .think-section:first-child {
   display: flex;
   gap: 4px;
   margin: -16px -16px 8px;
-  padding: 10px 16px 0;
+  /* The tabs' words on the line of Claude's mark on the rail. */
+  padding: 14px 16px 0;
   border-bottom: 1px solid var(--rule);
   background: var(--sheet);
 }
@@ -8481,7 +8556,7 @@ body:has(.right-rail) .right-main .think-home > .think-section:first-child {
 
 /* Under the tabs, the chat's own head sticks below them, not over them. */
 .panel-tabs ~ .think .think-head {
-  top: 25px;
+  top: 29px;
   margin-top: -8px;
 }
 

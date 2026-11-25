@@ -18,6 +18,7 @@ Branded core types (IDs) arrive unbranded over IPC: parse them back with the cor
 - `input.paste` and `input.drop` go through the paste guard, which reshapes multi-line text. Text Anur writes itself, such as an image embed, takes its own `input.…` tag instead.
 - Replacing a section's text (apply, undo, restore) goes through `changeWithin` in `outside.ts`, which dispatches only the span that differs. Replacing the whole section rebuilds every line and the page flashes.
 - A change made outside Anur is tagged `outside` and kept off the undo stack (`Transaction.addToHistory.of(false)`), so ⌘Z never undoes someone else's change.
+- A doc has one undo history, the page's (`editor/map-history.ts`). The map's edits to the Markdown are in it as they land; a change the map makes outside the Markdown (a mark, a box's place) goes in with `changeMap`, as an effect the history knows how to reverse, never as an `anur.call` of its own. Several edits that are one action (a multi-delete, a drag that reorders and moves) run inside `asOneStep`, and ⌘Z takes them back together. Undo and redo use `undoStep` and `redoStep`, never CodeMirror's `undo` and `redo`, or a grouped step comes back half. `map-history.test.ts` fails if `MapView` saves a mark or a place itself. Folding is a view, not a change: it stays out of undo.
 
 ## Widgets on the page
 
@@ -150,9 +151,9 @@ Who gets into the map on the web. The backend is HeyAnurAI/AnurService (`lambda/
 
 ## Git and PRs
 
-- Never commit to `main`. Work on a branch such as `task/3.12-mcp`, open a PR, and turn on auto-merge (`gh pr merge --auto --squash`); it merges once CI passes.
+- Never commit to `main`. Work on a branch such as `task/3.12-mcp`, open a PR, wait for CI (`gh pr checks <number> --watch`), and squash-merge it once every check is green (`gh pr merge <number> --squash`). GitHub blocks nothing here (a private repo on the free plan has no branch rules), so it refuses auto-merge and lets a PR merge while CI is running or red: check first.
 - Never force-push. If a branch falls behind after another PR squash-merges, merge `origin/main` into it.
 - Every PR description fills `.github/pull_request_template.md`: "## What changes, and why", "## Release note" and "## How it was checked". The release note is one line for people using Anur, as the app's What's new shows it, or "none". The release script gathers these into the GitHub release, the update feed and What's new, and lists PRs that have none. CI fails a PR whose description lacks a section or a release note (`scripts/pr-description.mjs`); fix the description and re-run the check.
 - The pre-commit hook formats, lints and type-checks; `pnpm check` runs what CI runs.
-- This repo is public: no personal names, emails or private notes in code, comments, docs or PR text.
+- Write as if this repo were public (it's private as of 2026-11-25): no personal names, emails or private notes in code, comments, docs or PR text.
 - `docs/what-anur-reads.md` lists every technology the engineering plugin reads, with Read, Partly or Not yet. A PR that adds, changes or removes a detector, build file, route or call pattern updates it in the same PR, so a miss can be told apart as a bug or a new technology.
