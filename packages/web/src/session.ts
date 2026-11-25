@@ -537,7 +537,7 @@ export function createSession(
       if (!why) track("thread.started", { purpose: "ask" });
       return why;
     },
-    /** Do it and Fact-check on a box: each its own thread there. */
+    /** Execute and Fact-check on a box: each its own thread there. */
     askOn(index: number, label: string, prompt: string, purpose: "build" | "check"): string | null {
       const why = newThread(boxes[index]?.id ?? TITLE_ID, { kind: "person", text: label, prompt });
       if (!why) track("thread.started", { purpose });

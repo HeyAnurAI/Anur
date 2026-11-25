@@ -1359,10 +1359,10 @@ describe("Threads", () => {
     const { folder, support, threads: t, reply, sent } = await setup();
     const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
     if (r.kind !== "started") throw new Error(r.reason);
-    expect(r.thread.title).toBe("Do it: Risks");
+    expect(r.thread.title).toBe("Execute: Risks");
     expect(r.thread.purpose).toBe("build");
     // The person sees what they did; the agent gets Anur's whole instruction.
-    expect(r.thread.items[0]).toMatchObject({ kind: "message", text: "Do it" });
+    expect(r.thread.items[0]).toMatchObject({ kind: "message", text: "Execute" });
     const asked = sent.find((m) => m.type === "prompt");
     expect(asked?.type === "prompt" && asked.text).toContain("never send it yourself");
     const copies = path.join(support, "agent", "copies", r.thread.id);

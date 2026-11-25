@@ -199,7 +199,7 @@ const TOOLS = [
   {
     name: "anur_propose_action",
     description:
-      "Propose a piece of work for the person to run later, instead of doing it now: drafting emails, filing issues, writing a spec, anything a Build would do. It shows on the doc's map as a numbered step under its section; Do it on the step, or on the section for all its steps in order, starts a Build on the section that carries out `what`. Use it when the person is still planning, or asked what you could do, not when they asked you to do it now. One call per action.",
+      "Propose a piece of work for the person to run later, instead of doing it now: drafting emails, filing issues, writing a spec, anything a Build would do. It shows on the doc's map as a numbered step under its section; Execute on the step, or on the section for all its steps in order, starts a Build on the section that carries out `what`. Use it when the person is still planning, or asked what you could do, not when they asked you to do it now. One call per action.",
     inputSchema: {
       type: "object",
       properties: {

@@ -279,7 +279,7 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - What's typed, a line or a whole brief, makes a map at the space's top and starts a thread on its title, sent as typed. The map is "New map" until that answer ends, then takes the name the agent gave the thread (the prompt's first line when it gave none); the person can rename it as any map.
 - Its words fit any exercise, so none speak of notes. A starter begins a sentence and can't be sent until it's finished.
 - There's no example space: the person's own first map is the example. With no agent, the screen asks to connect one.
-- The tour is three tips (pick an option, ask next, Map and Page), starting after the first answer, on a box when it had no options, each shown when its target is in sight and pointing at it alone. It dims and blocks nothing, replacing the five-step overlay that lit whole regions and pointed away from what it named. Tab and Enter stay in the map's hint bar; Do it and Fact-check explain themselves on hover; `/anur map` is a line under the first question.
+- The tour is three tips (pick an option, ask next, Map and Page), starting after the first answer, on a box when it had no options, each shown when its target is in sight and pointing at it alone. It dims and blocks nothing, replacing the five-step overlay that lit whole regions and pointed away from what it named. Tab and Enter stay in the map's hint bar; Execute and Fact-check explain themselves on hover; `/anur map` is a line under the first question.
 - File → Open Recent lists the last ten spaces. The start screen doesn't list other apps' vaults: Harshit dropped that.
 
 ## Decisions: a finding a person stands behind
