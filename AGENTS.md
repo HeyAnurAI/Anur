@@ -26,7 +26,8 @@ How people and agents work in this repo. Keep it short; it grows as the build do
 - `pnpm install` once; Node is pinned in `.nvmrc`.
 - `pnpm check` runs everything CI runs: typecheck, lint, format check and tests.
 - `pnpm test`, `pnpm lint`, `pnpm typecheck` and `pnpm format` run one step each.
-- `pnpm --filter @anur/desktop dev` runs the app with live reload; `build` then `start` runs the built app.
+- `pnpm dev` runs the app with live reload (it's `pnpm --filter @anur/desktop dev`); `build` then `start` in `packages/desktop` runs the built app.
+- `pnpm release` releases the Mac app, then the web map; `pnpm release:mac` releases only the Mac app, and `pnpm release:web` only the web map (it moves `web-live` to `origin/main`). With no version given, the Mac app takes the next patch after the newest `v*` tag and asks first; `pnpm release 0.2.0` names one. Run them from a clean checkout of `origin/main`.
 - `pnpm --filter @anur/desktop package` builds an unsigned `Anur.app` in `packages/desktop/dist/mac-arm64/`; signing and notarising come with group 13.
 - Logs: `~/Library/Logs/Anur/main.log` (Anur Dev: `~/Library/Logs/Anur Dev/`; a check run: `logs/` in its profile). Window freezes, page crashes, page errors and the main process's output, append-only, rolled at 5 MB.
 - `ANUR_SCREENSHOT=<file.png>` saves the first window and quits, in a throwaway profile; `ANUR_SCREENSHOT_PALETTE=1` opens the palette first, `ANUR_SCREENSHOT_DRAG=1` drags both dividers first (`=narrow` to their minimum), and `ANUR_THEME=light` or `dark` overrides the system theme, `ANUR_OPEN_FOLDER=<path>` opens a folder, `ANUR_CHECK_HOME=<path>` stands in for the home folder (to fake an iCloud path), and `ANUR_SCREENSHOT_CLICK="A,B"` clicks buttons by their text first.
