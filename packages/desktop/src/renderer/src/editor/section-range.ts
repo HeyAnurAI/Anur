@@ -61,8 +61,7 @@ export function appendToSection(
   node: SectionNode,
   text: string,
 ): void {
-  const doc = main.state.doc.toString();
-  const bullet = bulletAppendEdit(doc, node, text);
+  const bullet = bulletAppendEdit(main.state.doc.toString(), node, text);
   if (bullet) {
     main.dispatch({ changes: bullet, userEvent: "input.use-reply" });
     return;
@@ -70,11 +69,12 @@ export function appendToSection(
   const at = node.ownRange.to;
   const before = main.state.doc.sliceString(Math.max(0, at - 2), at);
   const lead = before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+  const bullets = node.level === DEEPEST_HEADING && at < node.subtreeRange.to;
   main.dispatch({
     // Before the bullets under a level-six heading, a blank line keeps the text its own paragraph.
     changes: {
       from: at,
-      insert: `${lead}${text.trim()}\n${at < node.subtreeRange.to ? "\n" : ""}`,
+      insert: `${lead}${text.trim()}\n${bullets ? "\n" : ""}`,
     },
     userEvent: "input.use-reply",
   });

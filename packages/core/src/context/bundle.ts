@@ -1,5 +1,5 @@
 import { formatPath, type Range } from "../sections/section.ts";
-import { bulletBlock, bulletText, indentLines, sectionBody } from "../sections/bullets.ts";
+import { bulletBlock, bulletText, indentLines, sectionText } from "../sections/bullets.ts";
 import { DEEPEST_HEADING, isBullet, type SectionTree } from "../sections/tree.ts";
 
 /**
@@ -166,7 +166,7 @@ const slice = (text: string, r: Range) => text.slice(r.from, r.to).trim();
 /** A section's own text with its heading line taken off: the heading path already names it. */
 function bodyOf(text: string, tree: SectionTree, i: number): string {
   const s = tree.sections[i];
-  return s ? sectionBody(text, s) : "";
+  return s ? sectionText(text, tree, s) : "";
 }
 
 /** The first non-blank line of a section's body, without list or quote marks. */

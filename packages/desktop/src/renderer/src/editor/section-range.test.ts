@@ -280,6 +280,15 @@ describe("past the sixth level, where a section is a bullet", () => {
     expect(levels(q.state.doc.toString())).toEqual(levels(deep));
   });
 
+  it("adds a reply to an ordinary section as it always did, no blank line more", () => {
+    const plain = "# Plan\n\n## Retry\n\nThree tries.\n\n### Payday\n";
+    const p = page(plain);
+    appendToSection(p, section(plain, "Retry"), "More.");
+    expect(p.state.doc.toString()).toBe(
+      "# Plan\n\n## Retry\n\nThree tries.\n\nMore.\n### Payday\n",
+    );
+  });
+
   it("writes a section inside a new section's text as a heading, or a bullet past the sixth", () => {
     expect(nestedSection(section(deep, "A"), "Part", "Text.")).toBe("#### Part\n\nText.");
     expect(nestedSection(section(deep, "D"), "Part", "Text.")).toBe("- Part\n\n  Text.");

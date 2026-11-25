@@ -1,7 +1,7 @@
 import { defaultKeymap, redo, undo } from "@codemirror/commands";
 import { Annotation, EditorState, type Transaction } from "@codemirror/state";
 import { EditorView, keymap, placeholder, type ViewUpdate } from "@codemirror/view";
-import { bulletBodyEdit, isBullet, sectionBody, type SectionNode } from "@anur/core";
+import { bulletBody, isBullet, type BulletBody, type SectionNode } from "@anur/core";
 import { useEffect, useRef } from "react";
 import { pagePath } from "./bases/base-widget.ts";
 import { markdownEditing } from "./editing.ts";
@@ -22,7 +22,10 @@ import { bodyRange, sectionNow as sectionOnPage, type Range } from "./section-ra
  *
  * A bullet's text sits behind its mark on the page (core's bullets.ts) and
  * flush left here: each edit here writes its whole text back set in, where a
- * heading's text is the page's own characters, edit for edit.
+ * heading's text is the page's own characters, edit for edit. The place it
+ * is written to is kept from edit to edit, never read again from the page
+ * while typing: text half typed, such as an open code fence or a list, changes
+ * what the page reads as the bullets under it, and they must not be written over.
  */
 
 /** Marks the page's edits that came from here, so they aren't sent back. */
@@ -73,20 +76,27 @@ export function SectionEditor({
 
   // Make this view's text match the page's, changing only what differs so the caret stays.
   const deep = isBullet(section);
-  /** A bullet's text as the page has it now, flush left; null when the bullet is gone. */
-  const bulletBody = (main: EditorView): string | null => {
+  /** A bullet: how its text is written on the page, behind its mark. */
+  const how = useRef<BulletBody | null>(null);
+  /** A bullet's place and way of writing, as the page reads it now; false when the bullet is gone. */
+  const findBullet = (main: EditorView): boolean => {
     const s = sectionOnPage(main.state, fileName, sectionNow.current);
-    return s ? sectionBody(main.state.doc.toString(), s) : null;
+    const at = s && bulletBody(main.state.doc.toString(), s);
+    if (!at) return false;
+    how.current = at;
+    range.current = { from: at.from, to: at.to };
+    return true;
   };
   const sync = () => {
     const main = page();
     const v = view.current;
     const r = range.current;
-    if (!main || !v || (!r && !deep)) return;
-    const want = deep ? bulletBody(main) : r ? main.state.doc.sliceString(r.from, r.to) : null;
+    if (!main || !v || !r) return;
+    const raw = main.state.doc.sliceString(r.from, r.to);
+    const want = deep ? (how.current?.read(raw) ?? "") : raw;
     const have = v.state.doc.toString();
     // A bullet's text is kept without the blank lines round it: one just typed here stays.
-    if (want === null || want === have || (deep && want === have.trim())) return;
+    if (want === have || (deep && want === have.trim())) return;
     let a = 0;
     while (a < want.length && a < have.length && want[a] === have[a]) a++;
     let b = 0;
@@ -105,14 +115,16 @@ export function SectionEditor({
   useEffect(() => {
     const main = page();
     if (!host.current || !main) return;
-    range.current = bodyRange(main.state, fileName, sectionNow.current);
+    if (deep) findBullet(main);
+    else range.current = bodyRange(main.state, fileName, sectionNow.current);
     const r = range.current;
+    const text = r ? main.state.doc.sliceString(r.from, r.to) : "";
     // The page's view of the folder's docs, so a broken link is faded here too (8.5).
     const known = main.state.facet(knownDocs);
     const v = new EditorView({
       parent: host.current,
       state: EditorState.create({
-        doc: deep ? (bulletBody(main) ?? "") : r ? main.state.doc.sliceString(r.from, r.to) : "",
+        doc: deep ? (how.current?.read(text) ?? "") : text,
         extensions: [
           EditorState.readOnly.of(!editable || main.state.readOnly),
           EditorView.lineWrapping,
@@ -149,14 +161,20 @@ export function SectionEditor({
         const mine = trs.filter((tr) => tr.docChanged && !tr.annotation(fromPage));
         if (mine.length === 0) return;
         if (deep) {
-          const s = sectionOnPage(main.state, fileName, sectionNow.current);
-          const edit = s && bulletBodyEdit(main.state.doc.toString(), s, self.state.doc.toString());
-          if (edit)
-            main.dispatch({
-              changes: edit,
-              annotations: fromSection.of(true),
-              userEvent: "input.think",
-            });
+          const place = how.current;
+          const was = range.current;
+          if (!place || !was) return;
+          const insert = place.write(self.state.doc.toString());
+          const fix = place.fix;
+          main.dispatch({
+            changes: [...(fix ? [fix] : []), { from: was.from, to: was.to, insert }],
+            annotations: fromSection.of(true),
+            userEvent: "input.think",
+          });
+          // Its own line, written with spaces the first time, moves where its text starts.
+          const from = was.from + (fix ? fix.insert.length - (fix.to - fix.from) : 0);
+          range.current = { from, to: from + insert.length };
+          how.current = { ...place, fix: null };
           return;
         }
         const at = range.current;
@@ -189,13 +207,13 @@ export function SectionEditor({
 
     // The page changed: follow the section's place, and show its text as it is now.
     const onPage = (u: ViewUpdate) => {
-      if (!u.docChanged || (!range.current && !deep)) return;
+      if (!u.docChanged || !range.current) return;
       if (u.transactions.some((t) => t.annotation(fromSection))) return;
-      if (deep) {
+      // A change made on the page, or an undo: a bullet's place is read again from it.
+      if (deep && findBullet(u.view)) {
         sync();
         return;
       }
-      if (!range.current) return;
       const was = range.current;
       let from = was.from;
       let to = was.to;

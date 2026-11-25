@@ -141,7 +141,9 @@ function addBullets(
   items.forEach((item, k) => {
     const from = lineStart(doc, item.from);
     const nl = doc.indexOf("\n", item.from);
-    const headTo = nl < 0 || nl > item.to ? item.to : nl;
+    const lineTo = nl < 0 || nl > item.to ? item.to : nl;
+    // A file with Windows line ends: the name stops before the return.
+    const headTo = lineTo > from && doc[lineTo - 1] === "\r" ? lineTo - 1 : lineTo;
     const after = items[k + 1];
     const subtreeTo = after ? lineStart(doc, after.from) : end;
     const inner = listsIn(doc, item);

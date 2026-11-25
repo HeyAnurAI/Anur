@@ -2,14 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   bulletAppendEdit,
   bulletBlock,
+  bulletBody,
   bulletBodyEdit,
   bulletInsertEdit,
   bulletRemoveEdit,
   bulletRenameEdit,
+  bulletTail,
   bulletText,
   onlyBullets,
   renderBranch,
   sectionBody,
+  sectionText,
   type TextEdit,
 } from "./bullets.ts";
 import { formatPath, ownText, subtreeText } from "./section.ts";
@@ -195,9 +198,9 @@ describe("renaming and removing a bullet", () => {
     expect(last).toContain("  - [ ] Task\n\nAfter the list.");
   });
 
-  it("takes the line break before it when it is the file's last line", () => {
+  it("leaves whole lines behind when it was the file's last line", () => {
     const t = `${SIX}\n- Seven\n- Eight`;
-    expect(apply(t, bulletRemoveEdit(t, node(t, "Eight")))).toBe(`${SIX}\n- Seven`);
+    expect(apply(t, bulletRemoveEdit(t, node(t, "Eight")))).toBe(`${SIX}\n- Seven\n`);
   });
 });
 
@@ -232,5 +235,110 @@ describe("pasted text", () => {
     expect(onlyBullets("- a\n\ntext")).toBe(false);
     expect(onlyBullets("text")).toBe(false);
     expect(onlyBullets("")).toBe(false);
+  });
+});
+
+/** Every word of `t`, in order: what a move or a paste must not lose. */
+const words = (t: string) => t.match(/[A-Za-z]+/g) ?? [];
+
+describe("a bullet's text typed in the panel, a keystroke at a time", () => {
+  /** The panel's own way: the place is found once, then each edit writes the whole text there. */
+  const type = (doc: string, name: string, keys: readonly string[]) => {
+    const place = bulletBody(doc, node(doc, name));
+    if (!place) throw new Error("no place");
+    let text = doc;
+    let range = { from: place.from, to: place.to };
+    for (const typed of keys) {
+      const insert = place.write(typed);
+      text = text.slice(0, range.from) + insert + text.slice(range.to);
+      range = { from: range.from, to: range.from + insert.length };
+    }
+    return text;
+  };
+  const growing = (full: string) =>
+    Array.from({ length: full.length }, (_, i) => full.slice(0, i + 1));
+
+  it("never writes over the bullets under it, even while a code fence is open", () => {
+    const doc = `${SIX}\n- a\n  - kid one\n  - kid two\n- z\n`;
+    const out = type(doc, "a", growing("```js\nlet x;\n```"));
+    expect(out).toBe(
+      `${SIX}\n- a\n\n  \`\`\`js\n  let x;\n  \`\`\`\n  - kid one\n  - kid two\n- z\n`,
+    );
+    expect(outline(out).slice(5)).toEqual(["7 a", "8 kid one", "8 kid two", "7 z"]);
+    const open = type(doc, "a", growing("```j"));
+    expect(open).toContain("  - kid one\n  - kid two\n- z\n");
+  });
+
+  it("writes a list typed there once, not again on every key", () => {
+    const doc = `${SIX}\n- a\n- z\n`;
+    expect(type(doc, "a", growing("text\n\n- xyz"))).toBe(
+      `${SIX}\n- a\n\n  text\n\n  - xyz\n- z\n`,
+    );
+  });
+
+  it("keeps the text of a bullet with no name inside it", () => {
+    const doc = `${SIX}\n- a\n-\n- z\n`;
+    const out = type(doc, "", growing("hey"));
+    expect(out).toBe(`${SIX}\n- a\n-\n  hey\n- z\n`);
+    expect(sectionBody(out, node(out, ""))).toBe("hey");
+    expect(outline(out).slice(5)).toEqual(["7 a", "7 ", "7 z"]);
+  });
+});
+
+describe("a bullet set in with tabs", () => {
+  const doc = `${SIX}\n- a\n\t- b\n\t\t- c\n\t- d\n- z\n`;
+
+  it("gets its own line written with spaces along with its text, so the text stays in it", () => {
+    const out = apply(doc, bulletBodyEdit(doc, node(doc, "b"), "One.\n\nTwo."));
+    expect(out).toBe(`${SIX}\n- a\n    - b\n\n      One.\n\n      Two.\n\t\t- c\n\t- d\n- z\n`);
+    expect(sectionBody(out, node(out, "b"))).toBe("One.\n\nTwo.");
+    expect(outline(out)).toEqual(outline(doc));
+  });
+
+  it("puts a bullet under one with a tab after its mark where Markdown reads it as under", () => {
+    const t = `${SIX}\n-\ta\n- z\n`;
+    const out = apply(t, bulletInsertEdit(t, tree(t), at(t, "a"), bulletBlock("kid")));
+    expect(outline(out).slice(5)).toEqual(["7 a", "8 kid", "7 z"]);
+    const texted = apply(t, bulletBodyEdit(t, node(t, "a"), "hey"));
+    expect(sectionBody(texted, node(texted, "a"))).toBe("hey");
+  });
+});
+
+describe("text after and between the lists under a section", () => {
+  const doc = `${SIX}\nIntro.\n\n- a\n  - b\n\n  More of a.\n\nBetween.\n\n- [ ] c\n\nTrailing.\n\n## Next\n`;
+
+  it("is no bullet's own text, and is read with the section above", () => {
+    expect(sectionBody(doc, node(doc, "b"))).toBe("");
+    expect(bulletTail(doc, tree(doc), node(doc, "b"))).toBe("More of a.");
+    expect(bulletTail(doc, tree(doc), node(doc, "a"))).toBe("Between.");
+    expect(sectionText(doc, tree(doc), node(doc, "E"))).toBe("Intro.\n\nBetween.\n\nTrailing.");
+    expect(sectionText(doc, tree(doc), node(doc, "a"))).toBe("More of a.");
+  });
+
+  it("goes with its section when the branch is written at another level", () => {
+    const from = doc.slice(doc.indexOf("###### E"), doc.indexOf("## Next"));
+    for (const level of [3, 6, 7, 9]) {
+      const out = renderBranch(doc, tree(doc), at(doc, "E"), level);
+      expect(words(out)).toEqual(words(from));
+    }
+    expect(renderBranch(doc, tree(doc), at(doc, "E"), 6)).toBe(
+      "###### E\n\nIntro.\n\n- a\n  - b\n\n  More of a.\n\nBetween.\n\n- [ ] c\n\nTrailing.",
+    );
+  });
+
+  it("keeps a task's checkbox, and another mark, when a bullet stays a bullet", () => {
+    const t = `${SIX}\n* [x] done\n  + part\n`;
+    expect(renderBranch(t, tree(t), at(t, "done"), 9)).toBe("* [x] done\n  + part");
+  });
+});
+
+describe("a file with Windows line ends", () => {
+  const doc = `${SIX}\n- a\n  - b\n- z\n`.replace(/\n/g, "\r\n");
+
+  it("names its bullets, and writes a bullet's text inside it", () => {
+    expect(outline(doc).slice(5)).toEqual(["7 a", "8 b", "7 z"]);
+    const out = apply(doc, bulletBodyEdit(doc, node(doc, "b"), "hey"));
+    expect(sectionBody(out, node(out, "b"))).toBe("hey");
+    expect(outline(out)).toEqual(outline(doc));
   });
 });

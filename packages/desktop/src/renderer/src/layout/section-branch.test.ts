@@ -269,3 +269,46 @@ describe("past the sixth level, where a section is a bullet", () => {
     expect(apply(deep, r)).toContain("  - Eight\n    - A thought\n\n      and more\n- Other");
   });
 });
+
+describe("moving bullets at the end of a file with no last line break", () => {
+  it("keeps each bullet on its own line", () => {
+    const t = `${SIX}\n- P\n- s`;
+    expect(move(t, "s", "P")).toBe(`${SIX}\n- P\n  - s\n`);
+    const k = `${SIX}\n- P\n  - k\n- s`;
+    expect(move(k, "s", "P")).toBe(`${SIX}\n- P\n  - k\n  - s\n`);
+  });
+});
+
+describe("moving and pasting a branch with text after or between its lists", () => {
+  const words = (t: string) => (t.match(/[A-Za-z]+/g) ?? []).sort();
+  const doc = `${SIX}\nIntro.\n\n- a\n  - b\n\n  More of a.\n\nBetween.\n\n- [ ] c\n\nTrailing.\n\n##### Dtwo\n\n## Next\n`;
+
+  it("loses no word, whichever way the branch goes", () => {
+    for (const [name, to] of [
+      ["E", "Dtwo"],
+      ["E", "Next"],
+      ["a", "c"],
+      ["a", "Next"],
+      ["Next", "c"],
+      ["c", "b"],
+    ] as const)
+      expect(words(move(doc, name, to))).toEqual(words(doc));
+  });
+
+  it("keeps a task's checkbox when it moves under another bullet", () => {
+    expect(move(doc, "c", "b")).toContain("  - b\n    - [ ] c\n");
+  });
+
+  it("pastes every word of a list with text inside it", () => {
+    const md = "- one\n\n  body of one\n\n  - two\n\n  after two\n- three\n";
+    for (const parent of ["c", "Next"]) {
+      const r = pasteUnder(doc, tree(doc), at(doc, parent), md);
+      if ("refused" in r) throw new Error(r.refused);
+      expect(words(apply(doc, r))).toEqual(words(doc + md));
+    }
+    const headed = "###### X\n\n- one\n- two\n\nafter\n";
+    const r = pasteUnder(doc, tree(doc), at(doc, "Next"), headed);
+    if ("refused" in r) throw new Error(r.refused);
+    expect(words(apply(doc, r))).toEqual(words(doc + headed));
+  });
+});
