@@ -3145,27 +3145,6 @@ export function MapView({
                         </button>
                       ) : null
                     ) : null}
-                    <span className="map-box-name">{markedName(b)}</span>
-                    {find?.hits.get(b.index) === "text" && b.kind === "section" ? (
-                      <span className="map-find-tag">in its text</span>
-                    ) : null}
-                    {marks !== null && b.side !== 0 && b.marks?.priority ? (
-                      <button
-                        type="button"
-                        className="map-mark priority"
-                        aria-label={`Priority: ${PRIORITIES.find((p) => p.id === b.marks?.priority)?.label ?? ""}`}
-                        title={PRIORITIES.find((p) => p.id === b.marks?.priority)?.label}
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setMarkPick({ kind: "priority", id: b.id });
-                        }}
-                      >
-                        <PriorityMark priority={b.marks.priority} />
-                      </button>
-                    ) : null}
                     {marks !== null && b.side !== 0 ? (
                       b.marks?.status ? (
                         <button
@@ -3184,6 +3163,27 @@ export function MapView({
                           <StatusIcon status={b.marks.status} />
                         </button>
                       ) : null
+                    ) : null}
+                    {marks !== null && b.side !== 0 && b.marks?.priority ? (
+                      <button
+                        type="button"
+                        className="map-mark priority"
+                        aria-label={`Priority: ${PRIORITIES.find((p) => p.id === b.marks?.priority)?.label ?? ""}`}
+                        title={PRIORITIES.find((p) => p.id === b.marks?.priority)?.label}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMarkPick({ kind: "priority", id: b.id });
+                        }}
+                      >
+                        <PriorityMark priority={b.marks.priority} />
+                      </button>
+                    ) : null}
+                    <span className="map-box-name">{markedName(b)}</span>
+                    {find?.hits.get(b.index) === "text" && b.kind === "section" ? (
+                      <span className="map-find-tag">in its text</span>
                     ) : null}
                     {b.run && runMark(b.run) ? (
                       <RunMark

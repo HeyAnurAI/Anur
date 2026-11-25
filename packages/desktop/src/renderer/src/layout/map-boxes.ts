@@ -133,7 +133,7 @@ let labelProbe: HTMLSpanElement | null = null;
  */
 export const OWNER_ROOM = 22 + 8;
 export const STATUS_ROOM = 16 + 8;
-/** A priority flag, right of a heading's name with its status, with the head's 8px gap. */
+/** A priority flag, left of a heading's name with its owner and status, with the head's 8px gap. */
 export const LOOK_ROOM = 16 + 8;
 /** A section box's name as drawn: measured in the app's font, else about 7.4px a letter. */
 const nameWidth = (heading: string, title: boolean) => {

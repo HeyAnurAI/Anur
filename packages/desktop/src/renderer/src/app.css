@@ -7491,7 +7491,7 @@ button.file-card-name:hover {
   content: "";
 }
 
-/* Map marks: owner's on a heading left of its name, its status right of it. */
+/* Map marks: a heading's owner, status and priority, all left of its name, as EdrawMind sets them. */
 .map-box .map-box-head {
   align-items: center;
 }
@@ -8326,7 +8326,7 @@ button.file-card-name:hover {
   transform: translate(-50%, -50%) scale(1.15);
 }
 
-/* A box's priority, a white flag on a disc of its colour, right of its name beside its status. */
+/* A box's priority, a white flag on a disc of its colour, left of its name after its status. */
 .map-look {
   display: inline-grid;
   flex: none;
