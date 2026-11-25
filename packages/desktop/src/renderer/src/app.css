@@ -4636,21 +4636,22 @@ body.resizing * {
 }
 
 /* A section's links to other docs (8.6): one badge, a list on a click. */
-/* White with a darker edge, so it reads on the map's paper as well as in a box. */
+/* Bare, muted: a note that the box links out, quieter than its name; ink on hover. */
 .map-linkcount {
   flex: none;
-  padding: 1px 7px;
-  border: 1px solid var(--map-title-rule);
-  border-radius: 10px;
-  background: var(--sheet);
-  color: var(--ink);
-  font: 600 11.5px/16px var(--font-ui);
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--graphite);
+  font: 500 11.5px/16px var(--font-ui);
   cursor: pointer;
 }
 
 .map-linkcount:hover,
 .map-linkcount.open {
-  border-color: var(--accent);
+  background: var(--hover);
+  color: var(--ink);
 }
 
 .map-linklist {

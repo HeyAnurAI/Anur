@@ -3326,7 +3326,7 @@ export function MapView({
                       setOpenLinks((o) => (o === b.id ? null : b.id));
                     }}
                   >
-                    → {String(b.outLinks.length)}
+                    ↗ {String(b.outLinks.length)}
                   </button>
                 ) : null}
               </div>
