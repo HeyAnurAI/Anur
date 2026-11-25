@@ -10,7 +10,8 @@ import {
   type SectionTree,
 } from "@anur/core";
 import type { Ask, ToolCall, ToPage } from "@anur/helper/protocol";
-import { history, isolateHistory, undo } from "@codemirror/commands";
+import { isolateHistory, undo } from "@codemirror/commands";
+import { docHistory } from "../../desktop/src/renderer/src/editor/map-history.ts";
 import { EditorState, type ChangeDesc, type TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { changesFor, FILE, findBox, fitsInBox } from "./agent-changes.ts";
@@ -180,7 +181,7 @@ export function createSession(
       state: EditorState.create({
         doc: text,
         extensions: [
-          history(),
+          docHistory(),
           markdownSupport(),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) edited(u.state.doc.toString(), u.changes.desc);

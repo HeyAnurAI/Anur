@@ -123,7 +123,7 @@ import { AGENTS } from "../../shared/agents.ts";
 
 /** The right rail: the section panel's edge, still there when the panel closes. */
 const RAIL = 48;
-import { redo as redoEdit, undo as undoEdit } from "@codemirror/commands";
+import { redoStep as redoEdit, undoStep as undoEdit } from "./editor/map-history.ts";
 import { loadAhead } from "./editor/drawings/drawing-widget.ts";
 import { startupMark, watchLongTasks } from "./startup.ts";
 

@@ -1,4 +1,4 @@
-import { redo, undo } from "@codemirror/commands";
+import { redoStep as redo, undoStep as undo } from "../map-history.ts";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { type EditorView, WidgetType } from "@codemirror/view";

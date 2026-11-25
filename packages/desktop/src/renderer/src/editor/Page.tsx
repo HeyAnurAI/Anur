@@ -1,4 +1,5 @@
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, historyKeymap } from "@codemirror/commands";
+import { docHistory, redoStep, undoStep } from "./map-history.ts";
 import { Compartment, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import {
@@ -521,7 +522,7 @@ export function Page({
           EditorState.readOnly.of(!editable),
           editorFilter,
           EditorView.lineWrapping,
-          history(),
+          docHistory(),
           ...(markdownDoc
             ? markdownEditing({
                 editable,
@@ -541,7 +542,13 @@ export function Page({
                 },
               })
             : []),
-          keymap.of([...historyKeymap, ...defaultKeymap]),
+          // ⌘Z takes a step done on the map whole, as the map's own ⌘Z does.
+          keymap.of([
+            { key: "Mod-z", run: undoStep, preventDefault: true },
+            { key: "Mod-y", mac: "Mod-Shift-z", run: redoStep, preventDefault: true },
+            ...historyKeymap,
+            ...defaultKeymap,
+          ]),
           pageTheme,
           ...(markdownDoc
             ? [
