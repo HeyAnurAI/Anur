@@ -362,6 +362,16 @@ describe("a heading's status and owner", () => {
     expect((marked?.w ?? 0) - (plain?.w ?? 0)).toBe(54);
   });
 
+  it("makes room for a priority flag after its name", () => {
+    const plain = boxes().find((b) => b.id === pricing);
+    const marked = boxes({ marks: { [pricing]: { priority: "high" } } }).find(
+      (b) => b.id === pricing,
+    );
+    expect(marked?.marks).toEqual({ priority: "high" });
+    // A 16px flag with the 8px gap before it.
+    expect((marked?.w ?? 0) - (plain?.w ?? 0)).toBe(24);
+  });
+
   it("never marks the title", () => {
     const title = idOf(0);
     const all = boxes({ marks: { [title]: { status: "blocked" } } });

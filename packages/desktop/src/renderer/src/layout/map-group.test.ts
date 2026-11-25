@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branches, tops, touched } from "./map-group.ts";
+import { branches, pickAfter, tops, touched } from "./map-group.ts";
 
 const box = (id: string, index: number, x: number, y: number, parent: string | null = "t") => ({
   id,
@@ -46,5 +46,54 @@ describe("several sections picked together", () => {
   it("knows everything that goes with the picked ones", () => {
     expect([...branches(boxes, ["growth"])]).toEqual(["growth", "g1", "g2"]);
     expect([...branches(boxes, ["g1", "pricing"])]).toEqual(["g1", "pricing", "th"]);
+  });
+});
+
+describe("what is picked after a delete", () => {
+  const at = (
+    id: string,
+    index: number,
+    x: number,
+    y: number,
+    parent: string | null,
+    side = 1,
+  ) => ({
+    id,
+    kind: "section",
+    index,
+    parent,
+    side,
+    x,
+    y,
+    w: 100,
+    h: 40,
+  });
+  const map = [
+    at("t", 0, 0, 0, null, 0),
+    at("a", 1, 300, 0, "t"),
+    at("a1", 2, 520, -60, "a"),
+    at("a2", 3, 520, -20, "a"),
+    at("a3", 4, 520, 20, "a"),
+    at("a4", 5, 520, 60, "a"),
+    at("left", 6, -300, 0, "t", -1),
+  ];
+
+  it("is the next one below, beside it", () => {
+    expect(pickAfter(map, ["a2"])?.id).toBe("a3");
+  });
+
+  it("is the one above when it was the last", () => {
+    expect(pickAfter(map, ["a4"])?.id).toBe("a3");
+  });
+
+  it("is the box it was under when nothing is left beside it", () => {
+    expect(pickAfter(map.slice(0, 3), ["a1"])?.id).toBe("a");
+    // The title's other side is not beside it.
+    expect(pickAfter(map, ["a"])?.id).toBe("t");
+  });
+
+  it("is below the lowest of several deleted together", () => {
+    expect(pickAfter(map, ["a1", "a2"])?.id).toBe("a3");
+    expect(pickAfter(map, ["a3", "a4"])?.id).toBe("a2");
   });
 });

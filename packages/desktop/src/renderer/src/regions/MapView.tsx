@@ -1,10 +1,14 @@
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
 import { ServiceIcon, servicesUsed } from "../icons/services/index.tsx";
-import { ChevronDownIcon } from "./Icons.tsx";
+import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { StylePanel } from "./StylePanel.tsx";
 import {
   FOLDER_DOC,
+  MARK_KEYS,
   samePath,
+  type MarkKey,
   type PersonIcon,
   type SectionNode,
   type SectionTree,
@@ -26,6 +30,9 @@ import {
   ownerOf,
   personKey,
   markPicked,
+  PriorityMark,
+  PRIORITIES,
+  isProgress,
   type Marks,
   type Person,
 } from "../layout/marks.tsx";
@@ -41,7 +48,7 @@ import {
 } from "../layout/name-command.ts";
 import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
-import { branches, tops, touched } from "../layout/map-group.ts";
+import { branches, pickAfter, tops, touched } from "../layout/map-group.ts";
 import { landingAt, type Landing } from "../layout/map-landing.ts";
 import {
   keysOf,
@@ -53,6 +60,7 @@ import {
 } from "../layout/map-boxes.ts";
 import { mapSkeleton } from "../layout/map-drawing.ts";
 import { dotsAt } from "../layout/map-dots.ts";
+import { zoomAfter } from "../layout/map-zoom.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
 import { useMapStyle } from "./map-style-pref.ts";
 import "../editor/drawings/assets.ts";
@@ -99,20 +107,29 @@ const HELD_MS = 600;
 
 /** Marks as `map:read` sends them, without the fields that aren't set. */
 const marksOf = (
-  raw: Record<string, { status?: Marks["status"] | undefined; owner?: string | undefined }>,
+  raw: Record<string, { [K in MarkKey]?: Marks[K] | undefined }>,
 ): Record<string, Marks> =>
   Object.fromEntries(
     Object.entries(raw).map(([id, m]) => [
       id,
-      { ...(m.status ? { status: m.status } : {}), ...(m.owner ? { owner: m.owner } : {}) },
+      Object.fromEntries(MARK_KEYS.flatMap((k) => (m[k] ? [[k, m[k]]] : []))) as Marks,
     ]),
   );
 
+/** The key held with Z to undo, as this computer names it. */
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 /** The hover card's width with its edge, as `.map-peek` draws it. */
 const PEEK_W = 342;
 
-/** A change to a heading's status or owner; null clears it. */
-type MarkPatch = { status?: Marks["status"] | null; owner?: string | null };
+/** A change to a heading's marks; null clears one, one left out stays. */
+type MarkPatch = { [K in MarkKey]?: Marks[K] | null };
+
+/** What a mark change says in the map's note, as Undo would name it. */
+const markSays = (patch: MarkPatch) => {
+  const [k, v] = Object.entries(patch)[0] ?? ["status", null];
+  const name = { status: "Status", owner: "Owner", priority: "Priority" }[k as MarkKey];
+  return `${name}: ${typeof v === "string" ? v.replace(/[-_]/g, " ") : "none"}`;
+};
 
 /**
  * A thread label is drawn this far toward its box, so its words sit centred
@@ -299,7 +316,7 @@ export function MapView({
   const [people, setPeople] = useState<Person[]>([]);
   /** A mark's picker, open beside a box: status or owner. */
   const [markPick, setMarkPick] = useState<{
-    kind: "status" | "owner";
+    kind: "status" | "owner" | "priority";
     id: string;
   } | null>(null);
   /** Folds of made choices the person opened, to see the options passed over. */
@@ -364,39 +381,35 @@ export function MapView({
   const marksNow = useRef(marks);
   marksNow.current = marks;
   /** A status or owner, changed and kept, as one step ⌘Z takes back. */
+  /** One change to the marks of one box or several, as one step for ⌘Z. */
+  const setMarksOn = (ids: readonly string[], patch: MarkPatch) => {
+    const keys = MARK_KEYS.filter((k) => patch[k] !== undefined);
+    const items = ids.flatMap((id) => {
+      const was = marksNow.current?.[id] ?? {};
+      const before = Object.fromEntries(keys.map((k) => [k, was[k] ?? null])) as MarkPatch;
+      return keys.some((k) => (patch[k] ?? null) !== before[k])
+        ? [{ id, before, after: patch }]
+        : [];
+    });
+    if (!items.length) return;
+    record({ kind: "mark", items });
+    noteAction(markSays(patch));
+    for (const it of items) applyMark(it.id, patch);
+  };
   const setMark = (id: string, patch: MarkPatch) => {
-    const was = marksNow.current?.[id] ?? {};
-    const before: MarkPatch = {
-      ...(patch.status !== undefined ? { status: was.status ?? null } : {}),
-      ...(patch.owner !== undefined ? { owner: was.owner ?? null } : {}),
-    };
-    if (
-      (patch.status === undefined || (patch.status ?? null) === before.status) &&
-      (patch.owner === undefined || (patch.owner ?? null) === before.owner)
-    )
-      return;
-    record({ kind: "mark", id, before, after: patch });
-    noteAction(
-      patch.status !== undefined
-        ? `Status: ${patch.status ?? "none"}`
-        : `Owner: ${patch.owner ?? "none"}`,
-    );
-    applyMark(id, patch);
+    setMarksOn([id], patch);
   };
   const applyMark = useCallback(
     (id: string, patch: MarkPatch) => {
       setMarks((all) => {
         const next = { ...(all ?? {}) };
-        const m: Marks = { ...(next[id] ?? {}) };
-        if (patch.status !== undefined) {
-          if (patch.status) m.status = patch.status;
-          else delete m.status;
-        }
-        if (patch.owner !== undefined) {
-          if (patch.owner) m.owner = patch.owner;
-          else delete m.owner;
-        }
-        next[id] = m;
+        const was: Partial<Record<MarkKey, string>> = next[id] ?? {};
+        next[id] = Object.fromEntries(
+          MARK_KEYS.flatMap((k) => {
+            const v = patch[k] === undefined ? was[k] : patch[k];
+            return v ? [[k, v]] : [];
+          }),
+        );
         return next;
       });
       void anur
@@ -604,7 +617,7 @@ export function MapView({
    * for its edits to the file, which the page's history undoes.
    */
   type Step =
-    | { kind: "mark"; id: string; before: MarkPatch; after: MarkPatch }
+    | { kind: "mark"; items: { id: string; before: MarkPatch; after: MarkPatch }[] }
     | {
         kind: "moves";
         before: Record<string, Pos | null>;
@@ -1323,6 +1336,8 @@ export function MapView({
     step.kind === "moves" ? (step.doc ?? 0) : step.kind === "doc" ? (step.times ?? 1) : 0;
   const undo = () => {
     noteAction("Undo");
+    // The person's own step back: the map holds still while the boxes return.
+    ownMoveUntil.current = Date.now() + 800;
     const step = done.current.pop();
     if (!step) {
       onUndo();
@@ -1330,7 +1345,7 @@ export function MapView({
     }
     undone.current.push(step);
     if (step.kind === "mark") {
-      applyMark(step.id, step.before);
+      for (const it of step.items) applyMark(it.id, it.before);
       return;
     }
     if (step.kind === "moves") place(step.before, "undo");
@@ -1338,6 +1353,7 @@ export function MapView({
   };
   const redo = () => {
     noteAction("Redo");
+    ownMoveUntil.current = Date.now() + 800;
     const step = undone.current.pop();
     if (!step) {
       onRedo();
@@ -1345,7 +1361,7 @@ export function MapView({
     }
     done.current.push(step);
     if (step.kind === "mark") {
-      applyMark(step.id, step.after);
+      for (const it of step.items) applyMark(it.id, it.after);
       return;
     }
     if (step.kind === "moves") place(step.after, "undo");
@@ -1416,6 +1432,89 @@ export function MapView({
     el.addEventListener("pointercancel", up);
   };
 
+  // The right button held: a drag moves the map, from anywhere on it, a box
+  // included (as on Living Map). Let go without moving, and the menu of what
+  // was under the pointer opens, as a right-click does.
+  const rightHold = useRef<{ moved: boolean; menu: (() => void) | null } | null>(null);
+  const rightMovedAt = useRef(0);
+  const onRightDown = (e: React.PointerEvent) => {
+    if (e.button !== 2 || !view) return;
+    const start = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+    const hold: { moved: boolean; menu: (() => void) | null } = { moved: false, menu: null };
+    rightHold.current = hold;
+    // The hand shows from the press, before any move: the map is held.
+    host.current?.classList.add("right-pan");
+    const move = (ev: PointerEvent) => {
+      // Within four pixels on screen it is still a click, at any zoom.
+      if (!hold.moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
+      hold.moved = true;
+      userMoved.current = true;
+      setView((v) =>
+        v ? { ...v, x: start.vx + ev.clientX - start.x, y: start.vy + ev.clientY - start.y } : v,
+      );
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("blur", up);
+      host.current?.classList.remove("right-pan");
+      rightHold.current = null;
+      if (hold.moved) rightMovedAt.current = Date.now();
+      else hold.menu?.();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("blur", up);
+  };
+  /**
+   * A menu asked for while the right button is down (a Mac asks on the press)
+   * waits for the let-go, so a drag can move the map instead; asked for just
+   * after such a drag (Windows asks on the let-go), it doesn't open at all.
+   */
+  const menuOr = (open: () => void) => {
+    const hold = rightHold.current;
+    if (hold) hold.menu = open;
+    else if (Date.now() - rightMovedAt.current > 300) open();
+  };
+
+  // The right-hand panel's Style tab, filled through a portal while it shows.
+  const [styleSlot, setStyleSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const find = () => {
+      setStyleSlot(document.getElementById("map-style-panel"));
+    };
+    find();
+    window.addEventListener("anur:panel-tab", find);
+    return () => {
+      window.removeEventListener("anur:panel-tab", find);
+    };
+  }, []);
+
+  // Help > Map Shortcuts: a click does what its key does on the map.
+  useEffect(() => {
+    const keys: Record<string, { key: string; mod?: boolean }> = {
+      "map-add-under": { key: "Tab" },
+      "map-add-below": { key: "Enter" },
+      "map-rename": { key: "Enter", mod: true },
+      "map-delete": { key: "Backspace" },
+    };
+    const on = (e: Event) => {
+      const k = keys[(e as CustomEvent<string>).detail];
+      const el = host.current;
+      if (!k || !el) return;
+      el.focus();
+      el.dispatchEvent(
+        new KeyboardEvent("keydown", { key: k.key, metaKey: Boolean(k.mod), bubbles: true }),
+      );
+    };
+    window.addEventListener("anur:map-key", on);
+    return () => {
+      window.removeEventListener("anur:map-key", on);
+    };
+  }, []);
+
   // Space held on the map: the pointer drags the map, not a selection box.
   useEffect(() => {
     const set = (on: boolean) => {
@@ -1458,7 +1557,7 @@ export function MapView({
           const r = el.getBoundingClientRect();
           const px = e.clientX - r.left;
           const py = e.clientY - r.top;
-          const z = Math.min(2.5, Math.max(0.2, v.z * Math.exp(-e.deltaY * 0.01)));
+          const z = zoomAfter(v.z, e.deltaY, e.ctrlKey);
           return { x: px - ((px - v.x) / v.z) * z, y: py - ((py - v.y) / v.z) * z, z };
         }
         return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };
@@ -1809,6 +1908,22 @@ export function MapView({
     return n;
   };
 
+  /**
+   * After a delete, the box beside the deleted one is picked (the next below,
+   * else the one above), so deleting down a list stays in it; with none left,
+   * the box it was under. That box is picked at once, as its place in the doc
+   * hasn't changed, and the one beside it once the doc has the delete.
+   */
+  const pickOnceGone = (next: Box | null, parent: number) => {
+    // The person's own delete: the map holds still while the boxes beside it close up,
+    // rather than moving under the box now picked.
+    ownMoveUntil.current = Date.now() + 800;
+    onSelect(parent);
+    const to = next ? tree.sections[next.index] : undefined;
+    if (to && to.index !== parent)
+      movedTo.current = { path: to.path, from: tree, until: Date.now() + 2000 };
+  };
+
   /** A box's right-click menu (mock: Rename, Add, Status, Owner, Copy link, Delete). */
   const openBoxMenu = (b: Box) => {
     const at = tree.sections[b.index];
@@ -1830,8 +1945,9 @@ export function MapView({
         : []),
       ...(now
         ? [
-            { id: "pick-status", label: "Status…" },
+            { id: "pick-status", label: "Status…", key: "CmdOrCtrl+S" },
             { id: "pick-owner", label: "Owner…" },
+            { id: "pick-priority", label: "Priority…" },
             { separator: true as const },
           ]
         : []),
@@ -1851,9 +1967,16 @@ export function MapView({
       if (!picked) return;
       const set = markPicked(picked);
       if (set && id) setMark(id, set);
-      else if ((picked === "pick-status" || picked === "pick-owner") && id) {
-        setMarkPick({ kind: picked === "pick-status" ? "status" : "owner", id });
-        // Its keys work at once, as after S or A.
+      else if (
+        (picked === "pick-status" || picked === "pick-owner" || picked === "pick-priority") &&
+        id
+      ) {
+        setMarkPick({
+          kind:
+            picked === "pick-status" ? "status" : picked === "pick-owner" ? "owner" : "priority",
+          id,
+        });
+        // Its keys work at once.
         host.current?.focus();
       } else if (picked === "rename") setRenaming(b.index);
       else if (picked === "describe") showCard(b.index);
@@ -1863,10 +1986,11 @@ export function MapView({
         const doc = (docPath.split("/").pop() ?? docPath).replace(/\.md$/i, "");
         void anur.call("clipboard:write", { text: `[[${doc}#${at.path.at(-1) ?? ""}]]` });
       } else if (picked === "delete") {
+        const next = pickAfter(laid, [b.id]);
         noteAction("Delete");
         if (onDelete(b.index) === "deleted") {
           record({ kind: "doc" });
-          onSelect(at.parent ?? 0);
+          pickOnceGone(next, at.parent ?? 0);
           host.current?.focus();
         }
       } else extras?.pick(picked);
@@ -2051,13 +2175,19 @@ export function MapView({
     const markable = marks !== null && writable && selected !== 0 && !e.altKey;
     const selId = idOf(selected);
     if (markable && !selId.startsWith("new:")) {
+      // ⌘S: the Status list, its keys working at once (S alone types the box's name).
+      if (mod && e.key.toLowerCase() === "s" && !e.shiftKey) {
+        e.preventDefault();
+        setMarkPick({ kind: "status", id: selId });
+        return;
+      }
       // ⌘.: Done, or back to no status, as in Linear.
       if (mod && e.key === ".") {
         e.preventDefault();
         setMark(selId, { status: marks[selId]?.status === "done" ? null : "done" });
         return;
       }
-      if (markPick?.kind === "status" && /^[0-5]$/.test(e.key) && !mod) {
+      if (markPick?.kind === "status" && /^[0-7]$/.test(e.key) && !mod) {
         e.preventDefault();
         setMark(selId, { status: STATUSES.find((x) => x.key === e.key)?.id ?? null });
         setMarkPick(null);
@@ -2125,6 +2255,10 @@ export function MapView({
       e.preventDefault();
       const going = tops(laid, group);
       const back = tree.sections[going[0]?.index ?? 0]?.parent ?? 0;
+      const next = pickAfter(
+        laid,
+        going.map((m) => m.id),
+      );
       noteAction("Delete");
       let gone = 0;
       // From the end of the page, so those before keep their place.
@@ -2132,7 +2266,7 @@ export function MapView({
       setGroup(new Set());
       if (gone) {
         record({ kind: "doc", times: gone });
-        onSelect(back);
+        pickOnceGone(next, back);
         host.current?.focus();
       }
       return;
@@ -2165,10 +2299,11 @@ export function MapView({
       e.preventDefault();
       const s = tree.sections[selected];
       if (!s || selected === 0) return;
+      const next = pickAfter(laid, [idOf(selected)]);
       noteAction("Delete");
       if (onDelete(selected) === "deleted") {
         record({ kind: "doc" });
-        onSelect(s.parent ?? 0);
+        pickOnceGone(next, s.parent ?? 0);
         // The focused box is gone: the map keeps the keys, so ⌘Z brings it back.
         host.current?.focus();
       }
@@ -2383,6 +2518,15 @@ export function MapView({
       : []),
   ];
 
+  /** The boxes the Style tab styles: those picked together, else the picked one; never the title. */
+  const styled = laid.filter(
+    (b) =>
+      b.kind === "section" &&
+      b.side !== 0 &&
+      !b.id.startsWith("new:") &&
+      (group.size > 1 ? group.has(b.id) : b.index === selected),
+  );
+
   return (
     <div
       ref={host}
@@ -2397,8 +2541,9 @@ export function MapView({
       onContextMenu={(e) => {
         // The map's own menus, never the browser's, on the web as on the Mac.
         e.preventDefault();
-        if (e.target === e.currentTarget) onMenu?.();
+        if (e.target === e.currentTarget && onMenu) menuOr(onMenu);
       }}
+      onPointerDownCapture={onRightDown}
       onPointerOver={onHover}
       onPointerEnter={() => {
         pointerIn.current = true;
@@ -2745,7 +2890,9 @@ export function MapView({
                 e.preventDefault();
                 e.stopPropagation();
                 if (renaming === b.index) return;
-                openBoxMenu(b);
+                menuOr(() => {
+                  openBoxMenu(b);
+                });
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
@@ -2998,10 +3145,6 @@ export function MapView({
                         </button>
                       ) : null
                     ) : null}
-                    <span className="map-box-name">{markedName(b)}</span>
-                    {find?.hits.get(b.index) === "text" && b.kind === "section" ? (
-                      <span className="map-find-tag">in its text</span>
-                    ) : null}
                     {marks !== null && b.side !== 0 ? (
                       b.marks?.status ? (
                         <button
@@ -3020,6 +3163,27 @@ export function MapView({
                           <StatusIcon status={b.marks.status} />
                         </button>
                       ) : null
+                    ) : null}
+                    {marks !== null && b.side !== 0 && b.marks?.priority ? (
+                      <button
+                        type="button"
+                        className="map-mark priority"
+                        aria-label={`Priority: ${PRIORITIES.find((p) => p.id === b.marks?.priority)?.label ?? ""}`}
+                        title={PRIORITIES.find((p) => p.id === b.marks?.priority)?.label}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMarkPick({ kind: "priority", id: b.id });
+                        }}
+                      >
+                        <PriorityMark priority={b.marks.priority} />
+                      </button>
+                    ) : null}
+                    <span className="map-box-name">{markedName(b)}</span>
+                    {find?.hits.get(b.index) === "text" && b.kind === "section" ? (
+                      <span className="map-find-tag">in its text</span>
                     ) : null}
                     {b.run && runMark(b.run) ? (
                       <RunMark
@@ -3046,21 +3210,13 @@ export function MapView({
                       >
                         {markPick.kind === "status" ? (
                           <>
-                            <button
-                              type="button"
-                              role="menuitemradio"
-                              aria-checked={!b.marks?.status}
-                              className={statusLit === 0 ? "lit" : ""}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setMark(b.id, { status: null });
-                                setMarkPick(null);
-                              }}
-                            >
-                              <span className="map-mark-status" />
-                              No status<span className="map-mark-key">0</span>
-                            </button>
-                            {STATUSES.map((st, i) => (
+                            {STATUSES.map((st, i) => [
+                              // A line between progress and Blocked or Cancelled.
+                              i > 0 &&
+                              isProgress(STATUSES[i - 1]?.id ?? st.id) &&
+                              !isProgress(st.id) ? (
+                                <hr key="line" className="map-mark-line" />
+                              ) : null,
                               <button
                                 key={st.id}
                                 type="button"
@@ -3076,8 +3232,63 @@ export function MapView({
                                 <StatusIcon status={st.id} />
                                 {st.label}
                                 <span className="map-mark-key">{st.key}</span>
+                              </button>,
+                            ])}
+                            {b.marks?.status ? (
+                              <>
+                                <hr className="map-mark-line" />
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className={`map-mark-remove${statusLit === 0 ? " lit" : ""}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMark(b.id, { status: null });
+                                    setMarkPick(null);
+                                  }}
+                                >
+                                  <TrashIcon />
+                                  Remove<span className="map-mark-key">0</span>
+                                </button>
+                              </>
+                            ) : null}
+                          </>
+                        ) : markPick.kind === "priority" ? (
+                          <>
+                            {PRIORITIES.map((p) => (
+                              <button
+                                key={p.id}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={b.marks?.priority === p.id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMark(b.id, { priority: p.id });
+                                  setMarkPick(null);
+                                }}
+                              >
+                                <PriorityMark priority={p.id} />
+                                {p.label}
                               </button>
                             ))}
+                            {b.marks?.priority ? (
+                              <>
+                                <hr className="map-mark-line" />
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="map-mark-remove"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMark(b.id, { priority: null });
+                                    setMarkPick(null);
+                                  }}
+                                >
+                                  <TrashIcon />
+                                  Remove
+                                </button>
+                              </>
+                            ) : null}
                           </>
                         ) : (
                           <OwnerPicker
@@ -3408,7 +3619,6 @@ export function MapView({
           </div>
         );
       })()}
-      {writable ? <KeyBar /> : null}
       {lineTip ? (
         <div className="map-line-tip" style={{ left: lineTip.x, top: lineTip.y }}>
           {lineTip.text}
@@ -3417,6 +3627,41 @@ export function MapView({
       {note ? (
         <div className="map-note" role="status">
           {note}
+        </div>
+      ) : null}
+      {/* Undo and redo in the middle, as on Living Map: the arrows alone, their keys said on hover. */}
+      {writable ? (
+        <div className="map-tools map-history">
+          <button
+            type="button"
+            className="map-tool"
+            aria-label="Undo"
+            title={`Undo (${MOD}Z)`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+            }}
+            onClick={() => {
+              undo();
+              host.current?.focus();
+            }}
+          >
+            <UndoIcon />
+          </button>
+          <button
+            type="button"
+            className="map-tool"
+            aria-label="Redo"
+            title={`Redo (${MOD === "⌘" ? "⇧⌘Z" : "Ctrl+Shift+Z"})`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+            }}
+            onClick={() => {
+              redo();
+              host.current?.focus();
+            }}
+          >
+            <RedoIcon />
+          </button>
         </div>
       ) : null}
       <div className="map-tools">
@@ -3489,23 +3734,41 @@ export function MapView({
         ) : null}
         <span className="map-zoom quiet">{Math.round(v.z * 100)}%</span>
       </div>
+      {styleSlot && marks !== null && writable
+        ? createPortal(
+            <StylePanel
+              names={styled.map((b) => tree.sections[b.index]?.path.at(-1) ?? "")}
+              marks={styled.map((b) => marks[b.id] ?? {})}
+              people={people}
+              onSet={(patch) => {
+                setMarksOn(
+                  styled.map((b) => b.id),
+                  patch,
+                );
+              }}
+              onAdd={(name, icon) => {
+                const known = people.find(
+                  (p) =>
+                    p.name.toLowerCase() === name.toLowerCase() ||
+                    p.handle?.toLowerCase() === name.toLowerCase(),
+                );
+                if (!known) {
+                  setPeople((ps) => [...ps, { handle: null, name, icon }]);
+                  void anur.call("people:set", { key: name, icon });
+                }
+                setMarksOn(
+                  styled.map((b) => b.id),
+                  { owner: known ? personKey(known) : name },
+                );
+              }}
+            />,
+            styleSlot,
+          )
+        : null}
     </div>
   );
 }
 
-const KEYS: readonly (readonly [string, string])[] = [
-  ["Tab", "add under"],
-  ["Enter", "add below"],
-  ["Double-click", "rename"],
-  ["⌫", "delete"],
-  ["← → ↑ ↓", "move"],
-];
-const KEYS_SEEN = "anur.map.keysSeen";
-
-/**
- * The map's keys (mock 8): in full the first time, then only the keys,
- * spelled out again on hover.
- */
 /** A section, told apart from one of the same name by its place among them. */
 const keyOf = (s: SectionNode) => `${s.path.join("\u0000")}#${String(s.ordinal)}`;
 
@@ -3538,6 +3801,11 @@ function PeekEditor({
       onPointerDown={(e) => {
         e.stopPropagation();
       }}
+      // The whole field takes a click, not only the lines already typed.
+      onClick={(e) => {
+        if (!(e.target as HTMLElement).closest(".cm-content"))
+          e.currentTarget.querySelector<HTMLElement>(".cm-content")?.focus();
+      }}
       onFocus={onStart}
       onKeyDown={(e) => {
         // The map's keys (Tab, Enter, Delete) are for boxes, not this text.
@@ -3561,35 +3829,6 @@ function PeekEditor({
         onOpenLink={onOpenLink}
         notify={notify}
       />
-    </div>
-  );
-}
-
-/** The map's keys, shown on a person's first map only; the keys work either way (30.44). */
-function KeyBar() {
-  const [first] = useState(() => {
-    try {
-      return !localStorage.getItem(KEYS_SEEN);
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(KEYS_SEEN, "1");
-    } catch {
-      // Without storage it shows in full each time; nothing breaks.
-    }
-  }, []);
-  if (!first) return null;
-  return (
-    <div className="map-keys open" aria-label="Map keys">
-      {KEYS.map(([k, what]) => (
-        <span key={k}>
-          <kbd>{k}</kbd>
-          <span className="map-keys-what">{what}</span>
-        </span>
-      ))}
     </div>
   );
 }

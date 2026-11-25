@@ -67,3 +67,33 @@ export function tops<T extends B>(boxes: readonly T[], ids: ReadonlySet<string>)
     .filter((b) => ids.has(b.id) && b.kind === "section" && b.parent !== null && !under(b))
     .sort((a, b) => a.index - b.index);
 }
+
+/**
+ * The box to pick once the sections `gone` are deleted: the section just below
+ * them among those beside them (on their side of the title), else the one just
+ * above, else the box they were under. So deleting down a list stays in the
+ * list, as in a doc, and only the last one left hands over to its parent.
+ */
+export function pickAfter<T extends B & { side?: number }>(
+  boxes: readonly T[],
+  gone: readonly string[],
+): T | null {
+  const first = boxes.find((b) => b.id === gone[0]);
+  if (!first?.parent) return null;
+  const parent = boxes.find((b) => b.id === first.parent) ?? null;
+  const out = branches(boxes, gone);
+  const theirs = boxes.filter((b) => gone.includes(b.id) && b.parent === first.parent);
+  const top = Math.min(...theirs.map((b) => b.y));
+  const bottom = Math.max(...theirs.map((b) => b.y));
+  const beside = boxes.filter(
+    (b) =>
+      b.kind === "section" &&
+      b.parent === first.parent &&
+      !out.has(b.id) &&
+      // Under the title, only its own side: the other side is the far end of the map.
+      (parent?.parent !== null || b.side === first.side),
+  );
+  const below = beside.filter((b) => b.y > bottom).sort((a, b) => a.y - b.y)[0];
+  const above = beside.filter((b) => b.y < top).sort((a, b) => b.y - a.y)[0];
+  return below ?? above ?? parent;
+}

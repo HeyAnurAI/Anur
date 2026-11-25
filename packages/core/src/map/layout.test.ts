@@ -126,3 +126,21 @@ describe("sides kept when a box changes hands (30.35)", () => {
     expect(keptSides(nodes, new Map([["a", 1]])).has("b")).toBe(false);
   });
 });
+
+describe("lines between a box and its text children", () => {
+  it("runs straight to a lone text child: its underline is level with the box's middle", () => {
+    const placed = mindLayout([
+      { id: "t", parent: null, w: 100, h: 36 },
+      { id: "a", parent: "t", w: 80, h: 36 },
+      { id: "b", parent: "a", w: 60, h: 26, line: 12.45 },
+      { id: "c", parent: "b", w: 60, h: 26, line: 12.45 },
+    ]);
+    const a = placed.get("a");
+    const b = placed.get("b");
+    const c = placed.get("c");
+    // The box's line leaves its middle; the text child's underline meets it there.
+    expect((b?.y ?? 0) + 12.45).toBeCloseTo(a?.y ?? 0, 6);
+    // Text under text: underline to underline, level too.
+    expect(c?.y).toBeCloseTo(b?.y ?? 0, 6);
+  });
+});

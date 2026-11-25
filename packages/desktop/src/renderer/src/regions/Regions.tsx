@@ -488,9 +488,12 @@ export function Center({
   onCrumb,
   onCopyLink,
   onMore,
+  preview = null,
 }: {
   folder: FolderState | null;
   selected: string | null;
+  /** Live preview or source, beside the link and ⋯: only while the page shows, as only the page has it. */
+  preview?: { source: boolean; onToggle: () => void } | null;
   /** A breadcrumb was pressed: show a menu of what the folder it names holds. */
   onCrumb: (folder: string) => void;
   /** Copy a link to the section at the cursor; resolves with it once copied, or null. */
@@ -587,6 +590,24 @@ export function Center({
               <span className="copied" role="status">
                 Copied <span className="copied-link">{copied}</span>
               </span>
+            ) : null}
+            {preview ? (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={preview.source}
+                aria-label="Source"
+                className="path-switch"
+                title="Switch between preview and source (⌘E)"
+                onClick={preview.onToggle}
+              >
+                {/* Both sides named, the one showing in ink: the knob points at it. */}
+                <span className={preview.source ? "" : "on"}>Preview</span>
+                <span className="path-switch-track" aria-hidden="true">
+                  <span className="path-switch-knob" />
+                </span>
+                <span className={preview.source ? "on" : ""}>Source</span>
+              </button>
             ) : null}
             <button
               className="icon-button"
@@ -814,8 +835,8 @@ export function OutlinePanel({
 
 /** 5. Right sidebar: Think, on the section in focus. */
 /**
- * The rail on the window's right, the section panel's edge left out when it
- * closes: the agent's mark docks the panel, or hides it when docked; hovered anywhere, the panel floats over the page.
+ * The rail on the web map's right (the Mac app has none: its panel toggle is in
+ * the bottom bar), the section panel's edge left out when it closes: the agent's mark docks the panel, or hides it when docked; hovered anywhere, the panel floats over the page.
  */
 export function RightRail({
   open,
@@ -856,11 +877,20 @@ export function RightRail({
   );
 }
 
+/**
+ * The agent Think last said it shows, heard from the page's start: the bottom
+ * bar draws after Think, so its own listener would miss Think's first word.
+ */
+let lastShown: AgentId | null = null;
+window.addEventListener("anur:agent-shown", (e) => {
+  lastShown = (e as CustomEvent<{ agent: AgentId }>).detail.agent;
+});
+
 /** The agent Think is working with: the open thread's, or the one picked for a new thread, else the default. */
 function useShownAgent(): AgentId | null {
-  const [agent, setAgent] = useState<AgentId | null>(null);
+  const [agent, setAgent] = useState<AgentId | null>(lastShown);
   useEffect(() => {
-    let shown = false;
+    let shown = lastShown !== null;
     const onShown = (e: Event) => {
       shown = true;
       setAgent((e as CustomEvent<{ agent: AgentId }>).detail.agent);
@@ -985,18 +1015,17 @@ export function StatusBar({
   folder,
   docMode,
   saveStatus,
-  source,
-  onToggleSource,
   threads,
+  panel = null,
 }: {
   /** The open doc's threads and the tokens they've used (4.10); null with no doc open. */
   threads: { count: number; tokens: number } | null;
+  /** The right panel's toggle, the agent's mark at the bar's right end; null with no folder open. */
+  panel?: { open: boolean; onToggle: () => void } | null;
   version: string | null;
   folder: FolderState | null;
   docMode: "editable" | "read-only" | "plain-text" | null;
   saveStatus: SaveStatus | null;
-  source: boolean;
-  onToggleSource: () => void;
 }) {
   return (
     <footer className="status-bar" aria-label="Status">
@@ -1022,16 +1051,6 @@ export function StatusBar({
       ) : null}
       <PluginStatuses folder={folder?.path ?? null} />
       <span className="status-spacer" />
-      {docMode && docMode !== "plain-text" ? (
-        <button
-          type="button"
-          className="status-item status-button"
-          title="Switch between live preview and source (⌘E)"
-          onClick={onToggleSource}
-        >
-          {source ? "Source" : "Live preview"}
-        </button>
-      ) : null}
       {threads ? (
         <span className="status-item">
           {threads.count === 0
@@ -1041,9 +1060,27 @@ export function StatusBar({
               : `${String(threads.count)} chats`}
         </span>
       ) : null}
+      {panel ? <PanelToggle open={panel.open} onToggle={panel.onToggle} /> : null}
       <UpdatePill />
       {version ? <VersionItem version={version} /> : null}
     </footer>
+  );
+}
+
+/** The agent's mark in the bottom bar, beside the chat count: it opens or hides the right panel. */
+function PanelToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const agent = useShownAgent();
+  return (
+    <button
+      type="button"
+      className={`status-panel${open ? " pressed" : ""}`}
+      aria-label={open ? "Hide the section panel" : "Show the section panel"}
+      aria-pressed={open}
+      title={open ? "Hide the section panel (⌥⌘\\)" : "Show the section panel (⌥⌘\\)"}
+      onClick={onToggle}
+    >
+      {agent ? <AgentMark agent={agent} /> : null}
+    </button>
   );
 }
 

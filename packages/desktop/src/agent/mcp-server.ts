@@ -428,8 +428,18 @@ const TERMINAL_TOOLS = [
         section: sectionArg,
         status: {
           type: "string",
-          enum: ["none", "in_progress", "pending", "blocked", "cancelled", "done"],
-          description: "The section's status; none clears it.",
+          enum: [
+            "none",
+            "pending",
+            "quarter",
+            "in_progress",
+            "three_quarters",
+            "done",
+            "blocked",
+            "cancelled",
+          ],
+          description:
+            "The section's status; none clears it. Progress: pending (not started), quarter (25%), in_progress (50%), three_quarters (75%), done.",
         },
         owner: {
           type: "string",

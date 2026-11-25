@@ -146,6 +146,8 @@ Who gets into the map on the web. The backend is HeyAnurAI/AnurService (`lambda/
 - A hover must never change the size of anything above or beside a button: the button moves from under the pointer and the click misses. A choice card's text opened on hover and pushed Use, Add as subsection and Explore this down, so people clicked twice (30.30). Open things on a click, or reserve the room.
 - A block widget (an image, a diagram, a preview) must put its vertical space in `padding`, never `margin`: CodeMirror's height map misses the margin below it, so every widget above a line shifts where the editor thinks that line is, and Up and Down land several lines away. A `figure` also carries a browser margin of its own, so set `margin: 0px` (style-mod drops a bare `0`). A widget with a border or background draws it on `::before`, inset by what was the margin. `block-widgets.browser.test.ts` checks every kind.
 
+- A line of text with "-" under it is a heading in Markdown (setext), and the outline reads setext headings, so it becomes a section and a box. Typing "-" or "- " on the line under text puts a blank line in first, so it starts a bullet instead (`editor/bullet-under-text.ts`, in every editor through `markdownEditing`). Found 2026-11-24: Duy typed "- " under his text in a box's card and the text turned into a big heading.
+
 ## Git and PRs
 
 - Never commit to `main`. Work on a branch such as `task/3.12-mcp`, open a PR, and turn on auto-merge (`gh pr merge --auto --squash`); it merges once CI passes.

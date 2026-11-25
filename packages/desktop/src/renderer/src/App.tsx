@@ -94,7 +94,6 @@ import {
   LeftSidebar,
   OutlinePanel,
   Ribbon,
-  RightRail,
   RightSidebar,
   StatusBar,
 } from "./regions/Regions.tsx";
@@ -114,10 +113,12 @@ import { endFind, findOnPage } from "./editor/find/find.ts";
 import { mapMatches, stepHit } from "./layout/map-find.ts";
 import { Offers } from "./regions/Offers.tsx";
 import { keepSame } from "./layout/keep-same.ts";
+import { useStyleTab } from "./regions/style-tab-pref.ts";
+import { useMapBackground } from "./regions/map-background-pref.ts";
 import { usePeek } from "./layout/use-peek.ts";
 
-/** The right rail: the section panel's edge, still there when the panel closes. */
-const RAIL = 48;
+/** No rail on the right: the panel's toggle is in the bottom bar (Duy, 2026-11-24). */
+const RAIL = 0;
 import { redo as redoEdit, undo as undoEdit } from "@codemirror/commands";
 import { loadAhead } from "./editor/drawings/drawing-widget.ts";
 import { startupMark, watchLongTasks } from "./startup.ts";
@@ -208,6 +209,20 @@ export function App() {
   useEffect(() => {
     track("view.shown", { view: centerView });
   }, [centerView]);
+  /** On the map, the right-hand panel's tab: Claude (the box's text and chats) or Style (its marks). */
+  const [panelTab, setPanelTab] = useState<"claude" | "style">("claude");
+  /** Settings → Appearance can turn the Style tab off; then the panel is Claude alone. */
+  const styleTab = useStyleTab();
+  const styleShown = styleTab && centerView === "map";
+  // Settings → Appearance → Map background: both maps read it from the page's root.
+  const mapBackground = useMapBackground();
+  useEffect(() => {
+    document.documentElement.dataset.mapBackground = mapBackground;
+  }, [mapBackground]);
+  // The map finds the Style tab's slot when it shows, and fills it.
+  useEffect(() => {
+    window.dispatchEvent(new Event("anur:panel-tab"));
+  }, [panelTab, styleShown]);
   const sectionsNow = useRef(sections);
   sectionsNow.current = sections;
   const onCursor = useCallback((pos: number) => {
@@ -1646,6 +1661,8 @@ export function App() {
       else if (command === "forward") setTabs(forward);
       else if (command === "tour") setTourAsked((n) => n + 1);
       else if (command === "report-bug") setReporting(true);
+      else if (command.startsWith("map-"))
+        window.dispatchEvent(new CustomEvent("anur:map-key", { detail: command }));
       else if (command === "updates") setSettings("general");
       // The map when it's shown, else the whole doc.
       else if (command === "print") {
@@ -1918,7 +1935,6 @@ export function App() {
         onFiles={() => {
           toggle("left");
         }}
-        onFilesHover={leftPeek.onHover}
         searchOpen={paletteOpen}
         onSearch={() => {
           setPaletteOpen((o) => !o);
@@ -1979,6 +1995,16 @@ export function App() {
       <Center
         folder={shown}
         selected={selected}
+        preview={
+          centerView === "page" && doc && doc.path === selected && doc.mode !== "plain-text"
+            ? {
+                source,
+                onToggle: () => {
+                  setSource((s) => !s);
+                },
+              }
+            : null
+        }
         page={
           // Only the doc the tab shows: after a rename the old one mustn't mount for a moment.
           selected === SYSTEM_TAB ? (
@@ -2106,15 +2132,6 @@ export function App() {
             : null
         }
       />
-      {/* Before the panel, so it hears which agent Think shows from the start. */}
-      {folder ? (
-        <RightRail
-          open={rightOpen}
-          peek={rightPeek.state === "on" && !rightOpen}
-          onToggle={toggleRight}
-          onHover={rightPeek.onHover}
-        />
-      ) : null}
       <RightSidebar
         hidden={!(rightOpen || rightPeek.state !== "off") || !folder}
         peek={
@@ -2132,41 +2149,67 @@ export function App() {
             // The system's map fills this with recent tasks, a line's calls and its repos.
             <div id="system-panel" className="system-panel" />
           ) : (
-            <Think
-              key={wholeFolder ? "folder" : "doc"}
-              space={folder?.path ?? ""}
-              docPath={wholeFolder ? FOLDER_DOC : doc && sections ? doc.path : null}
-              docText={wholeFolder ? () => folderText : docText}
-              tree={wholeFolder ? folderTree : sections}
-              section={
-                wholeFolder
-                  ? (folderTree?.sections[0] ?? null)
-                  : scope === "doc"
-                    ? (sections?.sections[0] ?? null)
-                    : (sections?.sections[cursorSection] ?? sections?.sections[0] ?? null)
-              }
-              writable={folder?.mode === "writable" && (wholeFolder || doc?.mode === "editable")}
-              request={threadRequest}
-              onJump={jumpTo}
-              page={wholeFolder ? () => null : pageView}
-              onOpenLink={openLinkInSection}
-              notify={tell}
-              noun={wholeFolder ? "space" : scope === "doc" ? "doc" : "section"}
-              view={centerView}
-              scope={
-                folder
-                  ? {
-                      value: wholeFolder ? "folder" : scope,
-                      folderName: folder.name,
-                      docName:
-                        doc && sections
-                          ? (doc.path.split("/").pop() ?? doc.path).replace(/\.md$/i, "")
-                          : null,
-                      onChange: setScope,
-                    }
-                  : null
-              }
-            />
+            <>
+              {styleShown && doc && !wholeFolder ? (
+                <div
+                  className={`panel-tabs${panelTab === "style" ? " style-on" : ""}`}
+                  role="tablist"
+                  aria-label="Panel"
+                >
+                  {(["claude", "style"] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      role="tab"
+                      aria-selected={panelTab === t}
+                      onClick={() => {
+                        setPanelTab(t);
+                      }}
+                    >
+                      {t === "claude" ? "Claude" : "Style"}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {styleShown && doc && !wholeFolder && panelTab === "style" ? (
+                <div id="map-style-panel" role="tabpanel" aria-label="Style" />
+              ) : null}
+              <Think
+                key={wholeFolder ? "folder" : "doc"}
+                space={folder?.path ?? ""}
+                docPath={wholeFolder ? FOLDER_DOC : doc && sections ? doc.path : null}
+                docText={wholeFolder ? () => folderText : docText}
+                tree={wholeFolder ? folderTree : sections}
+                section={
+                  wholeFolder
+                    ? (folderTree?.sections[0] ?? null)
+                    : scope === "doc"
+                      ? (sections?.sections[0] ?? null)
+                      : (sections?.sections[cursorSection] ?? sections?.sections[0] ?? null)
+                }
+                writable={folder?.mode === "writable" && (wholeFolder || doc?.mode === "editable")}
+                request={threadRequest}
+                onJump={jumpTo}
+                page={wholeFolder ? () => null : pageView}
+                onOpenLink={openLinkInSection}
+                notify={tell}
+                noun={wholeFolder ? "space" : scope === "doc" ? "doc" : "section"}
+                view={centerView}
+                scope={
+                  folder
+                    ? {
+                        value: wholeFolder ? "folder" : scope,
+                        folderName: folder.name,
+                        docName:
+                          doc && sections
+                            ? (doc.path.split("/").pop() ?? doc.path).replace(/\.md$/i, "")
+                            : null,
+                        onChange: setScope,
+                      }
+                    : null
+                }
+              />
+            </>
           )
         }
       />
@@ -2175,24 +2218,11 @@ export function App() {
         folder={shown}
         docMode={doc?.mode ?? null}
         saveStatus={doc ? save.status : null}
-        source={source}
-        onToggleSource={() => {
-          setSource((s) => !s);
-        }}
         threads={docThreads}
+        panel={folder ? { open: rightOpen, onToggle: toggleRight } : null}
       />
-      {folder && !open.left ? (
-        <div
-          className="peek-edge"
-          aria-hidden="true"
-          onMouseEnter={() => {
-            leftPeek.onHover(true);
-          }}
-          onMouseLeave={() => {
-            leftPeek.onHover(false);
-          }}
-        />
-      ) : null}
+      {/* Collapsed, the files stay away until the folder button or ⌘\ brings them back:
+          no hover slides them out over the map or the page (Duy, 2026-11-24). */}
       {open.left || (folder && peek === "on") ? (
         <Resizer
           side="left"
