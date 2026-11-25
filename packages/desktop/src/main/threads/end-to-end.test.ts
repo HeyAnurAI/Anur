@@ -41,7 +41,13 @@ afterEach(async () => {
   threads = null;
 });
 
-async function loop(edit: { from: string; to: string; target?: (folder: string) => string }) {
+async function loop(edit: {
+  from: string;
+  to: string;
+  target?: (folder: string) => string;
+  /** More of the fake agent's switches, such as FAKE_ENDS. */
+  env?: Record<string, string>;
+}) {
   const folder = await realpath(await mkdtemp(path.join(tmpdir(), "anur-e2e-")));
   const support = await realpath(await mkdtemp(path.join(tmpdir(), "anur-e2e-support-")));
   await writeFile(path.join(folder, "plan.md"), DOC);
@@ -66,14 +72,18 @@ async function loop(edit: { from: string; to: string; target?: (folder: string) 
           FAKE_EDIT_FROM: edit.from,
           FAKE_EDIT_TO: edit.to,
           ...(edit.target ? { FAKE_TARGET: edit.target(folder) } : {}),
+          ...edit.env,
         },
         version: "test",
       }),
   };
   const statuses = new Map<string, AgentStatus>();
   const routes = new Map<string, (m: ToMain) => void>();
+  /** Each session the host opened for a thread, in order. */
+  const sessions: { session: string; event: "started" | "resumed" }[] = [];
   const host = new AgentHost(
     (m) => {
+      if (m.type === "session") sessions.push({ session: m.session, event: m.event });
       if (m.type === "status")
         statuses.set(m.id, { id: m.id, connected: m.connected, reason: m.reason, agent: m.agent });
       else if ("thread" in m) routes.get(m.thread)?.(m);
@@ -102,7 +112,7 @@ async function loop(edit: { from: string; to: string; target?: (folder: string) 
     previewsChanged: () => undefined,
     defaultAgent: () => "claude-code",
   });
-  return { folder, threads, statuses };
+  return { folder, threads, statuses, sessions };
 }
 
 async function settled(t: Threads, text: string) {
@@ -185,5 +195,45 @@ describe("The app works end to end", () => {
     const said = done.items.at(-1);
     expect(said?.kind === "message" && said.text).toMatch(/Your working copy of plan\.md is at /);
     expect(await readFile(path.join(folder, "plan.md"), "utf8")).toBe(DOC);
+  });
+
+  it("carries on in the same session when the agent ended it unseen and had saved it", async () => {
+    const { threads: t, sessions } = await loop({
+      from: "The host is untested.",
+      to: "The host has no tests yet.",
+      env: { FAKE_ENDS: "1", FAKE_SAVED: "1" },
+    });
+    const r = await t.start("plan.md", DOC, { index: 1, path: ["Plan", "Risks"] }, "Tighten it.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    await settled(t, DOC);
+    // The agent has dropped the session by now; the host still holds it.
+    expect(await t.send(r.thread.id, "plan.md", DOC, "And again.")).toEqual({ kind: "sent" });
+    const done = await settled(t, DOC);
+
+    expect(done.items.filter((i) => i.kind === "error")).toEqual([]);
+    expect(done.items.filter((i) => i.kind === "message" && i.role === "agent")).toHaveLength(2);
+    const first = sessions[0]?.session;
+    expect(sessions).toEqual([
+      { session: first, event: "started" },
+      { session: first, event: "resumed" },
+    ]);
+  });
+
+  it("rebuilds the thread in a new session when the ended one wasn't saved", async () => {
+    const { threads: t, sessions } = await loop({
+      from: "The host is untested.",
+      to: "The host has no tests yet.",
+      env: { FAKE_ENDS: "1" },
+    });
+    const r = await t.start("plan.md", DOC, { index: 1, path: ["Plan", "Risks"] }, "Tighten it.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    await settled(t, DOC);
+    expect(await t.send(r.thread.id, "plan.md", DOC, "And again.")).toEqual({ kind: "sent" });
+    const done = await settled(t, DOC);
+
+    expect(done.items.filter((i) => i.kind === "error")).toEqual([]);
+    expect(done.items.filter((i) => i.kind === "message" && i.role === "agent")).toHaveLength(2);
+    expect(sessions.map((s) => s.event)).toEqual(["started", "started"]);
+    expect(sessions[1]?.session).not.toBe(sessions[0]?.session);
   });
 });

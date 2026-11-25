@@ -223,14 +223,7 @@ export class AgentHost {
     });
     child.on("exit", (code) => {
       if (this.connected(agent)?.child !== child) return;
-      for (const [thread, live] of this.sessions) {
-        if (live.agent !== agent) continue;
-        const t = this.running.get(live.id);
-        if (t) this.send({ type: "error", thread, turn: t.turn, message: "The agent stopped." });
-        this.running.delete(live.id);
-        this.sessions.delete(thread);
-      }
-      this.report();
+      this.dropSessions(agent);
       this.fail(
         agent,
         `The agent stopped (exit ${String(code)}). ${stderr.trim().split("\n").at(-1) ?? ""}`,
@@ -350,6 +343,22 @@ export class AgentHost {
 
   private report(): void {
     this.send({ type: "sessions", live: this.liveThreads().length });
+  }
+
+  /**
+   * The agent's process is gone, and every session in it: a running turn
+   * ends, and each thread's next message opens its session again.
+   */
+  private dropSessions(agent: AgentId): void {
+    for (const [thread, live] of this.sessions) {
+      if (live.agent !== agent) continue;
+      const t = this.running.get(live.id);
+      if (t) this.send({ type: "error", thread, turn: t.turn, message: "The agent stopped." });
+      this.running.delete(live.id);
+      this.sessions.delete(thread);
+      this.warmed.delete(thread);
+    }
+    this.report();
   }
 
   /**
@@ -577,7 +586,9 @@ export class AgentHost {
       this.signingIn.delete(agent);
       if (code === 0) {
         // A fresh start, so the agent and its new sessions read the new sign-in.
+        // Its sessions end with it: one kept here would be unknown to the next start.
         this.connected(agent)?.child.kill();
+        this.dropSessions(agent);
         this.agents.delete(agent);
         void this.auth(agent);
         return;
@@ -633,6 +644,9 @@ export class AgentHost {
       fail(s?.kind === "failed" ? s.reason : "The agent isn't connected.");
       return;
     }
+    // A session kept from before this message; one opened for it can't have ended unseen.
+    const kept = this.sessions.get(spec.thread)?.agent === spec.agent;
+    let ended = false;
     let sessionId: string;
     try {
       sessionId = await this.session(c, spec);
@@ -673,11 +687,21 @@ export class AgentHost {
       if (signInRequired(e)) {
         fail("sign-in-required");
         void this.auth(spec.agent);
+      } else if (kept && sessionGone(e)) {
+        // The agent ended the session without saying so, as when its process
+        // died while the session sat unused: it is no longer this thread's.
+        ended = true;
+        this.sessions.delete(spec.thread);
+        this.lastUsed.delete(spec.thread);
+        this.report();
       } else fail(messageOf(e));
     } finally {
       this.running.delete(sessionId);
       if (this.sessions.has(spec.thread)) this.lastUsed.set(spec.thread, Date.now());
     }
+    // The same message again, in the session opened anew: resumed if the agent
+    // saved it, and if not, main rebuilds the thread as for any lost session.
+    if (ended) await this.prompt({ ...spec, resume: sessionId }, turn, text);
   }
 
   private async cancel(thread: string): Promise<void> {
@@ -828,6 +852,12 @@ const signInRequired = (e: unknown) =>
   e !== null &&
   (e as { code?: unknown }).code === acp.RequestError.authRequired().code;
 class CheckFailed extends Error {}
+
+/** ACP's "resource not found" for a prompt: the agent has no such session any more. */
+const sessionGone = (e: unknown) =>
+  typeof e === "object" &&
+  e !== null &&
+  (e as { code?: unknown }).code === acp.RequestError.sessionNotFound("").code;
 
 /** The mode and model choices from ACP's session config options. */
 /**

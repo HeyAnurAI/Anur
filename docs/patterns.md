@@ -50,6 +50,7 @@ renderer  Think.tsx ──IPC──▶ main  threads/threads.ts   one per folder
 - Thread lines, previews and history use core's formats and `JsonlWriter`. One writer per file per process; a second `open` of the same file throws.
 - ACP methods that are only in the SDK's unstable table (such as `auth/status`) are called by name.
 - Each live session is a Claude Code process holding hundreds of MB. One idle 15 minutes closes, even under the limit of 8, and resumes on its thread's next message (`sessionsToClose` in `agent/host.ts`; `ANUR_SESSION_IDLE_MS` changes the spell).
+- The adapter can end a session without telling the host, as when its Claude Code process dies while the session sits unused (the spare for the next thread sits longest). The next prompt is then answered "Resource not found" (ACP's -32002). The host drops the session and sends the same message again: resumed if Claude Code saved the session, and if not, main rebuilds the thread in a new one, as for any lost session (`prompt` in `agent/host.ts`). A thread never shows that answer.
 
 ## Reading a freeze in the log
 
