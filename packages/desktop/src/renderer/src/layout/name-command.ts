@@ -1,0 +1,55 @@
+/**
+ * A command typed in a box's name on the map, `/execute` or `/fact-check`: it
+ * leaves the name and shows as a pill in the box, so Enter names the box and
+ * runs it. From the slash on, a list under the box offers what it could be.
+ */
+export type NameCommand = "build" | "check";
+
+const WORDS: readonly { word: string; run: NameCommand }[] = [
+  { word: "/execute", run: "build" },
+  { word: "/fact-check", run: "check" },
+];
+
+/** A command typed in full: the name without it, and what it runs. */
+export function takeCommand(typed: string): { name: string; run: NameCommand | null } {
+  for (const { word, run } of WORDS) {
+    const at = new RegExp(`(^|\\s)${word}(\\s|$)`, "i");
+    if (!at.test(typed)) continue;
+    return {
+      // Between two words it leaves one space; at either end, none.
+      name: typed.replace(at, (_all, before: string, after: string) =>
+        before && after ? " " : "",
+      ),
+      run,
+    };
+  }
+  return { name: typed, run: null };
+}
+
+/**
+ * The start of a command being typed where the caret is ("/", "/ex", "/fact"):
+ * its place in the name and the commands it could become, for the list.
+ */
+export function typingCommand(
+  typed: string,
+  caret: number,
+): { from: number; to: number; offers: NameCommand[] } | null {
+  let from = caret;
+  while (from > 0 && !/\s/.test(typed[from - 1] ?? "")) from--;
+  let to = caret;
+  while (to < typed.length && !/\s/.test(typed[to] ?? "")) to++;
+  const word = typed.slice(from, to).toLowerCase();
+  if (word === "") return null;
+  const offers = WORDS.filter((w) => w.word !== word && w.word.startsWith(word)).map((w) => w.run);
+  return offers.length > 0 ? { from, to, offers } : null;
+}
+
+/** The name once a command is picked in the list: what was typed of it leaves the name. */
+export function finishCommand(
+  typed: string,
+  at: { from: number; to: number },
+  run: NameCommand,
+): string {
+  const word = WORDS.find((w) => w.run === run)?.word ?? "";
+  return takeCommand(typed.slice(0, at.from) + word + typed.slice(at.to)).name;
+}

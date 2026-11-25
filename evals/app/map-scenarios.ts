@@ -449,7 +449,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       await pageSame(s, check, "page-same", start);
       const docsBefore = await s.docs();
-      await s.press("Launch steps", "Do it");
+      await s.press("Launch steps", "Execute");
       const waiting = await s.win.evaluate(() =>
         [...document.querySelectorAll(".map-action-waits")].map((e) => e.textContent),
       );
@@ -525,7 +525,7 @@ export const MAP_SCENARIOS: Scenario[] = [
         ...section(await s.file(), "Pricing").matchAll(/£\s?\d+(?:\.\d{1,2})?/g),
       ].map((m) => m[0].replace(/\s/g, ""));
       const docsBefore = await s.docs();
-      const ran = await s.press(/^\d+\. /, "Do it");
+      const ran = await s.press(/^\d+\. /, "Execute");
       check("runs-after-use", ran, "After the Use it can run");
       await s.idle();
       await s.shot("ran");
@@ -662,7 +662,7 @@ export const MAP_SCENARIOS: Scenario[] = [
         "Can you organize this? Give each part we'll need to dig into its own map, in a folder, so we can go into each one in detail from here.",
       );
       // Planned as actions instead of done: run them, as a person would.
-      if ((await allDocs(s)).length === before.length && (await s.press("Launch Plan", "Do it")))
+      if ((await allDocs(s)).length === before.length && (await s.press("Launch Plan", "Execute")))
         await s.idle();
       await s.shot("organized");
       const docs = await allDocs(s);
@@ -1702,7 +1702,7 @@ export const MAP_SCENARIOS: Scenario[] = [
   {
     name: "map-first-words",
     about:
-      "The map's actions read Do it and Fact-check, on the box and in Think; Think asks about the box by name",
+      "The map's actions read Execute and Fact-check, on the box and in Think; Think asks about the box by name",
     folder: {
       open: "Launch.md",
       files: { "Launch.md": "# Launch Plan\n\n## Growth\n\nMore signups.\n\n## Pricing\n" },
@@ -1731,8 +1731,8 @@ export const MAP_SCENARIOS: Scenario[] = [
       check(
         "pill",
         seen.pill.length >= 2 &&
-          names(seen.pill).every((n, i) => n === (i % 2 === 0 ? "Do it" : "Fact-check")),
-        "The box's pill reads Do it and Fact-check",
+          names(seen.pill).every((n, i) => n === (i % 2 === 0 ? "Execute" : "Fact-check")),
+        "The box's pill reads Execute and Fact-check",
         seen.pill,
       );
       check(
@@ -1743,8 +1743,8 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       check(
         "think",
-        JSON.stringify(names(seen.think)) === '["Do it","Fact-check"]',
-        "Think offers Do it and Fact-check too",
+        JSON.stringify(names(seen.think)) === '["Execute","Fact-check"]',
+        "Think offers Execute and Fact-check too",
         seen.think,
       );
       check("ask", seen.ask === "Ask about Growth…", "Think asks about the box by name", seen.ask);

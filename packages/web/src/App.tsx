@@ -373,7 +373,7 @@ export function App({ session }: { session: Session }) {
         purpose === "build"
           ? session.askOn(
               index,
-              `Do it: ${name}`,
+              `Execute: ${name}`,
               "Do what this box says, as far as you can on the map.",
               "build",
             )
@@ -428,7 +428,7 @@ export function App({ session }: { session: Session }) {
   const connect = useConnect(link, () => {
     session.signIn();
   });
-  // Do it or Fact-check on a box: the chat opens on the thread it starts, as on the Mac.
+  // Execute or Fact-check on a box: the chat opens on the thread it starts, as on the Mac.
   useEffect(() => {
     const open = () => {
       peek.reset();
