@@ -8389,3 +8389,137 @@ button.file-card-name:hover {
   width: 16px;
   height: 16px;
 }
+
+/* On the map, the right-hand panel's tabs: Claude (the box's text and chats) and Style. */
+.panel-tabs {
+  position: sticky;
+  top: -16px;
+  z-index: 5;
+  display: flex;
+  gap: 4px;
+  margin: -16px -16px 8px;
+  padding: 10px 16px 0;
+  border-bottom: 1px solid var(--rule);
+  background: var(--sheet);
+}
+
+.panel-tabs button {
+  margin-bottom: -1px;
+  padding: 6px 10px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--graphite);
+  font: 500 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.panel-tabs button:hover {
+  color: var(--ink);
+}
+
+.panel-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+}
+
+/* The chat stays mounted under Style, so a draft or an open chat is there on the way back. */
+.panel-tabs.style-on ~ .think {
+  display: none;
+}
+
+/* Under the tabs, the chat's own head sticks below them, not over them. */
+.panel-tabs ~ .think .think-head {
+  top: 25px;
+  margin-top: -8px;
+}
+
+/* The Style tab: a person, a status and a priority for the picked boxes. */
+.style-panel {
+  display: flex;
+  flex-direction: column;
+  font: 13px var(--font-ui);
+  color: var(--ink);
+}
+
+.style-panel h3 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.style-target {
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--slate);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.style-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.style-choice {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 32px;
+  height: 32px;
+  justify-content: center;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.style-choice:hover {
+  background: var(--hover);
+}
+
+.style-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.style-add {
+  color: var(--graphite);
+  font-size: 16px;
+}
+
+.style-panel .map-owner-add {
+  width: auto;
+  margin-top: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+.style-panel .map-owner-add h4 {
+  margin: 6px 6px 2px;
+}
+
+.style-panel .map-owner-icons button {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.style-panel .map-owner-icons button.taken {
+  opacity: 0.4;
+}
+
+.style-panel .map-owner-icons button[aria-checked="true"] {
+  background: var(--hover);
+  opacity: 1;
+  outline: 1.5px solid var(--accent);
+}

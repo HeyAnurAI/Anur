@@ -11,6 +11,7 @@ import { type ThemePref, applyTheme, loadTheme, saveTheme } from "./theme-pref.t
 import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font-pref.ts";
 import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
 import { type MapStyle, loadMapStyle, saveMapStyle } from "./map-style-pref.ts";
+import { loadStyleTab, saveStyleTab } from "./style-tab-pref.ts";
 
 /**
  * Settings (task 2.25), from the gear, the plugins icon or ⌘,. Laid out as
@@ -765,6 +766,7 @@ export function Settings({
   };
   const [pageFont, setPageFont] = useState<PageFont>(() => loadPageFont(window.localStorage));
   const [mapStyle, setMapStyle] = useState<MapStyle>(() => loadMapStyle(window.localStorage));
+  const [styleTab, setStyleTab] = useState(() => loadStyleTab(window.localStorage));
   const [docView, setDocView] = useState<DocView>(() =>
     loadDocView(window.localStorage, folder?.path ?? null),
   );
@@ -954,6 +956,19 @@ export function Settings({
                   </button>
                 ))}
               </div>
+            </Row>
+            <Row
+              title="Style tab"
+              detail="Beside Claude in the panel on the map: a box's person, status and priority, for one box or several picked together."
+            >
+              <Switch
+                on={styleTab}
+                label="Style tab"
+                onChange={(on) => {
+                  setStyleTab(on);
+                  saveStyleTab(window.localStorage, on);
+                }}
+              />
             </Row>
           </>
         );

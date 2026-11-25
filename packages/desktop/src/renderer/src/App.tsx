@@ -114,6 +114,7 @@ import { endFind, findOnPage } from "./editor/find/find.ts";
 import { mapMatches, stepHit } from "./layout/map-find.ts";
 import { Offers } from "./regions/Offers.tsx";
 import { keepSame } from "./layout/keep-same.ts";
+import { useStyleTab } from "./regions/style-tab-pref.ts";
 import { usePeek } from "./layout/use-peek.ts";
 
 /** The right rail: the section panel's edge, still there when the panel closes. */
@@ -208,6 +209,15 @@ export function App() {
   useEffect(() => {
     track("view.shown", { view: centerView });
   }, [centerView]);
+  /** On the map, the right-hand panel's tab: Claude (the box's text and chats) or Style (its marks). */
+  const [panelTab, setPanelTab] = useState<"claude" | "style">("claude");
+  /** Settings → Appearance can turn the Style tab off; then the panel is Claude alone. */
+  const styleTab = useStyleTab();
+  const styleShown = styleTab && centerView === "map";
+  // The map finds the Style tab's slot when it shows, and fills it.
+  useEffect(() => {
+    window.dispatchEvent(new Event("anur:panel-tab"));
+  }, [panelTab, styleShown]);
   const sectionsNow = useRef(sections);
   sectionsNow.current = sections;
   const onCursor = useCallback((pos: number) => {
@@ -2143,41 +2153,67 @@ export function App() {
             // The system's map fills this with recent tasks, a line's calls and its repos.
             <div id="system-panel" className="system-panel" />
           ) : (
-            <Think
-              key={wholeFolder ? "folder" : "doc"}
-              space={folder?.path ?? ""}
-              docPath={wholeFolder ? FOLDER_DOC : doc && sections ? doc.path : null}
-              docText={wholeFolder ? () => folderText : docText}
-              tree={wholeFolder ? folderTree : sections}
-              section={
-                wholeFolder
-                  ? (folderTree?.sections[0] ?? null)
-                  : scope === "doc"
-                    ? (sections?.sections[0] ?? null)
-                    : (sections?.sections[cursorSection] ?? sections?.sections[0] ?? null)
-              }
-              writable={folder?.mode === "writable" && (wholeFolder || doc?.mode === "editable")}
-              request={threadRequest}
-              onJump={jumpTo}
-              page={wholeFolder ? () => null : pageView}
-              onOpenLink={openLinkInSection}
-              notify={tell}
-              noun={wholeFolder ? "space" : scope === "doc" ? "doc" : "section"}
-              view={centerView}
-              scope={
-                folder
-                  ? {
-                      value: wholeFolder ? "folder" : scope,
-                      folderName: folder.name,
-                      docName:
-                        doc && sections
-                          ? (doc.path.split("/").pop() ?? doc.path).replace(/\.md$/i, "")
-                          : null,
-                      onChange: setScope,
-                    }
-                  : null
-              }
-            />
+            <>
+              {styleShown && doc && !wholeFolder ? (
+                <div
+                  className={`panel-tabs${panelTab === "style" ? " style-on" : ""}`}
+                  role="tablist"
+                  aria-label="Panel"
+                >
+                  {(["claude", "style"] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      role="tab"
+                      aria-selected={panelTab === t}
+                      onClick={() => {
+                        setPanelTab(t);
+                      }}
+                    >
+                      {t === "claude" ? "Claude" : "Style"}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {styleShown && doc && !wholeFolder && panelTab === "style" ? (
+                <div id="map-style-panel" role="tabpanel" aria-label="Style" />
+              ) : null}
+              <Think
+                key={wholeFolder ? "folder" : "doc"}
+                space={folder?.path ?? ""}
+                docPath={wholeFolder ? FOLDER_DOC : doc && sections ? doc.path : null}
+                docText={wholeFolder ? () => folderText : docText}
+                tree={wholeFolder ? folderTree : sections}
+                section={
+                  wholeFolder
+                    ? (folderTree?.sections[0] ?? null)
+                    : scope === "doc"
+                      ? (sections?.sections[0] ?? null)
+                      : (sections?.sections[cursorSection] ?? sections?.sections[0] ?? null)
+                }
+                writable={folder?.mode === "writable" && (wholeFolder || doc?.mode === "editable")}
+                request={threadRequest}
+                onJump={jumpTo}
+                page={wholeFolder ? () => null : pageView}
+                onOpenLink={openLinkInSection}
+                notify={tell}
+                noun={wholeFolder ? "space" : scope === "doc" ? "doc" : "section"}
+                view={centerView}
+                scope={
+                  folder
+                    ? {
+                        value: wholeFolder ? "folder" : scope,
+                        folderName: folder.name,
+                        docName:
+                          doc && sections
+                            ? (doc.path.split("/").pop() ?? doc.path).replace(/\.md$/i, "")
+                            : null,
+                        onChange: setScope,
+                      }
+                    : null
+                }
+              />
+            </>
           )
         }
       />

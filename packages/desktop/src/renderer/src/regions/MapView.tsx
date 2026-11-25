@@ -2,6 +2,8 @@ import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
 import { ServiceIcon, servicesUsed } from "../icons/services/index.tsx";
 import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { StylePanel } from "./StylePanel.tsx";
 import {
   FOLDER_DOC,
   MARK_KEYS,
@@ -1477,6 +1479,19 @@ export function MapView({
     else if (Date.now() - rightMovedAt.current > 300) open();
   };
 
+  // The right-hand panel's Style tab, filled through a portal while it shows.
+  const [styleSlot, setStyleSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const find = () => {
+      setStyleSlot(document.getElementById("map-style-panel"));
+    };
+    find();
+    window.addEventListener("anur:panel-tab", find);
+    return () => {
+      window.removeEventListener("anur:panel-tab", find);
+    };
+  }, []);
+
   // Help > Map Shortcuts: a click does what its key does on the map.
   useEffect(() => {
     const keys: Record<string, { key: string; mod?: boolean }> = {
@@ -2502,6 +2517,15 @@ export function MapView({
         )
       : []),
   ];
+
+  /** The boxes the Style tab styles: those picked together, else the picked one; never the title. */
+  const styled = laid.filter(
+    (b) =>
+      b.kind === "section" &&
+      b.side !== 0 &&
+      !b.id.startsWith("new:") &&
+      (group.size > 1 ? group.has(b.id) : b.index === selected),
+  );
 
   return (
     <div
@@ -3710,6 +3734,37 @@ export function MapView({
         ) : null}
         <span className="map-zoom quiet">{Math.round(v.z * 100)}%</span>
       </div>
+      {styleSlot && marks !== null && writable
+        ? createPortal(
+            <StylePanel
+              names={styled.map((b) => tree.sections[b.index]?.path.at(-1) ?? "")}
+              marks={styled.map((b) => marks[b.id] ?? {})}
+              people={people}
+              onSet={(patch) => {
+                setMarksOn(
+                  styled.map((b) => b.id),
+                  patch,
+                );
+              }}
+              onAdd={(name, icon) => {
+                const known = people.find(
+                  (p) =>
+                    p.name.toLowerCase() === name.toLowerCase() ||
+                    p.handle?.toLowerCase() === name.toLowerCase(),
+                );
+                if (!known) {
+                  setPeople((ps) => [...ps, { handle: null, name, icon }]);
+                  void anur.call("people:set", { key: name, icon });
+                }
+                setMarksOn(
+                  styled.map((b) => b.id),
+                  { owner: known ? personKey(known) : name },
+                );
+              }}
+            />,
+            styleSlot,
+          )
+        : null}
     </div>
   );
 }
