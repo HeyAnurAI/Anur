@@ -1,0 +1,380 @@
+import { buildSectionTree } from "@anur/core";
+import { describe, expect, it } from "vitest";
+import type { ThreadView } from "../../../shared/ipc-contract.ts";
+import { type MapInput, mapBoxes } from "./map-boxes.ts";
+
+const PLAN = `# Launch Plan
+
+We launch Tally to our beta list in March.
+
+## Audience
+
+Flatmates who split rent.
+
+## Pricing
+
+Free for up to 3 people.
+
+## Risks
+
+- Splitwise is free.
+`;
+const tree = buildSectionTree(PLAN, { fileName: "Launch Plan.md" });
+const idOf = (index: number) => `s${String(index)}`;
+const pricing = idOf(tree.sections.findIndex((s) => s.path.at(-1) === "Pricing"));
+
+type Item = ThreadView["items"][number];
+const thread = (id: string, path: string[], items: Item[]): ThreadView => ({
+  id,
+  section: "s",
+  path,
+  title: `Thread ${id}`,
+  closed: false,
+  busy: false,
+  reads: [],
+  items,
+  options: [],
+  tokens: null,
+  purpose: null,
+  agent: "claude-code",
+});
+const options = (ids: string[], extra: Partial<Extract<Item, { kind: "options" }>> = {}): Item => ({
+  kind: "options",
+  turn: "1",
+  options: ids.map((id) => ({ id, title: `Option ${id}`, text: `About ${id}` })),
+  used: null,
+  explored: [],
+  within: null,
+  heading: null,
+  several: false,
+  added: [],
+  skipped: [],
+  ...extra,
+});
+const PRICING = ["Launch Plan", "Pricing"];
+
+const boxes = (over: Partial<MapInput> = {}) =>
+  mapBoxes({
+    tree,
+    threads: [],
+    previews: [],
+    idOf,
+    docs: [],
+    docPath: "Launch Plan.md",
+    links: false,
+    unfolded: new Set(),
+    writable: true,
+    docText: () => PLAN,
+    sidesKept: new Map(),
+    moved: {},
+    drag: null,
+    keepSides: () => undefined,
+    ...over,
+  });
+const ids = (bs: { id: string }[]) => bs.map((b) => b.id).sort();
+
+describe("the doc map's boxes", () => {
+  it("draws one box per section, the title in the middle", () => {
+    const bs = boxes();
+    expect(bs.every((b) => b.kind === "section")).toBe(true);
+    expect(bs).toHaveLength(tree.sections.length);
+    expect(bs.find((b) => b.parent === null)?.side).toBe(0);
+    expect(bs.filter((b) => b.parent !== null).every((b) => b.side !== 0)).toBe(true);
+  });
+
+  it("hangs a thread's open options off its label on their section", () => {
+    const bs = boxes({ threads: [thread("a", PRICING, [options(["x", "y", "z"])])] });
+    expect(bs.find((b) => b.id === "t:a")?.kind).toBe("thread");
+    const opts = bs.filter((b) => b.kind === "option");
+    expect(ids(opts)).toEqual(["o:x", "o:y", "o:z"]);
+    expect(opts.every((o) => o.parent === "t:a")).toBe(true);
+    expect(bs.find((b) => b.id === "t:a")?.parent).toBe(pricing);
+  });
+
+  it("hangs a thread exploring an option off the heading it became once used", () => {
+    const text = PLAN.replace(
+      "Free for up to 3 people.\n",
+      "Free for up to 3 people.\n\n### Option x\n\nPicked.\n",
+    );
+    const used = buildSectionTree(text, { fileName: "Launch Plan.md" });
+    const heading = used.sections.findIndex((x) => x.path.at(-1) === "Option x");
+    const bs = boxes({
+      tree: used,
+      docText: () => text,
+      threads: [
+        thread("a", PRICING, [options(["x", "y"], { used: "x" })]),
+        {
+          ...thread("b", PRICING, [options(["p", "q"])]),
+          explores: { thread: "a", option: "x" },
+        },
+      ],
+    });
+    expect(bs.find((b) => b.id === "t:b")?.parent).toBe(idOf(heading));
+  });
+
+  it("makes room for the spinner on an option being explored, and only then", () => {
+    const exploring = (busy: boolean) =>
+      boxes({
+        threads: [{ ...thread("a", PRICING, [options(["x", "y"], { explored: ["x"] })]), busy }],
+      });
+    const now = exploring(true);
+    const idle = exploring(false);
+    const w = (bs: typeof now, id: string) => bs.find((b) => b.id === id)?.w ?? 0;
+    expect(now.find((b) => b.id === "o:x")?.exploring).toBe(true);
+    expect(w(now, "o:x") - w(idle, "o:x")).toBe(20);
+    expect(w(now, "o:y")).toBe(w(idle, "o:y"));
+  });
+
+  it("folds the options passed over once one is used, and opens the fold on request", () => {
+    // x used, w added beside it: both are in the doc, so only y and z fold.
+    const used = thread("a", PRICING, [options(["w", "x", "y", "z"], { used: "x", added: ["w"] })]);
+    const folded = boxes({ threads: [used] });
+    const fold = folded.find((b) => b.fold);
+    expect(fold?.heading).toBe("2 not picked");
+    expect(folded.some((b) => b.id === "o:w" || b.id === "o:x")).toBe(false);
+    expect(folded.some((b) => b.id === "o:y")).toBe(false);
+    const open = boxes({ threads: [used], unfolded: new Set([fold?.id ?? ""]) });
+    const shown = open.filter((b) => b.notPicked);
+    expect(ids(shown)).toEqual(["o:y", "o:z"]);
+  });
+
+  it("shows parts not yet added, and folds the skipped ones", () => {
+    const parts = thread("a", PRICING, [
+      options(["p", "q", "r"], { several: true, added: ["p"], skipped: ["q"] }),
+    ]);
+    const bs = boxes({ threads: [parts] });
+    expect(ids(bs.filter((b) => b.several))).toEqual(["o:r"]);
+    expect(bs.find((b) => b.fold)?.heading).toBe("1 skipped");
+  });
+
+  it("lets parts asked again, as a rethink, replace the earlier parts", () => {
+    const rethink = thread("a", PRICING, [
+      options(["p", "q"], { several: true }),
+      options(["r", "s"], { several: true }),
+    ]);
+    expect(ids(boxes({ threads: [rethink] }).filter((b) => b.several))).toEqual(["o:r", "o:s"]);
+  });
+
+  it("keeps parts with different names side by side", () => {
+    const two = thread("a", PRICING, [
+      options(["p", "q"], { several: true, heading: "Channels" }),
+      options(["r", "s"], { several: true, heading: "Partners" }),
+    ]);
+    expect(ids(boxes({ threads: [two] }).filter((b) => b.several))).toEqual([
+      "o:p",
+      "o:q",
+      "o:r",
+      "o:s",
+    ]);
+  });
+
+  it("counts a thread with nothing drawn off it on its section instead", () => {
+    const bs = boxes({ threads: [thread("a", PRICING, [])] });
+    expect(bs.some((b) => b.id === "t:a")).toBe(false);
+    expect(bs.find((b) => b.id === pricing)?.chats?.map((t) => t.id)).toEqual(["a"]);
+  });
+
+  it("draws planned work as numbered steps under its section, leaving out skipped ones", () => {
+    const planned = (id: string, skipped = false): Item => ({
+      kind: "proposed-action",
+      id,
+      title: `Do ${id}`,
+      what: id,
+      path: null,
+      run: null,
+      ...(skipped ? { skipped: true } : {}),
+    });
+    const bs = boxes({
+      threads: [thread("a", PRICING, [planned("one"), planned("gone", true), planned("two")])],
+    });
+    const steps = bs.filter((b) => b.kind === "action");
+    expect(steps.map((b) => [b.id, b.step, b.parent])).toEqual([
+      ["a:one", 1, pricing],
+      ["a:two", 2, pricing],
+    ]);
+    expect(steps[0]?.act).toMatchObject({
+      state: "planned",
+      proposal: { thread: "a", action: "one" },
+    });
+  });
+
+  it("shows a step's run as its state, and a section's own run as one mark", () => {
+    const step: Item = {
+      kind: "proposed-action",
+      id: "one",
+      title: "Do one",
+      what: "one",
+      path: null,
+      run: "r1",
+    };
+    const ran = {
+      ...thread("r1", PRICING, []),
+      purpose: "build" as const,
+      action: { state: "running" as const, detail: "", ask: null },
+    };
+    const own = {
+      ...thread("r2", PRICING, []),
+      purpose: "build" as const,
+      action: { state: "done" as const, detail: "", ask: null },
+    };
+    const bs = boxes({ threads: [thread("a", PRICING, [step]), ran, own] });
+    expect(bs.find((b) => b.id === "a:one")?.act?.state).toBe("running");
+    expect(bs.find((b) => b.id === pricing)?.run).toMatchObject({
+      state: "done",
+      purpose: "build",
+    });
+    expect(bs.some((b) => b.id === "t:r1" || b.id === "t:r2")).toBe(false);
+  });
+
+  it("moves a section by its offset from the layout, its choices with it", () => {
+    const threads = [thread("a", PRICING, [options(["x"])])];
+    const before = boxes({ threads });
+    const was = before.find((b) => b.id === pricing);
+    const opt = before.find((b) => b.id === "o:x");
+    const after = boxes({ threads, moved: { [pricing]: { x: 120, y: 40 } } });
+    const now = after.find((b) => b.id === pricing);
+    expect(now).toMatchObject({ x: (was?.x ?? 0) + 120, y: (was?.y ?? 0) + 40, shifted: true });
+    const moved = after.find((b) => b.id === "o:x");
+    expect(moved?.x).toBeCloseTo((opt?.x ?? 0) + 120);
+    expect(moved?.y).toBeCloseTo((opt?.y ?? 0) + 40);
+  });
+
+  it("hands back each branch's side, so the next layout keeps it", () => {
+    let kept: Map<string, -1 | 1> | null = null;
+    boxes({
+      keepSides: (s) => {
+        kept = s;
+      },
+    });
+    expect(kept).not.toBeNull();
+  });
+});
+
+describe("text headings and folding", () => {
+  // A first branch much taller than the rest: folding or shrinking it would even
+  // the sides out differently if they were worked out again.
+  const PARTY = [
+    "# Party",
+    "## Food",
+    ...["Drinks", "Mains", "Sweets", "Snacks", "Bar", "Brunch"].flatMap((h) => [
+      `### ${h}`,
+      ...["One", "Two", "Three"].map((k) => `#### ${h} ${k}`),
+    ]),
+    "## Games",
+    "## Music",
+    "## Decor",
+    "## Venue",
+  ].join("\n\n");
+  const party = buildSectionTree(PARTY, { fileName: "Party.md" });
+  const draw = (folded: Set<string> = new Set()) =>
+    mapBoxes({
+      tree: party,
+      threads: [],
+      previews: [],
+      idOf,
+      docs: [],
+      docPath: "Party.md",
+      links: false,
+      unfolded: new Set(),
+      writable: true,
+      docText: () => PARTY,
+      sidesKept: new Map(),
+      moved: {},
+      drag: null,
+      keepSides: () => undefined,
+      folded,
+    });
+  const named = (all: ReturnType<typeof draw>, name: string) => all.find((b) => b.heading === name);
+  const food = idOf(party.sections.findIndex((s) => s.path.at(-1) === "Food"));
+
+  it("draws the title and first-level sections as boxes, deeper headings as text", () => {
+    const all = draw();
+    expect(named(all, "Party")?.textual).toBeUndefined();
+    expect(named(all, "Food")?.textual).toBeUndefined();
+    expect(named(all, "Drinks")?.textual).toBe(true);
+    expect(named(all, "Drinks One")?.textual).toBe(true);
+    expect(named(all, "Drinks One")?.h).toBe(26);
+  });
+
+  it("hides what's under a folded branch, and counts those right under it", () => {
+    const all = draw(new Set([food]));
+    // Six headings sit right under Food; the eighteen under those aren't counted.
+    expect(named(all, "Food")?.branch).toEqual({ folded: true, hidden: 6 });
+    expect(named(all, "Drinks")).toBeUndefined();
+    expect(named(draw(), "Food")?.branch).toEqual({ folded: false, hidden: 6 });
+  });
+
+  it("keeps every branch on its side whether text, folded or not", () => {
+    const sides = (all: ReturnType<typeof draw>) =>
+      ["Food", "Games", "Music", "Decor", "Venue"].map((h) => named(all, h)?.side);
+    const open = sides(draw());
+    expect(sides(draw(new Set([food])))).toEqual(open);
+    // Food alone fills one side; the rest go to the other.
+    expect(open).toEqual([1, -1, -1, -1, -1]);
+  });
+});
+
+describe("folding a thread's options", () => {
+  it("folds the options off a thread's line and counts them", () => {
+    const t = thread("t1", PRICING, [options(["a", "b", "c"])]);
+    const open = boxes({ threads: [t] });
+    const label = open.find((b) => b.kind === "thread");
+    expect(label?.branch).toEqual({ folded: false, hidden: 3 });
+    // Options are text on their line, like headings below the first level.
+    expect(open.filter((b) => b.kind === "option").every((b) => b.textual && b.h === 26)).toBe(
+      true,
+    );
+    const shut = boxes({ threads: [t], folded: new Set([label?.id ?? ""]) });
+    expect(shut.filter((b) => b.kind === "option")).toHaveLength(0);
+    expect(shut.find((b) => b.id === label?.id)?.branch).toEqual({ folded: true, hidden: 3 });
+  });
+});
+
+describe("a named choice once some of it is kept", () => {
+  it("hangs the rest under the section it made, not under a second label of the same name", () => {
+    const text = `${PLAN}\n### Extra awards\n\n#### Kids' pick\n`;
+    const t2 = buildSectionTree(text, { fileName: "Launch Plan.md" });
+    const risks = ["Launch Plan", "Risks"];
+    const awards = t2.sections.findIndex((s) => s.path.at(-1) === "Extra awards");
+    const t = thread("t1", risks, [
+      options(["kids", "home", "pair"], {
+        heading: "Extra awards",
+        several: true,
+        added: ["kids"],
+      }),
+    ]);
+    const all = boxes({ tree: t2, docText: () => text, threads: [t] });
+    const left = all.filter((b) => b.kind === "option");
+    expect(left.map((b) => b.option?.id)).toEqual(["home", "pair"]);
+    expect(left.every((b) => b.parent === idOf(awards))).toBe(true);
+    expect(all.filter((b) => b.kind === "thread" && b.heading === "Extra awards")).toHaveLength(0);
+  });
+});
+
+describe("a heading's status and owner", () => {
+  it("carries its marks and makes room for them beside its name", () => {
+    const plain = boxes().find((b) => b.id === pricing);
+    const marked = boxes({ marks: { [pricing]: { status: "done", owner: "harshit" } } }).find(
+      (b) => b.id === pricing,
+    );
+    expect(marked?.marks).toEqual({ status: "done", owner: "harshit" });
+    // The owner's 22px ring and the 16px status icon, each with the 8px gap before it.
+    expect((marked?.w ?? 0) - (plain?.w ?? 0)).toBe(54);
+  });
+
+  it("makes room for a priority flag after its name", () => {
+    const plain = boxes().find((b) => b.id === pricing);
+    const marked = boxes({ marks: { [pricing]: { priority: "high" } } }).find(
+      (b) => b.id === pricing,
+    );
+    expect(marked?.marks).toEqual({ priority: "high" });
+    // A 16px flag with the 8px gap before it.
+    expect((marked?.w ?? 0) - (plain?.w ?? 0)).toBe(24);
+  });
+
+  it("never marks the title", () => {
+    const title = idOf(0);
+    const all = boxes({ marks: { [title]: { status: "blocked" } } });
+    expect(all.find((b) => b.id === title)?.marks).toBeUndefined();
+  });
+});

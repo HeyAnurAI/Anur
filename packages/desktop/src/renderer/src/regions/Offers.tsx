@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { anur } from "../bridge.ts";
-import { dayOf, readStar, shouldAsk, used, writeStar } from "../layout/star-prompt.ts";
-import { StarPrompt } from "./StarPrompt.tsx";
 
 /**
  * Every card Anur offers in the corner, in one place: one at a time, the most
@@ -20,7 +18,6 @@ const SETTLE_MS = 5000;
 const OFFERS: Offer[] = [
   { id: "public-repo", due: publicRepoDue },
   { id: "opener", due: openerDue },
-  { id: "star", due: starDue },
 ];
 
 export function Offers() {
@@ -121,10 +118,10 @@ function PublicRepoCard({
     done();
   };
   return (
-    <aside className="skill-card" role="alertdialog" aria-label="Threads in a public repo">
+    <aside className="skill-card" role="alertdialog" aria-label="Chats in a public repo">
       <strong>{repo} is public on GitHub</strong>
       <p>
-        Anur commits this folder's threads with it, so anyone could read them after your next push.
+        Anur commits this folder's chats with it, so anyone could read them after your next push.
       </p>
       <div className="skill-card-actions">
         <button
@@ -136,7 +133,7 @@ function PublicRepoCard({
             void anur.call("settings:set", { commitAnur: false }).then(finish);
           }}
         >
-          {busy ? "Working…" : "Keep threads on this Mac"}
+          {busy ? "Working…" : "Keep chats on this Mac"}
         </button>
         <button type="button" className="think-more" disabled={busy} onClick={finish}>
           Commit them
@@ -192,14 +189,4 @@ function OpenerCard({ current, done }: { current: string | null; done: () => voi
       </div>
     </aside>
   );
-}
-
-// --- After a few days of use: a star on GitHub, or a feature to ask for. Last, and rare.
-
-function starDue() {
-  const today = dayOf(new Date());
-  const s = used(readStar(window.localStorage), today);
-  writeStar(window.localStorage, s);
-  if (!shouldAsk(s, today)) return Promise.resolve(null);
-  return Promise.resolve((done: () => void) => <StarPrompt done={done} />);
 }

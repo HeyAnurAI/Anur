@@ -18,6 +18,11 @@ export type MapNode = {
   parent: string | null;
   w: number;
   h: number;
+  /**
+   * Where lines meet it, down from its centre: 0 for a box, whose lines meet
+   * its middle; a text heading's underline runs along its foot.
+   */
+  line?: number;
 };
 
 export type Placed = {
@@ -33,18 +38,23 @@ export type Placed = {
 
 /** A box's size from its heading and second line, as the map draws them. */
 export function boxSize(heading: string, firstLine: string): { w: number; h: number } {
+  // Names at 13px semibold, about 7.4px a letter, with 12px of padding a side.
   const longest = Math.max(heading.length, Math.min(firstLine.length, 24));
-  const w = Math.max(160, Math.min(280, Math.round(longest * 8.4 + 40)));
-  const perLine = Math.floor((w - 40) / 8.4);
+  const w = Math.max(110, Math.min(260, Math.round(longest * 7.4 + 26)));
+  const perLine = Math.floor((w - 26) / 7.4);
   const headingLines = Math.max(1, Math.ceil(heading.length / perLine));
-  const bodyLines = firstLine ? Math.min(2, Math.ceil(firstLine.length / (perLine * 1.1))) : 0;
-  return { w, h: 28 + headingLines * 22 + bodyLines * 20 + (bodyLines ? 4 : 0) };
+  const bodyLines = firstLine ? Math.min(2, Math.ceil(firstLine.length / perLine)) : 0;
+  return { w, h: 14 + headingLines * 20 + bodyLines * 20 + (bodyLines ? 4 : 0) };
 }
 
-/** Between a box and the column of its children, in the mind map. */
-const GAP_DEPTH = 72;
-/** Between stacked siblings, in the mind map. */
-const GAP_STACK = 18;
+/**
+ * Between a box and the column of its children, in the mind map: room for the
+ * fold circle and the + on the box's line, then a short bend (2026-11-24,
+ * closer to EdrawMind's spacing; it was 72).
+ */
+const GAP_DEPTH = 52;
+/** Between stacked siblings, in the mind map (2026-11-24, as EdrawMind's; it was 18). */
+const GAP_STACK = 8;
 
 /**
  * The sides the title's children keep in the next mind map (30.35): each its
@@ -87,8 +97,8 @@ export function keptSides(
 /**
  * The mind map (mock 8): the title in the middle, its sections branching to
  * the right and the left, each box's children stacked beside it, further
- * out. The first half of the title's children, by height, go right and the
- * rest left, each side read top down. Lines run from a box's side to its
+ * out. The title's sections read clockwise, as in XMind: the right side top
+ * down, then the left side bottom up. Lines run from a box's side to its
  * children's.
  */
 export function mindLayout(
@@ -122,10 +132,21 @@ export function mindLayout(
   const place = (n: MapNode, side: -1 | 1, edge: number, cy: number) => {
     const cx = edge + (side * n.w) / 2;
     placed.set(n.id, { id: n.id, x: cx, y: cy, w: n.w, h: n.h, side });
-    column(children.get(n.id) ?? [], side, cx + (side * n.w) / 2 + side * GAP_DEPTH, cy);
+    column(
+      children.get(n.id) ?? [],
+      side,
+      cx + (side * n.w) / 2 + side * GAP_DEPTH,
+      cy + (n.line ?? 0),
+    );
   };
-  const column = (kids: readonly MapNode[], side: -1 | 1, edge: number, cy: number) => {
-    let top = cy - stack(kids) / 2;
+  /**
+   * A parent's children, stacked about the height its line leaves at, `at`:
+   * by where their own lines meet them, so a box's one text child sits with
+   * its underline level with the box's line and the line between runs straight.
+   */
+  const column = (kids: readonly MapNode[], side: -1 | 1, edge: number, at: number) => {
+    const lines = kids.reduce((sum, k) => sum + (k.line ?? 0), 0) / Math.max(1, kids.length);
+    let top = at - lines - stack(kids) / 2;
     for (const k of kids) {
       const h = height.get(k.id) ?? k.h;
       place(k, side, edge, top + h / 2);
@@ -135,51 +156,68 @@ export function mindLayout(
 
   placed.set(root.id, { id: root.id, x: 0, y: 0, w: root.w, h: root.h, side: 0 });
   const kids = children.get(root.id) ?? [];
-  // A child keeps the side it had. With none kept, right takes children in
-  // order until it holds half the height, left the rest; a new child joins
-  // the side holding less.
+  // Read clockwise, as in XMind: the right side top down, then the left side
+  // bottom up. With few sides kept, right takes children in page order until
+  // it holds half the height, left the rest. Otherwise each keeps its side,
+  // and a new one takes the side of the one before it on the page, so nothing
+  // changes side on its own. Fewer than half known means the map lost track
+  // of them: following the one before would put them all on one side.
   const sideOf = new Map<string, -1 | 1>();
-  if (kids.every((k) => !kept.has(k.id))) {
+  if (kids.filter((k) => kept.has(k.id)).length * 2 < kids.length) {
     const total = stack(kids);
     let used = 0;
-    let onRight = 0;
+    let right = true;
     for (const k of kids) {
-      const side = onRight > 0 && used >= total / 2 ? -1 : 1;
-      if (side === 1) {
-        onRight++;
-        used += (height.get(k.id) ?? k.h) + GAP_STACK;
-      }
-      sideOf.set(k.id, side);
+      if (right && sideOf.size > 0 && used >= total / 2) right = false;
+      sideOf.set(k.id, right ? 1 : -1);
+      if (right) used += (height.get(k.id) ?? k.h) + GAP_STACK;
     }
   } else {
-    const load = { [-1]: 0, [1]: 0 } as Record<-1 | 1, number>;
+    let before: -1 | 1 = 1;
     for (const k of kids) {
-      const side = kept.get(k.id);
-      if (side) load[side] += (height.get(k.id) ?? k.h) + GAP_STACK;
-    }
-    for (const k of kids) {
-      let side = kept.get(k.id);
-      if (!side) {
-        side = load[1] <= load[-1] ? 1 : -1;
-        load[side] += (height.get(k.id) ?? k.h) + GAP_STACK;
-      }
-      sideOf.set(k.id, side);
+      before = kept.get(k.id) ?? before;
+      sideOf.set(k.id, before);
     }
   }
   const right = kids.filter((k) => sideOf.get(k.id) === 1);
-  const left = kids.filter((k) => sideOf.get(k.id) === -1);
+  const left = kids.filter((k) => sideOf.get(k.id) === -1).reverse();
   column(right, 1, root.w / 2 + GAP_DEPTH, 0);
   column(left, -1, -root.w / 2 - GAP_DEPTH, 0);
   return placed;
 }
 
 /**
- * `docs/<doc>/layout/<device>.json`: where a person put boxes, by section
- * ID, in map units. Across devices the newest file wins.
+ * `docs/<doc>/layout/<device>.offsets.json`: how far people moved boxes from
+ * where the layout puts them, by box ID, in map units. Shared: for each box
+ * the newest entry on any device wins, and a cleared one (Tidy) puts the box
+ * back in the layout. Each device writes only its own file, so Git never
+ * merges two people's edits to one.
  */
-export const MapLayoutFile = z.object({
-  at: z.iso.datetime({ precision: 3 }),
+const At = z.iso.datetime({ precision: 3 });
+export const MapOffsetsFile = z.object({
+  v: z.literal(2),
   dev: DeviceId,
-  positions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
+  boxes: z.record(
+    z.string(),
+    z.union([
+      z.object({ at: At, x: z.number(), y: z.number() }).strict(),
+      z.object({ at: At, cleared: z.literal(true) }).strict(),
+    ]),
+  ),
 });
-export type MapLayoutFile = z.infer<typeof MapLayoutFile>;
+export type MapOffsetsFile = z.infer<typeof MapOffsetsFile>;
+
+/** Each box's offset across devices' files: the newest entry wins; a cleared one leaves none. */
+export function mergeOffsets(
+  files: readonly MapOffsetsFile[],
+): Record<string, { x: number; y: number }> {
+  const newest = new Map<string, MapOffsetsFile["boxes"][string]>();
+  for (const f of files)
+    for (const [id, e] of Object.entries(f.boxes)) {
+      const had = newest.get(id);
+      if (!had || had.at < e.at) newest.set(id, e);
+    }
+  const out: Record<string, { x: number; y: number }> = {};
+  for (const [id, e] of newest) if ("x" in e) out[id] = { x: e.x, y: e.y };
+  return out;
+}

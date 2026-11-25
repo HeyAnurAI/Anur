@@ -33,8 +33,8 @@ function get(name: string, theme: "light" | "dark"): string {
   return t[theme];
 }
 
-const TEXT = ["ink", "ink2", "slate", "graphite", "blue", "green", "amber", "red"];
-const STATES = ["blue", "green", "amber", "red"];
+const TEXT = ["ink", "ink2", "slate", "graphite", "accent", "blue", "green", "amber", "red"];
+const STATES = ["accent", "blue", "green", "amber", "red"];
 
 describe.each(["light", "dark"] as const)("%s theme", (theme) => {
   it.each(TEXT.flatMap((fg) => ["sheet", "paper"].map((bg) => [fg, bg] as const)))(

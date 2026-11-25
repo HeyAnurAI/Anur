@@ -6,9 +6,14 @@ import type { EventPayload } from "../../shared/ipc-contract.ts";
 import type { ToHost, ToMain } from "../../agent/protocol.ts";
 import { SectionVersions } from "../folder/versions.ts";
 import { HomeVersions } from "../folder/home-versions.ts";
+import { anurHomeOf } from "../folder/carry-doc.ts";
+import { tidyGone } from "../folder/orphans.ts";
 import { execFileSync } from "node:child_process";
 import type { AgentHub } from "./hub.ts";
-import { Threads, appliesTo, landingNote, linksIn, markDisputes, reachOf } from "./threads.ts";
+import { markDisputes } from "./findings.ts";
+import { appliesTo, reachOf } from "./scope.ts";
+import { Threads } from "./threads.ts";
+import { landingNote, linksIn } from "./turn-notes.ts";
 import { FOLDER_DOC_ID, SYSTEM_DOC_ID, folderLocated, systemLocated } from "./system-doc.ts";
 import { shape as sysShape, boxes as sysBoxes } from "./system-doc.fixture.ts";
 import {
@@ -116,6 +121,22 @@ describe("Threads", () => {
     expect(prompt?.type === "prompt" && prompt.spec.resume).toBeNull();
   });
 
+  it("follows its doc's new name between turns, never mid-turn", async () => {
+    const { threads: t, reply } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Is the host a real risk?");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const relNow = () =>
+      (t as unknown as { live: Map<string, { rel: string }> }).live.get(r.thread.id)?.rel;
+    // Mid-turn its working copy is under the old name.
+    t.moved([{ from: "plan.md", to: "Launch.md" }]);
+    expect(relNow()).toBe("plan.md");
+    await reply(r.thread.id, "Yes, until it is tested.");
+    t.moved([{ from: "other.md", to: "Else.md" }]);
+    expect(relNow()).toBe("plan.md");
+    t.moved([{ from: "plan.md", to: "Launch.md" }]);
+    expect(relNow()).toBe("Launch.md");
+  });
+
   it("keeps every message in .anur/, and shows the thread on its section", async () => {
     const { folder, threads: t, reply } = await setup();
     const r = await t.start("plan.md", DOC, risks, "Is the host a real risk?");
@@ -146,6 +167,23 @@ describe("Threads", () => {
     expect(kinds).toEqual(["thread", "turn", "message", "session", "message", "turn"]);
   });
 
+  it("notes edits the page took back as taken back, only on the sections it names", async () => {
+    const { threads: t, reply } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Tighten both.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    await reply(r.thread.id, "Done.");
+    await t.noteAutoUsed("plan.md", DOC, r.thread.id, ["Plan", "Risks"]);
+    await t.noteAutoUsed("plan.md", DOC, r.thread.id, ["Plan", "Budget"]);
+    await t.noteTakenBack(r.thread.id, "plan.md", [["Plan", "Risks"]]);
+    const notes = (await t.list("plan.md", DOC))
+      .find((x) => x.id === r.thread.id)
+      ?.items.flatMap((i) => (i.kind === "auto-used" ? [[i.sections[0]?.at(-1), i.undone]] : []));
+    expect(notes).toEqual([
+      ["Risks", true],
+      ["Budget", false],
+    ]);
+  });
+
   it("resumes the thread's own session, and sends only the message when nothing changed", async () => {
     const { threads: t, sent, reply } = await setup();
     const r = await t.start("plan.md", DOC, risks, "First?");
@@ -169,20 +207,36 @@ describe("Threads", () => {
     expect(next?.type === "prompt" && next.text).toContain("The host passed its tests.");
   });
 
-  it("refuses a second message while a reply is running", async () => {
-    const { threads: t } = await setup();
+  it("sends a second message once the running reply ends, instead of refusing it", async () => {
+    const { threads: t, sent, reply } = await setup();
     const r = await t.start("plan.md", DOC, risks, "First?");
     if (r.kind !== "started") throw new Error(r.reason);
-    expect(await t.send(r.thread.id, "plan.md", DOC, "Again?")).toEqual({
-      kind: "refused",
-      reason: "Wait for the reply, or stop it first.",
-    });
+    const second = t.send(r.thread.id, "plan.md", DOC, "Again?");
+    await new Promise((done) => setTimeout(done, 20));
+    expect(sent.filter((m) => m.type === "prompt")).toHaveLength(1);
+    await reply(r.thread.id, "One.");
+    expect(await second).toEqual({ kind: "sent" });
+    const last = sent.filter((m) => m.type === "prompt").at(-1);
+    expect(last?.type === "prompt" && last.text).toBe("Again?");
   });
 
   it("rebuilds a thread whose session can't be resumed, from its bundle and chat", async () => {
     const { threads: t, sent, reply, tell } = await setup();
     const r = await t.start("plan.md", DOC, risks, "Remember HERON.");
     if (r.kind !== "started") throw new Error(r.reason);
+    const first = sent.filter((m) => m.type === "prompt").at(-1);
+    if (first?.type !== "prompt") throw new Error("not asked");
+    await tell(r.thread.id, {
+      type: "tool",
+      thread: r.thread.id,
+      turn: first.turn,
+      toolUse: "tu-1",
+      title: "grep -ri heron notes/",
+      kind: "search",
+      status: "completed",
+      input: { command: "grep -ri heron notes/" },
+      name: "Bash",
+    });
     await reply(r.thread.id, "OK.");
     await t.send(r.thread.id, "plan.md", DOC, "Which word?");
     const asked = sent.filter((m) => m.type === "prompt").at(-1);
@@ -201,6 +255,9 @@ describe("Threads", () => {
     expect(rebuilt.turn).toBe(asked.turn);
     expect(rebuilt.text).toContain("## This section: Plan > Risks");
     expect(rebuilt.text).toContain("The person: Remember HERON.\n\nYou: OK.");
+    // What it used then, by name only (results may be stale).
+    expect(rebuilt.text).toContain("What you used in this thread then");
+    expect(rebuilt.text).toContain("- grep -ri heron notes/");
     expect(rebuilt.text).not.toContain("The person: Which word?");
     expect(rebuilt.text).toMatch(/Which word\?$/);
   });
@@ -284,6 +341,129 @@ describe("Threads", () => {
     await expect(
       readFile(path.join(folder, "attachments", "Notes", "Metrics.md"), "utf8"),
     ).rejects.toThrow();
+  });
+
+  describe("a folder's standard plugins (Git)", () => {
+    const git = {
+      id: "git",
+      name: "Git",
+      what: "Put this folder on GitHub and keep it in sync.",
+      status: "Synced 3m ago",
+      actions: [
+        { id: "createRepo", label: "Create private repo on GitHub" },
+        { id: "syncNow", label: "Sync now" },
+      ],
+    };
+    const withGit = (on: boolean) => {
+      const ran: string[] = [];
+      return {
+        ran,
+        plugins: {
+          ids: () => [],
+          context: () => Promise.resolve([]),
+          standard: () => Promise.resolve(on ? [git] : []),
+          act: (id: string, action: string) => {
+            ran.push(`${id}:${action}`);
+            return Promise.resolve("Synced with GitHub.");
+          },
+        },
+      };
+    };
+    const pushTurn = async (
+      t: Threads,
+      tell: (th: string, m: ToMain) => Promise<void>,
+      reply: (th: string, text: string) => Promise<void>,
+      sent: ToHost[],
+      command: string,
+    ) => {
+      const r = await t.start("plan.md", DOC, risks, "Push this to my GitHub.");
+      if (r.kind !== "started") throw new Error(r.reason);
+      const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+      if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+      await tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse: "u1",
+        title: command,
+        kind: "execute",
+        status: "completed",
+        input: { command },
+        name: "Bash",
+      });
+      await reply(r.thread.id, "Pushed.");
+      await new Promise((ok) => setTimeout(ok, 30));
+      return { r, prompt };
+    };
+
+    it("tells the agent the plugin is on, its status and the actions it may run", async () => {
+      const { plugins } = withGit(true);
+      const { threads: t, sent } = await setup({ plugins });
+      await t.start("plan.md", DOC, risks, "Push this to my GitHub.");
+      const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+      const text = prompt?.type === "prompt" ? prompt.text : "";
+      expect(text).toContain("Plugins on in this folder");
+      expect(text).toContain("syncNow (Sync now)");
+      expect(text).toContain(".anur/ included");
+    });
+
+    it("runs a plugin's action for the agent, and refuses one it doesn't offer", async () => {
+      const { plugins, ran } = withGit(true);
+      const { threads: t } = await setup({ plugins });
+      const tool = (
+        t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+      ).tool.bind(t);
+      const r = await t.start("plan.md", DOC, risks, "Sync it.");
+      if (r.kind !== "started") throw new Error(r.reason);
+      expect(
+        await tool(r.thread.id, "anur_plugin_action", { plugin: "git", action: "syncNow" }),
+      ).toEqual({
+        text: "Git: Sync now. Synced with GitHub.",
+      });
+      expect(
+        await tool(r.thread.id, "anur_plugin_action", {
+          plugin: "git",
+          action: "continueInICloud",
+        }),
+      ).toHaveProperty("error");
+      expect(ran).toEqual(["git:syncNow"]);
+    });
+
+    it("syncs through Git when a turn pushed by hand, so .anur/ follows", async () => {
+      const { plugins, ran } = withGit(true);
+      const { threads: t, tell, reply, sent } = await setup({ plugins });
+      await pushTurn(
+        t,
+        tell,
+        reply,
+        sent,
+        "git add -A && git commit -m x && git push -u origin main",
+      );
+      expect(ran).toEqual(["git:syncNow"]);
+    });
+
+    it("doesn't sync after a turn that didn't push, or with Git off", async () => {
+      const on = withGit(true);
+      const a = await setup({ plugins: on.plugins });
+      await pushTurn(a.threads, a.tell, a.reply, a.sent, "git status");
+      expect(on.ran).toEqual([]);
+      await a.threads.close();
+      const off = withGit(false);
+      const b = await setup({ plugins: off.plugins });
+      await pushTurn(b.threads, b.tell, b.reply, b.sent, "git push");
+      expect(off.ran).toEqual([]);
+      expect(b.sent.filter((m) => m.type === "prompt").at(-1)).toBeDefined();
+    });
+  });
+
+  it("is busy while a thread works, so a quiet restart waits, and not once it's done", async () => {
+    const { threads: t, reply } = await setup();
+    expect(t.busy()).toBe(false);
+    const r = await t.start("plan.md", DOC, risks, "Is the host a real risk?");
+    if (r.kind !== "started") throw new Error(r.reason);
+    expect(t.busy()).toBe(true);
+    await reply(r.thread.id, "It is.");
+    expect(t.busy()).toBe(false);
   });
 
   it("removes a page to the Trash and brings it back from the thread (30.43)", async () => {
@@ -512,7 +692,44 @@ describe("Threads", () => {
     expect(view?.action?.state).toBe("done");
   });
 
-  it("keeps an explored option's edits as a proposal in Auto, where a plain thread's land (30.31)", async () => {
+  it("explores a part as a part: narrower ways come back as parts", async () => {
+    const { threads: t, reply, sent } = await setup();
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const a = await t.start("plan.md", DOC, risks, "What could we do about risks?");
+    if (a.kind !== "started") throw new Error(a.reason);
+    await tool(a.thread.id, "anur_offer_options", {
+      several: true,
+      options: [
+        { title: "Load test", text: "Load test the host.", why: "Finds limits early" },
+        { title: "Backups", text: "Nightly backups.", why: "Cheap safety net" },
+      ],
+    });
+    await reply(a.thread.id, "Two parts.");
+    const part = (await t.list("plan.md", DOC))
+      .find((x) => x.id === a.thread.id)
+      ?.items.flatMap((i) => (i.kind === "options" ? i.options : []))[0];
+    if (!part) throw new Error("no parts");
+    const e = await t.exploreOption("plan.md", DOC, a.thread.id, part.id);
+    if (e.kind !== "started") throw new Error(e.reason);
+    const asked = sent.filter((m) => m.type === "prompt").at(-1);
+    const text = asked?.type === "prompt" ? asked.text : "";
+    expect(text).toContain("may keep this one beside others");
+    await tool(e.thread.id, "anur_offer_options", {
+      several: true,
+      options: [
+        { title: "k6 script", text: "A k6 script.", why: "Repeatable" },
+        { title: "Staging soak", text: "A day on staging.", why: "Real traffic shape" },
+      ],
+    });
+    const narrower = (await t.list("plan.md", DOC))
+      .find((x) => x.id === e.thread.id)
+      ?.items.find((i) => i.kind === "options");
+    expect(narrower?.kind === "options" && narrower.within).toBe(part.id);
+  });
+
+  it("lands an explored option's edits in Auto, as a plain thread's, as Claude Code would", async () => {
     const auto = [
       {
         id: "mode",
@@ -551,57 +768,63 @@ describe("Threads", () => {
     const e = await t.exploreOption("plan.md", DOC, a.thread.id, fly.id);
     if (e.kind !== "started") throw new Error(e.reason);
     const asked = sent.filter((m) => m.type === "prompt").at(-1);
-    expect(asked?.type === "prompt" && asked.text).toContain("Nothing you write reaches the doc");
+    expect(asked?.type === "prompt" && asked.text).not.toContain(
+      "Nothing you write reaches the doc",
+    );
     // The explore thread writes its deep-dive into the section, as an agent may.
     const copy = path.join(support, "agent", "copies", e.thread.id, "plan.md");
     await writeFile(copy, DOC.replace("The host is untested.", "Working option: Fly."));
     await reply(e.thread.id, "Worked through.");
-    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toBe(DOC);
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("Working option: Fly.");
     const view = (await t.list("plan.md", DOC)).find((x) => x.id === e.thread.id);
     expect(view?.explores).toEqual({ thread: a.thread.id, option: fly.id });
-    expect(view?.items.some((i) => i.kind === "auto-used")).toBe(false);
-    const previews = await t.listPreviews("plan.md", DOC);
-    expect(
-      previews.some((p) => p.parts.some((x) => x.proposed.includes("Working option: Fly."))),
-    ).toBe(true);
+    expect(view?.items.some((i) => i.kind === "auto-used")).toBe(true);
     // A plain thread in the same mode still lands its edit.
     const b = await t.start("plan.md", DOC, risks, "Tighten the risk.");
     if (b.kind !== "started") throw new Error(b.reason);
     const copyB = path.join(support, "agent", "copies", b.thread.id, "plan.md");
-    await writeFile(copyB, DOC.replace("The host is untested.", "The host has no tests yet."));
+    const now = await readFile(path.join(folder, "plan.md"), "utf8");
+    await writeFile(copyB, now.replace("Ship in March.", "Ship in April."));
     await reply(b.thread.id, "Done.");
-    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("no tests yet");
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("Ship in April.");
   });
 
-  it("shows the option used last when a choice is switched to another", async () => {
+  it("offers options so the person keeps any number of them, the agent never choosing one", async () => {
     const { threads: t, reply } = await setup();
     const a = await t.start("plan.md", DOC, risks, "How do we host it?");
     if (a.kind !== "started") throw new Error(a.reason);
     const tool = (
       t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
     ).tool.bind(t);
-    await tool(a.thread.id, "anur_offer_options", {
+    // Offered as a pick-one, as an agent might: it still comes as keep-any.
+    const said = (await tool(a.thread.id, "anur_offer_options", {
       heading: "Host",
       options: [
         { title: "Fly", text: "Run it on Fly." },
         { title: "Render", text: "Run it on Render." },
+        { title: "Own box", text: "Run it ourselves." },
       ],
-    });
-    await reply(a.thread.id, "Two hosts.");
+    })) as { text?: string };
+    expect(said.text).toContain("keep any of them");
+    await reply(a.thread.id, "Three hosts.");
     const offer = async () =>
       (await t.list("plan.md", DOC))
         .find((x) => x.id === a.thread.id)
         ?.items.flatMap((i) => (i.kind === "options" ? [i] : []))[0];
-    const [fly, render] = (await offer())?.options ?? [];
-    if (!fly || !render) throw new Error("no options");
+    const [fly, render, own] = (await offer())?.options ?? [];
+    if (!fly || !render || !own) throw new Error("no options");
+    expect((await offer())?.several).toBe(true);
+    expect((await offer())?.heading).toBe("Host");
+    // Two kept, one skipped.
+    await t.useOption("plan.md", DOC, a.thread.id, fly.id, "subsection");
     await t.useOption("plan.md", DOC, a.thread.id, render.id, "subsection");
-    await t.useOption("plan.md", DOC, a.thread.id, fly.id, "replace");
-    expect((await offer())?.used).toBe(fly.id);
-    await t.useOption("plan.md", DOC, a.thread.id, render.id, "replace");
-    expect((await offer())?.used).toBe(render.id);
-    // Added beside the pick: both are in the doc, and the pick stays.
-    await t.useOption("plan.md", DOC, a.thread.id, fly.id, "also");
-    expect(await offer()).toMatchObject({ used: render.id, added: [fly.id] });
+    await t.skipOption("plan.md", DOC, a.thread.id, own.id, true);
+    expect(await offer()).toMatchObject({ added: [fly.id, render.id], skipped: [own.id] });
+    // ⌘Z took one back on the page: the thread shows it not kept, until it's used again.
+    await t.unuseOption("plan.md", DOC, a.thread.id, render.id);
+    expect((await offer())?.added).toEqual([fly.id]);
+    await t.useOption("plan.md", DOC, a.thread.id, render.id, "subsection");
+    expect((await offer())?.added).toEqual([fly.id, render.id]);
   });
 
   it("remembers a skipped part, and an Undo, without touching the doc", async () => {
@@ -663,6 +886,125 @@ describe("Threads", () => {
     // Dropped, it stops carrying.
     await t.decideFinding(a.thread.id, { id: first.id, status: "dropped", claim: null });
     expect(await t.listFindings("plan.md", DOC, risks.index, risks.path)).toEqual([]);
+  });
+
+  it("tells the window a finding was kept though the thread isn't running, so it isn't asked again", async () => {
+    const {
+      folder,
+      threads: t,
+      reply,
+      events,
+    } = await setup({ relOf: () => Promise.resolve("plan.md") });
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const a = await t.start("plan.md", DOC, risks, "What does the host cost?");
+    if (a.kind !== "started") throw new Error(a.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(a.thread.id, "anur_propose_finding", { claim: "It costs £40.", source: "bill.pdf" });
+    await reply(a.thread.id, "Proposed.");
+    const view = (await t.list("plan.md", DOC)).find((x) => x.id === a.thread.id);
+    const f = (view?.items ?? []).find((i) => i.kind === "finding");
+    if (f?.kind !== "finding") throw new Error("no finding");
+    // As after a restart: the thread is on disk, not running.
+    (t as unknown as { live: Map<string, unknown> }).live.delete(a.thread.id);
+    events.length = 0;
+    await t.decideFinding(a.thread.id, { id: f.id, status: "kept", claim: null });
+    const shown = events.findLast((e) => e.kind === "thread");
+    const item =
+      shown?.kind === "thread" ? shown.thread.items.find((i) => i.kind === "finding") : null;
+    expect(item?.kind === "finding" ? item.status : null).toBe("kept");
+  });
+
+  it("tidies headings gone outside Anur: threads move to the doc, history alone goes", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "anur-threads-gone-"));
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const versions = new SectionVersions(folder, "dev1");
+    await versions.opened("plan.md", DOC);
+    const { hub, reply } = fakeHub();
+    threads = new Threads({
+      folder,
+      device: "dev1",
+      appSupport: path.join(folder, "..", `${path.basename(folder)}-support`),
+      hub,
+      hookScript: "/x/hook.js",
+      node: "/x/node",
+      locate: (rel, text) => versions.locate(rel, text),
+      emit: () => undefined,
+      previewsChanged: () => undefined,
+      defaultAgent: () => "claude-code",
+    });
+    const r = await threads.start("plan.md", DOC, risks, "Is the host tested?");
+    if (r.kind !== "started") throw new Error(r.reason);
+    await reply(r.thread.id, "No.");
+    // A pull drops Risks (with its thread) and Budget (its history only).
+    const after = "# Plan\n\nShip in March.\n\n## Launch\n\nLaunch in spring.\n";
+    await writeFile(path.join(folder, "plan.md"), after);
+    await versions.outside("plan.md", after);
+    const before = await versions.orphansOf("plan.md");
+    expect(before.map((o) => o.path.at(-1)).sort()).toEqual(["Budget", "Risks"]);
+    expect(await tidyGone(versions, threads, "plan.md", after)).toBe(true);
+    const [moved] = await threads.list("plan.md", after);
+    expect(moved?.path).toEqual(["Plan"]);
+    // Nothing is left to show: Budget's history is gone, Risks is part of the doc now.
+    const left = await versions.orphansOf("plan.md");
+    expect(left.filter((o) => o.history)).toEqual([]);
+    expect(left.map((o) => o.path.at(-1))).not.toContain("Risks");
+    // Tidied again, nothing more to do.
+    expect(await tidyGone(versions, threads, "plan.md", after)).toBe(false);
+  });
+
+  it("brings a doc's threads along when it's copied into another Anur folder", async () => {
+    const { folder: a, threads: t, reply } = await setup();
+    await writeFile(path.join(a, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "Remember HERON.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    await reply(r.thread.id, "OK.");
+    await t.close();
+    threads = null;
+    // Folder B, with the doc copied in twice: the second copy needs an ID of its own.
+    const b = await mkdtemp(path.join(tmpdir(), "anur-threads-b-"));
+    await mkdir(path.join(b, ".anur", "docs"), { recursive: true });
+    // The same Mac, as when someone copies between their own windows.
+    const versions = new SectionVersions(b, "dev1");
+    const from = await anurHomeOf(path.join(a, "plan.md"));
+    if (!from) throw new Error("no home");
+    await writeFile(path.join(b, "plan.md"), DOC);
+    await writeFile(path.join(b, "plan copy.md"), DOC);
+    expect(await versions.adopt("plan.md", from)).toBe(1);
+    expect(await versions.adopt("plan copy.md", from)).toBe(1);
+    // Copied again on top of a doc it already has: nothing doubles.
+    expect(await versions.adopt("plan.md", from)).toBe(0);
+    const { hub, sent } = fakeHub();
+    threads = new Threads({
+      folder: b,
+      device: "dev1",
+      appSupport: path.join(b, "..", `${path.basename(b)}-support`),
+      hub,
+      hookScript: "/x/hook.js",
+      node: "/x/node",
+      locate: (rel, text) => versions.locate(rel, text),
+      emit: () => undefined,
+      previewsChanged: () => undefined,
+      defaultAgent: () => "claude-code",
+    });
+    for (const rel of ["plan.md", "plan copy.md"]) {
+      const [listed] = await threads.list(rel, DOC);
+      const said = (listed?.items ?? []).flatMap((i) => (i.kind === "message" ? [i.text] : []));
+      expect(said).toEqual(["Remember HERON.", "OK."]);
+      // On the same section, as it was there.
+      expect(listed?.path).toEqual(risks.path);
+      // A thread of its own, not the original's ID.
+      expect(listed?.id).not.toBe(r.thread.id);
+    }
+    // Its own agent session too: rebuilt from its chat, never resuming the original's.
+    const [copied] = await threads.list("plan.md", DOC);
+    if (!copied) throw new Error("no copy");
+    await threads.send(copied.id, "plan.md", DOC, "Which word?");
+    const asked = sent.filter((m) => m.type === "prompt").at(-1);
+    if (asked?.type !== "prompt") throw new Error("not asked");
+    expect(asked.spec.resume).toBeNull();
+    expect(asked.text).toContain("The person: Remember HERON.");
   });
 
   it("carries a teammate's committed decision from above the section, as the folder collects it (18.14)", async () => {
@@ -1022,10 +1364,10 @@ describe("Threads", () => {
     const { folder, support, threads: t, reply, sent } = await setup();
     const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
     if (r.kind !== "started") throw new Error(r.reason);
-    expect(r.thread.title).toBe("Build: Risks");
+    expect(r.thread.title).toBe("Execute: Risks");
     expect(r.thread.purpose).toBe("build");
     // The person sees what they did; the agent gets Anur's whole instruction.
-    expect(r.thread.items[0]).toMatchObject({ kind: "message", text: "Build this section" });
+    expect(r.thread.items[0]).toMatchObject({ kind: "message", text: "Execute" });
     const asked = sent.find((m) => m.type === "prompt");
     expect(asked?.type === "prompt" && asked.text).toContain("never send it yourself");
     const copies = path.join(support, "agent", "copies", r.thread.id);
@@ -1810,5 +2152,34 @@ describe("landingNote (30.38)", () => {
     expect(landingNote(true)).toMatch(/land in the doc as you make them/);
     expect(landingNote(true)).toMatch(/never that an edit is ready/);
     expect(landingNote(false)).toMatch(/wait as proposals/);
+  });
+});
+
+describe("marks an agent sets from the person's terminal", () => {
+  const text = "# Plan\n\n## Risks\n\nx\n\n## Pricing\n\ny\n";
+
+  it("sets many sections' status, owner and priority together, and the outline lists them", async () => {
+    const { threads: t } = await setup();
+    const at = await t.marksOf("plan.md", text, [
+      { section: "Risks", status: "in_progress", owner: "Sam", priority: "high" },
+      { section: "Plan > Pricing", owner: "sam", priority: "one-thing" },
+      { section: "Nowhere", status: "done" },
+      // The title has no marks.
+      { section: "Plan", status: "done" },
+    ]);
+    expect(at).toEqual([["Plan", "Risks"], ["Plan", "Pricing"], null, null]);
+    const outline = await t.outlineOf("plan.md", text);
+    expect(outline).toContain("in_progress, owner: Sam, priority: high]");
+    // Sam, added by the first row, is the same person in the second.
+    expect(outline).toContain("owner: Sam, priority: one-thing]");
+  });
+
+  it("leaves a mark that's left out, and clears one given as null", async () => {
+    const { threads: t } = await setup();
+    await t.marksOf("plan.md", text, [{ section: "Risks", status: "done", priority: "low" }]);
+    await t.marksOf("plan.md", text, [{ section: "Risks", priority: null }]);
+    const outline = await t.outlineOf("plan.md", text);
+    expect(outline).toContain(", done]");
+    expect(outline).not.toContain("priority");
   });
 });

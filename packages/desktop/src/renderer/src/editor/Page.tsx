@@ -1,6 +1,6 @@
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { markdownKeymap } from "@codemirror/lang-markdown";
-import { insertNewlineContinueNumbering } from "./list-numbering.ts";
+import { defaultKeymap, historyKeymap } from "@codemirror/commands";
+import { chatDid, docHistory, redoStep, undoStep, type ChatStepEvent } from "./map-history.ts";
+import { listenForChatSteps } from "./chat-undo.ts";
 import { offscreenArrowKeymap } from "./offscreen-arrows.ts";
 import { Compartment, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -22,19 +22,18 @@ import { NoticeBar } from "../regions/NoticeBar.tsx";
 import { Autosaver, type SaveStatus } from "./autosave.ts";
 import { pagePath } from "./bases/base-widget.ts";
 import { pageUpdates } from "./page-updates.ts";
-import { imagePasteDrop, imageSelection } from "./images/image-widget.ts";
-import { formattingKeymap } from "./commands.ts";
-import { insertMenu } from "./insert-menu.ts";
-import { type ClickedLink, linkClicks } from "./link-click.ts";
-import { editLink, linkEditor } from "./link-editor.ts";
+import { landedUndo } from "./landed-undo.ts";
+import { markdownEditing } from "./editing.ts";
+import type { ClickedLink } from "./link-click.ts";
 import { knownDocs, livePreview } from "./live-preview/live-preview.ts";
 import { restoreFolds, sectionFolding } from "./fold/section-fold.ts";
 import { livePreviewTheme } from "./live-preview/style.ts";
 import { editorFilter } from "./editor-filter.ts";
 import { changeWithin, diffSpan, mergeOutside, putBack } from "./outside.ts";
 import { settled, track } from "./pending-saves.ts";
-import { markdownSupport, sectionsOf } from "./sections.ts";
-import { pageHighlight, pageTheme } from "./theme.ts";
+import { sectionsOf } from "./sections.ts";
+import { findHighlight } from "./find/find.ts";
+import { pageTheme } from "./theme.ts";
 import {
   previewActions,
   previewExtension,
@@ -45,6 +44,8 @@ import {
   showPreview,
   type PreviewActions,
 } from "./previews/preview-widget.ts";
+import { holdsWork } from "../quiet.ts";
+import { startupMark } from "../startup.ts";
 
 type KeptEntry = Response<"journal:list">["entries"][number];
 
@@ -55,7 +56,12 @@ const firstWords = (text: string) => {
 };
 
 /** Where a page was: its scroll and its cursor, to come back to (tabs, back and forward). */
-export type SavedView = { scrollTop: number; anchor: number; head: number };
+export type SavedView = {
+  /** The line at the top and how far into it: a pixel count alone lands lines away, as lines not yet drawn are estimated. */
+  top: ReturnType<EditorView["scrollSnapshot"]> | null;
+  anchor: number;
+  head: number;
+};
 
 export type OpenDoc = {
   path: string;
@@ -151,6 +157,7 @@ export function Page({
     if (!host.current) return;
     const fileName = doc.path.split("/").pop() ?? doc.path;
     const markdownDoc = doc.mode !== "plain-text";
+    let topLine: SavedView["top"] = null;
     const editable = doc.mode === "editable";
     let sectionsTimer: ReturnType<typeof setTimeout> | undefined;
     let saver: Autosaver | null = null;
@@ -280,7 +287,7 @@ export function Page({
         flash(
           auto
             ? `Kept the agent's edit to ${part.path.at(-1) ?? "a section"} as a proposal: that section changed where it did.`
-            : "This section changed where the preview did. Ask in the thread again, and it works from the new text.",
+            : "This section changed where the preview did. Ask in the chat again, and it works from the new text.",
           null,
           9000,
         );
@@ -317,30 +324,45 @@ export function Page({
         return false;
       }
       const before = editor.state.field(previewState).previews.find((p) => p.thread === thread);
+      const remaining = withPart(thread, sectionKey(part.path), null);
       editor.dispatch({
         changes: changeWithin(s2.subtreeRange.from, now, again.text) ?? [],
         userEvent: "apply",
+        // ⌘Z on it puts the thread back as it was: the proposal open, or the edit not landed.
+        effects: auto
+          ? chatDid({ type: "landed", thread, path: doc.path, section: [...part.path] })
+          : chatDid({
+              type: "preview",
+              thread,
+              path: doc.path,
+              before: before?.parts ?? [],
+              after: remaining,
+            }),
       });
       const after = editor.state.doc;
-      const remaining = withPart(thread, sectionKey(part.path), null);
       await savePreview(thread, remaining);
       if (quiet) return true;
+      // Back to the text before Apply, keeping any typing since in the section.
+      const takeBack = () => {
+        const s3 = sectionFor(editor.state, part.path);
+        if (!s3) return;
+        const nowText = editor.state.sliceDoc(s3.subtreeRange.from, s3.subtreeRange.to);
+        const back =
+          editor.state.doc === after ? now : merge3(again.text, nowText, now, "ours").text;
+        editor.dispatch({
+          changes: changeWithin(s3.subtreeRange.from, nowText, back) ?? [],
+          userEvent: "apply.undo",
+        });
+      };
+      // Landed on its own: no toast; its row in the thread has the Undo.
+      if (auto) {
+        landedUndo.set(thread, doc.path, part.path, takeBack);
+        return true;
+      }
       flash(
-        auto
-          ? `Used the agent's edit to ${part.path.at(-1) ?? "the section"}.`
-          : `Applied to ${part.path.at(-1) ?? "the section"}.`,
+        `Applied to ${part.path.at(-1) ?? "the section"}.`,
         () => {
-          // Back to the text before Apply, keeping any typing since in the section.
-          const s3 = sectionFor(editor.state, part.path);
-          if (s3) {
-            const nowText = editor.state.sliceDoc(s3.subtreeRange.from, s3.subtreeRange.to);
-            const back =
-              editor.state.doc === after ? now : merge3(again.text, nowText, now, "ours").text;
-            editor.dispatch({
-              changes: changeWithin(s3.subtreeRange.from, nowText, back) ?? [],
-              userEvent: "apply.undo",
-            });
-          }
+          takeBack();
           if (before) {
             void savePreview(thread, before.parts).then(loadPreviews);
           }
@@ -474,8 +496,8 @@ export function Page({
         const docs = `${String(r.used)} doc${r.used === 1 ? "" : "s"}`;
         flash(
           r.kept.length > 0
-            ? `Used this thread's edits in ${docs}. Kept as proposals, as their sections changed: ${r.kept.join(", ")}.`
-            : `Used this thread's edits in ${docs}. Undo is in the thread.`,
+            ? `Used this chat's edits in ${docs}. Kept as proposals, as their sections changed: ${r.kept.join(", ")}.`
+            : `Used this chat's edits in ${docs}. Undo is in the chat.`,
           null,
           9000,
         );
@@ -485,6 +507,16 @@ export function Page({
     window.addEventListener("anur:restore-section", onRestore);
     window.addEventListener("anur:use-preview", onUsePreview);
     window.addEventListener("anur:drop-preview", onDropPreview);
+    // ⌘Z or ⇧⌘Z on an Apply: its proposal open again, or used again.
+    const onChatStep = (e: Event) => {
+      const { act, done } = (e as CustomEvent<ChatStepEvent>).detail;
+      if (act.type !== "preview" || act.path !== doc.path) return;
+      void savePreview(act.thread, (done ? act.after : act.before) as PreviewPart[]).then(
+        loadPreviews,
+      );
+    };
+    window.addEventListener("anur:chat-step", onChatStep);
+    listenForChatSteps();
     const offPreviews = anur.on("preview:changed", ({ path }) => {
       if (path === doc.path) loadPreviews();
     });
@@ -512,27 +544,12 @@ export function Page({
           EditorState.readOnly.of(!editable),
           editorFilter,
           EditorView.lineWrapping,
-          history(),
-          keymap.of([
-            ...(markdownDoc && editable ? [{ key: "Mod-k", run: editLink }] : []),
-            ...(markdownDoc && editable
-              ? [{ key: "Enter", run: insertNewlineContinueNumbering }]
-              : []),
-            ...(markdownDoc ? [...formattingKeymap, ...markdownKeymap] : []),
-            ...historyKeymap,
-            ...offscreenArrowKeymap,
-            ...defaultKeymap,
-          ]),
-          pageTheme,
+          docHistory(),
           ...(markdownDoc
-            ? [
-                markdownSupport(),
-                pageHighlight,
-                sectionFolding(doc.path),
-                preview.current.of(previewFor(sourceNow.current)),
-                known.current.of(knownDocs.of({ docs: docsNow.current, path: doc.path })),
-                ...(editable ? [insertMenu(docsNow.current), linkEditor] : []),
-                linkClicks((link, inNewTab) => {
+            ? markdownEditing({
+                editable,
+                docs: docsNow.current,
+                onOpenLink: (link, inNewTab) => {
                   const problem = openLinkNow.current(link, inNewTab);
                   if (problem) {
                     setNotice({ text: problem, undo: null });
@@ -541,33 +558,45 @@ export function Page({
                       setNotice(null);
                     }, 6000);
                   }
-                }),
+                },
+                notify: (message) => {
+                  flash(message, null, 6000);
+                },
+              })
+            : []),
+          // ⌘Z takes a step done on the map whole, as the map's own ⌘Z does.
+          keymap.of([
+            { key: "Mod-z", run: undoStep, preventDefault: true },
+            { key: "Mod-y", mac: "Mod-Shift-z", run: redoStep, preventDefault: true },
+            ...historyKeymap,
+            ...offscreenArrowKeymap,
+            ...defaultKeymap,
+          ]),
+          pageTheme,
+          ...(markdownDoc
+            ? [
+                sectionFolding(doc.path),
+                findHighlight(),
+                preview.current.of(previewFor(sourceNow.current)),
+                known.current.of(knownDocs.of({ docs: docsNow.current, path: doc.path })),
               ]
             : []),
           pagePath.of(doc.path),
           ...(threadsOn ? [previewExtension, previewActions.of(actions)] : []),
-          ...(markdownDoc
-            ? [
-                imageSelection,
-                ...(editable
-                  ? [
-                      imagePasteDrop((message) => {
-                        flash(message, null, 6000);
-                      }),
-                    ]
-                  : []),
-              ]
-            : []),
           EditorView.contentAttributes.of({ "aria-label": `Page: ${fileName}` }),
           EditorView.updateListener.of((u) => {
             for (const listen of pageUpdates) listen(u);
             if (u.selectionSet || u.docChanged) onCursorRef.current?.(u.state.selection.main.head);
             if (!u.docChanged) return;
+            topLine = topLine?.map(u.changes) ?? null;
             saver?.changed();
             // The outline follows the text, a moment after typing; at once
-            // after an edit from the map, which waits to show the new box.
+            // after an edit from the map or a used option, which wait to show the new box.
             const fromMap = u.transactions.some(
-              (t) => t.isUserEvent("input.map") || t.isUserEvent("delete.map"),
+              (t) =>
+                t.isUserEvent("input.map") ||
+                t.isUserEvent("delete.map") ||
+                t.isUserEvent("input.option"),
             );
             clearTimeout(sectionsTimer);
             sectionsTimer = setTimeout(
@@ -765,15 +794,17 @@ export function Page({
       });
     };
     window.addEventListener("beforeunload", beforeUnload);
-    // Back where this tab left this doc: cursor, then scroll once laid out.
+    // Unsaved typing holds a quiet restart into an update until it's saved.
+    const dropHold = holdsWork(() => !!saver?.dirty);
+    // Back where this tab left this doc: cursor, then the line at the top, once laid out.
     // The key is the one the page opened with: by the time it closes, the
     // app may already have moved on to another tab.
     const key = viewKeyNow.current;
     const back = savedViewNow.current;
-    // Kept as it changes: once the page closes, its scroller reads 0.
-    let scrollTop = back?.scrollTop ?? 0;
+    // Kept as it changes: once the page closes, or hides behind the map, its scroller reads 0.
+    topLine = back?.top ?? null;
     const onScroll = () => {
-      scrollTop = editor.scrollDOM.scrollTop;
+      if (editor.scrollDOM.clientHeight > 0) topLine = editor.scrollSnapshot();
     };
     editor.scrollDOM.addEventListener("scroll", onScroll, { passive: true });
     if (back) {
@@ -781,8 +812,11 @@ export function Page({
       editor.dispatch({
         selection: { anchor: Math.min(back.anchor, len), head: Math.min(back.head, len) },
       });
+      const { anchor } = editor.state.selection.main;
       requestAnimationFrame(() => {
-        editor.scrollDOM.scrollTop = back.scrollTop;
+        // A link, a search hit or a bookmark that moved the cursor since asked for its own place.
+        if (closed || editor.state.selection.main.anchor !== anchor) return;
+        if (topLine) editor.dispatch({ effects: topLine });
       });
     }
     view.current = editor;
@@ -790,14 +824,18 @@ export function Page({
     loadPreviews();
     setConflicts(markdownDoc ? conflictsIn(doc.text).length : 0);
     onView(editor);
+    startupMark("page shown");
     onSections(markdownDoc ? sectionsOf(editor.state, fileName) : null);
+
     return () => {
       window.removeEventListener("beforeunload", beforeUnload);
+      dropHold();
       window.removeEventListener("anur:show-preview", onShowPreview);
       window.removeEventListener("anur:use-preview", onUsePreview);
       window.removeEventListener("anur:restore-section", onRestore);
       window.removeEventListener("anur:use-all", onUseAll);
       window.removeEventListener("anur:drop-preview", onDropPreview);
+      window.removeEventListener("anur:chat-step", onChatStep);
       offPreviews();
       offReplace();
       offRelink();
@@ -807,6 +845,7 @@ export function Page({
       clearInterval(journalTimer);
       // Switching docs saves what was typed in this one; the next page waits for it.
       closed = true;
+      landedUndo.dropDoc(doc.path);
       if (saver) {
         const s = saver;
         track(
@@ -818,7 +857,7 @@ export function Page({
       const sel = editor.state.selection.main;
       editor.scrollDOM.removeEventListener("scroll", onScroll);
       onLeaveNow.current(key, {
-        scrollTop,
+        top: topLine,
         anchor: sel.anchor,
         head: sel.head,
       });

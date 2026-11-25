@@ -8,6 +8,7 @@ import {
   type MouseEvent,
 } from "react";
 import type { MenuEntry } from "../../../shared/ipc-contract.ts";
+import { bookmarks } from "./Bookmarks.tsx";
 import { anur } from "../bridge.ts";
 import {
   buildTree,
@@ -186,7 +187,8 @@ export function FileTree({
     setEditing(made);
     scrollPending.current = true;
   };
-  // The header's buttons make one where the keys are: in that folder, or beside that doc.
+  // The header's buttons make one at the folder's top level, as Obsidian does
+  // (feedback 2026-11-20 #6); a folder's own menu makes one inside it.
   const makeNow = useRef(make);
   makeNow.current = make;
   const focusedNow = useRef(focused);
@@ -195,17 +197,7 @@ export function FileTree({
   listed.current = { docs, files };
   useEffect(() => {
     if (!request) return;
-    // Only a row of this folder counts: a task report or the system map has
-    // a tab path that is no file, and its "folder" must never be made.
-    const was = focusedNow.current;
-    const at =
-      was !== null &&
-      (folderSet.has(was) ||
-        listed.current.docs.includes(was) ||
-        listed.current.files.includes(was))
-        ? was
-        : null;
-    void makeNow.current(request.kind, folderOf(at, at !== null && folderSet.has(at)));
+    void makeNow.current(request.kind, "");
     // Only a new request: a changed folder list must not make another.
   }, [request]);
 
@@ -351,6 +343,7 @@ export function FileTree({
             { separator: true },
             { id: "reveal", label: "Reveal in Finder" },
             { id: "copy-path", label: "Copy path" },
+            { id: "copy-full-path", label: "Copy full path", enabled: !!root },
             { separator: true },
             { id: "trash", label: "Move to Trash", enabled: editable },
           ]
@@ -359,6 +352,16 @@ export function FileTree({
               ? [{ id: "open-tab", label: "Open in new tab" }]
               : []),
             ...(node.kind === "file" ? [{ id: "open-app", label: "Open in default app" }] : []),
+            ...(node.kind === "doc" && root
+              ? [
+                  {
+                    id: "bookmark",
+                    label: bookmarks.has(root, { path: node.path, box: null })
+                      ? "Remove bookmark"
+                      : "Bookmark",
+                  },
+                ]
+              : []),
             { separator: true },
             { id: "rename", label: "Rename", enabled: editable },
             { id: "duplicate", label: "Duplicate", enabled: editable },
@@ -367,6 +370,7 @@ export function FileTree({
             { separator: true },
             { id: "reveal", label: "Reveal in Finder" },
             { id: "copy-path", label: "Copy path" },
+            { id: "copy-full-path", label: "Copy full path", enabled: !!root },
             { separator: true },
             { id: "trash", label: "Move to Trash", enabled: editable },
           ];
@@ -376,6 +380,8 @@ export function FileTree({
       else if (id === "rename") setEditing(node.path);
       else if (id === "reveal") void anur.call("doc:reveal", { path: node.path, how: "finder" });
       else if (id === "copy-path") void anur.call("clipboard:write", { text: node.path });
+      else if (id === "copy-full-path" && root)
+        void anur.call("clipboard:write", { text: `${root}/${node.path}` });
       else if (id === "trash") trash([node.path]);
       else if (id === "cut") copyOut([node.path], "cut");
       else if (id === "copy") copyOut([node.path], "copy");
@@ -384,6 +390,7 @@ export function FileTree({
       else if (id === "open-app")
         void anur.call("doc:reveal", { path: node.path, how: "default-app" });
       else if (id === "duplicate") void actions?.duplicate(node.path);
+      else if (id === "bookmark" && root) bookmarks.toggle(root, { path: node.path, box: null });
     });
   };
   const turn = (which: "undo" | "redo") => {

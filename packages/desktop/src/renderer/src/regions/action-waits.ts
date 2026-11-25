@@ -1,3 +1,4 @@
+import { samePath } from "@anur/core";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 
 /**
@@ -7,17 +8,18 @@ import type { ThreadView } from "../../../shared/ipc-contract.ts";
 
 type Offer = Extract<ThreadView["items"][number], { kind: "options" }>;
 
-const samePath = (a: readonly string[] | null, b: readonly string[] | null) =>
-  !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
-
-/** A single pick still to make; parts left unadded are optional, so they don't hold work up. */
+/**
+ * A choice still to make: nothing kept from it yet, and not every option
+ * skipped. Keeping any one settles it; the rest can still be added later.
+ */
 function isOpen(o: Offer, all: readonly Offer[]): boolean {
-  if (o.several || o.used !== null) return false;
+  if (o.used !== null || o.added.length > 0) return false;
   if (o.options.every((x) => o.skipped.includes(x.id))) return false;
-  // Narrower choices count only under the option that was picked.
+  // Narrower choices count only under an option that was kept.
   if (o.within) {
     const parent = all.find((p) => p.options.some((x) => x.id === o.within));
-    if (parent && parent.used !== null && parent.used !== o.within) return false;
+    if (parent && (parent.used !== null || parent.added.length > 0))
+      if (parent.used !== o.within && !parent.added.includes(o.within)) return false;
   }
   return true;
 }

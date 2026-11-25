@@ -1,3 +1,15 @@
+import { mapLegend } from "./layout/map-legend-pref.ts";
+import { loadMapKeys } from "./regions/map-keys-pref.ts";
+import { bookmarks } from "./regions/Bookmarks.tsx";
+import {
+  type Bookmark,
+  bookmarksKey,
+  boxIndex,
+  movedDocs,
+  parseBookmarks,
+  refreshed,
+} from "./layout/bookmarks.ts";
+import { printNow } from "./regions/print.tsx";
 import { EditorView } from "@codemirror/view";
 import { loadPlace, savePlace, sectionIndexOf } from "./layout/doc-place.ts";
 import { FOLDER_DOC, buildSectionTree, folderDocText, type SectionTree } from "@anur/core";
@@ -5,6 +17,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settled } from "./editor/pending-saves.ts";
 import { freeName, renamed } from "./layout/file-tree.ts";
+import {
+  addBox,
+  asTyped,
+  copyBox,
+  deleteBox,
+  GONE,
+  moveBox,
+  moveBoxUnder,
+  pasteBox,
+  renameBox,
+} from "./layout/map-edits.ts";
 import type { FileActions } from "./regions/FileTree.tsx";
 import type { FileNotice } from "./regions/Regions.tsx";
 import { isDrawing, isViewable } from "./layout/file-tree.ts";
@@ -60,6 +83,7 @@ import {
 } from "./layout/downloaded.ts";
 import { loadOpen, loadWidths, saveOpen, saveWidths, type Side } from "./layout/panel-widths.ts";
 import { anur } from "./bridge.ts";
+import { track } from "./usage.ts";
 import { CommandPalette } from "./regions/CommandPalette.tsx";
 import { Think } from "./regions/Think.tsx";
 import { SCOPE_EVENT, type Scope } from "./regions/ThinkScope.tsx";
@@ -71,21 +95,46 @@ import {
   LeftSidebar,
   OutlinePanel,
   Ribbon,
+  RightRail,
   RightSidebar,
   StatusBar,
+  useShownAgent,
 } from "./regions/Regions.tsx";
 import { TabBar } from "./regions/TabBar.tsx";
 import { Tour } from "./regions/Tour.tsx";
-import { tourSteps } from "./layout/tour.ts";
-import { useFeatures } from "./features.ts";
+import { type Asked, FirstQuestion } from "./regions/FirstQuestion.tsx";
+import { mapName, UNNAMED } from "./layout/first-question.ts";
+import { welcomeDone, welcomeWaits } from "./layout/welcome.ts";
+import { loadDraft, saveDraft, saveOpenThread } from "./regions/think-memory.ts";
+import { TOUR, TOUR_NEEDS_MAP } from "./layout/tour.ts";
 import { BlankMap, BlankPage } from "./regions/BlankMap.tsx";
 import { loadDocView, useDocView } from "./regions/doc-view-pref.ts";
-import { MapView } from "./regions/MapView.tsx";
+import { MapView, type BoxMenuExtras } from "./regions/MapView.tsx";
+import { ReportBug } from "./regions/ReportBug.tsx";
+import { FindBar } from "./regions/FindBar.tsx";
+import { endFind, findOnPage } from "./editor/find/find.ts";
+import { mapMatches, stepHit } from "./layout/map-find.ts";
 import { Offers } from "./regions/Offers.tsx";
 import { keepSame } from "./layout/keep-same.ts";
-import { redo as redoEdit, undo as undoEdit } from "@codemirror/commands";
+import { useStyleTab } from "./regions/style-tab-pref.ts";
+import { useMapBackground } from "./regions/map-background-pref.ts";
+import { usePeek } from "./layout/use-peek.ts";
+import { AGENTS } from "../../shared/agents.ts";
+
+/** The right rail: the section panel's edge, still there when the panel closes. */
+const RAIL = 48;
+import { redoStep as redoEdit, undoStep as undoEdit } from "./editor/map-history.ts";
+import { loadAhead } from "./editor/drawings/drawing-widget.ts";
+import { startupMark, watchLongTasks } from "./startup.ts";
+
+/** After an answer ends, before its map takes the agent's name. */
+const NAME_AFTER_MS = 1500;
 
 export function App() {
+  useEffect(() => {
+    startupMark("window ready");
+    watchLongTasks();
+  }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   /** Docs opened lately in this folder, the latest first, for the palette's ranking. */
   const [recentDocs, setRecentDocs] = useState<string[]>([]);
@@ -118,6 +167,9 @@ export function App() {
   const [sections, setSections] = useState<SectionTree | null>(null);
   /** The section the cursor is in, by index: what the Think panel is about. */
   const [cursorSection, setCursorSection] = useState(0);
+  /** ⌘F's bar while open: its word, and a count bumped by each ⌘F to take the keys again. */
+  const [finding, setFinding] = useState<{ query: string; asked: number } | null>(null);
+  const [found, setFound] = useState({ count: 0, at: -1 });
   /** The space opening in this window, as at launch: the page says so instead of the start page. */
   const [spaceOpening, setSpaceOpening] = useState<string | null>(null);
   useEffect(() => {
@@ -146,17 +198,33 @@ export function App() {
   /** When the cursor or a pick last set the mark: the scroll a jump causes doesn't move it. */
   const markedAt = useRef(0);
   /** Page or Map in the centre (task 7). */
-  const docView = useDocView();
+  const docView = useDocView(folder?.path ?? null);
   const [centerView, setCenterView] = useState<"page" | "map">(() =>
-    loadDocView(window.localStorage),
+    loadDocView(window.localStorage, folder?.path ?? null),
   );
-  const TOUR = tourSteps(useFeatures());
   /** The tour's step while it runs (null otherwise), and Help → Show the Tour Again. */
   const [tourStep, setTourStep] = useState<number | null>(null);
   const [tourAsked, setTourAsked] = useState(0);
+  /** Help ▸ Report a Bug… (⌥⌘B) is open. */
+  const [reporting, setReporting] = useState(false);
   const tourChecked = useRef(false);
   const centerNow = useRef(centerView);
   centerNow.current = centerView;
+  useEffect(() => {
+    track("view.shown", { view: centerView });
+  }, [centerView]);
+  /** On the map, the right-hand panel's tab: Claude (the box's text and chats) or Style (its marks). */
+  const [panelTab, setPanelTab] = useState<"claude" | "style">("claude");
+  /** Settings → Appearance can turn the Style tab off; then the panel is Claude alone. */
+  const styleTab = useStyleTab();
+  /** The panel's first tab is named for the agent Think shows (Claude, Kiro, …). */
+  const shownAgent = useShownAgent();
+  const onMap = styleTab && centerView === "map";
+  // Settings → Appearance → Map background: both maps read it from the page's root.
+  const mapBackground = useMapBackground();
+  useEffect(() => {
+    document.documentElement.dataset.mapBackground = mapBackground;
+  }, [mapBackground]);
   const sectionsNow = useRef(sections);
   sectionsNow.current = sections;
   const onCursor = useCallback((pos: number) => {
@@ -253,14 +321,16 @@ export function App() {
   const folderPath = folder?.path ?? null;
   // A folder with drawings: Excalidraw loads a few seconds after it opens,
   // while Anur is idle, so the first drawing shown doesn't wait for it.
-  const hasDrawings = folder?.docs.some((d) => isDrawing(d)) ?? false;
+  // An Obsidian .excalidraw.md is one of the folder's docs; a plain .excalidraw isn't listed,
+  // so a drawing in any open tab counts too.
+  const hasDrawings =
+    (folder?.docs.some((d) => isDrawing(d)) ?? false) ||
+    tabs.tabs.some((t) => isDrawing(t.history[t.index] ?? ""));
   useEffect(() => {
     if (!hasDrawings) return;
     const t = window.setTimeout(() => {
       window.requestIdleCallback(() => {
-        void import("./editor/drawings/drawing-widget.ts").then((m) => {
-          m.loadAhead();
-        });
+        loadAhead();
       });
     }, 3000);
     return () => {
@@ -293,15 +363,33 @@ export function App() {
   }, [folderPath, selected]);
   // Each space opens in the view picked in Settings, not the one the last space was left in.
   useEffect(() => {
-    if (folderPath) setCenterView(loadDocView(window.localStorage));
+    if (folderPath) setCenterView(loadDocView(window.localStorage, folderPath));
   }, [folderPath]);
   const folderDocs = folder?.docs;
+  /** The welcome is still to come: until this person sends or opens something, anywhere. */
+  const [welcome, setWelcome] = useState(() => welcomeWaits(window.localStorage));
+  useEffect(() => {
+    // Done in another window: done here.
+    const read = () => {
+      setWelcome(welcomeWaits(window.localStorage));
+    };
+    window.addEventListener("storage", read);
+    return () => {
+      window.removeEventListener("storage", read);
+    };
+  }, []);
   useEffect(() => {
     const loaded =
       folderPath && folderDocs ? loadTabs(window.localStorage, folderPath, folderDocs) : noTabs;
     setTabs(loaded);
+    // The welcome stands in for the latest doc.
+    if (welcomeWaits(window.localStorage) && folder?.mode === "writable") return;
     // Map first, a space with no tabs to bring back opens its latest doc.
-    if (folderDocs && loaded.tabs.length === 0 && loadDocView(window.localStorage) === "map") {
+    if (
+      folderDocs &&
+      loaded.tabs.length === 0 &&
+      loadDocView(window.localStorage, folderPath) === "map"
+    ) {
       const times = folder.times;
       const latest = [...folderDocs].sort((a, b) => (times[b]?.[0] ?? 0) - (times[a]?.[0] ?? 0))[0];
       if (latest) openDocNow.current(latest, false);
@@ -325,8 +413,8 @@ export function App() {
       setEngineeringOn(on);
       // No code here: a Repos tab saved or carried over closes.
       if (!on) setTabs((t) => closeWhere(t, (tab) => docOf(tab) === SYSTEM_TAB));
-      // A folder opened with Engineering on starts on its System tab.
-      if (on && systemShownFor.current !== folderPath) {
+      // A folder opened with Engineering on starts on its System tab, except at the welcome.
+      if (on && systemShownFor.current !== folderPath && !welcomeWaits(window.localStorage)) {
         systemShownFor.current = folderPath;
         setTabs((t) => showSystem(t));
       }
@@ -374,6 +462,8 @@ export function App() {
     setTabs((t) => showSystem(t));
   }, []);
   const openDocNow = useRef<(path: string, inNewTab: boolean) => void>(() => undefined);
+  /** A link clicked: its doc opens in the view it was clicked in, over the preferred or last one. */
+  const linkedAt = useRef<{ path: string; view: "page" | "map" } | null>(null);
   const openDoc = useCallback((path: string, inNewTab: boolean) => {
     setTabs((t) => openInTab(t, path, inNewTab));
   }, []);
@@ -394,6 +484,7 @@ export function App() {
       ).detail;
       // A linked section (8.3) opens where it is.
       if (heading) setPendingHeading({ path, heading });
+      linkedAt.current = { path, view: centerNow.current };
       openDocNow.current(path, newTab ?? Date.now() - modAt < 600);
     };
     window.addEventListener("anur:open-path", onOpen);
@@ -557,6 +648,7 @@ export function App() {
             done.push({ from, to });
             docs.push(...r.docs);
             setTabs((t) => renamePaths(t, r.docs));
+            bookmarks.change(folder.path, (list) => movedDocs(list, r.docs));
             setFolder(r.folder);
           }
           void offerLinks(docs);
@@ -736,6 +828,47 @@ export function App() {
   const [pendingHeading, setPendingHeading] = useState<{ path: string; heading: string } | null>(
     null,
   );
+  /** The first question's map, until its thread starts. */
+  const [askFirst, setAskFirst] = useState<(Asked & { path: string }) | null>(null);
+  /** A new tab, as + and ⌘T make one. */
+  const addTabNow = useRef<() => void>(() => undefined);
+  /** The section panel's switch, which a blank tab has its own of. */
+  const toggleRightNow = useRef<() => void>(() => undefined);
+  const askQuestion = useCallback(
+    async (asked: Asked): Promise<string | null> => {
+      if (!folder) return "No folder is open.";
+      const r = await anur.call("doc:create", {
+        path: newDocPath(folder.docs, null, UNNAMED),
+      });
+      if (r.kind !== "created") return r.reason;
+      setFolder(r.folder);
+      madeIn.current = { path: r.path, view: "map" };
+      setCenterView("map");
+      setAskFirst({ ...asked, path: r.path });
+      openDoc(r.path, false);
+      return null;
+    },
+    [folder, openDoc],
+  );
+  /** A bookmark clicked: opened in the view the person is in, whichever the doc was left in. */
+  const [bookmarkAt, setBookmarkAt] = useState<{
+    mark: Bookmark;
+    view: "page" | "map";
+    n: number;
+  } | null>(null);
+  /** The box a bookmark asked the map to bring into view. */
+  const [showBox, setShowBox] = useState<{ path: string; index: number; n: number } | null>(null);
+  useEffect(() => {
+    const onBookmark = (e: Event) => {
+      const mark = (e as CustomEvent<Bookmark>).detail;
+      setBookmarkAt({ mark, view: centerNow.current, n: Date.now() });
+      openDocNow.current(mark.path, false);
+    };
+    window.addEventListener("anur:open-bookmark", onBookmark);
+    return () => {
+      window.removeEventListener("anur:open-bookmark", onBookmark);
+    };
+  }, []);
   /** Follow a link clicked on the page; returns what to say when it goes nowhere. */
   const openLink = useCallback(
     (link: ClickedLink, inNewTab: boolean): string | null => {
@@ -750,10 +883,21 @@ export function App() {
       }
       if (target.kind === "missing") return `No doc called “${target.name}” in this folder.`;
       if (target.heading) setPendingHeading({ path: target.path, heading: target.heading });
-      if (target.path !== selected || inNewTab) openDoc(target.path, inNewTab);
+      if (target.path !== selected || inNewTab) {
+        linkedAt.current = { path: target.path, view: centerNow.current };
+        openDoc(target.path, inNewTab);
+      }
       return null;
     },
     [folder, selected, openDoc],
+  );
+  /** A link clicked in a section's text off the page (Think, a card on the map): opened as on the page. */
+  const openLinkInSection = useCallback(
+    (link: ClickedLink, inNewTab: boolean) => {
+      const problem = openLink(link, inNewTab);
+      if (problem) tell(problem);
+    },
+    [openLink, tell],
   );
 
   /** A breadcrumb: what the folder it names holds; picking a doc opens it here. */
@@ -787,21 +931,55 @@ export function App() {
           { id: "default-app", label: "Open in Default App" },
           { separator: true },
           { id: "copy-path", label: "Copy Path" },
+          { id: "copy-full-path", label: "Copy Full Path" },
           { id: "copy-doc-link", label: "Copy Link to Doc" },
+          ...(folder.docs.includes(selected)
+            ? [
+                {
+                  id: "bookmark",
+                  label: bookmarks.has(folder.path, { path: selected, box: null })
+                    ? "Remove Bookmark"
+                    : "Bookmark This Doc",
+                },
+              ]
+            : []),
           { separator: true },
           { id: "source", label: "Show Source (⌘E)", checked: source },
+          // The map's less used tools live here, off the canvas (30.44).
+          ...(centerView === "map"
+            ? [
+                { separator: true as const },
+                { id: "map:legend", label: "Show Legend", checked: mapLegend() },
+                {
+                  id: "map:keys",
+                  label: "Show Shortcuts",
+                  checked: loadMapKeys(window.localStorage),
+                },
+                { id: "map:sketch", label: "Sketch on a Copy" },
+                { id: "map:pen", label: "Draw on the Map" },
+              ]
+            : []),
         ],
       })
       .then(({ id }) => {
+        if (id?.startsWith("map:")) {
+          window.dispatchEvent(new CustomEvent("anur:map-tool", { detail: { tool: id.slice(4) } }));
+          return;
+        }
         if (id === "finder" || id === "default-app") {
           void anur.call("doc:reveal", { path: selected, how: id });
         } else if (id === "copy-path") {
+          // As the files panel's: from the folder; Copy Full Path has the rest.
+          void anur.call("clipboard:write", { text: selected });
+        } else if (id === "copy-full-path") {
           void anur.call("clipboard:write", { text: `${folder.path}/${selected}` });
         } else if (id === "copy-doc-link") {
           void anur.call("clipboard:write", { text: wikiLinkTo(folder.docs, selected, null) });
+        } else if (id === "bookmark") {
+          bookmarks.toggle(folder.path, { path: selected, box: null });
         } else if (id === "source") setSource((s) => !s);
       });
-  }, [folder, selected, source]);
+  }, [folder, selected, source, centerView]);
   const listTabs = useCallback(() => {
     void anur
       .call("menu:popup", {
@@ -827,17 +1005,15 @@ export function App() {
     },
     [sections],
   );
-  /** A box picked on the map: Think shows its section, and the page's cursor moves there unseen. */
+  /**
+   * A box picked on the map: Think shows its section, and the page's cursor
+   * moves there unseen. The section panel stays as it was: a click, a drag or
+   * an arrow from a box never docks it (the rail does).
+   */
   const pickOnMap = useCallback(
     (index: number) => {
       setCursorSection(index);
       setOutlineAt(index);
-      setOpen((o) => {
-        if (o.right) return o;
-        const next = { ...o, right: true };
-        saveOpen(window.localStorage, next);
-        return next;
-      });
       const target = sections?.sections[index]?.headingRange;
       const v = view.current;
       if (target && v) v.dispatch({ selection: { anchor: target.to } });
@@ -864,37 +1040,66 @@ export function App() {
       }, 60);
     }, 60);
   }, []);
+  // Execute or Fact-check on a box or a step: the panel opens on the thread it starts, so you see
+  // what it's about to make and can stop it, and any question it asks.
+  useEffect(() => {
+    const on = () => {
+      setOpen((o) => {
+        if (o.right) return o;
+        const next = { ...o, right: true };
+        saveOpen(window.localStorage, next);
+        return next;
+      });
+    };
+    // A step's Execute too.
+    window.addEventListener("anur:map-section-action", on);
+    window.addEventListener("anur:run-action", on);
+    return () => {
+      window.removeEventListener("anur:map-section-action", on);
+      window.removeEventListener("anur:run-action", on);
+    };
+  }, []);
+  // Start a new thread from a box's card on the map: a deliberate ask, so the
+  // panel opens for it, as Anur's mark opens it (selecting a box alone doesn't).
+  useEffect(() => {
+    const on = () => {
+      thinkOn(null);
+    };
+    window.addEventListener("anur:map-new-thread", on);
+    return () => {
+      window.removeEventListener("anur:map-new-thread", on);
+    };
+  }, [thinkOn]);
   /** The ◆ in the tab bar: Think on the whole space, ready to ask. */
   const ask = useCallback(() => {
     window.dispatchEvent(new CustomEvent(SCOPE_EVENT, { detail: { scope: "folder" } }));
     thinkOn(null);
   }, [thinkOn]);
   /**
+   * The page's sections as its text is now, for an edit made on the map: the
+   * map's tree can be a moment behind the last edit, and its ranges with it.
+   */
+  const sectionsAsTyped = useCallback(() => {
+    const v = view.current;
+    if (!v || !sections) return null;
+    return asTyped(v, sections, doc?.path.split("/").pop() ?? "");
+  }, [sections, doc]);
+  /**
    * A section added on the map: a heading one level under `parent`, after
-   * everything already under it. Returns its heading path.
+   * everything already under it, or just after or before the sibling `by`
+   * names. Returns its heading path.
    */
   const addSection = useCallback(
-    (parent: number, name: string): string[] | null => {
-      const v = view.current;
-      const p = sections?.sections[parent];
-      if (!v || !p) return null;
-      const sibling = p.children.map((c) => sections.sections[c]).find(Boolean);
-      const level = sibling ? sibling.level : Math.max(2, p.level + 1);
-      // Markdown has six heading levels: under a sixth, a heading would land beside it.
-      if (level > 6) return null;
-      const at = p.subtreeRange.to;
-      const before = v.state.doc.sliceString(Math.max(0, at - 2), at);
-      const lead =
-        at === 0 ? "" : before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
-      const tail = at < v.state.doc.length ? "\n\n" : "\n";
-      const insert = `${lead}${"#".repeat(level)} ${name}${tail}`;
-      v.dispatch({ changes: { from: at, insert }, userEvent: "input.map" });
-      return [...p.path, name];
+    (parent: number, name: string, by?: { sibling: number; before: boolean }): string[] | null => {
+      const fresh = sectionsAsTyped();
+      return fresh && addBox(fresh, parent, name, by);
     },
-    [sections],
+    [sectionsAsTyped],
   );
   // Back from the map, the page opens at the section picked there.
   const lastView = useRef(centerView);
+  /** A tab returned to on the Page from one on the map: not a switch of view, so nothing jumps. */
+  const backOnPage = useRef(false);
   useEffect(() => {
     const was = lastView.current;
     lastView.current = centerView;
@@ -911,6 +1116,10 @@ export function App() {
       return;
     }
     if (was !== "map" || centerView !== "page") return;
+    if (backOnPage.current) {
+      backOnPage.current = false;
+      return;
+    }
     // After the page is shown again: a hidden editor can't scroll.
     requestAnimationFrame(() => {
       jumpTo(cursorSection);
@@ -943,23 +1152,9 @@ export function App() {
    */
   const renameSection = useCallback(
     (index: number, name: string) => {
-      const v = view.current;
-      const s = sections?.sections[index];
-      if (!v || !s) return;
-      const clean = name.replace(/\s+/g, " ").trim();
-      if (!s.headingRange) {
-        // A doc with no title yet: the name becomes its first line.
-        v.dispatch({ changes: { from: 0, insert: `# ${clean}\n\n` }, userEvent: "input.map" });
-      } else {
-        const line = v.state.doc.sliceString(s.headingRange.from, s.headingRange.to);
-        const m = /^(\s{0,3}#{1,6}[ \t]+)(.*?)([ \t]+#+[ \t]*)?$/.exec(line.replace(/\n$/, ""));
-        if (!m) return;
-        const from = s.headingRange.from + (m[1]?.length ?? 0);
-        v.dispatch({
-          changes: { from, to: from + (m[2]?.length ?? 0), insert: clean },
-          userEvent: "input.map",
-        });
-      }
+      const fresh = sectionsAsTyped();
+      const clean = fresh && renameBox(fresh, index, name);
+      if (clean === null) return;
       if (index !== 0 || !selected || !fileActions || !folder) return;
       const to = renamed(selected, clean.replace(/[*?"<>|#^[\]]/g, " "), false);
       if (!to || to === selected) return;
@@ -974,20 +1169,51 @@ export function App() {
       }
       void fileActions.move([{ from: selected, to }]);
     },
-    [sections, selected, fileActions, folder, tell],
+    [sectionsAsTyped, selected, fileActions, folder, tell],
   );
-  const deleteSection = useCallback(
-    (index: number) => {
-      const v = view.current;
-      const s = sections?.sections[index];
-      if (!v || !s?.headingRange || index === 0) return false;
-      v.dispatch({
-        changes: { from: s.headingRange.from, to: s.subtreeRange.to },
-        userEvent: "delete.map",
-      });
-      return true;
+  /** A section reordered on the map: its text moves among its siblings, as one undoable edit. */
+  const moveSection = useCallback(
+    (index: number, place: { before: number | null; after: number | null }) => {
+      const fresh = sectionsAsTyped();
+      if (fresh) moveBox(fresh, index, place);
     },
-    [sections],
+    [sectionsAsTyped],
+  );
+  /** A section moved under another on the map, with everything under it: one edit, so one undo. */
+  const moveSectionUnder = useCallback(
+    (
+      index: number,
+      parent: number,
+      place?: { before: number | null; after: number | null },
+    ): string | null => {
+      const fresh = sectionsAsTyped();
+      return fresh ? moveBoxUnder(fresh, index, parent, place) : GONE;
+    },
+    [sectionsAsTyped],
+  );
+  /** A section with everything under it, as Markdown, for the clipboard. */
+  const copySection = useCallback(
+    (index: number): string => {
+      const fresh = sectionsAsTyped();
+      return fresh ? copyBox(fresh, index) : "";
+    },
+    [sectionsAsTyped],
+  );
+  /** Markdown or text pasted on the map, under the section at `parent`. */
+  const pasteSection = useCallback(
+    (parent: number, md: string): string | null => {
+      const fresh = sectionsAsTyped();
+      return fresh ? pasteBox(fresh, parent, md) : GONE;
+    },
+    [sectionsAsTyped],
+  );
+  /** A section deleted on the map with everything under it, as one undoable edit. */
+  const deleteSection = useCallback(
+    (index: number): "deleted" | "failed" => {
+      const fresh = sectionsAsTyped();
+      return fresh ? deleteBox(fresh, index) : "failed";
+    },
+    [sectionsAsTyped],
   );
   const undoOnPage = useCallback(() => {
     if (view.current) undoEdit(view.current);
@@ -995,8 +1221,17 @@ export function App() {
   const redoOnPage = useCallback(() => {
     if (view.current) redoEdit(view.current);
   }, []);
+  const undoNow = useRef(undoOnPage);
+  const redoNow = useRef(redoOnPage);
   /** The open doc's threads and their tokens, for the status bar (4.10). */
-  const [docThreads, setDocThreads] = useState<{ count: number; tokens: number } | null>(null);
+  const [docThreads, setDocThreads] = useState<{
+    count: number;
+    tokens: number;
+    running: boolean;
+    /** An agent has answered here, so the tour can start. */
+    answered: boolean;
+    options: boolean;
+  } | null>(null);
   const docPathNow = doc && sections ? doc.path : null;
   useEffect(() => {
     setDocThreads(null);
@@ -1008,6 +1243,11 @@ export function App() {
         const open = r.threads.filter((t) => !t.closed);
         setDocThreads({
           count: open.length,
+          running: r.threads.some((t) => t.busy),
+          answered: r.threads.some((t) =>
+            t.items.some((i) => i.kind === "message" && i.role === "agent"),
+          ),
+          options: r.threads.some((t) => t.items.some((i) => i.kind === "options")),
           tokens: r.threads.reduce((sum, t) => sum + (t.tokens?.used ?? 0), 0),
         });
       });
@@ -1028,31 +1268,128 @@ export function App() {
     const want = headingKey(pendingHeading.heading);
     const index = sections.sections.findIndex((s) => headingKey(s.path.at(-1) ?? "") === want);
     setPendingHeading(null);
-    if (index >= 0) jumpTo(index);
-  }, [pendingHeading, doc, sections, jumpTo]);
+    if (index < 0) return;
+    if (centerNow.current === "map") {
+      pickOnMap(index);
+      markedAt.current = Date.now();
+      setShowBox({ path: doc.path, index, n: Date.now() });
+    } else jumpTo(index);
+  }, [pendingHeading, doc, sections, jumpTo, pickOnMap]);
   // Each doc reopens where it was left: its Page or Map and its section (per space, this device).
   // A link's heading or a search hit asks for a place of its own and wins.
   const placedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!doc || !sections || !folderPath || placedFor.current === doc.path) return;
     placedFor.current = doc.path;
+    const linked = linkedAt.current?.path === doc.path ? linkedAt.current.view : null;
+    linkedAt.current = null;
+    if (linked) setCenterView(linked);
     if (pendingHeading?.path === doc.path || pendingLine?.path === doc.path) return;
+    // A bookmark keeps the view it was clicked in; a box's is its own place too.
+    const marked = bookmarkAt?.mark.path === doc.path ? bookmarkAt : null;
+    const asked = marked?.view ?? linked;
+    if (marked) {
+      setCenterView(marked.view);
+      if (marked.mark.box) return;
+    }
     const place = loadPlace(window.localStorage, folderPath, doc.path);
     if (!place) {
       // Made on a blank page or map: it stays in the view it was made in.
-      setCenterView(madeIn.current?.path === doc.path ? madeIn.current.view : docView);
+      if (!asked) setCenterView(madeIn.current?.path === doc.path ? madeIn.current.view : docView);
       return;
     }
-    setCenterView(place.view);
+    const shownIn = asked ?? place.view;
+    setCenterView(shownIn);
+    // Left in this tab: the page puts back its own scroll and cursor, so no heading is jumped to.
+    const returned = !marked && shownIn === "page" && savedViews.current.has(viewKey);
+    backOnPage.current = returned && centerNow.current === "map";
     const index = sectionIndexOf(sections.sections, place.section);
     if (index < 0) return;
     setCursorSection(index);
     setOutlineAt(index);
-    if (place.view === "page")
+    if (shownIn === "page" && !returned)
       requestAnimationFrame(() => {
         jumpTo(index);
       });
-  }, [doc, sections, folderPath, pendingHeading, pendingLine, jumpTo, docView]);
+  }, [
+    doc,
+    sections,
+    folderPath,
+    pendingHeading,
+    pendingLine,
+    bookmarkAt,
+    jumpTo,
+    docView,
+    viewKey,
+  ]);
+  // A bookmark's doc is up: its box selected on the map, or at the top of the page.
+  useEffect(() => {
+    if (!bookmarkAt || !sections || doc?.path !== bookmarkAt.mark.path) return;
+    const { mark, view: shownIn, n } = bookmarkAt;
+    const box = mark.box;
+    if (!box) {
+      setBookmarkAt(null);
+      return;
+    }
+    let current = true;
+    void anur.call("map:read", { path: mark.path, text: docText() }).then(({ ids }) => {
+      if (!current) return;
+      setBookmarkAt(null);
+      const index = boxIndex(box, sections.sections, ids);
+      if (index < 0) {
+        tell(`“${box.path.at(-1) ?? "That box"}” isn't in this doc any more.`);
+        return;
+      }
+      pickOnMap(index);
+      markedAt.current = Date.now();
+      if (shownIn === "map") setShowBox({ path: mark.path, index, n });
+      else
+        requestAnimationFrame(() => {
+          jumpTo(index);
+        });
+    });
+    return () => {
+      current = false;
+    };
+  }, [bookmarkAt, sections, doc, docText, pickOnMap, jumpTo, tell]);
+  // A bookmarked box renamed: its bookmark takes the new name.
+  useEffect(() => {
+    if (!doc || !sections || !folderPath) return;
+    const { path } = doc;
+    let current = true;
+    const t = window.setTimeout(() => {
+      const raw = window.localStorage.getItem(bookmarksKey(folderPath));
+      if (!parseBookmarks(raw).some((b) => b.path === path && b.box)) return;
+      void anur.call("map:read", { path, text: docText() }).then(({ ids }) => {
+        if (current)
+          bookmarks.change(folderPath, (list) => refreshed(list, path, sections.sections, ids));
+      });
+    }, 1000);
+    return () => {
+      current = false;
+      window.clearTimeout(t);
+    };
+  }, [doc, sections, folderPath, docText]);
+  /** What a box's right-click menu adds on the Mac: its bookmark. */
+  const boxMenuExtras = useCallback(
+    (index: number, id: string | null): BoxMenuExtras | null => {
+      const at = sections?.sections[index];
+      if (!folderPath || !doc || !at) return null;
+      const mark: Bookmark = { path: doc.path, box: index === 0 ? null : { id, path: at.path } };
+      const label = bookmarks.has(folderPath, mark)
+        ? "Remove bookmark"
+        : index === 0
+          ? "Bookmark this doc"
+          : "Bookmark this box";
+      return {
+        items: [{ id: "bookmark", label, key: "CmdOrCtrl+D" }],
+        pick: (picked) => {
+          if (picked === "bookmark") bookmarks.toggle(folderPath, mark);
+        },
+      };
+    },
+    [folderPath, doc, sections],
+  );
   useEffect(() => {
     if (!doc || !sections || !folderPath || placedFor.current !== doc.path) return;
     const section = sections.sections[outlineAt]?.path;
@@ -1078,11 +1415,12 @@ export function App() {
   // Map first, the files panel starts closed so the map has the room; opened, it stays.
   const [open, setOpen] = useState(() => {
     const o = loadOpen(window.localStorage);
-    return loadDocView(window.localStorage) === "map" ? { ...o, left: false } : o;
+    return loadDocView(window.localStorage, folderPath) === "map" ? { ...o, left: false } : o;
   });
   const docReady = doc !== null && sections !== null;
-  // The tour starts once, the first time a doc is open, unless it's been seen.
+  // The tour waits from the first doc until each tip's target is there, once, unless seen.
   useEffect(() => {
+    if (docReady) setSpaceNotice((said) => (said === TOUR_NEEDS_MAP ? null : said));
     if (!docReady || tourChecked.current) return;
     tourChecked.current = true;
     void anur.call("tour:status", {}).then((t) => {
@@ -1090,14 +1428,21 @@ export function App() {
     });
   }, [docReady]);
   useEffect(() => {
-    if (tourAsked > 0 && docReady) setTourStep(0);
+    if (tourAsked === 0) return;
+    if (docReady) replayTour();
+    // Above the map: the files panel, where `tell` speaks, is shut at first.
+    else setSpaceNotice(TOUR_NEEDS_MAP);
     // Only a new ask: a doc opening later doesn't start it.
   }, [tourAsked]);
-  // Each step shows its part: the view it needs, and its side panel open.
+  /** Shown again from Settings or Help, so it points at something whatever is open. */
+  const [tourReplay, setTourReplay] = useState(false);
+  /** A tip is on screen, rather than waiting for what it points at. */
+  const [tipShown, setTipShown] = useState(false);
+  // Each step opens the panel it points into; only the tour shown again changes the view.
   useEffect(() => {
     const s = tourStep === null ? null : TOUR[tourStep];
     if (!s) return;
-    setCenterView(s.view);
+    if (tourReplay && s.view) setCenterView(s.view);
     const side = s.panel;
     if (side)
       setOpen((o) => {
@@ -1106,85 +1451,106 @@ export function App() {
         saveOpen(window.localStorage, next);
         return next;
       });
-  }, [tourStep]);
+  }, [tourStep, tourReplay]);
+  const replayTour = useCallback(() => {
+    setTourReplay(true);
+    setTourStep(0);
+  }, []);
   const endTour = useCallback(() => {
     setTourStep(null);
-    // Back to the view picked in Settings, where the person works.
-    setCenterView(loadDocView(window.localStorage));
+    setTourReplay(false);
     void anur.call("tour:done", {});
   }, []);
-  /** The files panel floating over the page while hovered, when it isn't docked. */
-  const [peek, setPeek] = useState<"off" | "on" | "leaving">("off");
-  const peekHover = useRef(false);
-  const peekHold = useRef(false);
-  const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const peekCheck = useCallback(() => {
-    clearTimeout(peekTimer.current);
-    if (peekHover.current) {
-      setPeek("on");
-      return;
-    }
-    if (peekHold.current) return;
-    // A moment's grace, so passing over the edge doesn't flicker it.
-    const close = () => {
-      // Renaming in the panel: it stays until the typing ends.
-      const at = document.activeElement;
-      if (at?.closest(".left-sidebar.peek") && at.matches("input, textarea")) {
-        peekTimer.current = setTimeout(close, 300);
-        return;
-      }
-      // It slides away, then goes; a hover meanwhile brings it back.
-      setPeek("leaving");
-      peekTimer.current = setTimeout(() => {
-        setPeek("off");
-      }, 180);
-    };
-    peekTimer.current = setTimeout(close, 300);
-  }, []);
-  const onPeekHover = useCallback(
-    (over: boolean) => {
-      peekHover.current = over;
-      peekCheck();
-    },
-    [peekCheck],
-  );
-  const onPeekHold = useCallback(
-    (hold: boolean) => {
-      peekHold.current = hold;
-      peekCheck();
-    },
-    [peekCheck],
-  );
-  const toggle = useCallback((side: Side) => {
-    if (side === "left") {
-      clearTimeout(peekTimer.current);
-      peekHover.current = false;
-      peekHold.current = false;
-      setPeek("off");
-    }
-    setOpen((o) => {
-      const next = { ...o, [side]: !o[side] };
-      saveOpen(window.localStorage, next);
-      return next;
-    });
-  }, []);
+  /** The new map, until its first answer is in and the agent has named it. */
+  const [naming, setNaming] = useState<
+    readonly { path: string; prompt: string; thread: string; startedAs: string }[]
+  >([]);
+  // Every blank tab can start one, so several can be waiting.
+  const namingNow = useRef(naming);
+  namingNow.current = naming;
+  // Its name lands once the turn is over: a file renamed mid-turn would take the agent's edits
+  // to the old name. A name the person gave it meanwhile stays.
+  const nameIt = useRef<(thread: string, title: string) => void>(() => undefined);
+  nameIt.current = (thread, title) => {
+    const waiting = naming.find((n) => n.thread === thread);
+    if (!waiting || !folder || !fileActions) return;
+    setNaming((all) => all.filter((n) => n.thread !== thread));
+    const { path, prompt, startedAs } = waiting;
+    if (!folder.docs.includes(path)) return;
+    const others = folder.docs.filter((d) => d !== path);
+    const to = newDocPath(others, null, mapName(prompt, { title }, startedAs));
+    if (to === path) return;
+    // It opens under its new name as it was: its thread, and the view.
+    saveOpenThread(window.localStorage, to, thread);
+    madeIn.current = { path: to, view: path === selected ? centerNow.current : "map" };
+    void fileActions.move([{ from: path, to }]);
+  };
   useEffect(() => {
-    if (peek !== "on") return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      peekHover.current = false;
-      peekHold.current = false;
-      clearTimeout(peekTimer.current);
-      setPeek("leaving");
-      peekTimer.current = setTimeout(() => {
-        setPeek("off");
-      }, 180);
-    };
-    window.addEventListener("keydown", onKey);
+    const timers = new Map<string, number>();
+    const off = anur.on("thread:event", (e) => {
+      if (e.kind !== "thread") return;
+      const { id, title, busy } = e.thread;
+      window.clearTimeout(timers.get(id));
+      if (busy || !namingNow.current.some((n) => n.thread === id)) return;
+      // A moment for the turn's last edit to land.
+      timers.set(
+        id,
+        window.setTimeout(() => {
+          nameIt.current(id, title);
+        }, NAME_AFTER_MS),
+      );
+    });
     return () => {
-      window.removeEventListener("keydown", onKey);
+      off();
+      for (const t of timers.values()) window.clearTimeout(t);
     };
-  }, [peek]);
+  }, []);
+  // The question's map is up: its thread starts on the title, and shows.
+  useEffect(() => {
+    if (!askFirst || !sections || doc?.path !== askFirst.path) return;
+    const root = sections.sections[0];
+    if (!root) return;
+    const { path, question, agent, options } = askFirst;
+    setAskFirst(null);
+    void anur
+      .call("thread:start", {
+        path,
+        text: docText(),
+        section: { index: root.index, path: root.path },
+        message: question,
+        agent,
+        options: options.map((o) => ({ id: o.id, value: o.current })),
+      })
+      .then((r) => {
+        if (r.kind === "refused") {
+          tell(r.reason);
+          return;
+        }
+        const next = { path, prompt: question, thread: r.thread.id, startedAs: r.thread.title };
+        setNaming((all) => [...all, next]);
+        window.dispatchEvent(
+          new CustomEvent("anur:open-thread", { detail: { thread: r.thread.id } }),
+        );
+      });
+  }, [askFirst, sections, doc, docText, tell]);
+  /** Each panel floating over the page while hovered, when it isn't docked. */
+  const leftPeek = usePeek(".left-sidebar.peek");
+  const rightPeek = usePeek(".right-sidebar.peek");
+  const peek = leftPeek.state;
+  const { reset: resetLeftPeek } = leftPeek;
+  const { reset: resetRightPeek } = rightPeek;
+  const toggle = useCallback(
+    (side: Side) => {
+      if (side === "left") resetLeftPeek();
+      else resetRightPeek();
+      setOpen((o) => {
+        const next = { ...o, [side]: !o[side] };
+        saveOpen(window.localStorage, next);
+        return next;
+      });
+    },
+    [resetLeftPeek, resetRightPeek],
+  );
   /**
    * A thread to open in Think, as "Keep discussing" on a preview asks. Held
    * here, so it reaches Think however the panel was showing when it came.
@@ -1202,6 +1568,17 @@ export function App() {
       });
     };
     window.addEventListener("anur:open-thread", onThread);
+    // ⌘-click on a box: the panel opens on its chats.
+    const onPanel = (e: Event) => {
+      (e as CustomEvent<{ handled: boolean }>).detail.handled = true;
+      setOpen((o) => {
+        if (o.right) return o;
+        const next = { ...o, right: true };
+        saveOpen(window.localStorage, next);
+        return next;
+      });
+    };
+    window.addEventListener("anur:open-panel", onPanel);
     // From the map: show the page, then show the edit there once the page can scroll.
     const toPage = (e: Event) => {
       if (centerNow.current !== "map") return;
@@ -1214,6 +1591,7 @@ export function App() {
     window.addEventListener("anur:show-preview", toPage);
     return () => {
       window.removeEventListener("anur:open-thread", onThread);
+      window.removeEventListener("anur:open-panel", onPanel);
       window.removeEventListener("anur:show-preview", toPage);
     };
   }, []);
@@ -1249,6 +1627,14 @@ export function App() {
     };
   }, []);
   const wholeFolder = !!folder && (scope === "folder" || !doc || !sections);
+  // The tabs show whenever a map is in view, whatever the chat below them is about:
+  // Style marks the boxes picked on the map, so a chat on the whole space keeps it
+  // (Duy, 2026-11-24, with the switch on and no Style tab).
+  const styleShown = onMap && !!doc && !!sections;
+  // The map finds the Style tab's slot when it shows, and fills it.
+  useEffect(() => {
+    window.dispatchEvent(new Event("anur:panel-tab"));
+  }, [panelTab, styleShown]);
   const folderText = useMemo(
     () => (folder ? folderDocText(folder.name, folder.docs) : ""),
     [folder],
@@ -1296,13 +1682,28 @@ export function App() {
     };
     window.addEventListener("keydown", onNavKey);
     const offCommand = anur.on("app:command", ({ command }) => {
-      if (command === "tab-new") setTabs((t) => newTab(t));
+      if (command === "tab-new") addTabNow.current();
       else if (command === "tab-close") setTabs((t) => (t.active ? close(t, t.active) : t));
       else if (command === "back") setTabs(back);
       else if (command === "forward") setTabs(forward);
       else if (command === "tour") setTourAsked((n) => n + 1);
+      else if (command === "report-bug") setReporting(true);
+      else if (command.startsWith("map-"))
+        window.dispatchEvent(new CustomEvent("anur:map-key", { detail: command }));
       else if (command === "updates") setSettings("general");
-      else setTabs((t) => cycle(t, command === "tab-next" ? 1 : -1));
+      // The map when it's shown, else the whole doc.
+      else if (command === "print") {
+        const title = document.title || "Anur";
+        const asked =
+          centerNow.current === "map"
+            ? printNow({ kind: "map" }, title)
+            : view.current
+              ? printNow({ kind: "page", text: view.current.state.doc.toString() }, title)
+              : null;
+        void asked?.then((why) => {
+          if (why) tell(why);
+        });
+      } else setTabs((t) => cycle(t, command === "tab-next" ? 1 : -1));
     });
     return () => {
       window.removeEventListener("keydown", onNavKey);
@@ -1335,13 +1736,102 @@ export function App() {
     setMakeDoc((n) => n + 1);
   }, []);
 
+  /** Goes to a match in the view showing: the first from the selected section, or the next or previous. */
+  const foundAt = useRef(-1);
+  const runFind = (query: string, go: "start" | 1 | -1) => {
+    if (!doc || !sections) return;
+    if (centerNow.current === "map") {
+      const hits = mapMatches(sections, docText(), query);
+      const at = stepHit(hits, foundAt.current, go, cursorSection);
+      foundAt.current = at;
+      setFound({ count: hits.length, at });
+      const hit = hits[at];
+      if (hit) {
+        pickOnMap(hit.index);
+        setShowBox({ path: doc.path, index: hit.index, n: Date.now() });
+      }
+    } else if (view.current) {
+      const r = findOnPage(view.current, query, go);
+      foundAt.current = r.at;
+      setFound(r);
+    }
+  };
+  const findingNow = useRef(finding);
+  findingNow.current = finding;
+  const stepFindNow = useRef<(dir: 1 | -1) => void>(() => undefined);
+  stepFindNow.current = (dir) => {
+    if (finding?.query) runFind(finding.query, dir);
+  };
+  // A new word, or the other view: from the selected section again.
+  useEffect(() => {
+    if (!finding) return;
+    foundAt.current = -1;
+    if (finding.query) runFind(finding.query, "start");
+    else {
+      setFound({ count: 0, at: -1 });
+      endFind(view.current);
+    }
+  }, [finding?.query, centerView, doc?.path, sections === null]);
+  const closeFind = () => {
+    setFinding(null);
+    setFound({ count: 0, at: -1 });
+    endFind(view.current);
+    if (centerNow.current !== "map") view.current?.focus();
+  };
+  /** The map's matches, ringed, tagged or faded there. */
+  const mapFind = useMemo(() => {
+    if (!finding?.query || centerView !== "map" || !sections) return null;
+    const hits = mapMatches(sections, docText(), finding.query);
+    return {
+      query: finding.query,
+      hits: new Map(hits.map((h) => [h.index, h.kind] as const)),
+      current: hits[found.at]?.index ?? null,
+    };
+  }, [finding?.query, centerView, sections, found.at, docText]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // The page takes ⌘K first when text is selected, to make a link.
       if (e.defaultPrevented) return;
+      // ⌘Z anywhere that has no undo of its own, such as just after Add in Think:
+      // the doc's undo, which holds that Add. Text fields and the map keep theirs.
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") {
+        const el = e.target instanceof Element ? e.target : null;
+        if (!el?.closest("input, textarea, select, [contenteditable], .map")) {
+          e.preventDefault();
+          if (e.shiftKey) redoNow.current();
+          else undoNow.current();
+          return;
+        }
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
         setSettings((s) => (s ? null : "general"));
+      }
+      // ⌘F: find in this doc, starting from the words selected on the page.
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        const sel = view.current?.state.selection.main;
+        const picked =
+          sel && !sel.empty && centerNow.current !== "map"
+            ? (view.current?.state.sliceDoc(sel.from, sel.to) ?? "")
+            : "";
+        setFinding((f) => ({
+          query: picked && !picked.includes("\n") ? picked : (f?.query ?? ""),
+          asked: (f?.asked ?? 0) + 1,
+        }));
+        return;
+      }
+      // ⌘G and ⇧⌘G step through the matches, as in Safari and Chrome.
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        e.key.toLowerCase() === "g" &&
+        findingNow.current
+      ) {
+        e.preventDefault();
+        stepFindNow.current(e.shiftKey ? -1 : 1);
+        return;
       }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
@@ -1358,7 +1848,8 @@ export function App() {
       // ⌘\ hides or shows the files panel, ⌥⌘\ the section panel.
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.code === "Backslash") {
         e.preventDefault();
-        toggle(e.altKey ? "right" : "left");
+        if (e.altKey) toggleRightNow.current();
+        else toggle("left");
       }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "m") {
         e.preventDefault();
@@ -1375,38 +1866,94 @@ export function App() {
     };
   }, [toggle]);
 
+  /** A tab, as the question keeps its state by. */
+  const blankKey = `${folderPath ?? ""}|${tabs.active ?? ""}`;
+  /** Tabs where Map it myself was pressed: the empty map, ready for its name. */
+  const [byHand, setByHand] = useState<ReadonlySet<string>>(new Set());
+  /** A blank tab whose panel was asked for, by the rail or Ask about the whole space. */
+  const [panelAt, setPanelAt] = useState<string | null>(null);
+  // Every blank tab asks, with no panel beside it unless asked for.
+  const asking = folder?.mode === "writable" && !selected && !opening && !byHand.has(blankKey);
+  const rightOpen = asking ? panelAt === blankKey : open.right;
+  const toggleRight = () => {
+    if (!asking) {
+      toggle("right");
+      return;
+    }
+    resetRightPeek();
+    setPanelAt((at) => (at === blankKey ? null : blankKey));
+  };
+  toggleRightNow.current = toggleRight;
+  const askSpace = () => {
+    if (asking) setPanelAt(blankKey);
+    ask();
+  };
+  const addTab = () => {
+    const from = `blank:${blankKey}`;
+    const draft = loadDraft(window.localStorage, from);
+    const hand = byHand.has(blankKey);
+    if (tabs.active || selected || (!hand && !draft)) {
+      setTabs((t) => newTab(t));
+      return;
+    }
+    // The space's first screen has no tab: what's on it gets one, to come back to.
+    const kept = newTab(tabs);
+    const to = `${folderPath ?? ""}|${kept.active ?? ""}`;
+    saveDraft(window.localStorage, `blank:${to}`, draft);
+    saveDraft(window.localStorage, from, "");
+    if (hand) setByHand((all) => new Set([...[...all].filter((k) => k !== blankKey), to]));
+    setTabs(newTab(kept));
+  };
+  addTabNow.current = addTab;
+  const mapByHand = () => {
+    setByHand((all) => new Set([...all, blankKey]));
+    setPanelAt(null);
+    setCenterView("map");
+    welcomeDone(window.localStorage);
+    setWelcome(false);
+  };
+  useEffect(() => {
+    // With every tab closed again, the space asks again.
+    if (!selected) return;
+    const none = `${folderPath ?? ""}|`;
+    setByHand((all) => (all.has(none) ? new Set([...all].filter((k) => k !== none)) : all));
+  }, [selected, folderPath]);
+  useEffect(() => {
+    // A doc opened, the new map's included: the welcome is over.
+    if (!welcome || !selected || selected === SYSTEM_TAB || taskIdOf(selected)) return;
+    welcomeDone(window.localStorage);
+    setWelcome(false);
+  }, [welcome, selected]);
   return (
     <div
       className="shell"
       style={{
         // No space open: no files or Think to show, so neither panel takes room.
-        gridTemplateColumns: `48px ${String(open.left && folder ? widths.left : 0)}px minmax(0, 1fr) ${String(open.right && folder ? widths.right : 0)}px`,
+        gridTemplateColumns: `48px ${String(open.left && folder ? widths.left : 0)}px minmax(0, 1fr) ${String(rightOpen && folder ? widths.right - RAIL : 0)}px ${folder ? `${String(RAIL)}px` : "0"}`,
       }}
     >
       <TabBar
-        open={open}
-        onToggle={toggle}
         tabs={tabs}
         onChange={setTabs}
         onSelectTab={(id) => {
           setTabs((t) => select(t, id));
           setReveal((n) => n + 1);
         }}
-        onNewTab={() => {
-          setTabs((t) => newTab(t));
-        }}
+        onNewTab={addTab}
         onListTabs={listTabs}
         view={
           selected === SYSTEM_TAB
             ? "map"
-            : (doc && sections) || (!selected && folder?.mode === "writable")
-              ? centerView
-              : null
+            : asking
+              ? null
+              : (doc && sections) || (!selected && folder?.mode === "writable")
+                ? centerView
+                : null
         }
         mapOnly={selected === SYSTEM_TAB}
         space={folder !== null}
         onView={setCenterView}
-        onAsk={folder ? ask : null}
+        panel={folder ? { open: rightOpen, onToggle: toggleRight } : null}
       />
       <Ribbon
         files={folder !== null}
@@ -1415,7 +1962,6 @@ export function App() {
         onFiles={() => {
           toggle("left");
         }}
-        onFilesHover={onPeekHover}
         searchOpen={paletteOpen}
         onSearch={() => {
           setPaletteOpen((o) => !o);
@@ -1425,6 +1971,10 @@ export function App() {
         }}
         onPlugins={() => {
           setSettings("core");
+        }}
+        onReport={() => {
+          // Through main, which takes the window's screenshot before the dialog draws.
+          void anur.call("report:open", {});
         }}
       />
       <LeftSidebar
@@ -1457,8 +2007,8 @@ export function App() {
             ? {
                 width: widths.left,
                 leaving: peek === "leaving",
-                onHover: onPeekHover,
-                onHold: onPeekHold,
+                onHover: leftPeek.onHover,
+                onHold: leftPeek.onHold,
               }
             : null
         }
@@ -1466,11 +2016,26 @@ export function App() {
         actions={fileActions}
         notice={fileNotice}
         makeDoc={makeDoc}
-        outline={<OutlinePanel sections={sections} current={outlineAt} onJump={jumpTo} />}
+        // The map shows the sections itself: the outline is for the page.
+        outline={
+          centerView === "map" ? null : (
+            <OutlinePanel sections={sections} current={outlineAt} onJump={jumpTo} />
+          )
+        }
       />
       <Center
         folder={shown}
         selected={selected}
+        preview={
+          centerView === "page" && doc && doc.path === selected && doc.mode !== "plain-text"
+            ? {
+                source,
+                onToggle: () => {
+                  setSource((s) => !s);
+                },
+              }
+            : null
+        }
         page={
           // Only the doc the tab shows: after a rename the old one mustn't mount for a moment.
           selected === SYSTEM_TAB ? (
@@ -1515,16 +2080,35 @@ export function App() {
               onAddSection={addSection}
               onDelete={deleteSection}
               onRename={renameSection}
+              onMoveSection={moveSection}
+              onMoveUnder={moveSectionUnder}
+              onCopyBranch={copySection}
+              onPasteBranch={pasteSection}
+              page={pageView}
+              onOpenLink={openLinkInSection}
+              notify={tell}
               onUndo={undoOnPage}
               onRedo={redoOnPage}
               writable={folder?.mode === "writable" && doc.mode === "editable"}
               docs={folder?.docs ?? []}
               childOnOpen={childFor === doc.path}
+              onMenu={showMore}
+              boxMenuExtras={boxMenuExtras}
+              find={mapFind}
+              show={showBox?.path === doc.path ? showBox : null}
             />
           ) : centerView === "map" && selected && /\.md$/i.test(selected) ? (
             // While a doc's sections are read, or the doc is moved or renamed, an
             // empty map, so neither the page nor "Pick a doc" shows through.
             <div className="map" aria-hidden="true" />
+          ) : asking ? (
+            <FirstQuestion
+              key={blankKey}
+              draftKey={`blank:${blankKey}`}
+              first={welcome}
+              onByHand={mapByHand}
+              onAsk={askQuestion}
+            />
           ) : !selected && folder?.mode === "writable" && !opening ? (
             // A new tab is blank in the view the person is in.
             centerView === "map" ? (
@@ -1538,6 +2122,23 @@ export function App() {
         docNote={doc?.note ?? null}
         docError={docError ?? save.detail}
         spaceNotice={spaceNotice}
+        overlay={
+          finding && doc && doc.path === selected ? (
+            <FindBar
+              query={finding.query}
+              count={found.count}
+              at={found.at}
+              asked={finding.asked}
+              onQuery={(query) => {
+                setFinding((f) => (f ? { ...f, query } : f));
+              }}
+              onStep={(dir) => {
+                if (finding.query) runFind(finding.query, dir);
+              }}
+              onClose={closeFind}
+            />
+          ) : null
+        }
         spaceOpening={spaceOpening}
         openOnMap={docView === "map"}
         onOpenFolder={openFolder}
@@ -1561,44 +2162,95 @@ export function App() {
             : null
         }
       />
+      {/* Before the panel, so it hears which agent Think shows from the start. */}
+      {folder ? (
+        <RightRail
+          open={rightOpen}
+          peek={rightPeek.state === "on" && !rightOpen}
+          onToggle={toggleRight}
+          onHover={rightPeek.onHover}
+        />
+      ) : null}
       <RightSidebar
-        hidden={!open.right || !folder}
+        hidden={!(rightOpen || rightPeek.state !== "off") || !folder}
+        peek={
+          !rightOpen && rightPeek.state !== "off"
+            ? {
+                width: widths.right,
+                leaving: rightPeek.state === "leaving",
+                onHover: rightPeek.onHover,
+                onHold: rightPeek.onHold,
+              }
+            : null
+        }
         think={
           selected === SYSTEM_TAB ? (
             // The system's map fills this with recent tasks, a line's calls and its repos.
             <div id="system-panel" className="system-panel" />
           ) : (
-            <Think
-              key={wholeFolder ? "folder" : "doc"}
-              docPath={wholeFolder ? FOLDER_DOC : doc && sections ? doc.path : null}
-              docText={wholeFolder ? () => folderText : docText}
-              tree={wholeFolder ? folderTree : sections}
-              section={
-                wholeFolder
-                  ? (folderTree?.sections[0] ?? null)
-                  : scope === "doc"
-                    ? (sections?.sections[0] ?? null)
-                    : (sections?.sections[cursorSection] ?? sections?.sections[0] ?? null)
-              }
-              writable={folder?.mode === "writable" && (wholeFolder || doc?.mode === "editable")}
-              request={threadRequest}
-              onJump={jumpTo}
-              page={wholeFolder ? () => null : pageView}
-              noun={wholeFolder ? "space" : scope === "doc" ? "doc" : "section"}
-              scope={
-                folder
-                  ? {
-                      value: wholeFolder ? "folder" : scope,
-                      folderName: folder.name,
-                      docName:
-                        doc && sections
-                          ? (doc.path.split("/").pop() ?? doc.path).replace(/\.md$/i, "")
-                          : null,
-                      onChange: setScope,
-                    }
-                  : null
-              }
-            />
+            <>
+              {styleShown ? (
+                <div
+                  className={`panel-tabs${panelTab === "style" ? " style-on" : ""}`}
+                  role="tablist"
+                  aria-label="Panel"
+                >
+                  {(["claude", "style"] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      role="tab"
+                      aria-selected={panelTab === t}
+                      onClick={() => {
+                        setPanelTab(t);
+                      }}
+                    >
+                      {t === "style"
+                        ? "Style"
+                        : shownAgent && shownAgent !== "claude-code"
+                          ? AGENTS[shownAgent].name
+                          : "Claude"}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {styleShown && panelTab === "style" ? (
+                <div id="map-style-panel" role="tabpanel" aria-label="Style" />
+              ) : null}
+              <Think
+                key={wholeFolder ? "folder" : "doc"}
+                space={folder?.path ?? ""}
+                docPath={wholeFolder ? FOLDER_DOC : doc && sections ? doc.path : null}
+                docText={wholeFolder ? () => folderText : docText}
+                tree={wholeFolder ? folderTree : sections}
+                section={
+                  wholeFolder
+                    ? (folderTree?.sections[0] ?? null)
+                    : scope === "doc"
+                      ? (sections?.sections[0] ?? null)
+                      : (sections?.sections[cursorSection] ?? sections?.sections[0] ?? null)
+                }
+                writable={folder?.mode === "writable" && (wholeFolder || doc?.mode === "editable")}
+                request={threadRequest}
+                onJump={jumpTo}
+                page={wholeFolder ? () => null : pageView}
+                noun={wholeFolder ? "space" : scope === "doc" ? "doc" : "section"}
+                view={centerView}
+                scope={
+                  folder
+                    ? {
+                        value: wholeFolder ? "folder" : scope,
+                        folderName: folder.name,
+                        docName:
+                          doc && sections
+                            ? (doc.path.split("/").pop() ?? doc.path).replace(/\.md$/i, "")
+                            : null,
+                        onChange: setScope,
+                      }
+                    : null
+                }
+              />
+            </>
           )
         }
       />
@@ -1607,43 +2259,45 @@ export function App() {
         folder={shown}
         docMode={doc?.mode ?? null}
         saveStatus={doc ? save.status : null}
-        source={source}
-        onToggleSource={() => {
-          setSource((s) => !s);
-        }}
         threads={docThreads}
       />
-      {folder && !open.left ? (
-        <div
-          className="peek-edge"
-          aria-hidden="true"
-          onMouseEnter={() => {
-            onPeekHover(true);
-          }}
-          onMouseLeave={() => {
-            onPeekHover(false);
-          }}
-        />
-      ) : null}
-      {open.left ? (
+      {/* Collapsed, the files stay away until the folder button or ⌘\ brings them back:
+          no hover slides them out over the map or the page (Duy, 2026-11-24). */}
+      {open.left || (folder && peek === "on") ? (
         <Resizer
           side="left"
           width={widths.left}
           offset={48 + widths.left}
           onChange={setWidth("left")}
+          peek={open.left ? null : leftPeek}
         />
       ) : null}
-      {open.right ? (
+      {rightOpen || (folder && rightPeek.state === "on") ? (
         <Resizer
           side="right"
           width={widths.right}
           offset={widths.right}
           onChange={setWidth("right")}
+          peek={rightOpen ? null : rightPeek}
         />
       ) : null}
-      {tourStep !== null ? (
+      {reporting ? (
+        <ReportBug
+          docPath={doc?.path ?? null}
+          docText={docText}
+          onClose={() => {
+            setReporting(false);
+          }}
+        />
+      ) : null}
+      {tourStep !== null && !settings && !paletteOpen ? (
         <Tour
           step={tourStep}
+          replay={tourReplay}
+          // A new map waits for its name too: naming draws it again.
+          running={(docThreads?.running ?? false) || naming.some((n) => n.path === selected)}
+          boxWill={docThreads?.answered === true && !docThreads.options}
+          onShown={setTipShown}
           onStep={(n) => {
             if (n >= TOUR.length) endTour();
             else setTourStep(Math.max(0, n));
@@ -1652,7 +2306,7 @@ export function App() {
         />
       ) : null}
       {/* The offer cards wait until the tour is over. */}
-      {tourStep === null ? <Offers /> : null}
+      {tipShown || (asking && welcome) ? null : <Offers />}
       <CommandPalette
         open={paletteOpen}
         onClose={() => {
@@ -1677,7 +2331,7 @@ export function App() {
               }
             : null
         }
-        onAsk={folder ? ask : null}
+        onAsk={folder ? askSpace : null}
         onSystem={engineeringOn ? openSystem : null}
       />
       {settings ? (
@@ -1691,7 +2345,7 @@ export function App() {
             docReady
               ? () => {
                   closeSettings();
-                  setTourStep(0);
+                  replayTour();
                 }
               : null
           }

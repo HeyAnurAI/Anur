@@ -156,7 +156,7 @@ const TOOLS = [
   {
     name: "anur_offer_options",
     description:
-      "Offer the person two or more alternatives to pick from, instead of listing them in your reply: ways this thread's section could read, or a choice they have to make, such as a date, an approach or a fallback. One call per choice; call it again for another. Each option is a short title and its text in Markdown, without a heading. Anur shows them as cards in the thread and as boxes on the doc's map; the person picks one. Without `heading`, its text replaces the section's text; with `heading`, it goes under a subsection of that name, so a decision gets its own place in the doc. With `several`, they are parts that can all belong, and the person adds any of them as subsections. Don't also edit the doc for options you offer.",
+      "Offer the person two or more alternatives to pick from, instead of listing them in your reply: ways this thread's section could read, or a choice they have to make, such as a date, an approach or a fallback. One call per choice; call it again for another: a question asking two things, such as who to target and what to offer them, is two calls, each with its own heading. Each option is a short title and its text in Markdown, without a heading. Anur shows them as cards in the thread and as boxes on the doc's map; the person keeps any number of them, each as its own subsection under its title, explores any, and skips the rest. With `heading`, the ones kept go under a subsection of that name, so a decision gets its own place in the doc. Don't also edit the doc for options you offer, and don't list them in your reply: the cards show them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -164,11 +164,6 @@ const TOOLS = [
           type: "string",
           description:
             'The decision these choose between, as a short subsection name such as "Launch date", when it is not this section itself. Leave it out when the options are ways this section could read.',
-        },
-        several: {
-          type: "boolean",
-          description:
-            "True when these are parts that can all belong, such as workstreams, tasks or sections of a plan, not alternatives: the person adds any number of them, each as its own subsection under its title. Leave it out for a choice of one.",
         },
         options: {
           type: "array",
@@ -204,7 +199,7 @@ const TOOLS = [
   {
     name: "anur_propose_action",
     description:
-      "Propose a piece of work for the person to run later, instead of doing it now: drafting emails, filing issues, writing a spec, anything a Build would do. It shows on the doc's map as a planned action with ▶ Run; when the person runs it, a Build on its section carries out `what`. Use it when the person is still planning, or asked what you could do, not when they asked you to do it now. One call per action.",
+      "Propose a piece of work for the person to run later, instead of doing it now: drafting emails, filing issues, writing a spec, anything a Build would do. It shows on the doc's map as a numbered step under its section; Execute on the step, or on the section for all its steps in order, starts a Build on the section that carries out `what`. Use it when the person is still planning, or asked what you could do, not when they asked you to do it now. One call per action.",
     inputSchema: {
       type: "object",
       properties: {
@@ -246,6 +241,20 @@ const TOOLS = [
         },
       },
       required: ["path"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "anur_plugin_action",
+    description:
+      "Run an action of a plugin that's on in this folder, as its button in Anur's status bar does: the Git plugin's createRepo (Create private repo on GitHub) or syncNow (Sync now). Your context lists the plugins on here and their actions. Use Git's for anything that puts this folder on GitHub or pushes it: it commits everything, .anur/ included. Tell the person what it answers.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        plugin: { type: "string", description: 'The plugin, such as "git".' },
+        action: { type: "string", description: 'The action, such as "syncNow".' },
+      },
+      required: ["plugin", "action"],
       additionalProperties: false,
     },
   },
@@ -378,6 +387,41 @@ const sectionArg = {
     'The section\'s heading, such as "Retry timing", its path from the title, such as "Plan > Retry timing", or its ID from anur_outline.',
 };
 
+/**
+ * Sections' marks, as the map's Style tab sets them: one row a section, so a
+ * whole map is marked in one call, by anur_set_mark or as anur_create_doc makes it.
+ */
+const marksArg = (section: object, description: string) => ({
+  type: "array",
+  description,
+  minItems: 1,
+  maxItems: 200,
+  items: {
+    type: "object",
+    properties: {
+      section,
+      status: {
+        type: "string",
+        enum: ["none", "pending", "in_progress", "done", "blocked", "cancelled"],
+        description: "The section's status; none clears it.",
+      },
+      owner: {
+        type: "string",
+        description:
+          "The person's handle or name, as the doc's owner property and anur_outline use them; someone new is added by that name, and Anur gives them an icon. An empty string clears it.",
+      },
+      priority: {
+        type: "string",
+        enum: ["none", "one-thing", "high", "medium", "low"],
+        description:
+          "The section's priority, shown as a flag; none clears it. one-thing is the one that matters most.",
+      },
+    },
+    required: ["section"],
+    additionalProperties: false,
+  },
+});
+
 /** The tools an agent in the person's own terminal gets (6.5 to 6.9). */
 const TERMINAL_TOOLS = [
   {
@@ -400,11 +444,28 @@ const TERMINAL_TOOLS = [
   {
     name: "anur_outline",
     description:
-      "A doc's headings, as a tree, each with its section ID and how many threads it has in Anur.",
+      "A doc's headings, as a tree, each with its section ID, how many threads it has in Anur, and its status, owner and priority when set.",
     inputSchema: {
       type: "object",
       properties: { doc: docArg },
       required: ["doc"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "anur_set_mark",
+    description:
+      "Set sections' status, owner or priority, as the map shows them as icons on each box: every section you're marking in one call. anur_outline lists each section's current ones. Not the doc's title.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        doc: docArg,
+        marks: marksArg(
+          sectionArg,
+          "One row for each section to mark. A mark left out of a row stays as it is.",
+        ),
+      },
+      required: ["doc", "marks"],
       additionalProperties: false,
     },
   },
@@ -470,7 +531,7 @@ const TERMINAL_TOOLS = [
   {
     name: "anur_create_doc",
     description:
-      "Make a doc in the folder open in Anur and open it there. For /anur map, give the drafted Markdown, a summary of this chat and the inputs you used: Anur keeps the chat on the doc's title. For /anur new, give the headings only.",
+      "Make a doc in the folder open in Anur and open it there as a map, each heading a box. For /anur map, give the drafted Markdown, a summary of this chat and the inputs you used: Anur keeps the chat on the doc's title. For /anur new, give the headings only. When the chat says who owns a section, how far along it is or how much it matters, give those as marks in the same call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -484,6 +545,14 @@ const TERMINAL_TOOLS = [
           description: "The whole doc: a title as an H1, then its sections.",
         },
         summary: { type: "string", description: "For /anur map: the chat in five to ten lines." },
+        marks: marksArg(
+          {
+            type: "string",
+            description:
+              'A heading in the Markdown, such as "Retry timing", or its path from the title, such as "Plan > Retry timing", when two headings share a name.',
+          },
+          "The icons the new map's boxes start with: one row for each section that has an owner, a status or a priority. Leave out sections with none, and leave this out when the chat gave none.",
+        ),
         inputs: {
           type: "array",
           description: "For /anur map: what you used in this chat.",

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import {
   ANUR_DIR,
@@ -21,6 +21,7 @@ import { writeFileAtomic } from "../../vault/anur-folder.ts";
 import { DocIds } from "../../vault/doc-ids.ts";
 import { JsonlWriter, readJsonlFile } from "../../vault/jsonl-writer.ts";
 import { SectionIds } from "../../vault/section-ids.ts";
+import { copyDocData, docIn } from "./carry-doc.ts";
 import { readFile } from "../../vault/anur-copy.ts";
 
 /**
@@ -105,11 +106,11 @@ export class SectionVersions {
       if (before)
         await this.record(doc, before, now, "outside", "Changed while the doc was closed");
       await this.settleApplies(doc, now);
-      for (const [i, id] of now.ids.entries()) {
-        if (!(await this.hasHistory(doc, id))) {
+      // Each section has its own file, so a big doc's first versions are written side by side.
+      await eachLimit([...now.ids.entries()], 16, async ([i, id]) => {
+        if (!(await this.hasHistory(doc, id)))
           await this.write(doc, id, now, i, "start", "The text when Anur first opened the doc");
-        }
-      }
+      });
       await this.memory?.write(rel, text);
     });
   }
@@ -140,6 +141,33 @@ export class SectionVersions {
     return this.run(async () => {
       await this.closeSession(rel);
     });
+  }
+
+  /**
+   * A doc copied in from another Anur folder at `rel`: what that folder kept
+   * on it comes along, under its own ID unless this folder has that one.
+   * Returns how many threads came; 0 when the source had nothing on it.
+   */
+  async adopt(rel: string, from: { anurDir: string; rel: string }): Promise<number> {
+    let threads = 0;
+    await this.run(async () => {
+      this.loaded ??= this.docIds.load();
+      await this.loaded;
+      if (path.resolve(from.anurDir) === path.resolve(this.anurDir)) return;
+      if (this.docIds.lookup(rel)) return;
+      const fromDoc = await docIn(from.anurDir, from.rel);
+      if (!fromDoc) return;
+      const taken =
+        this.docIds.knows(fromDoc) ||
+        (await lstat(path.join(this.anurDir, "docs", fromDoc)).then(
+          () => true,
+          () => false,
+        ));
+      const toDoc = taken ? this.docIds.freshId(rel) : fromDoc;
+      threads = await copyDocData(from.anurDir, fromDoc, this.anurDir, toDoc);
+      await this.docIds.adopt(toDoc, rel);
+    });
+    return threads;
   }
 
   /** Whether this doc already has an ID here, without giving it one. */
@@ -356,7 +384,7 @@ export class SectionVersions {
           cause: "apply",
           text,
           path: sectionPath.length > 0 ? sectionPath : [path.basename(doc)],
-          summary: `From a thread: ${lower(describeChange(before, text))}`,
+          summary: `From a chat: ${lower(describeChange(before, text))}`,
           preview,
           thread,
         });
@@ -590,19 +618,39 @@ export class SectionVersions {
       this.device,
     );
     try {
-      await w.append({
-        kind: "version",
-        cause,
-        text: subtreeOf(from, i),
-        path: section.path.length > 0 ? section.path : [path.basename(doc)],
-        summary,
-        preview: null,
-        thread: null,
-      });
+      // A first version is written again on the next open if a crash loses it: no wait for the disk.
+      await w.append(
+        {
+          kind: "version",
+          cause,
+          text: subtreeOf(from, i),
+          path: section.path.length > 0 ? section.path : [path.basename(doc)],
+          summary,
+          preview: null,
+          thread: null,
+        },
+        { sync: cause !== "start" },
+      );
     } finally {
       await w.close();
     }
   }
+}
+
+/** `fn` on every item, at most `limit` at a time. */
+export async function eachLimit<T>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<void>,
+): Promise<void> {
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const item = items[next++] as T;
+      await fn(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
 }
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);

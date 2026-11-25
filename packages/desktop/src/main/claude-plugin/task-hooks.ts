@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { appRunBy, leftToAnother } from "../../agent/hookup-owner.ts";
 
 /**
  * The `anur` Claude Code plugin (group 21): two hooks, on each prompt and at
@@ -11,7 +12,8 @@ import path from "node:path";
  *
  * A shell guard exits at once outside folders opened in Anur, so a prompt
  * anywhere else costs milliseconds. Nothing is installed without the
- * person's Add; a launch rewrites files that no longer match the app.
+ * person's Add; a launch rewrites files that no longer match the app. A dev
+ * build leaves a marketplace that runs another working Anur as it is.
  */
 
 export const MARKETPLACE = "anur-app";
@@ -93,6 +95,10 @@ type Deps = {
   /** Electron, run as Node, and the bundled `anur-system` CLI. */
   node: string;
   cli: string;
+  /** `~/.claude`, where Claude Code lists the marketplaces it knows. */
+  claudeDir: string;
+  /** The released app; a dev build leaves another working app's plugin alone. */
+  release: boolean;
 };
 
 export class TaskHooks {
@@ -140,6 +146,28 @@ export class TaskHooks {
     }
   }
 
+  /** The folder Claude Code has as Anur's marketplace, or null. */
+  private async installedFrom(): Promise<string | null> {
+    try {
+      const file = path.join(this.d.claudeDir, "plugins", "known_marketplaces.json");
+      const known = JSON.parse(await readFile(file, "utf8")) as Record<
+        string,
+        { installLocation?: string } | undefined
+      >;
+      return known[MARKETPLACE]?.installLocation ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async left(from: string | null): Promise<boolean> {
+    if (!from || from === this.d.dir) return false;
+    const script = await readFile(path.join(from, PLUGIN, "scripts", "task-hook.sh"), "utf8").catch(
+      () => "",
+    );
+    return leftToAnother(appRunBy(script), this.d.node, this.d.release);
+  }
+
   async status(): Promise<TaskHooksStatus> {
     const claude = (await this.d.claude()) !== null;
     const added = await this.added();
@@ -151,15 +179,17 @@ export class TaskHooks {
     const claude = await this.d.claude();
     if (!claude) throw new Error("Claude Code isn't installed on this computer.");
     await this.write();
-    await run(claude, ["plugin", "marketplace", "add", this.d.dir, "--scope", "user"]);
-    await run(claude, ["plugin", "install", `${PLUGIN}@${MARKETPLACE}`, "--scope", "user"]);
+    if (!(await this.left(await this.installedFrom()))) {
+      await run(claude, ["plugin", "marketplace", "add", this.d.dir, "--scope", "user"]);
+      await run(claude, ["plugin", "install", `${PLUGIN}@${MARKETPLACE}`, "--scope", "user"]);
+    }
     await this.setAdded(true);
   }
 
   /** The person's Remove: the plugin and its marketplace, and the files. */
   async remove(): Promise<void> {
     const claude = await this.d.claude();
-    if (claude) {
+    if (claude && !(await this.left(await this.installedFrom()))) {
       await run(claude, [
         "plugin",
         "uninstall",

@@ -177,6 +177,12 @@ export class HomeVersions {
    * threads and history follow it; moved to another home, it starts afresh
    * there, as a doc copied into another repo does.
    */
+  /** A doc copied in from another Anur folder: its threads and the rest come along (see versions). */
+  async adopt(rel: string, from: { anurDir: string; rel: string }): Promise<number> {
+    const { inHome, store } = await this.at(rel);
+    return store.adopt(inHome, from);
+  }
+
   async moved(pairs: readonly { from: string; to: string }[]): Promise<void> {
     await this.ready;
     const byHome = new Map<string, { from: string; to: string }[]>();

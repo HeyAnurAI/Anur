@@ -9,6 +9,7 @@ import { acquireFolderLock, type LockHolder } from "./folder-lock.ts";
 import { docTimes, listDocs } from "./list-docs.ts";
 import { rememberFolder } from "./recent.ts";
 import { markSpace, spaceAbove } from "./spaces.ts";
+import { inICloud } from "./icloud.ts";
 
 export type OpenOutcome =
   /** `inside`: the folder asked for, from the space it's part of, when that space opened instead. */
@@ -80,7 +81,8 @@ export class FolderService {
   /** What the sidebar and banners need to know about a folder, read fresh from disk. */
   private async describe(folder: string, readOnlyReason: string | null): Promise<FolderState> {
     const { docs, truncated, folders, files } = await listDocs(folder);
-    const cloud = cloudProviderOf(folder, this.home);
+    const cloud =
+      cloudProviderOf(folder, this.home) ?? ((await inICloud(folder, this.home)) ? "icloud" : null);
     const gitInCloud =
       cloud !== null &&
       (await stat(path.join(folder, ".git")).then(

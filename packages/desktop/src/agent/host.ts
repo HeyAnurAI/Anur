@@ -59,11 +59,18 @@ type ConnectionState =
 
 /** How long a session stays after its last turn before the limit may close it; checks can shorten it. */
 const QUIET_MS = Number(process.env.ANUR_SESSION_QUIET_MS ?? 2 * 60 * 1000);
+/**
+ * A session no one has used this long closes even under the limit: each is a
+ * Claude Code process holding hundreds of MB, and on an 8 GB Mac a handful
+ * idle push the window's drawing into swap. It resumes on the thread's next message.
+ */
+const IDLE_MS = Number(process.env.ANUR_SESSION_IDLE_MS ?? 15 * 60 * 1000);
 
 /**
- * Which live sessions to close to get back to the limit (13.3): the ones
- * idle longest, never one with a turn running or one that finished a turn
- * within the quiet spell, since background work it started may still run.
+ * Which live sessions to close (13.3): every one idle past `idleMs`, then, to
+ * get back to the limit, the ones idle longest. Never one with a turn running
+ * or one that finished a turn within the quiet spell, since background work
+ * it started may still run.
  */
 export function sessionsToClose(
   live: readonly string[],
@@ -72,13 +79,15 @@ export function sessionsToClose(
   limit: number,
   now: number,
   quietMs: number,
+  idleMs = Infinity,
 ): string[] {
-  const over = live.length - limit;
-  if (over <= 0) return [];
-  return live
-    .filter((t) => !busy.has(t) && now - (lastUsed.get(t) ?? 0) >= quietMs)
-    .sort((a, b) => (lastUsed.get(a) ?? 0) - (lastUsed.get(b) ?? 0))
-    .slice(0, over);
+  const idle = (t: string) => now - (lastUsed.get(t) ?? 0);
+  const closable = live
+    .filter((t) => !busy.has(t) && idle(t) >= quietMs)
+    .sort((a, b) => (lastUsed.get(a) ?? 0) - (lastUsed.get(b) ?? 0));
+  const stale = closable.filter((t) => idle(t) >= idleMs).length;
+  const over = Math.max(0, live.length - limit);
+  return closable.slice(0, Math.max(stale, over));
 }
 
 export class AgentHost {
@@ -214,14 +223,7 @@ export class AgentHost {
     });
     child.on("exit", (code) => {
       if (this.connected(agent)?.child !== child) return;
-      for (const [thread, live] of this.sessions) {
-        if (live.agent !== agent) continue;
-        const t = this.running.get(live.id);
-        if (t) this.send({ type: "error", thread, turn: t.turn, message: "The agent stopped." });
-        this.running.delete(live.id);
-        this.sessions.delete(thread);
-      }
-      this.report();
+      this.dropSessions(agent);
       this.fail(
         agent,
         `The agent stopped (exit ${String(code)}). ${stderr.trim().split("\n").at(-1) ?? ""}`,
@@ -344,6 +346,22 @@ export class AgentHost {
   }
 
   /**
+   * The agent's process is gone, and every session in it: a running turn
+   * ends, and each thread's next message opens its session again.
+   */
+  private dropSessions(agent: AgentId): void {
+    for (const [thread, live] of this.sessions) {
+      if (live.agent !== agent) continue;
+      const t = this.running.get(live.id);
+      if (t) this.send({ type: "error", thread, turn: t.turn, message: "The agent stopped." });
+      this.running.delete(live.id);
+      this.sessions.delete(thread);
+      this.warmed.delete(thread);
+    }
+    this.report();
+  }
+
+  /**
    * End a thread's session in its agent: its turn cancelled first when asked,
    * as when the thread closes. Its ID stays in the thread, so it can resume.
    */
@@ -361,7 +379,7 @@ export class AgentHost {
   }
 
   /**
-   * Past the limit, close the sessions idle longest. A session with a turn
+   * Close sessions idle past IDLE_MS, and past the limit the ones idle longest. A session with a turn
    * running, or one that finished within the quiet spell, stays: background
    * work it started may still be going.
    */
@@ -374,6 +392,7 @@ export class AgentHost {
       this.limit,
       now,
       QUIET_MS,
+      IDLE_MS,
     );
     for (const thread of close) await this.endSession(thread, false);
   }
@@ -567,7 +586,9 @@ export class AgentHost {
       this.signingIn.delete(agent);
       if (code === 0) {
         // A fresh start, so the agent and its new sessions read the new sign-in.
+        // Its sessions end with it: one kept here would be unknown to the next start.
         this.connected(agent)?.child.kill();
+        this.dropSessions(agent);
         this.agents.delete(agent);
         void this.auth(agent);
         return;
@@ -623,6 +644,9 @@ export class AgentHost {
       fail(s?.kind === "failed" ? s.reason : "The agent isn't connected.");
       return;
     }
+    // A session kept from before this message; one opened for it can't have ended unseen.
+    const kept = this.sessions.get(spec.thread)?.agent === spec.agent;
+    let ended = false;
     let sessionId: string;
     try {
       sessionId = await this.session(c, spec);
@@ -663,11 +687,21 @@ export class AgentHost {
       if (signInRequired(e)) {
         fail("sign-in-required");
         void this.auth(spec.agent);
+      } else if (kept && sessionGone(e)) {
+        // The agent ended the session without saying so, as when its process
+        // died while the session sat unused: it is no longer this thread's.
+        ended = true;
+        this.sessions.delete(spec.thread);
+        this.lastUsed.delete(spec.thread);
+        this.report();
       } else fail(messageOf(e));
     } finally {
       this.running.delete(sessionId);
       if (this.sessions.has(spec.thread)) this.lastUsed.set(spec.thread, Date.now());
     }
+    // The same message again, in the session opened anew: resumed if the agent
+    // saved it, and if not, main rebuilds the thread as for any lost session.
+    if (ended) await this.prompt({ ...spec, resume: sessionId }, turn, text);
   }
 
   private async cancel(thread: string): Promise<void> {
@@ -818,6 +852,12 @@ const signInRequired = (e: unknown) =>
   e !== null &&
   (e as { code?: unknown }).code === acp.RequestError.authRequired().code;
 class CheckFailed extends Error {}
+
+/** ACP's "resource not found" for a prompt: the agent has no such session any more. */
+const sessionGone = (e: unknown) =>
+  typeof e === "object" &&
+  e !== null &&
+  (e as { code?: unknown }).code === acp.RequestError.sessionNotFound("").code;
 
 /** The mode and model choices from ACP's session config options. */
 /**

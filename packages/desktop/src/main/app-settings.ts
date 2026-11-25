@@ -26,6 +26,8 @@ export type AppSettings = {
   agents: AgentId[];
   /** Use agents' edits as they land, instead of proposing them; off by default. */
   autoApply: boolean;
+  /** Send usage events (Settings → General → Share usage data); on by default. */
+  shareUsage: boolean;
   /** Download updates and install them on quit by themselves; on by default. */
   autoUpdate: boolean;
   /** Live agent sessions before idle ones close (13.3); eight by default. */
@@ -43,6 +45,7 @@ const DEFAULTS: AppSettings = {
   defaultAgent: DEFAULT_AGENT,
   agents: [DEFAULT_AGENT],
   autoApply: false,
+  shareUsage: true,
   autoUpdate: true,
   sessionLimit: 8,
   name: null,
@@ -74,6 +77,7 @@ export class AppSettingsStore {
         defaultAgent: isAgentId(raw.defaultAgent) ? raw.defaultAgent : DEFAULT_AGENT,
         agents: agentsFrom(raw.agents),
         autoApply: raw.autoApply === true,
+        shareUsage: raw.shareUsage !== false,
         autoUpdate: raw.autoUpdate !== false,
         sessionLimit: sessionLimitOf(raw.sessionLimit),
         name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 80) : null,

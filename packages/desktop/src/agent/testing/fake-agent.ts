@@ -11,6 +11,11 @@ import { createInterface } from "node:readline";
  *
  * FAKE_EDIT_FROM and FAKE_EDIT_TO say which line to change; FAKE_TARGET, if
  * set, is the file it tries to edit instead of the working copy.
+ *
+ * FAKE_ENDS=1 ends each session after its first turn without saying so, as
+ * when its Claude Code process dies; a prompt to a session it doesn't have is
+ * answered "Resource not found", as the adapter answers. FAKE_SAVED=1 lets a
+ * session be loaded again, as one Claude Code saved.
  */
 
 type Hook = { command: string; args?: string[] };
@@ -19,9 +24,15 @@ type Rpc = { id?: number; method?: string; params?: Record<string, unknown> };
 const from = process.env.FAKE_EDIT_FROM ?? "";
 const to = process.env.FAKE_EDIT_TO ?? "";
 const sessions = new Map<string, { start: Hook[]; pre: Hook[] }>();
+/** Sessions FAKE_ENDS has ended once: loaded again, they stay. */
+const ended = new Set<string>();
 let n = 0;
 
 const write = (m: object) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`);
+/** ACP's answer for a session the agent doesn't have. */
+const notFound = (id: number | undefined, sessionId: string) => {
+  write({ id, error: { code: -32002, message: "Resource not found", data: { sessionId } } });
+};
 const notify = (sessionId: string, update: object) => {
   write({ method: "session/update", params: { sessionId, update } });
 };
@@ -83,16 +94,33 @@ function handle(m: Rpc): void {
       write({ id: m.id, result: { sessionId } });
       return;
     }
+    case "session/load": {
+      const sessionId = String(p.sessionId);
+      if (process.env.FAKE_SAVED !== "1") {
+        notFound(m.id, sessionId);
+        return;
+      }
+      const h = hooksOf(p);
+      sessions.set(sessionId, h);
+      for (const hook of h.start)
+        runHook(hook, { hook_event_name: "SessionStart", session_id: sessionId, source: "resume" });
+      write({ id: m.id, result: {} });
+      return;
+    }
     case "session/prompt": {
       const sessionId = String(p.sessionId);
       const s = sessions.get(sessionId);
+      if (!s) {
+        notFound(m.id, sessionId);
+        return;
+      }
       const prompt = ((p.prompt as { text?: string }[] | undefined) ?? [])
         .map((c) => c.text ?? "")
         .join("\n");
       // FAKE_TARGET aims the edit elsewhere, as an agent that ignores the bundle might.
       const copy = process.env.FAKE_TARGET ?? /is at `([^`]+)`/.exec(prompt)?.[1];
       let said = "I had nothing to edit.";
-      if (s && copy) {
+      if (copy) {
         const toolUse = `toolu_fake_${String(++n)}`;
         const refused = s.pre
           .map((hook) =>
@@ -134,6 +162,10 @@ function handle(m: Rpc): void {
         content: { type: "text", text: said },
       });
       write({ id: m.id, result: { stopReason: "end_turn" } });
+      if (process.env.FAKE_ENDS === "1" && !ended.has(sessionId)) {
+        ended.add(sessionId);
+        sessions.delete(sessionId);
+      }
       return;
     }
     default:

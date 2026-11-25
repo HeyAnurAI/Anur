@@ -1,0 +1,783 @@
+/**
+ * The doc map's boxes (task 7; Mock 3), worked out from the doc, its threads
+ * and the person's moves: pure, so MapView only draws what this returns.
+ */
+import {
+  boxSize,
+  keptSides,
+  mindLayout,
+  resolveWiki,
+  samePath,
+  withoutHeading,
+  type MapNode,
+  type SectionTree,
+} from "@anur/core";
+import type { PreviewView, ThreadView } from "../../../shared/ipc-contract.ts";
+import type { BoxStatus } from "./box-status.ts";
+import { changeSummary } from "./change-summary.ts";
+import { offsetsOf } from "./map-moves.ts";
+import { lineY } from "./map-lines.ts";
+import { sidesSeen, withNames } from "./map-sides.ts";
+import { actionWaits } from "../regions/action-waits.ts";
+import type { Marks } from "./marks.tsx";
+
+export type Pos = { x: number; y: number };
+export type Box = {
+  id: string;
+  kind: "section" | "thread" | "option" | "edit" | "link" | "action";
+  /** A link from this section to another doc's section (8.6). */
+  link?: { doc: string | null; heading: string | null; written: string };
+  index: number;
+  thread?: ThreadView;
+  /** An option a thread offered for this section, not picked yet. */
+  option?: { id: string; title: string; text: string };
+  /** The person is exploring this option before picking. */
+  explored?: boolean;
+  /** The agent is working on this option now. */
+  exploring?: boolean;
+  /** An option passed over when another was picked: shown when its fold is open. */
+  notPicked?: boolean;
+  /** One of a set of parts that all belong: Add, not Use, and nothing to explore. */
+  several?: boolean;
+  /** A part the person skipped, shown when its fold is open. */
+  skipped?: boolean;
+  /**
+   * An action (Mock 10): a Build or Check thread, or one a thread proposed
+   * and hasn't run. Its state, a few words, and the thread behind it.
+   */
+  act?: {
+    state: ActionState;
+    tag: "BUILD" | "CHECK";
+    detail: string;
+    ask: { request: string; option: string } | null;
+    /** For a planned one: the thread that proposed it, and its ID. */
+    proposal?: { thread: string; action: string };
+    /** For a planned one: what it will do, shown on hover. */
+    what?: string;
+    /** For a planned one that can't run yet: why (30.26). */
+    waits?: string | null;
+  };
+  /** A step's place in its section's plan, from 1. */
+  step?: number;
+  /** A section's latest Execute or Fact-check, shown as one mark on its box. */
+  run?: {
+    state: ActionState;
+    purpose: "build" | "check";
+    thread: ThreadView;
+    /** A Fact-check's claims that don't hold. */
+    issues: number;
+  };
+  /** For a section: threads with nothing drawn off them yet, shown as a 💬 count. */
+  chats?: ThreadView[];
+  /** For a label naming one of a thread's choices: that choice's heading, shown instead of the thread's title. */
+  label?: string;
+  /** The chip folding a made choice's other options, and whether it's open. */
+  fold?: { open: boolean; count: number };
+  /** The box's second line: what's under it, or what sets it apart. */
+  sub?: string;
+  /** What happened on a section's box, from its threads (mock 9). */
+  status?: BoxStatus | null;
+  /** A section's links to other docs (8.6), shown as one badge with a list. */
+  outLinks?: { doc: string | null; heading: string | null; label: string }[];
+  /** Moved off the layout by a drag: its lines go back to curves. */
+  shifted?: boolean;
+  /** A heading below the first level: text on its line, not a box. */
+  textual?: boolean;
+  /** A section with something under it: folded or not, and how many sit right under it. */
+  branch?: { folded: boolean; hidden: number };
+  /** A heading's status and its owner (map marks). */
+  marks?: Marks;
+  heading: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  side: -1 | 0 | 1;
+  parent: string | null;
+};
+
+/** A thread's pill: as wide as its name needs, within bounds. */
+export const pill = (title: string, marks = 0) => ({
+  w: Math.max(150, Math.min(320, Math.round(title.length * 7.8 + 44 + marks * 18))),
+  h: 36,
+});
+let measurer: CanvasRenderingContext2D | null = null;
+/**
+ * A thread is italic text on its line (Mock 11): its slot is as wide as its
+ * words, so the lines meet them instead of stopping short of a guessed width.
+ */
+export const labelWidth = (title: string) => {
+  if (typeof document === "undefined") return pill(title).w;
+  // Measured as drawn: a canvas can't apply the serif's optical size at 13px, so it came out
+  // narrower and the text ran into the right padding.
+  labelProbe ??= Object.assign(document.createElement("span"), { ariaHidden: "true" });
+  if (!labelProbe.isConnected) {
+    Object.assign(labelProbe.style, {
+      position: "absolute",
+      visibility: "hidden",
+      whiteSpace: "nowrap",
+      font: "italic 13px var(--font-doc, serif)",
+      left: "-9999px",
+      top: "0",
+    });
+    document.body.append(labelProbe);
+  }
+  labelProbe.textContent = title;
+  // The label's padding (6px a side), and a pixel so the last letter never wraps.
+  return Math.min(360, Math.ceil(labelProbe.getBoundingClientRect().width) + 13);
+};
+let labelProbe: HTMLSpanElement | null = null;
+/**
+ * Room a heading's mark takes beside its name: the owner's 22px ring or the
+ * 16px status icon, each with the 8px gap of `.map-box-head` before it.
+ * The name is measured to the pixel, so a pixel short wraps it mid-word.
+ */
+export const OWNER_ROOM = 22 + 8;
+export const STATUS_ROOM = 16 + 8;
+/** A priority flag, left of a heading's name with its owner and status, with the head's 8px gap. */
+export const LOOK_ROOM = 16 + 8;
+/** A section box's name as drawn: measured in the app's font, else about 7.4px a letter. */
+const nameWidth = (heading: string, title: boolean) => {
+  const guess = Math.round(heading.length * (title ? 8.8 : 7.4));
+  if (typeof document === "undefined") return guess;
+  measurer ??= document.createElement("canvas").getContext("2d");
+  if (!measurer) return guess;
+  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim();
+  measurer.font = `${title ? "700 15px" : "600 13px"} ${font || "sans-serif"}`;
+  // A pixel more, so the last letter never wraps.
+  return Math.ceil(measurer.measureText(heading).width) + 1;
+};
+/**
+ * A section box's size: room for its name beside the links badge, and for
+ * the status chip beside the thread count on one line, so neither wraps a
+ * word in two. The layout's height is an estimate; the box draws at its own.
+ */
+export const sectionSize = (
+  heading: string,
+  status: BoxStatus | null,
+  sub: string,
+  links: number,
+  title = false,
+) => {
+  const base = boxSize(heading, sub);
+  // The title's name is 15px bold with 16px of padding a side; the rest 13px semibold, 12px;
+  // a 1px border each side. Measured, so the room right of the name matches the left.
+  const name = nameWidth(heading, title) + (title ? 34 : 26) + (links > 0 ? 52 : 0);
+  const line = Math.round(
+    26 + (status ? status.label.length * 6.6 + 24 : 0) + (sub ? sub.length * 6.8 + 8 : 0),
+  );
+  return {
+    w: Math.min(340, Math.max(Math.min(name, 300), line)),
+    h: base.h + (status ? 6 : 0) + (title ? 6 : 0),
+  };
+};
+
+/** A text heading's height: its name on the line, as Miro's are. */
+export const TEXT_H = 26;
+/** Where a text heading's line meets it, down from its centre: its underline, as `lineY` has it. */
+const TEXT_LINE = lineY({ x: 0, y: 0, w: 0, h: TEXT_H, textual: true });
+/** A text heading's width: its name at 13px medium, and its links badge. */
+export const textWidth = (heading: string, links: number) => {
+  const badge = links > 0 ? 52 : 0;
+  if (typeof document === "undefined") return Math.round(heading.length * 7.2 + 8 + badge);
+  measurer ??= document.createElement("canvas").getContext("2d");
+  if (!measurer) return Math.round(heading.length * 7.2 + 8 + badge);
+  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim();
+  measurer.font = `500 13px ${font || "sans-serif"}`;
+  return Math.min(340, Math.ceil(measurer.measureText(heading).width) + 8 + badge);
+};
+
+export type ActionState = "planned" | "running" | "needs" | "done" | "failed" | "stopped";
+
+/**
+ * Whether a section's run shows a mark of its own. An Execute sets the box's
+ * status instead; only a run waiting on the person shows beside it. A finished
+ * Fact-check doesn't: what it found is in its chat (Harshit, 2026-11-25).
+ */
+export const runMark = (run: Box["run"]) => !!run && run.state === "needs";
+
+/** A line of Markdown as plain words, for a box's second line. */
+export const plainLine = (text: string) =>
+  (text.split("\n").find((l) => l.trim() && !/^\s*(#|\||```)/.test(l)) ?? "")
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "")
+    .replace(/[*_`[\]]/g, "")
+    .trim();
+/** A section's text as plain words, every line, for comparing two versions of it. */
+export const plainText = (text: string) =>
+  text
+    .split("\n")
+    .filter((l) => l.trim() && !/^\s*(\||```)/.test(l))
+    .map((l) =>
+      l
+        .replace(/^\s*(?:#{1,6}|>|[-*+]|\d+[.)])\s+/, "")
+        .replace(/[*_`[\]]/g, "")
+        .trim(),
+    )
+    .join(" ");
+export const clip = (text: string, n: number) =>
+  text.length > n ? `${text.slice(0, n - 1)}…` : text;
+/** One key per section: its heading path, and which of its namesakes it is. */
+export function keysOf(tree: SectionTree): string[] {
+  const seen = new Map<string, number>();
+  return tree.sections.map((s) => {
+    const path = s.path.join("\u0000");
+    const n = seen.get(path) ?? 0;
+    seen.set(path, n + 1);
+    return `${path}\u0001${String(n)}`;
+  });
+}
+
+/** What the map is drawn from. */
+export type MapInput = {
+  tree: SectionTree;
+  threads: readonly ThreadView[];
+  previews: readonly PreviewView[];
+  idOf: (index: number) => string;
+  docs: readonly string[];
+  docPath: string;
+  /** Links to other docs are drawn (the links feature). */
+  links: boolean;
+  unfolded: ReadonlySet<string>;
+  writable: boolean;
+  docText: () => string;
+  /** The side each branch was on, so a Use never swaps the map round (30.35). */
+  sidesKept: ReadonlyMap<string, -1 | 1>;
+  /** How far the person moved each box from where the layout puts it. */
+  moved: Readonly<Record<string, Pos>>;
+  drag: { id: string; dx: number; dy: number } | null;
+  /** Hears the sides as drawn now, for the next layout. */
+  keepSides: (sides: Map<string, -1 | 1>) => void;
+  /** Sections folded, by ID: what's under them isn't drawn. */
+  folded?: ReadonlySet<string>;
+  /** Each heading's status and its owner, by section ID. */
+  marks?: Readonly<Record<string, Marks>>;
+};
+
+/** Every box on the map, laid out, with the person's moves applied. */
+export function mapBoxes({
+  tree,
+  threads,
+  previews,
+  idOf,
+  docs,
+  docPath,
+  links,
+  unfolded,
+  docText,
+  sidesKept,
+  moved,
+  drag,
+  keepSides,
+  folded = new Set(),
+  marks = {},
+}: MapInput): Box[] {
+  const nodes: MapNode[] = [];
+  const info = new Map<string, Omit<Box, "x" | "y" | "w" | "h" | "side">>();
+  for (const s of tree.sections) {
+    const id = idOf(s.index);
+    const heading = s.path.at(-1) ?? "";
+    const here = threads.filter((t) => samePath(t.path, s.path));
+    nodes.push({
+      id,
+      parent: s.parent === null ? null : idOf(s.parent),
+      // Just its name (Mock 10): what hangs off it says what's happening there.
+      ...sectionSize(heading, null, "", 0, s.parent === null),
+    });
+    info.set(id, {
+      id,
+      kind: "section",
+      index: s.index,
+      heading,
+      parent: s.parent === null ? null : idOf(s.parent),
+    });
+    // A branch hangs off the thread it came from (10.5), so each comes after its source.
+    const onSection = new Set(here.map((t) => t.id));
+    const depth = (t: ThreadView, seen = new Set<string>()): number => {
+      const from = t.branchedFrom?.thread;
+      if (!from || !onSection.has(from) || seen.has(t.id)) return 0;
+      const source = here.find((x) => x.id === from);
+      return source ? 1 + depth(source, new Set([...seen, t.id])) : 0;
+    };
+    // Steps a thread proposed for this section, numbered, each its own box: Execute
+    // on one runs it, Execute on the section runs them in order.
+    const stepRuns = new Set<string>();
+    let step = 0;
+    // Numbered in the order they were proposed: the oldest thread's first.
+    const byAge = [...threads].sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+    for (const t of byAge)
+      for (const it of t.items) {
+        if (it.kind !== "proposed-action") continue;
+        const on = it.path ?? t.path;
+        if (!on || !samePath(on, s.path)) continue;
+        if (it.run) stepRuns.add(it.run);
+        if (it.skipped) continue;
+        step += 1;
+        const ran = it.run ? threads.find((x) => x.id === it.run) : undefined;
+        const aid = `a:${it.id}`;
+        nodes.push({ id: aid, parent: id, w: 150, h: TEXT_H });
+        info.set(aid, {
+          id: aid,
+          kind: "action",
+          index: s.index,
+          thread: ran ?? t,
+          step,
+          heading: it.title,
+          parent: id,
+          act: {
+            // Run but its thread not loaded yet: under way.
+            state: ran?.action?.state ?? (it.run ? "running" : "planned"),
+            tag: "BUILD",
+            detail: ran?.action?.detail ?? it.what,
+            ask: ran?.action?.ask ?? null,
+            proposal: { thread: t.id, action: it.id },
+            what: it.what,
+            waits: it.run ? null : actionWaits(threads, t, it.id),
+          },
+        });
+      }
+    // The section's own Execute and Fact-check: the latest shows as one mark on its box.
+    let run: ThreadView | undefined;
+    for (const t of [...here].sort((a, b) => depth(a) - depth(b))) {
+      const tid = `t:${t.id}`;
+      if (t.purpose && t.action) {
+        if (!stepRuns.has(t.id)) run = t;
+        continue;
+      }
+      const from = t.branchedFrom?.thread;
+      // A thread exploring an option hangs off that option's box (fixed up below if it isn't drawn).
+      const parent = t.explores
+        ? `o:${t.explores.option}`
+        : from && onSection.has(from)
+          ? `t:${from}`
+          : id;
+      // A thread is a label on the line to its choices; one with none is counted on its section below.
+      nodes.push({ id: tid, parent, w: labelWidth(t.title), h: 36 });
+      info.set(tid, {
+        id: tid,
+        kind: "thread",
+        index: s.index,
+        thread: t,
+        heading: t.title,
+        parent,
+      });
+    }
+    // Links to other docs' sections (8.6): one badge on the section, with the list on a click.
+    const seen = new Set<string>();
+    const outLinks: NonNullable<Box["outLinks"]> = [];
+    for (const l of links ? s.linksOut : []) {
+      if (l.sameDoc || l.embed) continue;
+      const to = resolveWiki(docs, docPath, l.target, l.heading);
+      const doc = to.kind === "doc" ? to.path : null;
+      const key = `${doc ?? l.target}#${l.heading ?? ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      outLinks.push({
+        doc,
+        heading: l.heading,
+        label: doc
+          ? [
+              doc.replace(/\.md$/i, "").split("/").pop() ?? doc,
+              ...(l.heading ? l.heading.split("#") : []),
+            ].join(" › ")
+          : `${l.target} (no such doc)`,
+      });
+    }
+    const own = info.get(id);
+    if (own && outLinks.length > 0) {
+      own.outLinks = outLinks;
+      // Room for the badge beside the name.
+      const node = nodes.find((n) => n.id === id);
+      if (node)
+        Object.assign(node, sectionSize(heading, null, "", outLinks.length, s.parent === null));
+    }
+    if (run?.action && run.purpose) {
+      const own = info.get(id);
+      if (own) {
+        const issues =
+          run.items.findLast((x) => x.kind === "check")?.claims.filter((c) => c.verdict !== "holds")
+            .length ?? 0;
+        own.run = { state: run.action.state, purpose: run.purpose, thread: run, issues };
+      }
+    }
+    // Each thread's option sets, one family per choice: a first set and the
+    // narrower sets found exploring it. A choice still open shows its
+    // options; a choice made folds the rest into a chip that opens again; a
+    // set of parts shows those not yet added.
+    for (const t of threads.filter((t) => samePath(t.path, s.path))) {
+      const offers = t.items.flatMap((x) => (x.kind === "options" ? [x] : []));
+      if (offers.length === 0) continue;
+      type Offer = (typeof offers)[number];
+      const familyOf = (x: Offer): Offer => {
+        let at = x;
+        for (let n = 0; at.within && n < 20; n++) {
+          const up = offers.find((y) => y.options.some((o) => o.id === at.within));
+          if (!up) break;
+          at = up;
+        }
+        return at;
+      };
+      const firsts = offers.filter((x) => familyOf(x) === x);
+      // A choice asked again replaces the earlier ask: by its heading, or the section's own.
+      const keyOf = (x: Offer) => `${x.several ? "s" : "h"}:${(x.heading ?? "").toLowerCase()}`;
+      const latest = new Map(firsts.map((f) => [keyOf(f), f] as const));
+      const exploredIds = new Set(offers.flatMap((x) => x.explored));
+      const optionBox = (
+        o: Offer["options"][number],
+        parentId: string,
+        extra: { notPicked?: boolean; several?: boolean; skipped?: boolean } = {},
+      ) => {
+        const oid = `o:${o.id}`;
+        // Working on it now: in this thread, or in the thread exploring it (30.32).
+        const exploring =
+          (t.busy && exploredIds.has(o.id) && !offers.some((x) => x.within === o.id)) ||
+          threads.some((th) => th.busy && th.explores?.option === o.id);
+        const sub = exploring ? "Exploring…" : clip(o.why ?? plainLine(o.text), 46);
+        nodes.push({ id: oid, parent: parentId, ...boxSize(o.title, sub) });
+        info.set(oid, {
+          id: oid,
+          kind: "option",
+          index: s.index,
+          thread: t,
+          option: o,
+          sub,
+          exploring,
+          explored: exploredIds.has(o.id),
+          ...(extra.notPicked ? { notPicked: true } : {}),
+          ...(extra.several ? { several: true } : {}),
+          ...(extra.skipped ? { skipped: true } : {}),
+          heading: o.title,
+          parent: parentId,
+        });
+      };
+      // Two or more choices in one thread: each hangs under its own name, so
+      // "Who we target first" and "What we offer" don't read as one list.
+      const named = firsts.filter((f) => !f.several && f.heading).length > 1;
+      for (const f of firsts) {
+        const family = offers.filter((x) => familyOf(x) === f);
+        let tid = `t:${t.id}`;
+        // A choice whose subsection is in the doc hangs off that box, under its name.
+        const name = f.heading?.trim().toLowerCase();
+        // A thread exploring an option keeps its choices under that option.
+        const home =
+          name && !t.explores
+            ? tree.sections.find(
+                (x) =>
+                  x.path.length > s.path.length &&
+                  samePath(x.path.slice(0, s.path.length), s.path) &&
+                  x.path.at(-1)?.trim().toLowerCase() === name,
+              )
+            : undefined;
+        // An Execute's thread isn't drawn as a label: its
+        // choices still need a line of their own, or they scatter round the section.
+        const isRun = Boolean(t.purpose && t.action);
+        if (home) {
+          // Under its own section, which already names the decision: no label
+          // between them, or the thread's title would repeat on every choice.
+          tid = idOf(home.index);
+        } else if ((f.heading && !f.several && named) || isRun) {
+          const did = `d:${t.id}:${f.options[0]?.id ?? f.heading ?? t.id}`;
+          const at = isRun ? id : tid;
+          const label = f.heading ?? null;
+          nodes.push({ id: did, parent: at, w: labelWidth(label ?? t.title), h: 36 });
+          info.set(did, {
+            id: did,
+            kind: "thread",
+            index: s.index,
+            thread: t,
+            ...(label ? { label } : {}),
+            heading: f.heading ?? t.title,
+            parent: at,
+          });
+          tid = did;
+        }
+        if (f.several) {
+          // Parts asked again, as a rethink, replace the earlier parts with the same name.
+          if (latest.get(keyOf(f)) !== f) continue;
+          const skipped = f.options.filter(
+            (o) => f.skipped.includes(o.id) && !f.added.includes(o.id),
+          );
+          for (const o of f.options)
+            if (!f.added.includes(o.id) && !skipped.includes(o))
+              optionBox(o, tid, { several: true });
+          // Parts the person skipped: folded under one chip, still there to add.
+          if (skipped.length > 0) {
+            const fid = `k:${f.options[0]?.id ?? t.id}`;
+            const label = `${String(skipped.length)} skipped`;
+            const open = unfolded.has(fid);
+            nodes.push({ id: fid, parent: tid, ...boxSize(label, "") });
+            info.set(fid, {
+              id: fid,
+              kind: "option",
+              index: s.index,
+              thread: t,
+              fold: { open, count: skipped.length },
+              sub: open ? "Hide" : "Show",
+              heading: label,
+              parent: tid,
+            });
+            if (open) for (const o of skipped) optionBox(o, fid, { several: true, skipped: true });
+          }
+          continue;
+        }
+        // Picked here, or in a thread exploring one of these options.
+        const familyIds = new Set(family.flatMap((x) => x.options.map((o) => o.id)));
+        const picked =
+          family.some((x) => x.used) ||
+          threads.some(
+            (th) =>
+              th.explores &&
+              familyIds.has(th.explores.option) &&
+              th.items.some((x) => x.kind === "options" && x.used !== null),
+          );
+        if (picked) {
+          // The rest, folded: a chip that opens to them, still to explore or switch to.
+          const rest = family.flatMap((x) => x.options.filter((o) => o.id !== x.used));
+          // The pick and any added beside it are in the doc; the rest fold.
+          const usedIds = new Set(family.flatMap((x) => [...(x.used ? [x.used] : []), ...x.added]));
+          const left = rest.filter((o) => !usedIds.has(o.id));
+          if (left.length === 0) continue;
+          const fid = `f:${f.options[0]?.id ?? t.id}`;
+          const label = `${String(left.length)} not picked`;
+          const open = unfolded.has(fid);
+          nodes.push({ id: fid, parent: tid, ...boxSize(label, "") });
+          info.set(fid, {
+            id: fid,
+            kind: "option",
+            index: s.index,
+            thread: t,
+            fold: { open, count: left.length },
+            sub: open ? "Hide" : "Show",
+            heading: label,
+            parent: tid,
+          });
+          if (open) for (const o of left) optionBox(o, fid, { notPicked: true });
+          continue;
+        }
+        const current = latest.get(keyOf(f)) === f;
+        const shownSets = family.filter((x) => x !== f || current);
+        const shown = shownSets.flatMap((x) =>
+          x === f
+            ? x.options.map((o) => ({ o, under: null as string | null }))
+            : x.within
+              ? x.options.map((o) => ({ o, under: x.within ?? null }))
+              : [],
+        );
+        // An earlier ask of the same choice: only what was explored stays.
+        if (!current)
+          shown.push(
+            ...f.options.filter((o) => exploredIds.has(o.id)).map((o) => ({ o, under: null })),
+          );
+        const shownIds = new Set(shown.map((x) => x.o.id));
+        for (const { o, under } of shown)
+          optionBox(o, under && shownIds.has(under) ? `o:${under}` : tid);
+      }
+    }
+    // An edit a thread proposed to this section: a dashed box until it's used or set aside.
+    for (const p of previews) {
+      const part = p.parts.find((x) => samePath(x.path, s.path));
+      const t = threads.find((x) => x.id === p.thread);
+      if (!part || !t) continue;
+      const eid = `p:${p.thread}`;
+      // The change itself ("£5 → £2.99"), not the section's opening words (17.2).
+      const firstLine = changeSummary(
+        plainText(withoutHeading(docText().slice(s.ownRange.from, s.ownRange.to), s.path.at(-1))),
+        plainText(withoutHeading(part.proposed, s.path.at(-1))),
+      );
+      // Under its thread when the thread is on this section; else under the section it edits.
+      const under = samePath(t.path, s.path) ? `t:${t.id}` : id;
+      nodes.push({
+        id: `${eid}:${id}`,
+        parent: under,
+        ...boxSize("Proposed edit   Use", firstLine),
+      });
+      info.set(`${eid}:${id}`, {
+        id: `${eid}:${id}`,
+        kind: "edit",
+        index: s.index,
+        thread: t,
+        option: {
+          id: eid,
+          title: "Proposed edit",
+          text: withoutHeading(part.proposed, s.path.at(-1)).trim(),
+        },
+        heading: "Proposed edit",
+        sub: firstLine,
+        parent: under,
+      });
+    }
+  }
+  // Threads before subsections, so they sit nearest their section.
+  const near = (n: MapNode) =>
+    Number(
+      n.id.startsWith("t:") ||
+        n.id.startsWith("d:") ||
+        n.id.startsWith("o:") ||
+        n.id.startsWith("a:") ||
+        n.id.startsWith("p:") ||
+        n.id.startsWith("l:"),
+    );
+  nodes.sort((a, b) => near(b) - near(a));
+  // A box whose parent isn't drawn, such as a thread exploring an option now folded away,
+  // hangs off its section instead.
+  // A thread with nothing drawn off it isn't a box: it's counted on its section as 💬.
+  const childOf = () => new Set(nodes.flatMap((n) => (n.parent ? [n.parent] : [])));
+  // A choice's name with all its options added has nothing under it: it goes.
+  const named = childOf();
+  for (let k = nodes.length - 1; k >= 0; k--) {
+    const n = nodes[k];
+    if (!n?.id.startsWith("d:") || named.has(n.id)) continue;
+    nodes.splice(k, 1);
+    info.delete(n.id);
+  }
+  const hasChild = childOf();
+  for (let k = nodes.length - 1; k >= 0; k--) {
+    const n = nodes[k];
+    if (!n?.id.startsWith("t:") || hasChild.has(n.id)) continue;
+    const i = info.get(n.id);
+    const sec = i ? info.get(idOf(i.index)) : undefined;
+    if (i?.thread && sec) sec.chats = [...(sec.chats ?? []), i.thread];
+    nodes.splice(k, 1);
+    info.delete(n.id);
+  }
+  const drawn = new Set(nodes.map((n) => n.id));
+  const squash = (x: string) => x.replace(/\s+/g, " ").trim().toLowerCase();
+  /** The heading a used option became, under the section it was offered on. */
+  const headingOf = (t: ThreadView): string | null => {
+    if (!t.explores) return null;
+    const { thread: from, option } = t.explores;
+    const offered = threads.find((x) => x.id === from);
+    const title = offered?.items
+      .flatMap((x) => (x.kind === "options" ? x.options : []))
+      .find((o) => o.id === option)?.title;
+    const at = offered?.path;
+    if (!title || !at) return null;
+    const s = tree.sections.find(
+      (x) =>
+        x.path.length > at.length &&
+        samePath(x.path.slice(0, at.length), at) &&
+        squash(x.path.at(-1) ?? "") === squash(title),
+    );
+    return s ? idOf(s.index) : null;
+  };
+  for (const n of nodes) {
+    if (n.parent === null || drawn.has(n.parent)) continue;
+    const i = info.get(n.id);
+    // A thread exploring an option that's now a heading hangs off that heading.
+    const became = i?.thread ? headingOf(i.thread) : null;
+    const section = became && drawn.has(became) ? became : i ? idOf(i.index) : null;
+    n.parent = section && section !== n.id ? section : null;
+    if (i) i.parent = n.parent;
+  }
+  const ordered = [
+    nodes.find((n) => n.parent === null),
+    ...nodes.filter((n) => n.parent !== null),
+  ].filter((n): n is MapNode => Boolean(n));
+  // Each box keeps the side it was given while the map is open; a new branch
+  // takes the side its boxes were on, so a Use never swaps the map round (30.35).
+  // A decision's name, on its label or the section a Use of it makes.
+  const nameOf = (id: string) => {
+    const i = info.get(id);
+    if (i?.kind === "section" || id.startsWith("d:")) return i?.heading;
+    // A thread's label carries the name of its one named set, if it has one.
+    if (id.startsWith("t:") && i?.thread) {
+      const sets = i.thread.items.filter((x) => x.kind === "options");
+      const only = sets.length === 1 ? sets[0] : undefined;
+      return only?.kind === "options" && only.heading ? only.heading : undefined;
+    }
+    return undefined;
+  };
+  // Sides come from the whole map at box size: text headings and folded
+  // branches are smaller, and mustn't swap a branch to the other side.
+  const full = mindLayout(ordered, keptSides(ordered, withNames(ordered, sidesKept, nameOf)));
+  keepSides(sidesSeen(full, nameOf));
+  const rootId = ordered[0]?.id ?? null;
+  const sides = new Map<string, -1 | 1>();
+  for (const n of ordered) {
+    const side = full.get(n.id)?.side;
+    if (n.parent === rootId && side) sides.set(n.id, side);
+  }
+  const kidsOf = new Map<string, string[]>();
+  for (const n of ordered)
+    if (n.parent) kidsOf.set(n.parent, [...(kidsOf.get(n.parent) ?? []), n.id]);
+  const below = (id: string): string[] => (kidsOf.get(id) ?? []).flatMap((k) => [k, ...below(k)]);
+  const hidden = new Set<string>();
+  for (const n of ordered) {
+    const i = info.get(n.id);
+    // A section folds what's under it; a thread's line or a choice's name folds its options.
+    if ((i?.kind !== "section" && i?.kind !== "thread") || n.parent === null) continue;
+    const under = below(n.id);
+    if (under.length === 0) continue;
+    // What a folded one says it holds: the headings and choices right under it, not all below those.
+    const count = (kidsOf.get(n.id) ?? []).filter(
+      (u) => info.get(u)?.kind === "section" || u.startsWith("o:") || u.startsWith("a:"),
+    ).length;
+    i.branch = { folded: folded.has(n.id), hidden: Math.max(1, count) };
+    if (folded.has(n.id)) for (const u of under) hidden.add(u);
+  }
+  /** Room a heading's marks take beside its name: owner on the left, status on the right. */
+  const markW = new Map<string, number>();
+  const marksRoom = (n: MapNode) => {
+    const i = info.get(n.id);
+    const m = i?.kind === "section" && n.parent !== null ? marks[n.id] : undefined;
+    const ran = runMark(i?.run);
+    if (!i || ((!m || (!m.status && !m.owner && !m.priority)) && !ran)) return n;
+    if (m) i.marks = m;
+    const extra =
+      (m?.owner ? OWNER_ROOM : 0) +
+      (m?.priority ? LOOK_ROOM : 0) +
+      (m?.status ? STATUS_ROOM : 0) +
+      (ran ? STATUS_ROOM : 0);
+    markW.set(n.id, extra);
+    return { ...n, w: n.w + extra };
+  };
+  const visible = ordered
+    .filter((n) => !hidden.has(n.id))
+    .map((raw) => {
+      const n = marksRoom(raw);
+      const i = info.get(n.id);
+      // An option is text on a dashed line too: its reason shows on hover.
+      // A step too, numbered, with room for its state's mark.
+      if (i?.kind === "action" && i.step) {
+        i.textual = true;
+        return {
+          ...n,
+          w: textWidth(`${String(i.step)}. ${i.heading}`, 0) + 22,
+          h: TEXT_H,
+          line: TEXT_LINE,
+        };
+      }
+      if (i?.kind === "option" && i.option && !i.fold) {
+        i.textual = true;
+        // Being explored: a spinner before its name takes room too.
+        return {
+          ...n,
+          w: textWidth(i.option.title, 0) + (i.exploring ? 20 : 0),
+          h: TEXT_H,
+          line: TEXT_LINE,
+        };
+      }
+      const level = i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 : 0;
+      if (!i || level < 2) return n;
+      i.textual = true;
+      const w = textWidth(i.heading, i.outLinks?.length ?? 0) + (markW.get(n.id) ?? 0);
+      return { ...n, w, h: TEXT_H, line: TEXT_LINE };
+    });
+  const placed = mindLayout(visible, sides);
+  const out: Box[] = [];
+  for (const [id, p] of placed) {
+    const i = info.get(id);
+    if (!i) continue;
+    out.push({ ...i, x: p.x, y: p.y, w: p.w, h: p.h, side: p.side });
+  }
+  // Each box sits where the layout puts it, moved by its own offset and every
+  // parent's: a dragged branch carries everything under it.
+  const byId = new Map(out.map((b) => [b.id, b]));
+  for (const [id, d] of offsetsOf(out, moved, drag)) {
+    const box = byId.get(id);
+    if (!box) continue;
+    box.x += d.dx;
+    box.y += d.dy;
+    box.shifted = true;
+  }
+  return out;
+}

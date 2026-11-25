@@ -20,7 +20,7 @@ Turn this chat into a map, so the person can keep thinking about it section by s
 1. Draft the map from what this chat discussed: a title as an H1, a heading for each topic the chat settled or explored, and under each a first draft in plain Markdown of what was decided or proposed. Write open questions as open questions. Add nothing the chat didn't say.
 2. List the inputs you used in this chat: files you read, pages you fetched, commands you ran, results from other tools. Give each its path, address or command.
 3. Write a summary of the chat in five to ten lines: what was discussed, what was decided, what is still open.
-4. Call \`anur_create_doc\` with a file name, the Markdown, the summary and the inputs. Anur saves it in its open folder, keeps this chat on its title, and opens it.
+4. Call \`anur_create_doc\` with a file name, the Markdown, the summary and the inputs. Where the chat said who owns a section, how far along it is or how much it matters, give those as \`marks\` in the same call, one row for each such section: the map opens with them as icons on its boxes. Mark only what the chat said. Anur saves it in its open folder, keeps this chat on its title, and opens it.
 5. Tell the person the map is open in Anur, in one line.
 
 ## /anur new
@@ -35,7 +35,8 @@ Open a file in Anur. Call \`anur_open\` with its path, the one being discussed i
 
 While the person works in a doc, these help:
 
-- \`anur_outline\`: a doc's headings, with each section's ID and how many threads it has.
+- \`anur_outline\`: a doc's headings, with each section's ID, how many threads it has, and its status, owner and priority when set.
+- \`anur_set_mark\`: set sections' marks, as the map shows them as icons on each box, every section you're marking in one call: status (pending, in_progress, done, blocked, cancelled, or none), owner (a person by name; someone new is added) and priority (one-thing, high, medium, low; or none).
 - \`anur_section_bundle\`: what a thread on a section starts with: the text above it, the section, and the rest of the doc.
 - \`anur_list_threads\`: how many threads each section has, and whether any is running.
 - \`anur_propose_preview\`: propose new text for a section. It shows in Anur as a proposed edit; the person decides. It never changes the file.

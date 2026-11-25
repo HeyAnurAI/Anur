@@ -13,8 +13,8 @@ export function choiceActs(b: {
 }): { use: string; explore: boolean; skip: boolean } | null {
   if (b.exploring) return null;
   return {
-    use: b.several ? "Add" : b.notPicked ? "Use instead" : "Use",
-    explore: !b.several && !b.explored,
+    use: b.several ? "Add" : b.notPicked ? "Pick instead" : "Pick",
+    explore: !b.explored,
     // A part can be passed over; one already skipped is only added, from its fold.
     skip: !!b.several && !b.skipped,
   };
@@ -48,6 +48,8 @@ export function choicePress(
       ? { kind: "skip" }
       : null;
   if (set.several)
-    return set.added.includes(option) ? null : { kind: "use", how: "subsection", heading: null };
+    return set.added.includes(option)
+      ? null
+      : { kind: "use", how: "subsection", heading: set.heading ?? null };
   return set.used === option ? null : { kind: "use", how: "replace", heading: set.heading };
 }

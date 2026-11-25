@@ -1,248 +1,160 @@
-import {
-  ServiceIcon,
-  serviceByKey,
-  servicesNamed,
-  servicesUsed,
-} from "../icons/services/index.tsx";
-import { ChevronDownIcon } from "./Icons.tsx";
+import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
+import { ServiceIcon, servicesUsed } from "../icons/services/index.tsx";
+import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { StylePanel } from "./StylePanel.tsx";
 import {
   FOLDER_DOC,
-  boxSize,
-  keptSides,
-  mindLayout,
-  resolveWiki,
-  type MapNode,
+  MARK_KEYS,
+  samePath,
+  type MarkKey,
+  type PersonIcon,
+  type SectionNode,
   type SectionTree,
 } from "@anur/core";
-import type { InkStroke, PreviewView, ThreadView } from "../../../shared/ipc-contract.ts";
+import type {
+  InkStroke,
+  MenuEntry,
+  PreviewView,
+  ThreadView,
+} from "../../../shared/ipc-contract.ts";
+import type { SectionStatus } from "@anur/core";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
-import type { BoxStatus } from "../layout/box-status.ts";
-import { changeSummary } from "../layout/change-summary.ts";
+import { addedInDoc } from "../layout/added-in-doc.ts";
+import {
+  STATUSES,
+  StatusIcon,
+  IconMark,
+  ownerOf,
+  personKey,
+  markPicked,
+  PriorityMark,
+  PRIORITIES,
+  isProgress,
+  statusLabel,
+  type Marks,
+  type Person,
+} from "../layout/marks.tsx";
+import { OwnerPicker } from "./OwnerPicker.tsx";
 import { choiceActs } from "../layout/map-acts.ts";
-import { ownOffsets } from "../layout/map-moves.ts";
-import { sidesSeen, withNames } from "../layout/map-sides.ts";
+import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
+import { noteAction, recordLayout } from "../layout/map-steps.ts";
+import {
+  finishCommand,
+  takeCommand,
+  typingCommand,
+  type NameCommand,
+} from "../layout/name-command.ts";
+import { useTweened } from "../layout/use-tweened.ts";
+import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
+import { branches, pickAfter, tops, touched } from "../layout/map-group.ts";
+import { landingAt, type Landing } from "../layout/map-landing.ts";
+import {
+  keysOf,
+  mapBoxes,
+  runMark,
+  type ActionState,
+  type Box,
+  type Pos,
+} from "../layout/map-boxes.ts";
 import { mapSkeleton } from "../layout/map-drawing.ts";
+import { dotsAt } from "../layout/map-dots.ts";
+import { zoomAfter } from "../layout/map-zoom.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
 import { useMapStyle } from "./map-style-pref.ts";
+import { loadMapKeys, saveMapKeys, useMapKeys } from "./map-keys-pref.ts";
 import "../editor/drawings/assets.ts";
-import { Markdown, ThreadName, bodyOf } from "./Think.tsx";
-import { actionWaits } from "./action-waits.ts";
+import { EditorView } from "@codemirror/view";
+import { asOneStep, changeMap, type MapStep } from "../editor/map-history.ts";
+import { SectionEditor } from "../editor/section-editor.tsx";
+import type { ClickedLink } from "../editor/link-click.ts";
+import { Markdown, bodyOf } from "./Markdown.tsx";
+import { EXECUTE_TIP, FACT_TIP, PURPOSE, ThreadName } from "./ThreadList.tsx";
+import { runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
+import { startupMark } from "../startup.ts";
+import { when } from "./thread-time.ts";
+import { track } from "../usage.ts";
 
 /**
  * The map (task 7; Mock 3): the doc's sections as boxes, the title in the
  * middle, threads hanging off their sections. It is drawn from the
  * headings, so editing the page redraws it.
  *
- * As on a whiteboard (Excalidraw, draw.io): drag the background or scroll to
- * pan, pinch or ⌘-scroll to zoom, drag a box anywhere and it stays there,
- * double-click empty space to add a section there, or drag from a box's
- * handle onto empty space for a new box under it. A click on a box shows
- * its section in Think. Arrow keys move between boxes; Shift+arrow nudges
- * the selected box. Moving a box never changes the file.
+ * Drag the background or scroll to pan, pinch or ⌘-scroll to zoom. A section
+ * dragged onto another goes under it, and just above or below one goes
+ * beside it, in the doc too; let go anywhere else, it is back where it was
+ * (as Living Map's mind map does it; see docs/maps.md). Drag from a box's
+ * handle onto empty space for a new box under it; a double-click on empty
+ * space adds nothing. A click on a box shows its section in Think. Arrow
+ * keys move between boxes; Shift+arrow nudges the selected box.
  */
 
-type Pos = { x: number; y: number };
 type View = { x: number; y: number; z: number };
-type Box = {
-  id: string;
-  kind: "section" | "thread" | "option" | "edit" | "link" | "action";
-  /** A link from this section to another doc's section (8.6). */
-  link?: { doc: string | null; heading: string | null; written: string };
-  index: number;
-  thread?: ThreadView;
-  /** An option a thread offered for this section, not picked yet. */
-  option?: { id: string; title: string; text: string };
-  /** The person is exploring this option before picking. */
-  explored?: boolean;
-  /** The agent is working on this option now. */
-  exploring?: boolean;
-  /** An option passed over when another was picked: shown when its fold is open. */
-  notPicked?: boolean;
-  /** One of a set of parts that all belong: Add, not Use, and nothing to explore. */
-  several?: boolean;
-  /** A part the person skipped, shown when its fold is open. */
-  skipped?: boolean;
-  /**
-   * An action (Mock 10): a Build or Check thread, or one a thread proposed
-   * and hasn't run. Its state, a few words, and the thread behind it.
-   */
-  act?: {
-    state: "planned" | "running" | "needs" | "done" | "failed" | "stopped";
-    tag: "BUILD" | "CHECK";
-    detail: string;
-    ask: { request: string; option: string } | null;
-    /** For a planned one: the thread that proposed it, and its ID. */
-    proposal?: { thread: string; action: string };
-    /** For a planned one: what it will do, shown on hover. */
-    what?: string;
-    /** For a planned one that can't run yet: why (30.26). */
-    waits?: string | null;
-  };
-  /** For a section: its lane of work, and the lane's height under the box. */
-  lane?: LanePill[];
-  laneH?: number;
-  /** The title's lane, wider than its box: centred under it, inside the room the layout made. */
-  laneCentred?: boolean;
-  /** For a section whose lane is wider than it: its own width. */
-  boxW?: number;
-  /** For a section: threads with nothing drawn off them yet, shown as a 💬 count. */
-  chats?: ThreadView[];
-  /** For a label naming one of a thread's choices: that choice's heading, shown instead of the thread's title. */
-  label?: string;
-  /** The chip folding a made choice's other options, and whether it's open. */
-  fold?: { open: boolean; count: number };
-  /** The box's second line: what's under it, or what sets it apart. */
-  sub?: string;
-  /** What happened on a section's box, from its threads (mock 9). */
-  status?: BoxStatus | null;
-  /** A section's links to other docs (8.6), shown as one badge with a list. */
-  outLinks?: { doc: string | null; heading: string | null; label: string }[];
-  /** Moved off the layout by a drag: its lines go back to curves. */
-  shifted?: boolean;
-  heading: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  side: -1 | 0 | 1;
-  parent: string | null;
-};
 
 /** The smallest zoom a map opens at, where a box's name still reads. */
 const READABLE = 0.75;
 /** Fit never goes below this: past it, a box's name can't be read (30.27). */
 const FIT_MIN = 0.6;
 
-/** A thread's pill: as wide as its name needs, within bounds. */
-const pill = (title: string, marks = 0) => ({
-  w: Math.max(150, Math.min(320, Math.round(title.length * 7.8 + 44 + marks * 18))),
-  h: 36,
-});
-let measurer: CanvasRenderingContext2D | null = null;
-/**
- * A thread is italic text on its line (Mock 11): its slot is as wide as its
- * words, so the lines meet them instead of stopping short of a guessed width.
- */
-const labelWidth = (title: string) => {
-  measurer ??= document.createElement("canvas").getContext("2d");
-  if (!measurer) return pill(title).w;
-  // The page's own font, once it has loaded; until then a serif close to it.
-  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-doc").trim();
-  measurer.font = `italic 13px ${font || "serif"}`;
-  // The label's padding (6px a side), and a pixel so the last letter never wraps.
-  return Math.min(360, Math.ceil(measurer.measureText(title).width) + 14);
-};
-/**
- * A section box's size: room for its name beside the links badge, and for
- * the status chip beside the thread count on one line, so neither wraps a
- * word in two. The layout's height is an estimate; the box draws at its own.
- */
-const sectionSize = (heading: string, status: BoxStatus | null, sub: string, links: number) => {
-  const base = boxSize(heading, sub);
-  const name = Math.round(heading.length * 8.4 + 40 + (links > 0 ? 52 : 0));
-  const line = Math.round(
-    40 + (status ? status.label.length * 6.6 + 24 : 0) + (sub ? sub.length * 6.8 + 8 : 0),
-  );
-  return {
-    w: Math.min(340, Math.max(base.w, Math.min(name, 300), line)),
-    h: base.h + (status ? 6 : 0),
-  };
-};
-
-/** One row of a section's lane (Mock 11): a pill. */
-const LANE_ROW = 30;
-
-type ActionState = "planned" | "running" | "needs" | "done" | "failed" | "stopped";
-
-/** A piece of work under a section: a Build or Check thread, or an action a thread proposed. */
-type LaneItem = {
-  key: string;
-  state: ActionState;
-  title: string;
-  thread: ThreadView;
-  detail: string;
-  ask: { request: string; option: string } | null;
-  proposal?: { thread: string; action: string };
-  /** The service the agent said will do it, for its mark before it runs. */
-  service?: string | null;
-  /** Planned but not runnable yet: what it waits on (30.26). */
-  waits?: string | null;
-};
-
-/** What the lane draws: one pill per item, or a folded group of planned or done ones. */
-type LanePill =
-  | { kind: "item"; item: LaneItem; indent: boolean }
-  | {
-      kind: "group";
-      state: "planned" | "done";
-      count: number;
-      key: string;
-      open: boolean;
-      /** Planned ones that can run now, for Run all (30.28). */
-      ready: LaneItem[];
-    };
-
-/**
- * The lane's pills: what's under way, waiting or failed, each on its own;
- * planned and done ones folded into "▶ N planned" and "✓ N done" when more
- * than one, opening on a click to each by name.
- */
-function lanePills(lane: readonly LaneItem[], section: string, open: ReadonlySet<string>) {
-  const out: LanePill[] = [];
-  for (const it of lane)
-    if (it.state !== "planned" && it.state !== "done")
-      out.push({ kind: "item", item: it, indent: false });
-  for (const state of ["planned", "done"] as const) {
-    const these = lane.filter((it) => it.state === state);
-    if (these.length === 1 && these[0]) out.push({ kind: "item", item: these[0], indent: false });
-    else if (these.length > 1) {
-      const key = `${section}:${state}`;
-      const isOpen = open.has(key);
-      const ready = state === "planned" ? these.filter((it) => !it.waits) : [];
-      out.push({ kind: "group", state, count: these.length, key, open: isOpen, ready });
-      if (isOpen) for (const it of these) out.push({ kind: "item", item: it, indent: true });
-    }
-  }
-  return out;
-}
-
 /** At most this many service marks on a thread's chip. */
 const MARKS_SHOWN = 3;
 
-/** A line of Markdown as plain words, for a box's second line. */
-const plainLine = (text: string) =>
-  (text.split("\n").find((l) => l.trim() && !/^\s*(#|\||```)/.test(l)) ?? "")
-    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "")
-    .replace(/[*_`[\]]/g, "")
-    .trim();
-/** A section's text as plain words, every line, for comparing two versions of it. */
-const plainText = (text: string) =>
-  text
-    .split("\n")
-    .filter((l) => l.trim() && !/^\s*(\||```)/.test(l))
-    .map((l) =>
-      l
-        .replace(/^\s*(?:#{1,6}|>|[-*+]|\d+[.)])\s+/, "")
-        .replace(/[*_`[\]]/g, "")
-        .trim(),
-    )
-    .join(" ");
-const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
-const samePath = (a: readonly string[] | null, b: readonly string[]) =>
-  a !== null && a.length === b.length && a.every((x, i) => x === b[i]);
+/** Where each map was left, by doc, while the window is open. */
+const places = new Map<string, MapPlace>();
+/** Boxes already brought into view when asked: a map returned to doesn't go back to one. */
+const answered = new Set<number>();
+/** After a map returned to is in, how long the title is held as fonts and sizes settle. */
+const HELD_MS = 600;
 
-/** One key per section: its heading path, and which of its namesakes it is. */
-function keysOf(tree: SectionTree): string[] {
-  const seen = new Map<string, number>();
-  return tree.sections.map((s) => {
-    const path = s.path.join("\u0000");
-    const n = seen.get(path) ?? 0;
-    seen.set(path, n + 1);
-    return `${path}\u0001${String(n)}`;
-  });
-}
+/** Marks as `map:read` sends them, without the fields that aren't set. */
+const marksOf = (
+  raw: Record<string, { [K in MarkKey]?: Marks[K] | undefined }>,
+): Record<string, Marks> =>
+  Object.fromEntries(
+    Object.entries(raw).map(([id, m]) => [
+      id,
+      Object.fromEntries(MARK_KEYS.flatMap((k) => (m[k] ? [[k, m[k]]] : []))) as Marks,
+    ]),
+  );
+
+/** Whether two boxes, by their middles and sizes, would touch, with a little room between kept clear. */
+const overlaps = (
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number },
+) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 8 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 8;
+
+/** How long the pointer rests on a box before its card opens: a rest, not a pass or a click. */
+const HOVER_MS = 700;
+
+/** The key held with Z to undo, as this computer names it. */
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
+/** The hover card's width with its edge, as `.map-peek` draws it. */
+const PEEK_W = 342;
+
+/** A change to a heading's marks; null clears one, one left out stays. */
+type MarkPatch = { [K in MarkKey]?: Marks[K] | null };
+
+/** What a mark change says in the map's note, as Undo would name it. */
+const markSays = (patch: MarkPatch) => {
+  const [k, v] = Object.entries(patch)[0] ?? ["status", null];
+  const name = { status: "Status", owner: "Owner", priority: "Priority" }[k as MarkKey];
+  return `${name}: ${typeof v === "string" ? v.replace(/[-_]/g, " ") : "none"}`;
+};
+
+/**
+ * A thread label is drawn this far toward its box, so its words sit centred
+ * between that box's circle and its own: the layout's 72px gap left them far
+ * from the box and tight against their own circle.
+ */
+const LABEL_TOWARD_BOX = 24;
+
+/** Items a host adds to a box's right-click menu, and what picking one does. */
+export type BoxMenuExtras = { items: MenuEntry[]; pick: (id: string) => void };
+
+/** No command offered: one list for every render, so the state holds still. */
+const NO_COMMANDS: readonly NameCommand[] = [];
 
 export function MapView({
   docPath,
@@ -250,14 +162,26 @@ export function MapView({
   docText,
   selected,
   onSelect,
-  onAddSection,
-  onDelete,
-  onRename,
-  onUndo,
-  onRedo,
+  onAddSection: addSection,
+  onDelete: deleteSection,
+  onRename: renameSection,
+  onMoveSection: moveSection,
+  onMoveUnder: moveUnder,
+  onCopyBranch: copyBranch,
+  onPasteBranch: pasteBranch,
+  page,
+  onOpenLink,
+  notify,
+  onUndo: undoEdit,
+  onRedo: redoEdit,
   writable,
   docs,
   childOnOpen = false,
+  onMenu,
+  boxMenuExtras,
+  find = null,
+  copyLinks = true,
+  show = null,
 }: {
   docPath: string;
   tree: SectionTree;
@@ -265,12 +189,34 @@ export function MapView({
   /** The section shown in Think, by index. */
   selected: number;
   onSelect: (index: number) => void;
-  /** Add a section named `name` under the section at `parent`; returns its heading path. */
-  onAddSection: (parent: number, name: string) => string[] | null;
-  /** Delete the section at `index` with everything under it; false when it can't be. */
-  onDelete: (index: number) => boolean;
+  /** Add a section named `name` under `parent`, last or by a sibling; returns its heading path. */
+  onAddSection: (
+    parent: number,
+    name: string,
+    by?: { sibling: number; before: boolean },
+  ) => string[] | null;
+  /** Delete the section at `index` with everything under it, as one undoable edit. */
+  onDelete: (index: number) => "deleted" | "failed";
   /** Rename the section at `index`: its heading in the doc changes, so the page follows. */
   onRename: (index: number, name: string) => void;
+  /** Move the section at `index` among its siblings, so the page reads as the map does. */
+  onMoveSection: (index: number, place: { before: number | null; after: number | null }) => void;
+  /** Move the section at `index` with everything under it to be `parent`'s last child; why not, if refused. */
+  onMoveUnder: (
+    index: number,
+    parent: number,
+    place?: { before: number | null; after: number | null },
+  ) => string | null;
+  /** The section at `index` with everything under it, as Markdown. */
+  onCopyBranch: (index: number) => string;
+  /** Paste Markdown or text under the section at `parent`; why not, if refused. */
+  onPasteBranch: (parent: number, md: string) => string | null;
+  /** The page's editor: a section's text typed in its hover card is typed there. */
+  page: () => EditorView | null;
+  /** Opens a link clicked in a hover card's text; ⌘-click opens it in a new tab. */
+  onOpenLink: (link: ClickedLink, inNewTab: boolean) => void;
+  /** Says a problem with an edit in a hover card. */
+  notify: (message: string) => void;
   /** Undo and redo the page's last edit. */
   onUndo: () => void;
   onRedo: () => void;
@@ -280,22 +226,280 @@ export function MapView({
   docs: readonly string[];
   /** A map just named with Tab: a box under its title, open for a name. */
   childOnOpen?: boolean;
+  /** Right-click on the empty canvas: the doc's menu, as the path row's ⋯ has. */
+  onMenu?: () => void;
+  /** What a box's right-click menu adds here, as the Mac's bookmark. `id` is null until the box has one. */
+  boxMenuExtras?: (index: number, id: string | null) => BoxMenuExtras | null;
+  /** ⌘F: sections that match, by index, by name or only in their text, and the one on now. */
+  find?: {
+    query: string;
+    hits: ReadonlyMap<number, "name" | "text">;
+    current: number | null;
+  } | null;
+  /** Whether a box's menu offers Copy link: a wiki link means nothing outside the folder. */
+  copyLinks?: boolean;
+  /** Asked for from outside, as by a bookmark: this box is brought into view. */
+  show?: { index: number; n: number } | null;
 }) {
   const features = useFeatures();
+  // Usage events: what was done on the map, never what its boxes say.
+  const onAddSection = useCallback<typeof addSection>(
+    (...a) => {
+      const path = addSection(...a);
+      if (path) track("map.edited", { action: "add" });
+      return path;
+    },
+    [addSection],
+  );
+  const onDelete: typeof deleteSection = (i) => {
+    const r = deleteSection(i);
+    if (r === "deleted") track("map.edited", { action: "delete" });
+    return r;
+  };
+  const onRename: typeof renameSection = (i, name) => {
+    renameSection(i, name);
+    track("map.edited", { action: "rename" });
+  };
+  const onMoveSection: typeof moveSection = (i, place) => {
+    moveSection(i, place);
+    track("map.edited", { action: "move" });
+  };
+  const onMoveUnder: typeof moveUnder = (...a) => {
+    const why = moveUnder(...a);
+    if (why === null) track("map.edited", { action: "move" });
+    return why;
+  };
+  const onCopyBranch: typeof copyBranch = (i) => {
+    track("map.tool_used", { tool: "copy_branch" });
+    return copyBranch(i);
+  };
+  const onPasteBranch: typeof pasteBranch = (parent, md) => {
+    const why = pasteBranch(parent, md);
+    if (why === null) track("map.edited", { action: "paste" });
+    return why;
+  };
+  const onUndo = () => {
+    undoEdit();
+    track("map.tool_used", { tool: "undo" });
+  };
+  const onRedo = () => {
+    redoEdit();
+    track("map.tool_used", { tool: "redo" });
+  };
   const host = useRef<HTMLDivElement>(null);
+  /** How this map was left, when it's one returned to. */
+  const [came] = useState(() => places.get(docPath));
   /** The section whose list of links is open (8.6). */
   const [openLinks, setOpenLinks] = useState<string | null>(null);
   /** The box last clicked: a choice shows its Use and Explore while picked (30.32). */
   const [focusBox, setFocusBox] = useState<string | null>(null);
+  /** The section box last clicked: Execute and Fact-check float above it until a click elsewhere. */
+  const [toolsOn, setToolsOn] = useState<string | null>(null);
   /** The list opens upward from a box low in the view, so it stays on screen. */
   const [linksUp, setLinksUp] = useState(false);
+  // An open list of links closes on any click outside it, a box's included, and on Esc (30.44).
+  useEffect(() => {
+    if (!openLinks) return;
+    const down = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (!t?.closest(".map-linklist, .map-linkcount")) setOpenLinks(null);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenLinks(null);
+    };
+    document.addEventListener("pointerdown", down, true);
+    document.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("keydown", key, true);
+    };
+  }, [openLinks]);
   /** Section IDs by heading path, so a heading added above can't hand a box another's ID. */
   const [ids, setIds] = useState<Map<string, string>>(new Map());
   const [moved, setMoved] = useState<Record<string, Pos>>({});
+  /** Each heading's status and its owner; null where marks aren't kept (the web map). */
+  const [marks, setMarks] = useState<Record<string, Marks> | null>(null);
+  const [people, setPeople] = useState<Person[]>([]);
+  /** A mark's picker, open beside a box: status or owner. */
+  const [markPick, setMarkPick] = useState<{
+    kind: "status" | "owner" | "priority";
+    id: string;
+  } | null>(null);
   /** Folds of made choices the person opened, to see the options passed over. */
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
-  /** Lane groups ("▶ 3 planned", "✓ 2 done") the person opened. */
-  const [laneOpen, setLaneOpen] = useState<ReadonlySet<string>>(new Set());
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(came?.unfolded ?? new Set());
+  // Branches folded on this map, remembered on this Mac: a view, never written to the doc.
+  const foldKey = `anur.map-folded:${docPath}`;
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => {
+    try {
+      const list: unknown = JSON.parse(localStorage.getItem(foldKey) ?? "[]");
+      return new Set(Array.isArray(list) ? list.filter((x) => typeof x === "string") : []);
+    } catch {
+      return new Set();
+    }
+  });
+  const fold = (next: ReadonlySet<string>) => {
+    noteAction(next.size > folded.size ? "Fold a branch" : "Open a branch");
+    setFolded(next);
+    try {
+      localStorage.setItem(foldKey, JSON.stringify([...next]));
+    } catch {
+      // A remembered fold is a nicety.
+    }
+  };
+  // The folder's people, who own headings (owners): read again when someone's added.
+  const [peopleN, setPeopleN] = useState(0);
+  useEffect(() => {
+    if (marks === null) return;
+    let current = true;
+    void anur.call("people:list", {}).then((r) => {
+      if (current) setPeople(r.people);
+    });
+    return () => {
+      current = false;
+    };
+  }, [marks === null, peopleN]);
+  useEffect(
+    () =>
+      anur.on("people:changed", () => {
+        setPeopleN((n) => n + 1);
+      }),
+    [],
+  );
+  /** Someone new, by name and icon, made the owner of the box `id`. */
+  const addOwner = (id: string, name: string, icon: PersonIcon) => {
+    setMarkPick(null);
+    // A name the folder already has is that person, not someone new.
+    const known = people.find(
+      (p) =>
+        p.name.toLowerCase() === name.toLowerCase() ||
+        p.handle?.toLowerCase() === name.toLowerCase(),
+    );
+    if (known) {
+      setMark(id, { owner: personKey(known) });
+      return;
+    }
+    setPeople((ps) => [...ps, { handle: null, name, icon }]);
+    void anur.call("people:set", { key: name, icon });
+    setMark(id, { owner: name });
+  };
+  /** A heading's status or owner, set: shown at once, kept in .anur by its section ID. */
+  /** Marks as drawn now, for the undo step a change records. */
+  const marksNow = useRef(marks);
+  marksNow.current = marks;
+  /** A status or owner, changed and kept, as one step ⌘Z takes back. */
+  /** One change to the marks of one box or several, as one step for ⌘Z. */
+  const setMarksOn = (ids: readonly string[], patch: MarkPatch) => {
+    const keys = MARK_KEYS.filter((k) => patch[k] !== undefined);
+    const items = ids.flatMap((id) => {
+      const was = marksNow.current?.[id] ?? {};
+      const before = Object.fromEntries(keys.map((k) => [k, was[k] ?? null])) as MarkPatch;
+      return keys.some((k) => (patch[k] ?? null) !== before[k])
+        ? [{ id, before, after: patch }]
+        : [];
+    });
+    if (!items.length) return;
+    noteAction(markSays(patch));
+    changeMap(page(), { kind: "marks", path: docPath, items });
+  };
+  const setMark = (id: string, patch: MarkPatch) => {
+    setMarksOn([id], patch);
+  };
+  const applyMark = useCallback((id: string, patch: MarkPatch) => {
+    setMarks((all) => {
+      const next = { ...(all ?? {}) };
+      const was: Partial<Record<MarkKey, string>> = next[id] ?? {};
+      next[id] = Object.fromEntries(
+        MARK_KEYS.flatMap((k) => {
+          const v = patch[k] === undefined ? was[k] : patch[k];
+          return v ? [[k, v]] : [];
+        }),
+      );
+      return next;
+    });
+  }, []);
+  // A map step done, undone or redone, here or from the page: drawn at once (map-history keeps it).
+  useEffect(() => {
+    const on = (e: Event) => {
+      const step = (e as CustomEvent<MapStep>).detail;
+      if (step.path !== docPath) return;
+      if (step.kind === "marks") for (const it of step.items) applyMark(it.id, it.after);
+      else placeHere.current(step.after);
+    };
+    window.addEventListener("anur:map-step", on);
+    return () => {
+      window.removeEventListener("anur:map-step", on);
+    };
+  }, [docPath, applyMark]);
+  // A mark an agent (anur_set_mark) or the page set: read the doc's marks again.
+  useEffect(() => {
+    const reread = (path: string) => {
+      if (path !== docPath) return;
+      void anur.call("map:read", { path: docPath, text: textNow.current() }).then((r) => {
+        if (r.marks) setMarks(marksOf(r.marks));
+      });
+    };
+    const onPage = (e: Event) => {
+      reread((e as CustomEvent<{ path: string }>).detail.path);
+    };
+    window.addEventListener("anur:marks-changed", onPage);
+    const off = anur.on("map:marks-changed", ({ path }) => {
+      reread(path);
+    });
+    return () => {
+      window.removeEventListener("anur:marks-changed", onPage);
+      off();
+    };
+  }, [docPath]);
+  /** The status picker's highlighted row (0 is No status), moved by ↑↓; null: the box's own. */
+  const [statusAt, setStatusAt] = useState<number | null>(null);
+  useEffect(() => {
+    setStatusAt(null);
+  }, [markPick]);
+  const statusLit =
+    statusAt ??
+    (markPick ? STATUSES.findIndex((x) => x.id === marks?.[markPick.id]?.status) + 1 : 0);
+  // A picker that would run past the map's bottom, or under its tools, opens upward.
+  const [markUp, setMarkUp] = useState(false);
+  useLayoutEffect(() => {
+    if (!markPick) {
+      setMarkUp(false);
+      return;
+    }
+    const pick = host.current?.querySelector<HTMLElement>(".map-mark-pick");
+    const view = host.current?.getBoundingClientRect();
+    if (!pick || !view) return;
+    const box = pick.parentElement?.getBoundingClientRect();
+    if (!box) return;
+    // Room for it below the box, clear of the zoom and Fit bar.
+    setMarkUp(box.bottom + 6 + pick.getBoundingClientRect().height > view.bottom - 64);
+  }, [markPick]);
+  // A click anywhere else closes a mark's picker.
+  useEffect(() => {
+    if (!markPick) return;
+    const away = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest(".map-mark-pick")) setMarkPick(null);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+    };
+  }, [markPick]);
+
+  // A section chosen elsewhere, such as the outline, opens the branches it's folded in.
+  useEffect(() => {
+    if (folded.size === 0) return;
+    const shut: string[] = [];
+    for (let at = tree.sections[selected]?.parent ?? null; at !== null;) {
+      const id = idOf(at);
+      if (folded.has(id)) shut.push(id);
+      at = tree.sections[at]?.parent ?? null;
+    }
+    if (shut.length) fold(new Set([...folded].filter((id) => !shut.includes(id))));
+    // Only a new selection opens a branch: folding the selected one's parent stays folded.
+  }, [selected]);
+  /** Threads and proposals are in: what hangs off the sections is part of the first frame. */
+  const [threadsIn, setThreadsIn] = useState(false);
+  const [previewsIn, setPreviewsIn] = useState(false);
   /** Saved positions have arrived: only then is the first fit right. */
   const [loaded, setLoaded] = useState(false);
   /** Saved positions are late: frame the map without them, and move boxes when they come. */
@@ -315,14 +519,45 @@ export function MapView({
   const previewed = useMemo(() => new Set(previews.map((p) => p.thread)), [previews]);
   const [view, setView] = useState<View | null>(null);
   /** The person panned or zoomed: the map stays where they put it. Until then it fits itself. */
-  const userMoved = useRef(false);
+  const userMoved = useRef(came?.userMoved ?? false);
+  /** Returned to and still drawing: the title is held where it was left. */
+  const [held, setHeld] = useState(came !== undefined);
+  /** The selection the map was left with, until another is picked: it isn't panned to. */
+  const leftOn = useRef(came?.selected ?? null);
   /** The pointer is over the map: nothing moves the view on its own while it is (30.40). */
   const pointerIn = useRef(false);
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
+  /**
+   * A section being dragged: it stays where it is, a copy follows the pointer
+   * (its middle at x, y), and `landing` is where a drop would put it.
+   */
+  const [carry, setCarry] = useState<{
+    id: string;
+    /** The sections that move: the one dragged, or each of several picked together. */
+    ids: readonly string[];
+    x: number;
+    y: number;
+    landing: Landing | null;
+  } | null>(null);
+  /** Sections picked together, by box id, with a box dragged out on empty map: they move and go together. */
+  const [group, setGroup] = useState<ReadonlySet<string>>(() => new Set());
+  /** That box while it is dragged out, in the map's own units. */
+  const [marquee, setMarquee] = useState<{
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+  } | null>(null);
+  /** Space held: a drag on empty map moves the map, as the trackpad does. */
+  const spaceDown = useRef(false);
+  const [spacePan, setSpacePan] = useState(false);
+  /** A section cut with ⌘X: it moves, threads and all, where ⌘V is pressed. */
+  const [cutId, setCutId] = useState<string | null>(null);
   /** Naming a new box: where it goes, and its parent when it was drawn from a box. */
   const [makingDrawing, setMakingDrawing] = useState(false);
   /** Hand-drawn, as Excalidraw draws, when picked in Settings → Appearance. */
   const hand = useMapStyle() === "hand";
+  const keysShown = useMapKeys();
   /** A line as the map style draws it: one path, or its sketched strokes. */
   const line = (key: string, className: string, d: string, marker?: string) =>
     hand
@@ -381,33 +616,39 @@ export function MapView({
   };
   /** The section being renamed in its box, by index. */
   const [renaming, setRenaming] = useState<number | null>(null);
-  const [adding, setAdding] = useState<{ at: Pos; screen: Pos; parent?: number } | null>(null);
+  const [adding, setAdding] = useState<{ at: Pos; screen: Pos; parent: number } | null>(null);
   /** An arrow being drawn from a box's handle. */
   const [linking, setLinking] = useState<{ from: string; to: Pos; over: number | null } | null>(
     null,
   );
-  /**
-   * The map's own undo: box moves, which never touch the file, and markers
-   * for its edits to the file, which the page's history undoes.
-   */
-  type Step =
-    | { kind: "moves"; before: Record<string, Pos | null>; after: Record<string, Pos | null> }
-    | { kind: "doc" };
-  const done = useRef<Step[]>([]);
-  const undone = useRef<Step[]>([]);
-  const record = (step: Step) => {
-    done.current.push(step);
-    undone.current = [];
-  };
   /** The box under the pointer, after a moment: its section's text shows beside it. */
   /** What the pointer rests on: a section, "s:<index>", or an option, "o:<id>". */
   const [peek, setPeek] = useState<string | null>(null);
   const peekTimer = useRef(0);
   const peekWant = useRef<string | null>(null);
   const peekClose = useRef(0);
+  /** A card asked for with ⌘-click, ⌘I or the box's menu: it stays until Escape or a click elsewhere. */
+  const peekHeld = useRef(false);
+  const showCard = (index: number) => {
+    peekWant.current = null;
+    window.clearTimeout(peekTimer.current);
+    window.clearTimeout(peekClose.current);
+    peekHeld.current = true;
+    setPeek(`s:${String(index)}`);
+  };
+  const closeCard = () => {
+    if (!peekHeld.current) return;
+    peekHeld.current = false;
+    setPeek(null);
+  };
+  /** The section whose text is being typed in its hover card, by keyOf: the card stays put. */
+  const [editing, setEditing] = useState<string | null>(null);
+  const editingNow = useRef(editing);
+  editingNow.current = editing;
   /** Pointer on a box opens its text after a moment; the text stays while the pointer is on it. */
   const onHover = (e: React.PointerEvent) => {
     const target = e.target as HTMLElement;
+    if (editingNow.current || peekHeld.current) return;
     if (target.closest(".map-peek")) {
       window.clearTimeout(peekClose.current);
       return;
@@ -429,18 +670,41 @@ export function MapView({
     window.clearTimeout(peekTimer.current);
     peekTimer.current = window.setTimeout(() => {
       setPeek(i);
-    }, 450);
+    }, HOVER_MS);
   };
   const placeNew = useRef<{ path: string[]; at: Pos } | null>(null);
   /** The side each box under the title sits on in the mind map, so adding one moves no other. */
-  const sidesKept = useRef(new Map<string, -1 | 1>());
+  const sidesKept = useRef(new Map<string, -1 | 1>(came?.sides));
+  /** Each Tidy: the layout runs again with no sides kept. */
+  const [tidied, setTidied] = useState(0);
   /** When the person last clicked a box: the map doesn't then pan away to boxes that reappear. */
   const clickedAt = useRef(0);
   /** Fit was pressed: the next framing shows the whole map, however small. */
   const fitAll = useRef(false);
-  /** A section just made by Tab or Enter: named next, and removed if left untouched (mock 8). */
+  /** A section just made by Tab or Enter: picked once it is in the tree. */
   const freshNew = useRef<{ path: string[]; armed: boolean } | null>(null);
+  /** That section's heading path while it still has the name it was made with: typing names it. */
+  const freshPath = useRef<string[] | null>(null);
+  /** The key that opened a name for typing: the name starts as it, in place of the old one. */
+  const typedFirst = useRef<string | null>(null);
+  /** Tab pressed while naming: the child to add next, once the name has landed. */
+  const nextAdd = useRef<{ key: "Tab"; at: number; wait: boolean } | null>(null);
+  /** ⌘S or ⌘A pressed while naming: the picker to open once the name has landed. */
+  const nextPick = useRef<{ kind: "status" | "owner"; until: number } | null>(null);
   const [freshIndex, setFreshIndex] = useState<number | null>(null);
+  /** A command typed in the name being edited: it shows as a pill, and the name's Enter runs it. */
+  const [runNamed, setRunNamed] = useState<NameCommand | null>(null);
+  /** `/` or the start of a command is at the caret in that name: the commands a list under the box offers. */
+  const [runOffer, setRunOffer] = useState<readonly NameCommand[]>(NO_COMMANDS);
+  /** The one of them Enter or Tab picks; the arrows move it. */
+  const [runPick, setRunPick] = useState(0);
+  /** Escape closed that list: it stays closed until the slash word is gone. */
+  const runOfferOff = useRef(false);
+  const nameBox = useRef<HTMLInputElement>(null);
+  /** What to run on a box once its new name is in the doc. */
+  const runAfter = useRef<{ at: number; run: NameCommand; until: number } | null>(null);
+  /** Where a box's chat offers Execute: a doc Anur can write to, with Execute and Fact-check on. */
+  const canRunNamed = features.actions && writable && docPath !== FOLDER_DOC;
   /** Set by Escape so the blur that follows doesn't save the name. */
   const cancelRename = useRef(false);
   /** A short note on the map: what a key just did to the doc, or why it didn't. */
@@ -456,6 +720,8 @@ export function MapView({
   }, [note]);
   const textNow = useRef(docText);
   textNow.current = docText;
+  /** Counts each move, Tidy or undo of places, so a read asked before one is stale. */
+  const placedN = useRef(0);
 
   /** Pen strokes on this map (every device's), and what the pen is doing. */
   const [ink, setInk] = useState<InkStroke[]>([]);
@@ -474,13 +740,32 @@ export function MapView({
 
   // Section IDs and saved positions, read again when the headings change.
   const headings = tree.sections.map((s) => s.path.join("\u0000")).join("\u0001");
+  /** The sections' keys and levels as the IDs were last read for them. */
+  const readFor = useRef<{ keys: string[]; levels: string }>({ keys: [], levels: "" });
   useEffect(() => {
     let current = true;
     const keys = keysOf(tree);
+    const levels = tree.sections.map((x) => x.level).join(",");
+    startupMark("map asked for its IDs");
+    const asked = placedN.current;
     void anur.call("map:read", { path: docPath, text: textNow.current() }).then((r) => {
+      startupMark("map got its IDs");
       if (!current) return;
       setIds(new Map(r.ids.map((id, i) => [keys[i] ?? id, id])));
-      setMoved(r.positions);
+      readFor.current = { keys, levels };
+      // A section drawn before its ID was read keeps the side it was drawn on:
+      // one just made, or one moved to a new place, whose ID still carries
+      // the side of the branch it came from.
+      r.ids.forEach((id, i) => {
+        const temp = `new:${keys[i] ?? ""}`;
+        const side = sidesKept.current.get(temp);
+        if (side === undefined) return;
+        sidesKept.current.delete(temp);
+        sidesKept.current.set(id, side);
+      });
+      // A move or Tidy since it was asked is newer than what it read.
+      if (placedN.current === asked) setMoved(r.positions);
+      setMarks(r.marks ? marksOf(r.marks) : null);
       setLoaded(true);
     });
     return () => {
@@ -494,10 +779,14 @@ export function MapView({
     const load = () => {
       const text = textNow.current();
       void anur.call("thread:list", { path: docPath, text }).then((r) => {
-        if (current) setThreads(r.threads.filter((t) => !t.closed));
+        if (!current) return;
+        setThreads(r.threads.filter((t) => !t.closed));
+        setThreadsIn(true);
       });
       void anur.call("preview:list", { path: docPath, text }).then((r) => {
-        if (current) setPreviews(r.previews);
+        if (!current) return;
+        setPreviews(r.previews);
+        setPreviewsIn(true);
       });
     };
     load();
@@ -522,13 +811,29 @@ export function MapView({
   }, [docPath, headings]);
 
   const keys = useMemo(() => keysOf(tree), [tree]);
+  // Only renamed since the IDs were read (same sections, same levels): each
+  // keeps its ID by place until the next read, so no box is new for a moment.
+  const renamedOnly = useMemo(
+    () => tree.sections.map((x) => x.level).join(",") === readFor.current.levels,
+    [tree, ids],
+  );
   const idOf = useCallback(
     (index: number) => {
       const key = keys[index] ?? String(index);
-      return ids.get(key) ?? `new:${key}`;
+      const byPlace = renamedOnly ? ids.get(readFor.current.keys[index] ?? "") : undefined;
+      return ids.get(key) ?? byPlace ?? `new:${key}`;
     },
-    [ids, keys],
+    [ids, keys, renamedOnly],
   );
+  /** Owners on this map, in the doc's order: the picker lists them first. */
+  const ownersOnMap = useMemo(() => {
+    const out: string[] = [];
+    for (const sec of tree.sections) {
+      const o = marks?.[idOf(sec.index)]?.owner;
+      if (o && !out.includes(o)) out.push(o);
+    }
+    return out;
+  }, [tree, marks, idOf]);
 
   // The layout: sections, with each section's threads as its nearest children.
   // Labels are measured in the page's font: once it has loaded, the map lays out again.
@@ -545,555 +850,67 @@ export function MapView({
       document.fonts.removeEventListener("loadingdone", again);
     };
   }, []);
-  const boxes = useMemo(() => {
-    const nodes: MapNode[] = [];
-    const info = new Map<string, Omit<Box, "x" | "y" | "w" | "h" | "side">>();
-    for (const s of tree.sections) {
-      const id = idOf(s.index);
-      const heading = s.path.at(-1) ?? "";
-      const here = threads.filter((t) => samePath(t.path, s.path));
-      nodes.push({
-        id,
-        parent: s.parent === null ? null : idOf(s.parent),
-        // Just its name (Mock 10): what hangs off it says what's happening there.
-        ...sectionSize(heading, null, "", 0),
-      });
-      info.set(id, {
-        id,
-        kind: "section",
-        index: s.index,
-        heading,
-        parent: s.parent === null ? null : idOf(s.parent),
-      });
-      // A branch hangs off the thread it came from (10.5), so each comes after its source.
-      const onSection = new Set(here.map((t) => t.id));
-      const depth = (t: ThreadView, seen = new Set<string>()): number => {
-        const from = t.branchedFrom?.thread;
-        if (!from || !onSection.has(from) || seen.has(t.id)) return 0;
-        const source = here.find((x) => x.id === from);
-        return source ? 1 + depth(source, new Set([...seen, t.id])) : 0;
-      };
-      // Work goes in a lane under its section (Mock 11): Build and Check threads,
-      // and actions any thread here proposed and nobody has run.
-      const lane: LaneItem[] = [];
-      for (const t of threads)
-        for (const it of t.items) {
-          if (it.kind !== "proposed-action" || it.run) continue;
-          const on = it.path ?? t.path;
-          if (!on || !samePath(on, s.path)) continue;
-          lane.push({
-            key: `a:${it.id}`,
-            state: "planned",
-            title: it.title,
-            thread: t,
-            detail: it.what,
-            ask: null,
-            proposal: { thread: t.id, action: it.id },
-            service: it.service ?? null,
-            waits: actionWaits(threads, t, it.id),
-          });
-        }
-      for (const t of [...here].sort((a, b) => depth(a) - depth(b))) {
-        const tid = `t:${t.id}`;
-        if (t.purpose && t.action) {
-          lane.push({
-            key: tid,
-            state: t.action.state,
-            title: t.title.replace(/^(Build|Check)( this section)?:?\s*/i, "") || t.title,
-            thread: t,
-            detail: t.action.detail,
-            ask: t.action.ask,
-          });
-          continue;
-        }
-        const from = t.branchedFrom?.thread;
-        // A thread exploring an option hangs off that option's box (fixed up below if it isn't drawn).
-        const parent = t.explores
-          ? `o:${t.explores.option}`
-          : from && onSection.has(from)
-            ? `t:${from}`
-            : id;
-        // A thread is a label on the line to its choices; one with none is counted on its section below.
-        nodes.push({ id: tid, parent, w: labelWidth(t.title), h: 36 });
-        info.set(tid, {
-          id: tid,
-          kind: "thread",
-          index: s.index,
-          thread: t,
-          heading: t.title,
-          parent,
-        });
-      }
-      // Links to other docs' sections (8.6): one badge on the section, with the list on a click.
-      const seen = new Set<string>();
-      const outLinks: NonNullable<Box["outLinks"]> = [];
-      for (const l of features.links ? s.linksOut : []) {
-        if (l.sameDoc || l.embed) continue;
-        const to = resolveWiki(docs, docPath, l.target, l.heading);
-        const doc = to.kind === "doc" ? to.path : null;
-        const key = `${doc ?? l.target}#${l.heading ?? ""}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        outLinks.push({
-          doc,
-          heading: l.heading,
-          label: doc
-            ? [
-                doc.replace(/\.md$/i, "").split("/").pop() ?? doc,
-                ...(l.heading ? l.heading.split("#") : []),
-              ].join(" › ")
-            : `${l.target} (no such doc)`,
-        });
-      }
-      const own = info.get(id);
-      if (own && outLinks.length > 0) {
-        own.outLinks = outLinks;
-        // Room for the badge beside the name.
-        const node = nodes.find((n) => n.id === id);
-        if (node) Object.assign(node, sectionSize(heading, null, "", outLinks.length));
-      }
-      // The lane's rows add to the section's height, so the layout leaves room under it.
-      {
-        const pills = lanePills(lane, id, laneOpen);
-        const own = info.get(id);
-        if (own && pills.length) {
-          own.lane = pills;
-          own.laneH = pills.length * LANE_ROW + 6;
-          // Its widest pill, so a lane opened by name doesn't run into the next box.
-          const laneW = Math.max(
-            ...pills.map((pl) =>
-              pl.kind === "group"
-                ? pl.ready.length > 0 && writable
-                  ? 190
-                  : 110
-                : Math.min(280, Math.round(pl.item.title.length * 7 + 70)) + (pl.indent ? 16 : 0),
-            ),
-          );
-          const node = nodes.find((n) => n.id === id);
-          if (node) {
-            node.h += own.laneH;
-            if (laneW + 10 > node.w) {
-              own.boxW = node.w;
-              node.w = laneW + 10;
-            }
-          }
-        }
-      }
-      // Each thread's option sets, one family per choice: a first set and the
-      // narrower sets found exploring it. A choice still open shows its
-      // options; a choice made folds the rest into a chip that opens again; a
-      // set of parts shows those not yet added.
-      for (const t of threads.filter((t) => samePath(t.path, s.path))) {
-        const offers = t.items.flatMap((x) => (x.kind === "options" ? [x] : []));
-        if (offers.length === 0) continue;
-        type Offer = (typeof offers)[number];
-        const familyOf = (x: Offer): Offer => {
-          let at = x;
-          for (let n = 0; at.within && n < 20; n++) {
-            const up = offers.find((y) => y.options.some((o) => o.id === at.within));
-            if (!up) break;
-            at = up;
-          }
-          return at;
-        };
-        const firsts = offers.filter((x) => familyOf(x) === x);
-        // A choice asked again replaces the earlier ask: by its heading, or the section's own.
-        const keyOf = (x: Offer) =>
-          x.several ? `s:${x.options[0]?.id ?? ""}` : `h:${(x.heading ?? "").toLowerCase()}`;
-        const latest = new Map(firsts.map((f) => [keyOf(f), f] as const));
-        const exploredIds = new Set(offers.flatMap((x) => x.explored));
-        const optionBox = (
-          o: Offer["options"][number],
-          parentId: string,
-          extra: { notPicked?: boolean; several?: boolean; skipped?: boolean } = {},
-        ) => {
-          const oid = `o:${o.id}`;
-          // Working on it now: in this thread, or in the thread exploring it (30.32).
-          const exploring =
-            (t.busy && exploredIds.has(o.id) && !offers.some((x) => x.within === o.id)) ||
-            threads.some((th) => th.busy && th.explores?.option === o.id);
-          const sub = exploring ? "Exploring…" : clip(o.why ?? plainLine(o.text), 46);
-          nodes.push({ id: oid, parent: parentId, ...boxSize(o.title, sub) });
-          info.set(oid, {
-            id: oid,
-            kind: "option",
-            index: s.index,
-            thread: t,
-            option: o,
-            sub,
-            exploring,
-            explored: exploredIds.has(o.id),
-            ...(extra.notPicked ? { notPicked: true } : {}),
-            ...(extra.several ? { several: true } : {}),
-            ...(extra.skipped ? { skipped: true } : {}),
-            heading: o.title,
-            parent: parentId,
-          });
-        };
-        // Two or more choices in one thread: each hangs under its own name, so
-        // "Who we target first" and "What we offer" don't read as one list.
-        const named = firsts.filter((f) => !f.several && f.heading).length > 1;
-        for (const f of firsts) {
-          const family = offers.filter((x) => familyOf(x) === f);
-          let tid = `t:${t.id}`;
-          // A choice whose subsection is in the doc hangs off that box, under its name.
-          const name = f.heading?.trim().toLowerCase();
-          // A thread exploring an option keeps its choices under that option.
-          const home =
-            name && !f.several && !t.explores
-              ? tree.sections.find(
-                  (x) =>
-                    x.path.length > s.path.length &&
-                    samePath(x.path.slice(0, s.path.length), s.path) &&
-                    x.path.at(-1)?.trim().toLowerCase() === name,
-                )
-              : undefined;
-          // An action's thread is a capsule in the lane, not a label: its
-          // choices still need a line of their own, or they scatter round the section.
-          const inLane = Boolean(t.purpose && t.action);
-          if (home) {
-            // Under its own section, which already names the decision: no label
-            // between them, or the thread's title would repeat on every choice.
-            tid = idOf(home.index);
-          } else if ((f.heading && !f.several && named) || inLane) {
-            const did = `d:${t.id}:${f.options[0]?.id ?? f.heading ?? t.id}`;
-            const at = inLane ? id : tid;
-            const label = f.heading ?? null;
-            nodes.push({ id: did, parent: at, w: labelWidth(label ?? t.title), h: 36 });
-            info.set(did, {
-              id: did,
-              kind: "thread",
-              index: s.index,
-              thread: t,
-              ...(label ? { label } : {}),
-              heading: f.heading ?? t.title,
-              parent: at,
-            });
-            tid = did;
-          }
-          if (f.several) {
-            const skipped = f.options.filter(
-              (o) => f.skipped.includes(o.id) && !f.added.includes(o.id),
-            );
-            for (const o of f.options)
-              if (!f.added.includes(o.id) && !skipped.includes(o))
-                optionBox(o, tid, { several: true });
-            // Parts the person skipped: folded under one chip, still there to add.
-            if (skipped.length > 0) {
-              const fid = `k:${f.options[0]?.id ?? t.id}`;
-              const label = `${String(skipped.length)} skipped`;
-              const open = unfolded.has(fid);
-              nodes.push({ id: fid, parent: tid, ...boxSize(label, "") });
-              info.set(fid, {
-                id: fid,
-                kind: "option",
-                index: s.index,
-                thread: t,
-                fold: { open, count: skipped.length },
-                sub: open ? "Hide" : "Show",
-                heading: label,
-                parent: tid,
-              });
-              if (open)
-                for (const o of skipped) optionBox(o, fid, { several: true, skipped: true });
-            }
-            continue;
-          }
-          // Picked here, or in a thread exploring one of these options.
-          const familyIds = new Set(family.flatMap((x) => x.options.map((o) => o.id)));
-          const picked =
-            family.some((x) => x.used) ||
-            threads.some(
-              (th) =>
-                th.explores &&
-                familyIds.has(th.explores.option) &&
-                th.items.some((x) => x.kind === "options" && x.used !== null),
-            );
-          if (picked) {
-            // The rest, folded: a chip that opens to them, still to explore or switch to.
-            const rest = family.flatMap((x) => x.options.filter((o) => o.id !== x.used));
-            // The pick and any added beside it are in the doc; the rest fold.
-            const usedIds = new Set(
-              family.flatMap((x) => [...(x.used ? [x.used] : []), ...x.added]),
-            );
-            const left = rest.filter((o) => !usedIds.has(o.id));
-            if (left.length === 0) continue;
-            const fid = `f:${f.options[0]?.id ?? t.id}`;
-            const label = `${String(left.length)} not picked`;
-            const open = unfolded.has(fid);
-            nodes.push({ id: fid, parent: tid, ...boxSize(label, "") });
-            info.set(fid, {
-              id: fid,
-              kind: "option",
-              index: s.index,
-              thread: t,
-              fold: { open, count: left.length },
-              sub: open ? "Hide" : "Show",
-              heading: label,
-              parent: tid,
-            });
-            if (open) for (const o of left) optionBox(o, fid, { notPicked: true });
-            continue;
-          }
-          const current = latest.get(keyOf(f)) === f;
-          const shownSets = family.filter((x) => x !== f || current);
-          const shown = shownSets.flatMap((x) =>
-            x === f
-              ? x.options.map((o) => ({ o, under: null as string | null }))
-              : x.within
-                ? x.options.map((o) => ({ o, under: x.within ?? null }))
-                : [],
-          );
-          // An earlier ask of the same choice: only what was explored stays.
-          if (!current)
-            shown.push(
-              ...f.options.filter((o) => exploredIds.has(o.id)).map((o) => ({ o, under: null })),
-            );
-          const shownIds = new Set(shown.map((x) => x.o.id));
-          for (const { o, under } of shown)
-            optionBox(o, under && shownIds.has(under) ? `o:${under}` : tid);
-        }
-      }
-      // An edit a thread proposed to this section: a dashed box until it's used or set aside.
-      for (const p of previews) {
-        const part = p.parts.find((x) => samePath(x.path, s.path));
-        const t = threads.find((x) => x.id === p.thread);
-        if (!part || !t) continue;
-        const eid = `p:${p.thread}`;
-        const body = (t: string) => t.replace(/^#{1,6}[ \t].*\n?/, "");
-        // The change itself ("£5 → £2.99"), not the section's opening words (17.2).
-        const firstLine = changeSummary(
-          plainText(body(docText().slice(s.ownRange.from, s.ownRange.to))),
-          plainText(body(part.proposed)),
-        );
-        // Under its thread when the thread is on this section; else under the section it edits.
-        const under = samePath(t.path, s.path) ? `t:${t.id}` : id;
-        nodes.push({
-          id: `${eid}:${id}`,
-          parent: under,
-          ...boxSize("Proposed edit   Use", firstLine),
-        });
-        info.set(`${eid}:${id}`, {
-          id: `${eid}:${id}`,
-          kind: "edit",
-          index: s.index,
-          thread: t,
-          option: {
-            id: eid,
-            title: "Proposed edit",
-            text: part.proposed.replace(/^#{1,6}[ \t].*\n?/, "").trim(),
-          },
-          heading: "Proposed edit",
-          sub: firstLine,
-          parent: under,
-        });
-      }
-    }
-    // Threads before subsections, so they sit nearest their section.
-    const near = (n: MapNode) =>
-      Number(
-        n.id.startsWith("t:") ||
-          n.id.startsWith("d:") ||
-          n.id.startsWith("o:") ||
-          n.id.startsWith("p:") ||
-          n.id.startsWith("l:"),
-      );
-    nodes.sort((a, b) => near(b) - near(a));
-    // A box whose parent isn't drawn, such as a thread exploring an option now folded away,
-    // hangs off its section instead.
-    // A thread with nothing drawn off it isn't a box: it's counted on its section as 💬.
-    const childOf = () => new Set(nodes.flatMap((n) => (n.parent ? [n.parent] : [])));
-    // A choice's name with all its options added has nothing under it: it goes.
-    const named = childOf();
-    for (let k = nodes.length - 1; k >= 0; k--) {
-      const n = nodes[k];
-      if (!n?.id.startsWith("d:") || named.has(n.id)) continue;
-      nodes.splice(k, 1);
-      info.delete(n.id);
-    }
-    const hasChild = childOf();
-    for (let k = nodes.length - 1; k >= 0; k--) {
-      const n = nodes[k];
-      if (!n?.id.startsWith("t:") || hasChild.has(n.id)) continue;
-      const i = info.get(n.id);
-      const sec = i ? info.get(idOf(i.index)) : undefined;
-      if (i?.thread && sec) sec.chats = [...(sec.chats ?? []), i.thread];
-      nodes.splice(k, 1);
-      info.delete(n.id);
-    }
-    const drawn = new Set(nodes.map((n) => n.id));
-    for (const n of nodes) {
-      if (n.parent === null || drawn.has(n.parent)) continue;
-      const i = info.get(n.id);
-      const section = i ? idOf(i.index) : null;
-      n.parent = section && section !== n.id ? section : null;
-      if (i) i.parent = n.parent;
-    }
-    const ordered = [
-      nodes.find((n) => n.parent === null),
-      ...nodes.filter((n) => n.parent !== null),
-    ].filter((n): n is MapNode => Boolean(n));
-    // Each box keeps the side it was given while the map is open; a new branch
-    // takes the side its boxes were on, so a Use never swaps the map round (30.35).
-    // A decision's name, on its label or the section a Use of it makes.
-    const nameOf = (id: string) => {
-      const i = info.get(id);
-      if (i?.kind === "section" || id.startsWith("d:")) return i?.heading;
-      // A thread's label carries the name of its one named set, if it has one.
-      if (id.startsWith("t:") && i?.thread) {
-        const sets = i.thread.items.filter((x) => x.kind === "options");
-        const only = sets.length === 1 ? sets[0] : undefined;
-        return only?.kind === "options" && only.heading ? only.heading : undefined;
-      }
-      return undefined;
-    };
-    const placed = mindLayout(
-      ordered,
-      keptSides(ordered, withNames(ordered, sidesKept.current, nameOf)),
-    );
-    sidesKept.current = sidesSeen(placed, nameOf);
-    const out: Box[] = [];
-    for (const [id, p] of placed) {
-      const i = info.get(id);
-      if (!i) continue;
-      // A section with a lane: its box sits at the top of its slot, the lane below it.
-      const lane = i.laneH ?? 0;
-      // A lane wider than its box: the box keeps its width at the slot's inner edge.
-      const own = i.boxW !== undefined && i.boxW < p.w ? i.boxW : p.w;
-      const x =
-        p.side === 1 ? p.x - p.w / 2 + own / 2 : p.side === -1 ? p.x + p.w / 2 - own / 2 : p.x;
-      out.push({
-        ...i,
-        x,
-        y: p.y - lane / 2,
-        w: own,
-        h: p.h - lane,
-        side: p.side,
-        ...(p.side === 0 && own < p.w ? { laneCentred: true } : {}),
-      });
-    }
-    // A moved box sits where it was put; its threads move with it.
-    const byId = new Map(out.map((b) => [b.id, b]));
-    // The section a box hangs from: threads, their options and edits move with it.
-    const sectionOf = (b: Box): string | null => {
-      let at: Box | undefined = b;
-      while (at && at.kind !== "section") at = at.parent ? byId.get(at.parent) : undefined;
-      return at?.id ?? null;
-    };
-    for (const b of out) {
-      const own = sectionOf(b);
-      const anchor = own ? byId.get(own) : undefined;
-      const put = own ? (drag?.id === own ? null : moved[own]) : undefined;
-      const dragging = drag && own === drag.id ? drag : null;
-      if (!anchor) continue;
-      const dx = (put ? put.x - anchor.x : 0) + (dragging ? dragging.dx : 0);
-      const dy = (put ? put.y - anchor.y : 0) + (dragging ? dragging.dy : 0);
-      if (b.kind !== "section") {
-        b.x += dx;
-        b.y += dy;
-        if (dx !== 0 || dy !== 0) b.shifted = true;
-      }
-    }
-    // A choice, thread or edit dragged on its own (30.35) carries what hangs off it.
-    const own = ownOffsets(out, moved, drag);
-    for (const [id, d] of own) {
-      const b = byId.get(id);
-      if (!b) continue;
-      b.x += d.dx;
-      b.y += d.dy;
-      b.shifted = true;
-    }
-    for (const b of out) {
-      if (b.kind !== "section") continue;
-      const put = moved[b.id];
-      if (put) {
-        if (put.x !== b.x || put.y !== b.y) b.shifted = true;
-        b.x = put.x;
-        b.y = put.y;
-      }
-      if (drag?.id === b.id) {
-        b.x += drag.dx;
-        b.y += drag.dy;
-        b.shifted = true;
-      }
-    }
-    return out;
-  }, [
-    tree,
-    threads,
-    previews,
-    idOf,
-    moved,
-    drag,
-    docs,
-    docPath,
-    features.links,
-    unfolded,
-    laneOpen,
-    fontsIn,
-  ]);
+  const laid = useMemo(
+    () =>
+      mapBoxes({
+        tree,
+        // An option undone or deleted from the doc is offered again.
+        threads: addedInDoc(threads, tree, docText()),
+        previews,
+        idOf,
+        docs,
+        docPath,
+        links: features.links,
+        unfolded,
+        writable,
+        docText,
+        sidesKept: sidesKept.current,
+        moved,
+        drag,
+        keepSides: (sides) => {
+          // Added to what's known, never replacing it: a box missing for a moment keeps its side.
+          sidesKept.current = new Map([...sidesKept.current, ...sides]);
+        },
+        folded,
+        marks: marks ?? {},
+      }),
+    // docText and writable are read as they are when something else changes, as before.
+    [
+      tree,
+      threads,
+      previews,
+      idOf,
+      moved,
+      drag,
+      docs,
+      docPath,
+      features.links,
+      unfolded,
+      fontsIn,
+      tidied,
+      folded,
+      marks,
+    ],
+  );
 
+  // Each change to what's drawn is a step a bug report can replay; a drag counts once it lands.
+  useEffect(() => {
+    if (!drag) recordLayout(docPath, laid);
+  }, [laid, drag, docPath]);
+
+  // Collapse all folds the title's sections that have anything under them.
+  const titleId = laid.find((x) => x.side === 0)?.id;
+  const firstLevel = laid.filter((b) => b.branch && b.parent === titleId).map((b) => b.id);
+  const allFolded = firstLevel.length > 0 && firstLevel.every((id) => folded.has(id));
+
+  // Drawn sliding to their places, except under a drag or as the map first draws.
+  const ready = loaded && threadsIn && previewsIn;
+  const tweened = useTweened(laid, drag !== null || !loaded || held || !view);
+  const boxes = tweened;
   const byId = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes]);
-
-  // Sections stay where they were drawn: when the layout would move one only because
-  // something else changed (a new section, a thread's choices), it's kept in place,
-  // and a new one goes to the first free spot below where the layout puts it. Tidy,
-  // a drag or an undo re-lays them, and that becomes the place kept.
-  const drawnAt = useRef(new Map<string, Pos>());
-  /** Re-laid on purpose: what's drawn until this moment is the place kept. */
-  const settleUntil = useRef(0);
-  const relayout = useRef(true);
-  useLayoutEffect(() => {
-    if (!loaded || drag) return;
-    const sections = boxes.filter((b) => b.kind === "section");
-    // Opening or Tidy: the map settles for a moment (its
-    // threads, fonts and measured heights arrive) before anything is held in place.
-    if (relayout.current) {
-      relayout.current = false;
-      settleUntil.current = Date.now() + 1500;
-    }
-    if (Date.now() < settleUntil.current) {
-      drawnAt.current = new Map(sections.map((b) => [b.id, { x: b.x, y: b.y }]));
-      return;
-    }
-    const keep: Record<string, Pos> = {};
-    const placed: Box[] = [];
-    for (const b of sections) {
-      const was = drawnAt.current.get(b.id);
-      if (was) {
-        if (Math.abs(was.x - b.x) > 0.5 || Math.abs(was.y - b.y) > 0.5) keep[b.id] = was;
-        placed.push({ ...b, ...(keep[b.id] ?? {}) });
-      }
-    }
-    const clash = (a: Box, x: number, y: number) =>
-      placed.some(
-        (o) => Math.abs(o.x - x) < (o.w + a.w) / 2 + 12 && Math.abs(o.y - y) < (o.h + a.h) / 2 + 8,
-      );
-    for (const b of sections) {
-      if (drawnAt.current.has(b.id)) continue;
-      let y = b.y;
-      for (let n = 0; n < 60 && clash(b, b.x, y); n++) y += b.h + 12;
-      if (y !== b.y) keep[b.id] = { x: b.x, y };
-      placed.push({ ...b, y });
-    }
-    drawnAt.current = new Map(sections.map((b) => [b.id, keep[b.id] ?? { x: b.x, y: b.y }]));
-    if (Object.keys(keep).length > 0) {
-      setMoved((m) => ({ ...m, ...keep }));
-      save(keep);
-    }
-  }, [boxes, loaded, drag]);
-
-  // A box's drawn height, by section index: a name that wraps makes it taller than
-  // the layout's estimate, and the lane under it must start below it.
-  const [drawnH, setDrawnH] = useState<ReadonlyMap<number, number>>(new Map());
-  useLayoutEffect(() => {
-    const els = host.current?.querySelectorAll<HTMLElement>(".map-box[data-section]") ?? [];
-    const next = new Map<number, number>();
-    for (const el of els) next.set(Number(el.dataset.section), el.offsetHeight);
-    setDrawnH((was) =>
-      was.size === next.size && [...next].every(([k, v]) => was.get(k) === v) ? was : next,
-    );
-  });
+  useEffect(() => {
+    if (loaded && boxes.length > 0) startupMark("map drawn");
+  }, [loaded, boxes.length]);
 
   const startChild = useRef(childOnOpen);
   useEffect(() => {
@@ -1101,44 +918,65 @@ export function MapView({
     startChild.current = false;
     const path = onAddSection(0, "New section");
     if (path) {
-      record({ kind: "doc" });
       freshNew.current = { path, armed: true };
     }
   }, [tree, writable, onAddSection]);
 
-  // A section made by a key opens for its name once it's in the tree.
+  // A section made by a key is picked once it's in the tree, not opened: typing then names it.
   useEffect(() => {
     const want = freshNew.current;
     if (!want?.armed) return;
     const at = tree.sections.find((x) => samePath(x.path, want.path));
     if (!at) return;
     want.armed = false;
+    freshPath.current = at.path;
     onSelect(at.index);
-    setFreshIndex(at.index);
-    setRenaming(at.index);
+    host.current?.focus();
   }, [tree, onSelect]);
 
-  // A section added by double-click is put where it was drawn, once it has an ID.
+  // The key that opened a name is its start only for that naming.
+  useEffect(() => {
+    if (renaming === null) typedFirst.current = null;
+  }, [renaming]);
+
+  // A section dropped somewhere new stays the one picked, once the doc has it there.
+  const movedTo = useRef<{ path: string[]; from: SectionTree; until: number } | null>(null);
+  useEffect(() => {
+    const want = movedTo.current;
+    // Only the doc as the drop changed it: not the one before, nor a later edit.
+    if (!want || want.from === tree) return;
+    movedTo.current = null;
+    const at = tree.sections.find((x) => samePath(x.path, want.path));
+    if (at && Date.now() < want.until) onSelect(at.index);
+  }, [tree, onSelect]);
+
+  // A section drawn from a box's handle is put where it was let go, once it has an ID.
   useEffect(() => {
     const want = placeNew.current;
     if (!want) return;
     const s = tree.sections.find((x) => samePath(x.path, want.path));
     const id = s ? ids.get(keys[s.index] ?? "") : undefined;
-    if (!s || !id) return;
+    const laidAt = laid.find((b) => b.id === id);
+    if (!s || !id || !laidAt) return;
     placeNew.current = null;
-    setMoved((m) => ({ ...m, [id]: want.at }));
+    // Kept as how far from where the layout puts it, as a drag is.
+    const off = { x: want.at.x - laidAt.x, y: want.at.y - laidAt.y };
+    setMoved((m) => ({ ...m, [id]: off }));
     void anur.call("map:save", {
       path: docPath,
       text: textNow.current(),
-      positions: { [id]: want.at },
+      positions: { [id]: off },
+      why: "move",
     });
     onSelect(s.index);
-  }, [tree, ids, keys, docPath, onSelect]);
+  }, [tree, ids, keys, docPath, onSelect, laid]);
 
   // Start with the title in the middle, everything in view.
   useEffect(() => {
     const el = host.current;
-    if (!el || view || (!loaded && !waited) || boxes.length === 0) return;
+    if (!el || held || view || (!ready && !waited) || boxes.length === 0) return;
+    // Not on last commit's boxes: those just in are part of what's framed.
+    if (ready && !drag && boxes !== laid) return;
     const r = el.getBoundingClientRect();
     // Fit frames what matters (30.27): the sections, and the choices waiting
     // on the person. Choices found exploring one, and the options passed
@@ -1176,7 +1014,37 @@ export function MapView({
     else if (z > all && title)
       setView({ x: r.width / 2 - title.x * z, y: r.height / 2 - title.y * z, z });
     else setView({ x: r.width / 2 - cx * z, y: r.height / 2 - cy * z, z });
-  }, [boxes, view, loaded, waited]);
+  }, [boxes, laid, view, ready, waited, held, drag]);
+
+  // Returned to: the title where it was, until what hangs off it is in and drawn.
+  useLayoutEffect(() => {
+    if (!held || !came || (!loaded && !waited)) return;
+    const title = boxes.find((b) => b.side === 0);
+    if (title) setView(viewAgain(came, title));
+  }, [held, came, boxes, loaded, waited]);
+  useEffect(() => {
+    if (!held || !ready) return;
+    const t = window.setTimeout(() => {
+      setHeld(false);
+    }, HELD_MS);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [held, ready]);
+  // The person's hand on it ends the hold at once.
+  useEffect(() => {
+    const el = host.current;
+    if (!held || !el) return;
+    const free = () => {
+      setHeld(false);
+    };
+    el.addEventListener("pointerdown", free, true);
+    el.addEventListener("wheel", free, { passive: true });
+    return () => {
+      el.removeEventListener("pointerdown", free, true);
+      el.removeEventListener("wheel", free);
+    };
+  }, [held]);
 
   // New boxes, such as a thread's options, come into view: the map fits
   // itself again, unless the person has panned or zoomed it.
@@ -1191,7 +1059,7 @@ export function MapView({
     // Boxes that appear just after a click came from opening a thread, not from new work:
     // the map holds still where the person clicked.
     const justClicked = Date.now() - clickedAt.current < 2000;
-    if (count > lastCount.current && view !== null && !justClicked) {
+    if (count > lastCount.current && view !== null && !justClicked && !held) {
       const el = host.current;
       const r = el?.getBoundingClientRect();
       // After a pan the map holds still, unless every new box landed out of
@@ -1229,12 +1097,14 @@ export function MapView({
   // or renamed, the box the person has selected stays where it is on screen:
   // the map moves around it, never it under the pointer (30.40).
   const anchorAt = useRef<{ id: string; x: number; y: number } | null>(null);
+  /** Until when the layout moves because of the person's own drag, Tidy or undo: the view holds still. */
+  const ownMoveUntil = useRef(0);
   useLayoutEffect(() => {
     const id = idOf(selected);
     const b = boxes.find((x) => x.id === id) ?? boxes.find((x) => x.side === 0);
     const was = anchorAt.current;
     anchorAt.current = b ? { id: b.id, x: b.x, y: b.y } : null;
-    if (!b || !was || was.id !== b.id || drag) return;
+    if (!b || !was || was.id !== b.id || drag || held || Date.now() < ownMoveUntil.current) return;
     const dx = b.x - was.x;
     const dy = b.y - was.y;
     if (dx === 0 && dy === 0) return;
@@ -1247,7 +1117,11 @@ export function MapView({
     const el = host.current;
     const b = boxes.find((x) => x.id === selectedId);
     // A click selects where the person is already looking: only keys and new sections pan.
-    if (!el || !b || drag || Date.now() - clickedAt.current < 2000) return;
+    if (!el || !b || drag || held || Date.now() - clickedAt.current < 2000) return;
+    if (leftOn.current !== null) {
+      if (leftOn.current === (keys[selected] ?? "")) return;
+      leftOn.current = null;
+    }
     const r = el.getBoundingClientRect();
     setView((v) => {
       if (!v) return v;
@@ -1261,7 +1135,40 @@ export function MapView({
       return dx === 0 && dy === 0 ? v : { ...v, x: v.x + dx, y: v.y + dy };
     });
     // Only when the selection or the boxes change, not on every pan.
-  }, [selectedId, boxes]);
+  }, [selectedId, boxes, held]);
+
+  // How it is now, for when it's returned to.
+  useLayoutEffect(() => {
+    const title = boxes.find((b) => b.side === 0);
+    if (!view || !title || held) return;
+    places.set(docPath, {
+      z: view.z,
+      title: titleAt(view, title),
+      userMoved: userMoved.current,
+      selected: keys[selected] ?? "",
+      sides: sidesKept.current,
+      unfolded,
+    });
+  }, [view, boxes, held, docPath, keys, selected, unfolded]);
+
+  // A box asked for is brought to the middle if it's out of sight, even one already selected.
+  useEffect(() => {
+    if (!show || !view || !loaded || answered.has(show.n) || show.index !== selected) return;
+    const el = host.current;
+    const b = boxes.find((x) => x.id === selectedId);
+    if (!el || !b) return;
+    answered.add(show.n);
+    setHeld(false);
+    const r = el.getBoundingClientRect();
+    const x = b.x * view.z + view.x;
+    const y = b.y * view.z + view.y;
+    const halfW = (b.w / 2) * view.z;
+    const halfH = (b.h / 2) * view.z;
+    // Held there: a refit as threads load would take it out of sight again.
+    userMoved.current = true;
+    if (x - halfW >= 0 && x + halfW <= r.width && y - halfH >= 0 && y + halfH <= r.height) return;
+    setView({ ...view, x: r.width / 2 - b.x * view.z, y: r.height / 2 - b.y * view.z });
+  }, [show, view, loaded, selected, selectedId, boxes]);
 
   const toWorld = useCallback(
     (clientX: number, clientY: number): Pos => {
@@ -1351,16 +1258,37 @@ export function MapView({
     });
   };
 
-  const save = useCallback(
-    (positions: Record<string, Pos | null>) => {
-      void anur.call("map:save", { path: docPath, text: textNow.current(), positions });
-    },
-    [docPath],
-  );
+  // The map's less used tools, from the doc's ⋯ menu (30.44).
+  const [legendOn, setLegendOn] = useState(mapLegend);
+  const toolRef = useRef<(tool: string) => void>(() => undefined);
+  toolRef.current = (tool: string) => {
+    if (tool === "legend") {
+      setMapLegend(!legendOn);
+      setLegendOn(!legendOn);
+    } else if (tool === "keys") {
+      saveMapKeys(window.localStorage, !loadMapKeys(window.localStorage));
+    } else if (tool === "sketch" && writable && !makingDrawing) {
+      setMakingDrawing(true);
+      void openAsDrawing(false).finally(() => {
+        setMakingDrawing(false);
+      });
+    } else if (tool === "pen" && writable) setPen((p) => (p === "draw" ? "off" : "draw"));
+  };
+  useEffect(() => {
+    const on = (e: Event) => {
+      toolRef.current((e as CustomEvent<{ tool: string }>).detail.tool);
+    };
+    window.addEventListener("anur:map-tool", on);
+    return () => {
+      window.removeEventListener("anur:map-tool", on);
+    };
+  }, []);
 
-  /** Put boxes at `positions` (null: back in the layout), as one step to undo. */
-  const place = (positions: Record<string, Pos | null>) => {
-    relayout.current = true;
+  /** Draw boxes at `positions` (null: back in the layout); map-history keeps them. */
+  const place = (positions: Readonly<Record<string, Pos | null>>) => {
+    placedN.current++;
+    // Boxes slide to their new places; the view stays where the person left it.
+    ownMoveUntil.current = Date.now() + 800;
     setMoved((m) => {
       const next = { ...m };
       for (const [id, p] of Object.entries(positions)) {
@@ -1369,38 +1297,50 @@ export function MapView({
       }
       return next;
     });
-    save(positions);
   };
-  const moveBoxes = (positions: Record<string, Pos | null>) => {
+  const placeHere = useRef(place);
+  placeHere.current = place;
+  const moveBoxes = (
+    positions: Record<string, Pos | null>,
+    doc: boolean | number = false,
+    tidy = false,
+  ) => {
+    noteAction(
+      tidy
+        ? "Tidy"
+        : doc
+          ? "Move among its siblings"
+          : `Move ${String(Object.keys(positions).length)} box(es)`,
+    );
     const before = Object.fromEntries(Object.keys(positions).map((id) => [id, moved[id] ?? null]));
-    record({ kind: "moves", before, after: positions });
-    place(positions);
+    changeMap(page(), {
+      kind: "places",
+      path: docPath,
+      before,
+      after: positions,
+      why: tidy ? "tidy" : "move",
+    });
   };
   const undo = () => {
-    const step = done.current.pop();
-    if (!step) {
-      onUndo();
-      return;
-    }
-    undone.current.push(step);
-    if (step.kind === "moves") place(step.before);
-    else onUndo();
+    noteAction("Undo");
+    // The person's own step back: the map holds still while the boxes return.
+    ownMoveUntil.current = Date.now() + 800;
+    onUndo();
   };
   const redo = () => {
-    const step = undone.current.pop();
-    if (!step) {
-      onRedo();
-      return;
-    }
-    done.current.push(step);
-    if (step.kind === "moves") place(step.after);
-    else onRedo();
+    noteAction("Redo");
+    ownMoveUntil.current = Date.now() + 800;
+    onRedo();
   };
 
-  // Background: drag to pan.
+  // Empty map: a drag draws a selection box, and the sections it touches are
+  // picked together (as on Living Map). The map itself moves with the trackpad,
+  // or with a drag while Space is held.
   const onBackgroundDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || e.target !== e.currentTarget || !view) return;
     host.current?.focus();
+    closeCard();
+    setToolsOn(null);
     const start = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
     const el = e.currentTarget as HTMLElement;
     try {
@@ -1408,19 +1348,164 @@ export function MapView({
     } catch {
       // A pointer that is already gone.
     }
+    if (spaceDown.current) {
+      const move = (ev: PointerEvent) => {
+        userMoved.current = true;
+        setView((v) =>
+          v ? { ...v, x: start.vx + ev.clientX - start.x, y: start.vy + ev.clientY - start.y } : v,
+        );
+      };
+      const up = () => {
+        el.removeEventListener("pointermove", move);
+        el.removeEventListener("pointerup", up);
+        el.removeEventListener("pointercancel", up);
+      };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up);
+      el.addEventListener("pointercancel", up);
+      return;
+    }
+    const from = toWorld(start.x, start.y);
+    let far = false;
+    let hit: string[] = [];
     const move = (ev: PointerEvent) => {
+      // Within four pixels on screen it is still a click, at any zoom.
+      if (!far && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
+      far = true;
+      const to = toWorld(ev.clientX, ev.clientY);
+      const box = { x0: from.x, y0: from.y, x1: to.x, y1: to.y };
+      hit = touched(boxes, box);
+      setMarquee(box);
+      setGroup(new Set(hit));
+    };
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+      setMarquee(null);
+      // A click on empty map lets go of them all; one box in the selection box is picked the usual way.
+      const one = hit.length === 1 ? boxes.find((b) => b.id === hit[0]) : undefined;
+      if (far && one) {
+        picked.current = null;
+        clickedAt.current = Date.now();
+        onSelect(one.index);
+      }
+      if (!far || hit.length < 2) setGroup(new Set());
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  };
+
+  // The right button held: a drag moves the map, from anywhere on it, a box
+  // included (as on Living Map). Let go without moving, and the menu of what
+  // was under the pointer opens, as a right-click does.
+  const rightHold = useRef<{ moved: boolean; menu: (() => void) | null } | null>(null);
+  const rightMovedAt = useRef(0);
+  const onRightDown = (e: React.PointerEvent) => {
+    if (e.button !== 2 || !view) return;
+    const start = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+    const hold: { moved: boolean; menu: (() => void) | null } = { moved: false, menu: null };
+    rightHold.current = hold;
+    // The hand shows from the press, before any move: the map is held.
+    host.current?.classList.add("right-pan");
+    const move = (ev: PointerEvent) => {
+      // Within four pixels on screen it is still a click, at any zoom.
+      if (!hold.moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
+      hold.moved = true;
       userMoved.current = true;
       setView((v) =>
         v ? { ...v, x: start.vx + ev.clientX - start.x, y: start.vy + ev.clientY - start.y } : v,
       );
     };
     const up = () => {
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("blur", up);
+      host.current?.classList.remove("right-pan");
+      rightHold.current = null;
+      if (hold.moved) rightMovedAt.current = Date.now();
+      else hold.menu?.();
     };
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("blur", up);
   };
+  /**
+   * A menu asked for while the right button is down (a Mac asks on the press)
+   * waits for the let-go, so a drag can move the map instead; asked for just
+   * after such a drag (Windows asks on the let-go), it doesn't open at all.
+   */
+  const menuOr = (open: () => void) => {
+    const hold = rightHold.current;
+    if (hold) hold.menu = open;
+    else if (Date.now() - rightMovedAt.current > 300) open();
+  };
+
+  // The right-hand panel's Style tab, filled through a portal while it shows.
+  const [styleSlot, setStyleSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const find = () => {
+      setStyleSlot(document.getElementById("map-style-panel"));
+    };
+    find();
+    window.addEventListener("anur:panel-tab", find);
+    return () => {
+      window.removeEventListener("anur:panel-tab", find);
+    };
+  }, []);
+
+  // Help > Map Shortcuts: a click does what its key does on the map.
+  useEffect(() => {
+    const keys: Record<string, { key: string; mod?: boolean }> = {
+      "map-add-under": { key: "Tab" },
+      "map-add-below": { key: "Enter" },
+      "map-rename": { key: "Enter", mod: true },
+      "map-delete": { key: "Backspace" },
+    };
+    const on = (e: Event) => {
+      const k = keys[(e as CustomEvent<string>).detail];
+      const el = host.current;
+      if (!k || !el) return;
+      el.focus();
+      el.dispatchEvent(
+        new KeyboardEvent("keydown", { key: k.key, metaKey: Boolean(k.mod), bubbles: true }),
+      );
+    };
+    window.addEventListener("anur:map-key", on);
+    return () => {
+      window.removeEventListener("anur:map-key", on);
+    };
+  }, []);
+
+  // Space held on the map: the pointer drags the map, not a selection box.
+  useEffect(() => {
+    const set = (on: boolean) => {
+      spaceDown.current = on;
+      setSpacePan(on);
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.target !== host.current) return;
+      e.preventDefault();
+      if (!spaceDown.current) set(true);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === "Space" && spaceDown.current) set(false);
+    };
+    const away = () => {
+      if (spaceDown.current) set(false);
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", away);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", away);
+    };
+  }, []);
 
   // Scroll pans; pinch or ⌘-scroll zooms around the pointer.
   useEffect(() => {
@@ -1437,7 +1522,7 @@ export function MapView({
           const r = el.getBoundingClientRect();
           const px = e.clientX - r.left;
           const py = e.clientY - r.top;
-          const z = Math.min(2.5, Math.max(0.2, v.z * Math.exp(-e.deltaY * 0.01)));
+          const z = zoomAfter(v.z, e.deltaY, e.ctrlKey);
           return { x: px - ((px - v.x) / v.z) * z, y: py - ((py - v.y) / v.z) * z, z };
         }
         return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };
@@ -1452,6 +1537,7 @@ export function MapView({
   /** Use or Explore on a choice's box: Think does what its card's buttons do (30.32). */
   const mapChoice = (b: Box, act: "use" | "explore" | "skip") => {
     clickedAt.current = Date.now();
+    noteAction(`${act[0]?.toUpperCase() ?? ""}${act.slice(1)} “${b.heading}”`);
     if (!b.thread || !b.option) return;
     window.dispatchEvent(
       new CustomEvent("anur:map-choice", {
@@ -1460,13 +1546,33 @@ export function MapView({
     );
   };
 
-  // A box: click selects it, drag moves it anywhere.
+  // A box: click selects it. A section dragged lands under or beside another; a choice goes anywhere.
   const onBoxDown = (e: React.PointerEvent, b: Box) => {
-    if (e.button !== 0) return;
+    // Control-click is a right-click: its menu, never a drag.
+    if (e.button !== 0 || e.ctrlKey) return;
+    // A click isn't a rest: no card on its way, one from hovering goes, and none
+    // opens again until the pointer moves to another box.
+    window.clearTimeout(peekTimer.current);
+    peekWant.current =
+      (e.target as HTMLElement).closest<HTMLElement>("[data-peek]")?.dataset.peek ?? null;
+    if (!peekHeld.current) setPeek(null);
     clickedAt.current = Date.now();
     e.stopPropagation();
     setFocusBox(b.id);
     host.current?.focus();
+    // Another box's bar goes, as does this one's for a ⌘-click; a plain click shows it once the press ends without a drag.
+    if (e.metaKey || toolsOn !== b.id) setToolsOn(null);
+    // ⌘-click a section: its chats, in the panel beside the map (its card where there's none), never a drag.
+    if (e.metaKey && b.kind === "section") {
+      picked.current = null;
+      if (group.size) setGroup(new Set());
+      onSelect(b.index);
+      const ask = { handled: false };
+      window.dispatchEvent(new CustomEvent("anur:open-panel", { detail: ask }));
+      if (!ask.handled) showCard(b.index);
+      return;
+    }
+    closeCard();
     if (b.kind === "link") {
       if (b.link?.doc)
         window.dispatchEvent(
@@ -1538,8 +1644,11 @@ export function MapView({
       return;
     }
     picked.current = null;
+    // One of several picked together: they all move with it. Any other box lets go of them.
+    const many =
+      writable && group.size > 1 && group.has(b.id) ? tops(laid, group) : ([] as typeof laid);
+    if (group.size && many.length < 2) setGroup(new Set());
     onSelect(b.index);
-    const z = view?.z ?? 1;
     const start = { x: e.clientX, y: e.clientY };
     const el = e.currentTarget as HTMLElement;
     try {
@@ -1548,24 +1657,152 @@ export function MapView({
       // A pointer that is already gone.
     }
     let moving = false;
+    // Within four pixels on screen it is still a click, at any zoom.
+    const far = (ev: PointerEvent) =>
+      moving || (moving = Math.hypot(ev.clientX - start.x, ev.clientY - start.y) >= 4);
+    // The title has nowhere to go, nor has any box of a doc that can't be edited: the map moves.
+    if (b.parent === null || !writable) {
+      const from = view ? { x: view.x, y: view.y } : null;
+      const pan = (ev: PointerEvent) => {
+        if (!from || !far(ev)) return;
+        userMoved.current = true;
+        setView((v) =>
+          v ? { ...v, x: from.x + ev.clientX - start.x, y: from.y + ev.clientY - start.y } : v,
+        );
+      };
+      const done = (ev: PointerEvent) => {
+        window.removeEventListener("pointermove", pan);
+        window.removeEventListener("pointerup", done);
+        window.removeEventListener("pointercancel", done);
+        if (ev.type === "pointerup" && !moving) setToolsOn(b.id);
+      };
+      window.addEventListener("pointermove", pan);
+      window.addEventListener("pointerup", done);
+      window.addEventListener("pointercancel", done);
+      return;
+    }
+    // The section and all under it follow the pointer, held where the pointer took
+    // hold of the box. Near a box, a marker shows where it would land in the doc;
+    // anywhere else, it stays where it's let go.
+    const z = view?.z ?? 1;
+    const grab = toWorld(e.clientX, e.clientY);
+    const off = { x: b.x - grab.x, y: b.y - grab.y };
+    let landing: Landing | null = null;
+    // What moves: this section, or each of the picked ones (with all under it), as the page orders them.
+    const movers = many.length > 1 ? many : [b];
+    // The one that leads: where it would land, they all land.
+    const lead = movers.find((m) => branches(laid, [m.id]).has(b.id)) ?? b;
+    const rest = branches(
+      laid,
+      movers.filter((m) => m.id !== lead.id).map((m) => m.id),
+    );
+    // None of them can take the others in.
+    const field = rest.size ? laid.filter((o) => !rest.has(o.id)) : laid;
+    const ids = movers.map((m) => m.id);
+    /** Where the dragged box was last drawn, by its own anchor: where a free drop leaves it. */
+    let dropAt: Pos | null = null;
     const move = (ev: PointerEvent) => {
-      const dx = (ev.clientX - start.x) / z;
-      const dy = (ev.clientY - start.y) / z;
-      if (!moving && Math.hypot(dx, dy) < 3) return;
-      moving = true;
-      setDrag({ id: b.id, dx, dy });
+      if (!far(ev)) return;
+      const at = toWorld(ev.clientX, ev.clientY);
+      dropAt = { x: at.x + off.x, y: at.y + off.y };
+      landing = landingAt(field, lead.id, at.x, at.y, z);
+      // One box moves live, with all under it and its lines; several follow as one copy.
+      if (movers.length === 1) setDrag({ id: b.id, dx: at.x - grab.x, dy: at.y - grab.y });
+      setCarry({ id: b.id, ids, x: at.x + off.x, y: at.y + off.y, landing });
     };
     // On the window, as for a handle: a box drawn again mid-drag still hears the let-go.
-    const up = (ev: PointerEvent) => {
+    const end = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("keydown", esc, true);
+      setCarry(null);
       setDrag(null);
-      if (!moving) return;
-      const at = { x: b.x + (ev.clientX - start.x) / z, y: b.y + (ev.clientY - start.y) / z };
-      moveBoxes({ [b.id]: at });
+    };
+    // Escape puts it back.
+    const esc = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      end();
+    };
+    const up = () => {
+      end();
+      // A click, not a drag: its bar shows above it.
+      if (!moving) setToolsOn(b.id);
+      const land = landing;
+      const to = land ? laid.find((o) => o.id === land.parent) : undefined;
+      if (!moving) {
+        // A click on one of several picked lets go of the rest.
+        if (group.size) setGroup(new Set());
+        return;
+      }
+      // Let go away from every box: they stay where they were dropped, the doc unchanged.
+      if (!land || !to) {
+        const at = dropAt;
+        if (!at) return;
+        const dx = at.x - b.x;
+        const dy = at.y - b.y;
+        // Only into clear space: on or against another box, it goes back where it was.
+        const going = branches(laid, ids);
+        if (laid.some((o) => !going.has(o.id) && overlaps(o, { ...b, x: at.x, y: at.y }))) return;
+        moveBoxes(
+          Object.fromEntries(
+            movers.map((m) => {
+              const was = moved[m.id] ?? { x: 0, y: 0 };
+              return [m.id, { x: was.x + dx, y: was.y + dy }];
+            }),
+          ),
+        );
+        setGroup(new Set());
+        return;
+      }
+      // The map keeps the keys as the dropped box is drawn again, so ⌘Z takes it back.
+      host.current?.focus({ preventScroll: true });
+      // After a box, the last goes in first, so several keep the page's order.
+      const order = land.place && land.place.before === null ? [...movers].reverse() : movers;
+      const under = tree.sections[to.index]?.path;
+      // The page's edits and the boxes' places, as one step for ⌘Z.
+      asOneStep(page(), () => {
+        let edits = 0;
+        let first: string[] | null = null;
+        for (const m of order) {
+          const was = docText();
+          if (to.id === m.parent && land.place) onMoveSection(m.index, land.place);
+          else {
+            const why = onMoveUnder(m.index, to.index, land.place ?? undefined);
+            if (why) {
+              setNote(why);
+              break;
+            }
+          }
+          if (docText() !== was) edits++;
+          // Where its heading now is in the doc.
+          const name = tree.sections[m.index]?.path.at(-1);
+          const path = name !== undefined && under ? [...under, name] : null;
+          if (m.id === lead.id) first = path;
+          // Under the title, it takes the side it was dropped on. Come from under
+          // another box, its heading has a new path, and until its ID is read
+          // again it is known by that path.
+          if (land.side) {
+            sidesKept.current.set(m.id, land.side);
+            if (path) sidesKept.current.set(`new:${path.join("\u0000")}\u00010`, land.side);
+          }
+        }
+        setGroup(new Set());
+        if (!edits) return;
+        // The one dragged stays the one picked, where it now is.
+        movedTo.current = first ? { path: first, from: tree, until: Date.now() + 2000 } : null;
+        // Dropped on a folded box, that box opens to show it.
+        if (folded.has(to.id)) fold(new Set([...folded].filter((id) => id !== to.id)));
+        // One step, however many moved: ⌘Z takes them all back.
+        moveBoxes(Object.fromEntries(ids.map((id) => [id, null])), edits);
+      });
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("keydown", esc, true);
   };
 
   // A box's handle: drag out an arrow. Dropped on a box, it links the two
@@ -1588,6 +1825,8 @@ export function MapView({
       const i = hit ? Number(hit.dataset.section) : NaN;
       return Number.isNaN(i) || i === b.index ? null : i;
     };
+    const sx = e.clientX;
+    const sy = e.clientY;
     const move = (ev: PointerEvent) => {
       setLinking({ from: b.id, to: toWorld(ev.clientX, ev.clientY), over: target(ev) });
     };
@@ -1604,6 +1843,11 @@ export function MapView({
     };
     const up = (ev: PointerEvent) => {
       stop();
+      // A click, not a drag: a box under this one, as Tab adds it.
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) {
+        if (writable) addFrom("Tab", b.index);
+        return;
+      }
       // Let go on another box: nothing. A link between sections is written in the text.
       if (target(ev) !== null) return;
       const at = toWorld(ev.clientX, ev.clientY);
@@ -1620,14 +1864,366 @@ export function MapView({
     window.addEventListener("pointercancel", cancel);
   };
 
+  /** ⌘F's look for a box: ringed by name, the current one stronger, the rest faded. */
+  const findClass = (b: Box) => {
+    if (!find) return "";
+    const hit = b.kind === "section" ? find.hits.get(b.index) : undefined;
+    if (hit === "name") return "";
+    if (hit === "text") return b.index === find.current ? " find-now-text" : "";
+    return " find-dim";
+  };
+  /** A section's name with ⌘F's word marked in it, as the page marks it. */
+  const markedName = (b: Box) => {
+    if (!find || b.kind !== "section" || find.hits.get(b.index) !== "name") return b.heading;
+    const q = find.query.trim().toLowerCase();
+    const lower = b.heading.toLowerCase();
+    const out: React.ReactNode[] = [];
+    let from = 0;
+    for (let i = lower.indexOf(q); q && i >= 0; i = lower.indexOf(q, i + q.length)) {
+      out.push(b.heading.slice(from, i));
+      out.push(
+        <mark key={i} className={b.index === find.current ? "map-find-now" : "map-find-hit"}>
+          {b.heading.slice(i, i + q.length)}
+        </mark>,
+      );
+      from = i + q.length;
+    }
+    out.push(b.heading.slice(from));
+    return out;
+  };
+  /** How many of ⌘F's matches a folded box hides, for its count. */
+  const findHidden = (b: Box) => {
+    if (!find) return 0;
+    let n = 0;
+    for (const i of find.hits.keys())
+      for (
+        let at = tree.sections[i]?.parent ?? null;
+        at !== null;
+        at = tree.sections[at]?.parent ?? null
+      )
+        if (at === b.index) {
+          n++;
+          break;
+        }
+    return n;
+  };
+
+  /**
+   * After a delete, the box beside the deleted one is picked (the next below,
+   * else the one above), so deleting down a list stays in it; with none left,
+   * the box it was under. That box is picked at once, as its place in the doc
+   * hasn't changed, and the one beside it once the doc has the delete.
+   */
+  const pickOnceGone = (next: Box | null, parent: number) => {
+    // The person's own delete: the map holds still while the boxes beside it close up,
+    // rather than moving under the box now picked.
+    ownMoveUntil.current = Date.now() + 800;
+    onSelect(parent);
+    const to = next ? tree.sections[next.index] : undefined;
+    if (to && to.index !== parent)
+      movedTo.current = { path: to.path, from: tree, until: Date.now() + 2000 };
+  };
+
+  /** A box's right-click menu (mock: Rename, Add, Status, Owner, Copy link, Delete). */
+  const openBoxMenu = (b: Box) => {
+    const at = tree.sections[b.index];
+    if (!at || b.kind !== "section") return;
+    onSelect(b.index);
+    const id = b.id.startsWith("new:") ? null : b.id;
+    const title = b.index === 0;
+    const now = id && marks !== null && writable && !title ? (marks[id] ?? {}) : null;
+    const extras = boxMenuExtras?.(b.index, id) ?? null;
+    const items: MenuEntry[] = [
+      ...(writable
+        ? [
+            { id: "rename", label: "Rename", key: "CmdOrCtrl+Enter" },
+            { id: "describe", label: "Description", key: "CmdOrCtrl+I" },
+            { id: "under", label: "Add under", key: "Tab" },
+            ...(title ? [] : [{ id: "beside", label: "Add beside", key: "Enter" }]),
+            { separator: true as const },
+          ]
+        : []),
+      ...(now
+        ? [
+            { id: "pick-status", label: "Status…", key: "CmdOrCtrl+S" },
+            { id: "pick-owner", label: "Owner…", key: "CmdOrCtrl+A" },
+            { id: "pick-priority", label: "Priority…" },
+            { separator: true as const },
+          ]
+        : []),
+      ...(title || !copyLinks ? [] : [{ id: "copy-link", label: "Copy link" }]),
+      ...(extras?.items ?? []),
+      ...(writable && !title
+        ? [{ separator: true as const }, { id: "delete", label: "Delete", key: "Backspace" }]
+        : []),
+    ];
+    // No line at either end, nor two in a row.
+    const tidy = items.filter(
+      (x, i) =>
+        !("separator" in x) ||
+        (i > 0 && i < items.length - 1 && !("separator" in (items[i + 1] ?? {}))),
+    );
+    void anur.call("menu:popup", { items: tidy }).then(({ id: picked }) => {
+      if (!picked) return;
+      const set = markPicked(picked);
+      if (set && id) setMark(id, set);
+      else if (
+        (picked === "pick-status" || picked === "pick-owner" || picked === "pick-priority") &&
+        id
+      ) {
+        setMarkPick({
+          kind:
+            picked === "pick-status" ? "status" : picked === "pick-owner" ? "owner" : "priority",
+          id,
+        });
+        // Its keys work at once.
+        host.current?.focus();
+      } else if (picked === "rename") setRenaming(b.index);
+      else if (picked === "describe") showCard(b.index);
+      else if (picked === "under" || picked === "beside")
+        addFrom(picked === "under" ? "Tab" : "Enter", b.index);
+      else if (picked === "copy-link") {
+        const doc = (docPath.split("/").pop() ?? docPath).replace(/\.md$/i, "");
+        void anur.call("clipboard:write", { text: `[[${doc}#${at.path.at(-1) ?? ""}]]` });
+      } else if (picked === "delete") {
+        const next = pickAfter(laid, [b.id]);
+        noteAction("Delete");
+        if (onDelete(b.index) === "deleted") {
+          pickOnceGone(next, at.parent ?? 0);
+          host.current?.focus();
+        }
+      } else extras?.pick(picked);
+    });
+  };
+
   // Arrow keys move between boxes; Shift+arrow nudges the selected one.
+  /** Tab: a section under `at`; Enter: one beside it. Each writes its heading into the doc and is picked; typing names it. */
+  const addFrom = (key: "Tab" | "Enter", at: number) => {
+    noteAction(key === "Tab" ? "Add under" : "Add beside");
+    const here = tree.sections[at];
+    if (!here) return;
+    const parent = key === "Enter" && here.parent !== null ? here.parent : at;
+    const taken = new Set(
+      tree.sections.filter((x) => x.parent === parent).map((x) => x.path.at(-1) ?? ""),
+    );
+    let name = "New section";
+    for (let n = 2; taken.has(name); n++) name = `New section ${String(n)}`;
+    // Enter: just below the one picked. On the left the title's sections read
+    // bottom up (clockwise), so below it there is before it on the page.
+    const side = byId.get(idOf(at))?.side ?? 1;
+    const titleLevel = here.parent === 0;
+    const by =
+      key === "Enter" && here.parent !== null
+        ? { sibling: at, before: titleLevel && side === -1 }
+        : undefined;
+    const path = onAddSection(parent, name, by);
+    if (path) {
+      freshNew.current = { path, armed: true };
+      // On the side of the one picked, even where the page turns from one side to the other.
+      if (titleLevel && key === "Enter" && side !== 0)
+        sidesKept.current.set(`new:${path.join("\u0000")}\u00010`, side);
+    }
+  };
+
+  // A name typed, then Tab: the child goes in once the name is in the doc.
+  useEffect(() => {
+    const next = nextAdd.current;
+    if (!next?.wait) return;
+    nextAdd.current = null;
+    addFrom(next.key, next.at);
+  }, [tree]);
+
+  // A name typed, then ⌘S or ⌘A: its picker opens once the box has its ID.
+  useEffect(() => {
+    const next = nextPick.current;
+    if (!next || renaming !== null) return;
+    if (Date.now() > next.until) {
+      nextPick.current = null;
+      return;
+    }
+    // Only with IDs read for these very headings, never one kept by place for a moment.
+    if (readFor.current.keys.join("\u0001") !== keys.join("\u0001")) return;
+    const id = idOf(selected);
+    if (id.startsWith("new:")) return;
+    nextPick.current = null;
+    setMarkPick({ kind: next.kind, id });
+    host.current?.focus();
+  }, [tree, ids, keys, renaming, selected, idOf]);
+
+  /** Whether Execute and Fact-check float above this box: clicked alone, still the one picked, not being named or dragged. */
+  const toolsAt = (b: Box) =>
+    canRunNamed &&
+    toolsOn === b.id &&
+    selected === b.index &&
+    group.size <= 1 &&
+    renaming !== b.index &&
+    carry?.id !== b.id;
+  /** Which commands the list under the box being named offers, from what is typed where the caret is. */
+  const offerRun = (el: HTMLInputElement, index: number) => {
+    const typing =
+      canRunNamed && index !== 0 && !runNamed
+        ? typingCommand(el.value, el.selectionStart ?? el.value.length)
+        : null;
+    if (!typing) runOfferOff.current = false;
+    const offers = typing && !runOfferOff.current ? typing.offers : NO_COMMANDS;
+    if (offers.length === 0) setRunPick(0);
+    setRunOffer(offers);
+  };
+  const closeOffer = () => {
+    setRunOffer(NO_COMMANDS);
+    setRunPick(0);
+  };
+  /** The one the list has picked now. */
+  const offered = runOffer[Math.min(runPick, runOffer.length - 1)];
+  /** A command picked in that list: what was typed of it becomes the pill. */
+  const pickRun = (run: NameCommand | undefined) => {
+    const el = nameBox.current;
+    if (!el || !run) return;
+    const at = typingCommand(el.value, el.selectionStart ?? el.value.length);
+    if (!at) return;
+    el.value = finishCommand(el.value, at, run);
+    setRunNamed(run);
+    closeOffer();
+  };
+  /** Execute or Fact-check on a section's box, as its chat's own does. */
+  const runOn = (s: SectionNode | undefined, run: NameCommand) => {
+    if (!s) return;
+    // After this render, so the chat panel has the section under the name just typed.
+    window.setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent("anur:map-section-action", {
+          detail: { index: s.index, path: s.path, purpose: run },
+        }),
+      );
+    }, 0);
+  };
+  // A name typed with a command: it runs once the name is in the doc.
+  useEffect(() => {
+    const run = runAfter.current;
+    if (!run) return;
+    runAfter.current = null;
+    if (Date.now() < run.until) runOn(tree.sections[run.at], run.run);
+  }, [tree]);
+
   const onKey = (e: React.KeyboardEvent) => {
+    // A card asked for stays until Escape; ⌘I asks for the picked box's, or puts it away.
+    if (e.key === "Escape" && peekHeld.current) {
+      e.preventDefault();
+      closeCard();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "i" && !e.shiftKey && !e.altKey) {
+      if (!tree.sections[selected]) return;
+      e.preventDefault();
+      if (peekHeld.current) closeCard();
+      else showCard(selected);
+      return;
+    }
     if (e.key === "Escape" && pen !== "off") {
       e.preventDefault();
       setPen("off");
       return;
     }
+    if (e.key === "Escape" && toolsOn) {
+      e.preventDefault();
+      setToolsOn(null);
+      return;
+    }
     const mod = e.metaKey || e.ctrlKey;
+    const key = e.key.toLowerCase();
+    // Typing on the picked box goes into its name: on after what is there, or,
+    // on a box just made and still named as it came, in place of that name.
+    const typed = tree.sections[selected];
+    if (
+      writable &&
+      typed &&
+      !markPick &&
+      e.key.length === 1 &&
+      e.key !== " " &&
+      !mod &&
+      !e.altKey &&
+      !e.nativeEvent.isComposing
+    ) {
+      e.preventDefault();
+      const made = !!freshPath.current && samePath(typed.path, freshPath.current);
+      typedFirst.current = made ? e.key : `${typed.path.at(-1) ?? ""}${e.key}`;
+      if (made) setFreshIndex(selected);
+      setRenaming(selected);
+      return;
+    }
+    // Cut, copy and paste a box with everything under it, as in XMind.
+    if (mod && (key === "c" || key === "x") && writable) {
+      const s = tree.sections[selected];
+      if (!s) return;
+      e.preventDefault();
+      void anur.call("clipboard:write", { text: onCopyBranch(selected) });
+      setCutId(key === "x" && selected !== 0 ? idOf(selected) : null);
+      return;
+    }
+    if (mod && key === "v" && writable) {
+      e.preventDefault();
+      const cut = cutId ? boxes.find((o) => o.id === cutId && o.kind === "section") : undefined;
+      if (cut) {
+        const why = asOneStep(page(), () => onMoveUnder(cut.index, selected));
+        if (why) setNote(why);
+        else {
+          setCutId(null);
+        }
+        return;
+      }
+      void anur.call("clipboard:read-text", {}).then(({ text }) => {
+        const why = asOneStep(page(), () => onPasteBranch(selected, text));
+        if (why) setNote(why);
+      });
+      return;
+    }
+    if (e.key === "Escape" && cutId) {
+      e.preventDefault();
+      setCutId(null);
+      return;
+    }
+    // ⌘. marks a heading Done; with its status picker open, 0 to 5 set its status.
+    // Letters and digits on a picked box are its name being typed, so the pickers
+    // open from the box's menu and its marks, not from a key.
+    const markable = marks !== null && writable && selected !== 0 && !e.altKey;
+    const selId = idOf(selected);
+    if (markable && !selId.startsWith("new:")) {
+      // ⌘S: the Status list, its keys working at once; ⌘A: the Owner list (S or A alone type the name).
+      if (mod && (key === "s" || key === "a") && !e.shiftKey) {
+        e.preventDefault();
+        setMarkPick({ kind: key === "s" ? "status" : "owner", id: selId });
+        return;
+      }
+      // ⌘.: Done, or back to no status, as in Linear.
+      if (mod && e.key === ".") {
+        e.preventDefault();
+        setMark(selId, { status: marks[selId]?.status === "done" ? null : "done" });
+        return;
+      }
+      if (markPick?.kind === "status" && /^[0-5]$/.test(e.key) && !mod) {
+        e.preventDefault();
+        setMark(selId, { status: STATUSES.find((x) => x.key === e.key)?.id ?? null });
+        setMarkPick(null);
+        return;
+      }
+    }
+    if (e.key === "Escape" && markPick) {
+      setMarkPick(null);
+      return;
+    }
+    // An open picker takes ↑↓ and ↵, not the map.
+    if (markPick && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter")) {
+      e.preventDefault();
+      if (markPick.kind !== "status") return;
+      const own = STATUSES.findIndex((x) => x.id === marks?.[markPick.id]?.status) + 1;
+      const at = statusAt ?? own;
+      const n = STATUSES.length + 1;
+      if (e.key === "Enter") {
+        setMark(markPick.id, { status: STATUSES[at - 1]?.id ?? null });
+        setMarkPick(null);
+      } else setStatusAt((at + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+      return;
+    }
     if (mod && e.key.toLowerCase() === "z") {
       e.preventDefault();
       if (e.shiftKey) redo();
@@ -1639,45 +2235,64 @@ export function MapView({
       redo();
       return;
     }
-    // Tab: a section under the selected one; Enter: one beside it (mock 8).
-    // Each writes its heading into the doc, then opens for its name.
-    if ((e.key === "Tab" || e.key === "Enter") && !e.shiftKey && !mod && writable) {
-      const here = tree.sections[selected];
-      if (!here) return;
-      e.preventDefault();
-      const parent = e.key === "Enter" && here.parent !== null ? here.parent : selected;
-      if (e.key === "Tab" && here.level >= 6) {
-        setNote("Markdown headings stop at six levels, so this one can't have sections under it");
-        return;
-      }
-      const under = tree.sections[parent];
-      const taken = new Set(
-        tree.sections.filter((x) => x.parent === parent).map((x) => x.path.at(-1) ?? ""),
-      );
-      let name = "New section";
-      for (let n = 2; taken.has(name); n++) name = `New section ${String(n)}`;
-      const path = onAddSection(parent, name);
-      if (path) {
-        record({ kind: "doc" });
-        freshNew.current = { path, armed: true };
-        setNote(`Added a heading under ${under?.path.at(-1) ?? "the title"} in the doc`);
+    // ⌘D: bookmark the selected box, where bookmarks are kept.
+    if (mod && e.key.toLowerCase() === "d" && !e.shiftKey) {
+      const id = idOf(selected);
+      const extras = boxMenuExtras?.(selected, id.startsWith("new:") ? null : id);
+      if (extras?.items.some((x) => "id" in x && x.id === "bookmark")) {
+        e.preventDefault();
+        extras.pick("bookmark");
       }
       return;
     }
-    if (e.key === "F2" && writable && tree.sections[selected]) {
+    // ⌘↵: rename the selected box, as its menu says.
+    if (e.key === "Enter" && mod && writable && tree.sections[selected]) {
       e.preventDefault();
       setRenaming(selected);
       return;
     }
-    // Backspace or Delete: only an empty section goes from the map; one with
-    // text or sections under it is removed on the page, where its words show.
+    // Tab: a section under the selected one; Enter: one beside it (mock 8).
+    if ((e.key === "Tab" || e.key === "Enter") && !e.shiftKey && !mod && writable) {
+      if (!tree.sections[selected]) return;
+      e.preventDefault();
+      addFrom(e.key, selected);
+      return;
+    }
+    // Several picked together: Escape lets go of them; Backspace or Delete takes them all, as one step.
+    if (e.key === "Escape" && group.size) {
+      e.preventDefault();
+      setGroup(new Set());
+      return;
+    }
+    if ((e.key === "Backspace" || e.key === "Delete") && writable && group.size > 1) {
+      e.preventDefault();
+      const going = tops(laid, group);
+      const back = tree.sections[going[0]?.index ?? 0]?.parent ?? 0;
+      const next = pickAfter(
+        laid,
+        going.map((m) => m.id),
+      );
+      noteAction("Delete");
+      let gone = 0;
+      // From the end of the page, so those before keep their place.
+      asOneStep(page(), () => {
+        for (const m of [...going].reverse()) if (onDelete(m.index) === "deleted") gone++;
+      });
+      setGroup(new Set());
+      if (gone) {
+        pickOnceGone(next, back);
+        host.current?.focus();
+      }
+      return;
+    }
+    // Backspace or Delete: a section goes with everything under it, as in XMind; ⌘Z brings it back.
     if ((e.key === "Backspace" || e.key === "Delete") && picked.current) {
       e.preventDefault();
       const thread = threads.find((t) => t.id === picked.current);
       if (!thread) return;
       if (
         !window.confirm(
-          `Delete “${thread.title}”? Its chat and the edits it proposes go at once. This can't be undone.`,
+          `Delete “${thread.title}”? Its messages and the edits it proposes go at once. This can't be undone.`,
         )
       )
         return;
@@ -1698,18 +2313,12 @@ export function MapView({
       e.preventDefault();
       const s = tree.sections[selected];
       if (!s || selected === 0) return;
-      const empty =
-        !tree.sections.some((x) => x.parent === selected) && !bodyOf(docText(), s).trim();
-      if (!empty) {
-        setNote(
-          `${s.path.at(-1) ?? "This section"} has text or sections under it: remove it on the page`,
-        );
-        return;
-      }
-      const parent = s.parent ?? 0;
-      if (onDelete(selected)) {
-        record({ kind: "doc" });
-        onSelect(parent);
+      const next = pickAfter(laid, [idOf(selected)]);
+      noteAction("Delete");
+      if (onDelete(selected) === "deleted") {
+        pickOnceGone(next, s.parent ?? 0);
+        // The focused box is gone: the map keeps the keys, so ⌘Z brings it back.
+        host.current?.focus();
       }
       return;
     }
@@ -1726,7 +2335,8 @@ export function MapView({
     const now = byId.get(idOf(selected));
     if (!now) return;
     if (e.shiftKey) {
-      moveBoxes({ [now.id]: { x: now.x + ux * 16, y: now.y + uy * 16 } });
+      const was = moved[now.id] ?? { x: 0, y: 0 };
+      moveBoxes({ [now.id]: { x: was.x + ux * 16, y: was.y + uy * 16 } });
       return;
     }
     let best: Box | null = null;
@@ -1751,39 +2361,30 @@ export function MapView({
     onSelect(best.index);
   };
 
-  // Double-click empty space: name a new section, under the nearest box.
-  const onDoubleClick = (e: React.MouseEvent) => {
-    if (e.target !== e.currentTarget || !writable) return;
-    const r = host.current?.getBoundingClientRect();
-    setAdding({
-      at: toWorld(e.clientX, e.clientY),
-      screen: { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) },
-    });
-  };
+  // Names the box drawn from another's handle: it goes under that box.
   const add = (name: string) => {
-    const at = adding?.at;
-    const drawnFrom = adding?.parent;
+    const drawn = adding;
     setAdding(null);
-    if (!at || !name.trim()) return;
-    let parent = drawnFrom ?? 0;
-    let best = Infinity;
-    for (const b of boxes) {
-      if (drawnFrom !== undefined || b.kind !== "section") continue;
-      const d = Math.hypot(b.x - at.x, b.y - at.y);
-      if (d < best) {
-        best = d;
-        parent = b.index;
-      }
-    }
-    const path = onAddSection(parent, name.trim());
+    if (!drawn || !name.trim()) return;
+    const path = onAddSection(drawn.parent, name.trim());
     if (path) {
-      record({ kind: "doc" });
-      placeNew.current = { path, at };
-    } else if ((tree.sections[parent]?.level ?? 0) >= 6)
-      setNote("Markdown headings stop at six levels, so that box can't have sections under it");
+      placeNew.current = { path, at: drawn.at };
+    }
   };
 
   const v = view ?? { x: 0, y: 0, z: 1 };
+  /**
+   * Where a box's card opens: toward the middle of the map, so a child added
+   * with Tab, which goes outward, stays in view; the other way if it won't fit.
+   */
+  const peekX = (b: Box, width = Infinity) => {
+    const right = (b.x + b.w / 2) * v.z + v.x + 12;
+    const left = (b.x - b.w / 2) * v.z + v.x - 12 - PEEK_W;
+    const fitsRight = right + PEEK_W <= width - 8;
+    const fitsLeft = left >= 8;
+    if (b.side === 1) return fitsLeft || !fitsRight ? Math.max(8, left) : right;
+    return fitsRight || !fitsLeft ? right : Math.max(8, left);
+  };
   /** A soft S from a box's side to a point, as the map's lines run; `inset` stops short of it. */
   const curveTo = (p: Box, to: Pos, inset: number) => {
     // Mostly below or above: from the box's bottom or top, as a child's line runs.
@@ -1838,50 +2439,111 @@ export function MapView({
       ></path>,
     ];
   };
-  const edges = boxes.flatMap((b) => {
-    const p = b.parent ? byId.get(b.parent) : undefined;
-    if (!p) return [];
-    // Sideways, as the mind map branches; from the parent's bottom to the
-    // child's top, a soft S, when a moved box sits above or below it.
+  // The dragged box and all under it, drawn above the rest, lines too, until dropped.
+  const lifted = new Set<string>();
+  if (drag)
+    for (const b of boxes)
+      for (let at: Box | undefined = b; at; at = at.parent ? byId.get(at.parent) : undefined)
+        if (at.id === drag.id) {
+          lifted.add(b.id);
+          break;
+        }
+  /** A line from parent to child: sideways, as the mind map branches; a soft S
+   * from the parent's bottom to the child's top when one sits above or below. */
+  const pathOf = (p: Shape, b: Shape, fan = false) => {
     const beside = Math.abs(b.x - p.x) > (b.w + p.w) / 2;
     const below = !beside && b.y - b.h / 2 >= p.y + p.h / 2;
     const above = !beside && b.y + b.h / 2 <= p.y - p.h / 2;
-    let d: string;
     if (below || above) {
       const dir = below ? 1 : -1;
       const y1 = p.y + (dir * p.h) / 2;
       const y2 = b.y - (dir * b.h) / 2;
       const mid = (y1 + y2) / 2;
-      d = `M ${String(p.x)} ${String(y1)} C ${String(p.x)} ${String(mid)}, ${String(b.x)} ${String(mid)}, ${String(b.x)} ${String(y2)}`;
-    } else {
+      return `M ${String(p.x)} ${String(y1)} C ${String(p.x)} ${String(mid)}, ${String(b.x)} ${String(mid)}, ${String(b.x)} ${String(y2)}`;
+    }
+    return sideways(p, b, fan);
+  };
+  /** A box with a fold circle on the side `to` is on: its lines part at the circle. */
+  const fans = (p: Box, to: Shape) => !!p.branch && p.side !== 0 && (to.x - p.x) * p.side > 0;
+  // A section being dragged: its own branch, marked while its copy is out, and
+  // the box it would land under.
+  const carried = carry ? byId.get(carry.id) : undefined;
+  // Several dragged together stay put, faded, while one copy follows; one box moves itself.
+  const source = carry && carry.ids.length > 1 ? branches(boxes, carry.ids) : new Set<string>();
+  const landing = carry?.landing ?? null;
+  const landOn = landing ? byId.get(landing.parent) : undefined;
+  const edgeOf = (b: Box) => {
+    const p = b.parent ? byId.get(b.parent) : undefined;
+    if (!p) return [];
+    let d = pathOf(p, b, fans(p, b));
+    // A label's line runs on under its words to its own circle, so the room either side of them is one line.
+    if (b.kind === "thread" && Math.abs(b.x - p.x) > (b.w + p.w) / 2) {
       const side = b.x >= p.x ? 1 : -1;
-      const x1 = p.x + (side * p.w) / 2;
-      const x2 = b.x - (side * b.w) / 2;
-      const mid = (x1 + x2) / 2;
-      d = `M ${String(x1)} ${String(p.y)} C ${String(mid)} ${String(p.y)}, ${String(mid)} ${String(b.y)}, ${String(x2)} ${String(b.y)}`;
+      d += ` L ${String(b.x + (side * b.w) / 2)} ${String(lineY(b))}`;
     }
     return [
       ...line(b.id, b.kind === "section" ? "map-edge" : "map-edge thread", d),
       ...threadHit(b, p, d),
     ];
-  });
+  };
+  const edges = [
+    ...boxes.filter((b) => !lifted.has(b.id)).flatMap(edgeOf),
+    // A folded branch's count ends a short line from its box, so it reads as that box's.
+    ...boxes
+      .filter((b) => b.branch?.folded && b.side !== 0 && !lifted.has(b.id))
+      .flatMap((b) => {
+        const x = b.x + (b.side * b.w) / 2;
+        const y = lineY(b);
+        return line(
+          `folded:${b.id}`,
+          "map-edge",
+          `M ${String(x)} ${String(y)} L ${String(x + b.side * FOLD_AT)} ${String(y)}`,
+        );
+      }),
+  ];
+  const liftedEdges = [
+    ...boxes.filter((b) => lifted.has(b.id)).flatMap(edgeOf),
+    ...(landing && landOn
+      ? line(
+          "joining",
+          "map-edge joining",
+          pathOf(landOn, landing.mark, fans(landOn, landing.mark)),
+        )
+      : []),
+  ];
+
+  /** The boxes the Style tab styles: those picked together, else the picked one; never the title. */
+  const styled = laid.filter(
+    (b) =>
+      b.kind === "section" &&
+      b.side !== 0 &&
+      !b.id.startsWith("new:") &&
+      (group.size > 1 ? group.has(b.id) : b.index === selected),
+  );
 
   return (
     <div
       ref={host}
-      className="map"
+      className={`map${spacePan ? " space-pan" : ""}`}
       data-style={hand ? "hand" : "clean"}
+      style={dotsAt(v)}
       tabIndex={0}
       role="application"
       aria-label="Map of the doc's sections"
       onPointerDown={onBackgroundDown}
-      onDoubleClick={onDoubleClick}
+      onContextMenu={(e) => {
+        // The map's own menus, never the browser's, on the web as on the Mac.
+        e.preventDefault();
+        if (e.target === e.currentTarget && onMenu) menuOr(onMenu);
+      }}
+      onPointerDownCapture={onRightDown}
       onPointerOver={onHover}
       onPointerEnter={() => {
         pointerIn.current = true;
       }}
       onPointerLeave={() => {
         pointerIn.current = false;
+        if (editingNow.current || peekHeld.current) return;
         peekWant.current = null;
         window.clearTimeout(peekTimer.current);
         setPeek(null);
@@ -1896,6 +2558,49 @@ export function MapView({
           visibility: view ? "visible" : "hidden",
         }}
       >
+        {liftedEdges.length ? <svg className="map-edges lifted">{liftedEdges}</svg> : null}
+        {landing ? (
+          <div
+            className={`map-landing${landing.mark.slot ? " slot" : ""}`}
+            aria-hidden="true"
+            style={{
+              left: landing.mark.x - landing.mark.w / 2,
+              top: landing.mark.y - landing.mark.h / 2,
+              width: landing.mark.w,
+              height: landing.mark.h,
+            }}
+          />
+        ) : null}
+        {carry && carried && carry.ids.length > 1 ? (
+          <div
+            className={`map-box carried${carried.textual ? " textual" : ""}${landing ? " landing" : ""}`}
+            aria-hidden="true"
+            style={{
+              left: carry.x - carried.w / 2,
+              top: carry.y,
+              width: carried.w,
+              transform: "translateY(-50%)",
+            }}
+          >
+            <span className="map-box-name">{carried.heading}</span>
+            {/* Several move together: how many. */}
+            {carry.ids.length > 1 ? (
+              <span className="map-carried-count">{carry.ids.length}</span>
+            ) : null}
+          </div>
+        ) : null}
+        {marquee ? (
+          <div
+            className="map-marquee"
+            aria-hidden="true"
+            style={{
+              left: Math.min(marquee.x0, marquee.x1),
+              top: Math.min(marquee.y0, marquee.y1),
+              width: Math.abs(marquee.x1 - marquee.x0),
+              height: Math.abs(marquee.y1 - marquee.y0),
+            }}
+          />
+        ) : null}
         <svg className="map-edges">
           {edges}
           {/* A new section on its way: the same soft line as the rest, dashed until it's named. */}
@@ -1907,7 +2612,7 @@ export function MapView({
                 ) : null;
               })()
             : null}
-          {adding?.parent !== undefined
+          {adding
             ? (() => {
                 const a = boxes.find((x) => x.kind === "section" && x.index === adding.parent);
                 // To the near edge of the name field, which is 200px wide on screen.
@@ -1952,6 +2657,38 @@ export function MapView({
                 <ChevronDownIcon />
               </span>
             </button>
+          ) : b.kind === "action" && b.act && b.thread ? (
+            <div
+              key={b.id}
+              role="button"
+              tabIndex={-1}
+              className={
+                `map-option textual map-step ${b.act.state}` +
+                (b.side === -1 ? " left" : "") +
+                (focusBox === b.id ? " selected" : "") +
+                (find ? " find-dim" : "")
+              }
+              data-peek={b.id}
+              style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
+              onPointerDown={(e) => {
+                onBoxDown(e, b);
+              }}
+            >
+              <div className="map-box-head">
+                <span className="map-box-name">
+                  {String(b.step ?? "")}. {b.heading}
+                </span>
+                {b.act.state === "planned" ? null : b.act.state === "needs" ? (
+                  <RunMark state="needs" title={ACTION_STATE.needs} />
+                ) : (
+                  // The status a box would show for the same: one set of icons on the map.
+                  <span className="map-step-status" title={ACTION_STATE[b.act.state]}>
+                    <StatusIcon status={STEP_STATUS[b.act.state]} />
+                  </span>
+                )}
+              </div>
+              {writable ? <StepActs b={b} docPath={docPath} docText={docText} /> : null}
+            </div>
           ) : (b.kind === "option" || b.kind === "edit") && b.option ? (
             <div
               key={b.id}
@@ -1966,15 +2703,21 @@ export function MapView({
                       ? "map-option explored exploring"
                       : b.explored
                         ? "map-option explored"
-                        : "map-option") + (focusBox === b.id ? " selected" : "")
+                        : "map-option") +
+                (b.textual ? " textual" : "") +
+                (b.side === -1 ? " left" : "") +
+                (focusBox === b.id ? " selected" : "") +
+                (find ? " find-dim" : "")
               }
               data-peek={b.id}
               title={
                 b.kind === "edit"
-                  ? "An edit a thread proposed: Use puts it in the doc"
+                  ? "An edit a chat proposed: Use puts it in the doc"
                   : b.notPicked
                     ? "Not picked: open it to explore, or to use it instead"
-                    : "An option from a thread: open it to pick"
+                    : b.textual && b.sub
+                      ? b.sub
+                      : "An option from a chat: open it to pick"
               }
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
@@ -1983,6 +2726,9 @@ export function MapView({
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
               <div className="map-box-head">
+                {b.exploring ? (
+                  <span className="map-option-spin" role="status" aria-label="Exploring" />
+                ) : null}
                 <span className="map-box-name">{b.option.title}</span>
                 {b.kind === "edit" && writable && b.thread ? (
                   <button
@@ -2006,7 +2752,7 @@ export function MapView({
                   </button>
                 ) : null}
               </div>
-              {b.sub ? <div className="map-box-sub">{b.sub}</div> : null}
+              {b.sub && !b.textual ? <div className="map-box-sub">{b.sub}</div> : null}
               {/* Use and Explore on the choice itself (30.32): what its card's buttons do. */}
               {(() => {
                 const acts = b.kind === "option" && writable && b.thread ? choiceActs(b) : null;
@@ -2068,7 +2814,12 @@ export function MapView({
               key={b.id}
               type="button"
               className={`map-thread${b.thread.busy ? " busy" : ""}`}
-              style={{ left: b.x - b.w / 2, top: b.y - b.h / 2, width: b.w, height: b.h }}
+              style={{
+                left: b.x - b.w / 2 - b.side * LABEL_TOWARD_BOX,
+                top: b.y - b.h / 2,
+                width: b.w,
+                height: b.h,
+              }}
               title={b.label ?? b.thread.title}
               onPointerDown={(e) => {
                 onBoxDown(e, b);
@@ -2096,36 +2847,179 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.index === selected ? " selected" : ""}${drag?.id === b.id ? " dragging" : ""}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
-              style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
+              // While its name is typed it grows with the name, and the pill, away from its parent.
+              // Its list of commands, or its bar, shows over the boxes near it.
+              style={{
+                ...(renaming !== b.index
+                  ? { left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }
+                  : b.side === -1
+                    ? {
+                        left: b.x + b.w / 2,
+                        top: b.y,
+                        width: "max-content",
+                        minWidth: b.w,
+                        transform: "translate(-100%, -50%)",
+                      }
+                    : {
+                        left: b.x - b.w / 2,
+                        top: b.y,
+                        width: "max-content",
+                        minWidth: b.w,
+                        transform: "translateY(-50%)",
+                      }),
+                ...((runOffer.length > 0 && renaming === b.index) || toolsAt(b)
+                  ? { zIndex: 30 }
+                  : {}),
+              }}
               onPointerDown={(e) => {
                 onBoxDown(e, b);
               }}
               onDoubleClick={() => {
                 if (writable) setRenaming(b.index);
               }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (renaming === b.index) return;
+                menuOr(() => {
+                  openBoxMenu(b);
+                });
+              }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
+              {/* Clicked, it shows Execute and Fact-check above it, as Miro shows its toolbar. */}
+              {toolsAt(b) ? (
+                <div className="map-box-tools" role="toolbar" aria-label="Run on this box">
+                  {(["build", "check"] as const).map((purpose) => (
+                    <button
+                      key={purpose}
+                      type="button"
+                      className={purpose === "build" ? "map-act primary" : "map-act"}
+                      title={purpose === "build" ? EXECUTE_TIP : FACT_TIP}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        clickedAt.current = Date.now();
+                        setToolsOn(null);
+                        runOn(tree.sections[b.index], purpose);
+                      }}
+                    >
+                      {PURPOSE[purpose]}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <div className="map-box-head">
                 {renaming === b.index ? (
                   <input
+                    ref={nameBox}
                     className="map-rename"
                     aria-label="Section name"
-                    defaultValue={b.heading}
+                    defaultValue={typedFirst.current ?? b.heading}
                     autoFocus
                     onFocus={(e) => {
-                      e.currentTarget.select();
+                      // Opened by typing: the caret after that key. Otherwise the whole name, to replace.
+                      if (typedFirst.current === null) e.currentTarget.select();
+                      else {
+                        const end = e.currentTarget.value.length;
+                        e.currentTarget.setSelectionRange(end, end);
+                      }
                     }}
                     onPointerDown={(e) => {
                       e.stopPropagation();
                     }}
+                    onInput={(e) => {
+                      // A command typed in full becomes the pill beside the name.
+                      if (!canRunNamed || b.index === 0) return;
+                      const took = takeCommand(e.currentTarget.value);
+                      if (!took.run) {
+                        offerRun(e.currentTarget, b.index);
+                        return;
+                      }
+                      e.currentTarget.value = took.name;
+                      setRunNamed(took.run);
+                      closeOffer();
+                    }}
+                    // The caret moved into or out of a slash word.
+                    onKeyUp={(e) => {
+                      if (
+                        e.key === "ArrowLeft" ||
+                        e.key === "ArrowRight" ||
+                        /^(Home|End)$/.test(e.key)
+                      )
+                        offerRun(e.currentTarget, b.index);
+                    }}
+                    onClick={(e) => {
+                      offerRun(e.currentTarget, b.index);
+                    }}
                     onKeyDown={(e) => {
                       e.stopPropagation();
-                      // Enter or Tab names it.
-                      if (e.key === "Enter" || e.key === "Tab") {
+                      // The list is open: the arrows move through it, Enter or Tab picks, Escape closes the list alone.
+                      const open = runOffer.length > 0;
+                      if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                         e.preventDefault();
+                        const n = runOffer.length;
+                        setRunPick(
+                          (i) => (Math.min(i, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n,
+                        );
+                        return;
+                      }
+                      if (open && (e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
+                        e.preventDefault();
+                        pickRun(offered);
+                        return;
+                      }
+                      if (open && e.key === "Escape") {
+                        e.preventDefault();
+                        runOfferOff.current = true;
+                        closeOffer();
+                        return;
+                      }
+                      // Backspace at the name's end takes the pill back off.
+                      const el = e.currentTarget;
+                      if (
+                        runNamed &&
+                        e.key === "Backspace" &&
+                        el.selectionStart === el.value.length &&
+                        el.selectionEnd === el.value.length
+                      ) {
+                        e.preventDefault();
+                        setRunNamed(null);
+                        return;
+                      }
+                      // ⌘S or ⌘A keeps the name and opens the Status or Owner list.
+                      const pickKey = e.key.toLowerCase();
+                      if (
+                        (e.metaKey || e.ctrlKey) &&
+                        (pickKey === "s" || pickKey === "a") &&
+                        !e.shiftKey &&
+                        !e.altKey &&
+                        marks !== null &&
+                        b.index !== 0
+                      ) {
+                        e.preventDefault();
+                        nextPick.current = {
+                          kind: pickKey === "s" ? "status" : "owner",
+                          until: Date.now() + 3000,
+                        };
                         e.currentTarget.blur();
+                        return;
+                      }
+                      // Enter keeps the name and nothing more; Tab keeps it and goes on to a child.
+                      // With the pill on, either names it and runs it, adding nothing.
+                      if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
+                        e.preventDefault();
+                        if (e.key === "Tab" && !runNamed)
+                          nextAdd.current = { key: "Tab", at: b.index, wait: false };
+                        e.currentTarget.blur();
+                        return;
                       }
                       // ⌘Z in a name not changed yet undoes on the map (a box just added
                       // goes, and ⇧⌘Z brings it back); once typed in, it undoes the typing.
@@ -2139,6 +3033,8 @@ export function MapView({
                         cancelRename.current = true;
                         setRenaming(null);
                         setFreshIndex(null);
+                        setRunNamed(null);
+                        closeOffer();
                         host.current?.focus();
                         undo();
                         return;
@@ -2148,9 +3044,11 @@ export function MapView({
                         cancelRename.current = true;
                         setRenaming(null);
                         setFreshIndex(null);
+                        setRunNamed(null);
+                        closeOffer();
                         // A section a key just made, left as it was: taken back out.
-                        if (fresh && onDelete(b.index)) {
-                          record({ kind: "doc" });
+                        if (fresh) noteAction("Delete");
+                        if (fresh && onDelete(b.index) === "deleted") {
                           onSelect(tree.sections[b.index]?.parent ?? 0);
                         }
                         host.current?.focus();
@@ -2162,17 +3060,267 @@ export function MapView({
                         return;
                       }
                       const name = e.currentTarget.value.trim();
+                      const run = name !== "" ? runNamed : null;
                       setRenaming(null);
                       setFreshIndex(null);
+                      setRunNamed(null);
+                      closeOffer();
+                      runOfferOff.current = false;
+                      const next = nextAdd.current;
                       if (name && name !== b.heading) {
+                        noteAction("Rename");
                         onRename(b.index, name);
-                        record({ kind: "doc" });
+                        // The next one goes in once the new name is in the doc.
+                        if (next) next.wait = true;
+                        // So does what its pill runs.
+                        if (run) runAfter.current = { at: b.index, run, until: Date.now() + 2000 };
+                      } else if (run) {
+                        runOn(tree.sections[b.index], run);
+                      } else if (next) {
+                        nextAdd.current = null;
+                        addFrom(next.key, next.at);
                       }
                       host.current?.focus();
                     }}
                   />
-                ) : (
-                  <span className="map-box-name">{b.heading}</span>
+                ) : null}
+                {renaming === b.index && runNamed ? (
+                  <button
+                    type="button"
+                    className="map-run-pill"
+                    tabIndex={-1}
+                    title="Remove"
+                    onPointerDown={(e) => {
+                      // The name keeps the caret.
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRunNamed(null);
+                    }}
+                  >
+                    {PURPOSE[runNamed]}
+                  </button>
+                ) : null}
+                {renaming === b.index && runOffer.length > 0 ? (
+                  <div className="map-run-offer" role="listbox" aria-label="Commands">
+                    {runOffer.map((run) => (
+                      <button
+                        key={run}
+                        type="button"
+                        role="option"
+                        aria-selected={run === offered}
+                        className={`map-run-offer-item${run === offered ? " on" : ""}`}
+                        tabIndex={-1}
+                        onPointerDown={(e) => {
+                          // The name keeps the caret.
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          pickRun(run);
+                        }}
+                      >
+                        <span>{PURPOSE[run]}</span>
+                        <span className="map-run-offer-detail">
+                          {run === "build" ? EXECUTE_TIP : FACT_TIP}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {renaming === b.index ? null : (
+                  <>
+                    {marks !== null && b.side !== 0 ? (
+                      b.marks?.owner ? (
+                        <button
+                          type="button"
+                          className="map-mark owner"
+                          aria-label="Owner"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMarkPick({ kind: "owner", id: b.id });
+                          }}
+                        >
+                          <IconMark
+                            icon={ownerOf(b.marks.owner, people).icon}
+                            title={ownerOf(b.marks.owner, people).name}
+                          />
+                        </button>
+                      ) : null
+                    ) : null}
+                    {marks !== null && b.side !== 0 ? (
+                      b.marks?.status ? (
+                        <button
+                          type="button"
+                          className="map-mark status"
+                          aria-label={`Status: ${statusLabel(b.marks.status)}`}
+                          title={statusLabel(b.marks.status)}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMarkPick({ kind: "status", id: b.id });
+                          }}
+                        >
+                          <StatusIcon status={b.marks.status} />
+                        </button>
+                      ) : null
+                    ) : null}
+                    {marks !== null && b.side !== 0 && b.marks?.priority ? (
+                      <button
+                        type="button"
+                        className="map-mark priority"
+                        aria-label={`Priority: ${PRIORITIES.find((p) => p.id === b.marks?.priority)?.label ?? ""}`}
+                        title={PRIORITIES.find((p) => p.id === b.marks?.priority)?.label}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMarkPick({ kind: "priority", id: b.id });
+                        }}
+                      >
+                        <PriorityMark priority={b.marks.priority} />
+                      </button>
+                    ) : null}
+                    <span className="map-box-name">{markedName(b)}</span>
+                    {find?.hits.get(b.index) === "text" && b.kind === "section" ? (
+                      <span className="map-find-tag">in its text</span>
+                    ) : null}
+                    {b.run && runMark(b.run) ? (
+                      <RunMark
+                        state={b.run.state}
+                        title={runSays(b.run)}
+                        onOpen={() => {
+                          clickedAt.current = Date.now();
+                          const t = b.run?.thread.id;
+                          if (t)
+                            window.dispatchEvent(
+                              new CustomEvent("anur:open-thread", { detail: { thread: t } }),
+                            );
+                        }}
+                      />
+                    ) : null}
+                    {markPick?.id === b.id ? (
+                      <div
+                        className={`map-mark-pick${markUp ? " up" : ""}`}
+                        role="menu"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                      >
+                        {markPick.kind === "status" ? (
+                          <>
+                            {STATUSES.map((st, i) => [
+                              // A line between progress and Blocked or Cancelled.
+                              i > 0 &&
+                              isProgress(STATUSES[i - 1]?.id ?? st.id) &&
+                              !isProgress(st.id) ? (
+                                <hr key="line" className="map-mark-line" />
+                              ) : null,
+                              <button
+                                key={st.id}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={b.marks?.status === st.id}
+                                className={statusLit === i + 1 ? "lit" : ""}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMark(b.id, { status: st.id });
+                                  setMarkPick(null);
+                                }}
+                              >
+                                <StatusIcon status={st.id} />
+                                {st.label}
+                                <span className="map-mark-key">{st.key}</span>
+                              </button>,
+                            ])}
+                            {b.marks?.status ? (
+                              <>
+                                <hr className="map-mark-line" />
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className={`map-mark-remove${statusLit === 0 ? " lit" : ""}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMark(b.id, { status: null });
+                                    setMarkPick(null);
+                                  }}
+                                >
+                                  <TrashIcon />
+                                  Remove<span className="map-mark-key">0</span>
+                                </button>
+                              </>
+                            ) : null}
+                          </>
+                        ) : markPick.kind === "priority" ? (
+                          <>
+                            {PRIORITIES.map((p) => (
+                              <button
+                                key={p.id}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={b.marks?.priority === p.id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMark(b.id, { priority: p.id });
+                                  setMarkPick(null);
+                                }}
+                              >
+                                <PriorityMark priority={p.id} />
+                                {p.label}
+                              </button>
+                            ))}
+                            {b.marks?.priority ? (
+                              <>
+                                <hr className="map-mark-line" />
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="map-mark-remove"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMark(b.id, { priority: null });
+                                    setMarkPick(null);
+                                  }}
+                                >
+                                  <TrashIcon />
+                                  Remove
+                                </button>
+                              </>
+                            ) : null}
+                          </>
+                        ) : (
+                          <OwnerPicker
+                            now={b.marks?.owner}
+                            people={people}
+                            onMap={ownersOnMap}
+                            onClose={() => {
+                              setMarkPick(null);
+                              host.current?.focus();
+                            }}
+                            onPick={(key) => {
+                              setMark(b.id, { owner: key });
+                              setMarkPick(null);
+                              host.current?.focus();
+                            }}
+                            onAdd={(name, icon) => {
+                              addOwner(b.id, name, icon);
+                              host.current?.focus();
+                            }}
+                          />
+                        )}
+                      </div>
+                    ) : null}
+                  </>
                 )}
                 {b.outLinks ? (
                   <button
@@ -2190,7 +3338,7 @@ export function MapView({
                       setOpenLinks((o) => (o === b.id ? null : b.id));
                     }}
                   >
-                    → {String(b.outLinks.length)}
+                    ↗ {String(b.outLinks.length)}
                   </button>
                 ) : null}
               </div>
@@ -2211,8 +3359,9 @@ export function MapView({
                         setOpenLinks(null);
                         if (l.doc)
                           window.dispatchEvent(
+                            // Always beside the map, in a new tab: the map stays where it was.
                             new CustomEvent("anur:open-path", {
-                              detail: { path: l.doc, heading: l.heading },
+                              detail: { path: l.doc, heading: l.heading, newTab: true },
                             }),
                           );
                       }}
@@ -2222,183 +3371,57 @@ export function MapView({
                   ))}
                 </div>
               ) : null}
-              {/* Build and Check on the section's box (30.32): the links under it in Think. */}
-              {features.actions && writable && docPath !== FOLDER_DOC && renaming !== b.index ? (
-                <MapActs
-                  acts={(["build", "check"] as const).map((purpose) => ({
-                    label: purpose === "build" ? "Build" : "Check",
-                    primary: purpose === "build",
-                    run: () => {
-                      clickedAt.current = Date.now();
-                      const path = tree.sections[b.index]?.path;
-                      if (!path) return;
-                      window.dispatchEvent(
-                        new CustomEvent("anur:map-section-action", {
-                          detail: { index: b.index, path, purpose },
-                        }),
-                      );
-                    },
-                  }))}
-                />
-              ) : null}
               {/* A section is just its name (Mock 10): its threads and actions hang off it. */}
-              {writable
-                ? (["left", "right", "top", "bottom"] as const).map((h) => (
-                    <span
-                      key={h}
-                      className={`map-handle ${h}`}
-                      title="Drag to make a new box under this one"
-                      onPointerDown={(e) => {
-                        onHandleDown(e, b);
-                      }}
-                    />
-                  ))
-                : null}
+              {/* One dot, on the side the box's children grow: click adds one, drag places it. */}
+              {writable ? (
+                <span
+                  className={`map-handle map-plus ${b.side === -1 ? "left" : "right"}`}
+                  role="button"
+                  aria-label={`Add under ${b.heading}`}
+                  title="Add under (drag to place it)"
+                  onPointerDown={(e) => {
+                    onHandleDown(e, b);
+                  }}
+                >
+                  +
+                </span>
+              ) : null}
             </div>
           ),
         )}
-        {/* Each section's work, in a lane under its box (Mock 11). */}
-        {boxes.map((b) =>
-          b.lane ? (
-            <div
-              key={`lane:${b.id}`}
-              className="map-lane"
-              style={{
-                // Every lane reads down from its box's left edge, whichever side the box is on;
-                // the title's, centred in its slot, is centred under it so it stays clear of its children.
-                left: b.laneCentred ? b.x : b.x - b.w / 2 + 10,
-                ...(b.laneCentred ? { transform: "translateX(-50%)" } : {}),
-                top: b.y + Math.max(b.h, drawnH.get(b.index) ?? 0) / 2 + 6,
+        {/* A branch's fold, at its outer end: − folds it, the count opens it again. */}
+        {boxes.map((b) => {
+          if (!b.branch || b.side === 0 || lifted.has(b.id)) return null;
+          const shut = b.branch.folded;
+          const foldX = b.x + (b.side * b.w) / 2 + b.side * FOLD_AT;
+          return (
+            <button
+              key={`fold:${b.id}`}
+              type="button"
+              className={`map-branch-fold${shut ? " shut" : ""}${shut && findHidden(b) > 0 ? " find-hit" : ""}`}
+              aria-label={`${shut ? "Open" : "Fold"} ${b.heading}`}
+              title={
+                shut
+                  ? `Show the ${String(b.branch.hidden)} under ${b.heading}`
+                  : `Fold ${b.heading}`
+              }
+              // On the box's own line, nearest the box; its + sits just past it.
+              style={{ left: foldX, top: lineY(b) }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                const next = new Set(folded);
+                if (shut) next.delete(b.id);
+                else next.add(b.id);
+                fold(next);
               }}
             >
-              {b.lane.map((pl) =>
-                pl.kind === "group" ? (
-                  <div key={pl.key} className={`map-pill map-pill-group ${pl.state}`}>
-                    <button
-                      type="button"
-                      className="map-pill-fold"
-                      aria-expanded={pl.open}
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                      }}
-                      onClick={() => {
-                        clickedAt.current = Date.now();
-                        setLaneOpen((o) => {
-                          const next = new Set(o);
-                          if (next.has(pl.key)) next.delete(pl.key);
-                          else next.add(pl.key);
-                          return next;
-                        });
-                      }}
-                    >
-                      <span className="map-pill-icon">{PILL_ICON[pl.state]}</span>
-                      {String(pl.count)} {pl.state}
-                      <span className={`map-chevron${pl.open ? " open" : ""}`}>
-                        <ChevronDownIcon />
-                      </span>
-                    </button>
-                    {writable && pl.ready.length > 0 ? (
-                      <button
-                        type="button"
-                        className="map-action-go primary"
-                        title={
-                          pl.ready.length === pl.count
-                            ? `Run all ${String(pl.count)}`
-                            : `Run the ${String(pl.ready.length)} ready; the rest wait`
-                        }
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          clickedAt.current = Date.now();
-                          window.dispatchEvent(
-                            new CustomEvent("anur:run-actions", {
-                              detail: pl.ready.flatMap((it) => (it.proposal ? [it.proposal] : [])),
-                            }),
-                          );
-                          // What's left waits: open the group so each shows why.
-                          if (pl.ready.length < pl.count)
-                            setLaneOpen((o) => new Set([...o, pl.key]));
-                        }}
-                      >
-                        ▶ Run all
-                      </button>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div
-                    key={pl.item.key}
-                    role="button"
-                    tabIndex={-1}
-                    className={`map-pill ${pl.item.state}${pl.indent ? " indent" : ""}${pl.item.waits ? " waits" : ""}`}
-                    title={pl.item.waits ?? pl.item.detail}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                    }}
-                    onClick={() => {
-                      clickedAt.current = Date.now();
-                      onSelect(b.index);
-                      const t = pl.item.proposal?.thread ?? pl.item.thread.id;
-                      window.dispatchEvent(
-                        new CustomEvent("anur:open-thread", { detail: { thread: t } }),
-                      );
-                      // A planned action: its card in the thread, as an option's is.
-                      const action = pl.item.proposal?.action;
-                      if (action)
-                        window.setTimeout(() => {
-                          window.dispatchEvent(
-                            new CustomEvent("anur:show-option", { detail: { action } }),
-                          );
-                        }, 250);
-                    }}
-                  >
-                    {pl.item.state === "planned" ? (
-                      // Planned: the service that will do it, named by the agent or by
-                      // the action's words; the plain action mark when there's none.
-                      <ServiceIcon
-                        service={
-                          serviceByKey(pl.item.service) ??
-                          servicesNamed(`${pl.item.title} ${pl.item.detail}`)[0] ??
-                          null
-                        }
-                      />
-                    ) : (
-                      <>
-                        <span className="map-pill-icon">{PILL_ICON[pl.item.state]}</span>
-                        {servicesUsed(pl.item.thread.items)
-                          .slice(0, 2)
-                          .map((sv) => (
-                            <ServiceIcon key={sv.name} service={sv} />
-                          ))}
-                      </>
-                    )}
-                    <span className="map-pill-name truncate">
-                      {pl.item.state === "running" || pl.item.state === "failed"
-                        ? `${pl.item.title}: ${pl.item.detail}`
-                        : pl.item.title}
-                    </span>
-                    {writable ? (
-                      <ActionControl
-                        act={{
-                          state: pl.item.state,
-                          tag: "BUILD",
-                          detail: pl.item.detail,
-                          ask: pl.item.ask,
-                          ...(pl.item.proposal ? { proposal: pl.item.proposal } : {}),
-                          waits: pl.item.waits ?? null,
-                        }}
-                        thread={pl.item.thread}
-                        docPath={docPath}
-                        docText={docText}
-                      />
-                    ) : null}
-                  </div>
-                ),
-              )}
-            </div>
-          ) : null,
-        )}
+              {shut ? findHidden(b) || b.branch.hidden : "−"}
+            </button>
+          );
+        })}
         <svg className={`map-ink${pen === "erase" ? " erasing" : ""}`} aria-hidden="true">
           {ink.map((st) => {
             const pts = inkPoints(st);
@@ -2444,24 +3467,16 @@ export function MapView({
         />
       ) : null}
       {(() => {
-        // An action: what it will do, or what its thread last said it did.
+        // A step: what it will do; once run, one line of what it made (the rest is in its chat).
         const act = peek ? byId.get(peek) : undefined;
-        if (act?.kind === "action" && act.act && act.thread && !drag && !linking) {
-          const said = act.thread.items.findLast((x) => x.kind === "message" && x.role === "agent");
-          const body =
-            act.act.state === "planned"
-              ? (act.act.what ?? "")
-              : said?.kind === "message"
-                ? said.text
-                : "";
+        if (act?.kind === "action" && act.act && act.thread && !drag && !carry && !linking) {
           const r = host.current?.getBoundingClientRect();
-          const right = (act.x + act.w / 2) * v.z + v.x + 12;
-          const left = (act.x - act.w / 2) * v.z + v.x - 12 - 320;
-          const x = r && right + 320 > r.width ? Math.max(8, left) : right;
+          const x = peekX(act, r?.width);
           const y = Math.max(
             8,
             Math.min((act.y - act.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60),
           );
+          const ran = act.act.state !== "planned";
           return (
             <div
               className="map-peek"
@@ -2469,24 +3484,31 @@ export function MapView({
               role="note"
               aria-label={act.heading}
             >
-              <div className="map-peek-name">
-                {act.act.tag === "CHECK" ? "Check" : "Build"} · {ACTION_STATE[act.act.state]}:{" "}
-                {act.heading}
-              </div>
-              {body ? <Markdown text={body} /> : <p className="quiet">Nothing said yet.</p>}
+              <div className="map-peek-name">{act.heading}</div>
+              {ran ? (
+                <RunLine
+                  run={{ state: act.act.state, purpose: "build", thread: act.thread, issues: 0 }}
+                  again={null}
+                />
+              ) : act.act.what ? (
+                <Markdown text={act.act.what} />
+              ) : null}
             </div>
           );
         }
         const opt = peek?.startsWith("o:") || peek?.startsWith("p:") ? byId.get(peek) : undefined;
-        const s = peek?.startsWith("s:") ? tree.sections[Number(peek.slice(2))] : undefined;
+        const s = editing
+          ? tree.sections.find((x) => keyOf(x) === editing)
+          : peek?.startsWith("s:")
+            ? tree.sections[Number(peek.slice(2))]
+            : undefined;
+        const canEdit = !!s && writable && docPath !== FOLDER_DOC;
         const b = opt ?? (s ? byId.get(idOf(s.index)) : undefined);
-        if (!b || drag || linking || (!s && !opt?.option)) return null;
+        if (!b || drag || carry || linking || (!s && !opt?.option)) return null;
         const name = opt?.option ? opt.option.title : (s?.path.at(-1) ?? "");
         const body = opt?.option ? opt.option.text : s ? bodyOf(docText(), s) : "";
         const r = host.current?.getBoundingClientRect();
-        const right = (b.x + b.w / 2) * v.z + v.x + 12;
-        const left = (b.x - b.w / 2) * v.z + v.x - 12 - 320;
-        const x = r && right + 320 > r.width ? Math.max(8, left) : right;
+        const x = peekX(b, r?.width);
         const y = Math.max(8, Math.min((b.y - b.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60));
         return (
           <div
@@ -2503,7 +3525,7 @@ export function MapView({
                     ? `Option: ${name}`
                     : name}
               </span>
-              {/* A new thread on the section hovered (30.37): selected, its box to type in focused. */}
+              {/* A new thread on this section (30.37): selected, its box to type in focused. */}
               {s && writable && docPath !== FOLDER_DOC ? (
                 <button
                   type="button"
@@ -2514,17 +3536,62 @@ export function MapView({
                   onClick={(e) => {
                     e.stopPropagation();
                     clickedAt.current = Date.now();
+                    peekHeld.current = false;
                     setPeek(null);
                     onSelect(s.index);
                     window.dispatchEvent(new CustomEvent("anur:map-new-thread"));
                   }}
                 >
-                  Start a new thread
+                  New chat
                 </button>
               ) : null}
             </div>
             {opt ? <p className="map-peek-use quiet">{useSays(opt)}</p> : null}
-            {body ? <Markdown text={body} /> : <p className="quiet">No text yet.</p>}
+            {/* Its last Execute or Fact-check, in one line: what it made, and Execute again. */}
+            {!opt && s && b.run ? (
+              <RunLine
+                run={b.run}
+                again={
+                  writable && docPath !== FOLDER_DOC
+                    ? () => {
+                        clickedAt.current = Date.now();
+                        window.dispatchEvent(
+                          new CustomEvent("anur:map-section-action", {
+                            detail: { index: s.index, path: s.path, purpose: b.run?.purpose },
+                          }),
+                        );
+                      }
+                    : null
+                }
+              />
+            ) : null}
+            {s && canEdit ? (
+              // The page's own editor, reading and typing alike: a click puts the caret there.
+              <PeekEditor
+                key={keyOf(s)}
+                page={page}
+                docPath={docPath}
+                section={s}
+                onOpenLink={onOpenLink}
+                notify={notify}
+                onStart={() => {
+                  clickedAt.current = Date.now();
+                  onSelect(s.index);
+                  setEditing(keyOf(s));
+                }}
+                onDone={(away) => {
+                  setEditing(null);
+                  if (away) {
+                    peekHeld.current = false;
+                    setPeek(null);
+                  }
+                }}
+              />
+            ) : body ? (
+              <Markdown text={body} />
+            ) : (
+              <p className="quiet">Add notes</p>
+            )}
           </div>
         );
       })()}
@@ -2534,21 +3601,23 @@ export function MapView({
         const keys = [
           { cls: "section", label: "Section", on: true },
           { cls: "choice", label: "Choice · proposed", on: has("option") || has("edit") },
-          { cls: "action", label: "Action", on: boxes.some((b) => b.lane?.length) },
+          { cls: "step", label: "Step · proposed", on: has("action") },
           {
             cls: "thread",
-            label: "Thread",
+            label: "Chat",
             on: has("thread") || boxes.some((b) => b.chats?.length),
           },
         ].filter((k) => k.on);
-        if (!has("thread") && !boxes.some((b) => b.chats?.length || b.lane?.length))
+        // The legend shows only when turned on from ⋯ (30.44); the first hint still shows.
+        if (!has("thread") && !has("action") && !boxes.some((b) => b.chats?.length))
           return (
             <div className="map-legend map-hint">
-              Ask on a section and its thread appears here, under it.
+              Ask about a box and its chat appears here, under it.
             </div>
           );
+        if (!legendOn) return null;
         return (
-          // Just the marks; hovered, each says what it is, as the key bar does.
+          // Each mark with its name: turned on, the legend is there to be read.
           <div className="map-legend" aria-label="Legend">
             {keys.map((k) => (
               <span key={k.label} title={k.label}>
@@ -2559,7 +3628,7 @@ export function MapView({
           </div>
         );
       })()}
-      {writable ? <KeyBar /> : null}
+      {writable && keysShown ? <KeyBar marks={marks !== null} /> : null}
       {lineTip ? (
         <div className="map-line-tip" style={{ left: lineTip.x, top: lineTip.y }}>
           {lineTip.text}
@@ -2568,6 +3637,41 @@ export function MapView({
       {note ? (
         <div className="map-note" role="status">
           {note}
+        </div>
+      ) : null}
+      {/* Undo and redo in the middle, as on Living Map: the arrows alone, their keys said on hover. */}
+      {writable ? (
+        <div className="map-tools map-history">
+          <button
+            type="button"
+            className="map-tool"
+            aria-label="Undo"
+            title={`Undo (${MOD}Z)`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+            }}
+            onClick={() => {
+              undo();
+              host.current?.focus();
+            }}
+          >
+            <UndoIcon />
+          </button>
+          <button
+            type="button"
+            className="map-tool"
+            aria-label="Redo"
+            title={`Redo (${MOD === "⌘" ? "⇧⌘Z" : "Ctrl+Shift+Z"})`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+            }}
+            onClick={() => {
+              redo();
+              host.current?.focus();
+            }}
+          >
+            <RedoIcon />
+          </button>
         </div>
       ) : null}
       <div className="map-tools">
@@ -2579,6 +3683,7 @@ export function MapView({
             userMoved.current = false;
             fitAll.current = true;
             setView(null);
+            track("map.tool_used", { tool: "fit" });
           }}
         >
           Fit
@@ -2586,41 +3691,43 @@ export function MapView({
         <button
           type="button"
           className="map-tool"
-          title="Lay the map out afresh; boxes otherwise stay where they are"
-          disabled={Object.keys(moved).length === 0}
+          title="Lay the map out afresh, its sides evened out; boxes otherwise stay where they are"
           onClick={() => {
-            moveBoxes(Object.fromEntries(Object.keys(moved).map((id) => [id, null])));
+            // Sides even out again, the page's start on the right.
+            sidesKept.current = new Map();
+            setTidied((n) => n + 1);
+            track("map.tool_used", { tool: "tidy" });
+            moveBoxes(Object.fromEntries(Object.keys(moved).map((id) => [id, null])), false, true);
           }}
         >
           Tidy
         </button>
-        <button
-          type="button"
-          className="map-tool"
-          title="Sketch on a copy of this map in Excalidraw (⌘-click: open it in a new tab)"
-          disabled={!writable || makingDrawing}
-          onClick={(e) => {
-            const newTab = e.metaKey || e.ctrlKey;
-            setMakingDrawing(true);
-            void openAsDrawing(newTab).finally(() => {
-              setMakingDrawing(false);
-            });
-          }}
-        >
-          Sketch
-        </button>
-        <button
-          type="button"
-          className={`map-tool${pen === "draw" ? " on" : ""}`}
-          title="Draw on the map; strokes stay with the box they're nearest (Esc to stop)"
-          aria-pressed={pen === "draw"}
-          disabled={!writable}
-          onClick={() => {
-            setPen((p) => (p === "draw" ? "off" : "draw"));
-          }}
-        >
-          Pen
-        </button>
+        {firstLevel.length > 0 ? (
+          <button
+            type="button"
+            className="map-tool"
+            title={allFolded ? "Open every branch" : "Fold the map to its first-level sections"}
+            onClick={() => {
+              fold(allFolded ? new Set() : new Set(firstLevel));
+              track("map.tool_used", { tool: allFolded ? "expand_all" : "fold_all" });
+            }}
+          >
+            {allFolded ? "Expand all" : "Collapse all"}
+          </button>
+        ) : null}
+        {pen === "draw" ? (
+          <button
+            type="button"
+            className="map-tool on"
+            title="Stop drawing (Esc)"
+            aria-pressed
+            onClick={() => {
+              setPen("off");
+            }}
+          >
+            Pen
+          </button>
+        ) : null}
         {ink.length > 0 ? (
           <button
             type="button"
@@ -2637,41 +3744,119 @@ export function MapView({
         ) : null}
         <span className="map-zoom quiet">{Math.round(v.z * 100)}%</span>
       </div>
+      {styleSlot && marks !== null && writable
+        ? createPortal(
+            <StylePanel
+              names={styled.map((b) => tree.sections[b.index]?.path.at(-1) ?? "")}
+              marks={styled.map((b) => marks[b.id] ?? {})}
+              people={people}
+              onSet={(patch) => {
+                setMarksOn(
+                  styled.map((b) => b.id),
+                  patch,
+                );
+              }}
+              onAdd={(name, icon) => {
+                const known = people.find(
+                  (p) =>
+                    p.name.toLowerCase() === name.toLowerCase() ||
+                    p.handle?.toLowerCase() === name.toLowerCase(),
+                );
+                if (!known) {
+                  setPeople((ps) => [...ps, { handle: null, name, icon }]);
+                  void anur.call("people:set", { key: name, icon });
+                }
+                setMarksOn(
+                  styled.map((b) => b.id),
+                  { owner: known ? personKey(known) : name },
+                );
+              }}
+            />,
+            styleSlot,
+          )
+        : null}
     </div>
   );
 }
 
-const KEYS: readonly (readonly [string, string])[] = [
-  ["Tab", "a section under it"],
-  ["Enter", "one beside it"],
-  ["F2", "rename"],
-  ["⌫", "remove an empty one"],
-  ["← → ↑ ↓", "move"],
-];
-const KEYS_SEEN = "anur.map.keysSeen";
+/** A section, told apart from one of the same name by its place among them. */
+const keyOf = (s: SectionNode) => `${s.path.join("\u0000")}#${String(s.ordinal)}`;
 
 /**
- * The map's keys (mock 8): in full the first time, then only the keys,
- * spelled out again on hover.
+ * A section's text in its hover card, in the page's own editor as Think shows
+ * it: each keystroke is an edit to the page. Escape or clicking away closes it.
  */
-function KeyBar() {
-  const [first] = useState(() => {
-    try {
-      return !localStorage.getItem(KEYS_SEEN);
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(KEYS_SEEN, "1");
-    } catch {
-      // Without storage it shows in full each time; nothing breaks.
-    }
-  }, []);
+function PeekEditor({
+  page,
+  docPath,
+  section,
+  onOpenLink,
+  notify,
+  onStart,
+  onDone,
+}: {
+  page: () => EditorView | null;
+  docPath: string;
+  section: SectionNode;
+  onOpenLink: (link: ClickedLink, inNewTab: boolean) => void;
+  notify: (message: string) => void;
+  /** Typing starts: the card stays put while it has focus. */
+  onStart: () => void;
+  /** `away`: focus left the card, so the card closes too. */
+  onDone: (away: boolean) => void;
+}) {
   return (
-    <div className={`map-keys${first ? " open" : ""}`} aria-label="Map keys">
-      {KEYS.map(([k, what]) => (
+    <div
+      className="map-peek-edit"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+      }}
+      // The whole field takes a click, not only the lines already typed.
+      onClick={(e) => {
+        if (!(e.target as HTMLElement).closest(".cm-content"))
+          e.currentTarget.querySelector<HTMLElement>(".cm-content")?.focus();
+      }}
+      onFocus={onStart}
+      onKeyDown={(e) => {
+        // The map's keys (Tab, Enter, Delete) are for boxes, not this text.
+        e.stopPropagation();
+        if (e.key === "Escape") {
+          e.preventDefault();
+          (document.activeElement as HTMLElement | null)?.blur();
+        }
+      }}
+      onBlur={(e) => {
+        const to = e.relatedTarget as HTMLElement | null;
+        if (to && e.currentTarget.contains(to)) return;
+        onDone(!to?.closest(".map-peek"));
+      }}
+    >
+      <SectionEditor
+        page={page}
+        docPath={docPath}
+        section={section}
+        editable
+        onOpenLink={onOpenLink}
+        notify={notify}
+      />
+    </div>
+  );
+}
+
+/** The map's keys, in the strip on every map (⋯ → Show Shortcuts turns it off). */
+const KEYS: readonly (readonly [string, string, "marks"?])[] = [
+  ["Tab", "add under"],
+  ["Enter", "add below"],
+  ["⌘S", "status", "marks"],
+  ["⌘A", "owner", "marks"],
+  ["⌘-click", "chats"],
+];
+
+/** Without marks (status and owner), their keys are left out. */
+function KeyBar({ marks }: { marks: boolean }) {
+  return (
+    <div className="map-keys" aria-label="Map keys">
+      {KEYS.filter(([, , needs]) => marks || !needs).map(([k, what]) => (
         <span key={k}>
           <kbd>{k}</kbd>
           <span className="map-keys-what">{what}</span>
@@ -2681,15 +3866,188 @@ function KeyBar() {
   );
 }
 
-/** Each state's mark on a lane pill (Mock 11). */
-const PILL_ICON: Record<ActionState, string> = {
-  planned: "▶",
-  running: "⟳",
-  needs: "!",
-  done: "✓",
-  failed: "×",
-  stopped: "■",
+/**
+ * A run's one mark, on its section's or step's box: a spinner while it works,
+ * ! when it needs the person, ✓ done, × failed. A click opens its thread.
+ */
+function RunMark({
+  state,
+  title,
+  onOpen,
+}: {
+  state: ActionState;
+  title: string;
+  onOpen?: () => void;
+}) {
+  const glyph = { planned: "", running: "", needs: "!", done: "✓", failed: "×", stopped: "■" }[
+    state
+  ];
+  return (
+    <span
+      className={`map-run ${state}`}
+      role={onOpen ? "button" : "status"}
+      aria-label={title}
+      title={title}
+      onPointerDown={(e) => {
+        if (onOpen) e.stopPropagation();
+      }}
+      onClick={(e) => {
+        if (!onOpen) return;
+        e.stopPropagation();
+        onOpen();
+      }}
+    >
+      {state === "running" ? <span className="map-option-spin" /> : glyph}
+    </span>
+  );
+}
+
+/** A section's last run in its hover card: "✓ Done 3 min ago · Plan.md ↗ · Execute again". */
+function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => void) | null }) {
+  const t = run.thread;
+  const made = t.items.flatMap((x) => (x.kind === "created" && !x.undone ? [x.doc] : []));
+  const open = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    window.dispatchEvent(new CustomEvent("anur:open-thread", { detail: { thread: t.id } }));
+  };
+  const said =
+    run.purpose === "check" && run.state === "done"
+      ? run.issues > 0
+        ? `! ${String(run.issues)} to look at`
+        : "Checked"
+      : run.state === "done"
+        ? "Done"
+        : run.state === "running"
+          ? "Working on it…"
+          : ACTION_STATE[run.state];
+  return (
+    <p className={`map-peek-run ${run.state}`}>
+      <button type="button" className="link" onClick={open} title="Open its chat">
+        {run.purpose === "build" && run.state !== "needs" ? (
+          <StatusIcon status={STEP_STATUS[run.state === "planned" ? "running" : run.state]} />
+        ) : null}
+        {said}
+        {t.startedAt ? ` ${when(t.startedAt)}` : ""}
+      </button>
+      {made.slice(0, 2).map((doc) => (
+        <button
+          key={doc}
+          type="button"
+          className="link made"
+          title={`Open ${doc}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            window.dispatchEvent(new CustomEvent("anur:open-path", { detail: { path: doc } }));
+          }}
+        >
+          {doc.split("/").pop()?.replace(/\.md$/i, "")} ↗
+        </button>
+      ))}
+      {again && run.state !== "running" && run.state !== "needs" ? (
+        <button
+          type="button"
+          className="link"
+          onClick={(e) => {
+            e.stopPropagation();
+            again();
+          }}
+        >
+          {run.purpose === "build" ? PURPOSE.build : PURPOSE.check} again
+        </button>
+      ) : null}
+    </p>
+  );
+}
+
+/** A step's state as the status a box would show for it. */
+const STEP_STATUS: Record<Exclude<ActionState, "planned" | "needs">, SectionStatus> = {
+  running: "in_progress",
+  done: "done",
+  failed: "blocked",
+  stopped: "pending",
 };
+
+/** What a section's run mark says on hover. */
+function runSays(run: NonNullable<Box["run"]>): string {
+  const what = run.purpose === "build" ? PURPOSE.build : PURPOSE.check;
+  if (run.purpose === "check" && run.state === "done")
+    return `${what}: ${String(run.issues)} to look at`;
+  return `${what} · ${ACTION_STATE[run.state]}`;
+}
+
+/** A step's buttons on hover: Execute and Skip while planned; Stop, Approve or Retry once run. */
+function StepActs({ b, docPath, docText }: { b: Box; docPath: string; docText: () => string }) {
+  const queue = usePlanQueue();
+  const act = b.act;
+  const proposal = act?.proposal;
+  if (!act || !b.thread || act.state === "done") return null;
+  if (act.state !== "planned")
+    return (
+      <div className="map-acts" role="group">
+        <ActionControl act={act} thread={b.thread} docPath={docPath} docText={docText} />
+      </div>
+    );
+  const now = proposal ? stepNow(queue, proposal, act.waits ?? null) : null;
+  if (now?.kind === "next")
+    return (
+      <div className="map-acts" role="group">
+        <span className="map-action-waits" title="Runs when the one before is done">
+          Next
+        </span>
+      </div>
+    );
+  const skip = () => {
+    if (!proposal) return;
+    void anur.call("thread:skip-option", {
+      thread: proposal.thread,
+      path: docPath,
+      text: docText(),
+      option: proposal.action,
+      skip: true,
+    });
+  };
+  // Can't run yet (a pick to make first): it says why, and can still be skipped.
+  if (now?.kind === "waits")
+    return (
+      <div className="map-acts" role="group">
+        <span className="map-action-waits" title={now.why}>
+          Waits
+        </span>
+        <button
+          type="button"
+          className="map-act"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            skip();
+          }}
+        >
+          Skip
+        </button>
+      </div>
+    );
+  return (
+    <MapActs
+      acts={[
+        {
+          label: PURPOSE.build,
+          title: act.what ?? "",
+          primary: true,
+          run: () => {
+            if (proposal) runStep(proposal);
+          },
+        },
+        {
+          label: "Skip",
+          title: "Take it off the plan",
+          run: skip,
+        },
+      ]}
+    />
+  );
+}
 
 const ACTION_STATE: Record<NonNullable<Box["act"]>["state"], string> = {
   planned: "Planned",
@@ -2734,21 +4092,6 @@ function ActionControl({
     </button>
   );
   switch (act.state) {
-    case "planned":
-      if (act.waits)
-        return (
-          <span className="map-action-waits" title={act.waits}>
-            Waits
-          </span>
-        );
-      return button(
-        "▶ Run",
-        () => {
-          if (act.proposal)
-            window.dispatchEvent(new CustomEvent("anur:run-action", { detail: act.proposal }));
-        },
-        true,
-      );
     case "running":
       return button("■ Stop", () => {
         void anur.call("thread:stop", { thread: thread.id });
@@ -2792,10 +4135,10 @@ function useSays(b: Box): string {
   );
   const heading = set?.kind === "options" ? set.heading : null;
   if (set?.kind === "options" && set.several)
-    return `Add puts this under § ${section} as its own section.`;
+    return `Add puts this under § ${section} as its own box.`;
   return heading
-    ? `Use puts this under § ${heading}, in § ${section}.`
-    : `Use replaces § ${section}'s text with this.`;
+    ? `Pick puts this under § ${heading}, in § ${section}.`
+    : `Pick replaces § ${section}'s text with this.`;
 }
 
 /**
@@ -2805,7 +4148,7 @@ function useSays(b: Box): string {
 function MapActs({
   acts,
 }: {
-  acts: readonly { label: string; primary?: boolean; run: () => void }[];
+  acts: readonly { label: string; title?: string; primary?: boolean; run: () => void }[];
 }) {
   return (
     <div className="map-acts" role="group">
@@ -2814,6 +4157,7 @@ function MapActs({
           key={a.label}
           type="button"
           className={a.primary ? "map-act primary" : "map-act"}
+          title={a.title}
           onPointerDown={(e) => {
             e.stopPropagation();
           }}

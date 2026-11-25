@@ -1,0 +1,190 @@
+/** The socket to the helper on this Mac. Nothing reaches for it until this browser is paired. */
+import {
+  codeProtocol,
+  DEFAULT_PORT,
+  PROTOCOL_VERSION,
+  SUBPROTOCOL,
+  ToPage,
+  notUnderstood,
+  tokenProtocol,
+  type AgentInfo,
+  type ToHelper,
+} from "@anur/helper/protocol";
+
+const KEY = "anur-map.paired";
+const AGAIN_MS = 3_000;
+
+export type Link =
+  /** Never paired in this browser. */
+  | { kind: "none" }
+  /** `asking` while Chrome asks whether this site may reach the Mac. */
+  | { kind: "connecting"; asking: boolean }
+  /** Paired, and nothing answers: the helper isn't open. */
+  | { kind: "away" }
+  /** Chrome was told this site can't reach this Mac. */
+  | { kind: "blocked" }
+  /** The helper's link was older than it lasts. */
+  | { kind: "expired" }
+  /** A helper too old for this page. */
+  | { kind: "old" }
+  /** A browser or computer the agent can't connect from. */
+  | { kind: "unsupported" }
+  | { kind: "on"; agent: AgentInfo };
+
+type Paired = { port: number; token: string };
+type Code = { code: string; port: number; until: number | null };
+
+function paired(): Paired | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Paired> | null;
+    return kept && typeof kept.port === "number" && typeof kept.token === "string"
+      ? { port: kept.port, token: kept.token }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The code in the helper's link, taken out of the address at once. */
+export function codeIn(hash: string): Code | null {
+  const q = new URLSearchParams(hash.replace(/^#/, ""));
+  const code = q.get("pair");
+  const port = Number(q.get("port") ?? DEFAULT_PORT);
+  const until = Number(q.get("until"));
+  return code && /^[0-9a-f]{48}$/.test(code) && Number.isInteger(port) && port > 0 && port < 65536
+    ? { code, port, until: Number.isFinite(until) && until > 0 ? until : null }
+    : null;
+}
+
+/** From this Mac to itself, Chrome asks nothing. */
+const local = () => location.hostname === "localhost" || location.hostname === "127.0.0.1";
+
+async function permission(): Promise<PermissionState | null> {
+  if (local()) return null;
+  try {
+    // Chrome's, and not in TypeScript's list of names.
+    const name = "local-network-access" as PermissionName;
+    return (await navigator.permissions.query({ name })).state;
+  } catch {
+    return null;
+  }
+}
+
+/** Chrome or another Chromium browser, on a Mac: where the helper is, and the page may reach it. */
+export function supported(nav: {
+  platform: string;
+  userAgent: string;
+  userAgentData?: { brands: { brand: string }[] };
+}): boolean {
+  const mac = /^Mac/.test(nav.platform) && !/iPhone|iPad/.test(nav.userAgent);
+  const chromium =
+    nav.userAgentData?.brands.some((b) => b.brand === "Chromium") ?? /Chrome\//.test(nav.userAgent);
+  return mac && chromium;
+}
+
+export function connectHelper(on: {
+  link: (link: Link) => void;
+  message: (message: ToPage) => void;
+}) {
+  let socket: WebSocket | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
+  const nav = navigator as Navigator & { userAgentData?: { brands: { brand: string }[] } };
+
+  function reach(code: Code | null, quiet = false) {
+    clearTimeout(timer);
+    if (code?.until && code.until < Date.now()) {
+      on.link({ kind: "expired" });
+      return;
+    }
+    const kept = paired();
+    const to = code
+      ? { port: code.port, protocol: codeProtocol(code.code) }
+      : kept && { port: kept.port, protocol: tokenProtocol(kept.token) };
+    if (!to || closed) {
+      on.link({ kind: "none" });
+      return;
+    }
+    if (!quiet) on.link({ kind: "connecting", asking: false });
+    void permission().then((state) => {
+      if (state === "prompt" && socket === ws) on.link({ kind: "connecting", asking: true });
+    });
+    const was = socket;
+    socket = null;
+    was?.close();
+    const ws = new WebSocket(`ws://127.0.0.1:${String(to.port)}`, [SUBPROTOCOL, to.protocol]);
+    socket = ws;
+    let opened = false;
+    ws.onmessage = (event) => {
+      if (socket !== ws) return;
+      let raw: unknown;
+      try {
+        raw = JSON.parse(String(event.data));
+      } catch {
+        return;
+      }
+      const read = ToPage.safeParse(raw);
+      if (!read.success) {
+        const answer = notUnderstood(raw);
+        if (answer) ws.send(JSON.stringify(answer));
+        return;
+      }
+      const message = read.data;
+      if (message.type === "ready") {
+        opened = true;
+        localStorage.setItem(KEY, JSON.stringify({ port: to.port, token: message.token }));
+        // A first helper sends its agent as a word, and no version.
+        if ((message.version ?? 1) < PROTOCOL_VERSION || typeof message.agent === "string")
+          on.link({ kind: "old" });
+        else on.link({ kind: "on", agent: message.agent });
+      } else if (message.type === "agent") {
+        if (typeof message.agent !== "string") on.link({ kind: "on", agent: message.agent });
+      } else on.message(message);
+    };
+    ws.onclose = () => {
+      if (socket !== ws) return;
+      socket = null;
+      void permission().then((state) => {
+        if (socket || closed) return;
+        // A code's helper refuses it once it's over: the link was too old.
+        const late = !opened && code?.until !== null && code !== null && code.until < Date.now();
+        on.link({ kind: state === "denied" ? "blocked" : late ? "expired" : "away" });
+        if (paired() && state !== "denied")
+          timer = setTimeout(() => {
+            reach(null, true);
+          }, AGAIN_MS);
+      });
+    };
+  }
+
+  const fromAddress = () => {
+    const code = codeIn(location.hash);
+    if (code) history.replaceState(null, "", location.pathname);
+    return code;
+  };
+  const onHash = () => {
+    const code = fromAddress();
+    if (code) reach(code);
+  };
+  window.addEventListener("hashchange", onHash);
+  if (supported(nav)) reach(fromAddress());
+  else on.link({ kind: "unsupported" });
+
+  return {
+    send(message: ToHelper): boolean {
+      if (socket?.readyState !== WebSocket.OPEN) return false;
+      socket.send(JSON.stringify(message));
+      return true;
+    },
+    close() {
+      closed = true;
+      clearTimeout(timer);
+      window.removeEventListener("hashchange", onHash);
+      socket?.close();
+    },
+  };
+}
+
+/** The agent, once it's connected and signed in. */
+export const readyAgent = (link: Link): AgentInfo | null =>
+  link.kind === "on" && link.agent.state === "ready" ? link.agent : null;

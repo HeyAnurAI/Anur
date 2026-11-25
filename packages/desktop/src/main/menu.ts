@@ -1,6 +1,19 @@
 import { Menu, app, type MenuItemConstructorOptions } from "electron";
 import { INSERT_ITEMS, type InsertId } from "../shared/insert-items.ts";
 
+type MapKey = "map-add-under" | "map-add-below" | "map-rename" | "map-delete";
+
+/**
+ * The map's keys, listed in Help rather than drawn on the map. The map handles
+ * the keys itself, so they are shown, not registered; a click does the same.
+ */
+const MAP_KEYS: readonly { id: MapKey; label: string; accelerator: string }[] = [
+  { id: "map-add-under", label: "Add Under", accelerator: "Tab" },
+  { id: "map-add-below", label: "Add Below", accelerator: "Enter" },
+  { id: "map-rename", label: "Rename", accelerator: "CmdOrCtrl+Enter" },
+  { id: "map-delete", label: "Delete", accelerator: "Backspace" },
+];
+
 /**
  * The application menu. Electron's own Edit roles are kept so copy, paste
  * and undo keep working in every text field.
@@ -12,8 +25,22 @@ export function buildMenu(actions: {
   newWindow: () => void;
   insert: (id: InsertId) => void;
   command: (
-    c: "tab-new" | "tab-close" | "back" | "forward" | "tab-next" | "tab-prev" | "tour" | "updates",
+    c:
+      | "tab-new"
+      | "tab-close"
+      | "back"
+      | "forward"
+      | "tab-next"
+      | "tab-prev"
+      | "tour"
+      | "updates"
+      | "print"
+      | "report-bug"
+      | MapKey,
   ) => void;
+  /** The spaces opened lately, the latest first, for Open Recent. */
+  recent: readonly { label: string; path: string }[];
+  openRecent: (path: string) => void;
   isDev: boolean;
 }): Menu {
   const mac = process.platform === "darwin";
@@ -52,6 +79,16 @@ export function buildMenu(actions: {
         { label: "New Window", accelerator: "CmdOrCtrl+Shift+N", click: actions.newWindow },
         { label: "New Folder…", click: actions.newFolder },
         { label: "Open Folder…", accelerator: "CmdOrCtrl+O", click: actions.openFolder },
+        {
+          label: "Open Recent",
+          enabled: actions.recent.length > 0,
+          submenu: actions.recent.map((r) => ({
+            label: r.label,
+            click: () => {
+              actions.openRecent(r.path);
+            },
+          })),
+        },
         { type: "separator" },
         {
           id: "tab-close",
@@ -64,6 +101,14 @@ export function buildMenu(actions: {
         mac
           ? { role: "close", label: "Close Window", accelerator: "CmdOrCtrl+Shift+W" }
           : { role: "quit" },
+        { type: "separator" },
+        {
+          label: "Print…",
+          accelerator: "CmdOrCtrl+P",
+          click: () => {
+            actions.command("print");
+          },
+        },
       ],
     },
     { role: "editMenu" },
@@ -165,6 +210,30 @@ export function buildMenu(actions: {
           label: "Show the Tour Again",
           click: () => {
             actions.command("tour");
+          },
+        },
+        {
+          label: "Map Shortcuts",
+          submenu: [
+            ...MAP_KEYS.map((k) => ({
+              label: k.label,
+              accelerator: k.accelerator,
+              registerAccelerator: false,
+              click: () => {
+                actions.command(k.id);
+              },
+            })),
+            { type: "separator" as const },
+            // Not a key a menu can show: what it does, beside what does it.
+            { label: "Move Between Boxes", sublabel: "Arrow keys", enabled: false },
+          ],
+        },
+        { type: "separator" },
+        {
+          label: "Report a Bug…",
+          accelerator: "Alt+CmdOrCtrl+B",
+          click: () => {
+            actions.command("report-bug");
           },
         },
       ],

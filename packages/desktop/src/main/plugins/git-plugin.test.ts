@@ -180,21 +180,16 @@ describe("the Git plugin", () => {
     expect(() => git(outer, "log", "-1")).toThrow();
   });
 
-  it("waits in iCloud Drive until the person says to go ahead", async () => {
+  it("works in iCloud Drive without waiting: the folder's notice warns instead", async () => {
     const folder = path.join(temp("anur-git-icloud-"), "Library", "Mobile Documents", "docs");
     mkdirSync(folder, { recursive: true });
     const statuses: (PluginStatus | null)[] = [];
-    let ok = false;
-    const plugin = activate({
+    activate({
       folder,
       inICloud: true,
       person: { name: "Sam", handle: null },
-      setting: ((k: string) =>
-        k === "icloudOk" ? ok : k === "syncMinutes" ? "0" : false) as PluginContext["setting"],
-      setSetting: (_k, v) => {
-        ok = v === true;
-        return Promise.resolve();
-      },
+      setting: ((k: string) => (k === "syncMinutes" ? "0" : false)) as PluginContext["setting"],
+      setSetting: () => Promise.resolve(),
       run: runWith(() => Promise.resolve(process.env.PATH ?? "")),
       status: (s) => statuses.push(s),
       notify: () => undefined,
@@ -203,9 +198,7 @@ describe("the Git plugin", () => {
       filesChanged: () => undefined,
     });
     await settle();
-    expect(existsSync(path.join(folder, ".git"))).toBe(false);
-    expect(statuses.at(-1)).toMatchObject({ text: "Paused in iCloud", tone: "warn" });
-    await plugin.actions?.continueInICloud?.();
     expect(existsSync(path.join(folder, ".git"))).toBe(true);
+    expect(statuses.at(-1)).toMatchObject({ text: "Not on GitHub", tone: "ok" });
   });
 });

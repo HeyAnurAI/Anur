@@ -107,6 +107,24 @@ export class DocIds {
     this.registry.byId.set(doc, { path: entry.path, orphaned: true });
   }
 
+  /** Whether this folder knows the doc, live or gone. */
+  knows(doc: DocId): boolean {
+    return this.registry.byId.has(doc);
+  }
+
+  /** The ID a new doc at this path would get here, without recording it. */
+  freshId(relPath: string): DocId {
+    return docIdFor(this.registry, relPath, this.salt).doc;
+  }
+
+  /** A doc brought in from another folder under `doc`, born here at this path. */
+  async adopt(doc: DocId, relPath: string): Promise<void> {
+    const p = normalizeDocPath(relPath);
+    await this.write(doc, { kind: "doc-mint", doc, path: p });
+    this.registry.byId.set(doc, { path: p, orphaned: false });
+    this.registry.byPath.set(p, doc);
+  }
+
   /** The live doc at this path, if Anur has seen it. */
   lookup(relPath: string): DocId | null {
     return this.registry.byPath.get(normalizeDocPath(relPath)) ?? null;

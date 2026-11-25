@@ -1,0 +1,329 @@
+/**
+ * The first minute (30.51, 30.52, 30.54): the question, the tips, Open
+ * Recent, and the welcome for someone with no agent.
+ */
+import type { Session } from "./app.ts";
+import type { Check, Scenario } from "./scenarios.ts";
+
+const NOTES = {
+  "Research/Interviews.md":
+    "# Interviews\n\n## Product managers\n\nFive of five chase status every week. Three have a budget for tools.\n\n## Builders\n\nThey feel it sharply, but only before a risky change.\n\n## Founders\n\nThey do both jobs, with less to spend.\n",
+  "Strategy/Positioning.md":
+    "# Positioning\n\n## Audiences\n\nThree so far: product managers, builders and founders. We haven't picked which is first.\n\n## Price\n\n$20 a month passes without sign-off.\n",
+};
+
+/** A prompt as someone really pastes one: long, and no good as a name. */
+const BRIEF = `We're a small team with about six months of money and a prototype that people like when we show it, but we keep going round in circles on focus.
+
+Last month we talked to product managers, builders and a few founders. Everyone was polite, some were excited, and it's hard to tell who would really pay. Product managers seemed to have the most regular pain. Builders had the sharpest stories. Founders got it fastest but have the least to spend.
+
+Please read my notes and map out who we build for first. Give me the real options to pick from, with what each one costs us, so I can choose.`;
+
+/** The tip on screen: what it says, what it rings, and whether it's clear of it. */
+const tipNow = (s: Session, named: string | null) =>
+  s.win.evaluate((sel) => {
+    const q = (x: string) => document.querySelector<HTMLElement>(x);
+    const b = q(".tour-bubble")?.getBoundingClientRect();
+    const ring = q(".tour-ring")?.getBoundingClientRect();
+    if (!b || !ring) return null;
+    const on = (el: Element) => {
+      const all = el.getBoundingClientRect();
+      const f = el.closest(".map, .right-sidebar")?.getBoundingClientRect();
+      // The part of it in sight, where a small window cuts it off.
+      const r = {
+        left: Math.max(all.left, f?.left ?? all.left),
+        top: Math.max(all.top, f?.top ?? all.top),
+        right: Math.min(all.right, f?.right ?? all.right),
+        bottom: Math.min(all.bottom, f?.bottom ?? all.bottom),
+      };
+      const near = (a: number, b: number) => a - b > -1.5 && a - b < 5.5;
+      return (
+        near(r.left, ring.left) &&
+        near(r.top, ring.top) &&
+        near(ring.right, r.right) &&
+        near(ring.bottom, r.bottom)
+      );
+    };
+    return {
+      title: q(".tour-bubble h4")?.innerText ?? "",
+      pointsRight: sel ? [...document.querySelectorAll(sel)].some(on) : true,
+      clear:
+        b.right <= ring.left + 4 ||
+        ring.right - 4 <= b.left ||
+        b.bottom <= ring.top + 4 ||
+        ring.bottom - 4 <= b.top,
+      inside: b.left >= 0 && b.top >= 0 && b.right <= innerWidth + 1 && b.bottom <= innerHeight + 1,
+    };
+  }, named);
+
+const good = (t: Awaited<ReturnType<typeof tipNow>>, title: string) =>
+  !!t && t.title === title && t.pointsRight && t.clear && t.inside;
+
+const OPTION = ".map-option:not(.not-picked):not(.edit)";
+/** An option on the map, or its row in the thread when the map can't show one. */
+const PICK = `${OPTION}, .right-sidebar .think-offer:not(.used), .map-thread`;
+const COMPOSER = ".right-sidebar .think-composer";
+const SWITCH = '.segmented[aria-label="View"]';
+
+/** Each tip at the usual size, the smallest window and in dark. */
+async function tipEverywhere(s: Session, named: string | null, shot: string) {
+  const out = [];
+  await s.size(1440, 849);
+  await s.win.waitForTimeout(700);
+  out.push(await tipNow(s, named));
+  await s.shot(shot);
+  await s.size(900, 600);
+  // As the person would in a window made small: Fit.
+  await s.click(".map button", /^Fit$/);
+  await s.win.mouse.move(450, 8);
+  await s.win.waitForTimeout(1200);
+  out.push(await tipNow(s, named));
+  await s.shot(`${shot}-small`);
+  await s.colours("dark");
+  out.push(await tipNow(s, named));
+  await s.shot(`${shot}-small-dark`);
+  await s.colours("light");
+  await s.size(1440, 849);
+  await s.win.waitForTimeout(700);
+  return out;
+}
+
+/** Settings → Show the tour, from the Page: the map comes back with a tip on it. */
+async function tourAgain(s: Session, check: Check) {
+  // Help's item needs the window in front, which an eval's needn't be.
+  await s.click('[aria-label="Settings"]', /^/);
+  await s.click(".settings-button", "Show the tour");
+  await s.win.waitForTimeout(1500);
+  const again = await tipNow(s, null);
+  await s.shot("tour-again");
+  check(
+    "tour-again",
+    !!again &&
+      ["Pick what fits", "Start from a box"].includes(again.title) &&
+      again.clear &&
+      again.inside,
+    "The tour shown again starts on the map, pointing at an option or a box",
+    again,
+  );
+}
+
+export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
+  {
+    name: "first-minute",
+    about:
+      "Someone new to Anur: the welcome, a real answer as options on a map, the three tips, each on what it names, and Open Recent",
+    folder: {
+      files: NOTES,
+      open: "Research/Interviews.md",
+      firstOpen: true,
+      env: { ANUR_CHECK_TOUR: "1" },
+    },
+    async run(s, check) {
+      await s.size(1440, 849);
+      const first = await s.win.evaluate(() => {
+        const q = (x: string) => document.querySelector<HTMLElement>(x);
+        return {
+          heading: q(".first-question h1")?.innerText ?? "",
+          focused: document.activeElement === q(".first-question textarea"),
+          panel: q("aside.right-sidebar")?.checkVisibility() ?? false,
+          starters: document.querySelectorAll(".first-question-starters button").length,
+          chat: q(".first-question-chat")?.innerText ?? "",
+          tip: !!q(".tour-bubble"),
+          tabs: document.querySelectorAll(".tab-title").length,
+        };
+      });
+      await s.shot("question");
+      check(
+        "question-first",
+        first.heading === "What's on your mind?" &&
+          first.focused &&
+          !first.panel &&
+          first.starters === 4 &&
+          first.chat.includes("/anur map") &&
+          !first.tip &&
+          first.tabs === 0,
+        "Someone new starts on What's on your mind, ready to type, with nothing beside it",
+        first,
+      );
+      await s.size(900, 600);
+      await s.colours("dark");
+      await s.shot("question-small-dark");
+      await s.colours("light");
+      await s.size(1440, 849);
+      await s.click(".first-question-starters button", "Plan something");
+      const filled = await s.win.evaluate(
+        () => document.querySelector<HTMLTextAreaElement>(".first-question textarea")?.value ?? "",
+      );
+      check(
+        "starter-fills",
+        filled === "Help me plan ",
+        "A starter begins the sentence without sending",
+        filled,
+      );
+
+      const box = s.win.locator(".first-question textarea");
+      await box.fill(BRIEF);
+      await box.press("Enter");
+      await s.win.waitForTimeout(5000);
+      await s.shot("working");
+      const working = await s.win.evaluate(() => ({
+        map: document.querySelector<HTMLElement>(".map-box.title")?.innerText ?? "",
+        panel:
+          document.querySelector<HTMLElement>("aside.right-sidebar .think-chat")?.innerText ?? "",
+      }));
+      check(
+        "question-becomes-map",
+        working.map.startsWith("New map") && working.panel.includes("who we build for first"),
+        "A long prompt is a map at once, unnamed until the agent names it, its thread open beside it",
+        working,
+      );
+      const duringAnswer = await tipNow(s, null);
+      check("tip-waits", !duringAnswer, "No tip while the answer is still coming", duringAnswer);
+      let calm = 0;
+      for (let i = 0; i < 75 && calm < 2; i++) {
+        await s.win.waitForTimeout(4000);
+        const busy = await s.win.evaluate(async () => {
+          const w = window as unknown as {
+            anurView?: { state: { doc: { toString(): string } } };
+            anur: { call(c: string, a: unknown): Promise<{ threads: { busy: boolean }[] }> };
+          };
+          const r = await w.anur.call("thread:list", {
+            // Whichever it's called by now.
+            path: `${document.querySelector(".tab-title")?.textContent ?? ""}.md`,
+            text: w.anurView?.state.doc.toString() ?? "",
+          });
+          return r.threads.some((t) => t.busy);
+        });
+        calm = busy ? 0 : calm + 1;
+      }
+      await s.win.waitForTimeout(5000);
+      const answered = await s.win.evaluate((sel) => document.querySelectorAll(sel).length, OPTION);
+      await s.shot("answered");
+      check(
+        "answer-is-options",
+        answered >= 2,
+        "A real answer to the question hangs options on the map",
+        answered,
+      );
+      const made = await s.docs();
+      const named = await s.win.evaluate(() => {
+        const text = (q: string) => document.querySelector<HTMLElement>(q)?.innerText.trim() ?? "";
+        return {
+          tab: text(".tab-title"),
+          box: text(".map-box.title .map-box-name"),
+          view: document.querySelector(".map") ? "map" : "page",
+          thread: text("aside.right-sidebar .think-title"),
+          chat: text("aside.right-sidebar .think-chat").includes("who we build for first"),
+          offers: document.querySelectorAll("aside.right-sidebar .think-offer").length,
+        };
+      });
+      check(
+        "named-by-agent",
+        named.tab !== "New map" &&
+          named.tab.length > 2 &&
+          named.tab.split(" ").length <= 7 &&
+          !named.tab.startsWith("We're a small team") &&
+          named.box === named.tab &&
+          made.includes(`${named.tab}.md`) &&
+          !made.includes("New map.md"),
+        "However long the prompt, the agent's short name is the map's, the file's and the tab's",
+        { named, made },
+      );
+      check(
+        "renamed-in-place",
+        named.view === "map" && named.chat && named.offers >= 2,
+        "Named, it's still on the map with its thread and options open beside it",
+        named,
+      );
+
+      const one = await tipEverywhere(s, PICK, "tip-1");
+      check(
+        "tip-pick",
+        one.every((t) => good(t, "Pick what fits")),
+        "Pick what fits is on an option and clear of it: usual, smallest and dark",
+        one,
+      );
+      await s.click("aside.right-sidebar .think-offer button", /^(Use|Add)$/);
+      await s.win.mouse.move(700, 8);
+      await s.win.waitForTimeout(1500);
+      const two = await tipEverywhere(s, COMPOSER, "tip-2");
+      check(
+        "tip-ask",
+        two.every((t) => good(t, "Ask the next question here")),
+        "Using an option brings Ask the next question, on the box you type in",
+        two,
+      );
+      const words = await s.win.evaluate(
+        () => document.querySelector<HTMLElement>("aside.right-sidebar")?.innerText ?? "",
+      );
+      check(
+        "used-says-map",
+        /On the map/.test(words) && !/In the doc|its own section|under this section/.test(words),
+        "On the map, a used option says On the map, in boxes rather than sections",
+        words,
+      );
+      const decided = await s.win.evaluate(
+        () => document.querySelectorAll(".think-follows, .think-finding.kept").length,
+      );
+      check("pick-no-decision", decided === 0, "Using an option decides nothing", decided);
+      await s.click(".tour-next", "Next");
+      const three = await tipEverywhere(s, SWITCH, "tip-3");
+      check(
+        "tip-files",
+        three.every((t) => good(t, "Read it as a page")),
+        "Read it as a page is on Map and Page",
+        three,
+      );
+      await s.click('[role="radio"]', /^Page$/);
+      const pageWords = await s.win.evaluate(
+        () => document.querySelector<HTMLElement>("aside.right-sidebar")?.innerText ?? "",
+      );
+      check(
+        "used-says-page",
+        /On the page/.test(pageWords),
+        "On the page the same option says On the page",
+        pageWords,
+      );
+      const live = await s.win.evaluate(
+        () => !document.querySelector(".map") && !!document.querySelector(".tour-bubble"),
+      );
+      check("tips-block-nothing", live, "What a tip points at still works under it", live);
+      await s.click(".tour-next", "Done");
+      check("tips-end", (await s.win.locator(".tour-bubble").count()) === 0, "Done ends the tips");
+      await tourAgain(s, check);
+      const recent = await s.menuBar(["File", "Open Recent"]);
+      check(
+        "open-recent",
+        recent[0] === "space",
+        "File → Open Recent lists this space first",
+        recent,
+      );
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+  {
+    name: "first-minute-no-agent",
+    about: "Someone new with no agent: the welcome asks to connect one, and nothing else",
+    folder: {
+      files: {},
+      open: "",
+      firstOpen: true,
+      env: { ANUR_CLAUDE: "/nowhere/claude", ANUR_KIRO_CLI: "/nowhere/kiro" },
+    },
+    async run(s, check) {
+      const said = await s.win.evaluate(
+        () => document.querySelector<HTMLElement>(".first-question")?.innerText ?? "",
+      );
+      await s.shot("no-agent");
+      check(
+        "no-agent",
+        /What's on your mind\?/.test(said) &&
+          /Connect an agent/.test(said) &&
+          !/example|notes|\/anur map/i.test(said),
+        "With no agent, in an empty space, the welcome asks to connect one",
+        said,
+      );
+      check("no-errors", s.errors.length === 0, "No errors in the window", s.errors);
+    },
+  },
+];

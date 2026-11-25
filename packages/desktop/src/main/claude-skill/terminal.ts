@@ -1,4 +1,10 @@
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import {
+  SECTION_PRIORITIES,
+  SECTION_STATUSES,
+  type SectionPriority,
+  type SectionStatus,
+} from "@anur/core";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -19,12 +25,27 @@ import type { CommittedDecisions, KeptEntry } from "../committed-decisions.ts";
  * folder open in Anur's front window, reading docs as they are on disk.
  */
 
+/** One section's marks from an agent, as the map's Style tab sets them: one left out stays, null clears it. */
+export type AgentMark = {
+  section: string;
+  status?: SectionStatus | null;
+  owner?: string | null;
+  priority?: SectionPriority | null;
+};
+
 export type TerminalDeps = {
   /** The part or line files are about (23.1); the system's own lookup by default. */
   about?: (folder: string, files: string[]) => About | null;
   /** The folder open in the front window, and that window's id; null when none. */
   front: () => { folder: string; docs: string[]; webContentsId: number } | null;
   outline: (folder: string, rel: string, text: string) => Promise<string | null>;
+  /** Sections' marks set together; each one's heading path, or null when there's no such section. */
+  mark: (
+    folder: string,
+    rel: string,
+    text: string,
+    marks: AgentMark[],
+  ) => Promise<(string[] | null)[]>;
   bundle: (folder: string, rel: string, text: string, section: string) => Promise<string | null>;
   threads: (folder: string, rel: string, text: string) => Promise<string | null>;
   /** A section's links in and out (8.4); the title's when no section is named. */
@@ -146,6 +167,63 @@ async function latestTranscript(cwd: string): Promise<string | null> {
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
+/**
+ * The marks an agent gave, checked before anything is written: a list, one
+ * row a section, or one section's own, as the tool took them before the list.
+ */
+function marksFrom(args: Record<string, unknown>): AgentMark[] | { error: string } {
+  const rows: unknown[] = Array.isArray(args.marks)
+    ? args.marks
+    : args.section !== undefined
+      ? [args]
+      : [];
+  if (rows.length === 0)
+    return { error: "Give the marks: one row a section, with its status, owner or priority." };
+  const out: AgentMark[] = [];
+  for (const row of rows) {
+    const r = (row ?? {}) as Record<string, unknown>;
+    const section = str(r.section);
+    if (!section) return { error: "Say which section each mark is for." };
+    const status =
+      r.status === null || r.status === "none"
+        ? null
+        : SECTION_STATUSES.find((x) => x === r.status);
+    if (r.status !== undefined && status === undefined)
+      return { error: `Status is one of none, ${SECTION_STATUSES.join(", ")}.` };
+    const priority =
+      r.priority === null || r.priority === "none"
+        ? null
+        : SECTION_PRIORITIES.find((x) => x === r.priority);
+    if (r.priority !== undefined && priority === undefined)
+      return { error: `Priority is one of none, ${SECTION_PRIORITIES.join(", ")}.` };
+    if (status === undefined && r.owner === undefined && priority === undefined)
+      return { error: `Say a status, an owner or a priority for "${section}".` };
+    out.push({
+      section,
+      ...(status !== undefined ? { status } : {}),
+      ...(r.owner !== undefined ? { owner: str(r.owner) } : {}),
+      ...(priority !== undefined ? { priority } : {}),
+    });
+  }
+  return out;
+}
+
+/** What was marked, and which sections weren't found, for the agent to read. */
+function markedReport(
+  rel: string,
+  marks: AgentMark[],
+  at: (string[] | null)[],
+): { done: string; missing: string } {
+  const done = at.flatMap((p) => (p ? [`"${p.join(" > ")}"`] : []));
+  const missing = marks.flatMap((m, i) => (at[i] ? [] : [`"${m.section}"`]));
+  return {
+    done: done.length ? `Marked ${done.join(", ")} in ${rel}.` : "",
+    missing: missing.length
+      ? `There's no section ${missing.join(", ")} in ${rel}, or it's the title.`
+      : "",
+  };
+}
+
 export function terminalHandler(d: TerminalDeps) {
   return async (tool: string, raw: unknown): Promise<ToolAnswer> => {
     const args = (raw ?? {}) as Record<string, unknown>;
@@ -158,6 +236,9 @@ export function terminalHandler(d: TerminalDeps) {
       const name = str(args.name);
       const markdown = typeof args.markdown === "string" ? args.markdown : null;
       if (!name || markdown === null) return { error: "Give the doc a name and its Markdown." };
+      // Checked first, so marks that can't be read leave no doc behind.
+      const marks = Array.isArray(args.marks) && args.marks.length ? marksFrom(args) : [];
+      if ("error" in marks) return marks;
       const made = await d.create(
         webContentsId,
         /\.md$/i.test(name) ? name : `${name}.md`,
@@ -200,9 +281,16 @@ export function terminalHandler(d: TerminalDeps) {
           inputs: kept,
         });
       }
+      // The map opens with its marks already on its boxes.
+      let marked = "";
+      if (marks.length) {
+        const text = await readFile(path.join(folder, made.path), "utf8").catch(() => markdown);
+        const r = markedReport(made.path, marks, await d.mark(folder, made.path, text, marks));
+        marked = [r.done, r.missing].filter(Boolean).join(" ");
+      }
       d.open(webContentsId, made.path, null, "map");
       return {
-        text: `Made ${made.path} in Anur's open folder, and opened it.${summary ? " This chat is kept on its title." : ""}`,
+        text: `Made ${made.path} in Anur's open folder, and opened it.${summary ? " This chat is kept on its title." : ""}${marked ? ` ${marked}` : ""}`,
       };
     }
 
@@ -229,6 +317,14 @@ export function terminalHandler(d: TerminalDeps) {
     if (tool === "anur_outline") {
       const out = await d.outline(folder, rel, text);
       return out ? { text: out } : { error: `${rel} couldn't be read as sections.` };
+    }
+    if (tool === "anur_set_mark") {
+      const marks = marksFrom(args);
+      if ("error" in marks) return marks;
+      const r = markedReport(rel, marks, await d.mark(folder, rel, text, marks));
+      return r.done
+        ? { text: [r.done, r.missing].filter(Boolean).join(" ") }
+        : { error: r.missing };
     }
     if (tool === "anur_list_threads") {
       const out = await d.threads(folder, rel, text);

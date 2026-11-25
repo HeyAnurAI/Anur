@@ -10,10 +10,35 @@ export {
   subtreeText,
 } from "./section.ts";
 export {
+  BULLET_LINE,
+  DEEPEST_HEADING,
   buildSectionTree,
+  isBullet,
   resolveHeading,
   toSectionRecords,
   type SectionNode,
   type SectionTree,
   type TreeLink,
 } from "./tree.ts";
+export { samePath, withoutHeading } from "./paths.ts";
+export {
+  bulletAppendEdit,
+  bulletBlock,
+  bulletBody,
+  bulletBodyEdit,
+  bulletEnd,
+  bulletInsertEdit,
+  bulletRemoveEdit,
+  bulletRenameEdit,
+  bulletShape,
+  bulletTail,
+  bulletText,
+  indentLines,
+  onlyBullets,
+  renderBranch,
+  sectionBody,
+  sectionText,
+  type BulletBody,
+  type BulletPlace,
+  type TextEdit,
+} from "./bullets.ts";

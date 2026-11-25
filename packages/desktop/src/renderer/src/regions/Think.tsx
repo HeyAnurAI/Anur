@@ -1,14 +1,23 @@
 import { ServiceIcon, serviceOf } from "../icons/services/index.tsx";
+import { asOneStep, chatDid } from "../editor/map-history.ts";
+import { inlineRuns } from "../layout/inline-markdown.ts";
 import { editsLand } from "../../../shared/edits-land.ts";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { choicePress } from "../layout/map-acts.ts";
-import { FOLDER_DOC, diffLines, type SectionNode, type SectionTree } from "@anur/core";
+import { FOLDER_DOC, samePath, type SectionNode, type SectionTree } from "@anur/core";
 import { RecentThreads, ScopeChip, type ScopeChoice } from "./ThinkScope.tsx";
 import type {
   AgentSignIn,
   SessionOption,
   AgentStatus,
-  EventPayload,
   ThreadItem,
   ThreadView,
   PreviewView,
@@ -16,15 +25,50 @@ import type {
 import { AGENTS, runsThreads, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { mergeLanded } from "../layout/landed-notes.ts";
-import { doingOf, listOf, ownToolName, stepOf } from "./step-label.ts";
-import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
+import { advance, planQueue, plannedOn, runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
+import { toBase64 } from "../editor/images/image-widget.ts";
+import { landedUndo } from "../editor/landed-undo.ts";
+import { AgentMark } from "./AgentMark.tsx";
 import { useFeatures } from "../features.ts";
 import { formatTokens } from "../layout/tokens.ts";
-import { SectionEditor } from "../editor/section-editor.tsx";
-import { putOption, renameSection } from "../editor/section-range.ts";
+import {
+  appendToSection,
+  nestedSection,
+  putOption,
+  renameSection,
+} from "../editor/section-range.ts";
 import type { EditorView } from "@codemirror/view";
-import { inlineRuns } from "../layout/inline-markdown.ts";
 import { actionWaits } from "./action-waits.ts";
+import { Markdown } from "./Markdown.tsx";
+import { sentWhen } from "./thread-time.ts";
+import { loadOpenThread, saveOpenThread } from "./think-memory.ts";
+import { exploresPath, foldSteps, partParent, runningStep, toolLabel } from "./thread-steps.ts";
+import { countOf, Icon, type Attachment, type Queued, openFile, FileCard } from "./think-parts.tsx";
+import { SectionHistory, ChangeSet } from "./SectionHistory.tsx";
+import { linkedFromLabel } from "./linked-from.ts";
+import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
+import { Composer } from "./Composer.tsx";
+import {
+  type ThreadState,
+  EXECUTE_TIP,
+  FACT_TIP,
+  GroupedThreads,
+  PURPOSE,
+  ThreadList,
+} from "./ThreadList.tsx";
+import {
+  turnAgent,
+  openAgents,
+  AgentPicker,
+  withPicks,
+  OptionPicker,
+  SignInCard,
+} from "./AgentPicker.tsx";
+import { Working, whoLabel, AgentReply, StepsFold } from "./AgentReply.tsx";
+import { useThreads } from "./useThreads.ts";
+import { addedInDoc } from "../layout/added-in-doc.ts";
+import { Disagreements } from "./Disagreements.tsx";
+import { OfferText, EditCard, ChangeRow } from "./OfferRows.tsx";
 
 /**
  * The Think panel (task 3.5): the section the cursor is in, its text as it
@@ -33,289 +77,8 @@ import { actionWaits } from "./action-waits.ts";
  * it was more than a thread needs on screen.
  */
 
-type Prompt = EventPayload<"thread:event"> & { kind: "permission" };
-
-const countOf = (n: number, noun: string) => `${String(n)} ${noun}${n === 1 ? "" : "s"}`;
-
 /** The last open-thread request acted on: Think remounts with the tab, and a request opens once. */
 let handledRequest = 0;
-
-const samePath = (a: readonly string[] | null, b: readonly string[]) =>
-  a !== null && a.length === b.length && a.every((x, i) => x === b[i]);
-
-/** The doc's threads, kept current from main's events. */
-function useThreads(docPath: string | null, docText: () => string) {
-  const [threads, setThreads] = useState<ThreadView[]>([]);
-  const [prompts, setPrompts] = useState<Prompt[]>([]);
-  /** The doc whose list has come back; until then the panel says it's loading, not that there are none. */
-  const [listed, setListed] = useState<string | null>(null);
-  const textNow = useRef(docText);
-  textNow.current = docText;
-
-  const [loads, setLoads] = useState(0);
-  const shownDoc = useRef<string | null>(null);
-  /** Read the list again, after threads moved or went (group 11). */
-  const reload = useCallback(() => {
-    setLoads((n) => n + 1);
-  }, []);
-  useEffect(() => {
-    if (shownDoc.current !== docPath) {
-      shownDoc.current = docPath;
-      setThreads([]);
-      setPrompts([]);
-    }
-    if (!docPath) return;
-    let current = true;
-    void anur.call("thread:list", { path: docPath, text: textNow.current() }).then((r) => {
-      if (!current) return;
-      setThreads(r.threads);
-      setListed(docPath);
-    });
-    const off = anur.on("thread:event", (e) => {
-      if (e.kind === "thread") {
-        if (e.path !== docPath) return;
-        setThreads((ts) => [...ts.filter((t) => t.id !== e.thread.id), e.thread]);
-        if (!e.thread.busy) setPrompts((ps) => ps.filter((p) => p.thread !== e.thread.id));
-        return;
-      }
-      if (e.kind === "permission") {
-        setPrompts((ps) => [...ps, e]);
-        return;
-      }
-      setThreads((ts) =>
-        ts.map((t) => (t.id === e.thread ? { ...t, busy: true, items: withEvent(t.items, e) } : t)),
-      );
-    });
-    return () => {
-      current = false;
-      off();
-    };
-  }, [docPath, loads]);
-
-  return { threads, setThreads, prompts, setPrompts, reload, loading: listed !== docPath };
-}
-
-/** A reply arriving piece by piece, or a tool call changing state. */
-function withEvent(
-  items: ThreadItem[],
-  e: Exclude<EventPayload<"thread:event">, { kind: "thread" | "permission" }>,
-): ThreadItem[] {
-  if (e.kind === "text") {
-    const last = items.at(-1);
-    if (last?.kind === "message" && last.role === "agent" && last.turn === e.turn)
-      return [...items.slice(0, -1), { ...last, text: last.text + e.text }];
-    return [...items, { kind: "message", turn: e.turn, role: "agent", text: e.text }];
-  }
-  const at = items.findIndex((i) => i.kind === "tool" && i.toolUse === e.toolUse);
-  const tool: ThreadItem = {
-    kind: "tool",
-    turn: e.turn,
-    toolUse: e.toolUse,
-    title: e.title,
-    status: e.status,
-  };
-  return at < 0 ? [...items, tool] : items.map((i, n) => (n === at ? tool : i));
-}
-
-/** A section's own text, without its heading line. */
-export function bodyOf(text: string, s: SectionNode): string {
-  const from = s.headingRange ? s.headingRange.to : s.ownRange.from;
-  return text.slice(from, s.ownRange.to).trim();
-}
-
-/** A table row's cells; `\\|`, as in a wiki link's alias, stays in its cell. */
-function cellsOf(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/(?<!\\)\|$/, "")
-    .split(/(?<!\\)\|/)
-    .map((c) => c.trim().replace(/\\\|/g, "|"));
-}
-const DELIMITER = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
-
-/**
- * Splits a block around its first table: the lines before it, the table's
- * rows, and the lines after. A table is a row of cells, a `---` delimiter
- * row, then rows until a line that isn't one.
- */
-function splitTable(lines: string[]) {
-  const at = lines.findIndex(
-    (l, i) => l.includes("|") && DELIMITER.test(lines[i + 1] ?? "") && lines[i + 1]?.includes("-"),
-  );
-  if (at < 0) return null;
-  let end = at + 2;
-  while (end < lines.length && (lines[end] ?? "").includes("|")) end++;
-  return { before: lines.slice(0, at), rows: lines.slice(at, end), after: lines.slice(end) };
-}
-
-/** Light Markdown for a reply: paragraphs, bullets, tables and inline styles. */
-const BULLET = /^\s*(?:[-*+]|\d+[.)])\s/;
-
-/**
- * A block split where its kind changes, as Markdown reads it: a heading is
- * its own block, and a list right after a line of text starts a new one.
- */
-function byKind(block: string): string[] {
-  const out: string[][] = [];
-  let kind: "heading" | "list" | "text" | "quote" | null = null;
-  for (const line of block.split("\n")) {
-    const next: "heading" | "list" | "text" | "quote" = /^\s*>/.test(line)
-      ? "quote"
-      : /^#{1,6}\s/.test(line)
-        ? "heading"
-        : BULLET.test(line) || (kind === "list" && /^\s+\S/.test(line))
-          ? "list"
-          : "text";
-    if (next !== kind || next === "heading") out.push([]);
-    out.at(-1)?.push(line);
-    kind = next;
-  }
-  return out.map((l) => l.join("\n"));
-}
-
-/** A callout's colour, as Obsidian groups its types. */
-function calloutTone(type: string): string {
-  const t = type.toLowerCase();
-  if (["tip", "hint", "important", "success", "check", "done"].includes(t)) return "green";
-  if (["warning", "caution", "attention", "question", "help", "faq"].includes(t)) return "amber";
-  if (["failure", "fail", "missing", "danger", "error", "bug"].includes(t)) return "red";
-  if (["quote", "cite", "example"].includes(t)) return "grey";
-  return "blue";
-}
-
-/**
- * A quote block: Obsidian's callout when its first line is "[!type] Title",
- * drawn with its title as on the page; otherwise a plain quote.
- */
-function Quote({ block }: { block: string }) {
-  const lines = block.split("\n").map((l) => l.replace(/^\s*>\s?/, ""));
-  const head = /^\[!([\w-]+)\][+-]?\s*(.*)$/.exec(lines[0] ?? "");
-  if (!head) {
-    return (
-      <blockquote className="md-quote">
-        <Markdown text={lines.join("\n")} />
-      </blockquote>
-    );
-  }
-  const type = head[1] ?? "note";
-  const label = type.charAt(0).toUpperCase() + type.slice(1);
-  const title = head[2]?.trim() ?? "";
-  const rest = lines.slice(1).join("\n").trim();
-  // As the page draws it: the type, then the title, formatted.
-  return (
-    <div className={`md-callout ${calloutTone(type)}`}>
-      <div className="md-callout-title">
-        <span className="md-callout-type">{label}</span>
-        {title
-          ? inlineRuns(title).map((r, j) => (
-              <span key={j} className={r.marks.map((m) => `md-${m}`).join(" ") || undefined}>
-                {r.text}
-              </span>
-            ))
-          : null}
-      </div>
-      {rest ? <Markdown text={rest} /> : null}
-    </div>
-  );
-}
-
-export function Markdown({ text }: { text: string }) {
-  // A table's blank-line-free rows stay one block; anything around it is its own block.
-  const blocks = text.split(/\n{2,}/).flatMap((block) => {
-    const out: string[] = [];
-    let rest = block.split("\n");
-    for (let t = splitTable(rest); t; t = splitTable(rest)) {
-      if (t.before.length) out.push(t.before.join("\n"));
-      out.push(t.rows.join("\n"));
-      rest = t.after;
-    }
-    if (rest.length) out.push(rest.join("\n"));
-    return out.flatMap((part) => (splitTable(part.split("\n")) ? [part] : byKind(part)));
-  });
-  return (
-    <>
-      {blocks.map((block, b) => {
-        const lines = block.split("\n");
-        if (/^\s*>/.test(lines[0] ?? "")) return <Quote key={b} block={block} />;
-        const bullets = BULLET.test(lines[0] ?? "");
-        const render = (line: string, i: number) => (
-          <span key={i}>
-            {inlineRuns(line).map((r, j) => (
-              <span key={j} className={r.marks.map((m) => `md-${m}`).join(" ") || undefined}>
-                {r.text}
-              </span>
-            ))}
-          </span>
-        );
-        const table = splitTable(lines);
-        if (table && table.before.length === 0) {
-          const [head = "", delimiter = "", ...rows] = table.rows;
-          const align = cellsOf(delimiter).map((c) =>
-            c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : undefined,
-          );
-          return (
-            <div key={b} className="think-table-wrap">
-              <table className="think-table">
-                <thead>
-                  <tr>
-                    {cellsOf(head).map((c, i) => (
-                      <th key={i} style={{ textAlign: align[i] }}>
-                        {render(c, i)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r, j) => (
-                    <tr key={j}>
-                      {cellsOf(r).map((c, i) => (
-                        <td key={i} style={{ textAlign: align[i] }}>
-                          {render(c, i)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          );
-        }
-        if (bullets)
-          return (
-            <ul key={b} className="think-list">
-              {lines
-                .reduce<string[]>((items, l) => {
-                  // An indented line under an item continues it.
-                  if (BULLET.test(l) || items.length === 0) items.push(l);
-                  else if (l.trim()) items.push(`${items.pop() ?? ""} ${l.trim()}`);
-                  return items;
-                }, [])
-                .map((l, i) => (
-                  <li key={i}>{render(l, i)}</li>
-                ))}
-            </ul>
-          );
-        if (/^#{1,6}\s/.test(block))
-          return (
-            <p key={b} className="think-heading">
-              {render(block, 0)}
-            </p>
-          );
-        return (
-          <p key={b}>
-            {lines.map((l, i) => (
-              <span key={i}>
-                {i > 0 ? <br /> : null}
-                {render(l, i)}
-              </span>
-            ))}
-          </p>
-        );
-      })}
-    </>
-  );
-}
 
 /** Past this share of the window grown since the first turn, a thread offers Start fresh (4.9). */
 const START_FRESH_AT = 0.4;
@@ -370,324 +133,8 @@ function ContextRing({ tokens }: { tokens: { context: number; window: number | n
   );
 }
 
-/** The text of a proposed edit, without its section's own heading line. */
-function proposedBody(part: { proposed: string }): string {
-  return part.proposed.replace(/^#{1,6}[ \t].*\n?/, "").trim();
-}
-
-/**
- * An edit a thread made to a section, shown like an option: what the section
- * would say, and Use this. The page shows the same edit in place.
- */
-/**
- * A choice card's text, cut short with a fade. It opens when clicked, never on hover:
- * hovering used to open it and push Use, Add as subsection and Explore this down from
- * under the pointer, so the first click missed (30.30).
- */
-function OfferText({
-  children,
-  open,
-  onToggle,
-}: {
-  children: React.ReactNode;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <div
-      className={`think-offer-text${open ? " open" : ""}`}
-      role="button"
-      tabIndex={0}
-      aria-expanded={open}
-      title={open ? "Show less" : "Show all"}
-      onClick={onToggle}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onToggle();
-        }
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-function EditCard({
-  part,
-  writable,
-  onUse,
-  onShow,
-  onDrop,
-}: {
-  part: { path: string[]; proposed: string };
-  writable: boolean;
-  onUse: () => void;
-  onShow: () => void;
-  onDrop: () => void;
-}) {
-  const body = proposedBody(part);
-  const [textOpen, setTextOpen] = useState(false);
-  return (
-    <div
-      className="think-offer edit"
-      role="group"
-      aria-label={`Proposed edit to ${part.path.at(-1) ?? ""}`}
-    >
-      <div className="think-offer-head">
-        <strong>± Edit {part.path.at(-1)}</strong>
-        <span className="quiet">Not in the doc yet</span>
-      </div>
-      <OfferText
-        open={textOpen}
-        onToggle={() => {
-          setTextOpen((v) => !v);
-        }}
-      >
-        {body ? <Markdown text={body} /> : <p className="quiet">Removes the section's text.</p>}
-      </OfferText>
-      <div className="think-offer-actions">
-        {writable ? (
-          <button type="button" className="think-button primary" onClick={onUse}>
-            Use
-          </button>
-        ) : null}
-        <button type="button" className="think-more" onClick={onShow}>
-          Show on page
-        </button>
-        {writable ? (
-          <button type="button" className="think-more" onClick={onDrop}>
-            Set aside
-          </button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
 /** Rows dragged from the files panel carry their full paths under this type (see FileTree). */
 const PANEL_PATHS = "application/x-anur-files";
-
-/** A file or folder waiting in the composer, sent with the next message (10.4). */
-export type Attachment = { path: string; name: string };
-
-function Composer({
-  placeholder,
-  busy,
-  disabled,
-  onSend,
-  onStop,
-  sendLabel,
-  pickers,
-  attached = [],
-  onAttach,
-  onUnattach,
-  inserted = null,
-  chip = null,
-  queue = [],
-  onQueue,
-  onUnqueue,
-}: {
-  /** Messages sent while the agent works, waiting their turn (as in Claude chat). */
-  queue?: readonly Queued[];
-  /** Given: Enter while busy queues the message instead of doing nothing. */
-  onQueue?: (text: string) => void;
-  onUnqueue?: (i: number) => void;
-  /** What a new thread is about, as a chip above the box (Mock: Think scope). */
-  chip?: React.ReactNode;
-  placeholder: string;
-  busy: boolean;
-  disabled: boolean;
-  onSend: (text: string) => Promise<boolean>;
-  onStop?: () => void;
-  sendLabel: string;
-  /** Agent, mode and model, on the send button's line, as in the Claude app. */
-  pickers?: React.ReactNode;
-  attached?: readonly Attachment[];
-  /** Files or folders to attach, by full path; none opens the picker. */
-  onAttach?: (paths: string[] | null) => void;
-  onUnattach?: (path: string) => void;
-  /** Text to add where the cursor is, as a link dropped on the panel. */
-  inserted?: { text: string; n: number } | null;
-}) {
-  const [text, setText] = useState("");
-  const box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (!inserted) return;
-    setText((t) => (t && !/\s$/.test(t) ? `${t} ${inserted.text}` : t + inserted.text));
-    box.current?.focus();
-  }, [inserted]);
-  const canQueue = busy && Boolean(onQueue);
-  const send = () => {
-    const t = text.trim();
-    if (!t || disabled) return;
-    if (busy) {
-      if (!onQueue) return;
-      onQueue(t);
-      setText("");
-      return;
-    }
-    void onSend(t).then((ok) => {
-      if (ok) setText("");
-    });
-  };
-  const edit = (i: number) => {
-    const q = queue[i];
-    if (!q) return;
-    onUnqueue?.(i);
-    if (q.files.length) onAttach?.(q.files.map((f) => f.path));
-    setText((t) => (t.trim() ? `${t.trimEnd()}\n\n${q.text}` : q.text));
-    box.current?.focus();
-  };
-  const stop = () => {
-    // Stopping takes back what's queued too: it returns to the box, unsent.
-    for (let i = queue.length - 1; i >= 0; i--) edit(i);
-    onStop?.();
-  };
-  return (
-    <>
-      {queue.length > 0 ? (
-        <div className="think-queue" aria-label="Queued messages">
-          {queue.map((q, i) => (
-            <div className="think-queued" key={q.id}>
-              <span className="think-queued-actions">
-                <button
-                  type="button"
-                  aria-label="Edit"
-                  title="Edit"
-                  onClick={() => {
-                    edit(i);
-                  }}
-                >
-                  <Icon name="edit" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Remove"
-                  title="Remove"
-                  onClick={() => {
-                    onUnqueue?.(i);
-                  }}
-                >
-                  <Icon name="close" />
-                </button>
-              </span>
-              {q.text}
-              {q.files.length ? (
-                <span className="think-queued-files">{q.files.map((f) => f.name).join(", ")}</span>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      ) : null}
-      <div className="think-composer">
-        {chip ? <div className="think-scope-row">{chip}</div> : null}
-        {attached.length > 0 ? (
-          <ul className="think-attachments" aria-label="Attached">
-            {attached.map((a) => (
-              <li key={a.path}>
-                <FileCard
-                  path={a.path}
-                  onRemove={() => {
-                    onUnattach?.(a.path);
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <textarea
-          ref={box}
-          onPaste={(e) => {
-            // Files copied in Finder paste as attachments; text pastes as text.
-            const files = [...e.clipboardData.files].map((f) => anur.pathOf(f)).filter(Boolean);
-            if (files.length === 0 || !onAttach) return;
-            e.preventDefault();
-            onAttach(files);
-          }}
-          className="think-input"
-          placeholder={placeholder}
-          aria-label={placeholder}
-          value={text}
-          rows={2}
-          disabled={disabled}
-          onChange={(e) => {
-            setText(e.target.value);
-            // Grows with what's typed, up to a point, instead of a resize handle.
-            const el = e.currentTarget;
-            el.style.height = "auto";
-            el.style.height = `${String(Math.min(el.scrollHeight, 220))}px`;
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              send();
-            }
-          }}
-        />
-        <div className="think-composer-foot">
-          {onAttach ? (
-            <button
-              type="button"
-              className="think-attach"
-              aria-label="Attach files or folders"
-              title="Attach files or folders (or drop them here)"
-              disabled={disabled}
-              onClick={() => {
-                onAttach(null);
-              }}
-            >
-              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-                <path
-                  d="M13.5 7.5 8 13a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L6.4 11.2a1.2 1.2 0 0 1-1.7-1.7L10 4.2"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-          ) : null}
-          <div className="think-pickers">{pickers}</div>
-          {busy && onStop && !(canQueue && text.trim()) ? (
-            <button
-              type="button"
-              className="think-send think-stop"
-              aria-label="Stop"
-              title="Stop (Esc)"
-              onClick={stop}
-            >
-              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-                <rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor" />
-              </svg>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className={`think-send${text.trim() && !disabled ? " ready" : ""}`}
-              aria-label={canQueue ? "Queue" : sendLabel}
-              title={canQueue ? "Queue (Enter)" : `${sendLabel} (Enter)`}
-              disabled={disabled || text.trim() === ""}
-              onClick={send}
-            >
-              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                <path
-                  d="M7 12V2M2.5 6.5 7 2l4.5 4.5"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-          )}
-        </div>
-      </div>
-    </>
-  );
-}
 
 /** Under a person's message, on hover, as in Claude chat: when, and Copy. */
 function MineActions({ text, at }: { text: string; at: string | null }) {
@@ -718,44 +165,11 @@ function MineActions({ text, at }: { text: string; at: string | null }) {
   );
 }
 
-/** "Just now", "5 min ago", then the time today, else the date. */
-function sentWhen(at: string): string {
-  const d = new Date(at);
-  const ms = Date.now() - d.getTime();
-  if (ms < 60_000) return "Just now";
-  if (ms < 3_600_000) return `${String(Math.round(ms / 60_000))} min ago`;
-  if (d.toDateString() === new Date().toDateString())
-    return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-}
+/** Where each thread was left, by ID: kept while Think comes and goes, as the map and page swap. */
+const chatScroll = new Map<string, { top: number; atEnd: boolean }>();
 
-/** A message waiting for the agent to finish, with the files attached when it was queued. */
-export type Queued = { id: number; text: string; files: Attachment[] };
-
-/** The icons under a reply and on a queued message. */
-function Icon({ name }: { name: "copy" | "copied" | "branch" | "use" | "edit" | "close" }) {
-  const d = {
-    copy: "M10.5 5V3.6A1.6 1.6 0 0 0 8.9 2H3.6A1.6 1.6 0 0 0 2 3.6v5.3A1.6 1.6 0 0 0 3.6 10.5H5M6.6 5h5.3A1.6 1.6 0 0 1 13.5 6.6v5.3a1.6 1.6 0 0 1-1.6 1.6H6.6A1.6 1.6 0 0 1 5 11.9V6.6A1.6 1.6 0 0 1 6.6 5Z",
-    copied: "M3 8.5 6.5 12 13 4.5",
-    branch:
-      "M4.5 5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm0 0v6m0 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm7-4a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm0 0c0 2.5-2 3-5.5 4.2",
-    use: "M9.5 2H4.2A1.2 1.2 0 0 0 3 3.2v9.6A1.2 1.2 0 0 0 4.2 14h7.6a1.2 1.2 0 0 0 1.2-1.2V5.5L9.5 2ZM8 7v4.5M5.8 9.3 8 11.5l2.2-2.2",
-    edit: "M10.8 2.7a1.6 1.6 0 0 1 2.3 2.3L6 12.1 3 13l.9-3 6.9-7.3Z",
-    close: "M4 4l8 8M12 4l-8 8",
-  }[name];
-  return (
-    <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-      <path
-        d={d}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
+/** Threads under a box shown before "Show more". */
+const UNDER_SHOWN = 3;
 
 export function Think({
   docPath,
@@ -767,9 +181,13 @@ export function Think({
   onJump,
   page,
   noun = "section",
+  view = "map",
   extra = null,
   scope = null,
+  space = "",
 }: {
+  /** The open folder's path: unsent text is kept per folder, as two can hold the same doc. */
+  space?: string;
   /**
    * What a new thread is about: this section, this doc or the whole folder,
    * shown as a chip in the box; with it, the list ends in Recent, every
@@ -780,7 +198,9 @@ export function Think({
   page: () => EditorView | null;
   /** What a section is called here: a doc's section, or a repo or part on the system map (29.1). */
   noun?: string;
-  /** More of this section's context, under Context and history, such as a box's calls (29.8). */
+  /** The view beside it, for its words: a box on the map, a section on the page. */
+  view?: "page" | "map";
+  /** More of what this box is built from, below its threads, such as a box's calls (29.8). */
   extra?: React.ReactNode;
   docPath: string | null;
   docText: () => string;
@@ -793,6 +213,7 @@ export function Think({
   onJump: (index: number) => void;
 }) {
   const features = useFeatures();
+  const part = view === "map" ? "box" : "section";
   // An option picked on the map: its card in the open thread comes into view,
   // marked for a moment, so Use this is one click away.
   useEffect(() => {
@@ -826,14 +247,46 @@ export function Think({
       window.removeEventListener("anur:show-option", onOption);
     };
   }, []);
-  const { threads, setThreads, prompts, setPrompts, reload, loading } = useThreads(
-    docPath,
-    docText,
+  const {
+    threads: listed,
+    setThreads,
+    prompts,
+    setPrompts,
+    reload,
+    loading,
+  } = useThreads(docPath, docText);
+  // An option undone or deleted from the doc is offered again.
+  const threads = useMemo(
+    () => (tree ? addedInDoc(listed, tree, docText()) : listed),
+    // docText is read as it is when the doc's tree changes.
+    [listed, tree],
   );
   /** Closed threads on this section, shown on a click (11.3). */
   const [showClosed, setShowClosed] = useState(false);
   const [openOffers, setOpenOffers] = useState<ReadonlySet<string>>(new Set());
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(() =>
+    docPath ? loadOpenThread(window.localStorage, docPath) : null,
+  );
+  // The thread open on each doc is kept on this Mac, so a restart opens it again.
+  const openFor = useRef(docPath);
+  useEffect(() => {
+    if (openFor.current !== docPath) {
+      openFor.current = docPath;
+      setOpen(docPath ? loadOpenThread(window.localStorage, docPath) : null);
+      return;
+    }
+    if (docPath) saveOpenThread(window.localStorage, docPath, open);
+  }, [docPath, open]);
+  // ⌘-click on a box: its own chats, not a chat left open from another box.
+  useEffect(() => {
+    const home = () => {
+      setOpen(null);
+    };
+    window.addEventListener("anur:open-panel", home);
+    return () => {
+      window.removeEventListener("anur:open-panel", home);
+    };
+  }, []);
   // A thread deleted from the map: gone from the list, and closed if it was open here.
   useEffect(() => {
     const onDeleted = (e: Event) => {
@@ -934,6 +387,18 @@ export function Think({
         add(files);
       });
   }, []);
+  /** A copied image pasted into the box, such as a screenshot: kept as a file, then attached. */
+  const attachImage = useCallback(
+    (image: File) => {
+      void toBase64(image)
+        .then((data) => anur.call("inputs:paste-image", { type: image.type, data }))
+        .then((r) => {
+          if (r.kind === "saved") attach([r.path]);
+          else setError(r.reason);
+        });
+    },
+    [attach],
+  );
   /** A reply sent to a thread: shown at once, the thread marked working; false if refused. */
   const sendReply = async (id: string, message: string, files: readonly Attachment[]) => {
     setError(null);
@@ -987,13 +452,15 @@ export function Think({
     attached,
     inserted,
     onAttach: attach,
+    onAttachImage: attachImage,
     onUnattach: (p: string) => {
       setAttached((a) => a.filter((x) => x.path !== p));
     },
   };
   /** Files or links held over the panel, to add as inputs. */
   const [dropOver, setDropOver] = useState(false);
-  const [showText, setShowText] = useState(false);
+  /** The name being edited shows its Markdown as typed; otherwise **bold** and the rest show as marks. */
+  const [nameEditing, setNameEditing] = useState(false);
   /** The edits threads proposed on this doc: each a card, like an option. */
   const [previews, setPreviews] = useState<PreviewView[]>([]);
   const textNow = useRef(docText);
@@ -1070,15 +537,31 @@ export function Think({
   }, [threads, section]);
   const here = useMemo(() => onSection.filter((t) => !t.closed), [onSection]);
   const closedHere = useMemo(() => onSection.filter((t) => t.closed), [onSection]);
-  /** Every other thread in the doc, in the order of their sections, the latest first within one. */
-  const elsewhere = useMemo(() => {
-    const order = new Map(tree?.sections.map((s, i) => [s.path.join("\u0000"), i]));
-    const at = (t: ThreadView) => (t.path ? (order.get(t.path.join("\u0000")) ?? 1e9) : 1e9);
-    // Closed threads stay with their section; a gone section's are under Orphaned.
+  const backTo = section?.path.at(-1) ?? "";
+  /** The threads last opened on this doc that aren't on this box: one click back to them. */
+  /**
+   * Threads on the boxes under this one, the latest first, so a thread is
+   * found from any box above it; the title's are every thread in the doc.
+   */
+  const underBox = useMemo(() => {
+    if (!section) return [];
+    const top = section.path;
+    const when = (t: ThreadView) => t.lastAt ?? t.startedAt ?? "";
     return threads
-      .filter((t) => !onSection.includes(t) && !t.closed && t.path !== null)
-      .sort((a, b) => at(a) - at(b));
-  }, [threads, onSection, tree]);
+      .filter(
+        (t) =>
+          !onSection.includes(t) &&
+          !t.closed &&
+          (t.path
+            ? t.path.length > top.length && samePath(t.path.slice(0, top.length), top)
+            : top.length === 1),
+      )
+      .sort((a, b) => when(b).localeCompare(when(a)));
+  }, [threads, onSection, section]);
+  const [allUnder, setAllUnder] = useState(false);
+  useEffect(() => {
+    setAllUnder(false);
+  }, [section]);
   /**
    * What a thread needs from the person: an answer to its agent, options to
    * pick, or an edit to use; else running, or done.
@@ -1103,26 +586,52 @@ export function Think({
     (starting && starting.id === open ? starting : null) ??
     (draft && draft.id === open ? draft : null);
   const isDraft = thread !== null && thread === draft;
-  // While a reply streams, the panel keeps its end in view, unless the person scrolled up.
+  // Each thread opens where it was left. While a reply streams, the panel keeps
+  // its end in view, unless the person scrolled up.
   const chatRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  /** The thread whose place has been set since it was drawn. */
+  const placedFor = useRef<string | null>(null);
+  const scrollerOf = () => chatRef.current?.closest<HTMLElement>(".right-main") ?? null;
+  const shown = thread !== null;
   useEffect(() => {
-    following.current = true;
-    const scroller = chatRef.current?.closest<HTMLElement>(".right-main");
-    if (!scroller) return;
+    const scroller = scrollerOf();
+    if (!scroller || !open || !shown) return;
     const onScroll = () => {
-      following.current = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+      const atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+      following.current = atEnd;
+      if (placedFor.current === open) chatScroll.set(open, { top: scroller.scrollTop, atEnd });
     };
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       scroller.removeEventListener("scroll", onScroll);
     };
-  }, [open]);
+  }, [open, shown]);
+  useLayoutEffect(() => {
+    if (!open || !shown) {
+      placedFor.current = null;
+      return;
+    }
+    if (placedFor.current === open) return;
+    const scroller = scrollerOf();
+    if (!scroller) return;
+    const was = chatScroll.get(open);
+    if (was) {
+      const back = () => {
+        scroller.scrollTop = was.atEnd ? scroller.scrollHeight : was.top;
+      };
+      back();
+      // Again once text and cards have settled their heights.
+      requestAnimationFrame(back);
+      following.current = was.atEnd;
+    } else following.current = true;
+    placedFor.current = open;
+  }, [open, shown]);
   useEffect(() => {
-    if (!thread?.busy || !following.current) return;
-    const scroller = chatRef.current?.closest<HTMLElement>(".right-main");
+    if (!thread?.busy || !following.current || placedFor.current !== open) return;
+    const scroller = scrollerOf();
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  }, [thread]);
+  }, [thread, open, shown]);
   // A branch opens ready to type in.
   const draftId = draft?.id ?? null;
   useEffect(() => {
@@ -1213,8 +722,16 @@ export function Think({
     };
     // Again as the section's text changes, so a link just typed shows.
   }, [docPath, sectionKey, section?.ownRange.to, section?.ownRange.from]);
-  const threadsSeen = threads.map((t) => `${t.id}:${String(t.items.length)}`).join(",");
+  // A Keep or Undo changes a finding where it is, so the count alone wouldn't show it.
+  const threadsSeen = JSON.stringify(
+    threads.map((t) => [
+      t.id,
+      t.items.length,
+      t.items.flatMap((x) => (x.kind === "finding" ? [[x.status, x.scope, x.claim]] : [])),
+    ]),
+  );
   useEffect(() => {
+    let current = true;
     if (docPath && section)
       void anur
         .call("findings:list", {
@@ -1223,12 +740,11 @@ export function Think({
           section: { index: section.index, path: section.path },
         })
         .then((r) => {
-          setFindings(r.findings);
+          if (current) setFindings(r.findings);
         });
     else setFindings([]);
     setInputs([]);
     if (!docPath || !section) return;
-    let current = true;
     void anur
       .call("inputs:list", {
         path: docPath,
@@ -1263,11 +779,7 @@ export function Think({
       const agent = from?.agent ?? newAgent;
       const options = choices.map((o) => ({ id: o.id, value: o.current }));
       const shown =
-        purpose === "build"
-          ? `Build this ${noun}`
-          : purpose === "check"
-            ? `Check this ${noun}`
-            : message;
+        purpose === "build" ? PURPOSE.build : purpose === "check" ? PURPOSE.check : message;
       const placeholder: ThreadView = {
         id: `starting:${String(Date.now())}`,
         branchedFrom: from?.branchedFrom ?? null,
@@ -1321,7 +833,7 @@ export function Think({
   );
 
   /**
-   * ▶ Run on an action a thread proposed (Mock 10): a Build on its section,
+   * Execute on a step a thread proposed: a Build on its section,
    * with what the proposal said to do, in the mode picked for new threads.
    */
   /** Actions started here: a second Run before the first shows as run doesn't start another. */
@@ -1334,7 +846,7 @@ export function Think({
       const target = a.path ?? from.path;
       const node = tree?.sections.find((x) => target && samePath(target, x.path));
       if (!docPath || !node) {
-        setError("That action's section is gone.");
+        setError("That action's box is gone.");
         return false;
       }
       const key = `${from.id}:${a.id}`;
@@ -1363,7 +875,34 @@ export function Think({
     },
     [tree, docPath, docText, newAgent, newChoices, setThreads],
   );
-  // Start a new thread pressed in a section's hover card on the map (30.37): the map selected it; its box to type in is ready.
+  // A plan run in order: each next action starts once the one before is done.
+  const queue = usePlanQueue();
+  useEffect(() => {
+    if (queue.length === 0) return;
+    const next = advance(queue, threads);
+    if (next.queue !== queue) planQueue.set(next.queue);
+    const step = next.run;
+    if (!step) return;
+    const from = threads.find((t) => t.id === step.thread);
+    const a = from?.items.find((x) => x.kind === "proposed-action" && x.id === step.action);
+    if (!from || a?.kind !== "proposed-action") return;
+    // A refusal (the session limit, a gone section) ends the plan; its reason shows.
+    void runAction(from, a).then((ok) => {
+      if (!ok) planQueue.set([]);
+    });
+  }, [queue, threads, runAction]);
+  /** Execute: a section with planned actions runs them in order; else a Build as before. */
+  const build = useCallback(
+    (on?: { index: number; path: string[] }) => {
+      const at = on ?? section;
+      const plan = at ? plannedOn(threads, at.path) : [];
+      if (plan.length > 0) planQueue.set(plan);
+      else void start("-", "build", undefined, on);
+    },
+    [section, threads, start],
+  );
+
+  // Start a new thread pressed in a section's card on the map (30.37): the map selected it; its box to type in is ready.
   useEffect(() => {
     const on = () => {
       setOpen(null);
@@ -1383,15 +922,17 @@ export function Think({
         .detail;
       const node = tree?.sections[d.index];
       if (!node || !samePath(node.path, d.path)) return;
-      void start("-", d.purpose, undefined, { index: node.index, path: node.path });
+      const at = { index: node.index, path: node.path };
+      if (d.purpose === "build") build(at);
+      else void start("-", d.purpose, undefined, at);
     };
     window.addEventListener("anur:map-section-action", on);
     return () => {
       window.removeEventListener("anur:map-section-action", on);
     };
-  }, [tree, start]);
+  }, [tree, start, build]);
 
-  // ▶ Run pressed on a planned box on the map.
+  // Execute pressed on a step on the map.
   useEffect(() => {
     const onRun = (e: Event) => {
       const { thread, action } = (e as CustomEvent<{ thread: string; action: string }>).detail;
@@ -1400,25 +941,9 @@ export function Think({
       if (from && a?.kind === "proposed-action" && !a.run && !actionWaits(threads, from, a.id))
         void runAction(from, a);
     };
-    // Run all on a "▶ N planned" group (30.28): each that's still ready, in turn.
-    const onRunAll = (e: Event) => {
-      const list = (e as CustomEvent<{ thread: string; action: string }[]>).detail;
-      void (async () => {
-        for (const { thread, action } of list) {
-          const from = threads.find((t) => t.id === thread);
-          const a = from?.items.find((x) => x.kind === "proposed-action" && x.id === action);
-          if (!from || a?.kind !== "proposed-action" || a.run || actionWaits(threads, from, a.id))
-            continue;
-          // A refusal (the session limit, a gone section) stops the rest; its reason shows.
-          if (!(await runAction(from, a))) return;
-        }
-      })();
-    };
     window.addEventListener("anur:run-action", onRun);
-    window.addEventListener("anur:run-actions", onRunAll);
     return () => {
       window.removeEventListener("anur:run-action", onRun);
-      window.removeEventListener("anur:run-actions", onRunAll);
     };
   }, [threads, runAction]);
 
@@ -1468,6 +993,25 @@ export function Think({
       : {};
 
   /** A picked option goes into the page, where ⌘Z takes it back; the thread remembers the pick. */
+  /** An option just put in the doc shows as used at once; the thread's own record follows. */
+  const shownUsed = (thread: string, option: string) => {
+    setThreads((ts) =>
+      ts.map((th) =>
+        th.id !== thread
+          ? th
+          : {
+              ...th,
+              items: th.items.map((i) =>
+                i.kind !== "options" || !i.options.some((o) => o.id === option)
+                  ? i
+                  : i.several
+                    ? { ...i, added: i.added.includes(option) ? i.added : [...i.added, option] }
+                    : { ...i, used: option },
+              ),
+            },
+      ),
+    );
+  };
   const useOption = (
     t: ThreadView,
     option: { id: string; title: string; text: string },
@@ -1479,13 +1023,63 @@ export function Think({
     const main = page();
     const section = tree?.sections.find((x) => t.path && samePath(t.path, x.path));
     if (!main || !docPath || !section) {
-      setError("This thread's section is gone, so the option has nowhere to go.");
+      setError("This chat's box is gone, so the option has nowhere to go.");
       return;
     }
+    window.dispatchEvent(new CustomEvent("anur:option-used"));
     // A decision with its own name goes under a subsection of that name:
     // into the one already there, nearest first at any depth, else a new one.
     let node = section;
     let put = option;
+    // A narrower part, found exploring a part: under that part, which comes with it if new.
+    const parent = partParent(threads, t, option.id);
+    if (parent) {
+      const own = tree?.sections.find(
+        (x) =>
+          x.path.length === section.path.length + 1 &&
+          samePath(x.path.slice(0, section.path.length), section.path) &&
+          x.path.at(-1)?.trim().toLowerCase() === parent.title.trim().toLowerCase(),
+      );
+      // The option's text and its use in the thread are one step for ⌘Z.
+      const ok = asOneStep(main, () => {
+        const wrote = own
+          ? putOption(main, docPath.split("/").pop() ?? docPath, own, option, "subsection")
+          : putOption(
+              main,
+              docPath.split("/").pop() ?? docPath,
+              section,
+              {
+                title: parent.title,
+                text: `${parent.text.trim()}\n\n${nestedSection(section, option.title, option.text)}`,
+              },
+              "subsection",
+            );
+        if (wrote)
+          main.dispatch({
+            effects: chatDid({
+              type: "option",
+              thread: t.id,
+              path: docPath,
+              option: option.id,
+              how: "subsection",
+            }),
+          });
+        return wrote;
+      });
+      if (!ok) {
+        setError("This chat's box is gone, so the option has nowhere to go.");
+        return;
+      }
+      shownUsed(t.id, option.id);
+      void anur.call("thread:use-option", {
+        thread: t.id,
+        path: docPath,
+        text: main.state.doc.toString(),
+        option: option.id,
+        how: "subsection",
+      });
+      return;
+    }
     // "Also": beside the option already picked, as its own subsection.
     let mode: "replace" | "subsection" | "beside" = how === "also" ? "beside" : how;
     if (heading) {
@@ -1498,24 +1092,48 @@ export function Think({
             x.path.at(-1)?.trim().toLowerCase() === name,
         )
         .sort((a, b) => a.path.length - b.path.length)[0];
+      // Kept among several: its own subsection under the decision's, made with it if new.
       if (own) {
         node = own;
-        mode = how === "also" ? "beside" : "replace";
+        mode = how === "subsection" ? "subsection" : how === "also" ? "beside" : "replace";
+      } else if (how === "subsection") {
+        put = {
+          ...option,
+          title: heading,
+          text: nestedSection(section, option.title, option.text),
+        };
+        mode = "subsection";
       } else {
         put = { ...option, title: heading };
         mode = "subsection";
       }
     }
-    if (!putOption(main, docPath.split("/").pop() ?? docPath, node, put, mode, picked)) {
-      setError("This thread's section is gone, so the option has nowhere to go.");
+    const usedHow = how === "also" ? "also" : mode === "beside" ? "subsection" : mode;
+    const landed = asOneStep(main, () => {
+      const ok = putOption(main, docPath.split("/").pop() ?? docPath, node, put, mode, picked);
+      if (ok)
+        main.dispatch({
+          effects: chatDid({
+            type: "option",
+            thread: t.id,
+            path: docPath,
+            option: option.id,
+            how: usedHow,
+          }),
+        });
+      return ok;
+    });
+    if (!landed) {
+      setError("This chat's box is gone, so the option has nowhere to go.");
       return;
     }
+    shownUsed(t.id, option.id);
     void anur.call("thread:use-option", {
       thread: t.id,
       path: docPath,
       text: main.state.doc.toString(),
       option: option.id,
-      how: how === "also" ? "also" : mode === "beside" ? "subsection" : mode,
+      how: usedHow,
     });
   };
 
@@ -1585,21 +1203,14 @@ export function Think({
     const main = page();
     const node = tree?.sections.find((x) => t.path && samePath(t.path, x.path));
     if (!main || !node) {
-      setError("This thread's section is gone, so the reply has nowhere to go.");
+      setError("This chat's box is gone, so the reply has nowhere to go.");
       return;
     }
-    const at = node.ownRange.to;
-    const before = main.state.doc.sliceString(Math.max(0, at - 2), at);
-    const lead = before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
-    main.dispatch({
-      changes: { from: at, insert: `${lead}${text.trim()}\n` },
-      userEvent: "input.use-reply",
-    });
+    appendToSection(main, node, text);
     main.focus();
   };
 
-  if (!docPath || !tree)
-    return <p className="quiet">Threads on the section you're in show here.</p>;
+  if (!docPath || !tree) return <p className="quiet">Chats on the section you're in show here.</p>;
   if (!section) return <p className="quiet">Put the cursor in a section to think about it.</p>;
 
   /** Why the agent can't run threads now, with Try again; nothing when it can. */
@@ -1664,13 +1275,14 @@ export function Think({
           <button
             type="button"
             className="think-back"
-            aria-label="All threads"
-            title="All threads"
+            aria-label={`Chats on ${backTo}`}
+            title={`Chats on ${backTo}`}
             onClick={() => {
               setOpen(null);
             }}
           >
-            ←
+            ←{/* Where back goes: the box selected now, which may not be this thread's. */}
+            <span className="think-back-to">{backTo}</span>
           </button>
           <div className="think-head-main">
             <h2
@@ -1712,7 +1324,7 @@ export function Think({
               <button
                 type="button"
                 className="think-where"
-                title="Show this section on the page"
+                title={`Show this ${part} on the page`}
                 onClick={() => {
                   const i = tree.sections.findIndex((x) => samePath(thread.path, x.path));
                   if (i >= 0) onJump(i);
@@ -1742,11 +1354,11 @@ export function Think({
               <button
                 type="button"
                 className={thread.closed ? "think-more" : "think-icon"}
-                aria-label={thread.closed ? "Reopen" : "Close thread"}
+                aria-label={thread.closed ? "Reopen" : "Close chat"}
                 title={
                   thread.closed
-                    ? "Show it with this section's threads again"
-                    : "Close: hide it from this section's threads; nothing is deleted"
+                    ? `Show it with this ${part}'s chats again`
+                    : `Close: hide it from this ${part}'s chats; nothing is deleted`
                 }
                 disabled={thread.busy}
                 onClick={() => {
@@ -1778,13 +1390,13 @@ export function Think({
               <button
                 type="button"
                 className="think-icon danger"
-                aria-label="Delete thread"
-                title="Delete thread"
+                aria-label="Delete chat"
+                title="Delete chat"
                 disabled={thread.busy}
                 onClick={() => {
                   if (
                     !window.confirm(
-                      `Delete “${thread.title}”? Its chat and the edits it proposes go at once. This can't be undone.`,
+                      `Delete “${thread.title}”? Its messages and the edits it proposes go at once. This can't be undone.`,
                     )
                   )
                     return;
@@ -1935,7 +1547,7 @@ export function Think({
                 <div key={i} className="think-offers" role="group" aria-label="Options">
                   {item.several ? (
                     <p className="think-offers-within quiet">
-                      Parts that can all belong: add any of them, each as its own section
+                      Parts that can all belong: add any of them, each as its own {part}
                       {writable && item.added.length < item.options.length ? (
                         <>
                           {" · "}
@@ -1945,7 +1557,7 @@ export function Think({
                             onClick={() => {
                               for (const o of item.options)
                                 if (!item.added.includes(o.id) && !item.skipped.includes(o.id))
-                                  useOption(thread, o, "subsection");
+                                  useOption(thread, o, "subsection", item.heading);
                             }}
                           >
                             Add all
@@ -1955,7 +1567,7 @@ export function Think({
                     </p>
                   ) : item.heading ? (
                     <p className="think-offers-within quiet">
-                      For <strong>{item.heading}</strong>, under this section
+                      For <strong>{item.heading}</strong>, under this {part}
                     </p>
                   ) : null}
                   {item.within ? (
@@ -1990,47 +1602,80 @@ export function Think({
                       <div
                         key={o.id}
                         data-option={o.id}
-                        className={`think-offer${item.used === o.id || item.added.includes(o.id) ? " used" : item.explored.includes(o.id) ? " explored" : ""}`}
+                        className={`think-offer${item.used === o.id || item.added.includes(o.id) ? " used" : item.explored.includes(o.id) ? " explored" : ""}${openOffers.has(o.id) ? "" : " compact"}`}
                       >
                         <div className="think-offer-head">
-                          <strong>{o.title}</strong>
+                          {/* One line until its name is clicked: the full text is on its map box too (30.44). */}
+                          <button
+                            type="button"
+                            className="think-offer-name"
+                            aria-expanded={openOffers.has(o.id)}
+                            title={openOffers.has(o.id) ? "Show less" : "Show all"}
+                            onClick={() => {
+                              setOpenOffers((cur) => {
+                                const next = new Set(cur);
+                                if (!next.delete(o.id)) next.add(o.id);
+                                return next;
+                              });
+                            }}
+                          >
+                            {o.title}
+                          </button>
                           {item.used === o.id || item.added.includes(o.id) ? (
-                            <span className="quiet">In the doc</span>
+                            <span className="quiet">
+                              {view === "map" ? "On the map" : "On the page"}
+                            </span>
                           ) : item.explored.includes(o.id) ? (
                             <span className="quiet">Explored</span>
                           ) : null}
                         </div>
-                        <OfferText
-                          open={openOffers.has(o.id)}
-                          onToggle={() => {
-                            setOpenOffers((cur) => {
-                              const next = new Set(cur);
-                              if (!next.delete(o.id)) next.add(o.id);
-                              return next;
-                            });
-                          }}
-                        >
-                          <Markdown text={o.text} />
-                        </OfferText>
+                        {openOffers.has(o.id) ? (
+                          <OfferText
+                            open
+                            onToggle={() => {
+                              setOpenOffers((cur) => {
+                                const next = new Set(cur);
+                                next.delete(o.id);
+                                return next;
+                              });
+                            }}
+                          >
+                            <Markdown text={o.text} />
+                          </OfferText>
+                        ) : null}
                         {writable && item.several && !item.added.includes(o.id) ? (
                           <div className="think-offer-actions">
                             <button
                               type="button"
                               className="think-button primary"
                               onClick={() => {
-                                useOption(thread, o, "subsection");
+                                useOption(thread, o, "subsection", item.heading);
                               }}
                             >
                               Add
                             </button>
+                            {item.explored.includes(o.id) ? null : (
+                              <button
+                                type="button"
+                                className="think-more"
+                                onClick={() => {
+                                  exploreOption(thread, o.id);
+                                }}
+                              >
+                                Explore this
+                              </button>
+                            )}
+                            {/* Passed over far more than dismissed: Skip is the × on hover. */}
                             <button
                               type="button"
-                              className="think-button"
+                              className="think-skip"
+                              aria-label={`Skip ${o.title}`}
+                              title="Skip"
                               onClick={() => {
                                 skipOption(thread, o.id, true);
                               }}
                             >
-                              Skip
+                              ×
                             </button>
                           </div>
                         ) : writable &&
@@ -2045,37 +1690,8 @@ export function Think({
                                 useOption(thread, o, "replace", item.heading);
                               }}
                             >
-                              {item.used ? "Use instead" : "Use"}
+                              {item.used ? "Pick instead" : "Pick"}
                             </button>
-                            {item.used ? (
-                              <button
-                                type="button"
-                                className="think-more"
-                                title="Keep the option already picked and add this one beside it"
-                                onClick={() => {
-                                  useOption(
-                                    thread,
-                                    o,
-                                    "also",
-                                    item.heading,
-                                    item.options.find((x) => x.id === item.used) ?? null,
-                                  );
-                                }}
-                              >
-                                Also add
-                              </button>
-                            ) : null}
-                            {item.heading || item.used ? null : (
-                              <button
-                                type="button"
-                                className="think-more"
-                                onClick={() => {
-                                  useOption(thread, o, "subsection");
-                                }}
-                              >
-                                Add as subsection
-                              </button>
-                            )}
                             {item.explored.includes(o.id) ? null : (
                               <button
                                 type="button"
@@ -2094,16 +1710,13 @@ export function Think({
                   )}
                 </div>
               ) : item.kind === "auto-used" ? (
-                <div key={i} className="think-changed auto" role="status">
-                  <span>
-                    {item.undone ? "Taken back: " : "Used as it landed: "}
-                    {item.sections.length > 1 ? "the edits to " : "the edit to "}
-                    <strong>{item.sections.map((p) => p.at(-1) ?? "").join(", ")}</strong>
-                    {item.doc !== docPath ? ` in ${item.doc}` : ""}.
-                    {!item.undone && !item.undoable && item.doc === docPath
-                      ? ` ⌘Z on the page takes ${item.sections.length > 1 ? "them" : "it"} back.`
-                      : ""}
-                  </span>
+                // One line per page changed: the reply already says what changed.
+                <ChangeRow
+                  key={i}
+                  doc={item.doc}
+                  sections={item.sections}
+                  state={item.undone ? "taken back" : null}
+                >
                   {item.undoable ? (
                     <button
                       type="button"
@@ -2118,8 +1731,29 @@ export function Think({
                     >
                       Undo
                     </button>
+                  ) : !item.undone &&
+                    item.doc === docPath &&
+                    landedUndo.has(thread.id, item.doc, item.sections) ? (
+                    <button
+                      type="button"
+                      className="think-button"
+                      onClick={() => {
+                        if (!landedUndo.run(thread.id, item.doc, item.sections)) return;
+                        void anur.call("thread:auto-taken-back", {
+                          thread: thread.id,
+                          doc: item.doc,
+                          sections: item.sections,
+                        });
+                      }}
+                    >
+                      Undo
+                    </button>
+                  ) : !item.undone && item.doc === docPath ? (
+                    <span className="quiet" title="⌘Z on the page takes it back">
+                      ⌘Z
+                    </span>
                   ) : null}
-                </div>
+                </ChangeRow>
               ) : item.kind === "check" ? (
                 <CheckCard
                   key={i}
@@ -2198,12 +1832,7 @@ export function Think({
                   ) : null}
                 </div>
               ) : item.kind === "proposed" ? (
-                <div key={i} className="think-changed auto" role="status">
-                  <span>
-                    Proposed an edit to{" "}
-                    <strong>{item.sections.map((p) => p.at(-1) ?? "").join(", ")}</strong> in{" "}
-                    {item.doc}, shown on its page.
-                  </span>
+                <ChangeRow key={i} doc={item.doc} sections={item.sections} state="waiting">
                   <button
                     type="button"
                     className="think-button"
@@ -2215,7 +1844,7 @@ export function Think({
                   >
                     Open
                   </button>
-                </div>
+                </ChangeRow>
               ) : item.kind === "created" ? (
                 <div key={i} className="think-changed auto" role="status">
                   <span>
@@ -2263,7 +1892,7 @@ export function Think({
                   className="think-proposed-action"
                   data-action={item.id}
                   role="group"
-                  aria-label="Proposed action"
+                  aria-label="Proposed step"
                 >
                   <div className="think-offer-head">
                     {item.run ? (
@@ -2280,36 +1909,63 @@ export function Think({
                         {item.title}
                       </button>
                     ) : (
-                      <strong>
-                        <span className="map-pill-icon">▶</span> {item.title}
-                      </strong>
+                      <strong className={item.skipped ? "quiet" : undefined}>{item.title}</strong>
                     )}
                   </div>
                   <div className="think-offer-text">
                     <Markdown text={item.what} />
                   </div>
-                  {writable && !item.run
-                    ? (() => {
-                        const waits = actionWaits(threads, thread, item.id);
-                        return (
-                          <div className="think-offer-actions">
-                            {waits ? (
-                              <span className="think-action-waits">{waits}</span>
-                            ) : (
-                              <button
-                                type="button"
-                                className="think-button primary"
-                                onClick={() => {
-                                  void runAction(thread, item);
-                                }}
-                              >
-                                ▶ Run
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })()
-                    : null}
+                  {writable && !item.run && item.skipped ? (
+                    <div className="think-offer-actions">
+                      <span className="think-action-waits">Skipped</span>
+                      <button
+                        type="button"
+                        className="think-button"
+                        onClick={() => {
+                          skipOption(thread, item.id, false);
+                        }}
+                      >
+                        Undo
+                      </button>
+                    </div>
+                  ) : writable && !item.run ? (
+                    (() => {
+                      const step = { thread: thread.id, action: item.id };
+                      const now = stepNow(queue, step, actionWaits(threads, thread, item.id));
+                      const waits =
+                        now.kind === "next"
+                          ? "Next: runs when the one before is done"
+                          : now.kind === "waits"
+                            ? now.why
+                            : null;
+                      return (
+                        <div className="think-offer-actions">
+                          {waits ? (
+                            <span className="think-action-waits">{waits}</span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="think-button primary"
+                              onClick={() => {
+                                runStep(step);
+                              }}
+                            >
+                              {PURPOSE.build}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="think-button"
+                            onClick={() => {
+                              skipOption(thread, item.id, true);
+                            }}
+                          >
+                            Skip
+                          </button>
+                        </div>
+                      );
+                    })()
+                  ) : null}
                 </div>
               ) : item.kind === "page-gone" ? (
                 // A page this thread took out (30.43), with the way to bring it back.
@@ -2404,6 +2060,7 @@ export function Think({
               <EditCard
                 key={part.path.join("\u0000")}
                 part={part}
+                view={view}
                 writable={writable}
                 onUse={() => {
                   window.dispatchEvent(
@@ -2429,213 +2086,410 @@ export function Think({
           : null}
         {/* Last before the reply box, so Use all is on screen where the chat ends. */}
         {!thread.busy ? (
-          <ChangeSet
-            thread={thread}
-            writable={writable}
-            autoApply={!thread.explores && editsLand(thread.options)}
-          />
+          <ChangeSet thread={thread} writable={writable} autoApply={editsLand(thread.options)} />
         ) : null}
-        {signedOut(thread.agent) ?? (
-          <Composer
-            placeholder="Reply in this thread"
-            sendLabel="Send"
-            {...composerAttach}
-            pickers={
-              <>
-                <AgentPicker
-                  value={thread.agent}
-                  agents={agentsOn ?? []}
-                  disabled={thread.busy}
-                  onChange={(next) => {
-                    if (isDraft) {
-                      setDraft((d) => (d ? { ...d, agent: next, options: [] } : d));
-                      return;
-                    }
-                    setThreads((ts) =>
-                      ts.map((t) => (t.id === thread.id ? { ...t, agent: next, options: [] } : t)),
-                    );
-                    void anur.call("thread:agent", { thread: thread.id, agent: next });
-                  }}
-                />
-                {thread.options.map((o) => (
-                  <OptionPicker
-                    key={o.id}
-                    option={o}
+        {/* Pinned at the panel's foot, the thread scrolling under it, as the list's box is. */}
+        <div className="think-reply-foot">
+          {signedOut(thread.agent) ?? (
+            <Composer
+              key={`thread:${thread.id}`}
+              draftKey={`thread:${thread.id}`}
+              placeholder="Reply in this chat"
+              sendLabel="Send"
+              {...composerAttach}
+              pickers={
+                <>
+                  <AgentPicker
+                    value={thread.agent}
+                    agents={agentsOn ?? []}
                     disabled={thread.busy}
-                    onChange={(value) => {
+                    onChange={(next) => {
                       if (isDraft) {
-                        setDraft((d) =>
-                          d
-                            ? {
-                                ...d,
-                                options: d.options.map((x) =>
-                                  x.id === o.id ? { ...x, current: value } : x,
-                                ),
-                              }
-                            : d,
-                        );
+                        setDraft((d) => (d ? { ...d, agent: next, options: [] } : d));
                         return;
                       }
                       setThreads((ts) =>
                         ts.map((t) =>
-                          t.id === thread.id
-                            ? {
-                                ...t,
-                                options: t.options.map((x) =>
-                                  x.id === o.id ? { ...x, current: value } : x,
-                                ),
-                              }
-                            : t,
+                          t.id === thread.id ? { ...t, agent: next, options: [] } : t,
                         ),
                       );
-                      void anur.call("thread:option", { thread: thread.id, id: o.id, value });
+                      void anur.call("thread:agent", { thread: thread.id, agent: next });
                     }}
                   />
-                ))}
-                {thread.tokens ? <ContextRing tokens={thread.tokens} /> : null}
-              </>
-            }
-            busy={thread.busy}
-            disabled={!writable || thread.path === null}
-            onStop={() => {
-              if (!thread.id.startsWith("starting:"))
-                void anur.call("thread:stop", { thread: thread.id });
-            }}
-            queue={queued[thread.id] ?? []}
-            onQueue={(message) => {
-              const files = attached;
-              setAttached([]);
-              setQueued((q) => ({
-                ...q,
-                [thread.id]: [
-                  ...(q[thread.id] ?? []),
-                  { id: ++queuedN.current, text: message, files },
-                ],
-              }));
-            }}
-            onUnqueue={(i) => {
-              setQueued((q) => ({
-                ...q,
-                [thread.id]: (q[thread.id] ?? []).filter((_, j) => j !== i),
-              }));
-            }}
-            onSend={async (message) => {
-              if (isDraft) return start(message, undefined, thread);
-              const ok = await sendReply(thread.id, message, attached);
-              if (ok) setAttached([]);
-              return ok;
-            }}
-          />
-        )}
+                  {thread.options.map((o) => (
+                    <OptionPicker
+                      key={o.id}
+                      option={o}
+                      disabled={thread.busy}
+                      onChange={(value) => {
+                        if (isDraft) {
+                          setDraft((d) =>
+                            d
+                              ? {
+                                  ...d,
+                                  options: d.options.map((x) =>
+                                    x.id === o.id ? { ...x, current: value } : x,
+                                  ),
+                                }
+                              : d,
+                          );
+                          return;
+                        }
+                        setThreads((ts) =>
+                          ts.map((t) =>
+                            t.id === thread.id
+                              ? {
+                                  ...t,
+                                  options: t.options.map((x) =>
+                                    x.id === o.id ? { ...x, current: value } : x,
+                                  ),
+                                }
+                              : t,
+                          ),
+                        );
+                        void anur.call("thread:option", { thread: thread.id, id: o.id, value });
+                      }}
+                    />
+                  ))}
+                  {thread.tokens ? <ContextRing tokens={thread.tokens} /> : null}
+                </>
+              }
+              busy={thread.busy}
+              disabled={!writable || thread.path === null}
+              onStop={() => {
+                if (!thread.id.startsWith("starting:"))
+                  void anur.call("thread:stop", { thread: thread.id });
+              }}
+              queue={queued[thread.id] ?? []}
+              onQueue={(message) => {
+                const files = attached;
+                setAttached([]);
+                setQueued((q) => ({
+                  ...q,
+                  [thread.id]: [
+                    ...(q[thread.id] ?? []),
+                    { id: ++queuedN.current, text: message, files },
+                  ],
+                }));
+              }}
+              onUnqueue={(i) => {
+                setQueued((q) => ({
+                  ...q,
+                  [thread.id]: (q[thread.id] ?? []).filter((_, j) => j !== i),
+                }));
+              }}
+              onSend={async (message) => {
+                if (isDraft) return start(message, undefined, thread);
+                const ok = await sendReply(thread.id, message, attached);
+                if (ok) setAttached([]);
+                return ok;
+              }}
+            />
+          )}
+        </div>
       </div>
     );
   }
 
-  const body = bodyOf(docText(), section);
   return (
     <div className={`think think-home${dropOver ? " think-drop" : ""}`} {...dropProps()}>
-      <h2
-        className="think-section"
-        // The heading is the section's name: edit it here as on the page.
-        contentEditable={
-          writable && section.headingRange && docPath !== FOLDER_DOC ? "plaintext-only" : false
-        }
-        suppressContentEditableWarning
-        spellCheck={false}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            e.currentTarget.blur();
+      {nameEditing ? (
+        <h2
+          className="think-section"
+          // The heading is the section's name: edit it here as on the page, its Markdown as typed.
+          contentEditable="plaintext-only"
+          suppressContentEditableWarning
+          spellCheck={false}
+          ref={(el) => {
+            if (!el || el === document.activeElement) return;
+            el.focus();
+            // The caret at the end, as a click past the words would leave it.
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            range.collapse(false);
+            const sel = window.getSelection();
+            sel?.removeAllRanges();
+            sel?.addRange(range);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+            if (e.key === "Escape") {
+              e.currentTarget.textContent = section.path.at(-1) ?? "";
+              e.currentTarget.blur();
+            }
+          }}
+          onBlur={(e) => {
+            const name = e.currentTarget.textContent.replace(/\s+/g, " ").trim();
+            setNameEditing(false);
+            const main = page();
+            if (!name || !main || !docPath || name === section.path.at(-1)) return;
+            renameSection(main, docPath.split("/").pop() ?? docPath, section, name);
+          }}
+        >
+          {section.path.at(-1)}
+        </h2>
+      ) : (
+        <h2
+          className="think-section"
+          // Shown with its Markdown as marks; a click opens it to edit where it can be.
+          onClick={() => {
+            if (writable && section.headingRange && docPath !== FOLDER_DOC) setNameEditing(true);
+          }}
+          style={
+            writable && section.headingRange && docPath !== FOLDER_DOC
+              ? { cursor: "text" }
+              : undefined
           }
-          if (e.key === "Escape") {
-            e.currentTarget.textContent = section.path.at(-1) ?? "";
-            e.currentTarget.blur();
-          }
-        }}
-        onBlur={(e) => {
-          const name = e.currentTarget.textContent.replace(/\s+/g, " ").trim();
-          const main = page();
-          if (!name || !main || !docPath) {
-            e.currentTarget.textContent = section.path.at(-1) ?? "";
-            return;
-          }
-          renameSection(main, docPath.split("/").pop() ?? docPath, section, name);
-        }}
-      >
-        {section.path.at(-1)}
-      </h2>
-      {SHOW_SECTION_TEXT ? (
+        >
+          {inlineRuns(section.path.at(-1) ?? "").map((r, i) => (
+            <span key={i} className={r.marks.map((m) => `md-${m}`).join(" ") || undefined}>
+              {r.text}
+            </span>
+          ))}
+        </h2>
+      )}
+      {/* A section's text is on the page, and in the card that opens over its box on the map. */}
+      {/* What agents follow here first (feedback 2026-11-20 #11-18): no wrapper to open. */}
+      {findings.length > 0 ? (
+        <details className="think-inputs think-follows" open>
+          <summary className="think-subhead">Decided here · agents follow these</summary>
+          <ul>
+            {[...findings]
+              .sort((a, b) => Number(b.by === "person") - Number(a.by === "person"))
+              .map((f) => (
+                <li key={f.id}>
+                  <span
+                    className="truncate"
+                    title={
+                      f.by === "person"
+                        ? `${f.who ?? "Someone"}${f.at ? `, ${new Date(f.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : ""}: “${f.quote ?? f.claim}”${f.instead ? `\nInstead of: ${f.instead}` : ""}${f.until ? `\nUntil: ${f.until}` : ""}`
+                        : f.source
+                          ? `${f.claim} (${f.source})`
+                          : f.claim
+                    }
+                  >
+                    {f.by === "person" ? <span className="think-decided-tag">Decided</span> : null}
+                    {f.claim}
+                    {f.by === "person" && f.who ? <span className="quiet"> · {f.who}</span> : null}
+                  </span>
+                  {f.disputed ? (
+                    <span className="think-lapsed" role="group" aria-label="Disagrees">
+                      <span className="think-lapsed-why">
+                        Disagrees with “{f.disputed.claim}”
+                        {f.disputed.who ? ` (${f.disputed.who})` : ""}: neither holds until someone
+                        picks
+                      </span>
+                      {writable ? (
+                        <button
+                          type="button"
+                          className="think-more"
+                          title="Keep this one; the other is dropped, and history keeps both"
+                          onClick={() => {
+                            const other = f.disputed;
+                            if (!other) return;
+                            setFindings((all) =>
+                              all
+                                .filter((x) => x.id !== other.id)
+                                .map((x) => (x.id === f.id ? { ...x, disputed: null } : x)),
+                            );
+                            void (other.thread
+                              ? anur.call("finding:decide", {
+                                  thread: other.thread,
+                                  id: other.id,
+                                  status: "dropped",
+                                })
+                              : anur.call("decision:revise", {
+                                  thread: "",
+                                  home: other.home ?? "",
+                                  id: other.id,
+                                  action: "drop",
+                                }));
+                          }}
+                        >
+                          Keep this one
+                        </button>
+                      ) : null}
+                    </span>
+                  ) : null}
+                  {f.lapsed ? (
+                    <span className="think-lapsed" role="group" aria-label="Needs a look">
+                      <span className="think-lapsed-why">
+                        Needs a look:{" "}
+                        {f.lapsed === "until"
+                          ? `"until ${f.until ?? ""}" has passed, so new chats don't follow it`
+                          : `it was on ${f.section}`}
+                      </span>
+                      {writable ? (
+                        <>
+                          <button
+                            type="button"
+                            className="think-more"
+                            title={
+                              f.lapsed === "until"
+                                ? "Keep it, with no end date"
+                                : "Keep it for this whole doc"
+                            }
+                            onClick={() => {
+                              setFindings((all) =>
+                                all.map((x) => (x.id === f.id ? { ...x, lapsed: null } : x)),
+                              );
+                              void anur.call("decision:revise", {
+                                thread: f.thread,
+                                ...(f.home !== undefined ? { home: f.home } : {}),
+                                id: f.id,
+                                action: f.lapsed === "until" ? "keep" : "doc",
+                              });
+                            }}
+                          >
+                            {f.lapsed === "until" ? "Keep" : "Keep for the doc"}
+                          </button>
+                        </>
+                      ) : null}
+                    </span>
+                  ) : null}
+                  {writable ? (
+                    <button
+                      type="button"
+                      className="think-more think-follows-undo"
+                      title="Undo: new chats stop following it"
+                      onClick={() => {
+                        setFindings((all) => all.filter((x) => x.id !== f.id));
+                        // One only committed, as a teammate's, is dropped where it's kept.
+                        void (f.thread
+                          ? anur.call("finding:decide", {
+                              thread: f.thread,
+                              id: f.id,
+                              status: "dropped",
+                            })
+                          : anur.call("decision:revise", {
+                              thread: "",
+                              home: f.home ?? "",
+                              id: f.id,
+                              action: "drop",
+                            }));
+                      }}
+                    >
+                      Undo
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+          </ul>
+        </details>
+      ) : null}
+      {here.length === 0 && loading ? (
+        <h3 className="think-subhead think-loading">Loading chats…</h3>
+      ) : here.length === 0 ? null : (
+        <GroupedThreads threads={here} stateOf={stateOf} onOpen={setOpen} />
+      )}
+      {closedHere.length > 0 ? (
         <>
-          <div className={`think-text${showText ? " open" : ""}`}>
-            {docPath && page() ? (
-              <SectionEditor
-                key={`${section.path.join("\u0000")}#${String(section.ordinal)}`}
-                page={page}
-                docPath={docPath}
-                section={section}
-                editable={writable}
-              />
-            ) : body ? (
-              <Markdown text={body} />
-            ) : (
-              <p className="quiet">No text yet.</p>
-            )}
-          </div>
-          {body.split("\n").length > 6 || body.length > 400 ? (
+          <button
+            type="button"
+            className="think-more think-closed-toggle"
+            aria-expanded={showClosed}
+            onClick={() => {
+              setShowClosed((v) => !v);
+            }}
+          >
+            {showClosed ? "Hide closed" : `Show closed (${String(closedHere.length)})`}
+          </button>
+          {showClosed ? <ThreadList threads={closedHere} onOpen={setOpen} /> : null}
+        </>
+      ) : null}
+      {underBox.length > 0 ? (
+        <section className="think-under" aria-label={`Chats under this ${part}`}>
+          <h3 className="think-subhead">Under this {part}</h3>
+          <ThreadList
+            threads={allUnder ? underBox : underBox.slice(0, UNDER_SHOWN)}
+            onOpen={setOpen}
+            showSection
+          />
+          {!allUnder && underBox.length > UNDER_SHOWN ? (
             <button
               type="button"
               className="think-more"
               onClick={() => {
-                setShowText((s) => !s);
+                setAllUnder(true);
               }}
             >
-              {showText ? "Show less" : "Show all its text"}
+              Show {String(underBox.length - UNDER_SHOWN)} more
             </button>
           ) : null}
-        </>
+        </section>
       ) : null}
-      <SectionFooter>
-        {features.links && (links.out.length > 0 || links.into.length > 0) ? (
+      {/* What this box is built from, below its threads. */}
+      <div className="think-about">
+        {inputs.length > 0 ? (
+          <details className="think-inputs">
+            <summary
+              className="think-subhead"
+              title="What chats here read; new chats here get them too"
+            >
+              Sources ({String(inputs.length)})
+            </summary>
+            <ul>
+              {inputs.map((i) => (
+                <li key={i.id}>
+                  <span className="think-input-source">{i.source}</span>
+                  <span className="truncate" title={i.label}>
+                    {i.label}
+                  </span>
+                  {i.trust === "untrusted" ? <span className="quiet">untrusted</span> : null}
+                  {i.local ? (
+                    <span
+                      className="quiet"
+                      title="Read from outside the folder: its content stays on the device that read it, and never goes into .anur/ or git"
+                    >
+                      kept local
+                    </span>
+                  ) : null}
+                  {writable ? (
+                    <button
+                      type="button"
+                      className="think-input-remove"
+                      aria-label={`Remove ${i.label}`}
+                      title="Remove: new chats won't receive it"
+                      onClick={() => {
+                        setInputs((all) => all.filter((x) => x.id !== i.id));
+                        void anur.call("inputs:remove", {
+                          path: docPath,
+                          text: docText(),
+                          thread: i.thread,
+                          input: i.id,
+                        });
+                      }}
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {docPath && docPath !== FOLDER_DOC && features.history ? (
+          <SectionHistory
+            key={sectionKey}
+            part={part}
+            docPath={docPath}
+            docText={docText}
+            section={section}
+            writable={writable}
+            onThread={(id) => {
+              setOpen(id);
+            }}
+          />
+        ) : null}
+        {/* Who links here, as one line that opens; the links in its text are on the page and map. */}
+        {features.links ? (
           <div className="think-links">
-            {links.out.length > 0 ? (
-              <>
-                <div className="think-subhead">Links</div>
-                <p className="quiet think-inputs-note">A new thread here reads these too.</p>
-                <ul>
-                  {links.out.map((l) => (
-                    <li key={`${l.doc ?? l.written}#${l.heading ?? ""}`}>
-                      {l.doc ? (
-                        <button
-                          type="button"
-                          className="think-link"
-                          onClick={() => {
-                            window.dispatchEvent(
-                              new CustomEvent("anur:open-path", {
-                                detail: { path: l.doc, heading: l.heading },
-                              }),
-                            );
-                          }}
-                        >
-                          {linkLabel(l.doc, l.heading)}
-                        </button>
-                      ) : (
-                        <span
-                          className="think-link-broken"
-                          title="No doc by that name in the folder"
-                        >
-                          {l.written} · no such doc
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
             {links.into.length > 0 ? (
               <details className="think-linked-from">
-                <summary className="think-subhead">
-                  Linked from ({String(links.into.length)})
-                </summary>
+                <summary className="think-subhead">{linkedFromLabel(links.into, view)}</summary>
                 <ul>
                   {links.into.map((l) => (
                     <li key={`${l.doc}#${l.path.join(">")}`}>
@@ -2662,225 +2516,8 @@ export function Think({
             ) : null}
           </div>
         ) : null}
-        {docPath && docPath !== FOLDER_DOC && features.history ? (
-          <SectionHistory
-            key={sectionKey}
-            docPath={docPath}
-            docText={docText}
-            section={section}
-            writable={writable}
-            onThread={(id) => {
-              setOpen(id);
-            }}
-          />
-        ) : null}
-        {findings.length > 0 ? (
-          <details className="think-inputs" open>
-            <summary className="think-subhead">
-              {findings.some((f) => f.by === "person") ? "Decided and found" : "Findings"} (
-              {String(findings.length)})
-            </summary>
-            <p className="quiet think-inputs-note">
-              Kept from earlier threads; new threads here follow them.
-            </p>
-            <ul>
-              {[...findings]
-                .sort((a, b) => Number(b.by === "person") - Number(a.by === "person"))
-                .map((f) => (
-                  <li key={f.id}>
-                    <span
-                      className="truncate"
-                      title={
-                        f.by === "person"
-                          ? `${f.who ?? "Someone"}${f.at ? `, ${new Date(f.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : ""}: “${f.quote ?? f.claim}”${f.instead ? `\nInstead of: ${f.instead}` : ""}${f.until ? `\nUntil: ${f.until}` : ""}`
-                          : f.source
-                            ? `${f.claim} (${f.source})`
-                            : f.claim
-                      }
-                    >
-                      {f.by === "person" ? (
-                        <span className="think-decided-tag">Decided</span>
-                      ) : null}
-                      {f.claim}
-                      {f.by === "person" && f.who ? (
-                        <span className="quiet"> · {f.who}</span>
-                      ) : null}
-                    </span>
-                    {f.disputed ? (
-                      <span className="think-lapsed" role="group" aria-label="Disagrees">
-                        <span className="think-lapsed-why">
-                          Disagrees with “{f.disputed.claim}”
-                          {f.disputed.who ? ` (${f.disputed.who})` : ""}: neither holds until
-                          someone picks
-                        </span>
-                        {writable ? (
-                          <button
-                            type="button"
-                            className="think-more"
-                            title="Keep this one; the other is dropped, and history keeps both"
-                            onClick={() => {
-                              const other = f.disputed;
-                              if (!other) return;
-                              setFindings((all) =>
-                                all
-                                  .filter((x) => x.id !== other.id)
-                                  .map((x) => (x.id === f.id ? { ...x, disputed: null } : x)),
-                              );
-                              void (other.thread
-                                ? anur.call("finding:decide", {
-                                    thread: other.thread,
-                                    id: other.id,
-                                    status: "dropped",
-                                  })
-                                : anur.call("decision:revise", {
-                                    thread: "",
-                                    home: other.home ?? "",
-                                    id: other.id,
-                                    action: "drop",
-                                  }));
-                            }}
-                          >
-                            Keep this one
-                          </button>
-                        ) : null}
-                      </span>
-                    ) : null}
-                    {f.lapsed ? (
-                      <span className="think-lapsed" role="group" aria-label="Needs a look">
-                        <span className="think-lapsed-why">
-                          Needs a look:{" "}
-                          {f.lapsed === "until"
-                            ? `"until ${f.until ?? ""}" has passed, so new threads don't follow it`
-                            : `it was on ${f.section}`}
-                        </span>
-                        {writable ? (
-                          <>
-                            <button
-                              type="button"
-                              className="think-more"
-                              title={
-                                f.lapsed === "until"
-                                  ? "Keep it, with no end date"
-                                  : "Keep it for this whole doc"
-                              }
-                              onClick={() => {
-                                setFindings((all) =>
-                                  all.map((x) => (x.id === f.id ? { ...x, lapsed: null } : x)),
-                                );
-                                void anur.call("decision:revise", {
-                                  thread: f.thread,
-                                  ...(f.home !== undefined ? { home: f.home } : {}),
-                                  id: f.id,
-                                  action: f.lapsed === "until" ? "keep" : "doc",
-                                });
-                              }}
-                            >
-                              {f.lapsed === "until" ? "Keep" : "Keep for the doc"}
-                            </button>
-                          </>
-                        ) : null}
-                      </span>
-                    ) : null}
-                    {writable ? (
-                      <button
-                        type="button"
-                        className="think-input-remove"
-                        aria-label="Drop this finding"
-                        title="Drop: new threads won't receive it"
-                        onClick={() => {
-                          setFindings((all) => all.filter((x) => x.id !== f.id));
-                          // One only committed, as a teammate's, is dropped where it's kept.
-                          void (f.thread
-                            ? anur.call("finding:decide", {
-                                thread: f.thread,
-                                id: f.id,
-                                status: "dropped",
-                              })
-                            : anur.call("decision:revise", {
-                                thread: "",
-                                home: f.home ?? "",
-                                id: f.id,
-                                action: "drop",
-                              }));
-                        }}
-                      >
-                        ×
-                      </button>
-                    ) : null}
-                  </li>
-                ))}
-            </ul>
-          </details>
-        ) : null}
-        {inputs.length > 0 || writable ? (
-          <details className="think-inputs">
-            <summary className="think-subhead">Inputs ({String(inputs.length)})</summary>
-            <p className="quiet think-inputs-note">
-              What threads here work from: what they picked up, the files you attached and the links
-              you wrote. New threads here and below read them too.
-            </p>
-            <ul>
-              {inputs.map((i) => (
-                <li key={i.id}>
-                  <span className="think-input-source">{i.source}</span>
-                  <span className="truncate" title={i.label}>
-                    {i.label}
-                  </span>
-                  {i.trust === "untrusted" ? <span className="quiet">untrusted</span> : null}
-                  {i.local ? (
-                    <span
-                      className="quiet"
-                      title="Read from outside the folder: its content stays on the device that read it, and never goes into .anur/ or git"
-                    >
-                      kept local
-                    </span>
-                  ) : null}
-                  {writable ? (
-                    <button
-                      type="button"
-                      className="think-input-remove"
-                      aria-label={`Remove ${i.label}`}
-                      title="Remove: new threads won't receive it"
-                      onClick={() => {
-                        setInputs((all) => all.filter((x) => x.id !== i.id));
-                        void anur.call("inputs:remove", {
-                          path: docPath,
-                          text: docText(),
-                          thread: i.thread,
-                          input: i.id,
-                        });
-                      }}
-                    >
-                      ×
-                    </button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
         {extra}
-      </SectionFooter>
-      {here.length === 0 && loading ? (
-        <h3 className="think-subhead think-loading">Loading threads…</h3>
-      ) : here.length === 0 ? null : (
-        <GroupedThreads threads={here} stateOf={stateOf} onOpen={setOpen} />
-      )}
-      {closedHere.length > 0 ? (
-        <>
-          <button
-            type="button"
-            className="think-more think-closed-toggle"
-            aria-expanded={showClosed}
-            onClick={() => {
-              setShowClosed((v) => !v);
-            }}
-          >
-            {showClosed ? "Hide closed" : `Show closed (${String(closedHere.length)})`}
-          </button>
-          {showClosed ? <ThreadList threads={closedHere} onOpen={setOpen} /> : null}
-        </>
-      ) : null}
+      </div>
       <Disagreements
         findings={findings}
         writable={writable}
@@ -2905,39 +2542,6 @@ export function Think({
           hide={new Set([...here, ...closedHere].map((t) => t.id))}
           docPath={docPath}
         />
-      ) : !scope && elsewhere.length > 0 ? (
-        <details className="think-elsewhere">
-          <summary className="think-subhead">
-            Other threads in this doc ({String(elsewhere.length)})
-            {elsewhere.some((t) => stateOf(t) === "needs-you") ? (
-              <span className="think-needs-dot" aria-label="Some need you" />
-            ) : null}
-          </summary>
-          {[...new Set(elsewhere.map((t) => t.path?.join(" > ") ?? "A section that's gone"))].map(
-            (where) => (
-              <div key={where} className="think-elsewhere-group">
-                <div className="think-elsewhere-where">{where.split(" > ").at(-1)}</div>
-                <ThreadList
-                  threads={elsewhere.filter(
-                    (t) => (t.path?.join(" > ") ?? "A section that's gone") === where,
-                  )}
-                  onOpen={setOpen}
-                />
-              </div>
-            ),
-          )}
-        </details>
-      ) : null}
-      {docPath ? (
-        <Orphans
-          docPath={docPath}
-          docText={docText}
-          threads={threads}
-          sections={tree.sections}
-          writable={writable}
-          onOpen={setOpen}
-          onChanged={reload}
-        />
       ) : null}
       <div className="think-foot">
         {/* No agent on: only the way to turn one on, below. */}
@@ -2953,22 +2557,22 @@ export function Think({
             <button
               type="button"
               className="think-more"
-              title={`The agent does what this ${noun} describes, with its own tools, in the mode picked below${buildMode ? ` (${buildMode})` : ""}: Plan shows its plan first, Auto acts at once`}
+              title={`${EXECUTE_TIP}, in the mode picked below${buildMode ? ` (${buildMode})` : ""}`}
               onClick={() => {
-                void start("-", "build");
+                build();
               }}
             >
-              Build this {noun}
+              {PURPOSE.build}
             </button>
             <button
               type="button"
               className="think-more"
-              title="The agent tests each claim here against what the section links or names, changing nothing"
+              title={FACT_TIP}
               onClick={() => {
                 void start("-", "check");
               }}
             >
-              Check this {noun}
+              {PURPOSE.check}
             </button>
           </div>
         ) : null}
@@ -2984,19 +2588,21 @@ export function Think({
           ? null
           : (signedOut(newAgent) ?? (
               <Composer
+                key={`new:${docPath}#${section.path.join(" › ")}`}
+                draftKey={`new:${space}:${docPath}#${section.path.join(" › ")}`}
                 placeholder={
                   !writable
-                    ? "Threads need a folder Anur can write to"
+                    ? "Chats need a folder Anur can write to"
                     : scope?.value === "folder"
                       ? `Ask about everything in ${scope.folderName}…`
                       : scope?.value === "doc" || section.index === 0
-                        ? "Ask about this doc…"
-                        : `Ask about this ${noun}…`
+                        ? `Ask about ${section.path[0] ?? "this doc"}…`
+                        : `Ask about ${section.path.at(-1) ?? `this ${noun}`}…`
                 }
                 chip={
                   scope ? <ScopeChip scope={scope} section={section} disabled={!!branch} /> : null
                 }
-                sendLabel="Start thread"
+                sendLabel="Start chat"
                 {...composerAttach}
                 pickers={
                   <>
@@ -3034,1585 +2640,8 @@ export function Think({
   );
 }
 
-type Orphan = {
-  id: string;
-  path: string[];
-  threads: { id: string; title: string }[];
-  history: boolean;
-  suggestion: { index: number; path: string[] } | null;
-};
-
-/**
- * Orphaned (11.1, 11.2): sections whose heading is gone, with what was
- * behind them. Reattach moves their threads and history to a live section;
- * Delete removes them at once.
- */
-function Orphans({
-  docPath,
-  docText,
-  threads,
-  sections,
-  writable,
-  onOpen,
-  onChanged,
-}: {
-  docPath: string;
-  docText: () => string;
-  threads: ThreadView[];
-  sections: { path: string[] }[];
-  writable: boolean;
-  onOpen: (id: string) => void;
-  onChanged: () => void;
-}) {
-  const [orphans, setOrphans] = useState<Orphan[]>([]);
-  /** The section picker, open on an orphan: its pick so far, -1 for none yet. */
-  const [picking, setPicking] = useState<Record<string, number | undefined>>({});
-  const [error, setError] = useState<string | null>(null);
-  const [n, setN] = useState(0);
-  // Read again when the doc's threads or headings change.
-  const key = `${threads.map((t) => `${t.id}:${t.path?.join("/") ?? "-"}`).join(",")}|${sections
-    .map((s) => s.path.join("/"))
-    .join(",")}`;
-  const text = useRef(docText);
-  text.current = docText;
-  useEffect(() => {
-    let current = true;
-    const t = window.setTimeout(() => {
-      void anur.call("orphans:list", { path: docPath, text: text.current() }).then((r) => {
-        if (current) setOrphans(r.orphans);
-      });
-    }, 300);
-    return () => {
-      current = false;
-      window.clearTimeout(t);
-    };
-  }, [docPath, key, n]);
-  if (orphans.length === 0) return null;
-  const done = () => {
-    setN((x) => x + 1);
-    onChanged();
-  };
-  const reattach = (o: Orphan, index: number) => {
-    const target = sections[index];
-    if (!target) return;
-    setError(null);
-    void anur
-      .call("orphans:reattach", {
-        path: docPath,
-        text: text.current(),
-        orphan: o.id,
-        section: { index, path: target.path },
-      })
-      .then((r) => {
-        if (r.kind === "refused") setError(r.reason);
-        setPicking((p) => ({ ...p, [o.id]: undefined }));
-        done();
-      });
-  };
-  const remove = (o: Orphan) => {
-    const what =
-      o.threads.length > 0
-        ? `its ${o.threads.length === 1 ? "thread" : `${String(o.threads.length)} threads`}, their proposed edits, its inputs and its history`
-        : "its history";
-    if (
-      !window.confirm(
-        `Delete what was behind “${o.path.at(-1) ?? "Untitled"}”: ${what}? This can't be undone.`,
-      )
-    )
-      return;
-    setError(null);
-    void anur
-      .call("orphans:delete", { path: docPath, text: text.current(), orphan: o.id })
-      .then(done);
-  };
-  return (
-    <details className="think-elsewhere think-orphans">
-      <summary className="think-subhead">Orphaned ({String(orphans.length)})</summary>
-      <p className="quiet think-orphans-why">Headings that are gone, with what was behind them.</p>
-      {error ? <p className="think-error">{error}</p> : null}
-      {orphans.map((o) => {
-        const views = o.threads.flatMap((x) => threads.filter((t) => t.id === x.id));
-        const choice = picking[o.id];
-        const suggested = o.suggestion ? sections[o.suggestion.index] : undefined;
-        return (
-          <div key={o.id} className="think-elsewhere-group think-orphan">
-            <div className="think-orphan-head">
-              <span className="think-orphan-gone">{o.path.at(-1) ?? "Untitled"}</span>
-              {suggested && choice === undefined ? (
-                <span className="quiet"> → {suggested.path.at(-1) ?? "Untitled"}?</span>
-              ) : null}
-            </div>
-            {views.length > 0 ? (
-              <ThreadList threads={views} onOpen={onOpen} />
-            ) : (
-              <p className="quiet">{o.history ? "Its history only" : "Nothing behind it"}</p>
-            )}
-            {!writable ? null : choice === undefined ? (
-              <div className="think-orphan-actions">
-                {suggested && o.suggestion ? (
-                  <button
-                    type="button"
-                    className="think-more"
-                    onClick={() => {
-                      if (o.suggestion) reattach(o, o.suggestion.index);
-                    }}
-                  >
-                    Reattach to {suggested.path.at(-1) ?? "Untitled"}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="think-more"
-                  onClick={() => {
-                    setPicking((p) => ({ ...p, [o.id]: -1 }));
-                  }}
-                >
-                  {suggested ? "Other section…" : "Reattach to…"}
-                </button>
-                <button
-                  type="button"
-                  className="think-more danger"
-                  onClick={() => {
-                    remove(o);
-                  }}
-                >
-                  Delete
-                </button>
-              </div>
-            ) : (
-              <div className="think-orphan-actions">
-                <select
-                  aria-label="Section to reattach to"
-                  value={choice}
-                  onChange={(e) => {
-                    setPicking((p) => ({ ...p, [o.id]: Number(e.target.value) }));
-                  }}
-                >
-                  <option value={-1}>Pick a section…</option>
-                  {sections.map((s, i) => (
-                    <option key={s.path.join("/")} value={i}>
-                      {"  ".repeat(Math.max(0, s.path.length - 1))}
-                      {s.path.at(-1) ?? "Untitled"}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="think-more"
-                  disabled={choice < 0}
-                  onClick={() => {
-                    reattach(o, choice);
-                  }}
-                >
-                  Reattach
-                </button>
-                <button
-                  type="button"
-                  className="think-more quiet-action"
-                  onClick={() => {
-                    setPicking((p) => ({ ...p, [o.id]: undefined }));
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </details>
-  );
-}
-
-/** While a turn runs: the agent's mark, what it's doing, and for how long, as Claude shows it. */
-function Working({
-  agent,
-  since,
-  doing,
-}: {
-  agent: AgentId;
-  since: number | null;
-  doing: string | null;
-}) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = window.setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-    return () => {
-      window.clearInterval(t);
-    };
-  }, []);
-  const secs = since ? Math.max(0, Math.round((now - since) / 1000)) : 0;
-  const took =
-    secs < 60 ? `${String(secs)}s` : `${String(Math.floor(secs / 60))}m ${String(secs % 60)}s`;
-  return (
-    <div className="think-working" role="status">
-      <span className="think-working-mark">
-        <AgentMark agent={agent} />
-      </span>
-      <span className="think-working-what">{doing ?? "Thinking…"}</span>
-      <span className="think-working-time">{took}</span>
-    </div>
-  );
-}
-
-/** The step the agent is on now: its last tool call this turn, if that's still running. */
-function runningStep(items: ThreadItem[]): string | null {
-  const last = items.at(-1);
-  return last?.kind === "tool" &&
-    !/^(completed|failed)$/.test(last.status) &&
-    !HOUSEKEEPING.test(last.title)
-    ? doingOf(last.title)
-    : null;
-}
-
-type ToolItem = Extract<ThreadItem, { kind: "tool" }>;
-
-/**
- * The thread's items, with each run of two or more tool calls gathered into
- * one fold, as Claude's apps show them: the steps are there, a click away.
- */
-/** "Claude · Opus 5.5": the agent, and its model when the session has said. */
-function whoLabel(agent: AgentId, options: SessionOption[]): string {
-  const model = options.find((o) => o.id === "model");
-  const name = model?.choices.find((c) => c.value === model.current)?.name;
-  return name ? `${AGENT_SHORT[agent]} · ${name}` : AGENT_SHORT[agent];
-}
-
-/** Open a file a thread used: a doc or an image in Anur, anything else in its own app. */
-function openFile(rel: string) {
-  if (/\.(md|markdown)$/i.test(rel) || /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(rel))
-    window.dispatchEvent(new CustomEvent("anur:open-path", { detail: { path: rel } }));
-  else void anur.call("doc:reveal", { path: rel, how: "default-app" });
-}
-
-/** A file as a card: its type, its name; a folder says so (10.4). */
-function FileCard({
-  path,
-  onOpen,
-  onRemove,
-}: {
-  path: string;
-  onOpen?: () => void;
-  onRemove?: () => void;
-}) {
-  const name = path.split("/").pop() ?? path;
-  const ext = /\.([a-z0-9]{1,5})$/i.exec(name)?.[1]?.toUpperCase() ?? "";
-  return (
-    <span className="file-card" title={path}>
-      <span className={`file-card-type${ext ? "" : " folder"}`} aria-hidden="true">
-        {ext || (
-          <svg width="14" height="14" viewBox="0 0 16 16">
-            <path
-              d="M1.75 4.25a1 1 0 0 1 1-1h3.1l1.4 1.5h5.99a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.4"
-            />
-          </svg>
-        )}
-      </span>
-      {onOpen ? (
-        <button type="button" className="file-card-name truncate" onClick={onOpen}>
-          {name}
-        </button>
-      ) : (
-        <span className="file-card-name truncate">{name}</span>
-      )}
-      {onRemove ? (
-        <button
-          type="button"
-          className="file-card-x"
-          aria-label={`Remove ${name}`}
-          onClick={onRemove}
-        >
-          ×
-        </button>
-      ) : null}
-    </span>
-  );
-}
-
-/** An agent's reply: who answered (on the first of a turn), the text, and its actions on hover. */
-function AgentReply({
-  text,
-  who,
-  onBranch,
-  onUse,
-  after = null,
-}: {
-  text: string;
-  who: { agent: AgentId; label: string } | null;
-  onBranch: (() => void) | null;
-  onUse: (() => void) | null;
-  /** Under the reply's actions: what this answer made, when its cards follow (answer first). */
-  after?: React.ReactNode;
-}) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="think-reply">
-      {who ? (
-        <div className="think-who">
-          <AgentMark agent={who.agent} />
-          {who.label}
-        </div>
-      ) : null}
-      {/* Always whole, as in Claude chat: a reply grows on screen as it streams. */}
-      <div className="think-message agent">
-        <Markdown text={text} />
-      </div>
-      <div className="think-reply-actions">
-        <button
-          type="button"
-          aria-label={copied ? "Copied" : "Copy"}
-          title={copied ? "Copied" : "Copy"}
-          onClick={() => {
-            void anur.call("clipboard:write", { text }).then(() => {
-              setCopied(true);
-              setTimeout(() => {
-                setCopied(false);
-              }, 1500);
-            });
-          }}
-        >
-          <Icon name={copied ? "copied" : "copy"} />
-        </button>
-        {onBranch ? (
-          <button
-            type="button"
-            aria-label="Branch from here"
-            title="Branch from here: a new thread that knows this chat up to this reply"
-            onClick={onBranch}
-          >
-            <Icon name="branch" />
-          </button>
-        ) : null}
-        {onUse ? (
-          <button
-            type="button"
-            aria-label="Use in doc"
-            title="Use in doc: add this reply at the end of the thread's section; ⌘Z takes it back"
-            onClick={onUse}
-          >
-            <Icon name="use" />
-          </button>
-        ) : null}
-      </div>
-      {after}
-    </div>
-  );
-}
-
-/** Anur's own bookkeeping, never shown as the agent's work. */
-// Steps a person never needs, and steps a card in the chat already stands for.
-const HOUSEKEEPING =
-  /^(mcp__anur__anur_(name_thread|list_inputs|propose_finding|offer_options|report_check)|ToolSearch)\b/;
-
-type Folded = { item: ThreadItem; i: number; steps: ToolItem[] | null; leads?: boolean };
-
-function foldSteps(items: ThreadItem[], busy?: boolean): Folded[] {
-  const out: Folded[] = [];
-  let run: ToolItem[] = [];
-  let start = 0;
-  const flush = () => {
-    const [first] = run;
-    if (run.length === 1 && first) out.push({ item: first, i: start, steps: null });
-    else if (first) out.push({ item: first, i: start, steps: run });
-    run = [];
-  };
-  items.forEach((item, i) => {
-    if (item.kind === "tool" && HOUSEKEEPING.test(item.title)) return;
-    if (item.kind === "tool") {
-      if (run.length === 0) start = i;
-      run.push(item);
-      return;
-    }
-    flush();
-    out.push({ item, i, steps: null });
-  });
-  flush();
-  return busy === undefined ? out : answerFirst(out, busy);
-}
-
-const CARD_KINDS = new Set(["finding", "options"]);
-
-/**
- * A finished turn's reply leads it: the agent writes its answer last, after
- * the findings and options it made on the way, but a person reads the
- * answer first. The reply moves above the turn's first card, and the cards
- * follow under "From this answer". A running turn stays in the order it
- * arrives.
- */
-function answerFirst(entries: Folded[], busy: boolean): Folded[] {
-  const out: Folded[] = [];
-  let turn: Folded[] = [];
-  const flushTurn = (last: boolean) => {
-    const reply = turn.findLastIndex((e) => e.item.kind === "message" && e.item.role === "agent");
-    const card = turn.findIndex((e) => CARD_KINDS.has(e.item.kind));
-    const at = reply >= 0 ? turn[reply] : undefined;
-    if (at && card >= 0 && card < reply && !(last && busy)) {
-      turn.splice(reply, 1);
-      turn.splice(card, 0, { ...at, leads: true });
-    }
-    out.push(...turn);
-    turn = [];
-  };
-  for (const e of entries) {
-    if (e.item.kind === "message" && e.item.role === "person") flushTurn(false);
-    turn.push(e);
-  }
-  flushTurn(true);
-  return out;
-}
-
-/** A run of tool calls as one line: how many, and what the last few did; open for all of them. */
-function StepsFold({ steps, running }: { steps: ToolItem[]; running: boolean }) {
-  // A doc edit Anur sent to the working copy "fails" first, then runs there: not a failure.
-  const redirected = (t: ToolItem) =>
-    t.status === "failed" &&
-    steps.some((x) => {
-      const m = /^(\w+) (.+)$/.exec(t.title);
-      return m !== null && x.title === `${m[1] ?? ""} working copy of ${m[2] ?? ""}`;
-    });
-  // While running, the step under way; after, what the run did. A step that
-  // failed shows ×, opened: the agent usually recovers, so the summary doesn't say so.
-  const last = running
-    ? toolLabel(steps.at(-1)?.title ?? "")
-    : stepsSummary(steps.filter((t) => !redirected(t)));
-  return (
-    <details className="think-steps">
-      <summary>
-        <span className="think-steps-count">
-          {String(steps.filter((t) => !redirected(t)).length)} steps{running ? " so far" : ""}
-        </span>
-        <span className="think-steps-last truncate">{last}</span>
-      </summary>
-      <div className="think-steps-list">
-        {steps.map((t) =>
-          redirected(t) ? null : (
-            <div key={t.toolUse} className={`think-tool ${t.status}`} title={t.title}>
-              {t.status === "failed" ? "× " : ""}
-              {serviceOf(t.title) ? <ServiceIcon service={serviceOf(t.title)} /> : null}
-              {toolLabel(t.title)}
-            </div>
-          ),
-        )}
-      </div>
-    </details>
-  );
-}
-
-const VERDICT: Record<"holds" | "wrong" | "unsupported" | "missing", string> = {
-  holds: "Holds",
-  wrong: "Wrong",
-  unsupported: "Unsupported",
-  missing: "Missing",
-};
-
-/** A check's report: each claim with what it was tested against. */
-function CheckCard({
-  claims,
-  corrected,
-  onKeep,
-}: {
-  /** Keep what a wrong or missing claim's source says as a finding (16.2). */
-  onKeep: ((claim: string, source: string | null) => void) | null;
-  claims: {
-    claim: string;
-    verdict: keyof typeof VERDICT;
-    source: string;
-    note: string;
-    about?: "fact" | "wording" | undefined;
-  }[];
-  corrected: boolean;
-}) {
-  const [kept, setKept] = useState<Set<number>>(new Set());
-  // What needs a look first, in this order; what holds folds away.
-  const order = ["wrong", "missing", "unsupported"] as const;
-  const problems = order.flatMap((v) => claims.filter((c) => c.verdict === v));
-  const fine = claims.filter((c) => c.verdict === "holds");
-  const said = order
-    .map((v) => [v, claims.filter((c) => c.verdict === v).length] as const)
-    .filter(([, n]) => n > 0)
-    .map(
-      ([v, n]) =>
-        `${String(n)} ${n === 1 ? "is" : "are"} ${v === "unsupported" ? "unsupported" : v}`,
-    );
-  const row = (c: (typeof claims)[number], i: number) => (
-    <li key={i} className={`think-claim ${c.verdict}`}>
-      <div className="think-claim-line">
-        <span className="think-verdict">{VERDICT[c.verdict]}</span>
-        <span>{c.claim}</span>
-      </div>
-      <div className="quiet think-claim-note">
-        {c.note}{" "}
-        <span className="think-source" title={c.source}>
-          source
-        </span>
-        {/* Only a fact is worth carrying to new threads, not a typo (17.3). */}
-        {onKeep && (c.verdict === "wrong" || c.verdict === "missing") && c.about !== "wording" ? (
-          kept.has(claims.indexOf(c)) ? (
-            <span className="think-kept"> · kept as a finding</span>
-          ) : (
-            <>
-              {" · "}
-              <button
-                type="button"
-                className="think-link"
-                title="New threads on this section will know it, with its source"
-                onClick={() => {
-                  onKeep(c.note, c.source || null);
-                  setKept((k) => new Set(k).add(claims.indexOf(c)));
-                }}
-              >
-                Keep as a finding
-              </button>
-            </>
-          )
-        ) : null}
-      </div>
-    </li>
-  );
-  return (
-    <div className="think-check" role="group" aria-label="Check">
-      <p className="think-check-head">
-        <strong>
-          {problems.length === 0
-            ? `All ${countOf(claims.length, "claim")} hold`
-            : `Of ${countOf(claims.length, "claim")}, ${said.join(", ")}`}
-        </strong>
-      </p>
-      {problems.length > 0 ? <ul>{problems.map(row)}</ul> : null}
-      {fine.length > 0 && problems.length > 0 ? (
-        <details className="think-check-fine">
-          <summary className="quiet">{countOf(fine.length, "claim")} hold</summary>
-          <ul>{fine.map(row)}</ul>
-        </details>
-      ) : null}
-      {corrected ? (
-        <button
-          type="button"
-          className="think-link think-check-fix"
-          onClick={() => {
-            document
-              .querySelector(".think-offer.edit")
-              ?.scrollIntoView({ block: "center", behavior: "smooth" });
-          }}
-        >
-          The corrected text is ready to use, below
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * A finding the agent proposed (16.1): keep it, reworded if needed, or drop
- * it. Kept, it reaches every new thread on this section, with its source.
- */
-function FindingCard({
-  item,
-  thread,
-  writable,
-}: {
-  item: {
-    id: string;
-    claim: string;
-    source: string | null;
-    status: "proposed" | "kept" | "dropped";
-    scope?: Scope | undefined;
-    by?: "person" | undefined;
-    quote?: string | null | undefined;
-    instead?: string | null | undefined;
-    until?: string | null | undefined;
-    who?: string | null | undefined;
-    auto?: boolean | undefined;
-  };
-  thread: string;
-  writable: boolean;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(item.claim);
-  const decide = (status: "kept" | "dropped", claim: string | null = null, scope?: Scope) => {
-    setEditing(false);
-    void anur.call("finding:decide", {
-      thread,
-      id: item.id,
-      status,
-      claim,
-      ...(scope ? { scope } : {}),
-    });
-  };
-  if (item.by === "person") return <DecisionCard item={item} writable={writable} decide={decide} />;
-  if (item.status !== "proposed")
-    return (
-      <div className={`think-finding ${item.status}`} role="status">
-        <span className="think-finding-label">
-          {item.status === "kept" ? "Finding kept" : "Finding dropped"}
-        </span>{" "}
-        {item.claim}
-        {item.source ? <span className="quiet"> · {item.source}</span> : null}
-      </div>
-    );
-  return (
-    <div className="think-finding proposed" role="group" aria-label="Finding">
-      <div className="think-finding-label">Finding</div>
-      {editing ? (
-        <textarea
-          className="think-input think-finding-edit"
-          value={text}
-          rows={2}
-          onChange={(e) => {
-            setText(e.target.value);
-          }}
-        />
-      ) : (
-        <div>{item.claim}</div>
-      )}
-      {item.source ? <div className="quiet think-claim-note">From {item.source}</div> : null}
-      {writable ? (
-        <div className="think-offer-actions">
-          <button
-            type="button"
-            className="think-button primary"
-            title="New threads on this section will know it"
-            onClick={() => {
-              decide("kept", editing && text.trim() !== item.claim ? text : null);
-            }}
-          >
-            Keep
-          </button>
-          {editing ? null : (
-            <button
-              type="button"
-              className="think-more"
-              onClick={() => {
-                setEditing(true);
-              }}
-            >
-              Edit
-            </button>
-          )}
-          <button
-            type="button"
-            className="think-more"
-            onClick={() => {
-              decide("dropped");
-            }}
-          >
-            Drop
-          </button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/** How far a decision reaches (18.3): set from the person's words, never picked here. */
-type Scope = "section" | "doc" | "folder" | "everywhere";
-
-/**
- * A decision a person made, in their words. Settled by itself, it's one
- * quiet line with Undo; when the agent was unsure, or the words were a
- * question, it asks once: keep it for later work, or just this once.
- */
-function DecisionCard({
-  item,
-  writable,
-  decide,
-}: {
-  item: {
-    claim: string;
-    status: "proposed" | "kept" | "dropped";
-    scope?: Scope | undefined;
-    quote?: string | null | undefined;
-    instead?: string | null | undefined;
-    until?: string | null | undefined;
-    who?: string | null | undefined;
-    auto?: boolean | undefined;
-  };
-  writable: boolean;
-  decide: (status: "kept" | "dropped", claim?: string | null, scope?: Scope) => void;
-}) {
-  const said = item.who ? `${item.who}: ` : "";
-  const extra = [
-    item.instead ? `instead of ${item.instead}` : null,
-    item.until ? `until ${item.until}` : null,
-  ].filter(Boolean);
-  if (item.status !== "proposed")
-    return (
-      <div
-        className={`think-decided${item.status === "dropped" ? " undone" : ""}`}
-        role="status"
-        title={item.quote ? `${said}“${item.quote}”` : undefined}
-      >
-        <span className="think-decided-mark" aria-hidden="true">
-          {item.status === "dropped" ? "·" : "✓"}
-        </span>
-        <span>
-          {item.status === "dropped" ? "Not kept: " : "Decided: "}
-          {item.claim}
-          {extra.length ? <span className="quiet"> ({extra.join(", ")})</span> : null}
-          {item.who ? <span className="quiet"> · {item.who}</span> : null}
-        </span>
-        {writable && item.status === "kept" && item.auto ? (
-          <button
-            type="button"
-            className="think-more"
-            title="It won't reach new threads"
-            onClick={() => {
-              decide("dropped");
-            }}
-          >
-            Undo
-          </button>
-        ) : null}
-      </div>
-    );
-  return (
-    <div className="think-finding proposed" role="group" aria-label="Decision">
-      <div className="think-finding-label">Keep this for later work?</div>
-      {item.quote ? (
-        <div className="think-decided-quote">
-          {said}“{item.quote}”
-        </div>
-      ) : null}
-      <div>{item.claim}</div>
-      {extra.length ? <div className="quiet think-claim-note">{extra.join(" · ")}</div> : null}
-      {writable ? (
-        <div className="think-offer-actions">
-          <button
-            type="button"
-            className="think-button primary"
-            title="New threads where it applies will follow it"
-            onClick={() => {
-              decide("kept", null, item.scope);
-            }}
-          >
-            Keep
-          </button>
-          <button
-            type="button"
-            className="think-more"
-            onClick={() => {
-              decide("dropped");
-            }}
-          >
-            Just this once
-          </button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/** The plan an agent wants approved before it acts. */
-function PlanCard({
-  plan,
-  build,
-  options,
-  onPick,
-}: {
-  plan: string;
-  build: boolean;
-  options: Prompt["options"];
-  onPick: (o: Prompt["options"][number]) => void;
-}) {
-  const allow =
-    options.find((o) => o.kind === "allow_once") ?? options.find((o) => o.kind.startsWith("allow"));
-  const reject = options.find((o) => o.kind.startsWith("reject"));
-  return (
-    <div className="think-plan" role="group" aria-label="Plan">
-      <p className="think-plan-head">
-        <strong>{build ? "The plan, before it builds" : "The plan, before it acts"}</strong>
-        <span className="quiet"> · nothing has changed yet</span>
-      </p>
-      <div className="think-plan-text">
-        <Markdown text={plan} />
-      </div>
-      <div className="think-ask-options">
-        {allow ? (
-          <button
-            type="button"
-            className="think-button primary"
-            onClick={() => {
-              onPick(allow);
-            }}
-          >
-            {build ? "Approve and build" : "Approve and run"}
-          </button>
-        ) : null}
-        {reject ? (
-          <button
-            type="button"
-            className="think-more"
-            onClick={() => {
-              onPick(reject);
-            }}
-          >
-            Keep planning
-          </button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-/** The agent that ran an item's turn; the thread's own when the turn didn't say. */
-const turnAgent = (t: ThreadView, item: ThreadView["items"][number]): AgentId =>
-  ("turn" in item ? t.turnAgents?.[item.turn] : undefined) ?? t.agent;
-
-/** Settings → Agents, where agents are switched on and off. */
-const openAgents = () => {
-  window.dispatchEvent(new CustomEvent("anur:open-settings", { detail: { section: "agent" } }));
-};
-
-/**
- * Which agent a thread runs on, among those switched on. With one agent on
- * there's nothing to pick, so it isn't shown; the menu ends in More agents….
- */
-function AgentPicker({
-  value,
-  agents,
-  disabled,
-  onChange,
-}: {
-  value: AgentId;
-  agents: readonly AgentId[];
-  disabled: boolean;
-  onChange: (agent: AgentId) => void;
-}) {
-  // A thread on an agent since switched off still names it.
-  const shown = agents.includes(value) ? agents : [value, ...agents];
-  if (shown.length <= 1) return null;
-  return (
-    <label className="think-option">
-      <span className="think-pick" title={AGENTS[value].name}>
-        <AgentMark agent={value} />
-        {AGENT_SHORT[value]}
-      </span>
-      <select
-        aria-label="Agent"
-        value={value}
-        disabled={disabled}
-        onChange={(e) => {
-          if (e.target.value === MORE) {
-            openAgents();
-            return;
-          }
-          const next = shown.find((id) => id === e.target.value);
-          if (next) onChange(next);
-        }}
-      >
-        {shown.map((id) => (
-          <option key={id} value={id}>
-            {AGENTS[id].name}
-          </option>
-        ))}
-        <option value={MORE}>More agents…</option>
-      </select>
-    </label>
-  );
-}
-
-const MORE = "__more_agents";
-
-type ThreadState = "needs-you" | "running" | "done";
-
-/**
- * A section's threads by what they need from the person: those that need
- * them first, then those running, then those done, folded away.
- */
-function GroupedThreads({
-  threads,
-  stateOf,
-  onOpen,
-}: {
-  threads: ThreadView[];
-  stateOf: (t: ThreadView) => ThreadState;
-  onOpen: (id: string) => void;
-}) {
-  const needs = threads.filter((t) => stateOf(t) === "needs-you");
-  const rest = threads.filter((t) => stateOf(t) !== "needs-you");
-  return (
-    <div className="think-groups">
-      {needs.length > 0 ? (
-        <>
-          <h3 className="think-subhead">
-            <span className="think-needs-dot" aria-hidden="true" />
-            Needs you ({String(needs.length)})
-          </h3>
-          <ThreadList threads={needs} onOpen={onOpen} />
-        </>
-      ) : null}
-      {/* The rest under their own heading, so they never read as needing you too. */}
-      {needs.length > 0 && rest.length > 0 ? (
-        <h3 className="think-subhead">Others ({String(rest.length)})</h3>
-      ) : null}
-      <ThreadList threads={withBranches(rest)} onOpen={onOpen} />
-    </div>
-  );
-}
-
-/** Newest first, each branch right under the thread it came from (10.5). */
-function withBranches(threads: ThreadView[]): ThreadView[] {
-  const newest = [...threads].sort((a, b) => (b.lastAt ?? "").localeCompare(a.lastAt ?? ""));
-  const ids = new Set(newest.map((t) => t.id));
-  const out: ThreadView[] = [];
-  const place = (t: ThreadView) => {
-    out.push(t);
-    for (const b of newest) if (b.branchedFrom?.thread === t.id) place(b);
-  };
-  for (const t of newest) {
-    const from = t.branchedFrom?.thread;
-    if (!from || !ids.has(from)) place(t);
-  }
-  return out;
-}
-
-/** Threads as buttons: their question, where they are, and how far they've got. */
-
-function toolLabel(title: string): string {
-  if (title === "Approve Plan") return "Asked you to approve the plan";
-  if (/^Write \S*\/\.claude\/plans\//.test(title)) return "Wrote the plan";
-  const own = ownToolName(title, "done");
-  if (own) return own;
-  // A service the agent acted in: "Linear: save issue", shown with its mark.
-  const service = serviceOf(title);
-  if (service) return `${service.name}: ${service.action}`;
-  return stepOf(title).label;
-}
-
-/** A finished run in one line: the files it read, then anything else it did. */
-function stepsSummary(steps: { title: string }[]): string {
-  const all = steps.map((t) => (t.title.startsWith("mcp__anur__") ? null : stepOf(t.title)));
-  const read = all.flatMap((x) => x?.read ?? []);
-  const other = [...new Set(all.flatMap((x) => (x && x.read.length === 0 ? [x.label] : [])))];
-  const parts = [...(read.length ? [`Read ${listOf(read)}`] : []), ...other];
-  return parts.length ? parts.slice(0, 3).join(", ") : toolLabel(steps.at(-1)?.title ?? "");
-}
-
-type HistoryList = {
-  versions: {
-    id: string;
-    at: string;
-    cause: string;
-    summary: string;
-    text: string;
-    thread: string | null;
-  }[];
-  commits: { hash: string; at: string; author: string; subject: string; text: string }[];
-};
-
-const CAUSE: Record<string, string> = {
-  start: "First seen",
-  typing: "Typed",
-  apply: "From a thread",
-  restore: "Restored",
-  outside: "Changed outside",
-};
-
-/** A version's lines against the section now: kept, only in this version, or only now (5.2). */
-function versusNow(
-  version: string,
-  now: string,
-): { kind: "same" | "differs" | "gone"; text: string }[] {
-  const a = now.split("\n");
-  const b = version.split("\n");
-  const out: { kind: "same" | "differs" | "gone"; text: string }[] = [];
-  let bi = 0;
-  for (const h of diffLines(a, b)) {
-    while (bi < h.bFrom) out.push({ kind: "same", text: b[bi++] ?? "" });
-    for (let ai = h.aFrom; ai < h.aTo; ai++) out.push({ kind: "gone", text: a[ai] ?? "" });
-    for (; bi < h.bTo; bi++) out.push({ kind: "differs", text: b[bi] ?? "" });
-  }
-  while (bi < b.length) out.push({ kind: "same", text: b[bi++] ?? "" });
-  return out;
-}
-
-/** "4m", "2h", "Yesterday", "14 Nov": short, for a thread card. */
-function ago(at: string): string {
-  const ms = Date.now() - new Date(at).getTime();
-  if (ms < 60_000) return "now";
-  if (ms < 3_600_000) return `${String(Math.round(ms / 60_000))}m`;
-  if (ms < 86_400_000) return `${String(Math.round(ms / 3_600_000))}h`;
-  if (ms < 2 * 86_400_000) return "Yesterday";
-  return new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-}
-
-/** "3 min ago", "2 h ago", "14 Nov". */
-function when(at: string): string {
-  const ms = Date.now() - new Date(at).getTime();
-  if (ms < 60_000) return "just now";
-  if (ms < 3_600_000) return `${String(Math.round(ms / 60_000))} min ago`;
-  if (ms < 86_400_000) return `${String(Math.round(ms / 3_600_000))} h ago`;
-  return new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-}
-
-/**
- * A section's history (group 5): its versions newest first, and in a git
- * repo the commits that changed it. Each opens to its text, with the lines
- * that differ from now marked, and restores into this section only.
- */
-function SectionHistory({
-  docPath,
-  docText,
-  section,
-  writable,
-  onThread,
-}: {
-  docPath: string;
-  docText: () => string;
-  section: SectionNode;
-  writable: boolean;
-  onThread: (id: string) => void;
-}) {
-  const [list, setList] = useState<HistoryList | null>(null);
-  const [shown, setShown] = useState<string | null>(null);
-  const load = () => {
-    void anur
-      .call("history:list", {
-        path: docPath,
-        text: docText(),
-        section: { index: section.index, path: section.path },
-      })
-      .then(setList);
-  };
-  const now = docText().slice(section.subtreeRange.from, section.subtreeRange.to).trimEnd();
-  const rows = [
-    ...(list?.versions ?? []).map((v) => ({
-      key: v.id,
-      at: v.at,
-      label: CAUSE[v.cause] ?? v.cause,
-      summary: v.summary,
-      text: v.text,
-      thread: v.thread,
-    })),
-    ...(list?.commits ?? []).map((c) => ({
-      key: c.hash,
-      at: c.at,
-      label: "Commit",
-      summary: `${c.subject} (${c.author})`,
-      text: c.text,
-      thread: null,
-    })),
-  ].sort((a, b) => b.at.localeCompare(a.at));
-  return (
-    <details
-      className="think-history"
-      onToggle={(e) => {
-        if (e.currentTarget.open && !list) load();
-      }}
-    >
-      <summary className="think-subhead">History{list ? ` (${String(rows.length)})` : ""}</summary>
-      {list && rows.length === 0 ? (
-        <p className="quiet think-inputs-note">No earlier versions of this section yet.</p>
-      ) : null}
-      <ul>
-        {rows.map((r) => {
-          const current = r.text.trimEnd() === now;
-          const open = shown === r.key;
-          return (
-            <li key={r.key} className={open ? "open" : undefined}>
-              <button
-                type="button"
-                className="think-history-row"
-                onClick={() => {
-                  setShown(open ? null : r.key);
-                }}
-              >
-                <span className="think-history-when">{when(r.at)}</span>
-                <span className="think-history-cause">{r.label}</span>
-                <span className="think-history-summary truncate">{r.summary}</span>
-                {current ? <span className="quiet">now</span> : null}
-              </button>
-              {open ? (
-                <div className="think-history-body">
-                  <pre className="think-history-text">
-                    {versusNow(r.text.trimEnd(), now).map((l, i) => (
-                      <span key={i} className={l.kind === "same" ? undefined : l.kind}>
-                        {l.text}
-                        {"\n"}
-                      </span>
-                    ))}
-                  </pre>
-                  <p className="quiet think-history-key">
-                    <span className="differs">Only here</span>{" "}
-                    <span className="gone">Only now</span>
-                  </p>
-                  <div className="think-offer-actions">
-                    {writable && !current ? (
-                      <button
-                        type="button"
-                        className="think-button primary"
-                        onClick={() => {
-                          window.dispatchEvent(
-                            new CustomEvent("anur:restore-section", {
-                              detail: { path: section.path, text: r.text, from: r.at },
-                            }),
-                          );
-                          setShown(null);
-                          window.setTimeout(load, 800);
-                        }}
-                      >
-                        Restore this version
-                      </button>
-                    ) : null}
-                    {r.thread ? (
-                      <button
-                        type="button"
-                        className="think-more"
-                        onClick={() => {
-                          if (r.thread) onThread(r.thread);
-                        }}
-                      >
-                        Open its thread
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-    </details>
-  );
-}
-
-/**
- * A thread's change set (9.3): one bar at the foot of the chat, with every
- * edit it proposes now counted; each edit has its own card above, and Use all
- * uses every one (9.4). With "as they land" on, what is left here is what
- * clashed with typing.
- */
-function ChangeSet({
-  thread,
-  writable,
-  autoApply,
-}: {
-  thread: ThreadView;
-  writable: boolean;
-  autoApply: boolean;
-}) {
-  const set = thread.changeSet ?? [];
-  const count = set.reduce((n, d) => n + d.sections.length, 0);
-  // Saving can take a moment (an offloaded iCloud file waits on its download): say so at once.
-  const [using, setUsing] = useState(false);
-  useEffect(() => {
-    const done = (e: Event) => {
-      if ((e as CustomEvent<{ thread: string }>).detail.thread === thread.id) setUsing(false);
-    };
-    window.addEventListener("anur:use-all-done", done);
-    return () => {
-      window.removeEventListener("anur:use-all-done", done);
-    };
-  }, [thread.id]);
-  // No page took it (none open): the button comes back rather than stay waiting.
-  useEffect(() => {
-    if (!using) return;
-    const t = setTimeout(() => {
-      setUsing(false);
-    }, 60_000);
-    return () => {
-      clearTimeout(t);
-    };
-  }, [using]);
-  if (count < 2) return null;
-  const docs = set.map((d) => d.doc.replace(/\.md$/i, "")).join(", ");
-  return (
-    <div className="think-changeset" role="group" aria-label="Edits from this thread">
-      <div className="think-changeset-text">
-        <strong>{autoApply ? `${countOf(count, "edit")} kept` : countOf(count, "edit")}</strong>
-        {autoApply ? " as proposals" : ` in ${docs}`}
-        <span className="quiet">
-          {autoApply ? "Their sections changed" : "Not in the docs yet"}
-        </span>
-      </div>
-      {writable ? (
-        <button
-          type="button"
-          className="think-button primary"
-          disabled={using}
-          onClick={() => {
-            setUsing(true);
-            window.dispatchEvent(
-              new CustomEvent("anur:use-all", { detail: { thread: thread.id } }),
-            );
-          }}
-        >
-          {using ? "Using…" : `Use all ${String(count)}`}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * What a section draws on and how it got here, at the foot of the right
- * panel like the outline in the left: its links, what links to it, its
- * inputs and its history. Folded by default; the fold is remembered.
- */
-function SectionFooter({ children }: { children: React.ReactNode }) {
-  const [open, setOpenState] = useState(() => {
-    try {
-      return window.localStorage.getItem("anur.sectionContext") === "open";
-    } catch {
-      return false;
-    }
-  });
-  return (
-    <details
-      className="think-context"
-      open={open}
-      onToggle={(e) => {
-        const now = e.currentTarget.open;
-        setOpenState(now);
-        try {
-          window.localStorage.setItem("anur.sectionContext", now ? "open" : "closed");
-        } catch {
-          // A remembered fold is a nicety.
-        }
-      }}
-    >
-      <summary className="left-outline-head">Context and history</summary>
-      <div className="right-footer-body">{children}</div>
-    </details>
-  );
-}
-
 /** A linked section as a person reads it: "Pricing › Plans". */
 const linkLabel = (doc: string, heading: string | null) =>
   [doc.replace(/\.md$/i, "").split("/").pop() ?? doc, ...(heading ? heading.split("#") : [])].join(
     " › ",
   );
-
-/**
- * Think's copy of the section's text, under its heading. Off for now: the
- * page shows the text, and hovering a map box shows it too. Kept, to turn
- * back on if it's missed.
- */
-const SHOW_SECTION_TEXT: boolean = false;
-
-const PURPOSE = { build: "Build", check: "Check" } as const;
-
-/** A thread's title, tagged Build or Check when it's an action (15.7). */
-export function ThreadName({ thread }: { thread: ThreadView }) {
-  if (!thread.purpose) return <>{thread.title}</>;
-  const tag = PURPOSE[thread.purpose];
-  const title = thread.title.startsWith(`${tag}: `)
-    ? thread.title.slice(tag.length + 2)
-    : thread.title;
-  const state = thread.action?.state ?? "running";
-  return (
-    <>
-      <span className={`thread-state ${state}`} title={`${tag} · ${STATE_WORD[state]}`}>
-        {STATE_MARK[state]}
-      </span>
-      {title}
-    </>
-  );
-}
-
-const STATE_MARK = { running: "⟳", needs: "!", done: "✓", failed: "×", stopped: "■" } as const;
-const STATE_WORD = {
-  running: "Running",
-  needs: "Needs you",
-  done: "Done",
-  failed: "Failed",
-  stopped: "Stopped",
-} as const;
-
-/**
- * Where a branch thread sits: the decision it started from, then each option
- * it narrows, oldest first ("Activation event › Dashboard saved on own data").
- */
-export function exploresPath(thread: ThreadView, threads: ThreadView[]): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  let up = thread.explores ?? null;
-  while (up && !seen.has(up.thread)) {
-    seen.add(up.thread);
-    const option = up.option;
-    const from = threads.find((t) => t.id === up?.thread);
-    if (!from) break;
-    const offer = from.items.find(
-      (x) => x.kind === "options" && x.options.some((o) => o.id === option),
-    );
-    if (offer?.kind !== "options") break;
-    const o = offer.options.find((x) => x.id === option);
-    if (o) out.unshift(o.title);
-    up = from.explores ?? null;
-    if (!up) out.unshift(offer.heading ?? from.title);
-  }
-  return out;
-}
-
-function ThreadList({
-  threads,
-  onOpen,
-  showSection = false,
-}: {
-  threads: ThreadView[];
-  onOpen: (id: string) => void;
-  showSection?: boolean;
-}) {
-  if (threads.length === 0) return null;
-  return (
-    <ul className="think-threads">
-      {threads.map((t) => (
-        <li key={t.id}>
-          <button
-            type="button"
-            className={`think-thread${t.branchedFrom && threads.some((x) => x.id === t.branchedFrom?.thread) ? " branch" : ""}`}
-            onClick={() => {
-              onOpen(t.id);
-            }}
-          >
-            {showSection ? (
-              <span className="think-thread-where">
-                {t.path ? t.path.at(-1) : "A section that's gone"}
-              </span>
-            ) : null}
-            <span className="think-thread-top">
-              <span className="think-thread-title">
-                <ThreadName thread={t} />
-              </span>
-              {t.by || t.lastAt ? (
-                <span className="think-thread-when">
-                  {t.by ? <span className="think-thread-by">{t.by}</span> : null}
-                  {t.by && t.lastAt ? ", " : ""}
-                  {t.lastAt ? ago(t.lastAt) : ""}
-                </span>
-              ) : null}
-            </span>
-            <span className="think-thread-last">
-              {t.busy ? (
-                <>
-                  <span className="think-running-dot" aria-hidden="true" />
-                  Running…
-                </>
-              ) : (
-                (t.lastReply ?? "No reply yet")
-              )}
-            </span>
-            <span className="think-thread-meta">
-              {`${countOf(t.items.filter((i) => i.kind === "message").length, "message")}${
-                t.tokens ? ` · ${formatTokens(t.tokens.used)} tokens` : ""
-              }`}
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Newly read choices, keeping what the person already picked where it is still offered. */
-function withPicks(fresh: SessionOption[], now: SessionOption[]): SessionOption[] {
-  return fresh.map((o) => {
-    const picked = now.find((x) => x.id === o.id)?.current;
-    return picked && o.choices.some((c) => c.value === picked) ? { ...o, current: picked } : o;
-  });
-}
-
-/** One of the agent's own choices for a session, such as its mode or model. */
-function OptionPicker({
-  option,
-  disabled,
-  onChange,
-  onMore = null,
-}: {
-  option: SessionOption;
-  disabled: boolean;
-  onChange: (value: string) => void;
-  /** A last item that opens Settings → Agents, when no agent menu is shown. */
-  onMore?: (() => void) | null;
-}) {
-  return (
-    <label className="think-option">
-      <span className="think-pick">
-        {option.choices.find((c) => c.value === option.current)?.name ?? option.current}
-      </span>
-      <select
-        aria-label={option.name}
-        value={option.current}
-        disabled={disabled}
-        title={option.choices.find((c) => c.value === option.current)?.description ?? undefined}
-        onChange={(e) => {
-          if (e.target.value === MORE) {
-            onMore?.();
-            return;
-          }
-          onChange(e.target.value);
-        }}
-      >
-        {option.choices.map((c) => (
-          <option key={c.value} value={c.value}>
-            {c.name}
-          </option>
-        ))}
-        {onMore ? <option value={MORE}>More agents…</option> : null}
-      </select>
-    </label>
-  );
-}
-
-/**
- * The agent isn't signed in: its own sign-ins, each run by Anur without a
- * terminal (3.16). The sign-in opens in the browser; once it's done, the
- * agent restarts and this goes away.
- */
-function SignInCard({ e }: { e: AgentSignIn }) {
-  const name = AGENTS[e.agent].name;
-  const waiting = e.signIn?.phase === "waiting";
-  return (
-    <div className="think-signin" role="group" aria-label={`Sign in to ${name}`}>
-      <p className="think-signin-title">{name} isn't signed in</p>
-      {waiting ? (
-        <>
-          <p className="quiet">Finish signing in in your browser. This updates when you're done.</p>
-          <div className="think-signin-actions">
-            {e.signIn?.url ? (
-              <button
-                type="button"
-                className="think-button"
-                onClick={() => {
-                  void anur.call("link:open-external", { url: e.signIn?.url ?? "" });
-                }}
-              >
-                Open the sign-in page again
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="think-button"
-              onClick={() => {
-                void anur.call("agent:sign-in-cancel", { agent: e.agent });
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="quiet">
-            Threads run on your own {name} account. Sign in once here; it's the same sign-in as in
-            your terminal.
-          </p>
-          {e.signIn?.phase === "failed" && e.signIn.message ? (
-            <p className="think-error">{e.signIn.message}</p>
-          ) : null}
-          <div className="think-signin-actions">
-            {e.auth.methods.map((m, i) => (
-              <button
-                key={m.id}
-                type="button"
-                className={`think-button${i === 0 ? " primary" : ""}`}
-                title={m.description ?? undefined}
-                onClick={() => {
-                  void anur.call("agent:sign-in", { agent: e.agent, method: m.id });
-                }}
-              >
-                {signInLabel(m.name)}
-              </button>
-            ))}
-          </div>
-          {e.auth.methods.length === 0 ? (
-            <p className="quiet">
-              Sign in from a terminal with <code>claude</code>, then come back.
-            </p>
-          ) : null}
-        </>
-      )}
-    </div>
-  );
-}
-
-/** A sign-in's button: what it is, in plain words. */
-const signInLabel = (name: string) =>
-  /subscription/i.test(name)
-    ? "Sign in with your Claude account"
-    : /console/i.test(name)
-      ? "Use an Anthropic Console account"
-      : `Sign in: ${name}`;
-
-type Disputable = {
-  id: string;
-  thread: string;
-  claim: string;
-  quote?: string | null | undefined;
-  who?: string | null | undefined;
-  at?: string | undefined;
-  section: string;
-  home?: string | undefined;
-  disputed?: { id: string; thread: string; home?: string | undefined } | null | undefined;
-};
-
-/**
- * Decisions here that disagree (18.4, 29.9): each pair in full, in the
- * people's own words, and neither holds until someone keeps one; the other
- * is dropped, and history keeps both.
- */
-function Disagreements({
-  findings,
-  writable,
-  onPick,
-}: {
-  findings: readonly Disputable[];
-  writable: boolean;
-  onPick: (keep: Disputable, drop: Disputable) => void;
-}) {
-  const seen = new Set<string>();
-  const pairs: [Disputable, Disputable][] = [];
-  for (const f of findings) {
-    const other = f.disputed ? findings.find((x) => x.id === f.disputed?.id) : undefined;
-    if (!other || seen.has(f.id) || seen.has(other.id)) continue;
-    seen.add(f.id);
-    seen.add(other.id);
-    pairs.push((f.at ?? "") <= (other.at ?? "") ? [f, other] : [other, f]);
-  }
-  if (!pairs.length) return null;
-  const when = (at: string | undefined) =>
-    at ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : null;
-  return (
-    <>
-      {pairs.map(([a, b]) => (
-        <div
-          key={`${a.id}:${b.id}`}
-          className="think-disagree"
-          role="group"
-          aria-label="Decisions that disagree"
-        >
-          <span className="think-disagree-tag">These disagree · neither holds yet</span>
-          {[a, b].map((d) => (
-            <div key={d.id} className="think-disagree-side">
-              <div className="think-disagree-words">“{d.quote ?? d.claim}”</div>
-              <div className="quiet">
-                {/* A name shows only on someone else's; one's own reads "You". */}
-                {[d.who ?? "You", when(d.at), d.section].filter(Boolean).join(" · ")}
-              </div>
-              {writable ? (
-                <button
-                  type="button"
-                  className="think-more"
-                  title="Keep this one; the other is dropped, and history keeps both"
-                  onClick={() => {
-                    onPick(d, d === a ? b : a);
-                  }}
-                >
-                  Keep this one
-                </button>
-              ) : null}
-            </div>
-          ))}
-          <p className="quiet think-disagree-note">
-            The one not kept is dropped. History keeps both.
-          </p>
-        </div>
-      ))}
-    </>
-  );
-}

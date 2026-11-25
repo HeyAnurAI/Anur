@@ -21,7 +21,7 @@ const IDENTITY = "Harshit Khandelwal (D3YY6RV4C3)";
 const NOTARY_PROFILE = "anur-notary";
 const BUCKET = "anur-releases";
 const DISTRIBUTION = "EVKBSGJARHF1U";
-const SITE = "https://spaces.hianur.com";
+const SITE = "https://apps.heyanur.ai";
 const AWS = { ...process.env, AWS_PROFILE: "aws-anur" };
 
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -175,7 +175,7 @@ writeFileSync(
   ) + feedBlock(notes),
 );
 
-// 5. Up to S3: versioned files kept for good, the stable names short-lived.
+// 5. Up to S3: versioned files cached for good, the stable names short-lived.
 step("Upload");
 const put = (file, key, type, cache) =>
   run(
@@ -197,7 +197,9 @@ put(zip, zip, "application/zip", forever);
 for (const f of files.filter((f) => f.endsWith(".blockmap")))
   put(f, f, "application/octet-stream", forever);
 put(dmg, dmg, "application/x-apple-diskimage", forever);
-// The link to share is apps/Anur.dmg; Anur.dmg at the root stays for links already sent.
+// The link to share is mac/Anur.dmg, beside windows/AnurSetup.exe. apps/Anur.dmg and the
+// root Anur.dmg stay for links already sent.
+put(dmg, "mac/Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
 put(dmg, "apps/Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
 put(dmg, "Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
 // The feed last, so no app hears of a version before its files are there.
@@ -210,12 +212,17 @@ run(
     "--distribution-id",
     DISTRIBUTION,
     "--paths",
+    "/mac/Anur.dmg",
     "/apps/Anur.dmg",
     "/Anur.dmg",
     "/latest-mac.yml",
   ],
   { env: AWS, stdio: "ignore" },
 );
+
+// Past versions: only the newest 5 stay (scripts/prune-releases.mjs).
+step("Prune old versions");
+run("node", ["packages/desktop/scripts/prune-releases.mjs", version]);
 
 // Plugins changed on main ship with the app: only the ones newer than the live feed go up.
 step("Publish plugins");
@@ -231,7 +238,7 @@ const log = read("git", [
 ]);
 const body = [
   ...(notes.length ? ["## What's new", "", ...notes.map((n) => `- ${n}`), ""] : []),
-  `**Download:** ${SITE}/apps/Anur.dmg (this version: ${SITE}/${dmg})`,
+  `**Download:** ${SITE}/mac/Anur.dmg (this version: ${SITE}/${dmg})`,
   "",
   "<details><summary>Every change" + (previous ? ` since ${previous}` : "") + "</summary>",
   "",
@@ -243,4 +250,4 @@ run("git", ["tag", "-a", tag, "-m", `Anur ${version}`]);
 run("git", ["push", "origin", tag]);
 run("gh", ["release", "create", tag, "--title", `Anur ${version}`, "--notes", body]);
 
-console.log(`\n✓ Anur ${version} is out.\n  Share: ${SITE}/apps/Anur.dmg\n`);
+console.log(`\n✓ Anur ${version} is out.\n  Share: ${SITE}/mac/Anur.dmg\n`);

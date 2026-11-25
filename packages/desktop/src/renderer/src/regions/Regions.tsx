@@ -1,10 +1,12 @@
 import { UpdatePill, VersionItem } from "./UpdatePill.tsx";
+import { Bookmarks } from "./Bookmarks.tsx";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { crumbs } from "../layout/path-row.ts";
 import type { SectionTree } from "@anur/core";
 import type { AgentStatus, FolderState } from "../../../shared/ipc-contract.ts";
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
+import { AgentMark } from "./AgentMark.tsx";
 import { FileTree, type FileActions, type MakeRequest } from "./FileTree.tsx";
 import { OpenFromButtons, PluginStatusItem, usePluginStatuses } from "./PluginUI.tsx";
 import { SpaceList, SpaceSwitcher } from "./Spaces.tsx";
@@ -12,6 +14,7 @@ import { NoticeBar } from "./NoticeBar.tsx";
 import { SORTS, type Sort } from "../layout/file-tree.ts";
 import {
   BackIcon,
+  BugIcon,
   CollapseAllIcon,
   FolderIcon,
   ForwardIcon,
@@ -45,6 +48,7 @@ export function Ribbon({
   onSearch,
   onSettings,
   onPlugins,
+  onReport,
 }: {
   /** A space is open, so there are files to show. */
   files: boolean;
@@ -59,6 +63,8 @@ export function Ribbon({
   onSearch: () => void;
   onSettings: () => void;
   onPlugins: () => void;
+  /** Opens Report a Bug, as Help's menu item does. */
+  onReport: () => void;
 }) {
   return (
     <nav
@@ -94,6 +100,15 @@ export function Ribbon({
         <SearchIcon />
       </button>
       <div className="ribbon-spacer" />
+      <button
+        className="ribbon-button"
+        type="button"
+        aria-label="Report a bug"
+        title="Report a bug (⌥⌘B)"
+        onClick={onReport}
+      >
+        <BugIcon />
+      </button>
       <button
         className="ribbon-button"
         type="button"
@@ -277,8 +292,7 @@ export function LeftSidebar({
   return (
     <aside {...aside} aria-label="Files" hidden={hidden}>
       <div className="sidebar-head">
-        {/* The space's name sits at the foot, in its switcher (Spaces mock). */}
-        <span className="sidebar-title" />
+        {/* No name here: the space's name sits at the foot, in its switcher (Spaces mock). */}
         {editable ? (
           <>
             <button
@@ -430,6 +444,7 @@ export function LeftSidebar({
         <p className="quiet">This folder has more files than Anur lists; some are left out.</p>
       ) : null}
       {outline}
+      <Bookmarks folder={folder.path} docs={folder.docs} />
       <SpaceSwitcher
         name={folder.name}
         path={folder.path}
@@ -474,6 +489,7 @@ export function Center({
   docNote,
   docError,
   spaceNotice = null,
+  overlay = null,
   spaceOpening = null,
   openOnMap = false,
   onOpenFolder,
@@ -484,9 +500,12 @@ export function Center({
   onCrumb,
   onCopyLink,
   onMore,
+  preview = null,
 }: {
   folder: FolderState | null;
   selected: string | null;
+  /** Live preview or source, beside the link and ⋯: only while the page shows, as only the page has it. */
+  preview?: { source: boolean; onToggle: () => void } | null;
   /** A breadcrumb was pressed: show a menu of what the folder it names holds. */
   onCrumb: (folder: string) => void;
   /** Copy a link to the section at the cursor; resolves with it once copied, or null. */
@@ -505,6 +524,8 @@ export function Center({
   docError: string | null;
   /** A note about the space, shown once: a folder asked for opened as part of its space. */
   spaceNotice?: string | null;
+  /** Over the top of the page or the map, as ⌘F's bar. */
+  overlay?: ReactNode;
   /** The space this window is opening, before it's in: shown in place of the start page. */
   spaceOpening?: string | null;
   /** Docs open on the map by default: a space opening shows on the map's canvas. */
@@ -582,6 +603,24 @@ export function Center({
                 Copied <span className="copied-link">{copied}</span>
               </span>
             ) : null}
+            {preview ? (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={preview.source}
+                aria-label="Source"
+                className="path-switch"
+                title="Switch between preview and source (⌘E)"
+                onClick={preview.onToggle}
+              >
+                {/* Both sides named, the one showing in ink: the knob points at it. */}
+                <span className={preview.source ? "" : "on"}>Preview</span>
+                <span className="path-switch-track" aria-hidden="true">
+                  <span className="path-switch-knob" />
+                </span>
+                <span className={preview.source ? "on" : ""}>Source</span>
+              </button>
+            ) : null}
             <button
               className="icon-button"
               type="button"
@@ -656,12 +695,16 @@ export function Center({
       ) : null}
       {page ? (
         <>
+          {overlay ? <div className="center-overlay">{overlay}</div> : null}
           {page}
           {map}
         </>
       ) : map ? (
         // The doc is away for a moment (moved, renamed, reopening): the map stays.
-        map
+        <>
+          {overlay ? <div className="center-overlay">{overlay}</div> : null}
+          {map}
+        </>
       ) : opening ? (
         <div className="page-empty">
           <p className="quiet">{opening}</p>
@@ -700,8 +743,8 @@ export function Center({
         <div className="page-empty">
           <h1>Open a space</h1>
           <p>
-            Think on maps with your own agent. Ask about any box and the thread starts from it, what
-            it links to and what earlier threads settled.
+            Think on maps with your own agent. Ask about any box and the chat starts from it, what
+            it links to and what earlier chats settled.
           </p>
           <p>
             A space is a folder you work in and share. Every map is also a Markdown file in it, so
@@ -803,16 +846,121 @@ export function OutlinePanel({
 }
 
 /** 5. Right sidebar: Think, on the section in focus. */
+/**
+ * The rail on the window's right, the section panel's edge left out when it
+ * closes: the agent's mark docks the panel, or hides it when docked; hovered anywhere, the panel floats over the page.
+ */
+export function RightRail({
+  open,
+  peek,
+  onToggle,
+  onHover,
+}: {
+  /** Docked: the panel stays open beside the page. */
+  open: boolean;
+  /** Undocked, the panel floating over the page while hovered. */
+  peek: boolean;
+  onToggle: () => void;
+  onHover: (over: boolean) => void;
+}) {
+  const agent = useShownAgent();
+  return (
+    <nav
+      className={`right-rail${open || peek ? " joined" : ""}`}
+      aria-label="Right rail"
+      onMouseEnter={() => {
+        onHover(true);
+      }}
+      onMouseLeave={() => {
+        onHover(false);
+      }}
+    >
+      <button
+        className={`ribbon-button${open ? " pressed" : peek ? " peeking" : ""}`}
+        type="button"
+        aria-label={open ? "Hide the section panel" : "Keep the section panel open"}
+        aria-pressed={open}
+        title={open ? "Hide the section panel (⌥⌘\\)" : "Keep the section panel open (⌥⌘\\)"}
+        onClick={onToggle}
+      >
+        {agent ? <AgentMark agent={agent} /> : null}
+      </button>
+    </nav>
+  );
+}
+
+/**
+ * The agent Think last said it shows, heard from the page's start: a parent's listener
+ * is added after Think's first word, so it would miss it.
+ */
+let lastShown: AgentId | null = null;
+window.addEventListener("anur:agent-shown", (e) => {
+  lastShown = (e as CustomEvent<{ agent: AgentId }>).detail.agent;
+});
+
+/** The agent Think is working with: the open thread's, or the one picked for a new thread, else the default. */
+export function useShownAgent(): AgentId | null {
+  const [agent, setAgent] = useState<AgentId | null>(lastShown);
+  useEffect(() => {
+    let shown = lastShown !== null;
+    if (lastShown) setAgent(lastShown);
+    const onShown = (e: Event) => {
+      shown = true;
+      setAgent((e as CustomEvent<{ agent: AgentId }>).detail.agent);
+    };
+    window.addEventListener("anur:agent-shown", onShown);
+    void anur.call("agent:status", { connect: false }).then((s) => {
+      if (!shown) setAgent(s.id);
+    });
+    return () => {
+      window.removeEventListener("anur:agent-shown", onShown);
+    };
+  }, []);
+  return agent;
+}
+
 export function RightSidebar({
   hidden,
   think,
+  peek = null,
 }: {
   hidden: boolean;
+  /** Undocked and hovered: the panel floats over the page at this width. */
+  peek?: {
+    width: number;
+    /** Sliding away. */
+    leaving: boolean;
+    onHover: (over: boolean) => void;
+    /** Dragging from it: it stays until the drag ends. */
+    onHold: (hold: boolean) => void;
+  } | null;
   /** Think for a doc; for the system, a slot its map fills with what's clicked. */
   think: React.ReactNode;
 }) {
   return (
-    <aside className="right-sidebar" aria-label="Think" hidden={hidden}>
+    <aside
+      className={`right-sidebar${peek ? ` peek${peek.leaving ? " leaving" : ""}` : ""}`}
+      // Across its 0-wide column and the rail: it spills left over the page.
+      style={
+        peek
+          ? { width: peek.width, marginLeft: `calc(var(--rail) - ${String(peek.width)}px)` }
+          : undefined
+      }
+      aria-label="Think"
+      hidden={hidden}
+      onMouseEnter={() => {
+        peek?.onHover(true);
+      }}
+      onMouseLeave={() => {
+        peek?.onHover(false);
+      }}
+      onDragStartCapture={() => {
+        peek?.onHold(true);
+      }}
+      onDragEndCapture={() => {
+        peek?.onHold(false);
+      }}
+    >
       <div className="right-main">{think}</div>
     </aside>
   );
@@ -868,8 +1016,8 @@ function AgentState() {
         : status?.connected === false
           ? `${AGENTS[status.id].name} not connected`
           : status
-            ? `${AGENTS[status.id].name} connects with the first thread`
-            : "Agent connects with the first thread"}
+            ? `${AGENTS[status.id].name} connects with the first chat`
+            : "Agent connects with the first chat"}
     </span>
   );
 }
@@ -880,8 +1028,6 @@ export function StatusBar({
   folder,
   docMode,
   saveStatus,
-  source,
-  onToggleSource,
   threads,
 }: {
   /** The open doc's threads and the tokens they've used (4.10); null with no doc open. */
@@ -890,8 +1036,6 @@ export function StatusBar({
   folder: FolderState | null;
   docMode: "editable" | "read-only" | "plain-text" | null;
   saveStatus: SaveStatus | null;
-  source: boolean;
-  onToggleSource: () => void;
 }) {
   return (
     <footer className="status-bar" aria-label="Status">
@@ -917,23 +1061,13 @@ export function StatusBar({
       ) : null}
       <PluginStatuses folder={folder?.path ?? null} />
       <span className="status-spacer" />
-      {docMode && docMode !== "plain-text" ? (
-        <button
-          type="button"
-          className="status-item status-button"
-          title="Switch between live preview and source (⌘E)"
-          onClick={onToggleSource}
-        >
-          {source ? "Source" : "Live preview"}
-        </button>
-      ) : null}
       {threads ? (
         <span className="status-item">
           {threads.count === 0
-            ? "No threads"
+            ? "No chats"
             : threads.count === 1
-              ? "1 thread"
-              : `${String(threads.count)} threads`}
+              ? "1 chat"
+              : `${String(threads.count)} chats`}
         </span>
       ) : null}
       <UpdatePill />

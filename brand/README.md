@@ -6,8 +6,10 @@
 | `mark-1024.png`     | The diamond alone, dark on transparent, for light backgrounds | `anur-living-map-mac/brand/hianur-diamond-dark-1024.png` |
 | `tokens.css`        | Colours, light and dark, and type for the app                 | Light from the UI mocks in the vault; dark made to match |
 
-- The icon's colours are `#1F1B14` (dark) and `#F8F6F1` (off-white), warmer than the app's cool slate palette; it sits in the dock, so the two never meet on screen.
-- The UI has one accent, `--blue`, used for previews and the single action on screen.
+- The icon's colours are `#1F1B14` (dark) and `#F8F6F1` (off-white). The app is neutral greys around them, and only the map's canvas is warm paper (`--canvas`), with light boxes and lines (`--map-rule`, `--map-title-rule`, `--map-line`).
+- The UI has one accent, `--accent`, the ink colour: the selection, links, focus and the single action on screen.
+- `--blue` is kept only where blue means something: a map's choice boxes and a tab group's colour.
+- Dark mode is the same idea on charcoal: neutral greys, the light ink as the accent, and the map on a dark warm paper.
 - Each colour is `light-dark(light, dark)`: the theme follows the system unless the app sets `data-theme` on `<html>`.
 - Text colours pass WCAG AA in both themes, checked by `packages/desktop/src/brand.test.ts`.
 - Two light colours differ from the mocks so they pass AA: `--graphite` is `#656E7B` (was `#7A8494`) and `--red` is `#BE402C` (was `#C2412D`).

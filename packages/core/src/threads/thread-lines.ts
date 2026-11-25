@@ -151,6 +151,12 @@ export const OptionUsedLine = LineEnvelope.extend({
   how: z.enum(["replace", "subsection", "also"]),
 });
 
+/** ⌘Z took back an option's use: it reads as not picked, until a later use. */
+export const OptionUnusedLine = LineEnvelope.extend({
+  kind: z.literal("option-unused"),
+  option: z.string().min(1),
+});
+
 /**
  * Something the agent picked up with its own tools (4.3): a file it read, a
  * pointer to another doc, a command's output, a fetch's answer, another MCP
@@ -392,6 +398,7 @@ export const KnownThreadLine = z.discriminatedUnion("kind", [
   StateLine,
   OptionsLine,
   OptionUsedLine,
+  OptionUnusedLine,
   OptionExploredLine,
   OptionSkippedLine,
   InputLine,
@@ -422,6 +429,7 @@ const KNOWN_KINDS = new Set([
   "state",
   "options",
   "option-used",
+  "option-unused",
   "option-explored",
   "option-skipped",
   "input",

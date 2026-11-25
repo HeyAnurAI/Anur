@@ -1,0 +1,13 @@
+/**
+ * Everything the web map takes from the desktop, in one place. It moves to
+ * packages/map before the web map ships.
+ */
+export { markdownSupport } from "../../desktop/src/renderer/src/editor/sections.ts";
+export { pageUpdates } from "../../desktop/src/renderer/src/editor/page-updates.ts";
+export { putOption } from "../../desktop/src/renderer/src/editor/section-range.ts";
+export * from "../../desktop/src/renderer/src/layout/map-edits.ts";
+export { choicePress } from "../../desktop/src/renderer/src/layout/map-acts.ts";
+export { mapLegend } from "../../desktop/src/renderer/src/layout/map-legend-pref.ts";
+export { questionName, UNNAMED } from "../../desktop/src/renderer/src/layout/first-question.ts";
+export type { AnurBridge, InkStroke, ThreadView } from "../../desktop/src/shared/ipc-contract.ts";
+export { PANEL } from "../../desktop/src/renderer/src/layout/panel-widths.ts";

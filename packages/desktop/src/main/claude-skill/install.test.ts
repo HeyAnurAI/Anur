@@ -44,6 +44,7 @@ async function setup(
       claudeConfig,
       claude: () => Promise.resolve(bin),
       entry: e,
+      release: true,
     });
   return { dir, claudeConfig, skill: make(entry), make };
 }

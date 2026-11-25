@@ -54,12 +54,12 @@ any Claude Code session, any folder
 
 ## The context eval's first result (2026-11-17)
 
-- Three runs each way, Anur's threads against one long chat (`evals/context/results/2026-11-17T23-05-11-236Z.json`).
+- Three runs each way, Anur's threads against one long chat ([`evals/context/results/2026-11-17T23-05-11-236Z.json`](https://github.com/harshit-pi/Anur/blob/793592ca0aeb7b69b72b96de82ea8097612bd5be/evals/context/results/2026-11-17T23-05-11-236Z.json)).
 - An option rejected in one section's thread reached a sibling's draft in the long chat once ("never WhatsApp") and never in Anur's threads.
 - Constraints in the title's own text and in a further section's first line were kept every time, both ways.
 - A constraint past a further section's first line was kept every time in the long chat and never in Anur's threads: the outline carries first lines only, and the eval gives the agent no tools to fetch more.
 - What to change in the bundle in answer is open; see the decision that follows this result.
-- Second result, five runs each way (`evals/context/results/2026-11-17T23-24-06-575Z.json`): the deep rule was kept 5/5 with the rest of the doc in full (`doc-full`) and 5/5 with the outline plus a hint to fetch (`fetch-hint`, with `anur_read_section`; 3 to 4 reads a run), against 0/5 with the outline alone. No way leaked the rejected option this time, so the eval needs harder pollution cases to tell the ways apart there.
+- Second result, five runs each way ([`evals/context/results/2026-11-17T23-24-06-575Z.json`](https://github.com/harshit-pi/Anur/blob/793592ca0aeb7b69b72b96de82ea8097612bd5be/evals/context/results/2026-11-17T23-24-06-575Z.json)): the deep rule was kept 5/5 with the rest of the doc in full (`doc-full`) and 5/5 with the outline plus a hint to fetch (`fetch-hint`, with `anur_read_section`; 3 to 4 reads a run), against 0/5 with the outline alone. No way leaked the rejected option this time, so the eval needs harder pollution cases to tell the ways apart there.
 
 ## Agents sit behind an adapter (2026-11-17)
 
@@ -101,8 +101,21 @@ any Claude Code session, any folder
 - Moving a box works as on a whiteboard (Excalidraw, draw.io): it stays where it is dropped, and the file never changes. Boxes nobody moved follow the layout; Tidy puts moved ones back.
 - Positions are kept by section ID in `.anur/docs/<doc>/layout/<device>.json`; across devices the newest file wins per section.
 - The page stays mounted under the map, so a section added on the map goes through the editor like typing, with Undo.
-- A box is always a section: a box drawn from another's handle is a subsection of it. An arrow dropped on another box is a link, `[[#Heading]]` at the end of the source's text, so the file holds it and the map draws every same-doc link as an arrow.
+- A box is always a section (a heading, or past the sixth level a bullet: see "Deeper than six levels"): a box drawn from another's handle is a subsection of it. An arrow dropped on another box is a link, `[[#Heading]]` at the end of the source's text, so the file holds it and the map draws every same-doc link as an arrow.
 - Delete on the map removes the section with everything under it. ⌘Z on the map undoes the map's own steps in order: box moves are kept by the map, edits to the file are undone through the page's history.
+
+## Deeper than six levels: bullets (2026-11-24)
+
+- Markdown has six heading levels, and the map stopped there ("A map goes six levels deep at most"). Now it goes on: past the sixth, a section is a bullet. Each bullet of a list right under a level-six heading is a section, and each bullet under one of those, a level deeper every time. Its first line is its name; its own text and the bullets under it sit behind its mark. Asked by Duy, who chose this over writing seven or more `#`.
+- **Why bullets.** The file stays plain Markdown: Obsidian and GitHub show a heading with a nested list under it. Seven `#` is not a heading anywhere else, so those lines would show as text with their marks. Other Markdown mind maps (markmap) go from headings to lists the same way.
+- **Only under a level-six heading.** A list under a shallower heading is that section's text, as before: nothing in a doc that exists today changes unless it has a list right under a `######`.
+- **One tree, one set of ranges.** A bullet is a `SectionNode` with `level` 7 or more (`isBullet`), so IDs, threads, marks, links, History and the map need nothing new. Its ranges are whole lines and share the text out as headings' do (every character in one section's own text), which the conflict merge and previews rely on. So the last bullet's range runs on to its parent's end and holds any text after the list; `itemTo` is where Markdown ends the bullet itself, and every edit to a bullet stops there (`bulletEnd`).
+- **Every writer goes through core's `sections/bullets.ts`.** A heading's text sits flush under it; a bullet's must be set in, or it ends the list and its bullets land a level up. Add, rename, delete, reorder, a chat's proposed text, Use this, Add as subsection, Use in doc and the text in the panel all call it. The panel shows a bullet's text flush left and writes the whole of it back on each edit, where a heading's text is the page's own characters. It keeps the place it writes to from edit to edit and never reads it again while typing: an open code fence or a list half typed changes what the page reads as the bullets under it, and they must not be written over (found in review: three backticks typed there deleted them).
+- **Moving changes how a section is written.** A branch moved, or pasted, to where its levels pass six is written out again as bullets (`renderBranch`), and bullets moved up to where there is a heading become headings. No level is skipped on the way, since a bullet is a section only under a level-six heading or a bullet. Copying a bullet gives a list; pasted text that is bullets and nothing else becomes a box per bullet.
+- **A list in such a section's text is boxes.** Text written into a level-six section or a bullet (typed, an option used, a chat's edit) that holds a bullet list adds a box per bullet. That is the rule, not a slip: there is no other way to tell them apart in the file.
+- **Text after or between the lists** under a section is in the last bullet's range and in no bullet's own text. A move or a paste carries it (`bulletTail`), and an agent reads it with the section above (`sectionText`).
+- **Tabs.** Obsidian sets nested bullets in with a tab. The Markdown reader here keeps a paragraph after a blank line inside such a bullet only when the bullet's own line is written with spaces, so the first text written into one rewrites that one line with spaces (`bulletBody`'s `fix`). A move keeps a task's checkbox and a bullet's mark.
+- **Left out.** The system map's own doc still sets boxes past six beside their parent (`system-doc.ts`). A page made for a section is not noticed as stale when that section was a bullet (`stale-page.ts` reads headings). The page's ⌘⌥1–6 keys set headings only.
 
 ## Writing in Think
 
@@ -151,7 +164,7 @@ any Claude Code session, any folder
 
 ## Threads, organised
 
-- The whole-doc thread is Anur's mark (the app icon's diamond), not "Ask", and boxes ask "What should we do with this section?": an agent does things, not only answers.
+- The whole-doc thread was Anur's mark (the app icon's diamond), not "Ask"; since 2026-11-24 the diamond opens and closes the right panel instead (Duy: "if i click the one up top you should open or close it"), and a chat about the whole doc or space is picked in the chat box's chip. Boxes ask "What should we do with this section?": an agent does things, not only answers.
 - A thread names itself after its first reply (`anur_name_thread`, two to five words); a name the person gives always wins.
 - A section's threads group by what they need: Needs you (options to pick, an edit to use, a question waiting), Running, then Done, folded. Other sections' threads fold under "Other threads in this doc", by section. Map boxes and that fold show an amber dot when something needs you.
 - A new `.anur/` is committed with git by default; a `.gitignore` of "*" is how a folder opts out.
@@ -162,7 +175,7 @@ any Claude Code session, any folder
 - Both run in the mode the person picked, as any thread does: Anur adds no approval Claude Code wouldn't ask for (rule: never worse than Obsidian or Claude Code). In plan mode, Claude Code's request to leave it carries the plan, shown as a card: Approve and build, or Keep planning.
 - Build does what the section decides with the agent's own tools. A message to a person is a draft, never sent. The reply lists each change by its path in the folder, then guesses marked as guesses; the section's text gets a "Built" line as a proposed edit.
 - A doc the agent makes is kept in the folder as made, not proposed: there's nothing to compare it to. The thread notes "Made FAQ.md" with Undo, which removes it while it's as the agent left it. Revisions within the turn update it in place. The hook sends a new doc's write to the working copy without copying anything first.
-- A second Build of a section updates the doc the first one made (found through the section's "built" line and links) as a proposal, adding this run's changes and asks and marking what is done, and moves the section's "built" line after the last point once the doc covers every point; it makes a new doc only when there is no earlier one. One triage file per source doc is easier to track than a new one per run. This is in the prompt (`actions.ts`), so the person can still ask in chat for a separate file.
+- A second Build of a section updates the doc the first one made (found through the section's "built" line and links), landing or waiting by the thread's mode like any edit, adding this run's changes and asks and marking what is done, and moves the section's "built" line after the last point once the doc covers every point; it makes a new doc only when there is no earlier one. One triage file per source doc is easier to track than a new one per run. This is in the prompt (`actions.ts`), so the person can still ask in chat for a separate file.
 - Check reads only and reports with `anur_report_check`: each claim holds, is wrong, is unsupported or is missing, with its source and a note, shown as a table. Corrected text becomes a proposed edit.
 - An edit a thread proposes to another doc shows on that doc's page, and the thread says so ("Proposed an edit to Plans in Pricing.md", with Open). Text the agent writes after a tool call starts a new paragraph.
 - Anur's own tools never ask the person for permission, in any mode, and show by what they do ("Named the thread"), not their ids.
@@ -225,6 +238,7 @@ any Claude Code session, any folder
 - A parent's children sit in rows of at most four, wrapping in reading order, so a doc with many sections grows down rather than endlessly sideways and opens readable. Lines run as a trunk from the parent, a rail along each row and a short drop to each box, with a spine down the left joining the rows; a dragged box goes back to a curve.
 - A section's links to other docs are one badge on its box ("→ 6"); a click lists them, each opening where it is. The list opens upward from a box low in the view.
 - Think no longer repeats the section's text under its heading: the page shows it, and so does hovering a map box. It sits behind `SHOW_SECTION_TEXT`, off, to turn back on if missed.
+  - 2026-11-24: back on, beside the map only. The map's hover card on a section covered the boxes beside it, so the card is gone in the app and Think shows the picked box's text under its name; beside the page it stays off, as the page shows it. The web map has no panel and keeps the card (`textBeside` on `MapView`).
 
 ## Findings (16.1, 16.2)
 
@@ -266,8 +280,20 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - A finished turn's reply leads it. The agent writes its answer last, after the findings and options it made, so Think moves the reply above the turn's first card and the cards follow under "From this answer". A running turn stays in the order it arrives. This is display only; no prompt asks the agent to answer first, which it couldn't do reliably before reading.
 - Steps read as what they did ("Read competitors.txt, beta.csv and 1 more", "Searched the folder"), never the raw command with the folder's full path. The summary doesn't say "failed": the agent usually recovers, and a failed step still shows × when the steps are opened. A turn that failed shows its own error.
 - Steps a card stands for (proposing a finding, offering options, reporting a check) are hidden; the card is the record.
-- The start page and the tour's second step say why in one line: a thread starts from its section, the rules it links to and what earlier threads settled, not a blank chat.
+- The start page and the tour's second tip say why in one line: a thread builds on what's already on the map.
 - The "Use Anur from Claude Code" card waits until a thread has answered on this device, so it never greets someone who hasn't seen Anur yet.
+
+## The first minute: a question, then tips where you are (30.51, 30.52)
+
+2026-11-21, from Duy's first look at the app, where the value wasn't clear:
+
+- "What's on your mind?" is every blank tab and empty space, for everyone, with **Map it myself** turning that tab into the empty map, ready for its name (a button, so there's no mode to remember). It also works with no agent, so nobody is stuck. Once per person was tried and dropped the same day: the chat felt much better than a blank map on a new tab.
+- The first time only, it also stands in for a folder's latest doc (and the Repos tab), and shows the `/anur map` line.
+- What's typed, a line or a whole brief, makes a map at the space's top and starts a thread on its title, sent as typed. The map is "New map" until that answer ends, then takes the name the agent gave the thread (the prompt's first line when it gave none); the person can rename it as any map.
+- Its words fit any exercise, so none speak of notes. A starter begins a sentence and can't be sent until it's finished.
+- There's no example space: the person's own first map is the example. With no agent, the screen asks to connect one.
+- The tour is three tips (pick an option, ask next, Map and Page), starting after the first answer, on a box when it had no options, each shown when its target is in sight and pointing at it alone. It dims and blocks nothing, replacing the five-step overlay that lit whole regions and pointed away from what it named. Tab and Enter stay in the map's hint bar; Execute and Fact-check explain themselves on hover; `/anur map` is a line under the first question.
+- File → Open Recent lists the last ten spaces. The start screen doesn't list other apps' vaults: Harshit dropped that.
 
 ## Decisions: a finding a person stands behind
 
@@ -298,7 +324,7 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 ## The carry eval (18.7)
 
 - `pnpm eval:carry [runs] [--no-model]` (`evals/carry/`): a workspace with two repos and 200 committed decisions and findings, and a thread on `docs/plan.md › Pricing`. 100 reach that section; the other 100 are on other sections, docs, folders and repos, lapsed, dropped, replaced, on a section that's gone, or lines that aren't decisions. It runs Anur's own reader and bundle, then twelve questions through Claude Code, scored by script.
-- Selection, first run (2026-11-19, `evals/carry/results/2026-11-19T19-08-15-507Z.json`): none of the 100 wrong ones reached the thread; the 30 nearest decisions and 10 findings were listed in order, disputes marked, and the other 60 counted ("And 60 more decided further from here, not listed").
+- Selection, first run (2026-11-19, [`evals/carry/results/2026-11-19T19-08-15-507Z.json`](https://github.com/harshit-pi/Anur/blob/793592ca0aeb7b69b72b96de82ea8097612bd5be/evals/carry/results/2026-11-19T19-08-15-507Z.json)): none of the 100 wrong ones reached the thread; the 30 nearest decisions and 10 findings were listed in order, disputes marked, and the other 60 counted ("And 60 more decided further from here, not listed").
 - Following: every question whose decision was listed was answered right (7 of 7): a replaced decision over the old one, both sides of a disagreement with no pick, a decision over a stale line in the doc, and "can't tell" for a lapsed one.
 - The cap is where it fails: all 5 questions answered by a decision past the 30 failed, and the agent said it couldn't tell. With 30 on the section itself, nothing from the doc, the repo, a folder or everywhere is listed, and the agent has no way to read the rest. Within a reach the oldest come first, so 6 of 8 newer decisions that replace older ones were cut while the decisions they replaced were dropped.
 
@@ -426,8 +452,51 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 ## The system is a map, opened like a doc
 
 - No ribbon icon for the system. With Engineering on, the files panel's first row is "System", and ⌘K has "Open the system map"; it opens in a tab like a doc.
-- The system has no page, so its tab is map only: the Page / Map switch shows Map on and Page greyed, saying why.
+- The system has no page, so its tab is map only: the Map / Page switch shows Map on and Page greyed, saying why.
 - What a doc's tab shows in Think, the system shows in the right sidebar: recent tasks, the calls of a line clicked on the map with their files and lines, and Choose repos. The map has the whole centre.
 - The lines are drawn on the map, so no list repeats them: a click on a line opens a card beside it with its calls or links, each with where it was found and Hide. Recent task reports sit under System in the files panel.
 - The right sidebar is kept for the agent on the map, which comes next.
 - Engineering is on exactly when a folder holds code repos, read each time it opens: no switch, no notice, no Undo (2026-11-19, replacing the notice). Task reports are added to Claude Code with `/anur`, from one "Use Anur from Claude Code" card, since both change Claude Code for the whole Mac; Settings → Plugins keeps the button.
+
+## One restart lands on the newest version
+
+- A downloaded update doesn't stop the checks: every 30 minutes, and for up to 2 seconds on Restart, Anur looks for a newer one and replaces it (2026-11-22). Two releases in a day meant two restarts.
+- From the click, the button says each step: Checking…, Downloading… 40%, Setting up…, Restarting…. A replacement nobody asked for stays unseen.
+- Restart never depends on the network: no answer, or a failed download, restarts into the version already waiting.
+- "Ready" means the Mac installer holds the update. electron-updater says downloaded earlier, and a restart then would install the older one under the newer one's notes.
+- The installer is given one local feed address per run (`squirrel-feed.ts`). electron-updater gives a new one per download, and Squirrel.Mac then deletes the update it was holding.
+
+## The map on the web reuses the desktop's map
+
+- `packages/web` is one map in the browser and `packages/helper` runs the person's own Claude Code on their Mac (2026-11-22, a demo). No account and no server of ours: the page is static.
+- The page imports the map from `packages/desktop` through `src/shared.ts` and `src/shared-ui.ts`, and answers `window.anur` itself. The map's edits are in `layout/map-edits.ts`, used by both. These move to `packages/map` before the web map ships.
+- The page is the only writer of its map: the agent's tools are carried out there, each call one undo step, all of it or none.
+- The helper answers one origin holding a one-time code or the token it was traded for, checks the Host, and resumes only sessions it made. Any website can reach a loopback port.
+- The agent gets the map's tools and no others: no files, shell, web, settings or connectors. A shared link or pasted text must not be able to act on the Mac.
+- Threads and options are the desktop's (2026-11-22): the page hands its threads to `MapView` as `ThreadView`s, so options hang on the map as they do in the app. Each thread has its own session.
+- The helper runs the installed `claude` directly, not the Agent SDK, and never reads or passes on a sign-in.
+- The page allows no outside images or requests, so what an agent writes can't send the map anywhere.
+- The page is hosted on AWS Amplify from the `web-live` branch, with no password (2026-11-22). Merging to main never deploys it.
+- Only people a founder approved get into the hosted page (2026-11-24, Duy's call). A visitor joins the waitlist on the page; a founder approves or denies at admin.heyanur.ai, signed in with Google; approving emails the person one link, and that link is what lets a browser in. Still no account: Duy chose a personal link over signing in, knowing a forwarded link lets a friend in too.
+  - The link is kept in the browser and checked on every load, so Deny or a newer link ends it. With no answer from the server, a browser already let in stays in: the map itself needs no server of ours.
+  - The waitlist, its emails and the admin page are in HeyAnurAI/AnurService, not HiAnur/AnurService: it already had the waitlist, email sending out of AWS's sandbox, Google sign-in and the heyanur.ai domain.
+  - The check runs in the page, so it keeps out people without a link, not someone who reads the page's code. The map holds nothing of ours to guard; a real lock means serving the page from behind a check, when that matters.
+  - A page served from this Mac keeps nobody out.
+- You get Anur by being approved from the waitlist (2026-11-25, Duy's call). heyanur.ai has no Download button, only the waitlist box; approving emails the Mac and Windows downloads along with the person's map link. One waitlist for both: a sign-up on heyanur.ai or on the map page lands on the same list.
+  - The files stay at their public addresses on `apps.heyanur.ai`, because the Mac app's updates read them there. A forwarded email still lets a friend download; Duy accepted that, as he did for the map's link.
+- People connect their agent with **Anur Connect** (2026-11-22), a menu-bar app downloaded from the first screen, not a terminal command. Not "Anur Helper": that's the name of every Electron app's own helper processes. It's Swift around the same helper, packed with an official Node; universal, about 113 MB as a disk image.
+- The page says "your agent" wherever any agent would do, and names one only as a fact or a step (which is connected, which to install, which sign-in runs), from what the helper found (2026-11-22).
+
+## Usage events (2026-11-22)
+
+- **Anur counts how it is used, on by default**: about 15 events (app opened, map edits and tools, threads, choices, notices) from the Mac app and the web map, to see how the first ~10 people use it. A switch turns it off: Settings on the Mac, the ⋯ menu on the web (2026-11-23, Harshit's call; it had no switch the day before). Before outside users: say so in the privacy policy, and check whether on by default holds for the EU.
+- **Anonymous and content-free**: each install is a Cognito guest identity, never a person's name or email; props are labels and counts. Why: the events are for what gets used, and nothing more is needed for that.
+- **One shared services package**: `packages/services` holds the AWS layer, the guest API and the queue, so both apps send the same way. AWS SDK v3, not Amplify: one client that runs in the browser and in Electron's main.
+- **Dev and release apart by channel**, not by account: see HiAnur/AnurService's decisions.
+
+## Bug reports (2026-11-23)
+
+- **Help ▸ Report a Bug… (⌥⌘B) and the bug button in the left bar, above Plugins, on the Mac; ⋯ ▸ Report a bug on the web**: one optional line for what the person expected, then everything that's sent, each with Look. Why: map bugs need the state before and after, which a person can't describe in a line.
+- **What's sent**: a screenshot of the window as it was when Report was chosen (the Mac only; a browser would ask first), the doc and its map as drawn, the map's last 30 steps with the boxes before and after each, the doc's threads, the app and machine, and the recent log. Nothing outside the listed rows goes.
+- **Content, unlike usage events**: a report carries doc text and threads, because the person sees exactly what's sent and sends it. Usage events stay content-free. Before outside users: say so in the privacy policy.
+- **Kept 30 days**: the bundle goes straight to S3 with a presigned POST from AnurService's `POST /reports`, never through the API, and both it and its row are deleted after 30 days. The dialog says so.

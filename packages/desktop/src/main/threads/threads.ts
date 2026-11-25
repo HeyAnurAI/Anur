@@ -1,4 +1,8 @@
 import { randomBytes } from "node:crypto";
+import { MapMarks } from "../folder/map-marks.ts";
+import { peopleIn, personKey, setPerson } from "../folder/people.ts";
+import type { SectionPriority, SectionStatus } from "@anur/core";
+import { usedText } from "./used-list.ts";
 import { SnapshotStore } from "../../vault/snapshot-store.ts";
 import { sameWork } from "./same-work.ts";
 import { classify } from "./inputs.ts";
@@ -36,8 +40,7 @@ import {
   type PreviewPart,
   type KnownThreadLine,
   type SectionId,
-  type SnapshotHash,
-  type SectionTree,
+  bulletBodyEdit,
 } from "@anur/core";
 import type {
   EventPayload,
@@ -64,6 +67,13 @@ import { PreviewStore, previewIdOf } from "./previews.ts";
 import { denyRulesOf, type DenyRule } from "../../agent/deny-rules.ts";
 import type { AnurSocket, ToolAnswer } from "./anur-socket.ts";
 import { TurnWatch, type DocChange } from "./turn-watch.ts";
+import {
+  GIT,
+  checkAction,
+  pluginContext,
+  turnPushed,
+  type StandardPlugin,
+} from "./plugin-actions.ts";
 import { readSection } from "./read-section.ts";
 import { readFile } from "../../vault/anur-copy.ts";
 import type { CommittedDecisions, KeptEntry } from "../committed-decisions.ts";
@@ -74,13 +84,22 @@ import {
   systemReach,
   type SystemShape,
 } from "./system-doc.ts";
+import { DecisionScope, decisionNamed, untilPassed, type CommittedEntry } from "@anur/core";
+import { type Located, indexIn, reachOf, appliesTo, goneFrom, canonIn } from "./scope.ts";
+import { type KeptFinding, markDisputes } from "./findings.ts";
 import {
-  DecisionScope,
-  decisionNamed,
-  sectionScope,
-  untilPassed,
-  type CommittedEntry,
-} from "@anur/core";
+  type Carried,
+  listFiles,
+  addedLine,
+  addedCarried,
+  ATTACH_INLINE,
+  TEXT_EXT,
+  FOLDER_LIMIT,
+  sizeOf,
+  listFolder,
+} from "./attachments.ts";
+import { KNOWN, tokensOf } from "./tokens.ts";
+import { actionOf, landingNote, linksIn } from "./turn-notes.ts";
 
 export { readSection } from "./read-section.ts";
 
@@ -95,94 +114,6 @@ export { readSection } from "./read-section.ts";
  * agent's own changes to the copy are merged onto the doc as it is then,
  * and become the thread's preview, one part per section.
  */
-
-type Located = {
-  doc: DocId;
-  tree: SectionTree;
-  ids: SectionId[];
-  /** IDs joined to another by an alias or a Reattach, to the ID they stand for (11.1). */
-  canon?: ReadonlyMap<SectionId, SectionId>;
-};
-
-/** A section's place in the tree by its ID, following aliases and Reattaches. */
-const indexIn = (at: Located, id: SectionId): number => at.ids.indexOf(at.canon?.get(id) ?? id);
-
-/** How near a committed decision's scope is to a section (18.3); see `KeptFinding.reach`. */
-export function reachOf(scope: string, here: readonly string[]): number {
-  const section = /^section:[^#]+#(.*)$/s.exec(scope);
-  if (section) {
-    const at = section[1] ? section[1].split(" › ") : [];
-    return at.length === 0 ? 2 : at.length === here.length ? 0 : 1;
-  }
-  // A part's sits between the doc and its repo (23.1).
-  if (scope.startsWith("part:")) return 2.5;
-  return scope === "everywhere" ? 4 : 3;
-}
-
-/**
- * Whether a committed decision reaches a doc's section, and what it's on, by
- * name: a section's own scope reaches it and the sections below; a decision
- * for a whole repo or a folder in it, as one made from a terminal session
- * (23.4), reaches every doc inside. Null when it doesn't reach this one.
- */
-export function appliesTo(
-  scope: string,
-  home: string,
-  rel: string,
-  here: readonly string[],
-  /** For a part's decision, its name and the folder it covers; see `CommittedEntry.within`. */
-  part: { on?: string | null | undefined; within?: string | null | undefined } = {},
-): string | null {
-  const section = sectionScope(scope, home);
-  if (section)
-    return section.doc === rel && section.path.every((p, i) => here[i] === p)
-      ? (section.path.at(-1) ?? "this doc")
-      : null;
-  if (scope === "everywhere") return "everywhere";
-  const inside = (dir: string) => !dir || rel.startsWith(`${dir}/`);
-  if (scope === "repo") return inside(home) ? (home ? `all of ${home}` : "the whole folder") : null;
-  const folder = /^folder:(.+)$/.exec(scope)?.[1];
-  if (folder) {
-    const dir = home ? `${home}/${folder}` : folder;
-    return inside(dir) ? `all of ${dir}` : null;
-  }
-  // A part's reaches docs in the folder it covers (23.1); a line's waits for 23.10.
-  if (scope.startsWith("part:") && typeof part.within === "string") {
-    const dir = [home, part.within].filter(Boolean).join("/");
-    return inside(dir) ? (part.on ?? `all of ${dir || "the folder"}`) : null;
-  }
-  return null;
-}
-/**
- * Where a decision was, when that place is gone (18.2): a section of this
- * doc no longer in it, or a part the system no longer has. Null otherwise.
- */
-export function goneFrom(
-  e: {
-    scope: string;
-    home: string;
-    on?: string | null | undefined;
-    within?: string | null | undefined;
-  },
-  rel: string,
-  at: { tree: { sections: readonly { path: readonly string[] }[] } },
-  parts: ReadonlySet<string> | null,
-): string | null {
-  const section = sectionScope(e.scope, e.home);
-  if (section) {
-    if (section.doc !== rel || !section.path.length) return null;
-    const want = section.path.join("\u0000");
-    return at.tree.sections.some((s) => s.path.join("\u0000") === want)
-      ? null
-      : `${section.path.join(" › ")}, which is gone`;
-  }
-  const part = /^part:(.+)$/.exec(e.scope)?.[1];
-  // Only on docs it reached while the part was there.
-  if (part && parts && !parts.has(part) && appliesTo(e.scope, e.home, rel, [], e) !== null)
-    return `${e.on ?? "a part"}, which is gone`;
-  return null;
-}
-const canonIn = (at: Located, id: SectionId) => at.canon?.get(id) ?? id;
 
 export type ThreadDeps = {
   /** The folder's files changed: a doc an agent made, or one taken back. */
@@ -222,6 +153,10 @@ export type ThreadDeps = {
   plugins?: {
     ids: () => string[];
     context: (rel: string, section: string[]) => Promise<{ label: string; lines: string[] }[]>;
+    /** Standard plugins running in this folder, such as Git, with the actions an agent may run. */
+    standard?: () => Promise<StandardPlugin[]>;
+    /** Runs one of a standard plugin's actions; its message back, if any. */
+    act?: (id: string, action: string) => Promise<string | null>;
   };
   /** The folder as a window shows it: its docs and what's still in iCloud, for section search. */
   folderState?: () => FolderState | null;
@@ -250,6 +185,8 @@ export type ThreadDeps = {
   emit: (event: EventPayload<"thread:event">) => void;
   /** A doc's previews changed, so the page shows them again. */
   previewsChanged: (rel: string) => void;
+  /** A doc's map marks changed here (an Execute set its box's status), so the map reads them again. */
+  marksChanged?: (rel: string) => void;
   /** The agent new threads run on, from settings. */
   defaultAgent: () => AgentId;
   /** Anur's MCP tools: the socket they reach Anur over, and the server program the agent runs (3.12). */
@@ -280,7 +217,7 @@ export type RecentThread = {
 type Live = {
   /** Where its agent runs: a repo for a repo's doc (18.15.6), else the opened folder. */
   cwd?: string;
-  /** It explores an option (30.31): its edits wait for Use, whatever the mode. */
+  /** It explores an option (30.31). */
   explores?: boolean;
   threadId: string;
   doc: DocId;
@@ -341,103 +278,13 @@ type Live = {
 /** How long after a turn its working copies are watched for background edits. */
 const WATCH_AFTER_TURN_MS = 10 * 60_000;
 
-/** An input an earlier thread picked up, carried to a new one (4.4). */
-/** A finding a person kept (16.1), as carried to new threads and listed in Think. */
-export type KeptFinding = {
-  /** The finding line's ID, and the thread that holds it. */
-  id: string;
-  thread: string;
-  claim: string;
-  source: string | null;
-  /** The section it was kept on, by name. */
-  section: string;
-  at: string;
-  /** A person's decision, or a finding from a source. */
-  by: "source" | "person";
-  /** For a decision: the person's words, who said them, what it replaced, until when. */
-  quote: string | null;
-  who: string | null;
-  /** The decision is this person's own: Think shows no name on it. */
-  mine: boolean;
-  instead: string | null;
-  until: string | null;
-  /** "work": how the agent works, never what the doc says (kept apart in the bundle). */
-  concerns?: "work" | "subject";
-  /**
-   * How near it is (18.3), for carrying nearest first within the budget:
-   * 0 this section, 1 a section above, 2 the doc, 2.5 the part of the
-   * system it's in (23.1), 3 its folder or repo, 4 everywhere.
-   */
-  reach: number;
-  /**
-   * Why it needs a look and no longer carries (18.2): its "until" has
-   * passed, or the section or part it's on is gone. Null while it holds.
-   */
-  lapsed: "until" | "gone" | null;
-  /** For a committed one kept outside any thread here: the home it's in, to keep or drop it. */
-  home?: string;
-  /** The decision this one goes against (18.4), by ID; and, for a committed one, the thread finding it came from. */
-  against?: string | null;
-  ref?: string | null;
-  /**
-   * Another decision here that disagrees with this one (18.4): neither
-   * holds until someone picks. Where it lives, so picking this one drops it.
-   */
-  disputed?: {
-    id: string;
-    claim: string;
-    who: string | null;
-    thread: string;
-    home?: string;
-  } | null;
-};
-
-/**
- * Pairs that disagree (18.4): a decision naming another it goes against,
- * while both are still kept, marks both. A pair where one is gone is no
- * longer a disagreement: the one left holds.
- */
-export function markDisputes(list: KeptFinding[]): KeptFinding[] {
-  const byId = new Map<string, KeptFinding>();
-  for (const f of list) {
-    byId.set(f.id, f);
-    if (f.ref) byId.set(f.ref, f);
-  }
-  const of = (f: KeptFinding) => ({
-    id: f.id,
-    claim: f.claim,
-    who: f.who,
-    thread: f.thread,
-    ...(f.home !== undefined ? { home: f.home } : {}),
-  });
-  for (const f of list) {
-    const other = f.against ? byId.get(f.against) : undefined;
-    if (!other || other === f || f.by !== "person" || other.by !== "person") continue;
-    f.disputed = of(other);
-    other.disputed = of(f);
-  }
-  return list;
-}
-
-export type Carried = {
-  id: string;
-  /** The thread that picked it up, or "" for one a person added to the section. */
-  thread: string;
-  source: "file" | "doc" | "command" | "fetch" | "search" | "mcp" | "attachment" | "link";
-  label: string;
-  ref: string;
-  hash: SnapshotHash | null;
-  trust: "trusted" | "untrusted";
-  /** Kept on the device that read it: see InputLine.local. */
-  local: boolean;
-  at: string;
-};
-
 const newThreadId = () => `t${randomBytes(9).toString("hex")}`;
 const newTurnId = () => `u${randomBytes(6).toString("hex")}`;
 
 export class Threads {
   private readonly live = new Map<string, Live>();
+  /** Sends waiting for a thread's running turn to end, by thread. */
+  private readonly afterTurn = new Map<string, (() => void)[]>();
   /** Each thread's messages from the agent, handled one after another, in the order sent. */
   private readonly fromHost = new Map<string, Promise<void>>();
   /** Work started without waiting for it: a thread's view refreshed after a change. */
@@ -842,6 +689,10 @@ export class Threads {
         // Added beside the pick isn't the pick: only a use in its place is.
         if (l.how !== "also") usedAt.set(l.option, n);
       }
+      if (l.kind === "option-unused") {
+        used.delete(l.option);
+        usedAt.delete(l.option);
+      }
       if (l.kind === "option-explored") explored.add(l.option);
       if (l.kind === "option-skipped") {
         if (l.skipped) skipped.add(l.option);
@@ -861,6 +712,7 @@ export class Threads {
           path: l.path ?? null,
           run: ran.get(l.action) ?? null,
           service: l.service ?? null,
+          ...(skipped.has(l.action) ? { skipped: true } : {}),
         });
         continue;
       }
@@ -1140,13 +992,13 @@ export class Threads {
         const v = await this.view(at, rel, text, thread);
         return v
           ? { kind: "started", thread: v }
-          : { kind: "refused", reason: "The thread couldn't be read back." };
+          : { kind: "refused", reason: "The chat couldn't be read back." };
       }
     }
     // An action: Anur writes what it asks for; the person's words ride along.
     const note = message === "-" ? "" : message.trim();
     const shown = purpose
-      ? `${purpose === "build" ? "Build" : "Check"} this section${note ? `: ${note}` : ""}`
+      ? `${purpose === "build" ? "Execute" : "Fact-check"}${note ? `: ${note}` : ""}`
       : explore?.shown;
     if (purpose) message = actionPrompt(purpose, name, note);
     this.picked.set(thread, agent ?? this.d.defaultAgent());
@@ -1157,7 +1009,7 @@ export class Threads {
     const v = await this.view(at, rel, text, thread);
     return v
       ? { kind: "started", thread: v }
-      : { kind: "refused", reason: "The thread couldn't be read back." };
+      : { kind: "refused", reason: "The chat couldn't be read back." };
   }
 
   /** The next message in a thread. */
@@ -1171,14 +1023,20 @@ export class Threads {
     /** What the thread shows as the person's message, when Anur wrote the one sent (an action). */
     shown?: string,
   ): Promise<{ kind: "sent" } | { kind: "refused"; reason: string }> {
+    // One sent while a reply runs goes once it ends, never refused.
+    while (this.live.get(thread)?.turn)
+      await new Promise<void>((done) => {
+        this.afterTurn.set(thread, [...(this.afterTurn.get(thread) ?? []), done]);
+      });
     const at = await this.d.locate(rel, text);
     if (!at) return { kind: "refused", reason: "Resolve the doc's merge conflict first." };
     const doc = knownDoc ?? at.doc;
     const lines = await this.linesOf(doc, thread);
     const start = lines.find((l) => l.kind === "thread");
-    if (!start) return { kind: "refused", reason: "That thread isn't in this doc." };
+    if (!start) return { kind: "refused", reason: "That chat isn't in this doc." };
     let live = this.live.get(thread);
-    if (live?.turn) return { kind: "refused", reason: "Wait for the reply, or stop it first." };
+    // Another send took the turn meanwhile: this one waits its turn again.
+    if (live?.turn) return this.send(thread, rel, text, message, knownDoc, exploring, shown);
     live ??= {
       threadId: thread,
       doc,
@@ -1200,7 +1058,9 @@ export class Threads {
     live.docText = text;
     this.live.set(thread, live);
 
-    if (exploring) this.exploring.set(thread, exploring);
+    // A thread started to explore an option explores it every turn: what it offers goes within it.
+    const within = exploring ?? start.explores?.option;
+    if (within) this.exploring.set(thread, within);
     else this.exploring.delete(thread);
     const turn = newTurnId();
     live.turn = turn;
@@ -1215,6 +1075,7 @@ export class Threads {
       tokensOf(lines.filter((l): l is KnownThreadLine => "kind" in l))?.window ??
       this.windows.get(agent) ??
       null;
+    void this.runStatus(thread, doc, live.rel, text, "start");
     const status = this.d.hub.status(agent);
     await this.append(doc, thread, {
       kind: "turn",
@@ -1253,10 +1114,13 @@ export class Threads {
     live.carried = await this.carriedFor(at, start.section, thread);
     // One that needs a look doesn't carry until someone keeps it (18.2).
     live.findings = (await this.findingsFor(at, start.section, rel)).filter((f) => !f.lapsed);
-    live.pluginLines =
-      (await this.d.plugins
+    const standard = pluginContext((await this.d.plugins?.standard?.().catch(() => [])) ?? []);
+    live.pluginLines = [
+      ...((await this.d.plugins
         ?.context(rel, at.tree.sections[indexIn(at, start.section)]?.path ?? [])
-        .catch(() => [])) ?? [];
+        .catch(() => [])) ?? []),
+      ...(standard ? [standard] : []),
+    ];
     live.linked = await this.linkedFor(at, start.section, rel, text);
     // An embedded base reaches the agent as its table, not as the embed line (4.11).
     live.embeds = new Map();
@@ -1283,7 +1147,7 @@ export class Threads {
       resume === null ? lines : null,
     );
     if (!prompt) {
-      await this.endTurn(thread, live, "error: The section this thread is on is gone.");
+      await this.endTurn(thread, live, "error: The section this chat is on is gone.");
       return { kind: "sent" };
     }
     this.d.hub.route(thread, (m) => {
@@ -1360,7 +1224,8 @@ export class Threads {
       const first = said.findIndex((l) => l.role === "person");
       if (purpose && first >= 0) {
         const m = said[first];
-        const note = m?.text.replace(/^(Build|Check) this section:? ?/, "") ?? "";
+        const note =
+          m?.text.replace(/^((Build|Check) this section|Do it|Execute|Fact-check):? ?/, "") ?? "";
         const name = at.tree.sections[index]?.path.at(-1) ?? "";
         if (m) said[first] = { ...m, text: actionPrompt(purpose, name, note) };
       }
@@ -1370,6 +1235,9 @@ export class Threads {
           said.map((l) => `${l.role === "person" ? "The person" : "You"}: ${l.text}`).join("\n\n"),
         );
       }
+      // What it read, searched and ran then, so it starts from there, not from nothing.
+      const used = usedText(rebuildFrom);
+      if (used) parts.push(used);
     } else if (live.lastBundle !== bundle) {
       parts.push(
         "The sections this thread works from may have changed since your last turn. They now read:",
@@ -1541,6 +1409,7 @@ export class Threads {
     // The reply is on disk; the thread stays busy until its edits are a preview,
     // so nothing reads it finished with its preview still missing.
     live.text = "";
+    const pushed = turnPushed(live.tools.values());
     live.tools = new Map();
     this.turnWatch.stop(thread);
     await this.mergeCopies(thread, live).catch((e: unknown) => {
@@ -1551,8 +1420,21 @@ export class Threads {
     );
     live.turn = null;
     live.pending = null;
+    const waiting = this.afterTurn.get(thread) ?? [];
+    this.afterTurn.delete(thread);
+    for (const go of waiting) go();
     this.watchCopies(thread, live);
     await this.refresh(live.rel, live.docText, thread);
+    await this.runStatus(thread, live.doc, live.rel, live.docText, "end");
+    // A push, by hand or through Git, leaves this turn's last lines (and by hand, .anur/) behind.
+    if (pushed) void this.syncAfterPush();
+  }
+
+  private async syncAfterPush(): Promise<void> {
+    const on = (await this.d.plugins?.standard?.().catch(() => [])) ?? [];
+    if (!on.some((p) => p.id === GIT)) return;
+    const said = await this.d.plugins?.act?.(GIT, "syncNow").catch((e: unknown) => String(e));
+    if (said) console.log(`Anur: Git sync after a push by hand: ${said}`);
   }
 
   /** Where each part's section is in the doc, by section ID. */
@@ -1716,10 +1598,8 @@ export class Threads {
 
   /**
    * Edits land as they come in a mode that acts without asking; otherwise they're proposals.
-   * An explored option's edits always wait: nothing from an option reaches the doc until Use (30.31).
    */
   private editsLand(thread: string): boolean {
-    if (this.live.get(thread)?.explores) return false;
     return editsLand(
       this.options.get(thread) ??
         this.d.knownOptions?.(this.picked.get(thread) ?? this.d.defaultAgent()),
@@ -1728,6 +1608,11 @@ export class Threads {
 
   /** A prompt waiting on the person in each thread (a plan to approve, a question), for its map box. */
   private readonly asking = new Map<string, { request: string; option: string }>();
+
+  /** Whether any thread is working, or waiting on the person, so nothing should restart under it. */
+  busy(): boolean {
+    return this.asking.size > 0 || [...this.live.values()].some((l) => l.turn !== null);
+  }
 
   /** The person answered a prompt: its thread no longer waits on them. */
   answered(request: string): void {
@@ -2217,7 +2102,7 @@ export class Threads {
     if (action === "doc")
       return this.decideFinding(where.thread, { id, status: "kept", claim: null, scope: "doc" });
     const own = await this.docOfThread(where.thread);
-    if (!own) return { kind: "refused", reason: "That thread isn't in this folder." };
+    if (!own) return { kind: "refused", reason: "That chat isn't in this folder." };
     await this.append(own, where.thread, {
       kind: "finding-decided",
       finding: id,
@@ -2242,7 +2127,7 @@ export class Threads {
       | { add: { claim: string; source: string | null } },
   ): Promise<{ kind: "ok" } | { kind: "refused"; reason: string }> {
     const own = await this.docOfThread(thread);
-    if (!own) return { kind: "refused", reason: "That thread isn't in this folder." };
+    if (!own) return { kind: "refused", reason: "That chat isn't in this folder." };
     let id: string;
     let status: "kept" | "dropped";
     let claim: string | null;
@@ -2268,8 +2153,20 @@ export class Threads {
       ...(scope ? { scope } : {}),
     });
     await this.commitDecided(thread, id, status);
+    // Every window showing the thread hears it, running or not: else one
+    // opened again still asks to keep what was kept.
     const live = this.live.get(thread);
     if (live) await this.refresh(live.rel, live.docText, thread);
+    else {
+      const rel = (await this.d.relOf?.(own).catch(() => null)) ?? null;
+      if (rel && rel !== SYSTEM_DOC) {
+        const text =
+          rel === FOLDER_DOC
+            ? ""
+            : await readFile(path.join(this.d.folder, rel), "utf8").catch(() => null);
+        if (text !== null) await this.refresh(rel, text, thread);
+      }
+    }
     return { kind: "ok" };
   }
 
@@ -2933,20 +2830,18 @@ export class Threads {
       options,
       within: this.exploring.get(thread) ?? null,
       heading,
-      ...(raw.several === true ? { several: true } : {}),
+      // Always several: the person keeps any number, each its own box, and skips the rest.
+      several: true,
     });
     await this.refresh(live.rel, live.docText, thread);
     return {
-      text:
-        raw.several === true
-          ? `Shown to the person as ${String(options.length)} parts. They add any of them, each as its own subsection under its title. Don't also edit the doc for these.`
-          : heading
-            ? `Shown to the person as ${String(options.length)} options for "${heading}". They pick one, and its text goes under a subsection "${heading}". Don't also edit the doc for these.`
-            : `Shown to the person as ${String(options.length)} options. They pick one, and its text replaces the section's. Don't also edit the doc for these.`,
+      text: heading
+        ? `Shown to the person as ${String(options.length)} options for "${heading}". They keep any of them, each as its own subsection under "${heading}", and can explore each. Don't also edit the doc for these.`
+        : `Shown to the person as ${String(options.length)} options. They keep any of them, each as its own subsection under its title, and can explore each. Don't also edit the doc for these.`,
     };
   }
 
-  /** anur_propose_action: a planned action on the map, for the person to ▶ Run (Mock 10). */
+  /** anur_propose_action: a numbered step under its section on the map, for the person to Do. */
   private async proposeAction(thread: string, args: unknown): Promise<ToolAnswer> {
     const live = this.live.get(thread);
     if (!live?.turn) return { error: "Actions can only be proposed during a turn." };
@@ -3005,7 +2900,7 @@ export class Threads {
     });
     await this.refresh(live.rel, live.docText, thread);
     return {
-      text: "On the map as a planned action with ▶ Run. Nothing has run; say so if you mention it.",
+      text: "On the map as a numbered step under its section, with Execute. Nothing has run; say so if you mention it.",
     };
   }
 
@@ -3020,6 +2915,15 @@ export class Threads {
     const at = await this.d.locate(rel, text);
     if (!at) return false;
     await this.append(at.doc, thread, { kind: "option-used", option, how });
+    await this.refresh(rel, text, thread);
+    return true;
+  }
+
+  /** ⌘Z took back the use of an option: the thread shows it not picked. */
+  async unuseOption(rel: string, text: string, thread: string, option: string): Promise<boolean> {
+    const at = await this.d.locate(rel, text);
+    if (!at) return false;
+    await this.append(at.doc, thread, { kind: "option-unused", option });
     await this.refresh(rel, text, thread);
     return true;
   }
@@ -3090,9 +2994,9 @@ export class Threads {
         c.text,
       ]),
       "",
-      "Nothing you write reaches the doc until the person picks this option: an edit you make waits as a proposal under it. So don't write the doc as if it were chosen.",
-      "",
-      `Work it through: what it would take, what could go wrong, and what it costs. If it splits into narrower choices, offer those as options${heading ? ` with the heading "${heading}"` : "; each is still the section's whole text"}.`,
+      set.several
+        ? "The person may keep this one beside others, so work it through on its own: what it would take and what could go wrong. If it splits into narrower ways to do it, offer those as options: each the person keeps goes in under this one."
+        : `Work it through: what it would take, what could go wrong, and what it costs. If it splits into narrower choices, offer those as options${heading ? ` with the heading "${heading}"` : "; each is still the section's whole text"}.`,
     ].join("\n");
     return this.start(
       rel,
@@ -3147,13 +3051,122 @@ export class Threads {
     const at = await this.d.locate(rel, text);
     if (!at) return null;
     const counts = await this.threadCounts(at, rel, text);
+    // Each heading's status, owner and priority, so an agent can act on them (map marks).
+    const marks = await new MapMarks(this.homeDirOf(at.doc), this.d.device).read(at.doc);
+    const people = await peopleIn(this.d.folder);
+    const ownerName = (key: string) => {
+      const p = people.find((x) => personKey(x) === key);
+      return p && p.name !== key ? `${p.name} (${key})` : key;
+    };
     return at.tree.sections
       .map((s) => {
         const c = counts.get(s.index);
         const threads = c ? `, ${String(c.open)} thread${c.open === 1 ? "" : "s"}` : "";
-        return `${"  ".repeat(Math.max(0, s.path.length - 1))}- ${s.path.at(-1) ?? ""} [${at.ids[s.index] ?? ""}${threads}]`;
+        const m = marks[at.ids[s.index] ?? ""];
+        const marked = [
+          m?.status,
+          m?.owner ? `owner: ${ownerName(m.owner)}` : null,
+          m?.priority ? `priority: ${m.priority}` : null,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        return `${"  ".repeat(Math.max(0, s.path.length - 1))}- ${s.path.at(-1) ?? ""} [${at.ids[s.index] ?? ""}${threads}${marked ? `, ${marked}` : ""}]`;
       })
       .join("\n");
+  }
+
+  /**
+   * An Execute sets its box's status, the field a person sets by hand: In progress
+   * while it works, Done once it and the box's other steps are done, Blocked if
+   * it failed. Fact-checks and plain threads leave it alone.
+   */
+  private async runStatus(
+    thread: string,
+    doc: DocId,
+    rel: string,
+    text: string,
+    phase: "start" | "end",
+  ): Promise<void> {
+    try {
+      const lines = await this.linesOf(doc, thread);
+      const begun = lines.find((l) => l.kind === "thread");
+      if (begun?.kind !== "thread" || begun.purpose !== "build") return;
+      let status: SectionStatus | null = phase === "start" ? "in_progress" : null;
+      if (phase === "end") {
+        const views = await this.list(rel, text);
+        const own = views.find((v) => v.id === thread);
+        const state = own?.action?.state;
+        if (state === "failed") status = "blocked";
+        else if (state === "done") {
+          const at = own?.path;
+          // Other steps on the box still to run: it's still in progress.
+          const left = views.some((v) =>
+            v.items.some(
+              (x) =>
+                x.kind === "proposed-action" &&
+                !x.run &&
+                !x.skipped &&
+                !!at &&
+                (x.path ?? v.path)?.join("\u0000") === at.join("\u0000"),
+            ),
+          );
+          status = left ? "in_progress" : "done";
+        }
+      }
+      if (!status) return;
+      await new MapMarks(this.homeDirOf(doc), this.d.device).set(doc, begun.section, { status });
+      this.d.marksChanged?.(rel);
+    } catch (e: unknown) {
+      console.error("Anur couldn't set the box's status for its Execute:", e);
+    }
+  }
+
+  /**
+   * anur_set_mark, and the marks a new map arrives with: sections' status, owner
+   * or priority; null clears one. Each section's heading path, or null when
+   * there's none or it's the title.
+   */
+  async marksOf(
+    rel: string,
+    text: string,
+    marks: readonly {
+      section: string;
+      status?: SectionStatus | null;
+      owner?: string | null;
+      priority?: SectionPriority | null;
+    }[],
+  ): Promise<(string[] | null)[]> {
+    const at = await this.d.locate(rel, text);
+    if (!at) return marks.map(() => null);
+    const store = new MapMarks(this.homeDirOf(at.doc), this.d.device);
+    let people: Awaited<ReturnType<typeof peopleIn>> | null = null;
+    const out: (string[] | null)[] = [];
+    // One after another: they share a file.
+    for (const { section, ...mark } of marks) {
+      const index = Threads.findSection(at, section);
+      const id = at.ids[index];
+      if (index <= 0 || !id) {
+        out.push(null);
+        continue;
+      }
+      // An owner by handle or name, as `owner` lists store people; a new name is added.
+      let owner = mark.owner;
+      if (owner) {
+        const said = owner.toLowerCase();
+        people ??= await peopleIn(this.d.folder);
+        const p = people.find(
+          (x) => x.handle?.toLowerCase() === said || x.name.toLowerCase() === said,
+        );
+        if (p) owner = personKey(p);
+        else {
+          await setPerson(this.d.folder, this.d.device, owner, null);
+          people = null;
+        }
+      }
+      await store.set(at.doc, id, { ...mark, ...(owner !== undefined ? { owner } : {}) });
+      out.push(at.tree.sections[index]?.path ?? null);
+    }
+    return out;
   }
 
   /** anur_list_threads: each section with threads, how many, and whether any is running. */
@@ -3165,7 +3178,7 @@ export class Threads {
     return [...counts]
       .map(([i, c]) => {
         const s = at.tree.sections[i];
-        return `- ${s ? s.path.join(" > ") : "A section that's gone"}: ${String(c.open)} open${c.running ? `, ${String(c.running)} running` : ""}`;
+        return `- ${s ? s.path.join(" > ") : "A box that's gone"}: ${String(c.open)} open${c.running ? `, ${String(c.running)} running` : ""}`;
       })
       .join("\n");
   }
@@ -3214,7 +3227,11 @@ export class Threads {
     if (!s) return null;
     const from = s.headingRange ? s.headingRange.to : s.ownRange.from;
     const rest = text.slice(s.ownRange.to);
-    const proposed = `${text.slice(0, from)}${s.headingRange ? "\n\n" : ""}${body.trim()}\n${rest ? `\n${rest.replace(/^\n+/, "")}` : ""}`;
+    // A bullet's text sits behind its mark, or it would end the list it is in.
+    const bullet = bulletBodyEdit(text, s, body);
+    const proposed = bullet
+      ? `${text.slice(0, bullet.from)}${bullet.insert}${text.slice(bullet.to)}`
+      : `${text.slice(0, from)}${s.headingRange ? "\n\n" : ""}${body.trim()}\n${rest ? `\n${rest.replace(/^\n+/, "")}` : ""}`;
     const parts = previewParts(text, proposed, Threads.spans(at));
     if (parts.length === 0) return s.path.join(" > ");
     const existing = (await this.previews.read(at.doc, thread))?.parts ?? [];
@@ -3443,6 +3460,18 @@ export class Threads {
    * the Trash, and the thread notes it with a way to bring it back. Never the
    * thread's own doc, Anur's data, or a file that isn't a page.
    */
+  private async pluginActionTool(args: unknown): Promise<ToolAnswer> {
+    const on = (await this.d.plugins?.standard?.().catch(() => [])) ?? [];
+    const checked = checkAction(on, args);
+    if ("error" in checked) return checked;
+    const act = this.d.plugins?.act;
+    if (!act) return { error: "Plugins can't run from here." };
+    const said = await act(checked.plugin.id, checked.action).catch((e: unknown) => String(e));
+    const label =
+      checked.plugin.actions.find((a) => a.id === checked.action)?.label ?? checked.action;
+    return { text: `${checked.plugin.name}: ${label}. ${said ?? "Done."}` };
+  }
+
   private async removeDocTool(thread: string, args: unknown): Promise<ToolAnswer> {
     const live = this.live.get(thread);
     if (!live?.turn) return { error: "Pages can only be removed during a turn." };
@@ -3494,6 +3523,20 @@ export class Threads {
     const live = this.live.get(thread);
     if (live) await this.refresh(live.rel, live.docText, thread);
     return { kind: "back" };
+  }
+
+  /**
+   * Docs renamed or moved: a thread between turns speaks of its doc by the new
+   * path. One mid-turn keeps the old one, where its working copy is.
+   */
+  moved(docs: readonly { from: string; to: string }[]): void {
+    for (const live of this.live.values()) {
+      const to = docs.find((d) => d.from === live.rel)?.to;
+      if (to === undefined || live.turn) continue;
+      // Its copy is under the old name: watched on, a late edit would bring that file back.
+      live.watching?.stop();
+      live.rel = to;
+    }
   }
 
   /** anur_name_thread: the agent names a thread once; a name already given is kept. */
@@ -3759,6 +3802,26 @@ export class Threads {
     await this.refresh(rel, text, thread);
   }
 
+  /** The page took back edits that landed on it by themselves: each such note on those sections reads as taken back. */
+  async noteTakenBack(thread: string, doc: string, sections: string[][]): Promise<void> {
+    const own = await this.docOfThread(thread);
+    if (!own) return;
+    const lines = await this.linesOf(own, thread);
+    const undone = new Set(lines.flatMap((l) => (l.kind === "auto-undone" ? [l.used] : [])));
+    const keys = new Set(sections.map((s) => s.join("\u0000")));
+    for (const l of lines)
+      if (
+        l.kind === "auto-used" &&
+        l.undo === null &&
+        l.doc === doc &&
+        !undone.has(l.id) &&
+        l.sections.some((s) => keys.has(s.join("\u0000")))
+      )
+        await this.append(own, thread, { kind: "auto-undone", used: l.id });
+    const live = this.live.get(thread);
+    if (live) await this.refresh(live.rel, live.docText, thread);
+  }
+
   /** Undo from an auto-used note: the earlier text, while the file is still as the edit left it. */
   async autoUndoFor(
     thread: string,
@@ -3865,6 +3928,7 @@ export class Threads {
     if (tool === "anur_list_inputs") return this.listInputsTool(thread);
     if (tool === "anur_name_thread") return this.nameThreadTool(thread, args);
     if (tool === "anur_remove_doc") return this.removeDocTool(thread, args);
+    if (tool === "anur_plugin_action") return this.pluginActionTool(args);
     if (tool === "anur_report_check") return this.reportCheckTool(thread, args);
     if (tool === "anur_read_input") return this.readInputTool(thread, args);
     if (tool === "anur_links") return this.linksTool(thread, args);
@@ -3915,9 +3979,9 @@ export class Threads {
   async deleteThread(
     thread: string,
   ): Promise<{ kind: "ok" } | { kind: "refused"; reason: string }> {
-    if (this.live.get(thread)?.turn) return { kind: "refused", reason: "Stop the thread first." };
+    if (this.live.get(thread)?.turn) return { kind: "refused", reason: "Stop the chat first." };
     const own = await this.docOfThread(thread);
-    if (!own) return { kind: "refused", reason: "That thread is gone already." };
+    if (!own) return { kind: "refused", reason: "That chat is gone already." };
     await this.forgetThread(own, thread);
     return { kind: "ok" };
   }
@@ -3998,237 +4062,4 @@ export class Threads {
     this.turnWatch.close();
     this.tokens.clear();
   }
-}
-
-const KNOWN = new Set([
-  "thread",
-  "session",
-  "turn",
-  "message",
-  "tool",
-  "state",
-  "options",
-  "option-used",
-  "option-explored",
-  "option-skipped",
-  "input",
-  "input-removed",
-  "added-input",
-  "auto-used",
-  "auto-undone",
-  "renamed",
-  "check",
-  "created",
-  "page-gone",
-  "page-back",
-  "proposed",
-  "used-all",
-  "finding",
-  "finding-decided",
-  "action-proposed",
-  "action-run",
-]);
-
-/**
- * A thread's tokens from its turns' usage reports (4.10): everything it has
- * used, and its context on the last reported turn, which the next turn
- * starts from.
- */
-export function tokensOf(lines: readonly KnownThreadLine[]) {
-  let used = 0;
-  let cached = 0;
-  let context = 0;
-  let first: number | null = null;
-  let window: number | null = null;
-  let any = false;
-  for (const l of lines) {
-    if (l.kind !== "turn" || l.event !== "end" || !l.usage) continue;
-    const u = l.usage;
-    any = true;
-    used += u.input + u.output + u.cacheRead + u.cacheWrite;
-    cached += u.cacheRead;
-    // The agent's own measure of its context when it gave one; else the usage report's.
-    context = l.context?.used ?? u.input + u.cacheRead + u.cacheWrite + u.output;
-    first ??= context;
-    if (l.context) window = l.context.size;
-  }
-  return any ? { used, cached, context, first: first ?? context, window } : null;
-}
-
-/** Every file under `dir`, relative to it, with forward slashes. */
-async function listFiles(dir: string, prefix = ""): Promise<string[]> {
-  let entries;
-  try {
-    entries = await readdir(path.join(dir, prefix), { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  const out: string[] = [];
-  for (const e of entries) {
-    const rel = prefix ? `${prefix}/${e.name}` : e.name;
-    if (e.isDirectory()) out.push(...(await listFiles(dir, rel)));
-    else if (e.isFile()) out.push(rel);
-  }
-  return out;
-}
-
-/** A line for an input a person added (10.1). */
-function addedLine(
-  section: SectionId,
-  thread: string | null,
-  source: "attachment" | "file" | "link",
-  ref: string,
-): Record<string, unknown> {
-  return {
-    kind: "added-input",
-    section,
-    thread,
-    source,
-    label: source === "link" ? ref.replace(/^https?:\/\//, "") : ref,
-    ref,
-    hash: null,
-    // A link is text from the web; what the person attached is theirs.
-    trust: source === "link" ? "untrusted" : "trusted",
-  };
-}
-
-/** An added input as it is carried to a thread. */
-function addedCarried(l: Extract<KnownThreadLine, { kind: "added-input" }>): Carried {
-  return {
-    id: l.id,
-    thread: l.thread ?? "",
-    source: l.source,
-    label: l.label,
-    ref: l.ref,
-    hash: l.hash,
-    trust: l.trust,
-    local: false,
-    at: l.at,
-  };
-}
-
-/** A text file attached to a message goes into the prompt whole up to this size. */
-const ATTACH_INLINE = 200 * 1024;
-const TEXT_EXT =
-  /^\.(md|markdown|txt|text|html?|csv|tsv|json|ya?ml|xml|toml|ini|log|js|jsx|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cpp|cs|php|sh|sql|css|scss)$/;
-
-/** A folder copied in from outside stays under this; a bigger one isn't copied. */
-const FOLDER_LIMIT = 50 * 1024 * 1024;
-
-/** A folder's size on disk, its hidden files left out. */
-async function sizeOf(dir: string): Promise<number> {
-  let total = 0;
-  for (const e of await readdir(dir, { withFileTypes: true })) {
-    if (e.name.startsWith(".")) continue;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) total += await sizeOf(full);
-    else if (e.isFile()) total += (await lstat(full)).size;
-    if (total > FOLDER_LIMIT) return total;
-  }
-  return total;
-}
-
-/** A folder's files, relative to it, up to 200; null when it isn't a folder. */
-async function listFolder(dir: string): Promise<string[] | null> {
-  const kind = await lstat(dir).catch(() => null);
-  if (!kind?.isDirectory()) return null;
-  const out: string[] = [];
-  const walk = async (d: string) => {
-    for (const e of await readdir(d, { withFileTypes: true })) {
-      if (e.name.startsWith(".") || out.length >= 200) continue;
-      const full = path.join(d, e.name);
-      if (e.isDirectory()) await walk(full);
-      else out.push(`- ${path.relative(dir, full)}`);
-    }
-  };
-  await walk(dir);
-  return out;
-}
-
-/** The web addresses in what a person wrote, without trailing punctuation. */
-export function linksIn(text: string): string[] {
-  const found = text.match(/https?:\/\/[^\s<>()"'`]+/gi) ?? [];
-  return [...new Set(found.map((u) => u.replace(/[.,;:!?)\]]+$/, "")))];
-}
-
-/**
- * A Build or Check as its map box shows it (Mock 10): running, waiting on the
- * person, or how its last turn ended, with a few words on what it did.
- */
-function actionOf(
-  lines: readonly ThreadLine[],
-  busy: boolean,
-  ask: { request: string; option: string } | undefined,
-  items: readonly ThreadItem[],
-): {
-  state: "running" | "needs" | "done" | "failed" | "stopped";
-  detail: string;
-  ask: { request: string; option: string } | null;
-} {
-  const tools = items.filter((i): i is Extract<ThreadItem, { kind: "tool" }> => i.kind === "tool");
-  const made = items.filter((i) => i.kind === "created" && !i.undone).length;
-  const services = tools.filter(
-    (t) => /^mcp__(?!anur__)/.test(t.title) && t.status === "completed",
-  ).length;
-  const did = [
-    made ? `${String(made)} doc${made === 1 ? "" : "s"}` : "",
-    services ? `${String(services)} in services` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  if (ask) return { state: "needs", detail: "Plan waiting", ask };
-  if (busy) {
-    const step = tools.at(-1);
-    return {
-      state: "running",
-      detail: step && !/^(completed|failed)$/.test(step.status) ? stepName(step.title) : "Working…",
-      ask: null,
-    };
-  }
-  const end = [...lines].reverse().find((l) => l.kind === "turn" && l.event === "end");
-  const reason = (end as { stopReason?: unknown } | undefined)?.stopReason;
-  const why = typeof reason === "string" ? reason : "";
-  if (why === "cancelled")
-    return { state: "stopped", detail: `At step ${String(tools.length)}`, ask: null };
-  if (why.startsWith("error:"))
-    return { state: "failed", detail: why.slice(6).trim().slice(0, 40) || "It failed", ask: null };
-  // A choice it ends on is no warning (30.33): its options already hang off it on the
-  // map, and one picked while exploring them lives in another thread, so "!" would stay.
-  // It ended saying it couldn't do the work: a ✓ would claim what isn't there.
-  const last = [...items].reverse().find((i) => i.kind === "message" && i.role === "agent");
-  if (last?.kind === "message" && COULD_NOT.test(last.text))
-    return { state: "needs", detail: "Didn't finish", ask: null };
-  return { state: "done", detail: did || `${String(tools.length)} steps`, ask: null };
-}
-
-/** An agent's closing reply that opens by saying the work wasn't done ("I couldn't build the funnel…"). */
-const COULD_NOT =
-  /^\W*(?:I\s+)?(?:couldn['’]t|could not|can['’]t|cannot|wasn['’]t able|was unable|haven['’]t|have not|didn['’]t|did not)\b/i;
-
-/** A step as a person reads it on a box: "PostHog: exec", not "mcp__claude_ai_PostHog__exec". */
-function stepName(title: string): string {
-  // Anur's own tools read as what they did.
-  const own = /^mcp__anur__anur_(\w+)/.exec(title)?.[1];
-  if (own) {
-    const words = own.replace(/_/g, " ");
-    return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-  }
-  const m = /^mcp__(?:claude_ai_)?([A-Za-z0-9-]+?)__([A-Za-z0-9_-]+)/.exec(title);
-  if (m)
-    return `${(m[1] ?? "").replace(/_/g, " ")}: ${(m[2] ?? "").replace(/_/g, " ")}`.slice(0, 40);
-  // A tool's own title reads as a step ("Read Plan.md"); a shell command is
-  // just its text, which means nothing on a map pill.
-  if (/^[A-Z][a-z]+(?:\s|$)/.test(title)) return title.slice(0, 40);
-  return "Running a command";
-}
-
-/**
- * What the agent is told about how its edits reach the doc, so its reply
- * matches what the person sees: in a mode that acts without asking they land
- * at once, so it never says one "is ready to use" (30.38).
- */
-export function landingNote(lands: boolean): string {
-  return lands
-    ? "In the person's mode your edits land in the doc as you make them, and ⌘Z on the page takes one back. Say what you changed in the doc; never that an edit is ready for them to use."
-    : "In the person's mode your edits wait as proposals on their sections, and the doc changes only when the person uses one. Say your edit is ready for them to use; never that you've updated the doc.";
 }

@@ -5,8 +5,8 @@ const box = (id: string, parent: string | null, h = 40): MapNode => ({ id, paren
 
 describe("boxSize", () => {
   it("grows with the text, within bounds, and never from the screen", () => {
-    expect(boxSize("Problem", "").w).toBe(160);
-    expect(boxSize("A very long heading that goes on and on and on", "").w).toBe(280);
+    expect(boxSize("Problem", "").w).toBe(110);
+    expect(boxSize("A very long heading that goes on and on and on", "").w).toBe(260);
     expect(boxSize("Retry timing", "Retry after 1, 3 and 7 days.").h).toBeGreaterThan(
       boxSize("Retry timing", "").h,
     );
@@ -26,9 +26,9 @@ describe("the mind map", () => {
     expect(placed.get("t")).toMatchObject({ x: 0, y: 0, side: 0 });
     expect(["a", "b"].map((id) => placed.get(id)?.side)).toEqual([1, 1]);
     expect(["c", "d"].map((id) => placed.get(id)?.side)).toEqual([-1, -1]);
-    // Read top down on each side; a child sits further out than its parent.
+    // Read clockwise: the right side top down, the left bottom up; a child sits further out.
     expect(placed.get("a")?.y ?? 0).toBeLessThan(placed.get("b")?.y ?? 0);
-    expect(placed.get("c")?.y ?? 0).toBeLessThan(placed.get("d")?.y ?? 0);
+    expect(placed.get("d")?.y ?? 0).toBeLessThan(placed.get("c")?.y ?? 0);
     expect(placed.get("a1")?.x ?? 0).toBeGreaterThan(placed.get("a")?.x ?? 0);
     expect(placed.get("a1")?.y).toBe(placed.get("a")?.y);
   });
@@ -49,8 +49,30 @@ describe("the mind map's sides", () => {
     expect(["a", "b"].map((id) => next.get(id)?.side)).toEqual(
       ["a", "b"].map((id) => kept.get(id)),
     );
-    // The new box goes to the side holding less: here they're even, so right.
-    expect(next.get("c")?.side).toBe(1);
+    // The new box takes the side of the one before it on the page.
+    expect(next.get("c")?.side).toBe(kept.get("b"));
+  });
+
+  it("splits both sides again when it knows the side of fewer than half (Priyanka's one-sided map)", () => {
+    const nodes = [box("t", null), ...["a", "b", "c", "d", "e"].map((id) => box(id, "t"))];
+    // Only the first remembered: before, the rest followed it, all five on the right.
+    const placed = mindLayout(nodes, new Map([["a", 1]]));
+    const sides = ["a", "b", "c", "d", "e"].map((id) => placed.get(id)?.side);
+    expect(sides.filter((x) => x === 1)).toHaveLength(3);
+    expect(sides.filter((x) => x === -1)).toHaveLength(2);
+  });
+
+  it("still keeps sides it mostly knows, a new one beside the one before it", () => {
+    const nodes = [box("t", null), ...["a", "b", "c", "d"].map((id) => box(id, "t"))];
+    const placed = mindLayout(
+      nodes,
+      new Map<string, -1 | 1>([
+        ["a", 1],
+        ["b", -1],
+        ["c", -1],
+      ]),
+    );
+    expect(["a", "b", "c", "d"].map((id) => placed.get(id)?.side)).toEqual([1, -1, -1, -1]);
   });
 });
 
@@ -86,11 +108,12 @@ describe("sides kept when a box changes hands (30.35)", () => {
       box("s:window", "title"),
       box("f:3days", "s:window"),
     ];
-    // Keeping only the title's own children, as before 30.35, swaps a branch over.
+    // Even keeping only the title's own children, the new section takes the
+    // side of the one before it on the page, so it can't swap over.
     const onlyOwn = new Map(
       [...seen].filter(([id]) => after.some((n) => n.id === id && n.parent === "title")),
     );
-    expect(mindLayout(after, onlyOwn).get("s:window")?.side).not.toBe(first.get("o:3days")?.side);
+    expect(mindLayout(after, onlyOwn).get("s:window")?.side).toBe(first.get("o:3days")?.side);
     // Kept from the boxes under each branch, nothing moves sides.
     const second = mindLayout(after, keptSides(after, seen));
     expect(second.get("s:window")?.side).toBe(first.get("o:3days")?.side);
@@ -101,5 +124,23 @@ describe("sides kept when a box changes hands (30.35)", () => {
     const nodes = [box("title", null), box("a", "title"), box("b", "title")];
     expect(keptSides(nodes, new Map()).size).toBe(0);
     expect(keptSides(nodes, new Map([["a", 1]])).has("b")).toBe(false);
+  });
+});
+
+describe("lines between a box and its text children", () => {
+  it("runs straight to a lone text child: its underline is level with the box's middle", () => {
+    const placed = mindLayout([
+      { id: "t", parent: null, w: 100, h: 36 },
+      { id: "a", parent: "t", w: 80, h: 36 },
+      { id: "b", parent: "a", w: 60, h: 26, line: 12.45 },
+      { id: "c", parent: "b", w: 60, h: 26, line: 12.45 },
+    ]);
+    const a = placed.get("a");
+    const b = placed.get("b");
+    const c = placed.get("c");
+    // The box's line leaves its middle; the text child's underline meets it there.
+    expect((b?.y ?? 0) + 12.45).toBeCloseTo(a?.y ?? 0, 6);
+    // Text under text: underline to underline, level too.
+    expect(c?.y).toBeCloseTo(b?.y ?? 0, 6);
   });
 });

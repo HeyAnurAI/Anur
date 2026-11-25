@@ -1,0 +1,11 @@
+# Anur Connect
+
+Anur Connect lets the map on the web reach the person's own agent: a loopback socket for one paired page, and the map's tools for the agent it runs. It is one small Swift program (`mac/`), a menu-bar app; `src/protocol.ts` is what the page and the app say to each other, and `src/shared.ts` is the prompt, tools and numbers the app bundles as `shared.json`, so TypeScript stays the one source.
+
+- **Pairing:** the link carries a one-time code and when it expires (10 minutes); the page trades the code for a token it keeps. The browser's Origin and Host are checked in the handshake.
+- **The agent:** found from the login shell's PATH, so an app opened from Finder finds it too. Each turn gets the map's tools over MCP on a second loopback port, with a token of its own. The page names the agent only from what the app reports, and checks every tool call itself.
+- **In a terminal:** `pnpm map:helper` builds it for this Mac and runs it there (`AnurConnect --serve`).
+- **Tests:** `src/server.test.ts` drives the real binary with a fake `claude`; macOS only.
+- **Build:** `pnpm --filter @anur/helper app --identity "<Developer ID>" --version X` makes the app for Apple silicon and Intel, and a disk image laid out as Anur's, pointed at the hosted map (`--map-url` for another). The disk image still needs notarising before anyone else opens it.
+- **Updates (`mac/Updater.swift`):** a minute after launch and every six hours after, the app reads `https://apps.heyanur.ai/apps/Anur-Connect.json` (`{"version", "url"}`). A newer version is downloaded as a zip and swapped in only if it is signed by Anur's Developer ID, once no agent turn is running; then the app opens again and the page reconnects by itself. No menu items: it's silent. A build that isn't Developer ID signed, or runs from the disk image, never updates. `ANUR_UPDATE_FEED` points a check run at another feed.
+- **Releasing X:** notarise and staple the app; zip it with `ditto -c -k --keepParent "Anur Connect.app" Anur-Connect-X.zip`; upload `apps/Anur-Connect-X.zip` and the DMGs; upload `apps/Anur-Connect.json` (`{"version": "X", "url": "https://apps.heyanur.ai/apps/Anur-Connect-X.zip"}`, short cache) last, since it's what tells installed apps to update.

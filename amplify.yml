@@ -1,0 +1,26 @@
+# AWS Amplify Hosting builds the map on the web (packages/web) from web-live.
+# Set AMPLIFY_MONOREPO_APP_ROOT=packages/web on the app.
+version: 1
+applications:
+  - appRoot: packages/web
+    frontend:
+      buildPath: /
+      phases:
+        preBuild:
+          commands:
+            # Node 25 and later need libatomic, which Amplify's image doesn't have. Builds don't run as root.
+            - sudo dnf install -y libatomic
+            # Without the image's default global packages (Cypress, the Amplify CLI and others).
+            - nvm install --skip-default-packages "$(cat .nvmrc)"
+            - nvm use "$(cat .nvmrc)"
+            - npm install -g pnpm@12.21.0
+            # Amplify asks for hoisted installs; set here only, so the desktop's install is untouched.
+            - export pnpm_config_node_linker=hoisted ELECTRON_SKIP_BINARY_DOWNLOAD=1 HUSKY=0
+            - pnpm install --frozen-lockfile
+        build:
+          commands:
+            - pnpm --filter @anur/web build
+      artifacts:
+        baseDirectory: packages/web/dist
+        files:
+          - "**/*"

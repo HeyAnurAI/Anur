@@ -76,7 +76,7 @@ export function ScopeChip({
         className={`think-scope-chip${open ? " open" : ""}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="What a new thread is about"
+        title="What a new chat is about"
         disabled={disabled}
         onClick={() => {
           setOpen((o) => !o);
@@ -193,7 +193,7 @@ export function RecentThreads({
   if (shown.length === 0) return null;
   const list = more ? shown : shown.slice(0, SHOWN);
   return (
-    <section className="think-recent" aria-label="Recent threads">
+    <section className="think-recent" aria-label="Recent chats">
       <h3 className="think-subhead">Recent</h3>
       <ul className="think-threads">
         {list.map((t) => (

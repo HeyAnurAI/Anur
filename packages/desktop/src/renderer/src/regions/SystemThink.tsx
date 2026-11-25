@@ -65,6 +65,7 @@ export function SystemThink({
       request={null}
       onJump={() => undefined}
       page={() => null}
+      // No page here, so no section editor: nothing to open or say.
       noun={noun}
       extra={
         count ? (

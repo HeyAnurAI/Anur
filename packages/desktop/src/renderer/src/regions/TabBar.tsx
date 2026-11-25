@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type PointerEvent } from "react";
 import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
-import { REPO_URL } from "../layout/github.ts";
 import {
   GROUP_COLORS,
   close,
@@ -27,11 +26,11 @@ import {
 } from "../layout/tabs.ts";
 import {
   ChevronDownIcon,
-  GitHubIcon,
   CloseIcon,
   DocIcon,
+  MapViewIcon,
+  PageViewIcon,
   PlusIcon,
-  SidebarRightIcon,
   AnurIcon,
 } from "./Icons.tsx";
 
@@ -55,12 +54,10 @@ type Drag = {
 };
 
 /**
- * 3. Tab bar: the files toggle, tabs, then Page and Map, and the section
- * panel toggle. Tabs drag to move, pin to the left, and gather in groups.
+ * 3. Tab bar: the files toggle, tabs, then Map and Page (Map first, as docs open
+ * in it by default). Tabs drag to move, pin to the left, and gather in groups.
  */
 export function TabBar({
-  open,
-  onToggle,
   tabs,
   onChange,
   onSelectTab,
@@ -70,10 +67,8 @@ export function TabBar({
   onView,
   mapOnly = false,
   space = true,
-  onAsk,
+  panel,
 }: {
-  open: Record<"left" | "right", boolean>;
-  onToggle: (side: "left" | "right") => void;
   tabs: Tabs;
   onChange: (change: (t: Tabs) => Tabs) => void;
   onSelectTab: (id: string) => void;
@@ -86,8 +81,8 @@ export function TabBar({
   /** A space is open: with none, there are no tabs to show or make. */
   space?: boolean;
   onView: (view: "page" | "map") => void;
-  /** Ask, the whole-doc thread (4.8); null with no doc open. */
-  onAsk: (() => void) | null;
+  /** The right panel's toggle, Anur's mark beside Page and Map; null with no folder open. */
+  panel: { open: boolean; onToggle: () => void } | null;
 }) {
   const active = tabs.active;
   // ⌄ shows once the tabs no longer fit.
@@ -359,8 +354,15 @@ export function TabBar({
         ) : null}
       </div>
       {space ? (
-        <div className="segmented" role="radiogroup" aria-label="View">
-          {(["page", "map"] as const).map((v) => (
+        // A file with no map or page (a drawing, an image) hides the toggle, keeping its room so nothing beside it moves.
+        <div
+          className="segmented view-switch"
+          role="radiogroup"
+          aria-label="View"
+          aria-hidden={view === null}
+          style={view === null ? { visibility: "hidden" } : undefined}
+        >
+          {(["map", "page"] as const).map((v) => (
             <button
               key={v}
               type="button"
@@ -379,47 +381,27 @@ export function TabBar({
                 onView(v);
               }}
             >
+              {/* Only the view showing carries its icon. */}
+              {view !== v ? null : v === "page" ? <PageViewIcon /> : <MapViewIcon />}
               {v === "page" ? "Page" : "Map"}
             </button>
           ))}
         </div>
       ) : null}
-      <button
-        className="icon-button"
-        type="button"
-        aria-label="Anur on GitHub"
-        title="Anur on GitHub: star it, or ask for a feature"
-        onClick={() => {
-          void anur.call("link:open-external", { url: REPO_URL });
-        }}
-      >
-        <GitHubIcon />
-      </button>
       {space ? (
         <>
           <button
-            className="icon-button tab-ask"
+            className={`icon-button tab-ask${panel?.open ? " pressed" : ""}`}
             type="button"
-            disabled={!onAsk}
-            aria-label="Ask about the whole space"
-            title="Ask about the whole space"
+            disabled={!panel}
+            aria-label={panel?.open ? "Hide the section panel" : "Show the section panel"}
+            aria-pressed={panel?.open ?? false}
+            title={panel?.open ? "Hide the section panel (⌥⌘\\)" : "Show the section panel (⌥⌘\\)"}
             onClick={() => {
-              onAsk?.();
+              panel?.onToggle();
             }}
           >
             <AnurIcon />
-          </button>
-          <button
-            className="icon-button"
-            type="button"
-            aria-label={open.right ? "Hide the section panel" : "Show the section panel"}
-            aria-pressed={open.right}
-            title={open.right ? "Hide the section panel (⌥⌘\\)" : "Show the section panel (⌥⌘\\)"}
-            onClick={() => {
-              onToggle("right");
-            }}
-          >
-            <SidebarRightIcon />
           </button>
         </>
       ) : null}

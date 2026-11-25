@@ -1,0 +1,322 @@
+// The helper: one paired page's socket, the map's tools for the agent of each
+// turn running now, and the turns. The page owns the map, so every tool call
+// is carried out there. Everything here runs on the main queue.
+import Foundation
+
+private let TOOL_S = 30.0
+/// Threads answering at once: each is a Claude Code of hundreds of MB.
+private let AT_ONCE = 4
+private let MAP_MAX = 500_000
+private let HISTORY_MAX = 30_000
+
+struct Ask {
+  let turn: String
+  let message: String
+  let map: String
+  let changed: Bool
+  let selected: [String]?
+  let about: [String]?
+  let session: String?
+  let history: [(who: String, text: String)]
+}
+
+private func isUUID(_ v: Any?) -> Bool { (v as? String).flatMap { UUID(uuidString: $0) } != nil }
+private func text(_ v: Any?, min: Int = 0, max: Int) -> String? {
+  guard let s = v as? String, s.count >= min, s.count <= max else { return nil }
+  return s
+}
+private func boxPath(_ v: Any?) -> [String]?? {
+  if v is NSNull { return .some(nil) }
+  guard let list = v as? [Any], list.count <= 8 else { return nil }
+  let names = list.compactMap { text($0, max: 300) }
+  return names.count == list.count ? .some(names) : nil
+}
+
+enum ToHelper {
+  case ask(Ask), stop(String), checkAgent, signIn, toolResult(call: String, ok: Bool, text: String)
+
+  /// The page's message, checked as the TypeScript protocol says; nil if it's not one.
+  static func read(_ raw: String) -> ToHelper? {
+    guard let j = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { return nil }
+    switch j["type"] as? String {
+    case "ask":
+      guard isUUID(j["turn"]),
+        let message = text(j["message"], min: 1, max: 100_000),
+        let map = text(j["map"], max: MAP_MAX),
+        let changed = j["changed"] as? Bool,
+        let selected = boxPath(j["selected"]),
+        let about = boxPath(j["about"]),
+        j["session"] is NSNull || isUUID(j["session"]),
+        let said = j["history"] as? [[String: Any]], said.count <= 60
+      else { return nil }
+      let history = said.compactMap { h -> (String, String)? in
+        guard let who = h["who"] as? String, who == "person" || who == "agent", let t = text(h["text"], max: 20_000) else { return nil }
+        return (who, t)
+      }
+      guard history.count == said.count else { return nil }
+      return .ask(Ask(
+        turn: j["turn"] as! String, message: message, map: map, changed: changed, selected: selected,
+        about: about, session: j["session"] as? String, history: history.map { (who: $0.0, text: $0.1) }))
+    case "stop":
+      return isUUID(j["turn"]) ? .stop(j["turn"] as! String) : nil
+    case "check-agent":
+      return .checkAgent
+    case "sign-in":
+      return .signIn
+    case "tool-result":
+      guard isUUID(j["call"]), let ok = j["ok"] as? Bool, let t = text(j["text"], max: MAP_MAX + 2_000) else { return nil }
+      return .toolResult(call: j["call"] as! String, ok: ok, text: t)
+    default:
+      return nil
+    }
+  }
+}
+
+/// One turn's prompt: the map when it's news, what's selected, and what was typed.
+func promptFor(_ ask: Ask, fresh: Bool) -> String {
+  var parts: [String] = []
+  if fresh && !ask.history.isEmpty {
+    let said = ask.history.map { "\($0.who == "person" ? "They said" : "You said"): \($0.text)" }.joined(separator: "\n\n")
+    parts.append("Earlier in this conversation, on this map:\n\n\(String(said.suffix(HISTORY_MAX)))")
+  }
+  if fresh || ask.changed {
+    // A fence the map's own text can't close.
+    let mark = "map-\(randomHex(6))"
+    parts.append("The map now:\n<\(mark)>\n\(ask.map)\n</\(mark)>")
+  }
+  if ask.history.isEmpty { parts.append("This is a new thread. Name it with name_thread, whatever else you do.") }
+  if let about = ask.about { parts.append("This thread is on the box: \(jsonText(about))") }
+  if let selected = ask.selected { parts.append("Selected box: \(jsonText(selected))") }
+  parts.append("They say:\n\(ask.message)")
+  return parts.joined(separator: "\n\n")
+}
+
+/// Only sessions made here resume: a paired page can't reach the person's other chats.
+final class OwnSessions {
+  private let file: URL
+  private var ids: [String]
+  init(_ dir: URL) {
+    file = dir.appendingPathComponent("sessions.json")
+    ids = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String] } ?? []
+  }
+  func has(_ id: String) -> Bool { ids.contains(id) }
+  func add(_ id: String) {
+    ids = Array((ids.filter { $0 != id } + [id]).suffix(1000))
+    try? writePrivate(file, Data(jsonText(ids).utf8))
+  }
+}
+
+final class Helper {
+  struct Status { let pages: Int; let agent: String? }
+
+  let shared: Shared
+  let origin: String
+  let dir: URL
+  private let token: String
+  private let agent: ClaudeCode
+  private let pairing: Pairing
+  private let sessions: OwnSessions
+  private var pageListener: PageListener?
+  private let tools: ToolServer
+  private(set) var port = 0
+  private var pages: [ObjectIdentifier: Page] = [:]
+  private var lastAgent: String?
+  /// Turns running, each by the token its agent holds.
+  private var running: [String: (session: String?, run: (String, [String: Any], @escaping (Bool, String) -> Void) -> Void, stop: () -> Void)] = [:]
+  var onStatus: (Status) -> Void = { _ in }
+
+  init(shared: Shared, origin: String, dir: URL, model: String?) throws {
+    self.shared = shared
+    self.origin = origin
+    self.dir = dir
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    token = try keptToken(dir)
+    agent = ClaudeCode(dir: dir, model: model, shared: shared)
+    pairing = Pairing(token: token, origin: origin, subprotocol: shared.subprotocol, codeMs: shared.codeMs)
+    sessions = OwnSessions(dir)
+    tools = try ToolServer()
+  }
+
+  var pageCount: Int { pages.values.filter { $0.open }.count }
+  /// No agent turn is running: the app can be swapped and reopened without losing one.
+  var idle: Bool { running.isEmpty }
+
+  /// Listens on `port` (0 for any); done on the main queue. With `retry`, a
+  /// port in use is tried again every 2 s, telling `taken` each time.
+  func start(port wanted: Int, retry: Bool = false, taken: @escaping () -> Void = {}, _ done: @escaping (Result<Int, Error>) -> Void) {
+    tools.handle = { [weak self] request, respond in self?.toAgent(request, respond) ?? respond(404, nil) }
+    tools.start { [weak self] result in
+      guard let self else { return }
+      if case .failure(let error) = result { done(.failure(error)); return }
+      self.listen(wanted, retry: retry, taken: taken, done)
+    }
+  }
+
+  private func listen(_ wanted: Int, retry: Bool, taken: @escaping () -> Void, _ done: @escaping (Result<Int, Error>) -> Void) {
+    do {
+      let listener = try PageListener(port: wanted, subprotocol: shared.subprotocol, maxBytes: 2_000_000) { [weak self] origin, host, protocols in
+        self?.pairing.allows(origin: origin, host: host, protocols: protocols) ?? false
+      }
+      listener.onPage = { [weak self] page in self?.serve(page) }
+      pageListener = listener
+      listener.start { [weak self] result in
+        guard let self else { return }
+        switch result {
+        case .success(let port):
+          self.port = port
+          self.pairing.host = { "127.0.0.1:\(port)" }
+          done(result)
+        case .failure where retry:
+          taken()
+          DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.listen(wanted, retry: retry, taken: taken, done) }
+        case .failure:
+          done(result)
+        }
+      }
+    } catch { done(.failure(error)) }
+  }
+
+  /// A link that pairs the page that opens it, once, until it says.
+  func link() -> String {
+    let code = pairing.newCode()
+    return "\(origin)/#pair=\(code.value)&port=\(port)&until=\(Int64(code.until))"
+  }
+
+  func close() {
+    for turn in running.values { turn.stop() }
+    for page in pages.values { page.close() }
+    pageListener?.stop()
+    tools.stop()
+  }
+
+  private func status() { onStatus(Status(pages: pageCount, agent: lastAgent)) }
+
+  private func readAgent(_ done: @escaping ([String: Any]) -> Void) {
+    agent.info { [weak self] info in
+      guard let self else { return }
+      let state = info["state"] as? String
+      self.lastAgent = state == "ready" ? "\(info["name"] as? String ?? "Agent") connected" : state
+      self.status()
+      done(info)
+    }
+  }
+
+  private func toAgent(_ request: Request, _ respond: @escaping ToolServer.Respond) {
+    let auth = request.headers["authorization"] ?? ""
+    let bearer = auth.range(of: "^Bearer [0-9a-f]{48}$", options: .regularExpression) != nil ? String(auth.dropFirst(7)) : nil
+    // A browser always names its origin on a POST, so none may carry one.
+    guard let bearer, let turn = running[bearer], request.path == "/mcp", request.headers["origin"] == nil,
+      request.headers["host"] == "127.0.0.1:\(tools.port)"
+    else { respond(404, nil); return }
+    guard request.method == "POST" else { respond(405, nil); return }
+    answerMcp(request.body, shared: shared, run: turn.run) { answer in
+      if let answer { respond(200, Data(jsonText(answer).utf8)) } else { respond(202, nil) }
+    }
+  }
+
+  private func serve(_ page: Page) {
+    let key = ObjectIdentifier(page)
+    pages[key] = page
+    var waiting: [String: (Bool, String) -> Void] = [:]
+    var mine: [String: () -> Void] = [:]
+    let send = { [weak page] (m: [String: Any]) in page?.send(m) }
+
+    func ask(_ a: Ask) {
+      let refuse = { (error: String) in send(["type": "done", "turn": a.turn, "stopped": false, "error": error]) }
+      if let s = a.session, running.values.contains(where: { $0.session == s }) {
+        refuse("This thread is still answering.")
+        return
+      }
+      if running.count >= AT_ONCE {
+        refuse("Four threads are answering. Try again when one is done.")
+        return
+      }
+      let handle = Running()
+      var calls: [String: (Bool, String) -> Void] = [:]
+      let stop = {
+        handle.stop()
+        for answer in Array(calls.values) { answer(false, "The turn was stopped.") }
+      }
+      mine[a.turn] = stop
+      let token = randomHex(24)
+      let run = { (name: String, args: [String: Any], said: @escaping (Bool, String) -> Void) in
+        if handle.stopped { said(false, "The turn was stopped."); return }
+        let call = UUID().uuidString.lowercased()
+        var settled = false
+        let timer = DispatchWorkItem {
+          waiting[call]?(false, "The map didn't answer, so nothing is known to have changed.")
+        }
+        let answer = { (ok: Bool, text: String) in
+          guard !settled else { return }
+          settled = true
+          timer.cancel()
+          waiting[call] = nil
+          calls[call] = nil
+          said(ok, text)
+        }
+        waiting[call] = answer
+        calls[call] = answer
+        DispatchQueue.main.asyncAfter(deadline: .now() + TOOL_S, execute: timer)
+        send(["type": "tool", "turn": a.turn, "call": call, "tool": ["name": name, "args": args]])
+      }
+      running[token] = (a.session, run, stop)
+
+      let finish = { [weak self] (stopped: Bool, error: String?) in
+        self?.running[token] = nil
+        mine[a.turn] = nil
+        send(["type": "done", "turn": a.turn, "stopped": stopped, "error": error ?? NSNull()])
+      }
+      func attempt(_ resume: String?, _ then: @escaping (TurnEnd) -> Void) {
+        let session = resume ?? UUID().uuidString.lowercased()
+        if resume == nil { sessions.add(session) }
+        send(["type": "session", "turn": a.turn, "session": session, "resumed": resume != nil])
+        agent.turn(
+          prompt: promptFor(a, fresh: resume == nil), session: session, resume: resume != nil,
+          mcpURL: "http://127.0.0.1:\(tools.port)/mcp", token: token, running: handle,
+          on: { event in
+            switch event {
+            case .text(let t): send(["type": "text", "turn": a.turn, "text": t])
+            case .message: send(["type": "message", "turn": a.turn])
+            }
+          }, end: then)
+      }
+      let ended = { (end: TurnEnd) in
+        switch end {
+        case .done: finish(false, nil)
+        case .stopped: finish(true, nil)
+        case .error(let e): finish(false, e)
+        case .noSession: finish(false, "Claude Code couldn't start a session.")
+        }
+      }
+      let resume = a.session.flatMap { sessions.has($0) ? $0 : nil }
+      attempt(resume) { end in
+        // Gone from the Mac: a new one, from the map and what was said.
+        if case .noSession = end, !handle.stopped { attempt(nil, ended) } else { ended(end) }
+      }
+    }
+
+    page.onText = { [weak self, weak page] raw in
+      guard let self else { return }
+      guard let message = ToHelper.read(raw) else { page?.refuse(); return }
+      switch message {
+      case .ask(let a): ask(a)
+      case .stop(let turn): mine[turn]?()
+      case .checkAgent: self.readAgent { send(["type": "agent", "agent": $0]) }
+      case .signIn: self.agent.signIn { self.readAgent { send(["type": "agent", "agent": $0]) } }
+      case .toolResult(let call, let ok, let text): waiting[call]?(ok, text)
+      }
+    }
+    page.onGone = { [weak self] wasOpen in
+      for stop in Array(mine.values) { stop() }
+      self?.pages[key] = nil
+      if wasOpen { self?.status() }
+    }
+    page.onOpen = { [weak self, weak page] in
+      guard let self, let page else { return }
+      self.status()
+      self.readAgent { agent in
+        page.send(["type": "ready", "token": self.token, "version": self.shared.protocolVersion, "agent": agent])
+      }
+    }
+  }
+}

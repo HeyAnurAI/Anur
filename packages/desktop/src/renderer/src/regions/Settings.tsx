@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { TOUR_NEEDS_MAP } from "../layout/tour.ts";
 import type { AgentRow, FolderState, UpdateState } from "../../../shared/ipc-contract.ts";
 import type { AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
@@ -10,6 +11,8 @@ import { type ThemePref, applyTheme, loadTheme, saveTheme } from "./theme-pref.t
 import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font-pref.ts";
 import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
 import { type MapStyle, loadMapStyle, saveMapStyle } from "./map-style-pref.ts";
+import { loadStyleTab, saveStyleTab } from "./style-tab-pref.ts";
+import { type MapBackground, loadMapBackground, saveMapBackground } from "./map-background-pref.ts";
 
 /**
  * Settings (task 2.25), from the gear, the plugins icon or ⌘,. Laid out as
@@ -32,6 +35,7 @@ type MainSettings = {
   commitAnur: boolean | null;
   defaultAgent: AgentId;
   autoApply: boolean;
+  shareUsage: boolean;
   name: string;
 };
 
@@ -187,9 +191,15 @@ function UpdateRows() {
             ? `Anur ${state.version} is available. You're on ${version}.`
             : state.kind === "downloading"
               ? `Downloading Anur ${state.version}… ${String(state.percent)}%`
-              : state.kind === "ready"
-                ? `Anur ${state.version} is ready. Restart to use it, or it installs when you quit.`
-                : `Couldn't check for updates: ${state.reason}.`;
+              : state.kind === "confirming"
+                ? "Checking for a newer version before restarting…"
+                : state.kind === "setting-up"
+                  ? `Setting up Anur ${state.version}…`
+                  : state.kind === "restarting"
+                    ? `Restarting into Anur ${state.version}…`
+                    : state.kind === "ready"
+                      ? `Anur ${state.version} is ready. Restart to use it, or it installs when you quit.`
+                      : `Couldn't check for updates: ${state.reason}.`;
   const action =
     state.kind === "idle" || state.kind === "error"
       ? { label: "Check now", run: () => void anur.call("update:check", {}) }
@@ -248,7 +258,7 @@ function SessionsRow() {
       title="Live sessions"
       detail={
         s
-          ? `${s.live === 0 ? "None live now" : `${String(s.live)} live now${memory}`}. Past the limit, sessions idle for a few minutes close; each reopens with its chat when its thread is next used.`
+          ? `${s.live === 0 ? "None live now" : `${String(s.live)} live now${memory}`}. Past the limit, sessions idle for a few minutes close; each reopens where it left off when its chat is next used.`
           : "Checking…"
       }
     >
@@ -349,7 +359,7 @@ function StoragePane({ folder }: { folder: FolderState | null }) {
     <>
       <Row
         title="What .anur/ holds"
-        detail={`${sizeOf(total)} of threads, history and what threads read, kept beside your files.`}
+        detail={`${sizeOf(total)} of chats, history and what chats read, kept beside your files.`}
       />
       <table className="settings-storage">
         <tbody>
@@ -398,7 +408,7 @@ function StoragePane({ folder }: { folder: FolderState | null }) {
         detail={
           s.attachments.length === 0
             ? "None: every image and attached file is linked or used."
-            : "Images and attached files no doc links and no thread uses. Each goes to the Trash only when you say."
+            : "Images and attached files no doc links and no chat uses. Each goes to the Trash only when you say."
         }
       />
       {s.attachments.length > 0 ? (
@@ -757,7 +767,13 @@ export function Settings({
   };
   const [pageFont, setPageFont] = useState<PageFont>(() => loadPageFont(window.localStorage));
   const [mapStyle, setMapStyle] = useState<MapStyle>(() => loadMapStyle(window.localStorage));
-  const [docView, setDocView] = useState<DocView>(() => loadDocView(window.localStorage));
+  const [styleTab, setStyleTab] = useState(() => loadStyleTab(window.localStorage));
+  const [mapBackground, setMapBackground] = useState<MapBackground>(() =>
+    loadMapBackground(window.localStorage),
+  );
+  const [docView, setDocView] = useState<DocView>(() =>
+    loadDocView(window.localStorage, folder?.path ?? null),
+  );
   const pickPageFont = (f: PageFont) => {
     setPageFont(f);
     savePageFont(window.localStorage, f);
@@ -780,8 +796,12 @@ export function Settings({
                 {folder ? "Open another folder…" : "Open a folder…"}
               </button>
             </Row>
-            <Row title="Open docs in">
-              <div className="segmented" role="radiogroup" aria-label="Open docs in">
+            <Row title={folder ? "Docs in this space open in" : "Open docs in"}>
+              <div
+                className="segmented"
+                role="radiogroup"
+                aria-label={folder ? "Docs in this space open in" : "Open docs in"}
+              >
                 {(["map", "page"] as const).map((v) => (
                   <button
                     key={v}
@@ -791,7 +811,7 @@ export function Settings({
                     className="segmented-option"
                     onClick={() => {
                       setDocView(v);
-                      saveDocView(window.localStorage, v);
+                      saveDocView(window.localStorage, v, folder?.path ?? null);
                     }}
                   >
                     {v === "map" ? "Map" : "Page"}
@@ -801,7 +821,7 @@ export function Settings({
             </Row>
             <Row
               title="Your name"
-              detail="Shown on threads you start, to others who open a shared folder. Empty uses git's name, else your Mac account's."
+              detail="Shown on chats you start, to others who open a shared folder. Empty uses git's name, else your Mac account's."
             >
               <input
                 key={main?.name ?? ""}
@@ -819,13 +839,26 @@ export function Settings({
               />
             </Row>
             <UpdateRows />
+            <Row
+              title="Share usage data"
+              detail="Sends Anur which features you use, such as opening the map or starting a chat, so we can make it better. Never your docs, their names or what you type."
+            >
+              <Switch
+                on={main?.shareUsage ?? true}
+                label="Share usage data"
+                disabled={!main}
+                onChange={(on) => {
+                  change({ shareUsage: on });
+                }}
+              />
+            </Row>
             <OpenerRow />
             <Row
               title="Tour"
               detail={
                 onTour
-                  ? "Five short steps through what Anur can do. It showed once on your first doc."
-                  : "Open a doc first: the tour points at parts of it."
+                  ? "Three quick tips on your map: pick what fits, ask what's next, read it as a page."
+                  : TOUR_NEEDS_MAP
               }
             >
               <button
@@ -841,7 +874,7 @@ export function Settings({
               title="Commit Anur's data with git"
               detail={
                 folder?.mode === "writable"
-                  ? "Threads, previews and history live in .anur/ in this folder. Off, git ignores it; on, it's committed with your files."
+                  ? "Chats, previews and history live in .anur/ in this folder. Off, git ignores it; on, it's committed with your files."
                   : "Needs a folder Anur can write to."
               }
             >
@@ -927,6 +960,41 @@ export function Settings({
                   </button>
                 ))}
               </div>
+            </Row>
+            <Row
+              title="Map background"
+              detail="Behind the map's boxes: dots that move with it, or none."
+            >
+              <div className="segmented" role="radiogroup" aria-label="Map background">
+                {(["dots", "none"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={mapBackground === m}
+                    className="segmented-option"
+                    onClick={() => {
+                      setMapBackground(m);
+                      saveMapBackground(window.localStorage, m);
+                    }}
+                  >
+                    {m === "dots" ? "Dots" : "None"}
+                  </button>
+                ))}
+              </div>
+            </Row>
+            <Row
+              title="Style tab"
+              detail="Beside Claude in the panel on the map: a box's person, status and priority, for one box or several picked together."
+            >
+              <Switch
+                on={styleTab}
+                label="Style tab"
+                onChange={(on) => {
+                  setStyleTab(on);
+                  saveStyleTab(window.localStorage, on);
+                }}
+              />
             </Row>
           </>
         );

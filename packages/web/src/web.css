@@ -1,0 +1,550 @@
+/* The web map's frame; the map, chat and first question keep the desktop's styles. */
+#root {
+  overflow: hidden;
+}
+
+.web-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.web-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* The app's icon as it is: a dark square, so it reads in both themes. */
+.web-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.web-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.web-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--slate);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.web-status:hover {
+  background: var(--hover);
+}
+
+.web-status i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pencil);
+}
+
+.web-status i.on {
+  background: var(--green);
+}
+
+.web-main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The edge between map and chat: the Mac app's divider, the whole height here. */
+.web-main > .resizer {
+  top: 0;
+  bottom: 0;
+}
+
+/* The Mac app's right rail: the agent's mark docks the chat; hovered, the chat floats over the map. */
+.web-main > .right-rail {
+  flex: none;
+  width: 48px;
+}
+
+/* Docked or floating, the chat runs to the edge and the mark sits over its corner, as on the Mac. */
+.web-main > .right-rail.joined {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.web-main > .web-chat {
+  width: calc(var(--chat-w, 340px) + 48px);
+}
+
+/* Only its top line stops short of the mark. */
+.web-chat .web-thread-head,
+.web-chat > .web-chat-title {
+  padding-right: 44px;
+}
+
+/* Over the rail too, as the Mac's floating panel is: leaving it is what lets it go. */
+.web-chat-float {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  width: calc(var(--chat-w, 340px) + 48px);
+  background: var(--sheet);
+  box-shadow: -4px 0 14px var(--scrim);
+  animation: peek-in-right 180ms ease-out;
+  transition: transform 180ms ease-in;
+}
+
+.web-chat-float > .web-chat {
+  width: 100%;
+}
+
+.web-chat-float.leaving {
+  transform: translateX(100%);
+}
+
+.web-center {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.web-chat {
+  flex: none;
+  width: var(--chat-w, 340px);
+  min-height: 0;
+  padding: 16px;
+  border-left: 1px solid var(--rule);
+  background: var(--sheet);
+}
+
+.web-chat-title {
+  flex: none;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.web-chat-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.web-chat-list > * {
+  flex: none;
+}
+
+.web-chat-foot {
+  flex: none;
+}
+
+.web-chip {
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent-wash);
+  font-weight: 600;
+}
+
+.web-changed > span {
+  min-width: 0;
+}
+
+.web-thread-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.web-thread-head .think-back {
+  flex: none;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--slate);
+  font-size: 16px;
+}
+
+.web-thread-head .think-back:hover {
+  background: var(--hover);
+}
+
+.web-thread-head .web-chat-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.web-thread-on {
+  flex: none;
+  margin: -6px 0 0 34px;
+  font-size: 12px;
+}
+
+.web-banner {
+  flex: none;
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--red-wash);
+  color: var(--red);
+}
+
+.web-notice {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  z-index: 50;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--sheet);
+  transform: translateX(-50%);
+}
+
+.web-dialog {
+  width: min(440px, calc(100% - 32px));
+  padding: 20px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+}
+
+.web-dialog::backdrop {
+  background: var(--scrim);
+}
+
+.web-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.web-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.web-command code {
+  flex: 1;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.web-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.web-elsewhere {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+@media (max-width: 720px) {
+  /* The map's middle box and the tab already say it. */
+  .web-name {
+    visibility: hidden;
+  }
+
+  .web-main {
+    flex-direction: column;
+  }
+
+  .web-main > .resizer {
+    display: none;
+  }
+
+  .web-chat {
+    width: auto;
+    height: 45%;
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
+}
+
+.web-status {
+  cursor: default;
+}
+
+.web-status:hover {
+  background: none;
+}
+
+/* Connecting, in the panel beside a map: in place of the message box. */
+.web-connect {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--slate);
+  text-align: center;
+}
+
+.web-connect p {
+  margin: 0;
+}
+
+.web-under {
+  margin: 18px 0 0;
+  color: var(--slate);
+  font: 13px/1.5 var(--font-ui);
+  text-align: center;
+}
+
+.web-connect .web-under {
+  margin: 0;
+}
+
+.web-under code {
+  font-size: 12px;
+}
+
+.web-quiet-link {
+  color: inherit;
+}
+
+.web-steps {
+  width: max-content;
+  max-width: 100%;
+  margin: 0 auto 22px;
+  padding: 14px 22px 14px 40px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 14px/2 var(--font-ui);
+}
+
+a.primary-button,
+a.settings-button {
+  text-decoration: none;
+}
+
+/* The header's ⋯: the map's less used tools, as the Mac app's menu lists them. */
+.web-more {
+  position: relative;
+  flex: none;
+}
+
+.web-more-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  /* Above the right rail (31) and the floating chat (30) it opens over. */
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+}
+
+.web-more-menu button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.web-more-menu button:hover {
+  background: var(--hover);
+}
+
+.web-more-check {
+  width: 14px;
+}
+
+/* The right-click menu, drawn as the Mac's native one reads. */
+.web-ctx-menu {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+}
+
+.web-ctx-menu button {
+  outline: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  text-align: left;
+  cursor: default;
+}
+
+.web-ctx-menu button:hover:not(:disabled),
+.web-ctx-menu button:focus {
+  background: var(--hover);
+}
+
+.web-ctx-menu button:disabled {
+  color: var(--graphite);
+}
+
+.web-ctx-menu hr {
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.web-ctx-check {
+  width: 14px;
+  text-align: center;
+}
+
+.web-ctx-label {
+  flex: 1;
+}
+
+.web-ctx-key {
+  padding-left: 18px;
+  color: var(--graphite);
+}
+
+/* Not let in yet: one card, one thing to do. */
+.web-waitlist {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(440px, calc(100% - 32px));
+  padding: 36px 28px 32px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+  text-align: center;
+}
+
+.web-waitlist-mark {
+  margin-bottom: 18px;
+  border-radius: 10px;
+}
+
+.web-waitlist h1 {
+  margin: 0 0 8px;
+  font: 600 20px/1.3 var(--font-ui);
+  text-wrap: balance;
+}
+
+.web-waitlist p {
+  margin: 0;
+  color: var(--slate);
+  font: 15px/1.5 var(--font-ui);
+  text-wrap: pretty;
+}
+
+.web-waitlist p strong {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.web-waitlist p.web-waitlist-ended {
+  color: var(--amber);
+}
+
+.web-waitlist-form {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  margin-top: 22px;
+}
+
+.web-waitlist-form .settings-input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  padding: 9px 12px;
+  font-size: 15px;
+}
+
+.web-waitlist-form .settings-button {
+  padding: 9px 14px;
+  font-size: 15px;
+}
+
+/* Sign in: the same card, one Google button. */
+.web-sign-in h1 {
+  margin-bottom: 22px;
+}
+
+.web-sign-in-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  font-size: 15px;
+}
+
+.web-sign-in-google {
+  flex: none;
+}
+
+.web-waitlist p.web-waitlist-error {
+  margin-top: 12px;
+  color: var(--red);
+  font-size: 14px;
+}
+
+@media (max-width: 480px) {
+  .web-waitlist-form {
+    flex-direction: column;
+  }
+}

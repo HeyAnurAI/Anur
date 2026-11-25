@@ -1,0 +1,51 @@
+// What TypeScript shares with the app (src/shared.ts): the prompt, the tools
+// and the protocol's numbers, bundled as shared.json.
+import Foundation
+
+struct Shared {
+  let subprotocol: String
+  let defaultPort: Int
+  let protocolVersion: Int
+  let codeMs: Double
+  let system: String
+  let agent: [String: String]
+  let server: String
+  let tools: [[String: Any]]
+
+  var toolNames: [String] { tools.compactMap { $0["name"] as? String } }
+
+  static func load(_ url: URL) throws -> Shared {
+    let data = try Data(contentsOf: url)
+    guard let j = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let subprotocol = j["subprotocol"] as? String,
+      let defaultPort = j["defaultPort"] as? Int,
+      let protocolVersion = j["protocolVersion"] as? Int,
+      let codeMs = j["codeMs"] as? Double,
+      let system = j["system"] as? String,
+      let agent = j["agent"] as? [String: String],
+      let server = j["server"] as? String,
+      let tools = j["tools"] as? [[String: Any]]
+    else { throw HelperError("shared.json is damaged") }
+    return Shared(
+      subprotocol: subprotocol, defaultPort: defaultPort, protocolVersion: protocolVersion,
+      codeMs: codeMs, system: system, agent: agent, server: server, tools: tools)
+  }
+}
+
+struct HelperError: Error, CustomStringConvertible {
+  let description: String
+  init(_ text: String) { description = text }
+}
+
+func randomHex(_ bytes: Int) -> String {
+  var buffer = [UInt8](repeating: 0, count: bytes)
+  precondition(SecRandomCopyBytes(kSecRandomDefault, bytes, &buffer) == errSecSuccess)
+  return buffer.map { String(format: "%02x", $0) }.joined()
+}
+
+func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
+
+func jsonText(_ value: Any) -> String {
+  let data = (try? JSONSerialization.data(withJSONObject: value, options: [.withoutEscapingSlashes])) ?? Data("null".utf8)
+  return String(decoding: data, as: UTF8.self)
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@anur/helper",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Anur Connect: the web map's helper on the person's Mac, in Swift, and the protocol the page shares with it.",
+  "license": "Apache-2.0",
+  "exports": {
+    "./protocol": "./src/protocol.ts"
+  },
+  "scripts": {
+    "app": "node scripts/build-app.mjs",
+    "serve": "node scripts/serve.mjs"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2",
+    "ws": "8.23.0"
+  }
+}

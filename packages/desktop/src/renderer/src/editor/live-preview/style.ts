@@ -23,11 +23,12 @@ const calloutRules: Record<string, Record<string, string>> = Object.fromEntries(
 /** Live preview's look, from brand/tokens.css. */
 export const livePreviewTheme = EditorView.theme({
   ".cm-lp-link": {
-    color: "var(--blue)",
+    color: "var(--accent)",
     // A click follows it (2.22).
     cursor: "pointer",
     textDecoration: "underline",
-    textDecorationColor: "var(--blue-wash)",
+    // Links are the ink colour: the underline is what marks them.
+    textDecorationColor: "var(--pencil)",
     textUnderlineOffset: "3px",
   },
   /* A link to a doc that isn't in the folder (8.5), faded as Obsidian shows it. */
@@ -49,7 +50,7 @@ export const livePreviewTheme = EditorView.theme({
   ".cm-lp-check": {
     margin: "0 0.45em 0 0",
     verticalAlign: "-1px",
-    accentColor: "var(--blue)",
+    accentColor: "var(--accent)",
     cursor: "pointer",
     opacity: "1",
   },
@@ -117,7 +118,7 @@ export const livePreviewTheme = EditorView.theme({
     pointerEvents: "none",
   },
   ".cm-lp-drawing svg": { maxWidth: "100%", height: "auto", maxHeight: "560px" },
-  ".cm-lp-drawing:hover::before": { borderColor: "var(--blue)" },
+  ".cm-lp-drawing:hover::before": { borderColor: "var(--accent)" },
   ".cm-lp-quote": {
     borderLeft: "3px solid var(--rule)",
     paddingLeft: "14px !important",
@@ -144,7 +145,7 @@ export const livePreviewTheme = EditorView.theme({
   },
   // A merge conflict (2.19): its markers as labels, its sides tinted.
   ".cm-lp-conflict-marker": { backgroundColor: "var(--amber-wash)" },
-  ".cm-lp-conflict-ours": { backgroundColor: "var(--blue-wash)" },
+  ".cm-lp-conflict-ours": { backgroundColor: "var(--accent-wash)" },
   ".cm-lp-conflict-theirs": { backgroundColor: "var(--amber-wash)" },
   ".cm-lp-conflict-base": { backgroundColor: "var(--hover)", color: "var(--graphite)" },
   ".cm-lp-conflict-label": {
@@ -165,7 +166,7 @@ export const livePreviewTheme = EditorView.theme({
     font: "inherit",
     cursor: "pointer",
   },
-  ".cm-lp-conflict-keep:hover": { borderColor: "var(--blue)", color: "var(--blue)" },
+  ".cm-lp-conflict-keep:hover": { borderColor: "var(--accent)", color: "var(--accent)" },
   // An embedded base (bases/base-widget.ts): tabs for its views over a table.
   ".cm-lp-image": {
     display: "flex",
@@ -184,7 +185,7 @@ export const livePreviewTheme = EditorView.theme({
     borderRadius: "6px",
     cursor: "pointer",
   },
-  ".cm-lp-image.selected img": { outline: "2px solid var(--blue)", outlineOffset: "2px" },
+  ".cm-lp-image.selected img": { outline: "2px solid var(--accent)", outlineOffset: "2px" },
   ".cm-lp-image-handle": {
     position: "absolute",
     right: "-5px",
@@ -193,7 +194,7 @@ export const livePreviewTheme = EditorView.theme({
     height: "12px",
     border: "2px solid var(--sheet)",
     borderRadius: "50%",
-    background: "var(--blue)",
+    background: "var(--accent)",
     cursor: "nwse-resize",
     opacity: "0",
   },
@@ -316,10 +317,10 @@ export const livePreviewTheme = EditorView.theme({
     color: "var(--graphite)",
     cursor: "pointer",
   },
-  ".cm-lp-copy-code:hover": { color: "var(--blue)", backgroundColor: "var(--sheet)" },
+  ".cm-lp-copy-code:hover": { color: "var(--accent)", backgroundColor: "var(--sheet)" },
   ".cm-lp-language[role=button]:hover, .cm-lp-embed[role=button]:hover": {
-    color: "var(--blue)",
-    borderColor: "var(--blue)",
+    color: "var(--accent)",
+    borderColor: "var(--accent)",
   },
   ".cm-lp-callout-label[role=button]:hover": { textDecoration: "underline" },
   ".cm-lp-hr": {
@@ -344,7 +345,7 @@ export const livePreviewTheme = EditorView.theme({
     padding: "12px 0 8px 24px",
   },
   ".cm-lp-table th:focus, .cm-lp-table td:focus": {
-    outline: "2px solid var(--blue)",
+    outline: "2px solid var(--accent)",
     outlineOffset: "-2px",
     backgroundColor: "var(--sheet)",
   },
@@ -360,7 +361,7 @@ export const livePreviewTheme = EditorView.theme({
     font: "600 13px/16px var(--font-ui)",
     cursor: "pointer",
   },
-  ".cm-lp-add:hover": { color: "var(--blue)", borderColor: "var(--blue)" },
+  ".cm-lp-add:hover": { color: "var(--accent)", borderColor: "var(--accent)" },
   ".cm-lp-add-row": { left: "2px" },
   ".cm-lp-add-col": { top: "0" },
   ".cm-lp-table": {
@@ -380,9 +381,16 @@ export const livePreviewTheme = EditorView.theme({
     wordBreak: "normal",
     overflowWrap: "normal",
     minWidth: "3em",
-    caretColor: "var(--blue)",
+    caretColor: "var(--accent)",
   },
   ".cm-lp-table th": { fontWeight: "650", backgroundColor: "var(--hover)" },
+  // Cells picked by a drag or Select row or column: one block, the selection colour.
+  ".cm-lp-table-wrap:focus": { outline: "none" },
+  ".cm-lp-table-wrap.picking": { userSelect: "none", caretColor: "transparent" },
+  ".cm-lp-table .cm-lp-picked": {
+    backgroundColor: "color-mix(in srgb, var(--accent-wash) 70%, var(--sheet))",
+    boxShadow: "inset 0 0 0 1px var(--accent)",
+  },
   ".cm-lp-properties": {
     fontFamily: "var(--font-ui)",
     fontSize: "13px",
@@ -437,7 +445,7 @@ export const livePreviewTheme = EditorView.theme({
     padding: "2px 6px",
     borderRadius: "4px",
     outline: "none",
-    caretColor: "var(--blue)",
+    caretColor: "var(--accent)",
     minHeight: "1.4em",
   },
   ".cm-lp-property-key": { flex: "0 0 140px", color: "var(--graphite)" },
@@ -449,7 +457,7 @@ export const livePreviewTheme = EditorView.theme({
     color: "var(--ink)",
   },
   ".cm-lp-property-key:focus, .cm-lp-property-value:focus": {
-    boxShadow: "inset 0 0 0 1px var(--blue)",
+    boxShadow: "inset 0 0 0 1px var(--accent)",
     backgroundColor: "var(--sheet)",
     display: "block",
   },
@@ -475,7 +483,7 @@ export const livePreviewTheme = EditorView.theme({
     cursor: "pointer",
     borderRadius: "4px",
   },
-  ".cm-lp-property-add:hover": { color: "var(--blue)", backgroundColor: "var(--hover)" },
+  ".cm-lp-property-add:hover": { color: "var(--accent)", backgroundColor: "var(--hover)" },
   // Under the owner's value, lined up with it: the key is 140px, then a 12px gap.
   ".cm-lp-property:has(.cm-lp-owner-suggest)": { flexWrap: "wrap" },
   ".cm-lp-owner-suggest": {
@@ -492,9 +500,22 @@ export const livePreviewTheme = EditorView.theme({
     opacity: "0.75",
   },
   ".cm-lp-owner-suggest .cm-lp-tag:hover": { opacity: "1" },
+  ".cm-lp-owner-icon": {
+    display: "inline-grid",
+    placeItems: "center",
+    width: "16px",
+    height: "16px",
+    marginRight: "4px",
+    marginLeft: "-5px",
+    borderRadius: "50%",
+    backgroundColor: "var(--sheet)",
+    fontSize: "10px",
+    lineHeight: "1",
+    verticalAlign: "-2px",
+  },
   ".cm-lp-tag": {
-    backgroundColor: "var(--blue-wash)",
-    color: "var(--blue)",
+    backgroundColor: "var(--accent-wash)",
+    color: "var(--accent)",
     borderRadius: "10px",
     padding: "0 8px",
   },

@@ -18,12 +18,15 @@ Branded core types (IDs) arrive unbranded over IPC: parse them back with the cor
 - `input.paste` and `input.drop` go through the paste guard, which reshapes multi-line text. Text Anur writes itself, such as an image embed, takes its own `input.…` tag instead.
 - Replacing a section's text (apply, undo, restore) goes through `changeWithin` in `outside.ts`, which dispatches only the span that differs. Replacing the whole section rebuilds every line and the page flashes.
 - A change made outside Anur is tagged `outside` and kept off the undo stack (`Transaction.addToHistory.of(false)`), so ⌘Z never undoes someone else's change.
+- A doc has one undo history, the page's (`editor/map-history.ts`). The map's edits to the Markdown are in it as they land; a change the map makes outside the Markdown (a mark, a box's place) goes in with `changeMap`, as an effect the history knows how to reverse, never as an `anur.call` of its own. Several edits that are one action (a multi-delete, a drag that reorders and moves) run inside `asOneStep`, and ⌘Z takes them back together. Undo and redo use `undoStep` and `redoStep`, never CodeMirror's `undo` and `redo`, or a grouped step comes back half. `map-history.test.ts` fails if `MapView` saves a mark or a place itself. Folding is a view, not a change: it stays out of undo.
+- What a chat did with an edit goes in that edit's history step as `chatDid(act)`: an option used (`asOneStep` around its text and the act), a proposed edit applied, an agent's edit that landed by itself, an option added on the web map. The first doing is the chat's own; when ⌘Z or ⇧⌘Z reaches the step, `anur:chat-step` says it was undone or done again, and the thread follows (`editor/chat-undo.ts`; `thread:unuse-option` writes an `option-unused` line). The chat's own Undo button stays a new edit that ⌘Z can take back.
 
 ## Widgets on the page
 
 - Block widgets, and decorations that replace whole lines, must come from editor state (`EditorView.decorations.compute`, or a `StateField`), never from a `ViewPlugin`.
 - A widget that needs the disk asks main. Import the bridge dynamically inside the widget (`import("../../bridge.ts")`), so the module still loads in tests.
 - The page's own path is the `pagePath` facet.
+- A section is a heading, or past the sixth level a bullet (`isBullet`). Never write a section's text or a section under it by its ranges alone: a bullet's must be set in behind its mark. Use core's `sections/bullets.ts` (`sectionBody`, `bulletBodyEdit`, `bulletInsertEdit`, `bulletEnd`), as `map-edits.ts` and `section-range.ts` do.
 - Find a section by its heading path, with a tree built from the page's text and the doc's **real** file name. A doc with text before its first heading names its title section after the file.
 - Return `true` from `ignoreEvent` and handle the widget's own mouse events, calling `preventDefault` on `mousedown` so the editor doesn't move the cursor under it.
 
@@ -46,6 +49,18 @@ renderer  Think.tsx ──IPC──▶ main  threads/threads.ts   one per folder
 - The hook's decisions are pure (`hook-rules.ts`, `deny-rules.ts`) and tested without an agent. `hook.ts` only reads stdin, logs and answers.
 - Thread lines, previews and history use core's formats and `JsonlWriter`. One writer per file per process; a second `open` of the same file throws.
 - ACP methods that are only in the SDK's unstable table (such as `auth/status`) are called by name.
+- Each live session is a Claude Code process holding hundreds of MB. One idle 15 minutes closes, even under the limit of 8, and resumes on its thread's next message (`sessionsToClose` in `agent/host.ts`; `ANUR_SESSION_IDLE_MS` changes the spell).
+- The adapter can end a session without telling the host, as when its Claude Code process dies while the session sits unused (the spare for the next thread sits longest). The next prompt is then answered "Resource not found" (ACP's -32002). The host drops the session and sends the same message again: resumed if Claude Code saved the session, and if not, main rebuilds the thread in a new one, as for any lost session (`prompt` in `agent/host.ts`). A thread never shows that answer.
+
+## Reading a freeze in the log
+
+- `[slow]` lines in `main.log` are for after launch. `slow call` is a window's call to main taking 2 s or more. `main held up` is main's own timer running a second or more late. A click that took half a second or more to show is logged with how long it waited before its code could start.
+- A slow click is only logged once the window draws again, so `window hasn't drawn for 3 s; its code still runs` is logged as the stall happens, and `window drew again after N s` when it ends. A window behind others has its timers slowed by Chromium, so the watcher starts its clock again then rather than calling it a stall.
+- Each stall or slow click is followed by the window's state: focused, visible, which display and its refresh rate, which window is in front, and the GPU process's CPU.
+- Clicks that start promptly but take seconds to show, with no `window held up` line, mean the page's code is fine and its drawing is stuck. Look at the `memory:` line beside them: swap nearly full on an 8 GB Mac was the cause once (PR 386).
+- `, page hidden` on a slow click means Chromium thought the window was hidden then, so it drew nothing. Check whether macOS agreed: `/usr/bin/log show --start "<time>" --end "<time>" --style compact --predicate 'subsystem == "com.apple.FuseBoard"'` lists each window going `hidden`, `occluded` or `visible`. On 2026-11-22 and 2026-11-24 macOS had the window visible through the freeze; Chromium had missed its change back to visible, and drew again only at macOS's next change. Switching off Chromium's own occlusion guess (`MacWebContentsOcclusion`, 0.1.64) didn't help. Windows now have `backgroundThrottling: false` (`main/index.ts`), so their page never goes hidden. A window really behind others keeps its timers running; Anur has no constant animation, so that costs little.
+- Menus and dialogs (`PERSON_PACED` in `main/session-watch.ts`) stay open as long as the person leaves them, so they're never logged as slow.
+- Calls that only read small `.anur` files (`people:list`, `thread:list`) taking seconds, with no `main held up`, in a folder iCloud syncs (`~/Documents` and `~/Desktop` count when "Desktop & Documents" is on): main's file threads were waiting on iCloud downloads. Check with `/usr/bin/log show --start "<time>" --end "<time>" --style compact --predicate '(process == "fileproviderd" OR process == "bird") AND eventMessage CONTAINS[c] "materializ"' | grep -c "why:materialization"`; `itemChangedRemotely` in those lines means another device rewrote the files. Reads that will wait on a download go a few at a time (`vault/anur-copy.ts`), so the rest keep moving (2026-11-22: hundreds at once held every thread for 9 s).
 
 ## Checking a change in the real app
 
@@ -84,10 +99,42 @@ ANUR_SCREENSHOT=/tmp/shot.png ANUR_OPEN_FOLDER=/path/to/folder ANUR_SCREENSHOT_C
 - The thread service is tested with a fake hub that records what would go to the agent and plays the agent's replies (`main/threads/threads.test.ts`).
 - Programs the agent runs (the hook, the MCP server) are tested by spawning them as they run: Node runs the `.ts` file directly.
 - The main loop is tested end to end without the window (`main/threads/end-to-end.test.ts`): the real agent host, hook and thread service, with `agent/testing/fake-agent.ts` standing in for Claude Code. The fake speaks ACP and runs the session's hooks as Claude Code does, so the thread check, working copies and previews all run for real in CI.
-- The context eval runs on demand, never in CI, since it spends the person's tokens: `pnpm eval:context [runs] [modes]`, modes from `one-chat`, `outline`, `full` and `fetch`. Results land in `evals/context/results/`.
+- Anur Connect's helper is tested as the Swift binary itself (`packages/helper/src/server.test.ts`), so only on a Mac: CI is Linux and skips the file. Run `pnpm test` on a Mac before merging a change to the helper. The test stands in for `claude` and for the login shell, so it doesn't wait on the person's own dotfiles, and after each test it stops every fake `claude` by its path, since killing the helper leaves its agents running.
+- The context eval runs on demand, never in CI, since it spends the person's tokens: `pnpm eval:context [runs] [modes]`, modes from `one-chat`, `outline`, `full` and `fetch`. Results land in `evals/context/results/`, not committed.
+- The app eval drives the built app as a person would, with the real agent, on a fresh copy of a launch-plan doc: options and Use, a landed edit and its Undo, a decision and ⌘Z from the map, parts to add or skip, a plan run by Run all and by Build this section, nothing on the map covering anything else, Think's pickers, history and orphaned threads, and what a thread on one node is given and uses (`context-scenarios.ts`: its section and the sections around it, decisions on it and on the doc, an attached file, an input, a linked section; never another section's decision, an unlinked doc, or another thread's chat). `map-scenarios.ts` asks as a person would, never naming Anur's tools, and checks the agent brainstorms and acts on the map: choices to explore, a constraint kept, a rethink, actions that chain, wait on a pick, check a section against its notes and research from a sheet, with the page changing only when something is used or done. `pnpm --filter @anur/desktop build && pnpm eval:app [scenario,…]`; it spends the person's tokens, so on demand only. Each check says what should hold; `known` marks an open issue, reported but not counted. Results land in `evals/app/results/`, with screenshots and the folder as left beside them, not committed. Add a scenario to `evals/app/scenarios.ts` for each bug found by clicking through the app. The agent runs with the person's own connectors, so a scenario's asks keep its work in the folder ("as a note in this folder, not in Gmail or any other service"): an early run left real Gmail drafts.
+- No eval's results are committed (`evals/.gitignore`): they pile up, a run broken by the eval itself reads as a real failure later, and they hold whatever the agent wrote. A PR's "How it was checked" says what its run showed; a decision that rests on a run cites the numbers, or links the file at the commit that had it.
+- An eval makes its temp folders with `tempDir` (`evals/temp.ts`), which removes them when the run ends, however it ends; `ANUR_EVAL_KEEP=1` keeps them to look inside. The app eval keeps its last 10 runs' results.
 - Code the eval imports runs under Node's own TypeScript support, which can't strip constructor parameter properties: write such classes with plain fields.
 - For hand-written algorithms, add a test over many random inputs (see the diff test in `core/src/text/diff.test.ts`).
 - Anything that needs real layout (the editor's line positions, a widget's size) goes in a `*.browser.test.ts`, run in headless Chromium by `pnpm test:browser` (`packages/desktop/vitest.browser.config.ts`). Local only, not in CI; the release runs it. First time: `npx playwright install --only-shell chromium`.
+
+## Usage events
+
+How the Mac app and the web map count what people do. The backend is HiAnur/AnurService (Cognito guest identity pool, `POST /events`, the `UsageEvents` table in aws-anur).
+
+- `packages/services` is the layer, PiTrade-style: each service has its own `model.ts`, `request.ts` and `response.ts` beside its service file, and services return structured results instead of throwing.
+  - `aws/`: Cognito guest credentials (kept per install, refreshed before expiry) and SigV4 signing.
+  - `guest/`: the guest API, `sendEvents`.
+  - `analytics/`: `events.ts`, the list of events and their props, and `analytics.ts`, the queue that batches them (30 s or 25 events, kept while offline).
+- Add an event: name and props in `analytics/events.ts` (and `USAGE_EVENT_NAMES`), then fire it. Props are labels, counts and yes/no only: never doc text, section or file names, paths or what a person typed.
+- Fire it from the page with `track()` from `renderer/src/usage.ts`, which goes through `usage:track`: main sends it on the Mac, the web's bridge from the browser. The shared map counts once for both. On the Mac, IPC calls and events main pushes are also read in `main/usage-events.ts`, so a call that already exists needs no `track()`.
+- Anur Dev and localhost send `channel: "dev"`; the released app and hosted map send `release`. Reports read `release` only. Check runs send none unless `ANUR_CHECK_USAGE=1`.
+- On by default, with a switch: Settings → General → Share usage data on the Mac (`shareUsage` in app settings), Share Usage Data in the web map's ⋯ menu (`anur.shareUsage` in localStorage). Off, nothing is queued, and what was queued is dropped. Bug reports are sent either way. The web map's CSP names the two AWS hosts; change it with `aws/config.ts`.
+
+## Signing in to the map on the web
+
+- `packages/web/src/sign-in.ts` runs first in `main.tsx`: back from Google with `?code=` it checks the state, trades the code (PKCE) at the pool's `/oauth2/token`, keeps the tokens in localStorage (`anur.sign-in`) and clears the address; signed in already, it renews the tokens a minute before they expire; otherwise `SignIn.tsx` shows one button. The pool's sign-in host is in the page's CSP `connect-src`.
+- Signed in, the map's usage events and bug reports are signed with the person's own identity-pool credentials (`createAwsService`'s `signedIn`), so AnurService puts their `sub` on each event; a token Cognito refuses falls back to guest credentials.
+- The pool and its `web` client are in HiAnur/AnurService (`AuthStack`); a new address the page is served from needs adding to the client's callbacks there.
+
+## The map's waitlist
+
+Who gets Anur: approval emails the app's downloads and a link into the map on the web. The backend is HeyAnurAI/AnurService (`lambda/waitlist`, `api.heyanur.ai/unauthenticated`, admin.heyanur.ai), a different one from usage events.
+
+- `packages/services/src/waitlist`: `join` and `checkLink`, unsigned calls that return structured results instead of throwing. The web map's CSP names `api.heyanur.ai`, and that API allows the map's origin: change them with `waitlist/config.ts`.
+- Off for now (2026-11-24): `main.tsx` runs the gate only in a build with `VITE_WAITLIST=on`; otherwise the map opens for anyone.
+- `packages/web/src/gate.ts` runs before anything else in `main.tsx`, when on: it reads `#invite=<token>` from the address, keeps it in localStorage (`anur.invite`), and asks the server on every load. `Waitlist.tsx` is what everyone else sees.
+- A change to the gate is tried against the real backend code on this Mac: see "Who gets in" in `packages/web/README.md`.
 
 ## Gotchas found the hard way
 
@@ -103,11 +150,13 @@ ANUR_SCREENSHOT=/tmp/shot.png ANUR_OPEN_FOLDER=/path/to/folder ANUR_SCREENSHOT_C
 - A hover must never change the size of anything above or beside a button: the button moves from under the pointer and the click misses. A choice card's text opened on hover and pushed Use, Add as subsection and Explore this down, so people clicked twice (30.30). Open things on a click, or reserve the room.
 - A block widget (an image, a diagram, a preview) must put its vertical space in `padding`, never `margin`: CodeMirror's height map misses the margin below it, so every widget above a line shifts where the editor thinks that line is, and Up and Down land several lines away. A `figure` also carries a browser margin of its own, so set `margin: 0px` (style-mod drops a bare `0`). A widget with a border or background draws it on `::before`, inset by what was the margin. `block-widgets.browser.test.ts` checks every kind.
 
+- A line of text with "-" under it is a heading in Markdown (setext), and the outline reads setext headings, so it becomes a section and a box. Typing "-" or "- " on the line under text puts a blank line in first, so it starts a bullet instead (`editor/bullet-under-text.ts`, in every editor through `markdownEditing`). Found 2026-11-24: Duy typed "- " under his text in a box's card and the text turned into a big heading.
+
 ## Git and PRs
 
-- Never commit to `main`. Work on a branch such as `task/3.12-mcp`, open a PR, and turn on auto-merge (`gh pr merge --auto --squash`); it merges once CI passes.
+- Never commit to `main`. Work on a branch such as `task/3.12-mcp`, open a PR, wait for CI (`gh pr checks <number> --watch`), and squash-merge it once every check is green (`gh pr merge <number> --squash`). GitHub blocks nothing here (a private repo on the free plan has no branch rules), so it refuses auto-merge and lets a PR merge while CI is running or red: check first.
 - Never force-push. If a branch falls behind after another PR squash-merges, merge `origin/main` into it.
 - Every PR description fills `.github/pull_request_template.md`: "## What changes, and why", "## Release note" and "## How it was checked". The release note is one line for people using Anur, as the app's What's new shows it, or "none". The release script gathers these into the GitHub release, the update feed and What's new, and lists PRs that have none. CI fails a PR whose description lacks a section or a release note (`scripts/pr-description.mjs`); fix the description and re-run the check.
 - The pre-commit hook formats, lints and type-checks; `pnpm check` runs what CI runs.
-- This repo is public: no personal names, emails or private notes in code, comments, docs or PR text.
+- Write as if this repo were public (it's private as of 2026-11-25): no personal names, emails or private notes in code, comments, docs or PR text.
 - `docs/what-anur-reads.md` lists every technology the engineering plugin reads, with Read, Partly or Not yet. A PR that adds, changes or removes a detector, build file, route or call pattern updates it in the same PR, so a miss can be told apart as a bug or a new technology.

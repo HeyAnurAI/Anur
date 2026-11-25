@@ -1,3 +1,5 @@
+// Before anything uses Node's worker threads.
+import "./threadpool.ts";
 import { logLine, startLog } from "./log.ts";
 import { retitleMoved } from "./folder/title-follows.ts";
 import { execFile } from "node:child_process";
@@ -25,7 +27,7 @@ import { readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { FORMAT_VERSION, PreviewPart, docsBefore, subtreeText } from "@anur/core";
+import { FORMAT_VERSION, PreviewPart, docsBefore } from "@anur/core";
 import { runsThreads, type AgentId } from "../shared/agents.ts";
 import type { SessionOption } from "../agent/protocol.ts";
 import {
@@ -36,6 +38,7 @@ import {
   type MenuItemConstructorOptions,
   app,
   dialog,
+  nativeImage,
   ipcMain,
   nativeTheme,
   screen,
@@ -52,6 +55,7 @@ import {
   type MenuEntry,
 } from "../shared/ipc-contract.ts";
 import { AppSettingsStore, commitsAnur, setCommitsAnur } from "./app-settings.ts";
+import { startUsage, type Usage } from "./usage.ts";
 import { fetchOffloaded } from "./folder/offloaded.ts";
 import { keepAnurCopiesIn } from "../vault/anur-copy.ts";
 import { settleConflicts } from "./folder/conflicts.ts";
@@ -70,8 +74,9 @@ import {
   type CreatedProperties,
   type FeedPlugin,
 } from "@anur/core";
-import { readImage, saveImage } from "./folder/images.ts";
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, readImage, saveImage, savePasted } from "./folder/images.ts";
 import { MapInk } from "./folder/map-ink.ts";
+import { MapMarks } from "./folder/map-marks.ts";
 import { MapLayouts } from "./folder/map-layout.ts";
 import { writeFileAtomic } from "../vault/anur-folder.ts";
 import { createDoc, searchFolder } from "./folder/search.ts";
@@ -95,12 +100,15 @@ import { Journal } from "./folder/journal.ts";
 import { lastSavedIn } from "./folder/versions.ts";
 import { HomeVersions } from "./folder/home-versions.ts";
 import { sectionCommits } from "./folder/git-history.ts";
-import { suggestMatch } from "./folder/orphans.ts";
-import { notePerson, peopleIn, personName } from "./folder/people.ts";
-import { Plugins, inICloud } from "./plugins/plugins.ts";
+import { tidyGone } from "./folder/orphans.ts";
+import { notePerson, peopleIn, personName, setPerson } from "./folder/people.ts";
+import { Plugins } from "./plugins/plugins.ts";
+import { inICloud, onSyncedHome } from "./folder/icloud.ts";
+import { inOrder } from "./folder/in-order.ts";
 import { CommittedDecisions, personIn } from "./committed-decisions.ts";
 import { publicRepoFor } from "./public-repo.ts";
 import { writeShim } from "./pre-commit-shim.ts";
+import { recentRows } from "./folder/recent-menu.ts";
 import { PluginHost, PluginRefused } from "@anur/core";
 import { FIRST_PARTY, pluginById } from "../plugins/index.ts";
 import {
@@ -125,6 +133,12 @@ import {
   type OpenWindow,
   type WindowBounds,
 } from "./folder/open-windows.ts";
+import { windowMemory } from "./folder/window-memory.ts";
+import { AWAY_MS, quietToRestart } from "./quiet-restart.ts";
+import { LAUNCH_MS, slowCall, startupMark } from "./startup-marks.ts";
+import { SessionWatch, heartbeat, poolProbe, watchDns } from "./session-watch.ts";
+import { memoryLogger, swapNow, totalGb } from "./memory-now.ts";
+import { profileStartup } from "./startup-profile.ts";
 import { onGitHub, spacesIn } from "./folder/spaces.ts";
 import { makeStartFolder } from "./folder/new-folder.ts";
 import { guarded, trustedSenders, type Handler } from "./ipc.ts";
@@ -139,6 +153,7 @@ import {
 import {
   checkNow,
   download,
+  restartQuietly,
   restartToUpdate,
   setAuto,
   startUpdates,
@@ -146,6 +161,7 @@ import {
   updateState,
 } from "./updater.ts";
 import { folderFor } from "./open-file.ts";
+import { anurHomeOf, docsIn } from "./folder/carry-doc.ts";
 import { offerMoveToApplications } from "./move-to-applications.ts";
 import { AgentHub, hookEntry, hostEntry } from "./threads/hub.ts";
 import { IndexProcess, indexEntry } from "./index-process/client.ts";
@@ -226,7 +242,9 @@ app.setPath(
 
 // The log, in ~/Library/Logs/Anur (Anur Dev's own for local builds); a check run's
 // in its throwaway profile, so checks never write the person's log.
-startLog(
+/** Each window's screenshot for a bug report, taken when Report a Bug was chosen. */
+const reportShots = new Map<number, { png: string; at: number }>();
+const logFile = startLog(
   isCheck ? path.join(app.getPath("userData"), "logs") : app.getPath("logs"),
   `Anur ${app.getVersion()} started on macOS ${process.getSystemVersion()} (${process.arch})`,
 );
@@ -239,6 +257,8 @@ const windows = new Map<number, BrowserWindow>();
 let folders: FolderService;
 let journal: Journal;
 let appSettings: AppSettingsStore;
+/** Usage events, always on; null until the app is ready. */
+let usage: Usage | null = null;
 /** Plugins from Anur's feed (Plugins and Git mock). */
 let plugins: Plugins;
 /** Each folder's plugins' last status, for a window that asks after they reported. */
@@ -252,6 +272,42 @@ const versions = new Map<string, HomeVersions>();
 const homeDir = (folder: string, ids: HomeVersions, doc: string) =>
   path.join(folder, ids.homeOfDoc(doc));
 /** Section IDs and history, kept in each doc's home beneath the folder (18.15.2). */
+/**
+ * Docs copied in from another Anur folder (another window, or Finder) bring
+ * their threads and the rest of what Anur kept on them there.
+ */
+async function carryCopied(folder: FolderState, pairs: readonly { from: string; to: string }[]) {
+  const ids = versionsFor(folder);
+  if (!ids) return;
+  for (const { from, to } of pairs)
+    for (const inside of await docsIn(from)) {
+      const src = inside ? path.join(from, inside) : from;
+      const home = await anurHomeOf(src);
+      if (!home) continue;
+      await ids.adopt(inside ? `${to}/${inside}` : to, home).catch((e: unknown) => {
+        logLine("warn", "copy", `threads not carried for ${to}: ${String(e)}`);
+      });
+    }
+}
+
+/**
+ * Headings gone from a doc (11.1), tidied without asking: what only had its
+ * history goes, and threads move to the section it most likely became, else
+ * to the doc. Run when a doc is opened and after a change made outside Anur,
+ * never mid-typing, when a cut heading may be pasted back.
+ */
+async function tidyOrphans(folder: FolderState, rel: string, text: string): Promise<void> {
+  const v = versionsFor(folder);
+  const t = threadsFor(folder);
+  if (!v || !t || folder.mode !== "writable" || !folder.docs.includes(rel)) return;
+  if (!(await tidyGone(v, t, rel, text))) return;
+  // The windows on this doc show its threads where they are now.
+  const views = await t.list(rel, text);
+  for (const [id, win] of windows)
+    if (folders.current(id)?.path === folder.path)
+      for (const thread of views) send(win, "thread:event", { kind: "thread", path: rel, thread });
+}
+
 function versionsFor(folder: FolderState): HomeVersions | null {
   if (!device || folder.mode !== "writable") return null;
   let v = versions.get(folder.path);
@@ -366,7 +422,12 @@ setInterval(() => {
 /** Claude's names for the system's groups, asked on the person's own agent (20.6). */
 const systemReview = new SystemReview(systemChanged);
 // This Mac's copies of iCloud folders' .anur files, read when macOS has offloaded the files.
-keepAnurCopiesIn(path.join(app.getPath("userData"), "anur-copies"));
+const anurCopies = path.join(app.getPath("userData"), "anur-copies");
+keepAnurCopiesIn(anurCopies);
+// Spaces in a synced ~/Documents or ~/Desktop get copies too, once one opens there.
+onSyncedHome((synced) => {
+  keepAnurCopiesIn(anurCopies, synced);
+});
 /** The agent host, shared by every window; started when a thread first needs it (3.1). */
 let choices: AgentChoices;
 const hub = new AgentHub(
@@ -389,6 +450,8 @@ function rememberChoices(agent: AgentId, options: SessionOption[]) {
 }
 /** The socket Anur's MCP tools reach it over, in a folder only this account can open (3.12). */
 const anurSocket = new AnurSocket(mkdtempSync(path.join(tmpdir(), "anur-")));
+/** Copied images pasted into a message wait here until it is sent; removed on quit. */
+const pastedImages = mkdtempSync(path.join(tmpdir(), "anur-pasted-"));
 void anurSocket.start().catch((e: unknown) => {
   console.error("Anur's tool socket didn't start; threads run without Anur's tools:", e);
 });
@@ -419,6 +482,7 @@ async function startClaudeSkill(): Promise<void> {
   claudeSkill = new ClaudeSkill({
     stateFile: path.join(support, "claude-skill.json"),
     ...claudeHome(),
+    release: isRelease,
     claude: async () => findClaude(await loginPath()),
     entry: {
       type: "stdio",
@@ -439,6 +503,7 @@ async function startClaudeSkill(): Promise<void> {
       env: { ELECTRON_RUN_AS_NODE: "1", ANUR_TERMINAL: terminalFile },
     },
     skillFiles: SKILL_FILES,
+    release: isRelease,
   });
   // The script repos' pre-commit hooks call, pointing at this app (23.6).
   void writeShim({
@@ -451,6 +516,8 @@ async function startClaudeSkill(): Promise<void> {
   taskHooks = new TaskHooks({
     dir: path.join(support, "claude-plugin"),
     stateFile: path.join(support, "task-hooks.json"),
+    claudeDir: claudeHome().claudeDir,
+    release: isRelease,
     claude: async () => findClaude(await loginPath()),
     node: process.execPath,
     cli: path.join(here, "system-cli.js"),
@@ -470,6 +537,19 @@ async function startClaudeSkill(): Promise<void> {
       outline: async (_f, rel, text) => {
         const at = front();
         return at ? ((await t(at.win.webContents.id)?.outlineOf(rel, text)) ?? null) : null;
+      },
+      mark: async (_f, rel, text, marks) => {
+        const at = front();
+        const paths = at
+          ? ((await t(at.win.webContents.id)?.marksOf(rel, text, marks)) ?? null)
+          : null;
+        // The map shows them at once, all together.
+        if (at && paths?.some(Boolean)) {
+          send(at.win, "map:marks-changed", { path: rel });
+          // An owner new to the folder was added by name.
+          if (marks.some((m) => m.owner)) send(at.win, "people:changed", {});
+        }
+        return paths ?? marks.map(() => null);
       },
       bundle: async (_f, rel, text, section) => {
         const at = front();
@@ -882,6 +962,17 @@ function threadsFor(folder: FolderState): Threads | null {
             })),
           );
         },
+        standard: async () => {
+          const installed = await plugins.installed();
+          const on = await plugins.onIn(folder.path);
+          return on.flatMap((id) => {
+            const p = installed[id];
+            if (!p || !plugins.isRunning(folder.path, id)) return [];
+            const status = pluginStatuses.get(folder.path)?.get(id)?.text ?? null;
+            return [{ id, name: p.name, what: p.what, status, actions: p.actions }];
+          });
+        },
+        act: (id, action) => plugins.action(folder.path, id, action),
       },
       people: async () => ({
         me: await personName(folder.path, appSettings.get().name),
@@ -936,6 +1027,12 @@ function threadsFor(folder: FolderState): Threads | null {
             send(win, "preview:changed", { path: rel });
         }
       },
+      marksChanged: (rel) => {
+        for (const [id, win] of windows) {
+          if (folders.current(id)?.path === folder.path)
+            send(win, "map:marks-changed", { path: rel });
+        }
+      },
     });
     threads.set(folder.path, t);
   }
@@ -946,7 +1043,12 @@ let recovery: RecoveryStore;
 const docWatcher = new DocWatcher((windowId, change) => {
   const folder = folders.current(windowId);
   if (folder && change.kind === "changed")
-    void versionsFor(folder)?.outside(change.path, change.text);
+    void versionsFor(folder)
+      ?.outside(change.path, change.text)
+      .then(() => tidyOrphans(folder, change.path, change.text))
+      .catch((e: unknown) => {
+        logLine("warn", "orphans", `not tidied in ${change.path}: ${String(e)}`);
+      });
   const win = windows.get(windowId);
   if (win) send(win, "doc:changed", change);
 });
@@ -1016,8 +1118,21 @@ function letGoOf(windowId: number, docs: readonly string[]) {
   }
 }
 
+/** Opens Report a Bug in a window: its screenshot is the window as it was, before the dialog draws over it. */
+function openReport(win: BrowserWindow) {
+  const id = win.webContents.id;
+  void win.webContents
+    .capturePage()
+    .catch(() => null)
+    .then((shot) => {
+      if (shot && !shot.isEmpty()) reportShots.set(id, { png: shot.toDataURL(), at: Date.now() });
+      send(win, "app:command", { command: "report-bug" });
+    });
+}
+
 function send<E extends EventName>(win: BrowserWindow, event: E, payload: EventPayload<E>) {
   if (!win.isDestroyed()) win.webContents.send(event, payload);
+  usage?.fromEvent(event, payload);
 }
 
 /** The space each window is opening now, by name, so its page says so instead of the start page. */
@@ -1063,8 +1178,10 @@ async function openFolderIn(win: BrowserWindow, folder: string): Promise<OpenOut
     }
     target.setTitle(outcome.folder.name);
     target.setRepresentedFilename(outcome.folder.path);
+    logLine("info", `window ${String(id)}`, `opened ${outcome.folder.name}`);
     send(target, "folder:changed", outcome.folder);
     void refreshDockMenu();
+    void refreshAppMenu();
     return outcome;
   }
   if (target !== win) target.close();
@@ -1123,6 +1240,9 @@ async function newFolder(win: BrowserWindow): Promise<OpenOutcome | { kind: "can
   return outcome;
 }
 
+/** A doc map's saves and reads, in the order asked. */
+const mapInOrder = inOrder();
+
 const handlers: { [C in Channel]: Handler<C> } = {
   "app:info": () => ({
     name: app.getName(),
@@ -1154,7 +1274,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
       if (before && before !== opened.path) void versionsFor(folder)?.endSession(before);
       shownDoc.set(webContentsId, opened.path);
       docWatcher.watch(webContentsId, folder.path, opened.path, opened.hash);
-      if (opened.mode === "editable") void versionsFor(folder)?.opened(opened.path, opened.text);
+      if (opened.mode === "editable")
+        void versionsFor(folder)
+          ?.opened(opened.path, opened.text)
+          .then(() => tidyOrphans(folder, opened.path, opened.text))
+          .catch((e: unknown) => {
+            logLine("warn", "orphans", `not tidied in ${opened.path}: ${String(e)}`);
+          });
     } else docWatcher.stop(webContentsId);
     return opened;
   },
@@ -1199,6 +1325,54 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (folder) await journal.drop(folder.path, id);
     return { ok: Boolean(folder) };
   },
+  "report:open": (_req, { webContentsId }) => {
+    const win = windows.get(webContentsId);
+    if (win) openReport(win);
+    return { ok: Boolean(win) };
+  },
+  "report:prepare": async ({ path: rel, text }, { webContentsId }) => {
+    const win = windows.get(webContentsId);
+    // Taken as the menu asked, before the dialog drew; a minute old at most.
+    const kept = reportShots.get(webContentsId);
+    reportShots.delete(webContentsId);
+    const shot = kept && Date.now() - kept.at < 60_000 ? kept.png : null;
+    const lines = await readFile(logFile, "utf8").catch(() => "");
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    const threads =
+      t && rel && folder?.docs.includes(rel)
+        ? {
+            threads: await t.list(rel, text).catch(() => []),
+            proposals: await t.listPreviews(rel, text).catch(() => []),
+          }
+        : null;
+    const bounds = win?.getBounds();
+    return {
+      screenshot: shot,
+      log: lines.split("\n").slice(-400).join("\n"),
+      threads: threads ? JSON.stringify(threads, null, 1) : "",
+      about: {
+        app: `Anur ${app.getVersion()}`,
+        channel: isRelease ? "release" : "dev",
+        macOS: process.getSystemVersion(),
+        arch: process.arch,
+        window: bounds ? `${String(bounds.width)}×${String(bounds.height)}` : "",
+        theme: nativeTheme.shouldUseDarkColors ? "dark" : "light",
+        doc: rel ?? "",
+      },
+    };
+  },
+  "report:send": async ({ expected, files }) => {
+    if (!usage) return { kind: "failed", error: "Reports are off in this run." };
+    return usage.reports.send(
+      expected,
+      files.map((f) => ({
+        name: f.name,
+        data:
+          f.base64 !== undefined ? new Uint8Array(Buffer.from(f.base64, "base64")) : (f.text ?? ""),
+      })),
+    );
+  },
   "menu:popup": ({ items }, { webContentsId }) =>
     new Promise((resolve) => {
       const win = windows.get(webContentsId);
@@ -1216,6 +1390,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
               : {
                   label: item.label,
                   enabled: item.enabled ?? true,
+                  ...(item.key ? { accelerator: item.key, registerAccelerator: false } : {}),
                   ...(item.checked === undefined
                     ? {}
                     : { type: "checkbox" as const, checked: item.checked }),
@@ -1346,10 +1521,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
       commitAnur: folder ? await commitsAnur(folder.path) : null,
       defaultAgent: appSettings.get().defaultAgent,
       autoApply: appSettings.get().autoApply,
+      shareUsage: appSettings.get().shareUsage,
       name: await personName(folder?.path ?? homedir(), appSettings.get().name),
     };
   },
-  "settings:set": async ({ commitAnur, defaultAgent, autoApply, name }, { webContentsId }) => {
+  "settings:set": async (
+    { commitAnur, defaultAgent, autoApply, shareUsage, name },
+    { webContentsId },
+  ) => {
     const folder = folders.current(webContentsId);
     if (name !== undefined) {
       await appSettings.set({ name: name.trim().slice(0, 80) || null });
@@ -1367,6 +1546,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     }
     if (defaultAgent !== undefined) await appSettings.set({ defaultAgent });
     if (autoApply !== undefined) await appSettings.set({ autoApply });
+    if (shareUsage !== undefined) await appSettings.set({ shareUsage });
     if (commitAnur !== undefined && folder?.mode === "writable") {
       await setCommitsAnur(folder.path, commitAnur);
     }
@@ -1374,8 +1554,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
       commitAnur: folder ? await commitsAnur(folder.path) : null,
       defaultAgent: appSettings.get().defaultAgent,
       autoApply: appSettings.get().autoApply,
+      shareUsage: appSettings.get().shareUsage,
       name: await personName(folder?.path ?? homedir(), appSettings.get().name),
     };
+  },
+  "usage:track": ({ name, props }) => {
+    usage?.track(name, (props ?? {}) as never);
+    return {};
   },
   "thread:rename": async ({ thread, path: rel, text, title }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -1463,13 +1648,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
         const where = folder.path;
         fresh.then(
           (r) => {
-            saveRead(where, key, r);
+            void saveRead(where, key, r);
           },
           // A failed read is read again next time, not kept.
           () => systemReads.delete(where),
         );
         // On launch, the last saved read draws at once; the fresh one follows.
-        const saved = loadRead(folder.path, key);
+        const saved = await loadRead(folder.path, key);
         if (saved) {
           updating = true;
           read = saved;
@@ -1606,59 +1791,6 @@ const handlers: { [C in Channel]: Handler<C> } = {
     systemReview.reviewed(folder.path, parts);
     return { ok: true };
   },
-  "orphans:list": async ({ path: rel, text }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const v = folder ? versionsFor(folder) : null;
-    const t = folder ? threadsFor(folder) : null;
-    if (!folder || !v || !t || !folder.docs.includes(rel)) return { orphans: [] };
-    const at = await v.locate(rel, text);
-    if (!at) return { orphans: [] };
-    const [gone, threads] = await Promise.all([v.orphansOf(rel), t.sectionsOfThreads(rel, text)]);
-    const live = at.tree.sections.map((s) => ({ path: s.path, text: subtreeText(text, s) }));
-    const orphans = gone
-      .map((o) => {
-        const on = threads.filter((x) => x.section === o.id);
-        const i = on.length > 0 || o.history ? suggestMatch(o, live) : null;
-        return {
-          id: o.id,
-          path: o.path,
-          threads: on.map((x) => ({ id: x.thread, title: x.title })),
-          history: o.history,
-          suggestion: i === null ? null : { index: i, path: at.tree.sections[i]?.path ?? [] },
-        };
-      })
-      // Only what something is behind: a gone heading with no threads or history is no loss.
-      .filter((o) => o.threads.length > 0 || o.history)
-      .sort((a, b) => b.threads.length - a.threads.length);
-    return { orphans };
-  },
-  "orphans:reattach": async ({ path: rel, text, orphan, section }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const v = folder ? versionsFor(folder) : null;
-    if (!folder || !v || !folder.docs.includes(rel))
-      return { kind: "refused", reason: "This folder is read-only." };
-    const at = await v.locate(rel, text);
-    const node = at?.tree.sections[section.index];
-    const onto = at?.ids[section.index];
-    if (!at || !node || !onto || node.path.join("\u0000") !== section.path.join("\u0000"))
-      return { kind: "refused", reason: "That section has moved; pick it again." };
-    try {
-      await v.reattach(rel, orphan as never, onto);
-    } catch (e) {
-      return { kind: "refused", reason: e instanceof Error ? e.message : String(e) };
-    }
-    return { kind: "ok" };
-  },
-  "orphans:delete": async ({ path: rel, text, orphan }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const v = folder ? versionsFor(folder) : null;
-    const t = folder ? threadsFor(folder) : null;
-    if (!folder || !v || !t || !folder.docs.includes(rel)) return { ok: false };
-    if (!(await v.orphansOf(rel)).some((o) => o.id === orphan)) return { ok: false };
-    await t.forgetSection(rel, text, orphan as never);
-    await v.forget(rel, orphan as never);
-    return { ok: true };
-  },
   "thread:page-back": async ({ thread, id }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
@@ -1707,6 +1839,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const t = folder ? threadsFor(folder) : null;
     return t ? t.autoUndoFor(thread, id) : { kind: "refused", reason: "No folder is open." };
   },
+  "thread:auto-taken-back": async ({ thread, doc, sections }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    await (folder ? threadsFor(folder) : null)?.noteTakenBack(thread, doc, sections);
+    return {};
+  },
   "thread:auto-used": async ({ thread, path: rel, text, section }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
@@ -1744,7 +1881,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       on: folder ? await plugins.onIn(folder.path) : [],
       autoUpdate: appSettings.get().autoUpdatePlugins,
       error,
-      inICloud: folder ? inICloud(folder.path) : false,
+      inICloud: folder ? await inICloud(folder.path) : false,
     };
   },
   "market:install": async ({ id }, { webContentsId }) => {
@@ -1861,9 +1998,17 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     return {
       people: folder
-        ? (await peopleIn(folder.path)).map(({ handle, name }) => ({ handle, name }))
+        ? (await peopleIn(folder.path)).map(({ handle, name, icon }) => ({ handle, name, icon }))
         : [],
     };
+  },
+  "people:set": async ({ key, icon }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder || folder.mode !== "writable" || !device) return { ok: false };
+    await setPerson(folder.path, device, key.trim(), icon);
+    const win = windows.get(webContentsId);
+    if (win) send(win, "people:changed", {});
+    return { ok: true };
   },
   "folder:search": async ({ query }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -1902,6 +2047,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     // A renamed doc's title follows its new name, where it matched the old one.
     await retitleMoved(folder.path, moved.docs);
     await versionsFor(folder)?.moved(moved.docs.filter((d) => /\.md$/i.test(d.to)));
+    threadsFor(folder)?.moved(moved.docs);
     const now = await folders.refresh(webContentsId);
     return now ? { ...moved, folder: now } : { kind: "failed", reason: "The folder closed." };
   },
@@ -1989,6 +2135,12 @@ const handlers: { [C in Channel]: Handler<C> } = {
     await shell.openExternal(url);
     return { ok: true };
   },
+  "clipboard:read-text": async () => {
+    for (const item of await systemClipboard.read())
+      if (item.types.includes("text/plain"))
+        return { text: await (await item.getType("text/plain")).text() };
+    return { text: "" };
+  },
   "clipboard:read-files": async () => {
     // Finder puts each copied file on the clipboard as an item of its own.
     const paths = new Set<string>();
@@ -2024,8 +2176,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (found.paths.length) {
       const copied = await copyInto(folder, found.paths, into);
       if (copied.kind === "failed") return copied;
+      await carryCopied(folder, copied.pairs);
       const now = await folders.refresh(webContentsId);
-      return now ? { ...copied, folder: now } : { kind: "failed", reason: "The folder closed." };
+      return now
+        ? { kind: "copied", paths: copied.paths, folder: now }
+        : { kind: "failed", reason: "The folder closed." };
     }
     if (found.reason) return { kind: "failed", reason: found.reason };
     if (!found.text) return { kind: "failed", reason: "There was nothing Anur could use in that." };
@@ -2045,11 +2200,16 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder) return { kind: "failed", reason: "No folder is open." };
     const copied = await copyInto(folder, sources, into);
     if (copied.kind === "failed") return copied;
+    await carryCopied(folder, copied.pairs);
     const now = await folders.refresh(webContentsId);
-    return now ? { ...copied, folder: now } : { kind: "failed", reason: "The folder closed." };
+    return now
+      ? { kind: "copied", paths: copied.paths, folder: now }
+      : { kind: "failed", reason: "The folder closed." };
   },
-  "clipboard:write": async ({ text }) => {
-    await systemClipboard.writeText(text);
+  "clipboard:write": async ({ text, html }) => {
+    if (html === undefined) await systemClipboard.writeText(text);
+    else
+      await systemClipboard.write([new ClipboardItem({ "text/plain": text, "text/html": html })]);
     return { ok: true };
   },
   "doc:reveal": async ({ path: doc, how }, { webContentsId }) => {
@@ -2067,12 +2227,30 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     const ids = folder ? versionsFor(folder) : null;
     if (!folder || !ids || !device || !folder.docs.includes(doc)) return { ids: [], positions: {} };
-    const at = await ids.locate(doc, text);
-    if (!at) return { ids: [], positions: {} };
-    return {
-      ids: at.ids,
-      positions: await new MapLayouts(homeDir(folder.path, ids, doc), device).read(at.doc),
-    };
+    const me = device;
+    return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
+      const at = await ids.locate(doc, text);
+      if (!at) return { ids: [], positions: {} };
+      const home = homeDir(folder.path, ids, doc);
+      return {
+        ids: at.ids,
+        positions: await new MapLayouts(home, me).read(at.doc),
+        marks: await new MapMarks(home, me).read(at.doc),
+      };
+    });
+  },
+  "map:mark": async ({ path: doc, text, section, ...mark }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const ids = folder ? versionsFor(folder) : null;
+    if (!folder || folder.mode !== "writable" || !ids || !device || !folder.docs.includes(doc))
+      return { ok: false };
+    const me = device;
+    return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
+      const at = await ids.locate(doc, text);
+      if (!at?.ids.some((x) => x === section)) return { ok: false };
+      await new MapMarks(homeDir(folder.path, ids, doc), me).set(at.doc, section, mark);
+      return { ok: true };
+    });
   },
   "map:ink": async ({ path: doc, text }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -2092,14 +2270,25 @@ const handlers: { [C in Channel]: Handler<C> } = {
     await new MapInk(homeDir(folder.path, ids, doc), device).change(at.doc, add, erase);
     return { ok: true };
   },
-  "map:save": async ({ path: doc, text, positions }, { webContentsId }) => {
+  "map:save": async ({ path: doc, text, positions, why }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const ids = folder ? versionsFor(folder) : null;
     if (!folder || !ids || !device || !folder.docs.includes(doc)) return { ok: false };
-    const at = await ids.locate(doc, text);
-    if (!at) return { ok: false };
-    await new MapLayouts(homeDir(folder.path, ids, doc), device).write(at.doc, positions);
-    return { ok: true };
+    const me = device;
+    return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
+      const at = await ids.locate(doc, text);
+      if (!at) return { ok: false };
+      await new MapLayouts(homeDir(folder.path, ids, doc), me).write(at.doc, positions);
+      const cleared = Object.values(positions).filter((p) => p === null).length;
+      // Which step saved which places, to trace a map that comes back laid out differently.
+      if (why)
+        logLine(
+          "info",
+          "map",
+          `${doc}: ${String(Object.keys(positions).length - cleared)} placed, ${String(cleared)} cleared (${why})`,
+        );
+      return { ok: true };
+    });
   },
   "agent:status": async ({ connect, agent }) => {
     const id = agent ?? appSettings.get().defaultAgent;
@@ -2148,7 +2337,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
     if (!folder || !t || !threadable(folder, doc))
-      return { kind: "refused", reason: "Threads need a doc in a folder Anur can write to." };
+      return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
     const r = await t.start(
       doc,
       text,
@@ -2169,7 +2358,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
     if (!folder || !t || !threadable(folder, doc))
-      return { kind: "refused", reason: "Threads need a doc in a folder Anur can write to." };
+      return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
     if (files?.length) await t.attach(doc, text, thread, files);
     return t.send(thread, doc, text, message);
   },
@@ -2343,6 +2532,28 @@ const handlers: { [C in Channel]: Handler<C> } = {
     });
     return { files: picked.canceled ? [] : picked.filePaths };
   },
+  "inputs:paste-image": ({ type, data }) =>
+    savePasted(pastedImages, type, Buffer.from(data, "base64")),
+  "inputs:picture": async ({ path: file }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const full = path.isAbsolute(file) ? file : folder ? path.resolve(folder.path, file) : null;
+    const type = full ? IMAGE_TYPES[path.extname(full).toLowerCase()] : undefined;
+    if (!full || !type) return { kind: "none" };
+    // A PNG or JPEG is made small, in its own shape: a card needs no more.
+    const whole = nativeImage.createFromPath(full);
+    if (!whole.isEmpty()) {
+      const small = whole.getSize().height > 256 ? whole.resize({ height: 256 }) : whole;
+      return { kind: "picture", dataUrl: small.toDataURL() };
+    }
+    // Any other kind goes whole, as the page draws it.
+    try {
+      if ((await stat(full)).size > MAX_IMAGE_BYTES) return { kind: "none" };
+      const bytes = await readFile(full);
+      return { kind: "picture", dataUrl: `data:${type};base64,${bytes.toString("base64")}` };
+    } catch {
+      return { kind: "none" };
+    }
+  },
   "inputs:remove": async ({ path: rel, text, thread, input }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
@@ -2397,9 +2608,52 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (seen) await rm(file, { force: true });
     return { version: saved.version, notes: saved.notes };
   },
+  "app:print-preview": async ({ title }, { webContentsId }) => {
+    const win = windows.get(webContentsId);
+    if (!win) return { kind: "failed", reason: "The window closed." };
+    try {
+      // The print styles decide what's in it and the sheet: the doc upright, the map landscape.
+      const pdf = await win.webContents.printToPDF({
+        preferCSSPageSize: true,
+        printBackground: true,
+      });
+      const file = path.join(app.getPath("temp"), `Anur print ${String(Date.now())}.pdf`);
+      await writeFile(file, pdf);
+      const preview = new BrowserWindow({
+        width: 900,
+        height: 1000,
+        title: `Print preview: ${title}`,
+        parent: win,
+        webPreferences: { plugins: true, sandbox: true, contextIsolation: true },
+      });
+      preview.setMenuBarVisibility(false);
+      preview.on("closed", () => {
+        void rm(file, { force: true });
+      });
+      await preview.loadURL(pathToFileURL(file).href);
+      return { kind: "shown" };
+    } catch (e) {
+      logLine("warn", "print", `no preview: ${String(e)}`);
+      return { kind: "failed", reason: "Couldn't make the print preview." };
+    }
+  },
+  "app:slow": ({ text }, { webContentsId }) => {
+    logLine("warn", "slow", `${text} (window ${String(webContentsId)}, ${app.getVersion()})`);
+    const win = windows.get(webContentsId);
+    if (win && /hasn't drawn|drew again| took \d/.test(text))
+      logLine("warn", "slow", windowState(win));
+    logMemory();
+    return {};
+  },
+  "app:startup-mark": ({ name }, { webContentsId }) => {
+    startupMark(name, app.getVersion(), `window ${String(webContentsId)}`);
+    return {};
+  },
   "update:restart": () => {
+    const { kind } = updateState();
+    if (kind !== "ready" && kind !== "available") return { ok: false };
     restartToUpdate();
-    return { ok: updateState().kind === "ready" };
+    return { ok: true };
   },
   "tour:status": async () => {
     // Checks don't see it unless they ask, so other checks' screenshots stay clean.
@@ -2530,8 +2784,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
     if (!folder || !t || !threadable(folder, rel))
-      return { kind: "refused", reason: "Threads need a doc in a folder Anur can write to." };
+      return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
     return t.exploreOption(rel, text, thread, option);
+  },
+  "thread:unuse-option": async ({ thread, path: rel, text, option }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    return { ok: t ? await t.unuseOption(rel, text, thread, option) : false };
   },
   "thread:use-option": async ({ thread, path: rel, text, option, how }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -2556,14 +2815,59 @@ const handlers: { [C in Channel]: Handler<C> } = {
   },
 };
 
+/** What's slow after launch, all session, as `[slow]` lines (session-watch.ts). */
+const logMemory = memoryLogger(
+  async () => {
+    const metrics = app.getAppMetrics();
+    const mb = (kb: number) => Math.round(kb / 1024);
+    const anurKb = metrics.reduce((n, p) => n + p.memory.workingSetSize, 0);
+    const gpuKb = metrics
+      .filter((p) => p.type === "GPU")
+      .reduce((n, p) => n + p.memory.workingSetSize, 0);
+    const live = hub.liveSessions();
+    return {
+      totalGb: totalGb(),
+      swap: await swapNow(),
+      anurMb: mb(anurKb),
+      gpuMb: mb(gpuKb),
+      agentsMb: live > 0 ? await agentMemoryMb(hub.hostPid()) : null,
+      liveSessions: live,
+    };
+  },
+  (text) => {
+    logLine("warn", "slow", text);
+  },
+);
+
+const sessionWatch = new SessionWatch(
+  (text) => {
+    logLine("warn", "slow", `${text} (${app.getVersion()})`);
+    logMemory();
+  },
+  () => process.uptime() * 1000 > LAUNCH_MS,
+);
+
 function registerIpc() {
   for (const channel of CHANNELS) {
     const run = guarded(channel, handlers[channel] as Handler<typeof channel>, (s) =>
       senders.isTrusted(s),
     );
-    ipcMain.handle(channel, (event, raw) =>
-      run({ webContentsId: event.sender.id, frameUrl: event.senderFrame?.url ?? null }, raw),
-    );
+    ipcMain.handle(channel, (event, raw) => {
+      const start = performance.now();
+      const id = event.sender.id;
+      const call = sessionWatch.begin(channel, `window ${String(id)}`);
+      return Promise.resolve(
+        run({ webContentsId: id, frameUrl: event.senderFrame?.url ?? null }, raw),
+      )
+        .then((response) => {
+          usage?.fromIpc(channel, raw, response);
+          return response;
+        })
+        .finally(() => {
+          slowCall(channel, performance.now() - start, app.getVersion(), `window ${String(id)}`);
+          sessionWatch.end(call);
+        });
+    });
   }
 }
 
@@ -2587,11 +2891,19 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
       webSecurity: true,
       spellcheck: true,
+      // Chromium missed macOS showing a window again: its page stayed hidden, drew
+      // nothing and clicks waited for a focus change. Always drawn, it never goes hidden.
+      backgroundThrottling: false,
     },
   });
   const id = win.webContents.id;
   windows.set(id, win);
   senders.add(id);
+  // The title is the space's name, set by main: the page's own <title> loading
+  // later turned reopened windows back into "Anur".
+  win.on("page-title-updated", (e) => {
+    e.preventDefault();
+  });
   // A two-finger swipe goes back and forward, as in Chrome (when the Mac's trackpad allows it).
   win.on("swipe", (_e, direction) => {
     if (direction === "right") send(win, "app:command", { command: "back" });
@@ -2652,6 +2964,22 @@ function createWindow(): BrowserWindow {
   if (devUrl) void win.loadURL(devUrl + hash);
   else void win.loadFile(path.join(here, "..", "renderer", "index.html"), { hash: hash.slice(1) });
   return win;
+}
+
+/** A window at a stall: whether macOS has it in front, where, and how busy the GPU process is. */
+function windowState(win: BrowserWindow): string {
+  const shown = screen.getDisplayMatching(win.getBounds());
+  const all = screen.getAllDisplays();
+  const gpu = app.getAppMetrics().find((m) => m.type === "GPU");
+  const yes = (b: boolean) => (b ? "yes" : "no");
+  return [
+    `window ${String(win.webContents.id)} (${win.getTitle()})`,
+    // Electron's shown: not hidden or minimised. Whether macOS had it visible is in its own log.
+    `focused ${yes(win.isFocused())}, shown ${yes(win.isVisible())}, minimised ${yes(win.isMinimized())}`,
+    `display ${String(all.findIndex((d) => d.id === shown.id) + 1)} of ${String(all.length)} at ${String(shown.displayFrequency)} Hz`,
+    `front window ${String(BrowserWindow.getFocusedWindow()?.webContents.id ?? "none")}`,
+    `GPU process ${gpu ? `${String(Math.round(gpu.cpu.percentCPUUsage))}% CPU` : "not found"}`,
+  ].join("; ");
 }
 
 function focusedOrNew(): BrowserWindow {
@@ -2746,6 +3074,64 @@ function onSomeScreen(b: WindowBounds): boolean {
     const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
     return w >= 100 && h >= 50;
   });
+}
+
+/** The menu bar, built again as spaces open, so Open Recent is current. */
+async function refreshAppMenu(): Promise<void> {
+  const spaces = await spacesIn(await readRecent(app.getPath("userData")).catch(() => []));
+  Menu.setApplicationMenu(
+    buildMenu({
+      recent: recentRows(spaces),
+      openRecent: (at) => {
+        void openRecentSpace(at);
+      },
+      openFolder: () => {
+        void chooseFolder(focusedOrNew());
+      },
+      newFolder: () => {
+        void newFolder(focusedOrNew());
+      },
+      checkUpdates: () => {
+        checkNow();
+        send(focusedOrNew(), "app:command", { command: "updates" });
+      },
+      newWindow: () => {
+        createWindow();
+      },
+      insert: (id) => {
+        const win = BrowserWindow.getFocusedWindow();
+        if (win) send(win, "editor:insert", { id });
+      },
+      command: (command) => {
+        // Report a Bug works from the menu with no window focused, as on another Space.
+        const win =
+          BrowserWindow.getFocusedWindow() ??
+          (command === "report-bug"
+            ? (BrowserWindow.getAllWindows().find((w) => w.isVisible()) ?? null)
+            : null);
+        if (!win) return;
+        if (command === "report-bug") {
+          openReport(win);
+          return;
+        }
+        send(win, "app:command", { command });
+      },
+      isDev: Boolean(devUrl),
+    }),
+  );
+}
+
+/** A space picked in Open Recent: its window comes forward, else it opens as Open Folder would. */
+async function openRecentSpace(at: string): Promise<void> {
+  const win = focusedOrNew();
+  await whenLoaded(win);
+  const outcome = await openFolderIn(win, at);
+  if (outcome.kind === "refused")
+    await dialog.showMessageBox(win, {
+      type: "warning",
+      message: "Anur can't open this space",
+      detail: outcome.reason,
+    });
 }
 
 /** The Dock's menu, as VS Code's: New Window, then the last five spaces; macOS adds the open windows. */
@@ -2923,7 +3309,12 @@ app.on("child-process-gone", (_e, d) => {
   logLine("error", "app", `${d.type} process gone: ${d.reason}, exit code ${String(d.exitCode)}`);
 });
 
+// Anur sets its own menu once ready: Electron needn't build its default first.
+Menu.setApplicationMenu(null);
+if (!isCheck) profileStartup(app.getVersion());
+
 void app.whenReady().then(async () => {
+  startupMark("ready", app.getVersion());
   // Checks can set ANUR_CHECK_HOME, so a sample folder can stand in for one in iCloud.
   journal = new Journal(app.getPath("userData"));
   appSettings = new AppSettingsStore(app.getPath("userData"));
@@ -2931,6 +3322,17 @@ void app.whenReady().then(async () => {
   await choices.load();
   await appSettings.load();
   hub.setLimit(appSettings.get().sessionLimit);
+  // Check runs send none, unless ANUR_CHECK_USAGE=1 asks, to try usage events themselves.
+  if (!isCheck || process.env.ANUR_CHECK_USAGE === "1")
+    usage = startUsage({
+      appSupport: app.getPath("userData"),
+      version: app.getVersion(),
+      release: isRelease,
+      enabled: () => appSettings.get().shareUsage,
+      log: (message) => {
+        logLine("warn", "usage", message);
+      },
+    });
   device = await loadDeviceId(app.getPath("userData")).catch((e: unknown) => {
     console.error("Anur couldn't read this install's device ID:", e);
     return null;
@@ -2983,6 +3385,9 @@ void app.whenReady().then(async () => {
     autoUpdate: () => appSettings.get().autoUpdatePlugins,
   });
   registerIpc();
+  heartbeat(sessionWatch);
+  poolProbe(sessionWatch.note);
+  watchDns(sessionWatch.note);
   // Plugins update themselves, a little after launch and every six hours.
   const updatePlugins = () => {
     void plugins.update().catch(() => undefined);
@@ -2992,51 +3397,29 @@ void app.whenReady().then(async () => {
   void startClaudeSkill();
   if (isRelease) await offerMoveToApplications();
   if (isRelease)
-    startUpdates(
-      appSettings.get().autoUpdate,
-      (state) => {
+    startUpdates({
+      auto: appSettings.get().autoUpdate,
+      tell: (state) => {
         for (const win of windows.values()) send(win, "app:update-state", state);
       },
-      (version, notes) => {
-        void writeFile(whatsNewFile(), JSON.stringify({ version, notes })).catch(() => undefined);
-      },
-    );
+      prepared: (update) =>
+        writeFile(whatsNewFile(), JSON.stringify(update)).catch(() => undefined),
+      // The updater closes every window before quitting: remember them first.
+      beforeInstall: () => remembered.beforeRestart(openWindowsNow()),
+    });
   else if (isCheck && process.env.ANUR_CHECK_UPDATE)
     showForCheck(process.env.ANUR_CHECK_UPDATE, (state) => {
       for (const win of windows.values()) send(win, "app:update-state", state);
     });
+  if (isRelease || (isCheck && process.env.ANUR_CHECK_UPDATE)) watchForQuietRestart();
   // A built app takes its icon from its bundle; in dev, show the diamond in the Dock too.
   if (!app.isPackaged && process.platform === "darwin") {
     app.dock?.setIcon(path.join(here, "..", "..", "build", "icon.png"));
   }
-  Menu.setApplicationMenu(
-    buildMenu({
-      openFolder: () => {
-        void chooseFolder(focusedOrNew());
-      },
-      newFolder: () => {
-        void newFolder(focusedOrNew());
-      },
-      checkUpdates: () => {
-        checkNow();
-        send(focusedOrNew(), "app:command", { command: "updates" });
-      },
-      newWindow: () => {
-        createWindow();
-      },
-      insert: (id) => {
-        const win = BrowserWindow.getFocusedWindow();
-        if (win) send(win, "editor:insert", { id });
-      },
-      command: (command) => {
-        const win = BrowserWindow.getFocusedWindow();
-        if (win) send(win, "app:command", { command });
-      },
-      isDev: Boolean(devUrl),
-    }),
-  );
+  await refreshAppMenu();
 
   const win = createWindow();
+  startupMark("first window", app.getVersion());
   const shot = process.env.ANUR_SCREENSHOT;
   if (shot) screenshotThenQuit(win, shot);
 
@@ -3070,6 +3453,7 @@ void app.whenReady().then(async () => {
           if (at && w.bounds && onSomeScreen(w.bounds)) at.setBounds(w.bounds);
         }
         if (reopenAll.length > 1 && !win.isDestroyed()) win.focus();
+        startupMark(`${String(reopenAll.length)} folders reopened`, app.getVersion());
       })();
     });
   }
@@ -3103,6 +3487,7 @@ app.on("will-quit", (event) => {
     reportWatch.stop();
     anurSocket.close();
     await Promise.all([...threads.values()].map((t) => t.close()));
+    await rm(pastedImages, { recursive: true, force: true });
     // Windows close before will-quit: their notes are written by now or soon (11.4).
     await Promise.all(quitNotes);
     await Promise.all(
@@ -3113,6 +3498,7 @@ app.on("will-quit", (event) => {
       }),
     );
     await folders.closeAll();
+    await usage?.flush();
   };
   // Never more than a few seconds: a stuck write mustn't keep the app open.
   void Promise.race([cleanup(), new Promise((r) => setTimeout(r, 4000))])
@@ -3131,17 +3517,78 @@ const quitNotes = new Set<Promise<void>>();
 // A window with unsaved typing holds its close until the save lands
 // (the page's beforeunload), then closes itself; a quit carries on after it.
 let quitting = false;
+/** Every window's space, the front one first, so the next launch opens them all again. */
+const openWindowsNow = () => {
+  const front = BrowserWindow.getFocusedWindow();
+  const order = [...windows.values()].sort((a, b) => Number(b === front) - Number(a === front));
+  return order.flatMap((w) => {
+    const folder = folders.current(w.webContents.id)?.path;
+    // Where it sits when not full screen or maximized, as macOS restores a window.
+    return folder ? [{ folder, bounds: w.getNormalBounds() }] : [];
+  });
+};
+const remembered = windowMemory((open) =>
+  restoresWindows ? saveOpenWindows(app.getPath("userData"), open) : Promise.resolve(),
+);
+/**
+ * An update downloaded and nobody could notice a restart (quiet-restart.ts):
+ * restart into it, its windows remembered first, as Restart to update does.
+ */
+function watchForQuietRestart() {
+  // Away is counted from a window losing focus, never from launch, as a login item opens unseen.
+  let awaySince: number | null = null;
+  app.on("browser-window-focus", () => {
+    awaySince = null;
+  });
+  app.on("browser-window-blur", () => {
+    // Moving between Anur's own windows blurs one and focuses the next.
+    setTimeout(() => {
+      if (!BrowserWindow.getFocusedWindow()) awaySince ??= Date.now();
+    }, 0);
+  });
+  const away = (isCheck && Number(process.env.ANUR_CHECK_QUIET_MS)) || AWAY_MS;
+  const isQuietNow = async () => {
+    const quiet = await Promise.all(
+      [...windows.values()].map((w) =>
+        w.webContents
+          .executeJavaScript("window.anurQuiet ? window.anurQuiet() : false")
+          .then(Boolean, () => false),
+      ),
+    );
+    const now = {
+      ready: updateState().kind === "ready",
+      auto: appSettings.get().autoUpdate,
+      awayMs: awaySince === null ? null : Date.now() - awaySince,
+      threadsBusy: [...threads.values()].some((t) => t.busy()),
+      windowsQuiet: quiet.every(Boolean),
+    };
+    return quietToRestart(now, away);
+  };
+  let trying = false;
+  setInterval(
+    () => {
+      if (trying || updateState().kind !== "ready") return;
+      trying = true;
+      void (async () => {
+        if (!(await isQuietNow())) return;
+        // A newer one is fetched first, so quiet is asked again at the end.
+        await restartQuietly(async () => {
+          const quiet = await isQuietNow();
+          if (quiet) console.log("Anur: restarting quietly into the update");
+          return quiet;
+        });
+      })().finally(() => {
+        trying = false;
+      });
+    },
+    isCheck ? 2000 : 60_000,
+  );
+}
+
 app.on("before-quit", () => {
-  if (!quitting && restoresWindows) {
-    // Every window's space, the front one first, so the next launch opens them all again.
-    const front = BrowserWindow.getFocusedWindow();
-    const order = [...windows.values()].sort((a, b) => Number(b === front) - Number(a === front));
-    const open = order.flatMap((w) => {
-      const folder = folders.current(w.webContents.id)?.path;
-      // Where it sits when not full screen or maximized, as macOS restores a window.
-      return folder ? [{ folder, bounds: w.getNormalBounds() }] : [];
-    });
-    quitNotes.add(saveOpenWindows(app.getPath("userData"), open).catch(() => undefined));
+  if (!quitting) {
+    const saving = remembered.atQuit(openWindowsNow());
+    if (saving) quitNotes.add(saving.catch(() => undefined));
   }
   quitting = true;
 });
