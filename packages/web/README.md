@@ -37,7 +37,7 @@ person ── opens the link ──▶ the map; the link is kept in that browser
 
 ## Hosting
 
-AWS Amplify Hosting (app `map`, us-east-1, aws-anur) builds `packages/web` from the `web-live` branch with `amplify.yml`, and serves it at `https://web-live.dsdgo1z69t65d.amplifyapp.com` with the headers in `customHttp.yml`. Merging to main deploys nothing: moving `web-live` to main is the deploy.
+AWS Amplify Hosting (app `map`, us-east-1, aws-anur) builds `packages/web` from the `web-live` branch with `amplify.yml`, and serves it at `https://spaces.heyanur.ai` (also `https://web-live.dsdgo1z69t65d.amplifyapp.com`) with the headers in `customHttp.yml`. Merging to main deploys nothing: moving `web-live` to main is the deploy.
 
 For a hosted page, start the helper with its address, as its Connect screen shows: `ANUR_MAP_URL=https://<the address> pnpm map:helper`.
 
