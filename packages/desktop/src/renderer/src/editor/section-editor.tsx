@@ -1,5 +1,6 @@
 import { defaultKeymap } from "@codemirror/commands";
 import { redoStep, undoStep } from "./map-history.ts";
+import { offscreenArrowKeymap } from "./offscreen-arrows.ts";
 import { Annotation, EditorState, type Transaction } from "@codemirror/state";
 import { EditorView, keymap, placeholder, type ViewUpdate } from "@codemirror/view";
 import { bulletBody, isBullet, type BulletBody, type SectionNode } from "@anur/core";
@@ -146,7 +147,7 @@ export function SectionEditor({
               notifyNow.current(message);
             },
           }),
-          keymap.of(defaultKeymap),
+          keymap.of([...offscreenArrowKeymap, ...defaultKeymap]),
           livePreview,
           livePreviewTheme,
           ...(known ? [knownDocs.of(known)] : []),

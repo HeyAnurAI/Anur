@@ -1,6 +1,7 @@
 import { defaultKeymap, historyKeymap } from "@codemirror/commands";
 import { chatDid, docHistory, redoStep, undoStep, type ChatStepEvent } from "./map-history.ts";
 import { listenForChatSteps } from "./chat-undo.ts";
+import { offscreenArrowKeymap } from "./offscreen-arrows.ts";
 import { Compartment, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import {
@@ -568,6 +569,7 @@ export function Page({
             { key: "Mod-z", run: undoStep, preventDefault: true },
             { key: "Mod-y", mac: "Mod-Shift-z", run: redoStep, preventDefault: true },
             ...historyKeymap,
+            ...offscreenArrowKeymap,
             ...defaultKeymap,
           ]),
           pageTheme,
