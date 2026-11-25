@@ -4,7 +4,7 @@ import AppKit
 import Security
 
 /// Where the latest release is named: `{"version": "0.3.0", "url": "https://…/Anur-Connect-0.3.0.zip"}`.
-let UPDATE_FEED = "https://spaces.hianur.com/apps/Anur-Connect.json"
+let UPDATE_FEED = "https://apps.heyanur.ai/apps/Anur-Connect.json"
 /// Only an app signed by Anur's Developer ID, as this one, is ever swapped in.
 let UPDATE_REQUIREMENT =
   "anchor apple generic and identifier \"ai.heyanur.anur-connect\" and certificate leaf[subject.OU] = \"D3YY6RV4C3\""
