@@ -5,7 +5,7 @@
  */
 
 export type SignInConfig = {
-  /** The pool's sign-in address, such as https://heyanur.auth.us-east-1.amazoncognito.com. */
+  /** The pool's sign-in address, such as https://auth.heyanur.ai. */
   readonly domain: string;
   /** The pool's `web` client. */
   readonly clientId: string;
@@ -14,7 +14,7 @@ export type SignInConfig = {
 };
 
 export const SIGN_IN_CONFIG: SignInConfig = {
-  domain: "https://heyanur.auth.us-east-1.amazoncognito.com",
+  domain: "https://auth.heyanur.ai",
   clientId: "74vn8mb1mka7tn0bggtqh59v7s",
   provider: "cognito-idp.us-east-1.amazonaws.com/us-east-1_5w7VnNeJn",
 };
