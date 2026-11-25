@@ -1,5 +1,5 @@
-// Anur Connect updates itself: once per launch it asks which version is out and,
-// while no agent turn is running, swaps in the new app and opens it again.
+// Anur Connect updates itself: a minute after launch and every six hours after, it asks which
+// version is out and, while no agent turn is running, swaps in the new app and opens it again.
 import AppKit
 import Security
 
@@ -10,6 +10,8 @@ let UPDATE_REQUIREMENT =
   "anchor apple generic and identifier \"ai.heyanur.anur-connect\" and certificate leaf[subject.OU] = \"D3YY6RV4C3\""
 /// A minute after launch, so the check never competes with starting up; then every minute until idle.
 let UPDATE_WAIT_S = 60.0
+/// How often a running app asks again, so one left open for days still updates.
+let UPDATE_EVERY_S = 6 * 60 * 60.0
 
 struct Release: Decodable {
   let version: String
@@ -45,6 +47,8 @@ final class Updater {
   private let bundle: URL
   private let idle: () -> Bool
   private let feed: URL
+  /// A newer version is downloaded and waiting to go in: no more checks.
+  private var found = false
 
   init(idle: @escaping () -> Bool) {
     current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -54,8 +58,9 @@ final class Updater {
     feed = URL(string: ProcessInfo.processInfo.environment["ANUR_UPDATE_FEED"] ?? UPDATE_FEED)!
   }
 
-  /// Once per launch. An app it can't replace (run from the disk image, or a dev build) never checks.
-  func checkOnce() {
+  /// A minute after launch, then every six hours. An app it can't replace (run from the disk image,
+  /// or a dev build) never checks.
+  func start() {
     guard bundle.pathExtension == "app", signedByAnur(bundle),
       FileManager.default.isWritableFile(atPath: bundle.deletingLastPathComponent().path)
     else { return }
@@ -63,6 +68,8 @@ final class Updater {
   }
 
   private func check() {
+    guard !found else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + UPDATE_EVERY_S) { self.check() }
     let request = URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
     URLSession.shared.dataTask(with: request) { data, response, _ in
       guard let data, (response as? HTTPURLResponse)?.statusCode == 200,
@@ -91,7 +98,10 @@ final class Updater {
       } catch { return }
       let got = Bundle(url: app)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
       guard fm.fileExists(atPath: app.path), got == version, signedByAnur(app) else { return }
-      DispatchQueue.main.async { self.installWhenIdle(app) }
+      DispatchQueue.main.async {
+        self.found = true
+        self.installWhenIdle(app)
+      }
     }.resume()
   }
 
