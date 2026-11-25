@@ -17,9 +17,9 @@ import { shared } from "../src/shared.ts";
 
 const { values: o } = parseArgs({
   options: {
-    "map-url": { type: "string", default: "https://web-live.dsdgo1z69t65d.amplifyapp.com" },
+    "map-url": { type: "string", default: "https://spaces.heyanur.ai" },
     identity: { type: "string" },
-    version: { type: "string", default: "0.3.0" },
+    version: { type: "string", default: "0.4.0" },
   },
 });
 

@@ -61,4 +61,4 @@ mac:
             - text/markdown
 publish:
   provider: generic
-  url: https://spaces.hianur.com/
+  url: https://apps.heyanur.ai/

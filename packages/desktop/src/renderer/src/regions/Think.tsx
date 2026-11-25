@@ -49,7 +49,7 @@ import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
 import {
   type ThreadState,
-  DO_TIP,
+  EXECUTE_TIP,
   FACT_TIP,
   GroupedThreads,
   PURPOSE,
@@ -837,7 +837,7 @@ export function Think({
   );
 
   /**
-   * Do it on a step a thread proposed: a Build on its section,
+   * Execute on a step a thread proposed: a Build on its section,
    * with what the proposal said to do, in the mode picked for new threads.
    */
   /** Actions started here: a second Run before the first shows as run doesn't start another. */
@@ -895,7 +895,7 @@ export function Think({
       if (!ok) planQueue.set([]);
     });
   }, [queue, threads, runAction]);
-  /** Do it: a section with planned actions runs them in order; else a Build as before. */
+  /** Execute: a section with planned actions runs them in order; else a Build as before. */
   const build = useCallback(
     (on?: { index: number; path: string[] }) => {
       const at = on ?? section;
@@ -936,7 +936,7 @@ export function Think({
     };
   }, [tree, start, build]);
 
-  // Do it pressed on a step on the map.
+  // Execute pressed on a step on the map.
   useEffect(() => {
     const onRun = (e: Event) => {
       const { thread, action } = (e as CustomEvent<{ thread: string; action: string }>).detail;
@@ -2552,7 +2552,7 @@ export function Think({
             <button
               type="button"
               className="think-more"
-              title={`${DO_TIP}, in the mode picked below${buildMode ? ` (${buildMode})` : ""}`}
+              title={`${EXECUTE_TIP}, in the mode picked below${buildMode ? ` (${buildMode})` : ""}`}
               onClick={() => {
                 build();
               }}

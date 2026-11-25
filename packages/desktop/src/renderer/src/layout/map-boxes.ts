@@ -58,7 +58,7 @@ export type Box = {
   };
   /** A step's place in its section's plan, from 1. */
   step?: number;
-  /** A section's latest Do it or Fact-check, shown as one mark on its box. */
+  /** A section's latest Execute or Fact-check, shown as one mark on its box. */
   run?: {
     state: ActionState;
     purpose: "build" | "check";
@@ -185,7 +185,7 @@ export const textWidth = (heading: string, links: number) => {
 export type ActionState = "planned" | "running" | "needs" | "done" | "failed" | "stopped";
 
 /**
- * Whether a section's run shows a mark of its own. A Do it sets the box's
+ * Whether a section's run shows a mark of its own. An Execute sets the box's
  * status instead; only a run waiting on the person, or a Fact-check that
  * found something, shows beside it.
  */
@@ -295,8 +295,8 @@ export function mapBoxes({
       const source = here.find((x) => x.id === from);
       return source ? 1 + depth(source, new Set([...seen, t.id])) : 0;
     };
-    // Steps a thread proposed for this section, numbered, each its own box: Do it
-    // on one runs it, Do it on the section runs them in order.
+    // Steps a thread proposed for this section, numbered, each its own box: Execute
+    // on one runs it, Execute on the section runs them in order.
     const stepRuns = new Set<string>();
     let step = 0;
     // Numbered in the order they were proposed: the oldest thread's first.
@@ -332,7 +332,7 @@ export function mapBoxes({
           },
         });
       }
-    // The section's own Do it and Fact-check: the latest shows as one mark on its box.
+    // The section's own Execute and Fact-check: the latest shows as one mark on its box.
     let run: ThreadView | undefined;
     for (const t of [...here].sort((a, b) => depth(a) - depth(b))) {
       const tid = `t:${t.id}`;
@@ -464,7 +464,7 @@ export function mapBoxes({
                   x.path.at(-1)?.trim().toLowerCase() === name,
               )
             : undefined;
-        // A Do it's thread isn't drawn as a label: its
+        // An Execute's thread isn't drawn as a label: its
         // choices still need a line of their own, or they scatter round the section.
         const isRun = Boolean(t.purpose && t.action);
         if (home) {

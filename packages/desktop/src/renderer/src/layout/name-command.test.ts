@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { finishCommand, takeCommand, typingCommand } from "./name-command.ts";
+
+describe("a command typed in a box's name", () => {
+  it("leaves the name once typed in full, at the end", () => {
+    expect(takeCommand("Draft the launch email /execute")).toEqual({
+      name: "Draft the launch email",
+      run: "build",
+    });
+    expect(takeCommand("Pricing /fact-check")).toEqual({ name: "Pricing", run: "check" });
+  });
+
+  it("leaves the name at the start or between words", () => {
+    expect(takeCommand("/execute Draft the email")).toEqual({
+      name: "Draft the email",
+      run: "build",
+    });
+    expect(takeCommand("Draft /fact-check the email")).toEqual({
+      name: "Draft the email",
+      run: "check",
+    });
+    expect(takeCommand("/EXECUTE")).toEqual({ name: "", run: "build" });
+  });
+
+  it("stays in the name while it's still being typed, or is part of a word", () => {
+    for (const typed of [
+      "Draft /exec",
+      "Draft /executed",
+      "and/execute",
+      "a/execute b",
+      "Pricing /fact",
+      "Pricing /fact-checks",
+    ])
+      expect(takeCommand(typed)).toEqual({ name: typed, run: null });
+  });
+});
+
+describe("the list under a box while a command is being typed", () => {
+  it("offers both from the slash, then only what still fits", () => {
+    expect(typingCommand("/", 1)).toEqual({ from: 0, to: 1, offers: ["build", "check"] });
+    expect(typingCommand("test /exec", 10)).toEqual({ from: 5, to: 10, offers: ["build"] });
+    expect(typingCommand("test /F more", 7)).toEqual({ from: 5, to: 7, offers: ["check"] });
+  });
+
+  it("stays away from other words, and once a command is whole", () => {
+    expect(typingCommand("test", 4)).toBeNull();
+    expect(typingCommand("test /exit", 10)).toBeNull();
+    expect(typingCommand("and/ex", 6)).toBeNull();
+    expect(typingCommand("test /exec ", 11)).toBeNull();
+    expect(typingCommand("/execute", 8)).toBeNull();
+    expect(typingCommand("/fact-check", 11)).toBeNull();
+  });
+
+  it("picked, takes what was typed of the command out of the name", () => {
+    expect(finishCommand("test /exec", { from: 5, to: 10 }, "build")).toBe("test");
+    expect(finishCommand("/", { from: 0, to: 1 }, "check")).toBe("");
+    expect(finishCommand("test /f more", { from: 5, to: 7 }, "check")).toBe("test more");
+  });
+});

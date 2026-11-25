@@ -33,6 +33,12 @@ import { OwnerPicker } from "./OwnerPicker.tsx";
 import { choiceActs } from "../layout/map-acts.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
+import {
+  finishCommand,
+  takeCommand,
+  typingCommand,
+  type NameCommand,
+} from "../layout/name-command.ts";
 import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
 import { branches, tops, touched } from "../layout/map-group.ts";
@@ -54,7 +60,7 @@ import { EditorView } from "@codemirror/view";
 import { SectionEditor } from "../editor/section-editor.tsx";
 import type { ClickedLink } from "../editor/link-click.ts";
 import { Markdown, bodyOf } from "./Markdown.tsx";
-import { PURPOSE, ThreadName } from "./ThreadList.tsx";
+import { EXECUTE_TIP, FACT_TIP, PURPOSE, ThreadName } from "./ThreadList.tsx";
 import { runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
 import { startupMark } from "../startup.ts";
 import { when } from "./thread-time.ts";
@@ -117,6 +123,9 @@ const LABEL_TOWARD_BOX = 24;
 
 /** Items a host adds to a box's right-click menu, and what picking one does. */
 export type BoxMenuExtras = { items: MenuEntry[]; pick: (id: string) => void };
+
+/** No command offered: one list for every render, so the state holds still. */
+const NO_COMMANDS: readonly NameCommand[] = [];
 
 export function MapView({
   docPath,
@@ -261,6 +270,8 @@ export function MapView({
   const [openLinks, setOpenLinks] = useState<string | null>(null);
   /** The box last clicked: a choice shows its Use and Explore while picked (30.32). */
   const [focusBox, setFocusBox] = useState<string | null>(null);
+  /** The section box last clicked: Execute and Fact-check float above it until a click elsewhere. */
+  const [toolsOn, setToolsOn] = useState<string | null>(null);
   /** The list opens upward from a box low in the view, so it stays on screen. */
   const [linksUp, setLinksUp] = useState(false);
   // An open list of links closes on any click outside it, a box's included, and on Esc (30.44).
@@ -678,6 +689,19 @@ export function MapView({
   /** Tab pressed while naming: the child to add next, once the name has landed. */
   const nextAdd = useRef<{ key: "Tab"; at: number; wait: boolean } | null>(null);
   const [freshIndex, setFreshIndex] = useState<number | null>(null);
+  /** A command typed in the name being edited: it shows as a pill, and the name's Enter runs it. */
+  const [runNamed, setRunNamed] = useState<NameCommand | null>(null);
+  /** `/` or the start of a command is at the caret in that name: the commands a list under the box offers. */
+  const [runOffer, setRunOffer] = useState<readonly NameCommand[]>(NO_COMMANDS);
+  /** The one of them Enter or Tab picks; the arrows move it. */
+  const [runPick, setRunPick] = useState(0);
+  /** Escape closed that list: it stays closed until the slash word is gone. */
+  const runOfferOff = useRef(false);
+  const nameBox = useRef<HTMLInputElement>(null);
+  /** What to run on a box once its new name is in the doc. */
+  const runAfter = useRef<{ at: number; run: NameCommand; until: number } | null>(null);
+  /** Where a box's chat offers Execute: a doc Anur can write to, with Execute and Fact-check on. */
+  const canRunNamed = features.actions && writable && docPath !== FOLDER_DOC;
   /** Set by Escape so the blur that follows doesn't save the name. */
   const cancelRename = useRef(false);
   /** A short note on the map: what a key just did to the doc, or why it didn't. */
@@ -1335,6 +1359,7 @@ export function MapView({
     if (e.button !== 0 || e.target !== e.currentTarget || !view) return;
     host.current?.focus();
     closeCard();
+    setToolsOn(null);
     const start = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
     const el = e.currentTarget as HTMLElement;
     try {
@@ -1465,6 +1490,8 @@ export function MapView({
     e.stopPropagation();
     setFocusBox(b.id);
     host.current?.focus();
+    // Another box's bar goes, as does this one's for a ⌘-click; a plain click shows it once the press ends without a drag.
+    if (e.metaKey || toolsOn !== b.id) setToolsOn(null);
     // ⌘-click a section: its description, in a card beside it, never a drag.
     if (e.metaKey && b.kind === "section") {
       picked.current = null;
@@ -1571,10 +1598,11 @@ export function MapView({
           v ? { ...v, x: from.x + ev.clientX - start.x, y: from.y + ev.clientY - start.y } : v,
         );
       };
-      const done = () => {
+      const done = (ev: PointerEvent) => {
         window.removeEventListener("pointermove", pan);
         window.removeEventListener("pointerup", done);
         window.removeEventListener("pointercancel", done);
+        if (ev.type === "pointerup" && !moving) setToolsOn(b.id);
       };
       window.addEventListener("pointermove", pan);
       window.addEventListener("pointerup", done);
@@ -1622,6 +1650,8 @@ export function MapView({
     };
     const up = () => {
       end();
+      // A click, not a drag: its bar shows above it.
+      if (!moving) setToolsOn(b.id);
       // Let go with nowhere to land, it is back where it was.
       const land = landing;
       const to = land ? laid.find((o) => o.id === land.parent) : undefined;
@@ -1881,6 +1911,61 @@ export function MapView({
     addFrom(next.key, next.at);
   }, [tree]);
 
+  /** Whether Execute and Fact-check float above this box: clicked alone, still the one picked, not being named or dragged. */
+  const toolsAt = (b: Box) =>
+    canRunNamed &&
+    toolsOn === b.id &&
+    selected === b.index &&
+    group.size <= 1 &&
+    renaming !== b.index &&
+    carry?.id !== b.id;
+  /** Which commands the list under the box being named offers, from what is typed where the caret is. */
+  const offerRun = (el: HTMLInputElement, index: number) => {
+    const typing =
+      canRunNamed && index !== 0 && !runNamed
+        ? typingCommand(el.value, el.selectionStart ?? el.value.length)
+        : null;
+    if (!typing) runOfferOff.current = false;
+    const offers = typing && !runOfferOff.current ? typing.offers : NO_COMMANDS;
+    if (offers.length === 0) setRunPick(0);
+    setRunOffer(offers);
+  };
+  const closeOffer = () => {
+    setRunOffer(NO_COMMANDS);
+    setRunPick(0);
+  };
+  /** The one the list has picked now. */
+  const offered = runOffer[Math.min(runPick, runOffer.length - 1)];
+  /** A command picked in that list: what was typed of it becomes the pill. */
+  const pickRun = (run: NameCommand | undefined) => {
+    const el = nameBox.current;
+    if (!el || !run) return;
+    const at = typingCommand(el.value, el.selectionStart ?? el.value.length);
+    if (!at) return;
+    el.value = finishCommand(el.value, at, run);
+    setRunNamed(run);
+    closeOffer();
+  };
+  /** Execute or Fact-check on a section's box, as its chat's own does. */
+  const runOn = (s: SectionNode | undefined, run: NameCommand) => {
+    if (!s) return;
+    // After this render, so the chat panel has the section under the name just typed.
+    window.setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent("anur:map-section-action", {
+          detail: { index: s.index, path: s.path, purpose: run },
+        }),
+      );
+    }, 0);
+  };
+  // A name typed with a command: it runs once the name is in the doc.
+  useEffect(() => {
+    const run = runAfter.current;
+    if (!run) return;
+    runAfter.current = null;
+    if (Date.now() < run.until) runOn(tree.sections[run.at], run.run);
+  }, [tree]);
+
   const onKey = (e: React.KeyboardEvent) => {
     // A card asked for stays until Escape; ⌘I asks for the picked box's, or puts it away.
     if (e.key === "Escape" && peekHeld.current) {
@@ -1898,6 +1983,11 @@ export function MapView({
     if (e.key === "Escape" && pen !== "off") {
       e.preventDefault();
       setPen("off");
+      return;
+    }
+    if (e.key === "Escape" && toolsOn) {
+      e.preventDefault();
+      setToolsOn(null);
       return;
     }
     const mod = e.metaKey || e.ctrlKey;
@@ -2621,9 +2711,10 @@ export function MapView({
               data-peek={textBeside ? undefined : `s:${String(b.index)}`}
               className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
-              // While its name is typed it grows with the name, away from its parent.
-              style={
-                renaming !== b.index
+              // While its name is typed it grows with the name, and the pill, away from its parent.
+              // Its list of commands, or its bar, shows over the boxes near it.
+              style={{
+                ...(renaming !== b.index
                   ? { left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }
                   : b.side === -1
                     ? {
@@ -2639,8 +2730,11 @@ export function MapView({
                         width: "max-content",
                         minWidth: b.w,
                         transform: "translateY(-50%)",
-                      }
-              }
+                      }),
+                ...((runOffer.length > 0 && renaming === b.index) || toolsAt(b)
+                  ? { zIndex: 30 }
+                  : {}),
+              }}
               onPointerDown={(e) => {
                 onBoxDown(e, b);
               }}
@@ -2655,9 +2749,37 @@ export function MapView({
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
+              {/* Clicked, it shows Execute and Fact-check above it, as Miro shows its toolbar. */}
+              {toolsAt(b) ? (
+                <div className="map-box-tools" role="toolbar" aria-label="Run on this box">
+                  {(["build", "check"] as const).map((purpose) => (
+                    <button
+                      key={purpose}
+                      type="button"
+                      className={purpose === "build" ? "map-act primary" : "map-act"}
+                      title={purpose === "build" ? EXECUTE_TIP : FACT_TIP}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        clickedAt.current = Date.now();
+                        setToolsOn(null);
+                        runOn(tree.sections[b.index], purpose);
+                      }}
+                    >
+                      {PURPOSE[purpose]}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <div className="map-box-head">
                 {renaming === b.index ? (
                   <input
+                    ref={nameBox}
                     className="map-rename"
                     aria-label="Section name"
                     defaultValue={typedFirst.current ?? b.heading}
@@ -2673,12 +2795,70 @@ export function MapView({
                     onPointerDown={(e) => {
                       e.stopPropagation();
                     }}
+                    onInput={(e) => {
+                      // A command typed in full becomes the pill beside the name.
+                      if (!canRunNamed || b.index === 0) return;
+                      const took = takeCommand(e.currentTarget.value);
+                      if (!took.run) {
+                        offerRun(e.currentTarget, b.index);
+                        return;
+                      }
+                      e.currentTarget.value = took.name;
+                      setRunNamed(took.run);
+                      closeOffer();
+                    }}
+                    // The caret moved into or out of a slash word.
+                    onKeyUp={(e) => {
+                      if (
+                        e.key === "ArrowLeft" ||
+                        e.key === "ArrowRight" ||
+                        /^(Home|End)$/.test(e.key)
+                      )
+                        offerRun(e.currentTarget, b.index);
+                    }}
+                    onClick={(e) => {
+                      offerRun(e.currentTarget, b.index);
+                    }}
                     onKeyDown={(e) => {
                       e.stopPropagation();
+                      // The list is open: the arrows move through it, Enter or Tab picks, Escape closes the list alone.
+                      const open = runOffer.length > 0;
+                      if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                        e.preventDefault();
+                        const n = runOffer.length;
+                        setRunPick(
+                          (i) => (Math.min(i, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n,
+                        );
+                        return;
+                      }
+                      if (open && (e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
+                        e.preventDefault();
+                        pickRun(offered);
+                        return;
+                      }
+                      if (open && e.key === "Escape") {
+                        e.preventDefault();
+                        runOfferOff.current = true;
+                        closeOffer();
+                        return;
+                      }
+                      // Backspace at the name's end takes the pill back off.
+                      const el = e.currentTarget;
+                      if (
+                        runNamed &&
+                        e.key === "Backspace" &&
+                        el.selectionStart === el.value.length &&
+                        el.selectionEnd === el.value.length
+                      ) {
+                        e.preventDefault();
+                        setRunNamed(null);
+                        return;
+                      }
                       // Enter keeps the name and nothing more; Tab keeps it and goes on to a child.
+                      // With the pill on, either names it and runs it, adding nothing.
                       if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
                         e.preventDefault();
-                        if (e.key === "Tab")
+                        if (e.key === "Tab" && !runNamed)
                           nextAdd.current = { key: "Tab", at: b.index, wait: false };
                         e.currentTarget.blur();
                         return;
@@ -2695,6 +2875,8 @@ export function MapView({
                         cancelRename.current = true;
                         setRenaming(null);
                         setFreshIndex(null);
+                        setRunNamed(null);
+                        closeOffer();
                         host.current?.focus();
                         undo();
                         return;
@@ -2704,6 +2886,8 @@ export function MapView({
                         cancelRename.current = true;
                         setRenaming(null);
                         setFreshIndex(null);
+                        setRunNamed(null);
+                        closeOffer();
                         // A section a key just made, left as it was: taken back out.
                         if (fresh) noteAction("Delete");
                         if (fresh && onDelete(b.index) === "deleted") {
@@ -2719,8 +2903,12 @@ export function MapView({
                         return;
                       }
                       const name = e.currentTarget.value.trim();
+                      const run = name !== "" ? runNamed : null;
                       setRenaming(null);
                       setFreshIndex(null);
+                      setRunNamed(null);
+                      closeOffer();
+                      runOfferOff.current = false;
                       const next = nextAdd.current;
                       if (name && name !== b.heading) {
                         noteAction("Rename");
@@ -2728,6 +2916,10 @@ export function MapView({
                         record({ kind: "doc" });
                         // The next one goes in once the new name is in the doc.
                         if (next) next.wait = true;
+                        // So does what its pill runs.
+                        if (run) runAfter.current = { at: b.index, run, until: Date.now() + 2000 };
+                      } else if (run) {
+                        runOn(tree.sections[b.index], run);
                       } else if (next) {
                         nextAdd.current = null;
                         addFrom(next.key, next.at);
@@ -2735,7 +2927,55 @@ export function MapView({
                       host.current?.focus();
                     }}
                   />
-                ) : (
+                ) : null}
+                {renaming === b.index && runNamed ? (
+                  <button
+                    type="button"
+                    className="map-run-pill"
+                    tabIndex={-1}
+                    title="Remove"
+                    onPointerDown={(e) => {
+                      // The name keeps the caret.
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRunNamed(null);
+                    }}
+                  >
+                    {PURPOSE[runNamed]}
+                  </button>
+                ) : null}
+                {renaming === b.index && runOffer.length > 0 ? (
+                  <div className="map-run-offer" role="listbox" aria-label="Commands">
+                    {runOffer.map((run) => (
+                      <button
+                        key={run}
+                        type="button"
+                        role="option"
+                        aria-selected={run === offered}
+                        className={`map-run-offer-item${run === offered ? " on" : ""}`}
+                        tabIndex={-1}
+                        onPointerDown={(e) => {
+                          // The name keeps the caret.
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          pickRun(run);
+                        }}
+                      >
+                        <span>{PURPOSE[run]}</span>
+                        <span className="map-run-offer-detail">
+                          {run === "build" ? EXECUTE_TIP : FACT_TIP}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {renaming === b.index ? null : (
                   <>
                     {marks !== null && b.side !== 0 ? (
                       b.marks?.owner ? (
@@ -3087,7 +3327,7 @@ export function MapView({
               ) : null}
             </div>
             {opt ? <p className="map-peek-use quiet">{useSays(opt)}</p> : null}
-            {/* Its last Do it or Fact-check, in one line: what it made, and Do it again. */}
+            {/* Its last Execute or Fact-check, in one line: what it made, and Execute again. */}
             {!opt && s && b.run ? (
               <RunLine
                 run={b.run}
@@ -3392,7 +3632,7 @@ function RunMark({
   );
 }
 
-/** A section's last run in its hover card: "✓ Done 3 min ago · Plan.md ↗ · Do it again". */
+/** A section's last run in its hover card: "✓ Done 3 min ago · Plan.md ↗ · Execute again". */
 function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => void) | null }) {
   const t = run.thread;
   const made = t.items.flatMap((x) => (x.kind === "created" && !x.undone ? [x.doc] : []));
@@ -3465,7 +3705,7 @@ function runSays(run: NonNullable<Box["run"]>): string {
   return `${what} · ${ACTION_STATE[run.state]}`;
 }
 
-/** A step's buttons on hover: Do it and Skip while planned; Stop, Approve or Retry once run. */
+/** A step's buttons on hover: Execute and Skip while planned; Stop, Approve or Retry once run. */
 function StepActs({ b, docPath, docText }: { b: Box; docPath: string; docText: () => string }) {
   const queue = usePlanQueue();
   const act = b.act;
