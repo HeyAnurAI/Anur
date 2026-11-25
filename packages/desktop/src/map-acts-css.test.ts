@@ -20,7 +20,16 @@ describe("the toolbar on a box", () => {
   it("shows on a choice while hovered or picked, never on a section", () => {
     for (const sel of [".map-option:hover > .map-acts", ".map-option.selected > .map-acts"])
       expect(css).toContain(sel);
-    // A section's Execute and Fact-check are in its chat, not over the map.
+    // A section's Execute and Fact-check float above it only once clicked, in their own bar.
     expect(css).not.toMatch(/\.map-box[^,{]*\.map-acts/);
+  });
+
+  it("floats a clicked section's Execute and Fact-check above it, with room between", () => {
+    const tools = rule(".map-box-tools");
+    expect(tools).toMatch(/position:\s*absolute/);
+    expect(tools).toMatch(/bottom:\s*100%/);
+    expect(tools).toMatch(/margin-bottom:\s*\d+px/);
+    // Shown by a click, never by hover.
+    expect(css).not.toMatch(/:hover[^,{]*\.map-box-tools/);
   });
 });

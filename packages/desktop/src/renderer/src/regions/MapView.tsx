@@ -270,6 +270,8 @@ export function MapView({
   const [openLinks, setOpenLinks] = useState<string | null>(null);
   /** The box last clicked: a choice shows its Use and Explore while picked (30.32). */
   const [focusBox, setFocusBox] = useState<string | null>(null);
+  /** The section box last clicked: Execute and Fact-check float above it until a click elsewhere. */
+  const [toolsOn, setToolsOn] = useState<string | null>(null);
   /** The list opens upward from a box low in the view, so it stays on screen. */
   const [linksUp, setLinksUp] = useState(false);
   // An open list of links closes on any click outside it, a box's included, and on Esc (30.44).
@@ -1357,6 +1359,7 @@ export function MapView({
     if (e.button !== 0 || e.target !== e.currentTarget || !view) return;
     host.current?.focus();
     closeCard();
+    setToolsOn(null);
     const start = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
     const el = e.currentTarget as HTMLElement;
     try {
@@ -1487,6 +1490,8 @@ export function MapView({
     e.stopPropagation();
     setFocusBox(b.id);
     host.current?.focus();
+    // Another box's bar goes, as does this one's for a ⌘-click; a plain click shows it once the press ends without a drag.
+    if (e.metaKey || toolsOn !== b.id) setToolsOn(null);
     // ⌘-click a section: its description, in a card beside it, never a drag.
     if (e.metaKey && b.kind === "section") {
       picked.current = null;
@@ -1593,10 +1598,11 @@ export function MapView({
           v ? { ...v, x: from.x + ev.clientX - start.x, y: from.y + ev.clientY - start.y } : v,
         );
       };
-      const done = () => {
+      const done = (ev: PointerEvent) => {
         window.removeEventListener("pointermove", pan);
         window.removeEventListener("pointerup", done);
         window.removeEventListener("pointercancel", done);
+        if (ev.type === "pointerup" && !moving) setToolsOn(b.id);
       };
       window.addEventListener("pointermove", pan);
       window.addEventListener("pointerup", done);
@@ -1644,6 +1650,8 @@ export function MapView({
     };
     const up = () => {
       end();
+      // A click, not a drag: its bar shows above it.
+      if (!moving) setToolsOn(b.id);
       // Let go with nowhere to land, it is back where it was.
       const land = landing;
       const to = land ? laid.find((o) => o.id === land.parent) : undefined;
@@ -1907,6 +1915,14 @@ export function MapView({
     addFrom(next.key, next.at);
   }, [tree]);
 
+  /** Whether Execute and Fact-check float above this box: clicked alone, still the one picked, not being named or dragged. */
+  const toolsAt = (b: Box) =>
+    canRunNamed &&
+    toolsOn === b.id &&
+    selected === b.index &&
+    group.size <= 1 &&
+    renaming !== b.index &&
+    carry?.id !== b.id;
   /** Which commands the list under the box being named offers, from what is typed where the caret is. */
   const offerRun = (el: HTMLInputElement, index: number) => {
     const typing =
@@ -1971,6 +1987,11 @@ export function MapView({
     if (e.key === "Escape" && pen !== "off") {
       e.preventDefault();
       setPen("off");
+      return;
+    }
+    if (e.key === "Escape" && toolsOn) {
+      e.preventDefault();
+      setToolsOn(null);
       return;
     }
     const mod = e.metaKey || e.ctrlKey;
@@ -2696,7 +2717,7 @@ export function MapView({
               className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
-              // Its list of commands shows over the boxes under it.
+              // Its list of commands, or its bar, shows over the boxes near it.
               style={{
                 ...(renaming !== b.index
                   ? { left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }
@@ -2715,7 +2736,9 @@ export function MapView({
                         minWidth: b.w,
                         transform: "translateY(-50%)",
                       }),
-                ...(runOffer.length > 0 && renaming === b.index ? { zIndex: 30 } : {}),
+                ...((runOffer.length > 0 && renaming === b.index) || toolsAt(b)
+                  ? { zIndex: 30 }
+                  : {}),
               }}
               onPointerDown={(e) => {
                 onBoxDown(e, b);
@@ -2731,6 +2754,33 @@ export function MapView({
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
+              {/* Clicked, it shows Execute and Fact-check above it, as Miro shows its toolbar. */}
+              {toolsAt(b) ? (
+                <div className="map-box-tools" role="toolbar" aria-label="Run on this box">
+                  {(["build", "check"] as const).map((purpose) => (
+                    <button
+                      key={purpose}
+                      type="button"
+                      className={purpose === "build" ? "map-act primary" : "map-act"}
+                      title={purpose === "build" ? EXECUTE_TIP : FACT_TIP}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        clickedAt.current = Date.now();
+                        setToolsOn(null);
+                        runOn(tree.sections[b.index], purpose);
+                      }}
+                    >
+                      {PURPOSE[purpose]}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <div className="map-box-head">
                 {renaming === b.index ? (
                   <input
