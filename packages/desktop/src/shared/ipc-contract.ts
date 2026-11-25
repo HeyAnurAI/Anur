@@ -1995,6 +1995,11 @@ export const ipcEvents = {
       "updates",
       "print",
       "report-bug",
+      // Help > Map Shortcuts: the map does what the key would.
+      "map-add-under",
+      "map-add-below",
+      "map-rename",
+      "map-delete",
     ]),
   }),
   /** Insert in the menu bar: put this block where the page's cursor is. */

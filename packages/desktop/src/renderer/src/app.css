@@ -3269,59 +3269,6 @@ body.resizing * {
   color: var(--amber);
 }
 
-/* The map's keys (mock 8): in full once, then just the keys until hovered. */
-.map-keys {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--sheet);
-  font: 12px var(--font-ui);
-  color: var(--graphite);
-  cursor: default;
-}
-
-.map-keys > span {
-  display: flex;
-  align-items: center;
-}
-
-.map-keys kbd {
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--hover);
-  color: var(--ink);
-  font:
-    11px ui-monospace,
-    "SF Mono",
-    Menlo,
-    monospace;
-}
-
-.map-keys-what {
-  max-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  transition: max-width 160ms ease;
-}
-
-.map-keys.open .map-keys-what,
-.map-keys:hover .map-keys-what {
-  max-width: 160px;
-  margin-left: 5px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .map-keys-what {
-    transition: none;
-  }
-}
-
 /* What a key just did to the doc. */
 .map-note {
   position: absolute;

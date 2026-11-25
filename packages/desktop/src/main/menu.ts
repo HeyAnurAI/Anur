@@ -1,6 +1,19 @@
 import { Menu, app, type MenuItemConstructorOptions } from "electron";
 import { INSERT_ITEMS, type InsertId } from "../shared/insert-items.ts";
 
+type MapKey = "map-add-under" | "map-add-below" | "map-rename" | "map-delete";
+
+/**
+ * The map's keys, listed in Help rather than drawn on the map. The map handles
+ * the keys itself, so they are shown, not registered; a click does the same.
+ */
+const MAP_KEYS: readonly { id: MapKey; label: string; accelerator: string }[] = [
+  { id: "map-add-under", label: "Add Under", accelerator: "Tab" },
+  { id: "map-add-below", label: "Add Below", accelerator: "Enter" },
+  { id: "map-rename", label: "Rename", accelerator: "CmdOrCtrl+Enter" },
+  { id: "map-delete", label: "Delete", accelerator: "Backspace" },
+];
+
 /**
  * The application menu. Electron's own Edit roles are kept so copy, paste
  * and undo keep working in every text field.
@@ -22,7 +35,8 @@ export function buildMenu(actions: {
       | "tour"
       | "updates"
       | "print"
-      | "report-bug",
+      | "report-bug"
+      | MapKey,
   ) => void;
   /** The spaces opened lately, the latest first, for Open Recent. */
   recent: readonly { label: string; path: string }[];
@@ -197,6 +211,22 @@ export function buildMenu(actions: {
           click: () => {
             actions.command("tour");
           },
+        },
+        {
+          label: "Map Shortcuts",
+          submenu: [
+            ...MAP_KEYS.map((k) => ({
+              label: k.label,
+              accelerator: k.accelerator,
+              registerAccelerator: false,
+              click: () => {
+                actions.command(k.id);
+              },
+            })),
+            { type: "separator" as const },
+            // Not a key a menu can show: what it does, beside what does it.
+            { label: "Move Between Boxes", sublabel: "Arrow keys", enabled: false },
+          ],
         },
         { type: "separator" },
         {

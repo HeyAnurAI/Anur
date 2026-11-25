@@ -1469,6 +1469,29 @@ export function MapView({
     else if (Date.now() - rightMovedAt.current > 300) open();
   };
 
+  // Help > Map Shortcuts: a click does what its key does on the map.
+  useEffect(() => {
+    const keys: Record<string, { key: string; mod?: boolean }> = {
+      "map-add-under": { key: "Tab" },
+      "map-add-below": { key: "Enter" },
+      "map-rename": { key: "Enter", mod: true },
+      "map-delete": { key: "Backspace" },
+    };
+    const on = (e: Event) => {
+      const k = keys[(e as CustomEvent<string>).detail];
+      const el = host.current;
+      if (!k || !el) return;
+      el.focus();
+      el.dispatchEvent(
+        new KeyboardEvent("keydown", { key: k.key, metaKey: Boolean(k.mod), bubbles: true }),
+      );
+    };
+    window.addEventListener("anur:map-key", on);
+    return () => {
+      window.removeEventListener("anur:map-key", on);
+    };
+  }, []);
+
   // Space held on the map: the pointer drags the map, not a selection box.
   useEffect(() => {
     const set = (on: boolean) => {
@@ -3491,7 +3514,6 @@ export function MapView({
           </div>
         );
       })()}
-      {writable ? <KeyBar /> : null}
       {lineTip ? (
         <div className="map-line-tip" style={{ left: lineTip.x, top: lineTip.y }}>
           {lineTip.text}
@@ -3611,19 +3633,6 @@ export function MapView({
   );
 }
 
-const KEYS: readonly (readonly [string, string])[] = [
-  ["Tab", "add under"],
-  ["Enter", "add below"],
-  ["Double-click", "rename"],
-  ["⌫", "delete"],
-  ["← → ↑ ↓", "move"],
-];
-const KEYS_SEEN = "anur.map.keysSeen";
-
-/**
- * The map's keys (mock 8): in full the first time, then only the keys,
- * spelled out again on hover.
- */
 /** A section, told apart from one of the same name by its place among them. */
 const keyOf = (s: SectionNode) => `${s.path.join("\u0000")}#${String(s.ordinal)}`;
 
@@ -3679,35 +3688,6 @@ function PeekEditor({
         onOpenLink={onOpenLink}
         notify={notify}
       />
-    </div>
-  );
-}
-
-/** The map's keys, shown on a person's first map only; the keys work either way (30.44). */
-function KeyBar() {
-  const [first] = useState(() => {
-    try {
-      return !localStorage.getItem(KEYS_SEEN);
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(KEYS_SEEN, "1");
-    } catch {
-      // Without storage it shows in full each time; nothing breaks.
-    }
-  }, []);
-  if (!first) return null;
-  return (
-    <div className="map-keys open" aria-label="Map keys">
-      {KEYS.map(([k, what]) => (
-        <span key={k}>
-          <kbd>{k}</kbd>
-          <span className="map-keys-what">{what}</span>
-        </span>
-      ))}
     </div>
   );
 }

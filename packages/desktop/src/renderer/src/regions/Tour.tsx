@@ -6,7 +6,7 @@ const LOOK_MS = 250;
 
 /** What a bubble keeps off: boxes, and the buttons a person would reach for. */
 const KEEP_CLEAR =
-  ".map-box, .map-option, .map-thread, .map-keys, .map-tool, .think-offer button, .think-composer";
+  ".map-box, .map-option, .map-thread, .map-tool, .think-offer button, .think-composer";
 
 const rectOf = (el: Element): Rect => {
   const r = el.getBoundingClientRect();

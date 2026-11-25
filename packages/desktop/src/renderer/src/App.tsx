@@ -1646,6 +1646,8 @@ export function App() {
       else if (command === "forward") setTabs(forward);
       else if (command === "tour") setTourAsked((n) => n + 1);
       else if (command === "report-bug") setReporting(true);
+      else if (command.startsWith("map-"))
+        window.dispatchEvent(new CustomEvent("anur:map-key", { detail: command }));
       else if (command === "updates") setSettings("general");
       // The map when it's shown, else the whole doc.
       else if (command === "print") {
