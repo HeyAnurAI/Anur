@@ -279,8 +279,7 @@ export function LeftSidebar({
   return (
     <aside {...aside} aria-label="Files" hidden={hidden}>
       <div className="sidebar-head">
-        {/* The space's name sits at the foot, in its switcher (Spaces mock). */}
-        <span className="sidebar-title" />
+        {/* No name here: the space's name sits at the foot, in its switcher (Spaces mock). */}
         {editable ? (
           <>
             <button
