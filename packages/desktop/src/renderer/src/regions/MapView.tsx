@@ -53,6 +53,7 @@ import {
 } from "../layout/map-boxes.ts";
 import { mapSkeleton } from "../layout/map-drawing.ts";
 import { dotsAt } from "../layout/map-dots.ts";
+import { zoomAfter } from "../layout/map-zoom.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
 import { useMapStyle } from "./map-style-pref.ts";
 import "../editor/drawings/assets.ts";
@@ -1431,12 +1432,13 @@ export function MapView({
     const start = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
     const hold: { moved: boolean; menu: (() => void) | null } = { moved: false, menu: null };
     rightHold.current = hold;
+    // The hand shows from the press, before any move: the map is held.
+    host.current?.classList.add("right-pan");
     const move = (ev: PointerEvent) => {
       // Within four pixels on screen it is still a click, at any zoom.
       if (!hold.moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
       hold.moved = true;
       userMoved.current = true;
-      host.current?.classList.add("right-pan");
       setView((v) =>
         v ? { ...v, x: start.vx + ev.clientX - start.x, y: start.vy + ev.clientY - start.y } : v,
       );
@@ -1445,6 +1447,7 @@ export function MapView({
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
+      window.removeEventListener("blur", up);
       host.current?.classList.remove("right-pan");
       rightHold.current = null;
       if (hold.moved) rightMovedAt.current = Date.now();
@@ -1453,6 +1456,7 @@ export function MapView({
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
+    window.addEventListener("blur", up);
   };
   /**
    * A menu asked for while the right button is down (a Mac asks on the press)
@@ -1507,7 +1511,7 @@ export function MapView({
           const r = el.getBoundingClientRect();
           const px = e.clientX - r.left;
           const py = e.clientY - r.top;
-          const z = Math.min(2.5, Math.max(0.2, v.z * Math.exp(-e.deltaY * 0.01)));
+          const z = zoomAfter(v.z, e.deltaY, e.ctrlKey);
           return { x: px - ((px - v.x) / v.z) * z, y: py - ((py - v.y) / v.z) * z, z };
         }
         return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };

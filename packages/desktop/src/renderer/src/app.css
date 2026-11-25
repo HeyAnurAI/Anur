@@ -2771,10 +2771,11 @@ body.resizing * {
   cursor: grabbing;
 }
 
-/* The right button held and dragged: the map is in the hand, whatever is under the pointer. */
+/* The right button held: the map is in the hand from the press, whatever is under the
+   pointer. It has to win over every part's own pointer, the + beside a box included. */
 .map.right-pan,
 .map.right-pan * {
-  cursor: grabbing;
+  cursor: grabbing !important;
 }
 
 /* The selection box dragged out on empty map: the sections it touches are picked together. */
