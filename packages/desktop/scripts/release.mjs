@@ -115,6 +115,19 @@ await build({
       hardenedRuntime: true,
       gatekeeperAssess: false,
       notarize: true,
+      // Sign code only. @electron/osx-sign signs every non-text file, so Electron's
+      // ~220 locale.pak and other data files each get a signature, and it follows
+      // a framework's symlinked folders (Versions/Current, Resources, …), so each
+      // of them is signed three times: ~700 calls to Apple's timestamp server, a
+      // long wait on a slow connection. Stock Electron ships these files unsigned;
+      // they're data, sealed by their framework's signature. The 14 programs
+      // (Mach-O) are still signed, each at its real path.
+      signIgnore: [
+        "\\.(pak|dat|bin|asar)$",
+        "\\.framework/Versions/Current/",
+        "\\.framework/(Resources|Libraries|Helpers)/",
+        "\\.framework/[^/]+$",
+      ],
     },
     // The DMG is signed too: Gatekeeper rejects an unsigned one on some Macs.
     dmg: {
