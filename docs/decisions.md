@@ -164,7 +164,7 @@ any Claude Code session, any folder
 
 ## Threads, organised
 
-- The whole-doc thread is Anur's mark (the app icon's diamond), not "Ask", and boxes ask "What should we do with this section?": an agent does things, not only answers.
+- The whole-doc thread was Anur's mark (the app icon's diamond), not "Ask"; since 2026-11-24 the diamond opens and closes the right panel instead (Duy: "if i click the one up top you should open or close it"), and a chat about the whole doc or space is picked in the chat box's chip. Boxes ask "What should we do with this section?": an agent does things, not only answers.
 - A thread names itself after its first reply (`anur_name_thread`, two to five words); a name the person gives always wins.
 - A section's threads group by what they need: Needs you (options to pick, an edit to use, a question waiting), Running, then Done, folded. Other sections' threads fold under "Other threads in this doc", by section. Map boxes and that fold show an amber dot when something needs you.
 - A new `.anur/` is committed with git by default; a `.gitignore` of "*" is how a folder opts out.

@@ -384,17 +384,13 @@ button {
   background: var(--sheet);
 }
 
+/* The file list's buttons, centred over the list as Obsidian has them (Duy, 2026-11-24). */
 .sidebar-head {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   margin: -4px 0 4px;
-}
-
-.sidebar-head .sidebar-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
 }
 
 .sidebar-title {
@@ -542,31 +538,6 @@ button {
 
 .status-spacer {
   flex: 1;
-}
-
-/* Anur's mark at the bottom bar's right end: it opens or hides the right panel. */
-.status-panel {
-  display: inline-grid;
-  color: inherit;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: none;
-  cursor: pointer;
-}
-
-.status-panel:hover,
-.status-panel.pressed {
-  background: var(--hover);
-}
-
-.status-panel svg,
-.status-panel img {
-  width: 14px;
-  height: 14px;
 }
 
 .dot {
@@ -3874,9 +3845,13 @@ body.resizing * {
   color: var(--red);
 }
 
-/* The whole-doc thread (4.8), Anur's mark beside Page and Map. */
+/* Anur's mark beside Page and Map: it opens or hides the right panel. */
 .tab-ask {
   margin-left: 6px;
+}
+
+.tab-ask.pressed {
+  background: var(--hover);
 }
 
 /* The outline, folded under the files: it stays in view as the tree scrolls. */
@@ -7332,7 +7307,7 @@ button.file-card-name:hover {
 }
 
 /* On the web map, Think's top line stops short of the rail's mark, with the gap its own
-   buttons keep. The Mac app has no rail: its panel's toggle is in the bottom bar. */
+   buttons keep. The Mac app has no rail: its panel's toggle is Anur's mark, top right. */
 body:has(.right-rail) .right-main .think-head {
   padding-right: 44px;
 }

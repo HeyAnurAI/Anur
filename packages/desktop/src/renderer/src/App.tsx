@@ -117,7 +117,7 @@ import { useStyleTab } from "./regions/style-tab-pref.ts";
 import { useMapBackground } from "./regions/map-background-pref.ts";
 import { usePeek } from "./layout/use-peek.ts";
 
-/** No rail on the right: the panel's toggle is in the bottom bar (Duy, 2026-11-24). */
+/** No rail on the right: the panel's toggle is Anur's mark, top right (Duy, 2026-11-24). */
 const RAIL = 0;
 import { redo as redoEdit, undo as undoEdit } from "@codemirror/commands";
 import { loadAhead } from "./editor/drawings/drawing-widget.ts";
@@ -1930,7 +1930,7 @@ export function App() {
         mapOnly={selected === SYSTEM_TAB}
         space={folder !== null}
         onView={setCenterView}
-        onAsk={folder ? askSpace : null}
+        panel={folder ? { open: rightOpen, onToggle: toggleRight } : null}
       />
       <Ribbon
         files={folder !== null}
@@ -2223,7 +2223,6 @@ export function App() {
         docMode={doc?.mode ?? null}
         saveStatus={doc ? save.status : null}
         threads={docThreads}
-        panel={folder ? { open: rightOpen, onToggle: toggleRight } : null}
       />
       {/* Collapsed, the files stay away until the folder button or ⌘\ brings them back:
           no hover slides them out over the map or the page (Duy, 2026-11-24). */}
