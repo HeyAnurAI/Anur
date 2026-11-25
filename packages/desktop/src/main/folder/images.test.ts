@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { findImage, readImage } from "./images.ts";
+import { findImage, readImage, savePasted } from "./images.ts";
 
 async function folder() {
   const root = await mkdtemp(path.join(tmpdir(), "anur-images-"));
@@ -89,5 +89,24 @@ describe("keeping a pasted image", () => {
     expect(
       (await saveImage(root, "x.md", "a.exe", "application/x-msdownload", Buffer.from("x"))).kind,
     ).toBe("failed");
+  });
+});
+
+describe("a copied image pasted into a message", () => {
+  it("is kept as a file of its own, the next one beside it, neither over the other", async () => {
+    const dir = path.join(await mkdtemp(path.join(tmpdir(), "anur-pasted-")), "not-made-yet");
+    const a = await savePasted(dir, "image/png", Buffer.from("one"));
+    const b = await savePasted(dir, "image/png", Buffer.from("two"));
+    if (a.kind !== "saved" || b.kind !== "saved") throw new Error("not saved");
+    expect(path.dirname(a.path)).toBe(dir);
+    expect(path.basename(a.path)).toMatch(/^Pasted image \d{14}\.png$/);
+    expect(b.path).not.toBe(a.path);
+    expect(await readFile(a.path, "utf8")).toBe("one");
+    expect(await readFile(b.path, "utf8")).toBe("two");
+  });
+
+  it("refuses what isn't an image", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "anur-pasted-"));
+    expect((await savePasted(dir, "application/pdf", Buffer.from("x"))).kind).toBe("failed");
   });
 });

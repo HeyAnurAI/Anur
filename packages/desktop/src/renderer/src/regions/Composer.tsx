@@ -16,6 +16,7 @@ export function Composer({
   pickers,
   attached = [],
   onAttach,
+  onAttachImage,
   onUnattach,
   inserted = null,
   chip = null,
@@ -44,6 +45,8 @@ export function Composer({
   attached?: readonly Attachment[];
   /** Files or folders to attach, by full path; none opens the picker. */
   onAttach?: (paths: string[] | null) => void;
+  /** A copied image pasted into the box, which has no path yet. */
+  onAttachImage?: (image: File) => void;
   onUnattach?: (path: string) => void;
   /** Text to add where the cursor is, as a link dropped on the panel. */
   inserted?: { text: string; n: number } | null;
@@ -146,10 +149,19 @@ export function Composer({
           ref={box}
           onPaste={(e) => {
             // Files copied in Finder paste as attachments; text pastes as text.
-            const files = [...e.clipboardData.files].map((f) => anur.pathOf(f)).filter(Boolean);
-            if (files.length === 0 || !onAttach) return;
+            const all = [...e.clipboardData.files];
+            const files = all.map((f) => anur.pathOf(f)).filter(Boolean);
+            if (files.length && onAttach) {
+              e.preventDefault();
+              onAttach(files);
+              return;
+            }
+            // A copied image, such as a screenshot, has no file behind it: it is attached too.
+            // Copied along with text, as cells from a sheet are, the text is what pastes.
+            const images = all.filter((f) => f.type.startsWith("image/"));
+            if (!images.length || !onAttachImage || e.clipboardData.getData("text/plain")) return;
             e.preventDefault();
-            onAttach(files);
+            images.forEach(onAttachImage);
           }}
           className="think-input"
           placeholder={placeholder}

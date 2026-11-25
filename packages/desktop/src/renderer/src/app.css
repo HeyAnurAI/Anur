@@ -5085,6 +5085,44 @@ button.file-card-name:hover {
   cursor: pointer;
 }
 
+/* An attached image is its picture: the card's border around it, Remove on its corner. */
+.file-card-picture {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+}
+
+.file-card-picture > button:not(.file-card-x) {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.file-card-picture img {
+  display: block;
+  height: 64px;
+  min-width: 48px;
+  max-width: 160px;
+  object-fit: cover;
+}
+
+.file-card-picture .file-card-x {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: var(--sheet);
+  line-height: 1;
+}
+
 .think-sent-attachment {
   align-self: flex-end;
   padding: 0;
