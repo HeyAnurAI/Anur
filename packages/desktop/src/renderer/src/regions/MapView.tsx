@@ -120,7 +120,7 @@ const marksOf = (
   );
 
 /** How long the pointer rests on a box before its card opens: a rest, not a pass or a click. */
-const HOVER_MS = 1000;
+const HOVER_MS = 700;
 
 /** The key held with Z to undo, as this computer names it. */
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
@@ -1556,12 +1556,14 @@ export function MapView({
     host.current?.focus();
     // Another box's bar goes, as does this one's for a ⌘-click; a plain click shows it once the press ends without a drag.
     if (e.metaKey || toolsOn !== b.id) setToolsOn(null);
-    // ⌘-click a section: its description, in a card beside it, never a drag.
+    // ⌘-click a section: its chats, in the panel beside the map (its card where there's none), never a drag.
     if (e.metaKey && b.kind === "section") {
       picked.current = null;
       if (group.size) setGroup(new Set());
       onSelect(b.index);
-      showCard(b.index);
+      const ask = { handled: false };
+      window.dispatchEvent(new CustomEvent("anur:open-panel", { detail: ask }));
+      if (!ask.handled) showCard(b.index);
       return;
     }
     closeCard();
@@ -3831,18 +3833,19 @@ function PeekEditor({
 }
 
 /** The map's keys, in the strip on every map (⋯ → Show Shortcuts turns it off). */
-const KEYS: readonly (readonly [string, string])[] = [
+const KEYS: readonly (readonly [string, string, "marks"?])[] = [
   ["Tab", "add under"],
   ["Enter", "add below"],
-  ["⌘S", "status"],
-  ["⌘A", "owner"],
+  ["⌘S", "status", "marks"],
+  ["⌘A", "owner", "marks"],
+  ["⌘-click", "chats"],
 ];
 
-/** Without marks (status and owner), only the keys that add. */
+/** Without marks (status and owner), their keys are left out. */
 function KeyBar({ marks }: { marks: boolean }) {
   return (
     <div className="map-keys" aria-label="Map keys">
-      {KEYS.slice(0, marks ? KEYS.length : 2).map(([k, what]) => (
+      {KEYS.filter(([, , needs]) => marks || !needs).map(([k, what]) => (
         <span key={k}>
           <kbd>{k}</kbd>
           <span className="map-keys-what">{what}</span>

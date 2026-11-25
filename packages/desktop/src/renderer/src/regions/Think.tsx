@@ -41,7 +41,7 @@ import type { EditorView } from "@codemirror/view";
 import { actionWaits } from "./action-waits.ts";
 import { Markdown } from "./Markdown.tsx";
 import { sentWhen } from "./thread-time.ts";
-import { loadOpenThread, loadTrail, pushTrail, saveOpenThread } from "./think-memory.ts";
+import { loadOpenThread, saveOpenThread } from "./think-memory.ts";
 import { exploresPath, foldSteps, partParent, runningStep, toolLabel } from "./thread-steps.ts";
 import { countOf, Icon, type Attachment, type Queued, openFile, FileCard } from "./think-parts.tsx";
 import { SectionHistory, ChangeSet } from "./SectionHistory.tsx";
@@ -170,8 +170,6 @@ const chatScroll = new Map<string, { top: number; atEnd: boolean }>();
 
 /** Threads under a box shown before "Show more". */
 const UNDER_SHOWN = 3;
-/** Threads you were in, at the head of a box's list. */
-const WAS_IN_SHOWN = 3;
 
 export function Think({
   docPath,
@@ -279,16 +277,6 @@ export function Think({
     }
     if (docPath) saveOpenThread(window.localStorage, docPath, open);
   }, [docPath, open]);
-  /** Threads opened on this doc, the latest first: the way back to one left behind. */
-  const trailKey = `${space}:${docPath ?? ""}`;
-  const [trail, setTrail] = useState<string[]>(() => loadTrail(window.localStorage, trailKey));
-  useEffect(() => {
-    setTrail(loadTrail(window.localStorage, trailKey));
-  }, [trailKey]);
-  const openIsThread = open !== null && threads.some((t) => t.id === open);
-  useEffect(() => {
-    if (open && openIsThread) setTrail(pushTrail(window.localStorage, trailKey, open));
-  }, [open, openIsThread, trailKey]);
   // A thread deleted from the map: gone from the list, and closed if it was open here.
   useEffect(() => {
     const onDeleted = (e: Event) => {
@@ -541,16 +529,6 @@ export function Think({
   const closedHere = useMemo(() => onSection.filter((t) => t.closed), [onSection]);
   const backTo = section?.path.at(-1) ?? "";
   /** The threads last opened on this doc that aren't on this box: one click back to them. */
-  const wasIn = useMemo(() => {
-    if (!section) return [];
-    return trail
-      .map((id) => threads.find((t) => t.id === id))
-      .filter(
-        (t): t is ThreadView =>
-          t !== undefined && !t.closed && !onSection.includes(t) && !samePath(t.path, section.path),
-      )
-      .slice(0, WAS_IN_SHOWN);
-  }, [trail, threads, onSection, section]);
   /**
    * Threads on the boxes under this one, the latest first, so a thread is
    * found from any box above it; the title's are every thread in the doc.
@@ -563,14 +541,13 @@ export function Think({
       .filter(
         (t) =>
           !onSection.includes(t) &&
-          !wasIn.includes(t) &&
           !t.closed &&
           (t.path
             ? t.path.length > top.length && samePath(t.path.slice(0, top.length), top)
             : top.length === 1),
       )
       .sort((a, b) => when(b).localeCompare(when(a)));
-  }, [threads, onSection, wasIn, section]);
+  }, [threads, onSection, section]);
   const [allUnder, setAllUnder] = useState(false);
   useEffect(() => {
     setAllUnder(false);
@@ -2392,12 +2369,6 @@ export function Think({
               ))}
           </ul>
         </details>
-      ) : null}
-      {wasIn.length > 0 ? (
-        <section className="think-was-in" aria-label="Chats you were in">
-          <h3 className="think-subhead">You were in</h3>
-          <ThreadList threads={wasIn} onOpen={setOpen} showSection />
-        </section>
       ) : null}
       {here.length === 0 && loading ? (
         <h3 className="think-subhead think-loading">Loading chats…</h3>
