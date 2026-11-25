@@ -16,6 +16,7 @@ import type { PreviewView, ThreadView } from "../../../shared/ipc-contract.ts";
 import type { BoxStatus } from "./box-status.ts";
 import { changeSummary } from "./change-summary.ts";
 import { offsetsOf } from "./map-moves.ts";
+import { lineY } from "./map-lines.ts";
 import { sidesSeen, withNames } from "./map-sides.ts";
 import { actionWaits } from "../regions/action-waits.ts";
 import type { Marks } from "./marks.tsx";
@@ -173,6 +174,8 @@ export const sectionSize = (
 
 /** A text heading's height: its name on the line, as Miro's are. */
 export const TEXT_H = 26;
+/** Where a text heading's line meets it, down from its centre: its underline, as `lineY` has it. */
+const TEXT_LINE = lineY({ x: 0, y: 0, w: 0, h: TEXT_H, textual: true });
 /** A text heading's width: its name at 13px medium, and its links badge. */
 export const textWidth = (heading: string, links: number) => {
   const badge = links > 0 ? 52 : 0;
@@ -738,18 +741,28 @@ export function mapBoxes({
       // A step too, numbered, with room for its state's mark.
       if (i?.kind === "action" && i.step) {
         i.textual = true;
-        return { ...n, w: textWidth(`${String(i.step)}. ${i.heading}`, 0) + 22, h: TEXT_H };
+        return {
+          ...n,
+          w: textWidth(`${String(i.step)}. ${i.heading}`, 0) + 22,
+          h: TEXT_H,
+          line: TEXT_LINE,
+        };
       }
       if (i?.kind === "option" && i.option && !i.fold) {
         i.textual = true;
         // Being explored: a spinner before its name takes room too.
-        return { ...n, w: textWidth(i.option.title, 0) + (i.exploring ? 20 : 0), h: TEXT_H };
+        return {
+          ...n,
+          w: textWidth(i.option.title, 0) + (i.exploring ? 20 : 0),
+          h: TEXT_H,
+          line: TEXT_LINE,
+        };
       }
       const level = i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 : 0;
       if (!i || level < 2) return n;
       i.textual = true;
       const w = textWidth(i.heading, i.outLinks?.length ?? 0) + (markW.get(n.id) ?? 0);
-      return { ...n, w, h: TEXT_H };
+      return { ...n, w, h: TEXT_H, line: TEXT_LINE };
     });
   const placed = mindLayout(visible, sides);
   const out: Box[] = [];
