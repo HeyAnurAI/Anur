@@ -1880,10 +1880,6 @@ export function MapView({
     const here = tree.sections[at];
     if (!here) return;
     const parent = key === "Enter" && here.parent !== null ? here.parent : at;
-    if (key === "Tab" && here.level >= 6) {
-      setNote("A map goes six levels deep at most");
-      return;
-    }
     const taken = new Set(
       tree.sections.filter((x) => x.parent === parent).map((x) => x.path.at(-1) ?? ""),
     );
@@ -2245,8 +2241,7 @@ export function MapView({
     if (path) {
       record({ kind: "doc" });
       placeNew.current = { path, at };
-    } else if ((tree.sections[parent]?.level ?? 0) >= 6)
-      setNote("A map goes six levels deep at most");
+    }
   };
 
   const v = view ?? { x: 0, y: 0, z: 1 };

@@ -45,8 +45,8 @@ export function ChangeRow({
 }
 
 /** The text of a proposed edit, without its section's own heading line. */
-export function proposedBody(part: { proposed: string }): string {
-  return withoutHeading(part.proposed).trim();
+export function proposedBody(part: { proposed: string; path?: readonly string[] }): string {
+  return withoutHeading(part.proposed, part.path?.at(-1)).trim();
 }
 
 /**

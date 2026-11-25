@@ -11,12 +11,14 @@ export type Span = { from: number; to: number };
 /**
  * The edit that puts sibling `move` at position `to` among `siblings` (their
  * subtree ranges, in page order, back to back); null when nothing moves.
+ * `tight` for bullets, which sit a line apart where headings sit a blank line apart.
  */
 export function moveSibling(
   text: string,
   siblings: readonly Span[],
   move: number,
   to: number,
+  tight = false,
 ): { from: number; to: number; insert: string } | null {
   const n = siblings.length;
   if (move < 0 || move >= n || to < 0 || to >= n || move === to) return null;
@@ -33,7 +35,9 @@ export function moveSibling(
     .map((i, at) => {
       const gap = parts[at]?.gap ?? "";
       const core = parts[i]?.core ?? "";
-      return at < n - 1 && !gap.includes("\n") ? `${core}\n\n` : `${core}${gap}`;
+      return at < n - 1 && !gap.includes("\n")
+        ? `${core}${tight ? "\n" : "\n\n"}`
+        : `${core}${gap}`;
     })
     .join("");
   const from = siblings[0]?.from ?? 0;

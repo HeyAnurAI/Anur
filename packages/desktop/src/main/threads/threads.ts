@@ -40,6 +40,7 @@ import {
   type PreviewPart,
   type KnownThreadLine,
   type SectionId,
+  bulletBodyEdit,
 } from "@anur/core";
 import type {
   EventPayload,
@@ -3191,7 +3192,11 @@ export class Threads {
     if (!s) return null;
     const from = s.headingRange ? s.headingRange.to : s.ownRange.from;
     const rest = text.slice(s.ownRange.to);
-    const proposed = `${text.slice(0, from)}${s.headingRange ? "\n\n" : ""}${body.trim()}\n${rest ? `\n${rest.replace(/^\n+/, "")}` : ""}`;
+    // A bullet's text sits behind its mark, or it would end the list it is in.
+    const bullet = bulletBodyEdit(text, s, body);
+    const proposed = bullet
+      ? `${text.slice(0, bullet.from)}${bullet.insert}${text.slice(bullet.to)}`
+      : `${text.slice(0, from)}${s.headingRange ? "\n\n" : ""}${body.trim()}\n${rest ? `\n${rest.replace(/^\n+/, "")}` : ""}`;
     const parts = previewParts(text, proposed, Threads.spans(at));
     if (parts.length === 0) return s.path.join(" > ");
     const existing = (await this.previews.read(at.doc, thread))?.parts ?? [];
