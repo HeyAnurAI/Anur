@@ -1972,6 +1972,10 @@ export function App() {
         onPlugins={() => {
           setSettings("core");
         }}
+        onReport={() => {
+          // Through main, which takes the window's screenshot before the dialog draws.
+          void anur.call("report:open", {});
+        }}
       />
       <LeftSidebar
         folder={shown}
