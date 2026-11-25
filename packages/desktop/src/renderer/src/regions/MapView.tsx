@@ -1676,8 +1676,8 @@ export function MapView({
       return;
     }
     // The section stays where it is until let go: a copy follows the pointer,
-    // held where the pointer took hold of the box, and a green marker shows
-    // where it would land.
+    // held where the pointer took hold of the box. Near a box, a marker shows
+    // where it would land in the doc; anywhere else, it stays where it's let go.
     const z = view?.z ?? 1;
     const grab = toWorld(e.clientX, e.clientY);
     const off = { x: b.x - grab.x, y: b.y - grab.y };
@@ -1693,9 +1693,12 @@ export function MapView({
     // None of them can take the others in.
     const field = rest.size ? laid.filter((o) => !rest.has(o.id)) : laid;
     const ids = movers.map((m) => m.id);
+    /** Where the dragged box was last drawn, by its own anchor: where a free drop leaves it. */
+    let dropAt: Pos | null = null;
     const move = (ev: PointerEvent) => {
       if (!far(ev)) return;
       const at = toWorld(ev.clientX, ev.clientY);
+      dropAt = { x: at.x + off.x, y: at.y + off.y };
       landing = landingAt(field, lead.id, at.x, at.y, z);
       setCarry({ id: b.id, ids, x: at.x + off.x, y: at.y + off.y, landing });
     };
@@ -1718,7 +1721,6 @@ export function MapView({
       end();
       // A click, not a drag: its bar shows above it.
       if (!moving) setToolsOn(b.id);
-      // Let go with nowhere to land, it is back where it was.
       const land = landing;
       const to = land ? laid.find((o) => o.id === land.parent) : undefined;
       if (!moving) {
@@ -1726,7 +1728,23 @@ export function MapView({
         if (group.size) setGroup(new Set());
         return;
       }
-      if (!land || !to) return;
+      // Let go away from every box: they stay where they were dropped, the doc unchanged.
+      if (!land || !to) {
+        const at = dropAt;
+        if (!at) return;
+        const dx = at.x - b.x;
+        const dy = at.y - b.y;
+        moveBoxes(
+          Object.fromEntries(
+            movers.map((m) => {
+              const was = moved[m.id] ?? { x: 0, y: 0 };
+              return [m.id, { x: was.x + dx, y: was.y + dy }];
+            }),
+          ),
+        );
+        setGroup(new Set());
+        return;
+      }
       // The map keeps the keys as the dropped box is drawn again, so ⌘Z takes it back.
       host.current?.focus({ preventScroll: true });
       // After a box, the last goes in first, so several keep the page's order.
