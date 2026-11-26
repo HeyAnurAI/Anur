@@ -20,7 +20,7 @@ export type DocId = z.infer<typeof DocId>;
 
 export const Range = z
   .object({ from: z.int().nonnegative(), to: z.int().nonnegative() })
-  .refine((r) => r.from <= r.to, { message: "a range must not end before it starts" });
+  .refine((r) => r.from <= r.to, { error: "a range must not end before it starts" });
 export type Range = z.infer<typeof Range>;
 
 /**

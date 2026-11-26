@@ -3,7 +3,7 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "packageManager": "pnpm@12.21.0",
+  "packageManager": "pnpm@12.23.0",
   "engines": {
     "node": ">=26"
   },
@@ -29,19 +29,19 @@
     "plugins:check": "node scripts/plugins.mjs check",
     "plugins:publish": "node scripts/plugins.mjs publish",
     "upgrade:list": "pnpm outdated --recursive || true",
-    "upgrade:latest": "pnpm update --recursive --latest",
+    "upgrade:latest": "pnpm update --recursive --latest '!typescript'",
     "upgrade:test": "pnpm install && pnpm check && pnpm --filter @anur/desktop build"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.8",
     "eslint": "10.15.0",
     "globals": "17.14.0",
     "husky": "9.1.7",
-    "lint-staged": "17.6.1",
+    "lint-staged": "17.6.2",
     "prettier": "3.10.1",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.73.0",
-    "vitest": "5.1.0"
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.1"
   }
 }
