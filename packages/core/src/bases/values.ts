@@ -14,6 +14,10 @@ export type NoteFacts = {
 export type LinkValue = { link: string; display: string | null };
 export type Value = string | number | boolean | null | LinkValue | Value[];
 
+/** Typed as LinkValue, not Value: with string in the union, `{ link }` reads to the
+ * linter as the deprecated String.prototype.link. */
+const linkValue = (link: string, display: string | null): LinkValue => ({ link, display });
+
 const WIKI = /^\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]$/;
 
 /** "[[Doc|label]]" as a link value; anything else as it is. */
@@ -22,7 +26,7 @@ export function fromProperty(v: unknown): Value {
   if (Array.isArray(v)) return v.map(fromProperty);
   if (typeof v === "string") {
     const m = WIKI.exec(v.trim());
-    return m ? { link: m[1] ?? "", display: m[2] ?? null } : v;
+    return m ? linkValue(m[1] ?? "", m[2] ?? null) : v;
   }
   if (typeof v === "number" || typeof v === "boolean") return v;
   if (v instanceof Date) return v.toISOString().slice(0, 10);
@@ -163,10 +167,10 @@ function callFunction(name: string, args: Value[]): Value {
   switch (name) {
     case "link": {
       const target = args[0] ?? "";
-      return {
-        link: isLink(target) ? target.link : display(target),
-        display: args[1] ? display(args[1]) : null,
-      };
+      return linkValue(
+        isLink(target) ? target.link : display(target),
+        args[1] ? display(args[1]) : null,
+      );
     }
     case "if":
       return truthy(args[0] ?? null) ? (args[1] ?? null) : (args[2] ?? null);

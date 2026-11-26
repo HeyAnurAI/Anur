@@ -451,7 +451,7 @@ const KNOWN_KINDS = new Set([
 /** A kind added by a later version of format 1; kept as written. */
 export const OtherThreadLine = LineEnvelope.extend({ kind: z.string() })
   .loose()
-  .refine((l) => !KNOWN_KINDS.has(l.kind), { message: "a known kind must match its own schema" });
+  .refine((l) => !KNOWN_KINDS.has(l.kind), { error: "a known kind must match its own schema" });
 export type OtherThreadLine = z.infer<typeof OtherThreadLine>;
 
 export const ThreadLine = z.union([KnownThreadLine, OtherThreadLine]);
