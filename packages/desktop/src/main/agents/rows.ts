@@ -7,7 +7,7 @@ import {
   loginPath,
   lookForClaude,
 } from "../../agent/find-claude.ts";
-import { AGENT_IDS, AGENTS, type AgentId } from "../../shared/agents.ts";
+import { AGENT_IDS, AGENTS, CLAUDE_POWERSHELL_INSTALL, type AgentId } from "../../shared/agents.ts";
 import type { AgentRow } from "../../shared/ipc-contract.ts";
 
 /**
@@ -49,6 +49,7 @@ export async function agentRows(
             ? "Anur can't run Claude Code installed with npm."
             : "You don't have Claude Code installed.",
           install: AGENTS[id].install,
+          command: process.platform === "win32" ? CLAUDE_POWERSHELL_INSTALL : null,
         };
   });
   // Switched on but not here to run, such as Claude Code before it's installed: off, with its fix.

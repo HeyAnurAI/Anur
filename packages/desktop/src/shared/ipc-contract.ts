@@ -17,6 +17,8 @@ export const AgentRow = z.object({
   fix: z.string().nullable(),
   /** The page that installs it, when it isn't on this computer: offered in place of its switch. */
   install: z.string().nullable(),
+  /** The one line that installs it, pasted into PowerShell: shown with a Copy button on Windows. */
+  command: z.string().nullable().optional(),
   /** Coming to Anur, not yet able to run threads. */
   soon: z.boolean(),
 });

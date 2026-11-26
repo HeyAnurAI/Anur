@@ -70,6 +70,7 @@ import { useThreads } from "./useThreads.ts";
 import { addedInDoc } from "../layout/added-in-doc.ts";
 import { Disagreements } from "./Disagreements.tsx";
 import { OfferText, EditCard, ChangeRow } from "./OfferRows.tsx";
+import { InstallLine } from "./InstallLine.tsx";
 import { keyLabel } from "../keys.ts";
 
 /**
@@ -2577,8 +2578,17 @@ export function Think({
           </div>
         ) : null}
         {agentsOn?.length === 0 ? (
-          <div className="think-no-agent" role="group" aria-label="No agent">
-            {toInstall ? (
+          <div
+            className={`think-no-agent${toInstall?.command ? " think-no-agent-install" : ""}`}
+            role="group"
+            aria-label="No agent"
+          >
+            {toInstall?.command ? (
+              <>
+                <p>{toInstall.fix}</p>
+                <InstallLine command={toInstall.command} />
+              </>
+            ) : toInstall ? (
               <>
                 <p>{toInstall.fix}</p>
                 <button

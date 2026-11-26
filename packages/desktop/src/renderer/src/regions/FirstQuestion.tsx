@@ -10,6 +10,7 @@ import { anur } from "../bridge.ts";
 import { sendable, STARTERS } from "../layout/first-question.ts";
 import { SignInCard, withPicks } from "./AgentPicker.tsx";
 import { loadDraft, saveDraft } from "./think-memory.ts";
+import { InstallLine } from "./InstallLine.tsx";
 
 /** The agent last found, so a new tab's box is there to type in at once. */
 let found: AgentId | null | undefined;
@@ -132,7 +133,12 @@ export function FirstQuestion({
             ? (toInstall?.fix ?? "Connect an agent to turn what's on your mind into a map.")
             : "Anur turns it into a mind map you can build on."}
         </p>
-        {agent === undefined ? null : agent === null ? (
+        {agent === undefined ? null : agent === null && toInstall?.command ? (
+          <>
+            <InstallLine command={toInstall.command} />
+            <div className="first-question-actions">{byHand}</div>
+          </>
+        ) : agent === null ? (
           <>
             <div className="first-question-actions">
               <button

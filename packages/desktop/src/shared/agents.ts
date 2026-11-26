@@ -67,3 +67,9 @@ export const isAgentId = (v: unknown): v is AgentId =>
 export const UNSAVED_EDIT = "unsaved";
 /** The preview an agent in a terminal proposed through `anur_propose_preview` (6.6). */
 export const TERMINAL_EDIT = "terminal";
+
+/**
+ * Claude Code's install on Windows, the line its Quickstart gives first: pasted
+ * into PowerShell, it needs no admin rights and keeps itself up to date.
+ */
+export const CLAUDE_POWERSHELL_INSTALL = "irm https://claude.ai/install.ps1 | iex";

@@ -13,6 +13,7 @@ import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
 import { type MapStyle, loadMapStyle, saveMapStyle } from "./map-style-pref.ts";
 import { loadStyleTab, saveStyleTab } from "./style-tab-pref.ts";
 import { type MapBackground, loadMapBackground, saveMapBackground } from "./map-background-pref.ts";
+import { InstallLine } from "./InstallLine.tsx";
 
 /**
  * Settings (task 2.25), from the gear, the plugins icon or ⌘,. Laid out as
@@ -69,10 +70,13 @@ function Row({
   title,
   detail,
   icon,
+  below,
   children,
 }: {
   title: string;
   detail?: string | undefined;
+  /** More under the detail, such as the line that installs an agent. */
+  below?: React.ReactNode;
   /** A mark before the title, such as an agent's. */
   icon?: React.ReactNode;
   children?: React.ReactNode;
@@ -83,6 +87,7 @@ function Row({
       <div className="settings-row-text">
         <div className="settings-row-title">{title}</div>
         {detail ? <div className="settings-row-detail">{detail}</div> : null}
+        {below}
       </div>
       {children}
     </div>
@@ -130,8 +135,9 @@ function AgentRows({
           detail={
             r.soon ? "Coming soon" : (r.fix ?? (r.version ? `Version ${r.version}` : undefined))
           }
+          below={!r.ready && r.command ? <InstallLine command={r.command} /> : undefined}
         >
-          {!r.ready && r.install ? (
+          {!r.ready && r.command ? null : !r.ready && r.install ? (
             // Not on this computer: the one thing to do stands where its switch will be.
             <button
               type="button"
