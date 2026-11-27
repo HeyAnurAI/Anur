@@ -295,6 +295,14 @@ button {
   }
 }
 
+/* The window's left edge, while the files are collapsed: a hover slides them out. */
+.peek-edge {
+  grid-area: left;
+  position: relative;
+  width: 6px;
+  z-index: 29;
+}
+
 /* The same for the section panel, from under the right rail. */
 .right-sidebar.peek {
   position: relative;
