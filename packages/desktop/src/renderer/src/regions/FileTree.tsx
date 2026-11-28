@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
+import { revealRow } from "../layout/reveal-row.ts";
 import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { bookmarks } from "./Bookmarks.tsx";
 import { anur } from "../bridge.ts";
@@ -164,7 +165,7 @@ export function FileTree({
     const row = list.current?.querySelector(".tree-row.focused, .tree-row.selected");
     if (!row) return;
     scrollPending.current = false;
-    row.scrollIntoView({ block: "nearest" });
+    revealRow(row);
   });
   useEffect(() => {
     if (collapse > 0) setOpen(new Set());

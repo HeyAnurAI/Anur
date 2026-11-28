@@ -1,4 +1,5 @@
 import { UpdatePill, VersionItem } from "./UpdatePill.tsx";
+import { revealRow } from "../layout/reveal-row.ts";
 import { useLeftDivider } from "./left-divider.tsx";
 import { Bookmarks } from "./Bookmarks.tsx";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
@@ -780,7 +781,8 @@ function Outline({
   // The section in focus stays in view as the page scrolls.
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
-    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+    const at = list.current?.querySelector('[aria-current="true"]');
+    if (at) revealRow(at);
   }, [current]);
   if (headed.length === 0) return <p className="quiet">This doc has no headings yet.</p>;
   return (

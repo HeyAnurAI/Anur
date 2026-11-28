@@ -839,6 +839,18 @@ body.resizing * {
   color: var(--slate);
 }
 
+/* In the left panel a long name runs its full length, and the list scrolls sideways
+   only when one doesn't fit. */
+.left-sidebar .tree-row {
+  width: max-content;
+  min-width: 100%;
+}
+
+.left-sidebar .tree-row > .truncate {
+  overflow: visible;
+  text-overflow: clip;
+}
+
 .tree-row {
   display: flex;
   align-items: center;
@@ -6791,8 +6803,11 @@ button.file-card-name:hover {
 .left-bookmarks-head {
   position: sticky;
   top: -8px;
+  left: 0;
   z-index: 2;
   background: var(--paper);
+  /* Covers the section's left padding too, so rows scrolled sideways don't show beside it. */
+  box-shadow: -16px 0 0 var(--paper);
 }
 
 body.resizing-rows,
@@ -6850,7 +6865,7 @@ body.resizing-rows * {
 }
 
 /* Above the switcher, the outline stops at it instead of running to the panel's edge. */
-.left-outline:has(+ .left-bookmarks),
+.left-outline:has(+ .left-divider),
 .left-outline:has(+ .space-switcher) {
   margin-bottom: 0;
 }
