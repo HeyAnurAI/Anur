@@ -1,13 +1,22 @@
 import { PERSON_ICONS, type PersonIcon } from "@anur/core";
 import { useState } from "react";
+import { anur } from "../bridge.ts";
 import { ICON_LOOK, IconMark, ownerOf, personKey, type Person } from "../layout/marks.tsx";
 
 type Row = { kind: "person"; person: Person } | { kind: "add"; name: string } | { kind: "none" };
 
+/** A person's right-click menu (owners): Edit… opens their name and icon. */
+export function personMenu(onEdit: () => void): void {
+  void anur.call("menu:popup", { items: [{ id: "edit", label: "Edit…" }] }).then(({ id }) => {
+    if (id === "edit") onEdit();
+  });
+}
+
 /**
  * A box's owner picker (owners mock): type to find someone, ↑↓ and ↵ to pick,
  * as assigning works in Linear or Slack. People owning boxes on this map come
- * first. A name nobody has is offered to add, with an icon to pick.
+ * first. A name nobody has is offered to add, with an icon to pick. A
+ * right-click on someone opens their menu, whose Edit… changes their name and icon.
  */
 export function OwnerPicker({
   now,
@@ -15,6 +24,7 @@ export function OwnerPicker({
   onMap,
   onPick,
   onAdd,
+  onEdit,
   onClose,
 }: {
   now: string | undefined;
@@ -22,6 +32,8 @@ export function OwnerPicker({
   onMap: readonly string[];
   onPick: (key: string | null) => void;
   onAdd: (name: string, icon: PersonIcon) => void;
+  /** A new name and icon for the person keyed `key`. */
+  onEdit: (key: string, name: string, icon: PersonIcon) => void;
   onClose: () => void;
 }) {
   const ordered = [
@@ -31,6 +43,7 @@ export function OwnerPicker({
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Person | null>(null);
   const taken = new Set(ordered.map((p) => p.icon));
 
   const q = query.trim().toLowerCase();
@@ -51,6 +64,22 @@ export function OwnerPicker({
     else if (row.kind === "none") onPick(null);
     else setAdding(row.name);
   };
+
+  if (editing)
+    return (
+      <EditPerson
+        name={editing.name}
+        icon={editing.icon}
+        taken={taken}
+        onSave={(name, icon) => {
+          onEdit(personKey(editing), name, icon);
+          setEditing(null);
+        }}
+        onCancel={() => {
+          setEditing(null);
+        }}
+      />
+    );
 
   if (adding !== null)
     return (
@@ -105,6 +134,14 @@ export function OwnerPicker({
             onClick={(e) => {
               e.stopPropagation();
               choose(row);
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const { person } = row;
+              personMenu(() => {
+                setEditing(person);
+              });
             }}
           >
             <IconMark icon={row.person.icon} />
@@ -207,6 +244,92 @@ export function AddPerson({
             <IconMark icon={i} />
           </button>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Editing someone already in the list (owners): their name and icon. The
+ * Style tab opens it from Edit… in a person's right-click menu. Enter or Save
+ * keeps both; Escape or Cancel leaves them as they were. Icons other people
+ * have are dimmed. The boxes they own stay theirs: an owner list keeps their
+ * key, and only the name shown changes.
+ */
+export function EditPerson({
+  name: was,
+  icon: had,
+  taken,
+  onSave,
+  onCancel,
+}: {
+  name: string;
+  icon: PersonIcon;
+  taken: ReadonlySet<PersonIcon>;
+  onSave: (name: string, icon: PersonIcon) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(was);
+  const [icon, setIcon] = useState(had);
+  const save = () => {
+    if (name.trim()) onSave(name.trim(), icon);
+  };
+  return (
+    <div
+      className="map-owner-add"
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") onCancel();
+      }}
+    >
+      <h4>Edit person</h4>
+      <div className="map-owner-add-row">
+        <IconMark icon={icon} />
+        <input
+          autoFocus
+          value={name}
+          placeholder="Their name"
+          aria-label="Their name"
+          onChange={(e) => {
+            setName(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") save();
+            if (e.key === "Escape") onCancel();
+          }}
+        />
+      </div>
+      <div className="map-owner-icons" role="radiogroup" aria-label="Their icon">
+        {PERSON_ICONS.map((i) => (
+          <button
+            key={i}
+            type="button"
+            role="radio"
+            aria-checked={icon === i}
+            aria-label={ICON_LOOK[i].label}
+            title={ICON_LOOK[i].label}
+            className={taken.has(i) && i !== had ? "taken" : ""}
+            // The name keeps the caret, so Enter still saves after an icon is picked.
+            onMouseDown={(e) => {
+              e.preventDefault();
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              setIcon(i);
+            }}
+          >
+            <IconMark icon={i} />
+          </button>
+        ))}
+      </div>
+      <div className="person-edit-buttons">
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="save" disabled={!name.trim()} onClick={save}>
+          Save
+        </button>
       </div>
     </div>
   );

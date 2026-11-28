@@ -111,10 +111,17 @@ export const ICON_LOOK: Record<PersonIcon, { emoji: string; ring: string; label:
 };
 
 /** A person as the folder's people list has them (owners). */
-export type Person = { handle: string | null; name: string; icon: PersonIcon };
+export type Person = {
+  handle: string | null;
+  /** How an `owner` list stores them, when it isn't their handle or name (renamed). */
+  key?: string;
+  name: string;
+  icon: PersonIcon;
+};
 
-/** How an `owner` list stores a person: their handle, else their name. */
-export const personKey = (p: { handle: string | null; name: string }) => p.handle ?? p.name;
+/** How an `owner` list stores a person: their handle, else the name they were added by. */
+export const personKey = (p: { key?: string; handle: string | null; name: string }) =>
+  p.key ?? p.handle ?? p.name;
 
 /** The person an owner key names; someone not in the list yet shows by the key, with an icon from it. */
 export const ownerOf = (key: string, people: readonly Person[]): Person =>

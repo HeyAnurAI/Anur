@@ -1998,14 +1998,19 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     return {
       people: folder
-        ? (await peopleIn(folder.path)).map(({ handle, name, icon }) => ({ handle, name, icon }))
+        ? (await peopleIn(folder.path)).map(({ handle, key, name, icon }) => ({
+            handle,
+            key,
+            name,
+            icon,
+          }))
         : [],
     };
   },
-  "people:set": async ({ key, icon }, { webContentsId }) => {
+  "people:set": async ({ key, icon, name }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder || folder.mode !== "writable" || !device) return { ok: false };
-    await setPerson(folder.path, device, key.trim(), icon);
+    await setPerson(folder.path, device, key.trim(), icon, new Date(), name ?? null);
     const win = windows.get(webContentsId);
     if (win) send(win, "people:changed", {});
     return { ok: true };

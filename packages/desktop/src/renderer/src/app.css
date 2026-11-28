@@ -8773,6 +8773,38 @@ body.resizing-rows * {
   opacity: 0.4;
 }
 
+.person-edit-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 2px 6px 8px;
+}
+
+.person-edit-buttons button {
+  padding: 4px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.person-edit-buttons button.save {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--sheet);
+}
+
+.person-edit-buttons button.save:hover {
+  background: var(--accent);
+}
+
+.person-edit-buttons button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .style-panel .map-owner-icons button[aria-checked="true"] {
   background: var(--hover);
   opacity: 1;
