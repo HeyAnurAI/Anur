@@ -1,4 +1,5 @@
 import { UpdatePill, VersionItem } from "./UpdatePill.tsx";
+import { useLeftDivider } from "./left-divider.tsx";
 import { Bookmarks } from "./Bookmarks.tsx";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { crumbs } from "../layout/path-row.ts";
@@ -824,11 +825,13 @@ export function OutlinePanel({
       return true;
     }
   });
+  const { height, divider } = useLeftDivider("outline");
   if (!sections) return null;
   return (
     <details
       className="left-outline"
       open={open}
+      style={open && height !== null ? { height, maxHeight: "none" } : undefined}
       onToggle={(e) => {
         const now = e.currentTarget.open;
         setOpen(now);
@@ -839,7 +842,10 @@ export function OutlinePanel({
         }
       }}
     >
-      <summary className="left-outline-head">Outline</summary>
+      <summary className="left-outline-head">
+        {divider}
+        Outline
+      </summary>
       <Outline sections={sections} current={current} onJump={onJump} />
     </details>
   );
