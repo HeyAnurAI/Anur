@@ -3939,12 +3939,12 @@ body.resizing * {
 
 /* The outline, folded under the files: it stays in view as the tree scrolls. */
 .left-outline {
+  position: relative;
   flex: none;
-  margin: 8px -16px -16px;
+  margin: 0 -16px -16px;
   padding: 8px 16px 12px;
   max-height: 45vh;
   overflow: auto;
-  border-top: 1px solid var(--rule);
   background: var(--paper);
 }
 
@@ -6749,13 +6749,56 @@ button.file-card-name:hover {
 
 /* Bookmarks, above the switcher: their names in line with the top-level docs'. */
 .left-bookmarks {
+  position: relative;
   flex: none;
   max-height: 30vh;
-  margin: 8px -16px 0;
+  margin: 0 -16px 0;
   padding: 8px 8px 10px;
   overflow: auto;
-  border-top: 1px solid var(--rule);
   background: var(--paper);
+}
+
+/* The bar above Outline or Bookmarks: its line, dragged up or down, gives the section
+   below more or less of the panel. The section's heading stays at its top as it scrolls. */
+.left-divider {
+  position: relative;
+  /* Above the section it overlaps, so all of it takes the press. */
+  z-index: 3;
+  flex: none;
+  height: 9px;
+  margin: 4px -16px -4px;
+  cursor: row-resize;
+}
+
+.left-divider::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 1px;
+  background: var(--rule);
+}
+
+.left-divider:hover::before,
+.left-divider.dragging::before {
+  top: 3px;
+  height: 3px;
+  background: var(--blue);
+}
+
+.left-outline-head,
+.left-bookmarks-head {
+  position: sticky;
+  top: -8px;
+  z-index: 2;
+  background: var(--paper);
+}
+
+body.resizing-rows,
+body.resizing-rows * {
+  cursor: row-resize !important;
+  user-select: none;
 }
 
 /* Its arrow and name sit as the Outline's do. */
