@@ -70,7 +70,7 @@ import { useThreads } from "./useThreads.ts";
 import { addedInDoc } from "../layout/added-in-doc.ts";
 import { Disagreements } from "./Disagreements.tsx";
 import { OfferText, EditCard, ChangeRow } from "./OfferRows.tsx";
-import { InstallLine } from "./InstallLine.tsx";
+import { openConnect } from "./ConnectWindow.tsx";
 import { keyLabel } from "../keys.ts";
 
 /**
@@ -332,7 +332,15 @@ export function Think({
   /** The sign-in view, in place of the message box, while the agent isn't signed in. */
   const signedOut = (agent: AgentId) => {
     const e = signIns[agent];
-    return e?.auth.state === "unauthenticated" ? <SignInCard e={e} /> : null;
+    if (e?.auth.state !== "unauthenticated") return null;
+    // Claude Code signs in as step 2 of the Connect window, like its install.
+    return agent === "claude-code" ? (
+      <div className="think-no-agent think-no-agent-connect" role="group" aria-label="No agent">
+        <ConnectPrompt />
+      </div>
+    ) : (
+      <SignInCard e={e} />
+    );
   };
   useEffect(() => {
     let current = true;
@@ -2579,28 +2587,12 @@ export function Think({
         ) : null}
         {agentsOn?.length === 0 ? (
           <div
-            className={`think-no-agent${toInstall?.command ? " think-no-agent-install" : ""}`}
+            className={`think-no-agent${toInstall ? " think-no-agent-connect" : ""}`}
             role="group"
             aria-label="No agent"
           >
-            {toInstall?.command ? (
-              <>
-                <p>{toInstall.fix}</p>
-                <InstallLine command={toInstall.command} />
-              </>
-            ) : toInstall ? (
-              <>
-                <p>{toInstall.fix}</p>
-                <button
-                  type="button"
-                  className="think-button"
-                  onClick={() => {
-                    void anur.call("link:open-external", { url: toInstall.install ?? "" });
-                  }}
-                >
-                  Install {toInstall.name}
-                </button>
-              </>
+            {toInstall ? (
+              <ConnectPrompt />
             ) : (
               <>
                 <p>Turn on an agent to ask about this.</p>
@@ -2672,3 +2664,15 @@ const linkLabel = (doc: string, heading: string | null) =>
   [doc.replace(/\.md$/i, "").split("/").pop() ?? doc, ...(heading ? heading.split("#") : [])].join(
     " › ",
   );
+
+/** Claude Code isn't connected: one line, and the button that opens the Connect window. */
+function ConnectPrompt() {
+  return (
+    <>
+      <p>Claude Code isn't connected yet.</p>
+      <button type="button" className="think-button primary" onClick={openConnect}>
+        Connect Claude Code
+      </button>
+    </>
+  );
+}

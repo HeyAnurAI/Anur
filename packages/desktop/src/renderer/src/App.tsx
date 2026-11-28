@@ -89,6 +89,7 @@ import { Think } from "./regions/Think.tsx";
 import { SCOPE_EVENT, type Scope } from "./regions/ThinkScope.tsx";
 import { setPeople } from "./layout/people.ts";
 import { Settings, type SettingsSection } from "./regions/Settings.tsx";
+import { ConnectWindow } from "./regions/ConnectWindow.tsx";
 import { newDocPath } from "./layout/new-doc.ts";
 import {
   Center,
@@ -153,6 +154,22 @@ export function App() {
     window.addEventListener("anur:open-settings", onOpen);
     return () => {
       window.removeEventListener("anur:open-settings", onOpen);
+    };
+  }, []);
+  /** Whether the Connect window is open: setting up Claude Code in steps. */
+  const [connect, setConnect] = useState(false);
+  const closeConnect = useCallback(() => {
+    setConnect(false);
+  }, []);
+  // From the chat, a new doc, Settings → Agents or the status bar; it takes Settings' place.
+  useEffect(() => {
+    const onOpen = () => {
+      setSettings(null);
+      setConnect(true);
+    };
+    window.addEventListener("anur:open-connect", onOpen);
+    return () => {
+      window.removeEventListener("anur:open-connect", onOpen);
     };
   }, []);
   const [version, setVersion] = useState<string | null>(null);
@@ -2348,6 +2365,7 @@ export function App() {
           }
         />
       ) : null}
+      {connect ? <ConnectWindow onClose={closeConnect} /> : null}
     </div>
   );
 }

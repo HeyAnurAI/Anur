@@ -11,6 +11,7 @@ import { FileTree, type FileActions, type MakeRequest } from "./FileTree.tsx";
 import { OpenFromButtons, PluginStatusItem, usePluginStatuses } from "./PluginUI.tsx";
 import { SpaceList, SpaceSwitcher } from "./Spaces.tsx";
 import { NoticeBar } from "./NoticeBar.tsx";
+import { openConnect } from "./ConnectWindow.tsx";
 import { SORTS, type Sort } from "../layout/file-tree.ts";
 import {
   BackIcon,
@@ -1018,15 +1019,22 @@ function AgentState() {
   return (
     <span className="status-item" title={status?.reason ?? undefined}>
       <span className={`dot ${on ? "on" : "off"}`} aria-hidden="true" />
-      {missing
-        ? `${missing.name} not installed`
-        : on
-          ? `${AGENTS[status.id].name} connected`
-          : status?.connected === false
-            ? `${AGENTS[status.id].name} not connected`
-            : status
-              ? `${AGENTS[status.id].name} connects with the first chat`
-              : "Agent connects with the first chat"}
+      {missing ? (
+        <>
+          {missing.name} not connected ·{" "}
+          <button type="button" className="status-connect" onClick={openConnect}>
+            Connect
+          </button>
+        </>
+      ) : on ? (
+        `${AGENTS[status.id].name} connected`
+      ) : status?.connected === false ? (
+        `${AGENTS[status.id].name} not connected`
+      ) : status ? (
+        `${AGENTS[status.id].name} connects with the first chat`
+      ) : (
+        "Agent connects with the first chat"
+      )}
     </span>
   );
 }

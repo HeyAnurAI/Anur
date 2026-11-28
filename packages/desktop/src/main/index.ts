@@ -667,6 +667,10 @@ function noteClaude(look: ClaudeLook): void {
   claudeLooked = line;
   const was = claudeHere;
   claudeHere = look.claude !== null;
+  // Installed or removed since the last look, such as while the Connect window
+  // watches: every window's chat card and status bar read it again.
+  if (was !== null && was !== claudeHere)
+    for (const win of windows.values()) send(win, "agents:changed", {});
   if (was !== false || !claudeHere || !appSettings.get().agents.includes("claude-code")) return;
   void syncAgent("claude-code", true).catch((e: unknown) => {
     logLine("warn", "agents", `Claude Code: ${(e as Error).message}`);

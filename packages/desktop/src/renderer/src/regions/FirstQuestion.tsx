@@ -10,7 +10,7 @@ import { anur } from "../bridge.ts";
 import { sendable, STARTERS } from "../layout/first-question.ts";
 import { SignInCard, withPicks } from "./AgentPicker.tsx";
 import { loadDraft, saveDraft } from "./think-memory.ts";
-import { InstallLine } from "./InstallLine.tsx";
+import { openConnect } from "./ConnectWindow.tsx";
 
 /** The agent last found, so a new tab's box is there to type in at once. */
 let found: AgentId | null | undefined;
@@ -130,34 +130,39 @@ export function FirstQuestion({
         <h1>What&apos;s on your mind?</h1>
         <p className="first-question-why">
           {agent === null
-            ? (toInstall?.fix ?? "Connect an agent to turn what's on your mind into a map.")
-            : "Anur turns it into a mind map you can build on."}
+            ? toInstall
+              ? "Connect Claude Code to turn it into a mind map."
+              : "Connect an agent to turn what's on your mind into a map."
+            : auth?.agent === "claude-code" && auth.auth.state === "unauthenticated"
+              ? "Connect Claude Code to turn it into a mind map."
+              : "Anur turns it into a mind map you can build on."}
         </p>
-        {agent === undefined ? null : agent === null && toInstall?.command ? (
-          <>
-            <InstallLine command={toInstall.command} />
-            <div className="first-question-actions">{byHand}</div>
-          </>
-        ) : agent === null ? (
+        {agent === undefined ? null : agent === null ? (
           <>
             <div className="first-question-actions">
               <button
                 type="button"
                 className="primary-button"
                 onClick={() => {
-                  if (toInstall?.install)
-                    void anur.call("link:open-external", { url: toInstall.install });
+                  if (toInstall) openConnect();
                   else
                     window.dispatchEvent(
                       new CustomEvent("anur:open-settings", { detail: { section: "agent" } }),
                     );
                 }}
               >
-                {toInstall ? `Install ${toInstall.name}` : "Connect an agent"}
+                {toInstall ? "Connect Claude Code" : "Connect an agent"}
               </button>
               {byHand}
             </div>
           </>
+        ) : auth?.agent === "claude-code" && auth.auth.state === "unauthenticated" ? (
+          <div className="first-question-actions">
+            <button type="button" className="primary-button" onClick={openConnect}>
+              Connect Claude Code
+            </button>
+            {byHand}
+          </div>
         ) : auth?.auth.state === "unauthenticated" ? (
           <>
             <SignInCard e={auth} />
