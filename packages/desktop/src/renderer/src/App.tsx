@@ -5,6 +5,7 @@ import {
   type Bookmark,
   bookmarksKey,
   boxIndex,
+  flatBookmarks,
   movedDocs,
   parseBookmarks,
   refreshed,
@@ -1359,7 +1360,7 @@ export function App() {
     let current = true;
     const t = window.setTimeout(() => {
       const raw = window.localStorage.getItem(bookmarksKey(folderPath));
-      if (!parseBookmarks(raw).some((b) => b.path === path && b.box)) return;
+      if (!flatBookmarks(parseBookmarks(raw)).some((b) => b.path === path && b.box)) return;
       void anur.call("map:read", { path, text: docText() }).then(({ ids }) => {
         if (current)
           bookmarks.change(folderPath, (list) => refreshed(list, path, sections.sections, ids));
