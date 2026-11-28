@@ -1026,18 +1026,29 @@ export const ipcContract = {
     request: z.object({ plugin: z.string(), id: z.string() }).strict(),
     response: z.object({ error: z.string().nullable() }),
   },
-  /** Everyone who works in the open folder (people): their handle and the name they go by. */
+  /** Everyone who works in the open folder (people): their handle, the key owner lists store, and the name they go by. */
   "people:list": {
     request: z.object({}).strict(),
     response: z.object({
       people: z.array(
-        z.object({ handle: z.string().nullable(), name: z.string(), icon: PersonIcon }),
+        z.object({
+          handle: z.string().nullable(),
+          key: z.string(),
+          name: z.string(),
+          icon: PersonIcon,
+        }),
       ),
     }),
   },
-  /** Add someone by name, or give a person an icon (owners); `key` is a handle or a name. */
+  /** Add someone by name, or give a person an icon or a new name (owners); `key` is a handle or a name. */
   "people:set": {
-    request: z.object({ key: z.string().min(1).max(80), icon: PersonIcon.nullable() }).strict(),
+    request: z
+      .object({
+        key: z.string().min(1).max(80),
+        icon: PersonIcon.nullable(),
+        name: z.string().trim().min(1).max(80).optional(),
+      })
+      .strict(),
     response: z.object({ ok: z.boolean() }),
   },
   "folder:search": {

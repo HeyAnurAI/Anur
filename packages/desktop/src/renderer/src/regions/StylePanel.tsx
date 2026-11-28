@@ -10,7 +10,8 @@ import {
   type Marks,
   type Person,
 } from "../layout/marks.tsx";
-import { AddPerson, ChangeIcon } from "./OwnerPicker.tsx";
+import { anur } from "../bridge.ts";
+import { AddPerson, EditPerson } from "./OwnerPicker.tsx";
 
 type Patch = { [K in keyof Marks]?: Marks[K] | null };
 
@@ -20,8 +21,8 @@ type Patch = { [K in keyof Marks]?: Marks[K] | null };
  * box picked together. A choice already on all of them shows pressed, and a
  * click on it takes it off. Person is the box's owner: the people the owner
  * picker lists, and Add someone by name with an icon, as there. A right-click
- * on a person changes their icon, as a right-click opens a thing's options on
- * the Mac.
+ * on a person opens their menu, as a right-click opens a thing's options on
+ * the Mac; its Edit… changes their name and icon.
  */
 export function StylePanel({
   names,
@@ -29,7 +30,7 @@ export function StylePanel({
   people,
   onSet,
   onAdd,
-  onIcon,
+  onEdit,
 }: {
   /** The picked boxes' names; none when nothing that takes marks is picked. */
   names: readonly string[];
@@ -38,11 +39,11 @@ export function StylePanel({
   people: readonly Person[];
   onSet: (patch: Patch) => void;
   onAdd: (name: string, icon: PersonIcon) => void;
-  /** A new icon for the person keyed `key`. */
-  onIcon: (key: string, icon: PersonIcon) => void;
+  /** A new name and icon for the person keyed `key`. */
+  onEdit: (key: string, name: string, icon: PersonIcon) => void;
 }) {
   const [adding, setAdding] = useState(false);
-  /** The person whose icon is being changed, by key. */
+  /** The person being edited, by key. */
   const [editing, setEditing] = useState<string | null>(null);
   const edited = editing === null ? undefined : people.find((p) => personKey(p) === editing);
   if (!names.length)
@@ -105,8 +106,13 @@ export function StylePanel({
             <IconMark icon={p.icon} title={p.name} />,
             undefined,
             () => {
-              setAdding(false);
-              setEditing(personKey(p));
+              void anur
+                .call("menu:popup", { items: [{ id: "edit", label: "Edit…" }] })
+                .then(({ id }) => {
+                  if (id !== "edit") return;
+                  setAdding(false);
+                  setEditing(personKey(p));
+                });
             },
           ),
         )}
@@ -138,13 +144,13 @@ export function StylePanel({
         />
       ) : null}
       {edited ? (
-        <ChangeIcon
+        <EditPerson
           key={editing}
           name={edited.name}
           icon={edited.icon}
           taken={new Set(people.map((p) => p.icon))}
-          onPick={(icon) => {
-            onIcon(personKey(edited), icon);
+          onSave={(name, icon) => {
+            onEdit(personKey(edited), name, icon);
             setEditing(null);
           }}
           onCancel={() => {

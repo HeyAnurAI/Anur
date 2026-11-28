@@ -213,23 +213,30 @@ export function AddPerson({
 }
 
 /**
- * Changing the icon of someone already in the list (owners): the Style tab
- * opens it on a right-click of their person. A click on an icon keeps it;
- * Escape leaves theirs as it was. Icons other people have are dimmed.
+ * Editing someone already in the list (owners): their name and icon. The
+ * Style tab opens it from Edit… in a person's right-click menu. Enter or Save
+ * keeps both; Escape or Cancel leaves them as they were. Icons other people
+ * have are dimmed. The boxes they own stay theirs: an owner list keeps their
+ * key, and only the name shown changes.
  */
-export function ChangeIcon({
-  name,
-  icon: now,
+export function EditPerson({
+  name: was,
+  icon: had,
   taken,
-  onPick,
+  onSave,
   onCancel,
 }: {
   name: string;
   icon: PersonIcon;
   taken: ReadonlySet<PersonIcon>;
-  onPick: (icon: PersonIcon) => void;
+  onSave: (name: string, icon: PersonIcon) => void;
   onCancel: () => void;
 }) {
+  const [name, setName] = useState(was);
+  const [icon, setIcon] = useState(had);
+  const save = () => {
+    if (name.trim()) onSave(name.trim(), icon);
+  };
   return (
     <div
       className="map-owner-add"
@@ -238,27 +245,54 @@ export function ChangeIcon({
         if (e.key === "Escape") onCancel();
       }}
     >
-      <h4>{name}’s icon</h4>
-      <div className="map-owner-icons" role="radiogroup" aria-label={`${name}’s icon`}>
+      <h4>Edit person</h4>
+      <div className="map-owner-add-row">
+        <IconMark icon={icon} />
+        <input
+          autoFocus
+          value={name}
+          placeholder="Their name"
+          aria-label="Their name"
+          onChange={(e) => {
+            setName(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") save();
+            if (e.key === "Escape") onCancel();
+          }}
+        />
+      </div>
+      <div className="map-owner-icons" role="radiogroup" aria-label="Their icon">
         {PERSON_ICONS.map((i) => (
           <button
             key={i}
             type="button"
             role="radio"
-            aria-checked={now === i}
+            aria-checked={icon === i}
             aria-label={ICON_LOOK[i].label}
             title={ICON_LOOK[i].label}
-            className={taken.has(i) && i !== now ? "taken" : ""}
-            autoFocus={now === i}
+            className={taken.has(i) && i !== had ? "taken" : ""}
+            // The name keeps the caret, so Enter still saves after an icon is picked.
+            onMouseDown={(e) => {
+              e.preventDefault();
+            }}
             onClick={(e) => {
               e.stopPropagation();
-              if (i === now) onCancel();
-              else onPick(i);
+              setIcon(i);
             }}
           >
             <IconMark icon={i} />
           </button>
         ))}
+      </div>
+      <div className="person-edit-buttons">
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="save" disabled={!name.trim()} onClick={save}>
+          Save
+        </button>
       </div>
     </div>
   );

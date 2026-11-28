@@ -3771,9 +3771,11 @@ export function MapView({
                   { owner: known ? personKey(known) : name },
                 );
               }}
-              onIcon={(key, icon) => {
-                setPeople((ps) => ps.map((p) => (personKey(p) === key ? { ...p, icon } : p)));
-                void anur.call("people:set", { key, icon });
+              onEdit={(key, name, icon) => {
+                setPeople((ps) =>
+                  ps.map((p) => (personKey(p) === key ? { ...p, key, name, icon } : p)),
+                );
+                void anur.call("people:set", { key, icon, name });
               }}
             />,
             styleSlot,
