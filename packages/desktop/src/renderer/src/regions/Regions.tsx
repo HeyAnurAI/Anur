@@ -828,26 +828,26 @@ export function OutlinePanel({
   const { height, divider } = useLeftDivider("outline");
   if (!sections) return null;
   return (
-    <details
-      className="left-outline"
-      open={open}
-      style={open && height !== null ? { height, maxHeight: "none" } : undefined}
-      onToggle={(e) => {
-        const now = e.currentTarget.open;
-        setOpen(now);
-        try {
-          window.localStorage.setItem("anur.outline", now ? "open" : "closed");
-        } catch {
-          // A remembered fold is a nicety.
-        }
-      }}
-    >
-      <summary className="left-outline-head">
-        {divider}
-        Outline
-      </summary>
-      <Outline sections={sections} current={current} onJump={onJump} />
-    </details>
+    <>
+      {divider}
+      <details
+        className="left-outline"
+        open={open}
+        style={open && height !== null ? { height, maxHeight: "none" } : undefined}
+        onToggle={(e) => {
+          const now = e.currentTarget.open;
+          setOpen(now);
+          try {
+            window.localStorage.setItem("anur.outline", now ? "open" : "closed");
+          } catch {
+            // A remembered fold is a nicety.
+          }
+        }}
+      >
+        <summary className="left-outline-head">Outline</summary>
+        <Outline sections={sections} current={current} onJump={onJump} />
+      </details>
+    </>
   );
 }
 
