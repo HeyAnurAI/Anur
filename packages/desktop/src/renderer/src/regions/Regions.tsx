@@ -446,7 +446,7 @@ export function LeftSidebar({
         <p className="quiet">This folder has more files than Anur lists; some are left out.</p>
       ) : null}
       {outline}
-      <Bookmarks folder={folder.path} docs={folder.docs} />
+      <Bookmarks key={folder.path} folder={folder.path} docs={folder.docs} selected={selected} />
       <SpaceSwitcher
         name={folder.name}
         path={folder.path}

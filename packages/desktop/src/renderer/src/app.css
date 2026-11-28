@@ -6800,7 +6800,7 @@ button.file-card-name:hover {
 }
 
 .left-outline-head,
-.left-bookmarks-head {
+.left-bookmarks-tools {
   position: sticky;
   top: -8px;
   left: 0;
@@ -6816,14 +6816,65 @@ body.resizing-rows * {
   user-select: none;
 }
 
-/* Its arrow and name sit as the Outline's do. */
-.left-bookmarks-head {
-  padding: 2px 8px 4px;
-  color: var(--slate);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  list-style-position: inside;
+/* Its tools in a row, as the files panel's and Obsidian's are. */
+.left-bookmarks-tools {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 0 4px;
+}
+
+/* Search, while its box is open; the bookmark shows its state by filling in. */
+.left-bookmarks-tools .bookmark-search[aria-pressed="true"] {
+  background: var(--hover);
+}
+
+.left-bookmarks-search {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% - 16px);
+  margin: 0 8px 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.left-bookmarks-search:focus {
+  border-color: var(--accent);
+}
+
+/* A group: its chevron turns when folded, and its bookmarks hang off a line, as Obsidian's. */
+.bookmark-group-row {
+  gap: 5px;
+  padding-left: 4px;
+}
+
+.bookmark-group-row > .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--graphite);
+  transition: transform 120ms;
+}
+
+.bookmark-group-row.folded > .icon {
+  transform: rotate(-90deg);
+}
+
+.left-bookmarks .bookmark-group-items {
+  margin: 0 0 0 10px;
+  padding-left: 6px;
+  border-left: 1px solid var(--rule);
+}
+
+/* Where a dragged bookmark lands: a line above the one it goes before. */
+.bookmark-row.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
 }
 
 .left-bookmarks ul {
@@ -6836,8 +6887,18 @@ body.resizing-rows * {
   position: relative;
 }
 
+/* A small page mark before each name, as Obsidian's bookmarks have, set in the
+   indent so the names line up with the file names above. */
 .bookmark-row {
-  padding-left: 22px;
+  gap: 5px;
+  padding-left: 4px;
+}
+
+.bookmark-row .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--graphite);
 }
 
 .left-bookmarks li:hover .bookmark-row,
