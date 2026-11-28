@@ -1027,10 +1027,12 @@ function threadsFor(folder: FolderState): Threads | null {
             send(win, "preview:changed", { path: rel });
         }
       },
-      marksChanged: (rel) => {
+      marksChanged: (rel, people) => {
         for (const [id, win] of windows) {
-          if (folders.current(id)?.path === folder.path)
-            send(win, "map:marks-changed", { path: rel });
+          if (folders.current(id)?.path !== folder.path) continue;
+          send(win, "map:marks-changed", { path: rel });
+          // An owner new to the folder was added by name.
+          if (people) send(win, "people:changed", {});
         }
       },
     });

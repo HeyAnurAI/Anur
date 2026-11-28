@@ -8,6 +8,7 @@ import { SectionVersions } from "../folder/versions.ts";
 import { HomeVersions } from "../folder/home-versions.ts";
 import { anurHomeOf } from "../folder/carry-doc.ts";
 import { tidyGone } from "../folder/orphans.ts";
+import { notePerson, peopleIn } from "../folder/people.ts";
 import { execFileSync } from "node:child_process";
 import type { AgentHub } from "./hub.ts";
 import { markDisputes } from "./findings.ts";
@@ -506,6 +507,65 @@ describe("Threads", () => {
       .find((v) => v.id === r.thread.id)
       ?.items.find((i) => i.kind === "page-gone");
     expect(skipped).toMatchObject({ doc: "plan - Budget.md", why: "skipped" });
+  });
+
+  it("sets owners from a thread: on its doc at once, on a doc it makes as that lands", async () => {
+    const changed: [string, boolean | undefined][] = [];
+    const {
+      folder,
+      support,
+      threads: t,
+      reply,
+    } = await setup({
+      marksChanged: (rel, people) => changed.push([rel, people]),
+    });
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const r = await t.start("plan.md", DOC, risks, "Red is me, green is Priyanka.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const now = (await tool(r.thread.id, "anur_set_mark", {
+      doc: "plan",
+      marks: [{ section: "Risks", owner: "Priyanka" }],
+    })) as { text?: string };
+    expect(now.text).toContain('Marked "Plan > Risks" in plan.md.');
+    expect(changed).toEqual([["plan.md", true]]);
+    expect(await t.outlineOf("plan.md", DOC)).toContain("Risks [");
+    expect(await t.outlineOf("plan.md", DOC)).toMatch(/Risks \[[^\]]*owner: Priyanka/);
+    // A doc the agent makes this turn is only in its working copy until the turn ends.
+    const sprint = "# Sprint\n\n## Customers\n\nFive calls a day.\n";
+    const copies = path.join(support, "agent", "copies", r.thread.id);
+    await writeFile(path.join(copies, "Sprint.md"), sprint);
+    const later = (await tool(r.thread.id, "anur_set_mark", {
+      doc: path.join(copies, "Sprint.md"),
+      marks: [{ section: "Customers", owner: "Duy", status: "in_progress" }],
+    })) as { text?: string };
+    expect(later.text).toMatch(/Sprint\.md is new.*as this reply ends/);
+    await reply(r.thread.id, "Made the map.");
+    const landed = await readFile(path.join(folder, "Sprint.md"), "utf8");
+    expect(await t.outlineOf("Sprint.md", landed)).toMatch(
+      /Customers \[[^\]]*in_progress, owner: Duy/,
+    );
+    expect(changed.at(-1)).toEqual(["Sprint.md", true]);
+    const missing = (await tool(r.thread.id, "anur_set_mark", {
+      doc: "Nowhere",
+      marks: [{ section: "X", owner: "Duy" }],
+    })) as { error?: string };
+    expect(missing.error).toBe("There's no doc Nowhere.md in this folder.");
+  });
+
+  it("takes an owner's first name as the one teammate who has it", async () => {
+    const { folder, threads: t } = await setup();
+    await notePerson(folder, "dev1", "Duy Tran", "itduyduc");
+    await notePerson(folder, "dev2", "Harshit Khandelwal", "harshit-pi");
+    await t.marksOf("plan.md", DOC, [
+      { section: "Risks", owner: "Duy" },
+      { section: "Budget", owner: "harshit" },
+    ]);
+    const outline = await t.outlineOf("plan.md", DOC);
+    expect(outline).toMatch(/Risks \[[^\]]*owner: Duy Tran \(itduyduc\)/);
+    expect(outline).toMatch(/Budget \[[^\]]*owner: Harshit Khandelwal \(harshit-pi\)/);
+    expect((await peopleIn(folder)).map((p) => p.name)).toEqual(["Duy Tran", "Harshit Khandelwal"]);
   });
 
   it("moves a thread to another agent: a new session there, rebuilt from its bundle and chat", async () => {

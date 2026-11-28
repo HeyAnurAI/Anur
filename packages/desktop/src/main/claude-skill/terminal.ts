@@ -1,10 +1,4 @@
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import {
-  SECTION_PRIORITIES,
-  SECTION_STATUSES,
-  type SectionPriority,
-  type SectionStatus,
-} from "@anur/core";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -17,6 +11,8 @@ import {
 } from "@anur/core";
 import { aboutFiles, filesFrom, type About } from "@anur/system";
 import type { ToolAnswer } from "../threads/anur-socket.ts";
+import { markedReport, marksFrom, type AgentMark } from "../threads/agent-marks.ts";
+export type { AgentMark };
 import type { CommittedDecisions, KeptEntry } from "../committed-decisions.ts";
 
 /**
@@ -24,14 +20,6 @@ import type { CommittedDecisions, KeptEntry } from "../committed-decisions.ts";
  * `/anur` skill (6.4 to 6.9). There is no thread: each call works on the
  * folder open in Anur's front window, reading docs as they are on disk.
  */
-
-/** One section's marks from an agent, as the map's Style tab sets them: one left out stays, null clears it. */
-export type AgentMark = {
-  section: string;
-  status?: SectionStatus | null;
-  owner?: string | null;
-  priority?: SectionPriority | null;
-};
 
 export type TerminalDeps = {
   /** The part or line files are about (23.1); the system's own lookup by default. */
@@ -166,63 +154,6 @@ async function latestTranscript(cwd: string): Promise<string | null> {
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
-
-/**
- * The marks an agent gave, checked before anything is written: a list, one
- * row a section, or one section's own, as the tool took them before the list.
- */
-function marksFrom(args: Record<string, unknown>): AgentMark[] | { error: string } {
-  const rows: unknown[] = Array.isArray(args.marks)
-    ? args.marks
-    : args.section !== undefined
-      ? [args]
-      : [];
-  if (rows.length === 0)
-    return { error: "Give the marks: one row a section, with its status, owner or priority." };
-  const out: AgentMark[] = [];
-  for (const row of rows) {
-    const r = (row ?? {}) as Record<string, unknown>;
-    const section = str(r.section);
-    if (!section) return { error: "Say which section each mark is for." };
-    const status =
-      r.status === null || r.status === "none"
-        ? null
-        : SECTION_STATUSES.find((x) => x === r.status);
-    if (r.status !== undefined && status === undefined)
-      return { error: `Status is one of none, ${SECTION_STATUSES.join(", ")}.` };
-    const priority =
-      r.priority === null || r.priority === "none"
-        ? null
-        : SECTION_PRIORITIES.find((x) => x === r.priority);
-    if (r.priority !== undefined && priority === undefined)
-      return { error: `Priority is one of none, ${SECTION_PRIORITIES.join(", ")}.` };
-    if (status === undefined && r.owner === undefined && priority === undefined)
-      return { error: `Say a status, an owner or a priority for "${section}".` };
-    out.push({
-      section,
-      ...(status !== undefined ? { status } : {}),
-      ...(r.owner !== undefined ? { owner: str(r.owner) } : {}),
-      ...(priority !== undefined ? { priority } : {}),
-    });
-  }
-  return out;
-}
-
-/** What was marked, and which sections weren't found, for the agent to read. */
-function markedReport(
-  rel: string,
-  marks: AgentMark[],
-  at: (string[] | null)[],
-): { done: string; missing: string } {
-  const done = at.flatMap((p) => (p ? [`"${p.join(" > ")}"`] : []));
-  const missing = marks.flatMap((m, i) => (at[i] ? [] : [`"${m.section}"`]));
-  return {
-    done: done.length ? `Marked ${done.join(", ")} in ${rel}.` : "",
-    missing: missing.length
-      ? `There's no section ${missing.join(", ")} in ${rel}, or it's the title.`
-      : "",
-  };
-}
 
 export function terminalHandler(d: TerminalDeps) {
   return async (tool: string, raw: unknown): Promise<ToolAnswer> => {
