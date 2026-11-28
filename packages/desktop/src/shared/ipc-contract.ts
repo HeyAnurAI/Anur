@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { PersonIcon, PreviewPart, SectionPriority, SectionStatus } from "@anur/core";
+import {
+  LinearIssueUrl,
+  PersonIcon,
+  PreviewPart,
+  SectionPriority,
+  SectionStatus,
+} from "@anur/core";
 import { USAGE_EVENT_NAMES } from "@anur/services/usage-events";
 import { AGENT_IDS } from "./agents.ts";
 
@@ -75,6 +81,16 @@ export type MenuEntry =
     }
   | { separator: true }
   | { label: string; submenu: MenuEntry[] };
+const LinearIssueId = z
+  .string()
+  .regex(/^[A-Z0-9]+-\d+$/)
+  .max(40);
+const LinearState = z.object({
+  ready: z.boolean(),
+  connected: z.boolean(),
+  teams: z.array(z.object({ id: z.string(), key: z.string(), name: z.string() })),
+});
+
 export const MenuEntry: z.ZodType<MenuEntry, MenuEntry> = z.lazy(() =>
   z.union([
     z.object({
@@ -1410,6 +1426,7 @@ export const ipcContract = {
             status: SectionStatus.optional(),
             owner: z.string().optional(),
             priority: SectionPriority.optional(),
+            linear: z.string().optional(),
           }),
         )
         .optional(),
@@ -1425,8 +1442,55 @@ export const ipcContract = {
         status: SectionStatus.nullable().optional(),
         owner: z.string().min(1).max(80).nullable().optional(),
         priority: SectionPriority.nullable().optional(),
+        linear: LinearIssueUrl.nullable().optional(),
       })
       .strict(),
+    response: z.object({ ok: z.boolean() }),
+  },
+  /**
+   * The Mac's Linear connection: whether Anur's Linear app is set up (ready),
+   * whether this Mac is signed in, and the teams a new issue can go to.
+   */
+  "linear:state": {
+    request: z.object({}).strict(),
+    response: LinearState,
+  },
+  /** Linear's sign-in in the browser; answers once it comes back, or gives up after 5 minutes. */
+  "linear:connect": {
+    request: z.object({}).strict(),
+    response: LinearState,
+  },
+  "linear:disconnect": {
+    request: z.object({}).strict(),
+    response: z.object({ ok: z.boolean() }),
+  },
+  /** A new issue named as the box is, in that team; its address, or null. */
+  "linear:create": {
+    request: z.object({ title: z.string().min(1).max(500), team: z.string().max(100) }).strict(),
+    response: z.object({ url: LinearIssueUrl.nullable() }),
+  },
+  /** Linked issues by number, for their cards and the status their boxes follow. */
+  "linear:issues": {
+    request: z.object({ ids: z.array(LinearIssueId).max(200) }).strict(),
+    response: z.object({
+      connected: z.boolean(),
+      /** Each issue Linear answered; a number left out was deleted or can't be seen. */
+      issues: z.array(
+        z.object({
+          id: z.string(),
+          url: z.string(),
+          title: z.string(),
+          state: z.string(),
+          status: SectionStatus,
+          assignee: z.string().nullable(),
+          updatedAt: z.string(),
+        }),
+      ),
+    }),
+  },
+  /** A linked box's status set on the map, sent to its issue. */
+  "linear:set-status": {
+    request: z.object({ id: LinearIssueId, status: SectionStatus }).strict(),
     response: z.object({ ok: z.boolean() }),
   },
   /** Pen strokes on a doc's map, every device's, less any erased. */

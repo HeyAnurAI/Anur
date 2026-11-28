@@ -19,7 +19,7 @@ import type {
   PreviewView,
   ThreadView,
 } from "../../../shared/ipc-contract.ts";
-import type { SectionStatus } from "@anur/core";
+import { linearIssueId, type SectionStatus } from "@anur/core";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { addedInDoc } from "../layout/added-in-doc.ts";
@@ -38,6 +38,7 @@ import {
   type Person,
 } from "../layout/marks.tsx";
 import { OwnerPicker } from "./OwnerPicker.tsx";
+import { LinearCard, LinearTag, useLinear } from "./LinearOnMap.tsx";
 import { choiceActs } from "../layout/map-acts.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
@@ -139,7 +140,9 @@ type MarkPatch = { [K in MarkKey]?: Marks[K] | null };
 /** What a mark change says in the map's note, as Undo would name it. */
 const markSays = (patch: MarkPatch) => {
   const [k, v] = Object.entries(patch)[0] ?? ["status", null];
-  const name = { status: "Status", owner: "Owner", priority: "Priority" }[k as MarkKey];
+  const name = { status: "Status", owner: "Owner", priority: "Priority", linear: "Linear" }[
+    k as MarkKey
+  ];
   return `${name}: ${typeof v === "string" ? v.replace(/[-_]/g, " ") : "none"}`;
 };
 
@@ -320,6 +323,25 @@ export function MapView({
   /** Each heading's status and its owner; null where marks aren't kept (the web map). */
   const [marks, setMarks] = useState<Record<string, Marks> | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
+  /** The Mac's Linear connection and the issues boxes here are linked to. */
+  const linear = useLinear(Object.values(marks ?? {}).flatMap((m) => (m.linear ? [m.linear] : [])));
+  /** The box whose Linear card is open, by section ID. */
+  const [linearOpen, setLinearOpen] = useState<string | null>(null);
+  /** Marks as drawn: a linked box's status is its issue's, once Linear has answered. */
+  const marksShown = useMemo(() => {
+    if (!marks) return marks;
+    let changed = false;
+    const out: Record<string, Marks> = {};
+    for (const [id, m] of Object.entries(marks)) {
+      const st = m.linear ? linear.statusOf(m.linear) : null;
+      if (st && st !== m.status) {
+        out[id] = { ...m, status: st };
+        changed = true;
+      } else out[id] = m;
+    }
+    return changed ? out : marks;
+    // statusOf reads linear.issues.
+  }, [marks, linear.issues]);
   /** A mark's picker, open beside a box: status or owner. */
   const [markPick, setMarkPick] = useState<{
     kind: "status" | "owner" | "priority";
@@ -389,6 +411,13 @@ export function MapView({
   /** A status or owner, changed and kept, as one step ⌘Z takes back. */
   /** One change to the marks of one box or several, as one step for ⌘Z. */
   const setMarksOn = (ids: readonly string[], patch: MarkPatch) => {
+    // A linked box's status is its issue's: Linear is told even when the kept mark already says so.
+    if (patch.status)
+      for (const id of ids) {
+        const issue = linearIssueId(marksNow.current?.[id]?.linear);
+        if (issue && linear.statusOf(marksNow.current?.[id]?.linear) !== patch.status)
+          linear.setStatus(issue, patch.status);
+      }
     const keys = MARK_KEYS.filter((k) => patch[k] !== undefined);
     const items = ids.flatMap((id) => {
       const was = marksNow.current?.[id] ?? {};
@@ -457,7 +486,7 @@ export function MapView({
   }, [markPick]);
   const statusLit =
     statusAt ??
-    (markPick ? STATUSES.findIndex((x) => x.id === marks?.[markPick.id]?.status) + 1 : 0);
+    (markPick ? STATUSES.findIndex((x) => x.id === marksShown?.[markPick.id]?.status) + 1 : 0);
   // A picker that would run past the map's bottom, or under its tools, opens upward.
   const [markUp, setMarkUp] = useState(false);
   useLayoutEffect(() => {
@@ -473,6 +502,34 @@ export function MapView({
     // Room for it below the box, clear of the zoom and Fit bar.
     setMarkUp(box.bottom + 6 + pick.getBoundingClientRect().height > view.bottom - 64);
   }, [markPick]);
+  // A Linear card that would run past the map's bottom opens upward; a click elsewhere closes it.
+  const [linearUp, setLinearUp] = useState(false);
+  useLayoutEffect(() => {
+    const card = host.current?.querySelector<HTMLElement>(".map-linear-card");
+    const view = host.current?.getBoundingClientRect();
+    const box = card?.parentElement?.getBoundingClientRect();
+    if (!card || !view || !box) {
+      setLinearUp(false);
+      return;
+    }
+    setLinearUp(box.bottom + 6 + card.getBoundingClientRect().height > view.bottom - 64);
+  }, [linearOpen]);
+  useEffect(() => {
+    if (!linearOpen) return;
+    const away = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest(".map-linear-card, .map-linear"))
+        setLinearOpen(null);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLinearOpen(null);
+    };
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", esc, true);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", esc, true);
+    };
+  }, [linearOpen]);
   // A click anywhere else closes a mark's picker.
   useEffect(() => {
     if (!markPick) return;
@@ -872,7 +929,7 @@ export function MapView({
           sidesKept.current = new Map([...sidesKept.current, ...sides]);
         },
         folded,
-        marks: marks ?? {},
+        marks: marksShown ?? {},
       }),
     // docText and writable are read as they are when something else changes, as before.
     [
@@ -889,7 +946,7 @@ export function MapView({
       fontsIn,
       tidied,
       folded,
-      marks,
+      marksShown,
     ],
   );
 
@@ -1925,6 +1982,82 @@ export function MapView({
   };
 
   /** A box's right-click menu (mock: Rename, Add, Status, Owner, Copy link, Delete). */
+  /** A box's Linear items: open or unlink its issue, or make one, or connect Linear first. */
+  const linearItems = (url: string | undefined): MenuEntry[] => {
+    const s = linear.state;
+    if (url) {
+      const issue = linearIssueId(url) ?? "issue";
+      return [
+        { id: "linear-open", label: `Open ${issue} in Linear` },
+        { id: "linear-unlink", label: "Unlink from Linear" },
+        { separator: true as const },
+      ];
+    }
+    // No Linear app set up for Anur yet: nothing to offer.
+    if (!s?.ready) return [];
+    if (!s.connected)
+      return [{ id: "linear-connect", label: "Connect Linear…" }, { separator: true }];
+    if (s.teams.length <= 1)
+      return [
+        {
+          id: `linear-create:${s.teams[0]?.id ?? ""}`,
+          label: "Create Linear issue",
+          key: "CmdOrCtrl+L",
+          enabled: s.teams.length === 1,
+        },
+        { separator: true },
+      ];
+    return [
+      {
+        label: "Create Linear issue in",
+        submenu: s.teams.map((t) => ({
+          id: `linear-create:${t.id}`,
+          label: `${t.name} (${t.key})`,
+        })),
+      },
+      { separator: true },
+    ];
+  };
+  /** A new issue named as the box is, linked to it, its card opened. */
+  const linearCreate = (index: number, id: string, team: string) => {
+    const name = tree.sections[index]?.path.at(-1) ?? "";
+    if (!name || !team) return;
+    try {
+      localStorage.setItem("anur.linear-team", team);
+    } catch {
+      // Remembering the team is a convenience.
+    }
+    void linear.create(name, team).then((url) => {
+      if (!url) {
+        setNote("Linear didn’t make the issue. Try again.");
+        return;
+      }
+      setMark(id, { linear: url });
+      setLinearOpen(id);
+    });
+  };
+  const linearPicked = (picked: string, index: number, id: string) => {
+    const url = marks?.[id]?.linear;
+    if (picked === "linear-open" && url) void anur.call("link:open-external", { url });
+    else if (picked === "linear-unlink") setMark(id, { linear: null });
+    // Connecting only connects: an issue is made when Create Linear issue is picked.
+    else if (picked === "linear-connect") void linear.connect();
+    else if (picked.startsWith("linear-create:")) linearCreate(index, id, picked.slice(14));
+  };
+  /** ⌘L: the team used last, or the only one; with several and none used yet, the box's menu picks. */
+  const linearTeam = (): string | null => {
+    const teams = linear.state?.teams ?? [];
+    let last: string | null = null;
+    try {
+      last = localStorage.getItem("anur.linear-team");
+    } catch {
+      last = null;
+    }
+    return (
+      teams.find((t) => t.id === last)?.id ?? (teams.length === 1 ? (teams[0]?.id ?? null) : null)
+    );
+  };
+
   const openBoxMenu = (b: Box) => {
     const at = tree.sections[b.index];
     if (!at || b.kind !== "section") return;
@@ -1949,6 +2082,7 @@ export function MapView({
             { id: "pick-owner", label: "Owner…", key: "CmdOrCtrl+A" },
             { id: "pick-priority", label: "Priority…" },
             { separator: true as const },
+            ...linearItems(now.linear),
           ]
         : []),
       ...(title || !copyLinks ? [] : [{ id: "copy-link", label: "Copy link" }]),
@@ -1978,7 +2112,8 @@ export function MapView({
         });
         // Its keys work at once.
         host.current?.focus();
-      } else if (picked === "rename") setRenaming(b.index);
+      } else if (picked.startsWith("linear-") && id) linearPicked(picked, b.index, id);
+      else if (picked === "rename") setRenaming(b.index);
       else if (picked === "describe") showCard(b.index);
       else if (picked === "under" || picked === "beside")
         addFrom(picked === "under" ? "Tab" : "Enter", b.index);
@@ -2194,10 +2329,19 @@ export function MapView({
         setMarkPick({ kind: key === "s" ? "status" : "owner", id: selId });
         return;
       }
+      // ⌘L: a Linear issue made from the box and linked to it.
+      if (mod && key === "l" && !e.shiftKey && linear.state?.connected && !marks[selId]?.linear) {
+        e.preventDefault();
+        const team = linearTeam();
+        const b = laid.find((x) => x.index === selected);
+        if (team) linearCreate(selected, selId, team);
+        else if (b) openBoxMenu(b);
+        return;
+      }
       // ⌘.: Done, or back to no status, as in Linear.
       if (mod && e.key === ".") {
         e.preventDefault();
-        setMark(selId, { status: marks[selId]?.status === "done" ? null : "done" });
+        setMark(selId, { status: marksShown?.[selId]?.status === "done" ? null : "done" });
         return;
       }
       if (markPick?.kind === "status" && /^[0-5]$/.test(e.key) && !mod) {
@@ -3191,6 +3335,36 @@ export function MapView({
                       </button>
                     ) : null}
                     <span className="map-box-name">{markedName(b)}</span>
+                    {b.marks?.linear && b.side !== 0 ? (
+                      <LinearTag
+                        url={b.marks.linear}
+                        open={linearOpen === b.id}
+                        offline={linear.state?.connected === false}
+                        gone={
+                          linear.read && !linear.issues.has(linearIssueId(b.marks.linear) ?? "")
+                        }
+                        onOpen={() => {
+                          setMarkPick(null);
+                          setLinearOpen((o) => (o === b.id ? null : b.id));
+                        }}
+                      />
+                    ) : null}
+                    {linearOpen === b.id && b.marks?.linear ? (
+                      <LinearCard
+                        url={b.marks.linear}
+                        issue={linear.issues.get(linearIssueId(b.marks.linear) ?? "")}
+                        connected={linear.state?.connected !== false}
+                        read={linear.read}
+                        up={linearUp}
+                        onConnect={() => {
+                          void linear.connect();
+                        }}
+                        onUnlink={() => {
+                          setLinearOpen(null);
+                          setMark(b.id, { linear: null });
+                        }}
+                      />
+                    ) : null}
                     {find?.hits.get(b.index) === "text" && b.kind === "section" ? (
                       <span className="map-find-tag">in its text</span>
                     ) : null}

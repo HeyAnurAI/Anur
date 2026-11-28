@@ -12,6 +12,8 @@ export {
   SECTION_STATUSES,
   SectionStatus,
   SECTION_PRIORITIES,
+  LinearIssueUrl,
+  linearIssueId,
   SectionPriority,
   MARK_KEYS,
   type MarkKey,

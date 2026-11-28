@@ -20,6 +20,7 @@ import { lineY } from "./map-lines.ts";
 import { sidesSeen, withNames } from "./map-sides.ts";
 import { actionWaits } from "../regions/action-waits.ts";
 import type { Marks } from "./marks.tsx";
+import { linearIssueId } from "@anur/core";
 
 export type Pos = { x: number; y: number };
 export type Box = {
@@ -97,6 +98,12 @@ export type Box = {
 };
 
 /** A thread's pill: as wide as its name needs, within bounds. */
+/** Room a Linear issue's number takes after a box's name: the gap, its mark and its 11px digits. */
+export const linearRoom = (url: string | undefined): number => {
+  const id = linearIssueId(url);
+  return id ? Math.round(38 + id.length * 6.6) : 0;
+};
+
 export const pill = (title: string, marks = 0) => ({
   w: Math.max(150, Math.min(320, Math.round(title.length * 7.8 + 44 + marks * 18))),
   h: 36,
@@ -714,18 +721,19 @@ export function mapBoxes({
     i.branch = { folded: folded.has(n.id), hidden: Math.max(1, count) };
     if (folded.has(n.id)) for (const u of under) hidden.add(u);
   }
-  /** Room a heading's marks take beside its name: owner on the left, status on the right. */
+  /** Room a heading's marks take beside its name: owner, status and priority on the left, a Linear issue's number on the right. */
   const markW = new Map<string, number>();
   const marksRoom = (n: MapNode) => {
     const i = info.get(n.id);
     const m = i?.kind === "section" && n.parent !== null ? marks[n.id] : undefined;
     const ran = runMark(i?.run);
-    if (!i || ((!m || (!m.status && !m.owner && !m.priority)) && !ran)) return n;
+    if (!i || ((!m || (!m.status && !m.owner && !m.priority && !m.linear)) && !ran)) return n;
     if (m) i.marks = m;
     const extra =
       (m?.owner ? OWNER_ROOM : 0) +
       (m?.priority ? LOOK_ROOM : 0) +
       (m?.status ? STATUS_ROOM : 0) +
+      linearRoom(m?.linear) +
       (ran ? STATUS_ROOM : 0);
     markW.set(n.id, extra);
     return { ...n, w: n.w + extra };
