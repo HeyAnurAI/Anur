@@ -382,6 +382,11 @@ export function MapView({
     void anur.call("people:set", { key: name, icon });
     setMark(id, { owner: name });
   };
+  /** Someone's new name and icon (owners): shown at once, kept in .anur by their key. */
+  const editPerson = (key: string, name: string, icon: PersonIcon) => {
+    setPeople((ps) => ps.map((p) => (personKey(p) === key ? { ...p, key, name, icon } : p)));
+    void anur.call("people:set", { key, icon, name });
+  };
   /** A heading's status or owner, set: shown at once, kept in .anur by its section ID. */
   /** Marks as drawn now, for the undo step a change records. */
   const marksNow = useRef(marks);
@@ -3316,6 +3321,7 @@ export function MapView({
                               addOwner(b.id, name, icon);
                               host.current?.focus();
                             }}
+                            onEdit={editPerson}
                           />
                         )}
                       </div>
@@ -3771,12 +3777,7 @@ export function MapView({
                   { owner: known ? personKey(known) : name },
                 );
               }}
-              onEdit={(key, name, icon) => {
-                setPeople((ps) =>
-                  ps.map((p) => (personKey(p) === key ? { ...p, key, name, icon } : p)),
-                );
-                void anur.call("people:set", { key, icon, name });
-              }}
+              onEdit={editPerson}
             />,
             styleSlot,
           )

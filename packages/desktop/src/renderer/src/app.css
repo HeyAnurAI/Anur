@@ -8773,14 +8773,14 @@ body.resizing-rows * {
   opacity: 0.4;
 }
 
-.style-panel .person-edit-buttons {
+.person-edit-buttons {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
   padding: 2px 6px 8px;
 }
 
-.style-panel .person-edit-buttons button {
+.person-edit-buttons button {
   padding: 4px 12px;
   border: 1px solid var(--rule);
   border-radius: 6px;
@@ -8790,13 +8790,17 @@ body.resizing-rows * {
   cursor: pointer;
 }
 
-.style-panel .person-edit-buttons button.save {
+.person-edit-buttons button.save {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--sheet);
 }
 
-.style-panel .person-edit-buttons button:disabled {
+.person-edit-buttons button.save:hover {
+  background: var(--accent);
+}
+
+.person-edit-buttons button:disabled {
   opacity: 0.5;
   cursor: default;
 }

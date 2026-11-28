@@ -10,8 +10,7 @@ import {
   type Marks,
   type Person,
 } from "../layout/marks.tsx";
-import { anur } from "../bridge.ts";
-import { AddPerson, EditPerson } from "./OwnerPicker.tsx";
+import { AddPerson, EditPerson, personMenu } from "./OwnerPicker.tsx";
 
 type Patch = { [K in keyof Marks]?: Marks[K] | null };
 
@@ -106,13 +105,10 @@ export function StylePanel({
             <IconMark icon={p.icon} title={p.name} />,
             undefined,
             () => {
-              void anur
-                .call("menu:popup", { items: [{ id: "edit", label: "Edit…" }] })
-                .then(({ id }) => {
-                  if (id !== "edit") return;
-                  setAdding(false);
-                  setEditing(personKey(p));
-                });
+              personMenu(() => {
+                setAdding(false);
+                setEditing(personKey(p));
+              });
             },
           ),
         )}
