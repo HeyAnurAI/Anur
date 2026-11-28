@@ -10,7 +10,7 @@ import {
   type Marks,
   type Person,
 } from "../layout/marks.tsx";
-import { AddPerson } from "./OwnerPicker.tsx";
+import { AddPerson, ChangeIcon } from "./OwnerPicker.tsx";
 
 type Patch = { [K in keyof Marks]?: Marks[K] | null };
 
@@ -19,7 +19,9 @@ type Patch = { [K in keyof Marks]?: Marks[K] | null };
  * a person, a status and a priority for the picked box, or for every
  * box picked together. A choice already on all of them shows pressed, and a
  * click on it takes it off. Person is the box's owner: the people the owner
- * picker lists, and Add someone by name with an icon, as there.
+ * picker lists, and Add someone by name with an icon, as there. A right-click
+ * on a person changes their icon, as a right-click opens a thing's options on
+ * the Mac.
  */
 export function StylePanel({
   names,
@@ -27,6 +29,7 @@ export function StylePanel({
   people,
   onSet,
   onAdd,
+  onIcon,
 }: {
   /** The picked boxes' names; none when nothing that takes marks is picked. */
   names: readonly string[];
@@ -35,8 +38,13 @@ export function StylePanel({
   people: readonly Person[];
   onSet: (patch: Patch) => void;
   onAdd: (name: string, icon: PersonIcon) => void;
+  /** A new icon for the person keyed `key`. */
+  onIcon: (key: string, icon: PersonIcon) => void;
 }) {
   const [adding, setAdding] = useState(false);
+  /** The person whose icon is being changed, by key. */
+  const [editing, setEditing] = useState<string | null>(null);
+  const edited = editing === null ? undefined : people.find((p) => personKey(p) === editing);
   if (!names.length)
     return (
       <div className="style-panel">
@@ -54,6 +62,7 @@ export function StylePanel({
     label: string,
     icon: ReactNode,
     text?: string,
+    onContextMenu?: () => void,
   ) => {
     const on = shared(k) === value;
     return (
@@ -67,6 +76,14 @@ export function StylePanel({
         onClick={() => {
           onSet({ [k]: on ? null : value });
         }}
+        onContextMenu={
+          onContextMenu
+            ? (e) => {
+                e.preventDefault();
+                onContextMenu();
+              }
+            : undefined
+        }
       >
         {icon}
         {text ? <span>{text}</span> : null}
@@ -81,7 +98,17 @@ export function StylePanel({
       <h3>Person</h3>
       <div className="style-row" role="group" aria-label="Person">
         {people.map((p) =>
-          choice("owner", personKey(p), p.name, <IconMark icon={p.icon} title={p.name} />),
+          choice(
+            "owner",
+            personKey(p),
+            p.name,
+            <IconMark icon={p.icon} title={p.name} />,
+            undefined,
+            () => {
+              setAdding(false);
+              setEditing(personKey(p));
+            },
+          ),
         )}
         <button
           type="button"
@@ -90,6 +117,7 @@ export function StylePanel({
           aria-label="Add someone"
           title="Add someone"
           onClick={() => {
+            setEditing(null);
             setAdding((a) => !a);
           }}
         >
@@ -106,6 +134,21 @@ export function StylePanel({
           }}
           onCancel={() => {
             setAdding(false);
+          }}
+        />
+      ) : null}
+      {edited ? (
+        <ChangeIcon
+          key={editing}
+          name={edited.name}
+          icon={edited.icon}
+          taken={new Set(people.map((p) => p.icon))}
+          onPick={(icon) => {
+            onIcon(personKey(edited), icon);
+            setEditing(null);
+          }}
+          onCancel={() => {
+            setEditing(null);
           }}
         />
       ) : null}

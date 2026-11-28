@@ -211,3 +211,55 @@ export function AddPerson({
     </div>
   );
 }
+
+/**
+ * Changing the icon of someone already in the list (owners): the Style tab
+ * opens it on a right-click of their person. A click on an icon keeps it;
+ * Escape leaves theirs as it was. Icons other people have are dimmed.
+ */
+export function ChangeIcon({
+  name,
+  icon: now,
+  taken,
+  onPick,
+  onCancel,
+}: {
+  name: string;
+  icon: PersonIcon;
+  taken: ReadonlySet<PersonIcon>;
+  onPick: (icon: PersonIcon) => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      className="map-owner-add"
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") onCancel();
+      }}
+    >
+      <h4>{name}’s icon</h4>
+      <div className="map-owner-icons" role="radiogroup" aria-label={`${name}’s icon`}>
+        {PERSON_ICONS.map((i) => (
+          <button
+            key={i}
+            type="button"
+            role="radio"
+            aria-checked={now === i}
+            aria-label={ICON_LOOK[i].label}
+            title={ICON_LOOK[i].label}
+            className={taken.has(i) && i !== now ? "taken" : ""}
+            autoFocus={now === i}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (i === now) onCancel();
+              else onPick(i);
+            }}
+          >
+            <IconMark icon={i} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
