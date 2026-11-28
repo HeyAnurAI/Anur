@@ -426,6 +426,7 @@ const FeatureFlagsSchema = z.object({
   links: z.boolean(),
   history: z.boolean(),
   actions: z.boolean(),
+  linear: z.boolean(),
 });
 
 /** Where an update stands; "off" in Anur Dev, which doesn't update itself. */
@@ -1211,7 +1212,9 @@ export const ipcContract = {
   },
   /** Turn one switchable Core feature on or off; every window hears it. */
   "features:set": {
-    request: z.object({ id: z.enum(["links", "history", "actions"]), on: z.boolean() }).strict(),
+    request: z
+      .object({ id: z.enum(["links", "history", "actions", "linear"]), on: z.boolean() })
+      .strict(),
     response: FeatureFlagsSchema,
   },
   /** Where updates stand, the running version, and whether they install by themselves. */

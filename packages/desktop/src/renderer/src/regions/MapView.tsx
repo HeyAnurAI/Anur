@@ -324,15 +324,27 @@ export function MapView({
   const [marks, setMarks] = useState<Record<string, Marks> | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   /** The Mac's Linear connection and the issues boxes here are linked to. */
-  const linear = useLinear(Object.values(marks ?? {}).flatMap((m) => (m.linear ? [m.linear] : [])));
+  const linear = useLinear(
+    Object.values(marks ?? {}).flatMap((m) => (m.linear ? [m.linear] : [])),
+    features.linear,
+  );
   /** The box whose Linear card is open, by section ID. */
   const [linearOpen, setLinearOpen] = useState<string | null>(null);
-  /** Marks as drawn: a linked box's status is its issue's, once Linear has answered. */
+  /**
+   * Marks as drawn: a linked box's status is its issue's, once Linear has
+   * answered. With Linear off in Core plugins, links are kept but not drawn.
+   */
   const marksShown = useMemo(() => {
     if (!marks) return marks;
     let changed = false;
     const out: Record<string, Marks> = {};
     for (const [id, m] of Object.entries(marks)) {
+      if (m.linear && !features.linear) {
+        const { linear: _hidden, ...rest } = m;
+        out[id] = rest;
+        changed = true;
+        continue;
+      }
       const st = m.linear ? linear.statusOf(m.linear) : null;
       if (st && st !== m.status) {
         out[id] = { ...m, status: st };
@@ -341,7 +353,7 @@ export function MapView({
     }
     return changed ? out : marks;
     // statusOf reads linear.issues.
-  }, [marks, linear.issues]);
+  }, [marks, linear.issues, features.linear]);
   /** A mark's picker, open beside a box: status or owner. */
   const [markPick, setMarkPick] = useState<{
     kind: "status" | "owner" | "priority";
@@ -412,7 +424,7 @@ export function MapView({
   /** One change to the marks of one box or several, as one step for ⌘Z. */
   const setMarksOn = (ids: readonly string[], patch: MarkPatch) => {
     // A linked box's status is its issue's: Linear is told even when the kept mark already says so.
-    if (patch.status)
+    if (patch.status && features.linear)
       for (const id of ids) {
         const issue = linearIssueId(marksNow.current?.[id]?.linear);
         if (issue && linear.statusOf(marksNow.current?.[id]?.linear) !== patch.status)
@@ -1984,6 +1996,8 @@ export function MapView({
   /** A box's right-click menu (mock: Rename, Add, Status, Owner, Copy link, Delete). */
   /** A box's Linear items: open or unlink its issue, or make one, or connect Linear first. */
   const linearItems = (url: string | undefined): MenuEntry[] => {
+    // Linear off in Core plugins: nothing of it on the map.
+    if (!features.linear) return [];
     const s = linear.state;
     if (url) {
       const issue = linearIssueId(url) ?? "issue";
@@ -3335,7 +3349,7 @@ export function MapView({
                       </button>
                     ) : null}
                     <span className="map-box-name">{markedName(b)}</span>
-                    {b.marks?.linear && b.side !== 0 ? (
+                    {features.linear && b.marks?.linear && b.side !== 0 ? (
                       <LinearTag
                         url={b.marks.linear}
                         open={linearOpen === b.id}
@@ -3349,7 +3363,7 @@ export function MapView({
                         }}
                       />
                     ) : null}
-                    {linearOpen === b.id && b.marks?.linear ? (
+                    {features.linear && linearOpen === b.id && b.marks?.linear ? (
                       <LinearCard
                         url={b.marks.linear}
                         issue={linear.issues.get(linearIssueId(b.marks.linear) ?? "")}

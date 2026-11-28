@@ -33,39 +33,65 @@ function askState() {
   void anur.call("linear:state", {}).then(publish);
 }
 
+/** Linear's sign-in in the browser; every map and Settings hear how it went. */
+export async function connectLinear(): Promise<LinearState> {
+  const s = await anur.call("linear:connect", {});
+  publish(s);
+  return s;
+}
+
+/** Signs this Mac out of Linear; linked boxes keep their numbers. */
+export async function disconnectLinear(): Promise<void> {
+  await anur.call("linear:disconnect", {});
+  askState();
+}
+
+/** The Mac's Linear connection, asked for when `on` (the Linear switch in Core plugins). */
+export function useLinearState(on: boolean): LinearState | null {
+  const [state, setState] = useState<LinearState | null>(shared);
+  useEffect(() => {
+    if (!on) return;
+    listeners.add(setState);
+    if (!shared) askState();
+    else setState(shared);
+    return () => {
+      listeners.delete(setState);
+    };
+  }, [on]);
+  return on ? state : null;
+}
+
 /**
  * The Mac's Linear connection, and the issues linked on this map by number,
  * read on open, every five minutes and when the window comes forward.
  */
-export function useLinear(urls: readonly string[]) {
-  const [state, setState] = useState<LinearState | null>(shared);
+export function useLinear(urls: readonly string[], on: boolean) {
+  const state = useLinearState(on);
   const [issues, setIssues] = useState<ReadonlyMap<string, LinearIssue>>(new Map());
   const [read, setRead] = useState(false);
   const ids = [...new Set(urls.map(linearIssueId).filter((x): x is string => x !== null))].sort();
   const key = ids.join(",");
 
   useEffect(() => {
-    listeners.add(setState);
-    if (!shared) askState();
+    if (!on) return;
     const back = () => {
       if (shared?.ready && !shared.connected) askState();
     };
     window.addEventListener("focus", back);
     return () => {
-      listeners.delete(setState);
       window.removeEventListener("focus", back);
     };
-  }, []);
+  }, [on]);
 
   const reread = useCallback(() => {
-    const want = key ? key.split(",") : [];
+    const want = key && on ? key.split(",") : [];
     if (!want.length) return;
     void anur.call("linear:issues", { ids: want }).then((r) => {
       setIssues(new Map(r.issues.map((i) => [i.id, i])));
       setRead(r.connected);
       if (!r.connected && shared?.connected) publish({ ...shared, connected: false });
     });
-  }, [key]);
+  }, [key, on]);
 
   useEffect(() => {
     reread();
@@ -78,8 +104,7 @@ export function useLinear(urls: readonly string[]) {
   }, [reread]);
 
   const connect = useCallback(async () => {
-    const s = await anur.call("linear:connect", {});
-    publish(s);
+    const s = await connectLinear();
     if (s.connected) reread();
     return s;
   }, [reread]);
@@ -116,6 +141,7 @@ export function useLinear(urls: readonly string[]) {
 
   /** Each linked issue's status by its address, for boxes whose issue was read. */
   const statusOf = (url: string | undefined): SectionStatus | null => {
+    if (!on) return null;
     const id = linearIssueId(url);
     return id ? (issues.get(id)?.status ?? null) : null;
   };
