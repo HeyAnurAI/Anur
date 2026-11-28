@@ -3895,19 +3895,9 @@ export class Threads {
     const a = (args ?? {}) as Record<string, unknown>;
     const marks = marksFrom(a);
     if ("error" in marks) return marks;
-    const given = typeof a.doc === "string" && a.doc.trim() ? a.doc.trim() : live.rel;
-    // A path in the folder or in the working copies, a full path, or a name without .md.
-    let rel = given;
-    for (const base of [this.copiesOf(thread), this.d.folder])
-      if (path.isAbsolute(rel) && rel.startsWith(base + path.sep)) rel = path.relative(base, rel);
-    rel = rel.replace(/^\.?\//, "");
-    if (!/\.md$/i.test(rel)) rel += ".md";
-    if (path.isAbsolute(rel) || rel.split("/").some((p) => p === ".." || p.startsWith(".")))
-      return { error: `${given} isn't a doc in this folder.` };
-    const text =
-      rel === live.rel
-        ? live.docText
-        : await readFile(path.join(this.d.folder, rel), "utf8").catch(() => null);
+    const doc = await this.docFor(thread, live, a.doc);
+    if ("error" in doc) return doc;
+    const { rel, text } = doc;
     if (text === null) {
       const copy = await readFile(path.join(this.copiesOf(thread), rel), "utf8").catch(() => null);
       if (copy === null || !live.turn) return { error: `There's no doc ${rel} in this folder.` };
@@ -3923,6 +3913,46 @@ export class Threads {
         marks.some((m) => m.owner),
       );
     return r.done ? { text: [r.done, r.missing].filter(Boolean).join(" ") } : { error: r.missing };
+  }
+
+  /**
+   * The doc a thread's tool names: a path in the folder or in its working
+   * copies, a full path, or a name without .md; its own doc when none. Its
+   * text as the folder has it (its own doc as the page has it), or null when
+   * it's only in the working copies.
+   */
+  private async docFor(
+    thread: string,
+    live: Live,
+    named: unknown,
+  ): Promise<{ rel: string; text: string | null } | { error: string }> {
+    const given = typeof named === "string" && named.trim() ? named.trim() : live.rel;
+    let rel = given;
+    for (const base of [this.copiesOf(thread), this.d.folder])
+      if (path.isAbsolute(rel) && rel.startsWith(base + path.sep)) rel = path.relative(base, rel);
+    rel = rel.replace(/^\.?\//, "");
+    if (!/\.md$/i.test(rel)) rel += ".md";
+    if (path.isAbsolute(rel) || rel.split("/").some((p) => p === ".." || p.startsWith(".")))
+      return { error: `${given} isn't a doc in this folder.` };
+    const text =
+      rel === live.rel
+        ? live.docText
+        : await readFile(path.join(this.d.folder, rel), "utf8").catch(() => null);
+    return { rel, text };
+  }
+
+  /** anur_outline from a thread's agent: a doc's headings, with each one's owner, status and priority. */
+  private async outlineTool(thread: string, args: unknown): Promise<ToolAnswer> {
+    const live = this.live.get(thread);
+    if (!live) return { error: "This thread isn't open in Anur right now." };
+    const doc = await this.docFor(thread, live, (args as { doc?: unknown } | null)?.doc);
+    if ("error" in doc) return doc;
+    if (doc.text === null)
+      return {
+        error: `${doc.rel} isn't in the folder yet: a doc you make lands as this reply ends.`,
+      };
+    const out = await this.outlineOf(doc.rel, doc.text);
+    return out ? { text: out } : { error: `${doc.rel} couldn't be read as sections.` };
   }
 
   /** The marks held for docs a turn made, set now they're in the folder. */
@@ -4000,6 +4030,7 @@ export class Threads {
     if (tool === "anur_report_check") return this.reportCheckTool(thread, args);
     if (tool === "anur_read_input") return this.readInputTool(thread, args);
     if (tool === "anur_set_mark") return this.markTool(thread, args);
+    if (tool === "anur_outline") return this.outlineTool(thread, args);
     if (tool === "anur_links") return this.linksTool(thread, args);
     if (tool === "anur_propose_finding") return this.proposeFindingTool(thread, args);
     if (tool === "anur_note_decision") return this.noteDecisionTool(thread, args);

@@ -355,6 +355,16 @@ const TOOLS = [
     },
   },
   {
+    name: "anur_outline",
+    description:
+      "A doc's headings, as a tree, each with its section ID, how many chats it has in Anur, and its owner, status and priority when set: read it to answer who owns what, or before changing marks. This doc unless you name another in the folder.",
+    inputSchema: {
+      type: "object",
+      properties: { doc: docArg },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "anur_set_mark",
     description:
       "Set sections' status, owner or priority, as the map shows them as icons on each box: every section you're marking in one call. When the person says who owns a part, set it here as its owner, never as a colored dot or name in the heading. Works on this doc, another doc in the folder, or a doc you're making in this reply: its marks are set when the doc lands, as this reply ends. Not the doc's title.",

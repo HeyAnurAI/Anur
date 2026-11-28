@@ -530,6 +530,8 @@ describe("Threads", () => {
     })) as { text?: string };
     expect(now.text).toContain('Marked "Plan > Risks" in plan.md.');
     expect(changed).toEqual([["plan.md", true]]);
+    const read = (await tool(r.thread.id, "anur_outline", {})) as { text?: string };
+    expect(read.text).toMatch(/Risks \[[^\]]*owner: Priyanka/);
     expect(await t.outlineOf("plan.md", DOC)).toContain("Risks [");
     expect(await t.outlineOf("plan.md", DOC)).toMatch(/Risks \[[^\]]*owner: Priyanka/);
     // A doc the agent makes this turn is only in its working copy until the turn ends.
@@ -541,6 +543,10 @@ describe("Threads", () => {
       marks: [{ section: "Customers", owner: "Duy", status: "in_progress" }],
     })) as { text?: string };
     expect(later.text).toMatch(/Sprint\.md is new.*as this reply ends/);
+    const notYet = (await tool(r.thread.id, "anur_outline", { doc: "Sprint" })) as {
+      error?: string;
+    };
+    expect(notYet.error).toMatch(/isn't in the folder yet/);
     await reply(r.thread.id, "Made the map.");
     const landed = await readFile(path.join(folder, "Sprint.md"), "utf8");
     expect(await t.outlineOf("Sprint.md", landed)).toMatch(
