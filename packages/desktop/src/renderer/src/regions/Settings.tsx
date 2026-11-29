@@ -12,6 +12,7 @@ import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font
 import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
 import { type MapStyle, loadMapStyle, saveMapStyle } from "./map-style-pref.ts";
 import { loadStyleTab, saveStyleTab } from "./style-tab-pref.ts";
+import { loadDevMode, saveDevMode } from "./dev-mode-pref.ts";
 import { type MapBackground, loadMapBackground, saveMapBackground } from "./map-background-pref.ts";
 
 /**
@@ -768,6 +769,7 @@ export function Settings({
   const [pageFont, setPageFont] = useState<PageFont>(() => loadPageFont(window.localStorage));
   const [mapStyle, setMapStyle] = useState<MapStyle>(() => loadMapStyle(window.localStorage));
   const [styleTab, setStyleTab] = useState(() => loadStyleTab(window.localStorage));
+  const [devMode, setDevMode] = useState(() => loadDevMode(window.localStorage));
   const [mapBackground, setMapBackground] = useState<MapBackground>(() =>
     loadMapBackground(window.localStorage),
   );
@@ -884,6 +886,19 @@ export function Settings({
                 disabled={!main || main.commitAnur === null || folder?.mode !== "writable"}
                 onChange={(on) => {
                   change({ commitAnur: on });
+                }}
+              />
+            </Row>
+            <Row
+              title="Dev mode"
+              detail="Adds a button at the top of each chat that copies its session info, to paste into Claude when something goes wrong."
+            >
+              <Switch
+                on={devMode}
+                label="Dev mode"
+                onChange={(on) => {
+                  setDevMode(on);
+                  saveDevMode(window.localStorage, on);
                 }}
               />
             </Row>

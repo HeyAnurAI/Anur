@@ -1566,6 +1566,24 @@ const handlers: { [C in Channel]: Handler<C> } = {
     usage?.track(name, (props ?? {}) as never);
     return {};
   },
+  "thread:session-info": async ({ thread, path: rel }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    const dev = devVersion();
+    const info: Record<string, string> = {
+      App: dev
+        ? `${app.getName()} ${String(dev.count)} on ${dev.branch} (${dev.commit})`
+        : `${app.getName()} ${app.getVersion()}`,
+      Folder: folder?.path ?? "none open",
+      ...(rel ? { Page: rel } : {}),
+      ...((t ? await t.sessionInfo(thread) : null) ?? { Chat: `${thread} (not found)` }),
+      Log: logFile,
+    };
+    const text = ["Anur session info", ...Object.entries(info).map(([k, v]) => `${k}: ${v}`)].join(
+      "\n",
+    );
+    return { text };
+  },
   "thread:rename": async ({ thread, path: rel, text, title }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
