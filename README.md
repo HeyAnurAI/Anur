@@ -16,12 +16,12 @@ Work follows the build tasks, group by group:
 
 ## Where the design lives
 
-The PRD, the mocks and the low-level design are in the AnurObsidian vault, under `raw/Anur Brainstorming Product/`:
+The PRD and the low-level design are in the AnurObsidian vault, under `raw-agent/anur brainstorming product/`; the mocks are under `raw-human/anur brainstorming product/mocks/`:
 
 - `PRD v0 - Anur Brainstorming Product.md`
-- `Design/- Index Design.md`, then the pages it lists
-- `Design/Design - Build Tasks.md` for the order of work
-- `Design/Design - Spike Results.md` for what group 0 proved
+- `design/- Index Design.md`, then the pages it lists
+- `design/Design - Build Tasks.md` for the order of work
+- `design/Design - Spike Results.md` for what group 0 proved
 
 ## Repo
 
