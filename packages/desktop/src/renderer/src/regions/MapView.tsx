@@ -5,9 +5,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { StylePanel } from "./StylePanel.tsx";
 import {
+  DEEPEST_HEADING,
   FOLDER_DOC,
+  cleanAddress,
+  linkRemoval,
   MARK_KEYS,
+  linkMarkdown,
   samePath,
+  webLinks,
   type MarkKey,
   type PersonIcon,
   type SectionNode,
@@ -69,7 +74,9 @@ import "../editor/drawings/assets.ts";
 import { EditorView } from "@codemirror/view";
 import { asOneStep, changeMap, type MapStep } from "../editor/map-history.ts";
 import { SectionEditor } from "../editor/section-editor.tsx";
-import type { ClickedLink } from "../editor/link-click.ts";
+import { webAddress, type ClickedLink } from "../editor/link-click.ts";
+import { appendToSection, sectionNow } from "../editor/section-range.ts";
+import { LinkDialog, LinkMark } from "./BoxLink.tsx";
 import { Markdown, bodyOf } from "./Markdown.tsx";
 import { EXECUTE_TIP, FACT_TIP, PURPOSE, ThreadName } from "./ThreadList.tsx";
 import { runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
@@ -646,6 +653,107 @@ export function MapView({
     peekHeld.current = false;
     setPeek(null);
   };
+  /** ⌥⌘K or the box's menu: the link dialog for a box, by index. */
+  const [linkAsk, setLinkAsk] = useState<{ index: number; label: string; url: string } | null>(
+    null,
+  );
+  /** A box as the page has it now, with its link: the last one in its own text. */
+  const boxOnPage = (index: number) => {
+    const main = page();
+    const s = tree.sections[index];
+    const node = main && s ? sectionNow(main.state, docPath.split("/").pop() ?? docPath, s) : null;
+    if (!main || !node) return null;
+    const from = node.headingRange?.to ?? node.ownRange.from;
+    const link = webLinks(main.state.doc.sliceString(from, node.ownRange.to)).at(-1);
+    return {
+      main,
+      node,
+      link: link ? { ...link, from: from + link.from, to: from + link.to } : null,
+    };
+  };
+  const askLink = (index: number) => {
+    if (!writable) return;
+    const at = boxOnPage(index);
+    const link = at?.link;
+    closeCard();
+    // A new link is named Hyperlink 1, 2, … by how many the doc has, until it's renamed.
+    const next = `Hyperlink ${String(webLinks(at?.main.state.doc.toString() ?? "").length + 1)}`;
+    setLinkAsk({
+      index,
+      // A link written with no description shows its URL as one: the field stays empty.
+      label: link ? (link.label !== link.url ? link.label : "") : next,
+      url: link?.url ?? "",
+    });
+  };
+  /** ⌥⌘K: the picked box's link, wherever the focus is but a text field. Miro's key; ⌘K stays search. */
+  const linkKey = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  linkKey.current = (e) => {
+    // By the key's place: ⌥ turns K into another letter on a Mac.
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || !e.altKey || e.code !== "KeyK") return;
+    const el = e.target instanceof Element ? e.target : null;
+    if (
+      !writable ||
+      linkAsk ||
+      !tree.sections[selected] ||
+      // The map is hidden behind the page.
+      !host.current?.offsetParent ||
+      el?.closest("input, textarea, select, [contenteditable]")
+    )
+      return;
+    e.preventDefault();
+    askLink(selected);
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      linkKey.current(e);
+    };
+    window.addEventListener("keydown", on);
+    return () => {
+      window.removeEventListener("keydown", on);
+    };
+  }, []);
+  /** Yes: the link goes into the box's text, in place of the one it had. */
+  const putLink = (index: number, label: string, url: string) => {
+    setLinkAsk(null);
+    host.current?.focus();
+    const at = boxOnPage(index);
+    if (!at) return;
+    noteAction(at.link ? "Edit link" : "Add link");
+    const md = linkMarkdown(label, webAddress(cleanAddress(url)));
+    if (at.link)
+      at.main.dispatch({
+        changes: { from: at.link.from, to: at.link.to, insert: md },
+        userEvent: "input.link",
+      });
+    else {
+      const end = at.node.ownRange.to;
+      const doc = at.main.state.doc;
+      // A bullet, or the doc's last section, as a reply is added.
+      if (at.node.level > DEEPEST_HEADING || end >= doc.length) {
+        appendToSection(at.main, at.node, md);
+        return;
+      }
+      // Its own paragraph, with a blank line before the next heading.
+      const before = doc.sliceString(Math.max(0, end - 2), end);
+      const lead = before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+      at.main.dispatch({
+        changes: { from: end, insert: `${lead}${md}\n\n` },
+        userEvent: "input.link",
+      });
+    }
+  };
+  /** Remove link: the box's link leaves its text, with the line it had. */
+  const dropLink = (index: number) => {
+    setLinkAsk(null);
+    host.current?.focus();
+    const at = boxOnPage(index);
+    if (!at?.link) return;
+    noteAction("Remove link");
+    at.main.dispatch({
+      changes: linkRemoval(at.main.state.doc.toString(), at.link.from, at.link.to),
+      userEvent: "delete.link",
+    });
+  };
   /** The section whose text is being typed in its hover card, by keyOf: the card stays put. */
   const [editing, setEditing] = useState<string | null>(null);
   const editingNow = useRef(editing);
@@ -656,6 +764,14 @@ export function MapView({
     if (editingNow.current || peekHeld.current) return;
     if (target.closest(".map-peek")) {
       window.clearTimeout(peekClose.current);
+      return;
+    }
+    // A box's link mark shows its own card, never the box's text.
+    if (target.closest(".map-weblink")) {
+      peekWant.current = null;
+      window.clearTimeout(peekTimer.current);
+      window.clearTimeout(peekClose.current);
+      setPeek(null);
       return;
     }
     const i = target.closest<HTMLElement>("[data-peek]")?.dataset.peek ?? null;
@@ -1943,6 +2059,12 @@ export function MapView({
         ? [
             { id: "rename", label: "Rename", key: "CmdOrCtrl+Enter" },
             { id: "describe", label: "Description", key: "CmdOrCtrl+I" },
+            {
+              id: "link",
+              label: b.webLinks ? "Edit link…" : "Add link…",
+              key: "Alt+CmdOrCtrl+K",
+            },
+            ...(b.webLinks ? [{ id: "unlink", label: "Remove link" }] : []),
             { id: "under", label: "Add under", key: "Tab" },
             ...(title ? [] : [{ id: "beside", label: "Add beside", key: "Enter" }]),
             { separator: true as const },
@@ -1985,6 +2107,8 @@ export function MapView({
         host.current?.focus();
       } else if (picked === "rename") setRenaming(b.index);
       else if (picked === "describe") showCard(b.index);
+      else if (picked === "link") askLink(b.index);
+      else if (picked === "unlink") dropLink(b.index);
       else if (picked === "under" || picked === "beside")
         addFrom(picked === "under" ? "Tab" : "Enter", b.index);
       else if (picked === "copy-link") {
@@ -3196,6 +3320,14 @@ export function MapView({
                       </button>
                     ) : null}
                     <span className="map-box-name">{markedName(b)}</span>
+                    {b.webLinks ? (
+                      <LinkMark
+                        links={b.webLinks}
+                        onOpen={(url) => {
+                          void anur.call("link:open-external", { url });
+                        }}
+                      />
+                    ) : null}
                     {find?.hits.get(b.index) === "text" && b.kind === "section" ? (
                       <span className="map-find-tag">in its text</span>
                     ) : null}
@@ -3750,6 +3882,29 @@ export function MapView({
         ) : null}
         <span className="map-zoom quiet">{Math.round(v.z * 100)}%</span>
       </div>
+      {linkAsk
+        ? createPortal(
+            <LinkDialog
+              label={linkAsk.label}
+              url={linkAsk.url}
+              onYes={(label, url) => {
+                putLink(linkAsk.index, label, url);
+              }}
+              onRemove={
+                linkAsk.url
+                  ? () => {
+                      dropLink(linkAsk.index);
+                    }
+                  : null
+              }
+              onCancel={() => {
+                setLinkAsk(null);
+                host.current?.focus();
+              }}
+            />,
+            document.body,
+          )
+        : null}
       {styleSlot && marks !== null && writable
         ? createPortal(
             <StylePanel

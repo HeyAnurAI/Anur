@@ -8,6 +8,7 @@ import {
   mindLayout,
   resolveWiki,
   samePath,
+  webLinks,
   withoutHeading,
   type MapNode,
   type SectionTree,
@@ -79,6 +80,8 @@ export type Box = {
   status?: BoxStatus | null;
   /** A section's links to other docs (8.6), shown as one badge with a list. */
   outLinks?: { doc: string | null; heading: string | null; label: string }[];
+  /** Links to outside addresses in a section's own text, shown as one mark with a card on hover. */
+  webLinks?: { label: string; url: string }[];
   /** Moved off the layout by a drag: its lines go back to curves. */
   shifted?: boolean;
   /** A heading below the first level: text on its line, not a box. */
@@ -136,6 +139,8 @@ export const OWNER_ROOM = 22 + 8;
 export const STATUS_ROOM = 16 + 8;
 /** A priority flag, left of a heading's name with its owner and status, with the head's 8px gap. */
 export const LOOK_ROOM = 16 + 8;
+/** A box's link mark, right of its name, with the head's 8px gap. */
+export const LINK_ROOM = 16 + 8;
 /** A section box's name as drawn: measured in the app's font, else about 7.4px a letter. */
 const nameWidth = (heading: string, title: boolean) => {
   const guess = Math.round(heading.length * (title ? 8.8 : 7.4));
@@ -273,6 +278,9 @@ export function mapBoxes({
 }: MapInput): Box[] {
   const nodes: MapNode[] = [];
   const info = new Map<string, Omit<Box, "x" | "y" | "w" | "h" | "side">>();
+  let read: string | null = null;
+  /** The doc's text, read once however many sections ask. */
+  const text = () => (read ??= docText());
   for (const s of tree.sections) {
     const id = idOf(s.index);
     const heading = s.path.at(-1) ?? "";
@@ -383,6 +391,11 @@ export function mapBoxes({
       });
     }
     const own = info.get(id);
+    // Links to outside addresses in its own text: one mark beside its name.
+    const web = webLinks(text().slice(s.headingRange?.to ?? s.ownRange.from, s.ownRange.to)).map(
+      (l) => ({ label: l.label, url: l.url }),
+    );
+    if (own && web.length > 0) own.webLinks = web;
     if (own && outLinks.length > 0) {
       own.outLinks = outLinks;
       // Room for the badge beside the name.
@@ -720,9 +733,11 @@ export function mapBoxes({
     const i = info.get(n.id);
     const m = i?.kind === "section" && n.parent !== null ? marks[n.id] : undefined;
     const ran = runMark(i?.run);
-    if (!i || ((!m || (!m.status && !m.owner && !m.priority)) && !ran)) return n;
+    const linked = !!i?.webLinks;
+    if (!i || ((!m || (!m.status && !m.owner && !m.priority)) && !ran && !linked)) return n;
     if (m) i.marks = m;
     const extra =
+      (linked ? LINK_ROOM : 0) +
       (m?.owner ? OWNER_ROOM : 0) +
       (m?.priority ? LOOK_ROOM : 0) +
       (m?.status ? STATUS_ROOM : 0) +

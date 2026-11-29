@@ -1842,7 +1842,8 @@ export function App() {
         e.preventDefault();
         newDocNow.current("");
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      // ⌥⌘K is the map's: a box's link.
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPaletteOpen((o) => !o);
       }
