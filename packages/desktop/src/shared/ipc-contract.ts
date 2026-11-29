@@ -1257,6 +1257,18 @@ export const ipcContract = {
     request: z.object({ seen: z.boolean() }).strict(),
     response: z.object({ version: z.string(), notes: z.array(z.string()) }).nullable(),
   },
+  /** Anur Dev only (null in the release): the branch and commit it was built from. */
+  "app:dev-version": {
+    request: z.object({}).strict(),
+    response: z
+      .object({
+        count: z.int().nonnegative(),
+        commit: z.string(),
+        subject: z.string(),
+        branch: z.string(),
+      })
+      .nullable(),
+  },
   /** Whether to show the first-run tour: not yet seen on this Mac. */
   "tour:status": {
     request: z.object({}).strict(),
