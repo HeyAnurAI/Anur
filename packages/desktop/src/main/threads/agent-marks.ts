@@ -1,0 +1,78 @@
+import {
+  SECTION_PRIORITIES,
+  SECTION_STATUSES,
+  type SectionPriority,
+  type SectionStatus,
+} from "@anur/core";
+
+/**
+ * Sections' marks from an agent (status, owner, priority), read the same way
+ * for a thread's agent and the person's own terminal.
+ */
+
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+/** One section's marks from an agent, as the map's Style tab sets them: one left out stays, null clears it. */
+export type AgentMark = {
+  section: string;
+  status?: SectionStatus | null;
+  owner?: string | null;
+  priority?: SectionPriority | null;
+};
+
+/**
+ * The marks an agent gave, checked before anything is written: a list, one
+ * row a section, or one section's own, as the tool took them before the list.
+ */
+export function marksFrom(args: Record<string, unknown>): AgentMark[] | { error: string } {
+  const rows: unknown[] = Array.isArray(args.marks)
+    ? args.marks
+    : args.section !== undefined
+      ? [args]
+      : [];
+  if (rows.length === 0)
+    return { error: "Give the marks: one row a section, with its status, owner or priority." };
+  const out: AgentMark[] = [];
+  for (const row of rows) {
+    const r = (row ?? {}) as Record<string, unknown>;
+    const section = str(r.section);
+    if (!section) return { error: "Say which section each mark is for." };
+    const status =
+      r.status === null || r.status === "none"
+        ? null
+        : SECTION_STATUSES.find((x) => x === r.status);
+    if (r.status !== undefined && status === undefined)
+      return { error: `Status is one of none, ${SECTION_STATUSES.join(", ")}.` };
+    const priority =
+      r.priority === null || r.priority === "none"
+        ? null
+        : SECTION_PRIORITIES.find((x) => x === r.priority);
+    if (r.priority !== undefined && priority === undefined)
+      return { error: `Priority is one of none, ${SECTION_PRIORITIES.join(", ")}.` };
+    if (status === undefined && r.owner === undefined && priority === undefined)
+      return { error: `Say a status, an owner or a priority for "${section}".` };
+    out.push({
+      section,
+      ...(status !== undefined ? { status } : {}),
+      ...(r.owner !== undefined ? { owner: str(r.owner) } : {}),
+      ...(priority !== undefined ? { priority } : {}),
+    });
+  }
+  return out;
+}
+
+/** What was marked, and which sections weren't found, for the agent to read. */
+export function markedReport(
+  rel: string,
+  marks: AgentMark[],
+  at: (string[] | null)[],
+): { done: string; missing: string } {
+  const done = at.flatMap((p) => (p ? [`"${p.join(" > ")}"`] : []));
+  const missing = marks.flatMap((m, i) => (at[i] ? [] : [`"${m.section}"`]));
+  return {
+    done: done.length ? `Marked ${done.join(", ")} in ${rel}.` : "",
+    missing: missing.length
+      ? `There's no section ${missing.join(", ")} in ${rel}, or it's the title.`
+      : "",
+  };
+}

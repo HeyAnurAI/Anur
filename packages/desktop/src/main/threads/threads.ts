@@ -3,6 +3,7 @@ import { MapMarks } from "../folder/map-marks.ts";
 import { peopleIn, personKey, setPerson } from "../folder/people.ts";
 import type { SectionPriority, SectionStatus } from "@anur/core";
 import { usedText } from "./used-list.ts";
+import { markedReport, marksFrom, type AgentMark } from "./agent-marks.ts";
 import { SnapshotStore } from "../../vault/snapshot-store.ts";
 import { sameWork } from "./same-work.ts";
 import { classify } from "./inputs.ts";
@@ -186,7 +187,7 @@ export type ThreadDeps = {
   /** A doc's previews changed, so the page shows them again. */
   previewsChanged: (rel: string) => void;
   /** A doc's map marks changed here (an Execute set its box's status), so the map reads them again. */
-  marksChanged?: (rel: string) => void;
+  marksChanged?: (rel: string, people?: boolean) => void;
   /** The agent new threads run on, from settings. */
   defaultAgent: () => AgentId;
   /** Anur's MCP tools: the socket they reach Anur over, and the server program the agent runs (3.12). */
@@ -242,6 +243,8 @@ type Live = {
   merged: Map<string, string>;
   /** Docs this thread made (15.6): each one's undo id, revised in place while it's as made. */
   created?: Map<string, string>;
+  /** Marks for docs it's making this turn, set once they land as the turn ends. */
+  laterMarks?: Map<string, AgentMark[]>;
   /** Pages it made for sections removed while it ran, left out (30.43). */
   skipped?: Set<string>;
   /** The sections this thread's section links to in other docs, for its bundle (group 8). */
@@ -1415,6 +1418,7 @@ export class Threads {
     await this.mergeCopies(thread, live).catch((e: unknown) => {
       console.error("Anur couldn't turn the thread's edits into a preview:", e);
     });
+    await this.setLaterMarks(live);
     live.proposed = ((await this.previews.read(live.doc, thread))?.parts ?? []).map(
       (p) => p.path.at(-1) ?? "the doc",
     );
@@ -3154,9 +3158,11 @@ export class Threads {
       if (owner) {
         const said = owner.toLowerCase();
         people ??= await peopleIn(this.d.folder);
-        const p = people.find(
-          (x) => x.handle?.toLowerCase() === said || x.name.toLowerCase() === said,
-        );
+        // Their handle or full name, else a first name only one person has ("Duy" for Duy Tran).
+        const firsts = people.filter((x) => x.name.toLowerCase().split(/\s+/)[0] === said);
+        const p =
+          people.find((x) => x.handle?.toLowerCase() === said || x.name.toLowerCase() === said) ??
+          (firsts.length === 1 ? firsts[0] : undefined);
         if (p) owner = personKey(p);
         else {
           await setPerson(this.d.folder, this.d.device, owner, null);
@@ -3878,6 +3884,98 @@ export class Threads {
     return this.linksReport(rel, text, typeof a.section === "string" ? a.section : null, own);
   }
 
+  /**
+   * anur_set_mark from a thread's agent: sections' status, owner or priority.
+   * A doc in the folder is marked now; one the agent is making this turn, held
+   * only in its working copy, is marked as it lands when the turn ends.
+   */
+  private async markTool(thread: string, args: unknown): Promise<ToolAnswer> {
+    const live = this.live.get(thread);
+    if (!live) return { error: "This thread isn't open in Anur right now." };
+    const a = (args ?? {}) as Record<string, unknown>;
+    const marks = marksFrom(a);
+    if ("error" in marks) return marks;
+    const doc = await this.docFor(thread, live, a.doc);
+    if ("error" in doc) return doc;
+    const { rel, text } = doc;
+    if (text === null) {
+      const copy = await readFile(path.join(this.copiesOf(thread), rel), "utf8").catch(() => null);
+      if (copy === null || !live.turn) return { error: `There's no doc ${rel} in this folder.` };
+      (live.laterMarks ??= new Map()).set(rel, [...(live.laterMarks.get(rel) ?? []), ...marks]);
+      return {
+        text: `${rel} is new, so its marks are set when it lands in the folder, as this reply ends.`,
+      };
+    }
+    const r = markedReport(rel, marks, await this.marksOf(rel, text, marks));
+    if (r.done)
+      this.d.marksChanged?.(
+        rel,
+        marks.some((m) => m.owner),
+      );
+    return r.done ? { text: [r.done, r.missing].filter(Boolean).join(" ") } : { error: r.missing };
+  }
+
+  /**
+   * The doc a thread's tool names: a path in the folder or in its working
+   * copies, a full path, or a name without .md; its own doc when none. Its
+   * text as the folder has it (its own doc as the page has it), or null when
+   * it's only in the working copies.
+   */
+  private async docFor(
+    thread: string,
+    live: Live,
+    named: unknown,
+  ): Promise<{ rel: string; text: string | null } | { error: string }> {
+    const given = typeof named === "string" && named.trim() ? named.trim() : live.rel;
+    let rel = given;
+    for (const base of [this.copiesOf(thread), this.d.folder])
+      if (path.isAbsolute(rel) && rel.startsWith(base + path.sep)) rel = path.relative(base, rel);
+    rel = rel.replace(/^\.?\//, "");
+    if (!/\.md$/i.test(rel)) rel += ".md";
+    if (path.isAbsolute(rel) || rel.split("/").some((p) => p === ".." || p.startsWith(".")))
+      return { error: `${given} isn't a doc in this folder.` };
+    const text =
+      rel === live.rel
+        ? live.docText
+        : await readFile(path.join(this.d.folder, rel), "utf8").catch(() => null);
+    return { rel, text };
+  }
+
+  /** anur_outline from a thread's agent: a doc's headings, with each one's owner, status and priority. */
+  private async outlineTool(thread: string, args: unknown): Promise<ToolAnswer> {
+    const live = this.live.get(thread);
+    if (!live) return { error: "This thread isn't open in Anur right now." };
+    const doc = await this.docFor(thread, live, (args as { doc?: unknown } | null)?.doc);
+    if ("error" in doc) return doc;
+    if (doc.text === null)
+      return {
+        error: `${doc.rel} isn't in the folder yet: a doc you make lands as this reply ends.`,
+      };
+    const out = await this.outlineOf(doc.rel, doc.text);
+    return out ? { text: out } : { error: `${doc.rel} couldn't be read as sections.` };
+  }
+
+  /** The marks held for docs a turn made, set now they're in the folder. */
+  private async setLaterMarks(live: Live): Promise<void> {
+    const later = live.laterMarks;
+    delete live.laterMarks;
+    for (const [rel, marks] of later ?? []) {
+      try {
+        const text = await readFile(path.join(this.d.folder, rel), "utf8").catch(() => null);
+        if (text === null) continue;
+        const r = markedReport(rel, marks, await this.marksOf(rel, text, marks));
+        if (r.missing) console.error(`Anur couldn't mark every section: ${r.missing}`);
+        if (r.done)
+          this.d.marksChanged?.(
+            rel,
+            marks.some((m) => m.owner),
+          );
+      } catch (e: unknown) {
+        console.error(`Anur couldn't set the marks on ${rel}:`, e);
+      }
+    }
+  }
+
   /** anur_search_sections (12.6), for a thread or a terminal: sections with every word. */
   async searchSectionsReport(words: string): Promise<ToolAnswer> {
     const folder = this.d.folderState?.() ?? null;
@@ -3931,6 +4029,8 @@ export class Threads {
     if (tool === "anur_plugin_action") return this.pluginActionTool(args);
     if (tool === "anur_report_check") return this.reportCheckTool(thread, args);
     if (tool === "anur_read_input") return this.readInputTool(thread, args);
+    if (tool === "anur_set_mark") return this.markTool(thread, args);
+    if (tool === "anur_outline") return this.outlineTool(thread, args);
     if (tool === "anur_links") return this.linksTool(thread, args);
     if (tool === "anur_propose_finding") return this.proposeFindingTool(thread, args);
     if (tool === "anur_note_decision") return this.noteDecisionTool(thread, args);

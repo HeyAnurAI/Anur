@@ -18,6 +18,52 @@ import { createInterface } from "node:readline";
 
 type Rpc = { jsonrpc: "2.0"; id?: number | string | null; method?: string; params?: unknown };
 
+const docArg = {
+  type: "string",
+  description:
+    'The doc\'s path in the folder open in Anur, such as "plans/launch.md", or its full path, or its name.',
+};
+const sectionArg = {
+  type: "string",
+  description:
+    'The section\'s heading, such as "Retry timing", its path from the title, such as "Plan > Retry timing", or its ID from anur_outline.',
+};
+
+/**
+ * Sections' marks, as the map's Style tab sets them: one row a section, so a
+ * whole map is marked in one call, by anur_set_mark or as anur_create_doc makes it.
+ */
+const marksArg = (section: object, description: string) => ({
+  type: "array",
+  description,
+  minItems: 1,
+  maxItems: 200,
+  items: {
+    type: "object",
+    properties: {
+      section,
+      status: {
+        type: "string",
+        enum: ["none", "pending", "in_progress", "done", "blocked", "cancelled"],
+        description: "The section's status; none clears it.",
+      },
+      owner: {
+        type: "string",
+        description:
+          "The person's handle or name, as the doc's owner property and anur_outline use them; someone new is added by that name, and Anur gives them an icon. An empty string clears it.",
+      },
+      priority: {
+        type: "string",
+        enum: ["none", "one-thing", "high", "medium", "low"],
+        description:
+          "The section's priority, shown as a flag; none clears it. one-thing is the one that matters most.",
+      },
+    },
+    required: ["section"],
+    additionalProperties: false,
+  },
+});
+
 const TOOLS = [
   {
     name: "anur_search_sections",
@@ -309,6 +355,33 @@ const TOOLS = [
     },
   },
   {
+    name: "anur_outline",
+    description:
+      "A doc's headings, as a tree, each with its section ID, how many chats it has in Anur, and its owner, status and priority when set: read it to answer who owns what, or before changing marks. This doc unless you name another in the folder.",
+    inputSchema: {
+      type: "object",
+      properties: { doc: docArg },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "anur_set_mark",
+    description:
+      "Set sections' status, owner or priority, as the map shows them as icons on each box: every section you're marking in one call. When the person says who owns a part, set it here as its owner, never as a colored dot or name in the heading. Works on this doc, another doc in the folder, or a doc you're making in this reply: its marks are set when the doc lands, as this reply ends. Not the doc's title.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        doc: docArg,
+        marks: marksArg(
+          sectionArg,
+          "One row for each section to mark. A mark left out of a row stays as it is.",
+        ),
+      },
+      required: ["doc", "marks"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "anur_list_inputs",
     description:
       "List the inputs earlier threads on this section, or the sections above it, picked up: files, other docs, command output, fetch answers, other servers' results. Each has an ID for anur_read_input.",
@@ -375,52 +448,6 @@ function reach(): { socket: string; token: string } | null {
     return null;
   }
 }
-
-const docArg = {
-  type: "string",
-  description:
-    'The doc\'s path in the folder open in Anur, such as "plans/launch.md", or its full path, or its name.',
-};
-const sectionArg = {
-  type: "string",
-  description:
-    'The section\'s heading, such as "Retry timing", its path from the title, such as "Plan > Retry timing", or its ID from anur_outline.',
-};
-
-/**
- * Sections' marks, as the map's Style tab sets them: one row a section, so a
- * whole map is marked in one call, by anur_set_mark or as anur_create_doc makes it.
- */
-const marksArg = (section: object, description: string) => ({
-  type: "array",
-  description,
-  minItems: 1,
-  maxItems: 200,
-  items: {
-    type: "object",
-    properties: {
-      section,
-      status: {
-        type: "string",
-        enum: ["none", "pending", "in_progress", "done", "blocked", "cancelled"],
-        description: "The section's status; none clears it.",
-      },
-      owner: {
-        type: "string",
-        description:
-          "The person's handle or name, as the doc's owner property and anur_outline use them; someone new is added by that name, and Anur gives them an icon. An empty string clears it.",
-      },
-      priority: {
-        type: "string",
-        enum: ["none", "one-thing", "high", "medium", "low"],
-        description:
-          "The section's priority, shown as a flag; none clears it. one-thing is the one that matters most.",
-      },
-    },
-    required: ["section"],
-    additionalProperties: false,
-  },
-});
 
 /** The tools an agent in the person's own terminal gets (6.5 to 6.9). */
 const TERMINAL_TOOLS = [
