@@ -7625,9 +7625,14 @@ body.resizing-rows * {
   align-items: flex-end;
 }
 
+/* One line, as wide as its line (340px at most): a longer name, such as a link, ends in "…"
+   instead of running over the box beside it. The page and renaming show it whole. */
 .map .map-box.textual .map-box-name {
+  min-width: 0;
+  overflow: hidden;
   font-weight: 500;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .map .map-box.textual:hover {
