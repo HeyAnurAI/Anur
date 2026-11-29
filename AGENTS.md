@@ -17,7 +17,7 @@ How people and agents work in this repo. Keep it short; it grows as the build do
 
 ## Source of truth
 
-- The design is in the AnurObsidian vault, `raw/Anur Brainstorming Product/Design/`. Read `- Index Design.md` first, then the page for the part you touch.
+- The design is in the AnurObsidian vault, `raw-agent/anur brainstorming product/design/`. Read `- Index Design.md` first, then the page for the part you touch.
 - Build in the order of `Design - Build Tasks.md`. A group is done only when its named tests pass in CI and someone who didn't build it has run its demo script.
 - If code and design disagree, fix one of them in the same change; never leave them apart.
 
