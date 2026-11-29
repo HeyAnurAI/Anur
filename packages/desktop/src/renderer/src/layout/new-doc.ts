@@ -1,7 +1,7 @@
 /**
- * Where a new doc goes and what it's called (2.26): beside the doc that's
- * open, else at the folder's top; named as typed, else "Untitled", with a
- * number added when a doc already has that name.
+ * Where a new doc goes and what it's called (2.26): in the folder of `near`
+ * when given, else at the folder's top; named as typed, else "Untitled", with
+ * a number added when a doc already has that name.
  */
 export function newDocPath(docs: readonly string[], near: string | null, name = ""): string {
   const dir = near?.includes("/") ? near.slice(0, near.lastIndexOf("/") + 1) : "";

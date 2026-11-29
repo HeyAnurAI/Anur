@@ -509,11 +509,11 @@ export function App() {
     savedViews.current.set(key, saved);
   }, []);
 
-  /** A new doc beside the open one, named as typed or Untitled, opened at once. */
+  /** A new doc at the folder's top, named as typed or Untitled, opened at once. */
   const newDoc = useCallback(
     (name: string) => {
       if (!folder || folder.mode !== "writable") return;
-      const path = newDocPath(folder.docs, selected, name);
+      const path = newDocPath(folder.docs, null, name);
       void anur.call("doc:create", { path }).then((r) => {
         if (r.kind === "created") {
           setFolder(r.folder);
@@ -521,7 +521,7 @@ export function App() {
         } else console.warn("Anur couldn't make the doc:", r.reason);
       });
     },
-    [folder, selected, openDoc],
+    [folder, openDoc],
   );
   /** A doc named on a blank map or page: made, and shown there; on the map, Tab adds a box under it. */
   const [childFor, setChildFor] = useState<string | null>(null);

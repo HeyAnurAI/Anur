@@ -147,6 +147,7 @@ any Claude Code session, any folder
 ## Panels
 
 - The outline sits under the file tree in the left panel, folding away, and marks the section in focus. The right panel is Think alone, with no tabs; History returns inside Think when section history is built.
+- ⌘N and New doc in search make the doc at the folder's top, never beside the open doc: a page that landed in whatever folder was open was hard to find again (Duy, 2026-11-28). New doc on a folder in the file tree still makes it in that folder.
 
 ## Start from your chat (group 6)
 
