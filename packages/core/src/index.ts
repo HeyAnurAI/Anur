@@ -232,6 +232,7 @@ export {
   docsBefore,
   headingKey,
   linkMarkdown,
+  linkRemoval,
   nameOf,
   opensOutside,
   resolveHref,

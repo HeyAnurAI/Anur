@@ -8293,6 +8293,11 @@ body.resizing-rows * {
   color: var(--sheet);
 }
 
+/* Away from Cancel and Yes, on the left. */
+.link-btn.remove {
+  margin-right: auto;
+}
+
 .link-btn:disabled {
   opacity: 0.5;
   cursor: default;

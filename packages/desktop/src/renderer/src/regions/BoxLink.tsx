@@ -59,17 +59,21 @@ export function LinkMark({
 
 /**
  * ⌥⌘K on a box: its link's description and URL. Yes writes it into the box's
- * text; Cancel, Escape or a click outside leaves the box as it was.
+ * text, Remove (on a box that has one) takes it out; Cancel, Escape or a click
+ * outside leaves the box as it was.
  */
 export function LinkDialog({
   label,
   url,
   onYes,
+  onRemove,
   onCancel,
 }: {
   label: string;
   url: string;
   onYes: (label: string, url: string) => void;
+  /** A box that has a link: Remove takes it out. */
+  onRemove: (() => void) | null;
   onCancel: () => void;
 }) {
   const [words, setWords] = useState(label);
@@ -135,6 +139,11 @@ export function LinkDialog({
           />
         </label>
         <div className="link-foot">
+          {onRemove ? (
+            <button type="button" className="link-btn remove" onClick={onRemove}>
+              Remove
+            </button>
+          ) : null}
           <button type="button" className="link-btn" onClick={onCancel}>
             Cancel
           </button>

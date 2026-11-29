@@ -8,6 +8,7 @@ import {
   DEEPEST_HEADING,
   FOLDER_DOC,
   cleanAddress,
+  linkRemoval,
   MARK_KEYS,
   linkMarkdown,
   samePath,
@@ -740,6 +741,18 @@ export function MapView({
         userEvent: "input.link",
       });
     }
+  };
+  /** Remove link: the box's link leaves its text, with the line it had. */
+  const dropLink = (index: number) => {
+    setLinkAsk(null);
+    host.current?.focus();
+    const at = boxOnPage(index);
+    if (!at?.link) return;
+    noteAction("Remove link");
+    at.main.dispatch({
+      changes: linkRemoval(at.main.state.doc.toString(), at.link.from, at.link.to),
+      userEvent: "delete.link",
+    });
   };
   /** The section whose text is being typed in its hover card, by keyOf: the card stays put. */
   const [editing, setEditing] = useState<string | null>(null);
@@ -2051,6 +2064,7 @@ export function MapView({
               label: b.webLinks ? "Edit link…" : "Add link…",
               key: "Alt+CmdOrCtrl+K",
             },
+            ...(b.webLinks ? [{ id: "unlink", label: "Remove link" }] : []),
             { id: "under", label: "Add under", key: "Tab" },
             ...(title ? [] : [{ id: "beside", label: "Add beside", key: "Enter" }]),
             { separator: true as const },
@@ -2094,6 +2108,7 @@ export function MapView({
       } else if (picked === "rename") setRenaming(b.index);
       else if (picked === "describe") showCard(b.index);
       else if (picked === "link") askLink(b.index);
+      else if (picked === "unlink") dropLink(b.index);
       else if (picked === "under" || picked === "beside")
         addFrom(picked === "under" ? "Tab" : "Enter", b.index);
       else if (picked === "copy-link") {
@@ -3875,6 +3890,13 @@ export function MapView({
               onYes={(label, url) => {
                 putLink(linkAsk.index, label, url);
               }}
+              onRemove={
+                linkAsk.url
+                  ? () => {
+                      dropLink(linkAsk.index);
+                    }
+                  : null
+              }
               onCancel={() => {
                 setLinkAsk(null);
                 host.current?.focus();
