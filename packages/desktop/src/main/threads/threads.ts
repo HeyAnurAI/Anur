@@ -1111,7 +1111,8 @@ export class Threads {
     // This device's last session for the thread, if any: sessions live on the machine that ran them.
     // A session on another agent can't be resumed here: the thread is rebuilt on this one
     // from its bundle and chat, which Anur keeps whatever the agent.
-    const session = lines.filter((l) => l.kind === "session" && l.dev === this.d.device).at(-1);
+    const sessions = lines.filter((l) => l.kind === "session");
+    const session = sessions.filter((l) => l.dev === this.d.device).at(-1) ?? sessions.at(-1);
     const resume =
       session?.kind === "session" && agentOfLine(session) === agent ? session.session : null;
     // What became of the edits it proposed last turn (4.6).
@@ -3588,6 +3589,42 @@ export class Threads {
     const live = this.live.get(thread);
     await this.refresh(live?.rel ?? rel, live?.docText ?? text, thread);
     return true;
+  }
+
+  /**
+   * Dev mode: where a thread's pieces live on this Mac, for debugging. The
+   * agent's session is this Mac's last one; Claude Code's transcript is named
+   * only when its file is there.
+   */
+  async sessionInfo(thread: string): Promise<Record<string, string> | null> {
+    const doc = await this.docOfThread(thread);
+    if (!doc) return null;
+    const lines = await this.linesOf(doc, thread);
+    const start = lines.find((l) => l.kind === "thread");
+    const sessions = lines.filter((l) => l.kind === "session");
+    const session = sessions.filter((l) => l.dev === this.d.device).at(-1) ?? sessions.at(-1);
+    const cwd = this.cwdOf(lines);
+    const info: Record<string, string> = {
+      Chat: thread,
+      Title: lines.findLast((l) => l.kind === "renamed")?.title ?? start?.title ?? "",
+      "Doc id": doc,
+      "Chat files": path.join(this.threadsDir(doc), thread),
+      Agent: this.agentOf(thread, lines),
+      "Agent runs in": cwd,
+    };
+    if (session?.kind === "session") {
+      info["Agent session"] =
+        session.dev === this.d.device ? session.session : `${session.session} (on another Mac)`;
+      const config = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude");
+      const transcript = path.join(
+        config,
+        "projects",
+        cwd.replace(/[^a-zA-Z0-9]/g, "-"),
+        `${session.session}.jsonl`,
+      );
+      if (existsSync(transcript)) info["Agent transcript"] = transcript;
+    }
+    return info;
   }
 
   // ---- Edits used as they land (Settings, Agent) ----
