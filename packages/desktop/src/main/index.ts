@@ -56,6 +56,7 @@ import {
 } from "../shared/ipc-contract.ts";
 import { AppSettingsStore, commitsAnur, setCommitsAnur } from "./app-settings.ts";
 import { startUsage, type Usage } from "./usage.ts";
+import { devVersion } from "./dev-version.ts";
 import { fetchOffloaded } from "./folder/offloaded.ts";
 import { keepAnurCopiesIn } from "../vault/anur-copy.ts";
 import { settleConflicts } from "./folder/conflicts.ts";
@@ -2615,6 +2616,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (seen) await rm(file, { force: true });
     return { version: saved.version, notes: saved.notes };
   },
+  "app:dev-version": () => (isRelease ? null : devVersion()),
   "app:print-preview": async ({ title }, { webContentsId }) => {
     const win = windows.get(webContentsId);
     if (!win) return { kind: "failed", reason: "The window closed." };

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { UpdateState } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
+import { devLabel, type DevVersion } from "./dev-label.ts";
 
 /** What the button says while it works. */
 function stepOf(state: UpdateState): string | null {
@@ -55,20 +56,27 @@ export function UpdatePill() {
   );
 }
 
-/** The version in the status bar; after an update, what's new in it on hover. */
+/**
+ * The version in the status bar; after an update, what's new in it on hover.
+ * Anur Dev, always 0.0.0, shows its commit count and what its branch is working on instead.
+ */
 export function VersionItem({ version }: { version: string }) {
   const [notes, setNotes] = useState<string[]>([]);
+  const [dev, setDev] = useState<DevVersion | null>(null);
   useEffect(() => {
     void anur.call("app:whats-new", { seen: false }).then((r) => {
       setNotes(r?.notes ?? []);
     });
+    void anur.call("app:dev-version", {}).then(setDev);
   }, [version]);
+  const label = dev ? devLabel(dev) : null;
+  const lines = [
+    ...(label?.detail ?? []),
+    ...(notes.length ? ["What's new", ...notes.map((n) => `• ${n}`)] : []),
+  ];
   return (
-    <span
-      className="status-item quiet"
-      title={notes.length ? `What's new\n${notes.map((n) => `• ${n}`).join("\n")}` : undefined}
-    >
-      Anur {version}
+    <span className="status-item quiet" title={lines.length ? lines.join("\n") : undefined}>
+      {label ? label.text : `Anur ${version}`}
     </span>
   );
 }

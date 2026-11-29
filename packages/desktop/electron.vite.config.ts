@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { cpSync, existsSync } from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
@@ -36,11 +37,35 @@ function excalidrawFonts() {
   };
 }
 
+/**
+ * What this build was made from, for Anur Dev's status bar: how many commits
+ * its branch has, the newest one, and the branch. Null outside git.
+ */
+function builtFrom(): { count: number; commit: string; subject: string; branch: string } | null {
+  const git = (...args: string[]) =>
+    execFileSync("git", args, {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  try {
+    return {
+      count: Number(git("rev-list", "--count", "HEAD")),
+      commit: git("rev-parse", "--short=7", "HEAD"),
+      subject: git("log", "-1", "--format=%s"),
+      branch: git("rev-parse", "--abbrev-ref", "HEAD"),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default defineConfig({
   // Main bundles its dependencies, @anur/core's TypeScript source included.
   // The agent host, the index process and the hook are entries of their own:
   // the host and the index run in a utilityProcess, and the hook is run by Claude Code with Electron as Node.
   main: {
+    define: { __ANUR_BUILD__: JSON.stringify(builtFrom()) },
     build: {
       externalizeDeps: false,
       rolldownOptions: {
