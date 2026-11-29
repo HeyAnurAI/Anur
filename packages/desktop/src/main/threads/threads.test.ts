@@ -560,6 +560,37 @@ describe("Threads", () => {
     expect(missing.error).toBe("There's no doc Nowhere.md in this folder.");
   });
 
+  it("sets owners on boxes a thread's edit adds once the edit lands", async () => {
+    const changed: [string, boolean | undefined][] = [];
+    const { support, threads: t } = await setup({
+      marksChanged: (rel, people) => changed.push([rel, people]),
+    });
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const r = await t.start("plan.md", DOC, risks, "Add hiring; it's Priyanka's.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const withHiring = `${DOC}\n## Hiring\n\nOne designer.\n`;
+    await writeFile(path.join(support, "agent", "copies", r.thread.id, "plan.md"), withHiring);
+    const said = (await tool(r.thread.id, "anur_set_mark", {
+      marks: [
+        { section: "Plan > Hiring", owner: "Priyanka" },
+        { section: "Risks", status: "done" },
+        { section: "Nowhere", owner: "Duy" },
+      ],
+    })) as { text?: string };
+    expect(said.text).toContain('Marked "Plan > Risks" in plan.md.');
+    expect(said.text).toContain('"Plan > Hiring" is a box your edit adds');
+    expect(said.text).toContain('There\'s no section "Nowhere"');
+    expect(await t.outlineOf("plan.md", DOC)).not.toContain("Priyanka");
+    // The page uses the edit: its text now has the box.
+    await t.list("plan.md", withHiring);
+    await eventually(async () => {
+      expect(await t.outlineOf("plan.md", withHiring)).toMatch(/Hiring \[[^\]]*owner: Priyanka/);
+    });
+    expect(changed.at(-1)).toEqual(["plan.md", true]);
+  });
+
   it("takes an owner's first name as the one teammate who has it", async () => {
     const { folder, threads: t } = await setup();
     await notePerson(folder, "dev1", "Duy Tran", "itduyduc");
@@ -567,6 +598,10 @@ describe("Threads", () => {
     await t.marksOf("plan.md", DOC, [
       { section: "Risks", owner: "Duy" },
       { section: "Budget", owner: "harshit" },
+    ]);
+    // As anur_outline prints a person, "Name (handle)".
+    await t.marksOf("plan.md", DOC, [
+      { section: "Budget", owner: "Harshit Khandelwal (harshit-pi)" },
     ]);
     const outline = await t.outlineOf("plan.md", DOC);
     expect(outline).toMatch(/Risks \[[^\]]*owner: Duy Tran \(itduyduc\)/);

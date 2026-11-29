@@ -367,7 +367,7 @@ const TOOLS = [
   {
     name: "anur_set_mark",
     description:
-      "Set sections' status, owner or priority, as the map shows them as icons on each box: every section you're marking in one call. When the person says who owns a part, set it here as its owner, never as a colored dot or name in the heading. Works on this doc, another doc in the folder, or a doc you're making in this reply: its marks are set when the doc lands, as this reply ends. Not the doc's title.",
+      "Set sections' status, owner or priority, as the map shows them as icons on each box: every section you're marking in one call. When the person says who owns a part, set it here as its owner, never as a colored dot or name in the heading. Works on this doc or another doc in the folder, also on boxes you add in this reply and on a doc you're making: their marks are set when your edit lands. Not the doc's title.",
     inputSchema: {
       type: "object",
       properties: {

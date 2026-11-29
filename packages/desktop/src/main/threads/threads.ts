@@ -20,6 +20,7 @@ import path from "node:path";
 import {
   resolveHeading,
   buildSectionTree,
+  type SectionNode,
   ANUR_DIR,
   ThreadLine,
   anurPaths,
@@ -243,8 +244,6 @@ type Live = {
   merged: Map<string, string>;
   /** Docs this thread made (15.6): each one's undo id, revised in place while it's as made. */
   created?: Map<string, string>;
-  /** Marks for docs it's making this turn, set once they land as the turn ends. */
-  laterMarks?: Map<string, AgentMark[]>;
   /** Pages it made for sections removed while it ran, left out (30.43). */
   skipped?: Set<string>;
   /** The sections this thread's section links to in other docs, for its bundle (group 8). */
@@ -337,6 +336,11 @@ export class Threads {
   private readonly createdUndo = new Map<string, { rel: string; text: string }>();
   /** What each auto-used edit replaced, so its note's Undo can restore it while this app runs. */
   private readonly autoUndo = new Map<string, { rel: string; before: string; after: string }>();
+  /**
+   * Marks an agent gave for boxes not in the doc yet, by doc: a doc it's
+   * making, or headings its edit adds. Each is set once its box lands.
+   */
+  private readonly heldMarks = new Map<string, AgentMark[]>();
   /** Use all's Undo (9.5): each doc's text before and after, by the line's undo ID. */
   private readonly groupUndo = new Map<string, { rel: string; before: string; after: string }[]>();
   /** The window each agent last reported, for a new thread's first budget (4.2). */
@@ -562,6 +566,8 @@ export class Threads {
     for (const live of this.live.values()) if (live.rel === rel) live.docText = text;
     const at = await this.d.locate(rel, text);
     if (!at) return [];
+    // An edit that landed on the page may have brought boxes with held marks.
+    if (this.heldMarks.has(rel)) void this.setHeldMarks(rel, text);
     let names: string[];
     try {
       names = await readdir(this.threadsDir(at.doc));
@@ -1418,7 +1424,7 @@ export class Threads {
     await this.mergeCopies(thread, live).catch((e: unknown) => {
       console.error("Anur couldn't turn the thread's edits into a preview:", e);
     });
-    await this.setLaterMarks(live);
+    await this.setHeldMarks();
     live.proposed = ((await this.previews.read(live.doc, thread))?.parts ?? []).map(
       (p) => p.path.at(-1) ?? "the doc",
     );
@@ -3027,8 +3033,16 @@ export class Threads {
     const q = query.trim();
     const byId = at.ids.findIndex((id) => id === q);
     if (byId >= 0) return byId;
-    const want = q.split(/\s*>\s*/).map((p) => p.toLowerCase());
-    return at.tree.sections.findIndex(
+    return Threads.findIn(at.tree.sections, q);
+  }
+
+  /** A section by its heading or its path's last headings ("Plan > Risks"); -1 when none. */
+  private static findIn(sections: readonly SectionNode[], query: string): number {
+    const want = query
+      .trim()
+      .split(/\s*>\s*/)
+      .map((p) => p.toLowerCase());
+    return sections.findIndex(
       (s) =>
         s.path.length >= want.length &&
         want.every((w, k) => s.path[s.path.length - want.length + k]?.toLowerCase() === w),
@@ -3157,11 +3171,16 @@ export class Threads {
       let owner = mark.owner;
       if (owner) {
         const said = owner.toLowerCase();
-        people ??= await peopleIn(this.d.folder);
-        // Their handle or full name, else a first name only one person has ("Duy" for Duy Tran).
-        const firsts = people.filter((x) => x.name.toLowerCase().split(/\s+/)[0] === said);
+        const all = (people ??= await peopleIn(this.d.folder));
+        // Their handle or full name, also as "Name (handle)" as anur_outline shows them,
+        // else a first name only one person has ("Duy" for Duy Tran).
+        const both = /^(.+?)\s*\(([^()]+)\)$/.exec(said);
+        const named = (w: string) =>
+          all.find((x) => x.handle?.toLowerCase() === w || x.name.toLowerCase() === w);
+        const firsts = all.filter((x) => x.name.toLowerCase().split(/\s+/)[0] === said);
         const p =
-          people.find((x) => x.handle?.toLowerCase() === said || x.name.toLowerCase() === said) ??
+          named(said) ??
+          (both ? (named(both[2] ?? "") ?? named(both[1] ?? "")) : undefined) ??
           (firsts.length === 1 ? firsts[0] : undefined);
         if (p) owner = personKey(p);
         else {
@@ -3603,6 +3622,7 @@ export class Threads {
   private async applyToFile(rel: string, thread: string): Promise<void> {
     const done = await this.useInFile(rel, thread);
     if (!done) return;
+    await this.setHeldMarks(rel, done.after);
     const undo = `u${randomBytes(6).toString("hex")}`;
     this.autoUndo.set(undo, { rel, before: done.before, after: done.after });
     const own = await this.docOfThread(thread);
@@ -3898,21 +3918,42 @@ export class Threads {
     const doc = await this.docFor(thread, live, a.doc);
     if ("error" in doc) return doc;
     const { rel, text } = doc;
+    const copy = live.turn
+      ? await readFile(path.join(this.copiesOf(thread), rel), "utf8").catch(() => null)
+      : null;
     if (text === null) {
-      const copy = await readFile(path.join(this.copiesOf(thread), rel), "utf8").catch(() => null);
-      if (copy === null || !live.turn) return { error: `There's no doc ${rel} in this folder.` };
-      (live.laterMarks ??= new Map()).set(rel, [...(live.laterMarks.get(rel) ?? []), ...marks]);
+      if (copy === null) return { error: `There's no doc ${rel} in this folder.` };
+      this.hold(rel, marks);
       return {
         text: `${rel} is new, so its marks are set when it lands in the folder, as this reply ends.`,
       };
     }
-    const r = markedReport(rel, marks, await this.marksOf(rel, text, marks));
+    const found = await this.marksOf(rel, text, marks);
+    // Boxes this reply's edit adds aren't in the doc until the edit lands.
+    const added = copy ? buildSectionTree(copy, { fileName: path.basename(rel) }).sections : [];
+    const held = marks.filter((m, i) => !found[i] && Threads.findIn(added, m.section) > 0);
+    this.hold(rel, held);
+    const rest = marks.flatMap((m, i) => (held.includes(m) ? [] : [{ m, at: found[i] ?? null }]));
+    const r = markedReport(
+      rel,
+      rest.map((x) => x.m),
+      rest.map((x) => x.at),
+    );
     if (r.done)
       this.d.marksChanged?.(
         rel,
         marks.some((m) => m.owner),
       );
-    return r.done ? { text: [r.done, r.missing].filter(Boolean).join(" ") } : { error: r.missing };
+    const later = held.length
+      ? `${held.map((m) => `"${m.section}"`).join(", ")} ${held.length === 1 ? "is a box" : "are boxes"} your edit adds, so ${held.length === 1 ? "its" : "their"} marks are set when the edit lands in the doc.`
+      : "";
+    const said = [r.done, later, r.missing].filter(Boolean).join(" ");
+    return r.done || later ? { text: said } : { error: r.missing };
+  }
+
+  /** Marks to set once their boxes land. */
+  private hold(rel: string, marks: AgentMark[]): void {
+    if (marks.length) this.heldMarks.set(rel, [...(this.heldMarks.get(rel) ?? []), ...marks]);
   }
 
   /**
@@ -3955,22 +3996,32 @@ export class Threads {
     return out ? { text: out } : { error: `${doc.rel} couldn't be read as sections.` };
   }
 
-  /** The marks held for docs a turn made, set now they're in the folder. */
-  private async setLaterMarks(live: Live): Promise<void> {
-    const later = live.laterMarks;
-    delete live.laterMarks;
-    for (const [rel, marks] of later ?? []) {
+  /**
+   * Held marks whose boxes have landed, set now; the rest stay held. One doc
+   * with its text as the page or the file has it, or every doc held, as the
+   * folder has it.
+   */
+  private async setHeldMarks(only?: string, text?: string): Promise<void> {
+    for (const rel of only === undefined ? [...this.heldMarks.keys()] : [only]) {
+      const marks = this.heldMarks.get(rel);
+      if (!marks) continue;
+      this.heldMarks.delete(rel);
       try {
-        const text = await readFile(path.join(this.d.folder, rel), "utf8").catch(() => null);
-        if (text === null) continue;
-        const r = markedReport(rel, marks, await this.marksOf(rel, text, marks));
-        if (r.missing) console.error(`Anur couldn't mark every section: ${r.missing}`);
-        if (r.done)
+        const page = [...this.live.values()].find((l) => l.rel === rel)?.docText;
+        const body =
+          text ?? page ?? (await readFile(path.join(this.d.folder, rel), "utf8").catch(() => null));
+        const found = body === null ? marks.map(() => null) : await this.marksOf(rel, body, marks);
+        this.hold(
+          rel,
+          marks.filter((_, i) => !found[i]),
+        );
+        if (found.some(Boolean))
           this.d.marksChanged?.(
             rel,
-            marks.some((m) => m.owner),
+            marks.some((m, i) => found[i] && m.owner),
           );
       } catch (e: unknown) {
+        this.hold(rel, marks);
         console.error(`Anur couldn't set the marks on ${rel}:`, e);
       }
     }
