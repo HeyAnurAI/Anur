@@ -2834,7 +2834,7 @@ export class Threads {
           ? { why: o.why.trim().replace(/\s+/g, " ").slice(0, 90) }
           : {}),
       }));
-    if (options.length < 2) return { error: "Offer at least two options, each with its text." };
+    if (options.length < 1) return { error: "Offer at least one option, with its text." };
     await this.append(live.doc, thread, {
       kind: "options",
       turn: live.turn,

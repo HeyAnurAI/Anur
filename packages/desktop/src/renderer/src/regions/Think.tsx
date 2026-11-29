@@ -1554,9 +1554,9 @@ export function Think({
                 </div>
               ) : item.kind === "options" ? (
                 <div key={i} className="think-offers" role="group" aria-label="Options">
-                  {item.several ? (
+                  {item.several && item.options.length > 1 ? (
                     <p className="think-offers-within quiet">
-                      Parts that can all belong: add any of them, each as its own {part}
+                      Add the ones you want, each as its own {part}
                       {writable && item.added.length < item.options.length ? (
                         <>
                           {" · "}

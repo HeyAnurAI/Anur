@@ -126,7 +126,7 @@ any Claude Code session, any folder
 
 ## Options, not edits (trial, not merged)
 
-- A thread brainstorms; it doesn't edit by default. When the agent has alternatives for its section it offers them with Anur's `anur_offer_options` tool, each a title and the section's whole new text. It edits the working copy only when the person asks.
+- A thread brainstorms; it doesn't edit by default. It answers in its reply and leaves the map as it is. It offers cards with Anur's `anur_offer_options` tool only when the person asks for options or to break something down (two or more, each a title and its text), or when the person settles a point (one card for that point). Alternatives the agent thought of itself stay in its reply. It edits the working copy only when the person asks. Duy, 2026-11-28: an answer that turned into eight cards and eight grey boxes was "too proactive".
 - Options live in the thread's record (`options`, `option-used` lines), never in the file: cards in Think, dashed boxes off the section on the map.
 - "Use this" replaces the section's own text through the page (one ⌘Z takes it back); "Add as subsection" puts it under the section with its title as the heading. The thread remembers the pick, and the map drops that set of options.
 - Claude uses its judgment: it answers questions, offers options when there's a real choice (even unasked, as for "make this sharper"), and edits when asked or when the change is clear. It says an edit is ready to use, never that the doc is updated.

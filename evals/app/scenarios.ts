@@ -55,6 +55,31 @@ const section = (doc: string, name: string) =>
 
 export const SCENARIOS: readonly Scenario[] = [
   {
+    name: "no-unasked-cards",
+    about: "An open question gets a reply and no cards; settling a point offers that one point",
+    async run(s, check) {
+      await s.select("Risks");
+      await s.ask("What is the biggest risk to the March launch?");
+      await s.shot("question");
+      const asked = await s.optionRows();
+      check(
+        "question-no-cards",
+        asked.length === 0,
+        "An open question gets its answer in the reply, with no cards",
+        asked.map((r) => r.text),
+      );
+      await s.ask("Let's go with bank linking slipping as the main risk.");
+      await s.shot("settled");
+      const settled = await s.optionRows();
+      check(
+        "settled-one-card",
+        settled.length === 1,
+        "Settling a point offers that one point as one card",
+        settled.map((r) => r.text),
+      );
+    },
+  },
+  {
     name: "options",
     about: "Options on Pricing, add one, then an edit that lands on its own and its Undo",
     known: { "use-history": "Use writes no History version (found 2026-11-20)" },
