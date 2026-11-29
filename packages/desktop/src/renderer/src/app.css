@@ -8121,8 +8121,181 @@ body.resizing-rows * {
 
 /* A box whose list of links is open sits above its neighbours, so the list isn't covered (30.44). */
 /* A box with its links or a mark's picker open sits over its neighbours. */
-.map .map-box.links-open {
+.map .map-box.links-open,
+.map .map-box:has(.map-weblink:hover) {
   z-index: 30;
+}
+
+/* A box's link: a quiet mark right of its name; hovering it shows each link. */
+.map-weblink {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+}
+
+.map-mark.weblink {
+  color: var(--graphite);
+  border-radius: 4px;
+}
+
+.map-mark.weblink:hover {
+  color: var(--accent);
+}
+
+.map-weblink-card {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  z-index: 40;
+  display: none;
+  flex-direction: column;
+  width: max-content;
+  min-width: 220px;
+  max-width: 360px;
+  padding: 6px;
+  /* The gap is part of the card, so the pointer can cross from the mark to it. */
+  border-top: 8px solid transparent;
+  border-radius: 10px;
+  background: var(--sheet);
+  background-clip: padding-box;
+  box-shadow:
+    0 0 0 1px var(--rule),
+    0 8px 24px var(--shadow);
+  transform: translateX(-50%);
+  cursor: default;
+}
+
+.map-weblink:hover .map-weblink-card {
+  display: flex;
+}
+
+.map-weblink-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.map-weblink-item:hover {
+  background: var(--hover);
+}
+
+.map-weblink-icon {
+  display: inline-grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--hover);
+  color: var(--graphite);
+  place-items: center;
+}
+
+.map-weblink-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.map-weblink-words strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-weblink-words small {
+  overflow: hidden;
+  color: var(--graphite);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ⌥⌘K on a box: its link's description and URL. */
+.link-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+}
+
+.link-dialog {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(440px, calc(100vw - 32px));
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 18px 50px var(--shadow);
+  font-family: var(--font-ui);
+}
+
+.link-field {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.link-field input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 14px var(--font-ui);
+  outline: none;
+}
+
+.link-field input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+
+.link-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.link-btn {
+  padding: 6px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.link-btn.primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.link-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* Printing (⌘P): only what's being printed, set apart from the app. */

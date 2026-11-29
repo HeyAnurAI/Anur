@@ -70,6 +70,7 @@ import { findClaude, findKiro, loginPath } from "../agent/find-claude.ts";
 import { SKILL_FILES } from "./claude-skill/skill-files.ts";
 import {
   baseAsMarkdown,
+  opensOutside,
   today,
   withCreatedProperties,
   type CreatedProperties,
@@ -2138,8 +2139,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return { docs, links, skipped };
   },
   "link:open-external": async ({ url }) => {
-    // Only the web and mail: a link in a doc never runs anything on this Mac.
-    if (!/^(https?:|mailto:)/i.test(url)) return { ok: false };
+    // The web, mail, Claude and Obsidian: a link in a doc never runs anything on this Mac.
+    if (!opensOutside(url)) return { ok: false };
     await shell.openExternal(url);
     return { ok: true };
   },

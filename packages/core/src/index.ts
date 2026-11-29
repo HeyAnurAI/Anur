@@ -228,14 +228,19 @@ export {
   type Placed,
 } from "./map/index.ts";
 export {
+  cleanAddress,
   docsBefore,
   headingKey,
+  linkMarkdown,
   nameOf,
+  opensOutside,
   resolveHref,
   resolveWiki,
   rewriteLinks,
+  webLinks,
   type LinkTarget,
   type Move,
+  type WebLink,
 } from "./links/index.ts";
 export { SETTLE_AT, isQuestion, quotedFrom, settleRule, type Settle } from "./decisions/settle.ts";
 export {
