@@ -157,21 +157,26 @@ export function mindLayout(
   placed.set(root.id, { id: root.id, x: 0, y: 0, w: root.w, h: root.h, side: 0 });
   const kids = children.get(root.id) ?? [];
   // Read clockwise, as in XMind: the right side top down, then the left side
-  // bottom up. With few sides kept, right takes children in page order until
-  // it holds half the height, left the rest. Otherwise each keeps its side,
+  // bottom up. With few sides kept, the page is cut in two where the sides'
+  // heights come closest, its start on the right; with two or more, each side
+  // gets at least one (2026-11-28: filling the right to half put a two-section
+  // map all on the right when the first was the smaller). Otherwise each keeps its side,
   // and a new one takes the side of the one before it on the page, so nothing
   // changes side on its own. Fewer than half known means the map lost track
   // of them: following the one before would put them all on one side.
   const sideOf = new Map<string, -1 | 1>();
   if (kids.filter((k) => kept.has(k.id)).length * 2 < kids.length) {
-    const total = stack(kids);
-    let used = 0;
-    let right = true;
-    for (const k of kids) {
-      if (right && sideOf.size > 0 && used >= total / 2) right = false;
-      sideOf.set(k.id, right ? 1 : -1);
-      if (right) used += (height.get(k.id) ?? k.h) + GAP_STACK;
+    // A tie keeps more on the right.
+    let cut = kids.length;
+    let best = Infinity;
+    for (let k = kids.length - 1; k >= 1; k--) {
+      const gap = Math.abs(stack(kids.slice(0, k)) - stack(kids.slice(k)));
+      if (gap < best) {
+        best = gap;
+        cut = k;
+      }
     }
+    kids.forEach((k, i) => sideOf.set(k.id, i < cut ? 1 : -1));
   } else {
     let before: -1 | 1 = 1;
     for (const k of kids) {

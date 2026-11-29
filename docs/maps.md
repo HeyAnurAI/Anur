@@ -80,6 +80,7 @@ Thread    italic text on a line, or 💬 N on a box
 
 ## History
 
+- 2026-11-28: a map with two or more sections under its title always has some on each side. The page is cut in two where the sides' heights come closest, its start on the right. Duy: his sprint map had two sections, both on the right, since the right took sections until it held half the height and the first was the smaller.
 - 2026-11-28: a heading drawn as text on its line ends in "…" when its name is wider than the line (340px at most). Duy: a bare `<claude://…>` link under a level-six heading ran over the name of the box beside it, since the name stayed on one line past its slot.
 - 2026-11-24: an agent marks many boxes in one call, sets priority, and can make a map that arrives marked. Duy, asking how an agent adds the Style tab's icons and people: `anur_set_mark` took one box a call, so 20 boxes were 20 calls, and priority couldn't be set or read back. As Living Map takes everything for one request in one call.
 - 2026-11-24: a heading's marks all moved left of its name (owner, status, priority). Duy, beside EdrawMind: all icons on the left; earlier that day the flag and dot had moved right beside the status, which he then reversed.

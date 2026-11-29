@@ -33,6 +33,28 @@ describe("the mind map", () => {
     expect(placed.get("a1")?.y).toBe(placed.get("a")?.y);
   });
 
+  it("puts one of two sections on each side, even when the first is the smaller (Duy's sprint map)", () => {
+    // Before, the right took sections until it held half the height: a small
+    // first section left room, so the second went right too and the left was empty.
+    const placed = mindLayout([
+      box("t", null),
+      box("a", "t"),
+      ...["a1", "a2"].map((id) => box(id, "a")),
+      box("b", "t"),
+      ...["b1", "b2", "b3"].map((id) => box(id, "b")),
+    ]);
+    expect(["a", "b"].map((id) => placed.get(id)?.side)).toEqual([1, -1]);
+  });
+
+  it("cuts the page where the two sides' heights come closest", () => {
+    // Heights 40, 40, 200: the big one alone on the left, not two right and none left.
+    const placed = mindLayout([box("t", null), box("a", "t"), box("b", "t"), box("c", "t", 200)]);
+    expect(["a", "b", "c"].map((id) => placed.get(id)?.side)).toEqual([1, 1, -1]);
+    // Heights 200, 40, 40: the big one alone on the right.
+    const flipped = mindLayout([box("t", null), box("a", "t", 200), box("b", "t"), box("c", "t")]);
+    expect(["a", "b", "c"].map((id) => flipped.get(id)?.side)).toEqual([1, -1, -1]);
+  });
+
   it("keeps a lone section on the right", () => {
     const placed = mindLayout([box("t", null), box("a", "t")]);
     expect(placed.get("a")).toMatchObject({ side: 1, y: 0 });
