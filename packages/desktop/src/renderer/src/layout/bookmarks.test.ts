@@ -53,6 +53,15 @@ describe("bookmarks", () => {
     ]);
   });
 
+  it("keeps the bookmarks of a group saved before 2026-12-02, in its place", () => {
+    const saved = JSON.stringify([
+      { path: "A.md", box: null },
+      { group: "g1", name: "Prep", items: [{ path: "B.md", box: null }, { path: 2 }] },
+      { path: "C.md", box: null },
+    ]);
+    expect(parseBookmarks(saved).map((b) => b.path)).toEqual(["A.md", "B.md", "C.md"]);
+  });
+
   it("names a box with its doc", () => {
     expect(bookmarkName(pricing)).toBe("Plan › Pricing");
     expect(bookmarkName({ path: "GTM/Miro.md", box: null })).toBe("Miro");
