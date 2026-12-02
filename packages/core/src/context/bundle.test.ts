@@ -32,6 +32,12 @@ const at = (name: string) => tree.sections.findIndex((s) => s.path.at(-1) === na
 const OUTLINE = ["ancestors-own-text", "section-subtree", "doc-outline"] as const;
 
 describe("buildBundle", () => {
+  it("tells the agent the only ways a chat comes in, so it never invents one (R-D35BYR)", () => {
+    const b = buildBundle({ text: DOC, tree, index: at("Problem"), docPath: "notes.md" });
+    expect(b.markdown).toContain("with the paperclip under the chat box");
+    expect(b.markdown).toContain("Anur can't read a chat in the Claude app or on claude.ai");
+  });
+
   it("sends, by default, the rest of the doc in full within the budget", () => {
     const b = buildBundle({ text: DOC, tree, index: at("Problem"), docPath: "notes.md" });
     expect(b.parts.map((p) => [p.kind, p.detail])).toEqual([

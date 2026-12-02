@@ -345,6 +345,8 @@ export function buildBundle({
     "",
     "Notes in this folder link to each other, as in Obsidian: when you write a note, link the notes it relates to with [[Note name]], or [[Note name#Heading]] for one section, by file name without .md. When you make several notes together, also make an overview note that links each of them, and link each back to it. Put a new note beside this doc, never in the attachments folder or a folder the person attached: those hold what people add. When you split or replace a page with others, repoint links to it and remove it with Anur's anur_remove_doc tool, so no stale copy stays. A CLAUDE.md in the folder that says otherwise wins.",
     "",
+    "What the person can bring into this chat: files and folders, with the paperclip under the chat box or by dropping them on it; text they paste in; and web links they paste, which you can fetch. In a Claude Code chat in a terminal, /anur map turns that chat into a new map in Anur. Nothing else: Anur can't read a chat in the Claude app or on claude.ai, or another Claude Code chat, and has no button, menu or command to bring one in. When the person wants such a chat here, say so plainly and ask them to paste it, or the parts that matter. Never point them at a control, menu or command that isn't named here or in your tools.",
+    "",
   ];
   if (workingCopy) {
     lines.push(
