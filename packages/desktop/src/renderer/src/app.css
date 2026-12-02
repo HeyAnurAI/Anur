@@ -394,13 +394,17 @@ button {
   background: var(--sheet);
 }
 
-/* The file list's buttons, centred over the list as Obsidian has them (Duy, 2026-11-24). */
 .sidebar-head {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 4px;
   margin: -4px 0 4px;
+}
+
+.sidebar-head .sidebar-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
 }
 
 .sidebar-title {
@@ -3940,13 +3944,9 @@ body.resizing * {
   color: var(--red);
 }
 
-/* Anur's mark beside Page and Map: it opens or hides the right panel. */
+/* The whole-doc thread (4.8), Anur's mark beside Page and Map. */
 .tab-ask {
   margin-left: 6px;
-}
-
-.tab-ask.pressed {
-  background: var(--hover);
 }
 
 /* The outline, folded under the files: it stays in view as the tree scrolls. */
