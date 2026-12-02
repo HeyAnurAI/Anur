@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BLOCK_BEGIN } from "@anur/core";
 import {
   HOOK_BEGIN,
@@ -21,6 +21,11 @@ import {
   preCommitInstalled,
   withHookLines,
 } from "./pre-commit.ts";
+
+// Each test writes new hook scripts and commits through them. macOS checks a
+// new executable on its first run, about a network round trip each, so on a
+// slow network a test that takes half a second can take several.
+vi.setConfig({ testTimeout: 30_000 });
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const CLI = path.join(ROOT, "packages", "system", "src", "cli.ts");
