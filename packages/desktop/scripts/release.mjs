@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Release Anur: `pnpm release 0.1.0`, run on a Mac from a clean checkout of
- * origin/main. Builds the universal app, signs it with the Developer ID,
+ * origin/main. Builds the app for Apple silicon, signs it with the Developer ID,
  * notarises and staples the app and the DMG, uploads them and the update
  * feed to S3 behind CloudFront, then tags the commit and makes a GitHub
  * release. Nothing releases unless this runs.
@@ -104,7 +104,9 @@ rmSync(dist, { recursive: true, force: true });
 process.env.APPLE_KEYCHAIN_PROFILE = NOTARY_PROFILE;
 await build({
   projectDir: app,
-  targets: Platform.MAC.createTarget(["dmg", "zip"], Arch.universal),
+  // Apple silicon only: half the size of a universal app. The file names say
+  // arm64, so an Intel Mac's updater finds no file for it and stays where it is.
+  targets: Platform.MAC.createTarget(["dmg", "zip"], Arch.arm64),
   publish: "never",
   config: {
     productName: "Anur",
@@ -133,6 +135,8 @@ await build({
     dmg: {
       title: "Anur ${version}",
       sign: true,
+      // LZFSE: smaller than the default zlib (UDZO); opens on macOS 10.11 and later.
+      format: "ULFO",
       // Finder shows its toolbar and path bar on disk images now, so the icons
       // sit centred in what's left of the 540 × 380 window, not in all of it.
       window: { width: 540, height: 380 },
@@ -163,7 +167,7 @@ run("xcrun", [
 ]);
 run("xcrun", ["stapler", "staple", path.join(dist, dmg)]);
 step("Check what macOS will see");
-const appPath = path.join(dist, "mac-universal", "Anur.app");
+const appPath = path.join(dist, "mac-arm64", "Anur.app");
 run("codesign", ["--verify", "--deep", "--strict", appPath]);
 run("spctl", ["--assess", "--type", "execute", "--verbose", appPath]);
 run("xcrun", ["stapler", "validate", path.join(dist, dmg)]);
