@@ -40,7 +40,7 @@ describe("the task tab's report (21.3, 21.4)", () => {
     expect(reportItems(report).map(labelOf)).toEqual([
       "Data",
       "Calls",
-      "Claude's choice",
+      "The agent's choice",
       "UI",
       "Other",
     ]);

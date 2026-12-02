@@ -24,7 +24,7 @@ const LABEL: Record<ReportLine["category"], string> = {
   other: "Other",
 };
 export const labelOf = (item: ReportItem) =>
-  item.kind === "choice" ? "Claude's choice" : LABEL[item.line.category];
+  item.kind === "choice" ? "The agent's choice" : LABEL[item.line.category];
 
 /** Every item, ranked: data, auth, calls, Claude's choices, UI, other. */
 export function reportItems(r: TaskReport): ReportItem[] {
@@ -48,7 +48,7 @@ export function moreSummary(rest: readonly ReportItem[]): string {
   for (const it of rest) {
     const k =
       it.kind === "choice"
-        ? "of Claude's choices"
+        ? "of the agent's choices"
         : it.line.category === "ui"
           ? "UI"
           : it.line.category;

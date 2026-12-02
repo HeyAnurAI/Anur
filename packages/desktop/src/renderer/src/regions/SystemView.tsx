@@ -40,7 +40,7 @@ function Asking({ since }: { since: string | null }) {
   const secs = Math.max(0, Math.round((now - start) / 1000));
   return (
     <div className="system-asking" role="status">
-      <span className="quiet">Claude is suggesting names for the groups… {secs} s</span>
+      <span className="quiet">Suggesting names for the groups… {secs} s</span>
       <div className="system-bar" aria-hidden="true">
         <span />
       </div>
@@ -269,7 +269,7 @@ export function SystemView({ folder }: { folder: string | null }) {
         <Asking since={review.askingSince} />
       ) : review.failed ? (
         <p className="system-note quiet" role="status">
-          Claude couldn't suggest names: {review.failed}{" "}
+          Couldn't suggest names: {review.failed}{" "}
           <button
             type="button"
             className="system-inline"

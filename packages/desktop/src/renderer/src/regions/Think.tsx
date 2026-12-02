@@ -2664,7 +2664,7 @@ function CopySessionInfo({ thread, path }: { thread: string; path: string | null
       type="button"
       className="think-icon"
       aria-label="Copy session info"
-      title={copied ? "Copied" : "Copy session info, to paste into Claude"}
+      title={copied ? "Copied" : "Copy session info, to paste into your agent"}
       onClick={() => {
         void anur
           .call("thread:session-info", { thread, path })
