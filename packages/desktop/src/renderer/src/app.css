@@ -6330,7 +6330,7 @@ button.file-card-name:hover {
 }
 
 .thread-state.failed {
-  color: var(--red, #c0392b);
+  color: var(--red);
 }
 
 .think-branch-path {
@@ -8931,4 +8931,118 @@ body.resizing-rows * {
   background: var(--hover);
   opacity: 1;
   outline: 1.5px solid var(--accent);
+}
+
+/* Bring in a past chat (R-D35BYR): the palette's look, with a heading row and a foot. */
+.past-chats-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.past-chats-seg {
+  display: flex;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+
+.past-chats-seg button {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--graphite);
+  font: 12px var(--font-ui);
+  cursor: pointer;
+}
+
+.past-chats-seg button[aria-pressed="true"] {
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 1px 2px var(--shadow);
+}
+
+.past-chat-agent {
+  flex: none;
+  width: 92px;
+  color: var(--graphite);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.past-chat-agent::before {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  content: "";
+}
+
+.past-chat-agent.claude-code::before {
+  background: #d97757;
+}
+
+.past-chat-agent.kiro::before {
+  background: #7b61ff;
+}
+
+.past-chat > .truncate:not(.quiet) {
+  flex: 1;
+  color: var(--ink);
+  text-align: left;
+}
+
+.past-chats-paste {
+  display: block;
+  width: calc(100% - 36px);
+  height: 220px;
+  margin: 14px 18px 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: 13px/1.5 var(--font-ui);
+  resize: none;
+  outline: none;
+}
+
+.past-chats-hint,
+.past-chats-empty p {
+  margin: 0 18px;
+  font-size: 12px;
+}
+
+.past-chats-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px 0 4px 18px;
+}
+
+.past-chats-empty p {
+  margin: 0;
+}
+
+.past-chats-error {
+  margin: 8px 18px 0;
+  color: var(--red, #c0392b);
+  font-size: 12px;
+}
+
+.past-chats-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--rule);
 }

@@ -20,6 +20,11 @@ export const AgentRow = z.object({
 });
 export type AgentRow = z.infer<typeof AgentRow>;
 import { INSERT_IDS } from "./insert-items.ts";
+/** A file Anur kept, to attach like one the person picked. */
+const Saved = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("saved"), path: z.string() }),
+  z.object({ kind: z.literal("failed"), reason: z.string() }),
+]);
 
 /**
  * Every message between the renderer and main, with its schema
@@ -1677,6 +1682,51 @@ export const ipcContract = {
   "inputs:pick-files": {
     request: z.object({}).strict(),
     response: z.object({ files: z.array(z.string()) }),
+  },
+  /** Past chats on this Mac from the agents switched on, newest first, to attach one. */
+  "pastchats:list": {
+    request: z.object({}).strict(),
+    response: z.object({
+      chats: z.array(
+        z.object({
+          agent: z.enum(["claude-code", "kiro"]),
+          id: z.string(),
+          title: z.string(),
+          folder: z.string().nullable(),
+          at: z.string(),
+        }),
+      ),
+    }),
+  },
+  /** A past chat written out as a Markdown transcript, ready to attach like a file. */
+  "pastchats:take": {
+    request: z
+      .object({ agent: z.enum(["claude-code", "kiro"]), id: z.string().max(4096) })
+      .strict(),
+    response: Saved,
+  },
+  /** A chat pasted from the Claude app or claude.ai, kept as a transcript to attach. */
+  "pastchats:paste": {
+    request: z.object({ text: z.string().min(1).max(20_000_000) }).strict(),
+    response: Saved,
+  },
+  /** Claude's Export data .zip, picked here: its chats, to pick one. */
+  "pastchats:open-export": {
+    request: z.object({}).strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({
+        kind: z.literal("chats"),
+        zip: z.string(),
+        chats: z.array(z.object({ id: z.string(), title: z.string(), at: z.string() })),
+      }),
+      z.object({ kind: z.literal("none") }),
+      z.object({ kind: z.literal("failed"), reason: z.string() }),
+    ]),
+  },
+  /** One chat from that export, kept as a transcript to attach. */
+  "pastchats:take-export": {
+    request: z.object({ zip: z.string().max(4096), id: z.string().max(200) }).strict(),
+    response: Saved,
   },
   /** Keep a copied image pasted into a message as a file, so it can be attached like one. */
   "inputs:paste-image": {

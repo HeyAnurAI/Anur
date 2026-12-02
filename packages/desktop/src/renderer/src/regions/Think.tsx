@@ -452,6 +452,7 @@ export function Think({
   }, [threads, queued]);
   const composerAttach = {
     attached,
+    pastChats: true,
     inserted,
     onAttach: attach,
     onAttachImage: attachImage,
