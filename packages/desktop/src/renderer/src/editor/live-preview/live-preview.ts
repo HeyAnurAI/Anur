@@ -492,7 +492,13 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
           }
           if (listName === "BulletList" && !task) {
             const space = text(to, to + 1) === " " ? 1 : 0;
-            out.push(Decoration.replace({ widget: new BulletWidget() }).range(from, to + space));
+            // Lists of either kind it sits in, so a bullet under a numbered item is a level down.
+            let depth = 0;
+            for (let n = node.parent; n; n = n.parent)
+              if (n.name === "BulletList" || n.name === "OrderedList") depth++;
+            out.push(
+              Decoration.replace({ widget: new BulletWidget(depth) }).range(from, to + space),
+            );
           } else if (task) out.push(hide.range(from, to + (text(to, to + 1) === " " ? 1 : 0)));
           return;
         }

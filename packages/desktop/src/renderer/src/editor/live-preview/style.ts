@@ -47,6 +47,26 @@ export const livePreviewTheme = EditorView.theme({
     padding: "0 12px !important",
   },
   ".cm-lp-bullet": { color: "var(--graphite)", display: "inline-block", width: "1.1em" },
+  // Drawn, not typed: a font's ◦ and ▪ come out bigger or heavier than its •.
+  ".cm-lp-bullet::before": {
+    content: '""',
+    display: "inline-block",
+    boxSizing: "border-box",
+    width: "0.34em",
+    height: "0.34em",
+    borderRadius: "50%",
+    backgroundColor: "currentColor",
+    verticalAlign: "0.2em",
+  },
+  '.cm-lp-bullet[data-mark="ring"]::before': {
+    backgroundColor: "transparent",
+    border: "1.2px solid currentColor",
+  },
+  '.cm-lp-bullet[data-mark="square"]::before': {
+    borderRadius: "0",
+    width: "0.3em",
+    height: "0.3em",
+  },
   ".cm-lp-check": {
     margin: "0 0.45em 0 0",
     verticalAlign: "-1px",

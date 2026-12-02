@@ -14,7 +14,7 @@ import { TableWidget } from "../table/table-widget.ts";
 import { MermaidWidget } from "../mermaid/mermaid-widget.ts";
 import { CalloutLabelWidget, CopyCodeWidget, LanguageChipWidget } from "../chips/chip-widgets.ts";
 import { PropertiesWidget } from "../properties/properties-widget.ts";
-import { CheckboxWidget, ConflictMarkWidget } from "./widgets.ts";
+import { BulletWidget, CheckboxWidget, ConflictMarkWidget } from "./widgets.ts";
 
 /** A state with the cursor at `cursor` (default: past the end, on no line of interest). */
 function stateOf(doc: string, cursor = doc.length) {
@@ -147,6 +147,16 @@ describe("live preview", () => {
       .filter((w): w is CheckboxWidget => w instanceof CheckboxWidget);
     expect(boxes.map((b) => b.checked)).toEqual([true, false]);
     expect(hidden(doc)).toEqual(["- ", "- ", "[x] ", "- ", "[ ] "]);
+  });
+
+  it("draws a nested bullet differently at each level, as Google Docs does", () => {
+    const doc =
+      "- Decision\n  - Why?\n    - Semantic\n      - deeper\n1. Step\n   - under it\n\nend";
+    const depths = decorations(doc)
+      .map((d) => d.widget)
+      .filter((w): w is BulletWidget => w instanceof BulletWidget)
+      .map((w) => w.depth);
+    expect(depths).toEqual([1, 2, 3, 4, 2]);
   });
 
   it("draws a table as a table, even with the cursor in it", () => {
