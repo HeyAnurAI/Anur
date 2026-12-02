@@ -3,14 +3,10 @@ import {
   type Bookmark,
   bookmarkName,
   boxIndex,
-  flatBookmarks,
-  movedBookmark,
   movedDocs,
   parseBookmarks,
   refreshed,
-  renamedGroup,
   toggled,
-  ungrouped,
 } from "./bookmarks.ts";
 
 const pricing: Bookmark = { path: "Plan.md", box: { id: "s2", path: ["Plan", "Pricing"] } };
@@ -43,11 +39,11 @@ describe("bookmarks", () => {
 
   it("follows a box's rename and a doc's move", () => {
     const now = [{ path: ["Plan"] }, { path: ["Plan", "Price"] }];
-    const [box] = flatBookmarks(refreshed([pricing], "Plan.md", now, ["s1", "s2"]));
+    const [box] = refreshed([pricing], "Plan.md", now, ["s1", "s2"]);
     expect(box?.box?.path).toEqual(["Plan", "Price"]);
-    expect(
-      flatBookmarks(movedDocs([pricing], [{ from: "Plan.md", to: "GTM/Plan.md" }]))[0]?.path,
-    ).toBe("GTM/Plan.md");
+    expect(movedDocs([pricing], [{ from: "Plan.md", to: "GTM/Plan.md" }])[0]?.path).toBe(
+      "GTM/Plan.md",
+    );
   });
 
   it("leaves out what it can't read", () => {
@@ -60,44 +56,5 @@ describe("bookmarks", () => {
   it("names a box with its doc", () => {
     expect(bookmarkName(pricing)).toBe("Plan › Pricing");
     expect(bookmarkName({ path: "GTM/Miro.md", box: null })).toBe("Miro");
-  });
-});
-
-describe("bookmark groups", () => {
-  const notes: Bookmark = { path: "Notes.md", box: null };
-  const ideas = { group: "g1", name: "Ideas", items: [] as Bookmark[] };
-
-  it("reads groups as stored, and old lists without them", () => {
-    const raw = JSON.stringify([doc, { ...ideas, items: [notes, { path: 3 }] }]);
-    expect(parseBookmarks(raw)).toEqual([doc, { ...ideas, items: [notes] }]);
-    expect(flatBookmarks(parseBookmarks(raw))).toEqual([doc, notes]);
-  });
-
-  it("moves a bookmark into a group and back out before another", () => {
-    const inGroup = movedBookmark([doc, notes, ideas], notes, { into: "g1" });
-    expect(inGroup).toEqual([doc, { ...ideas, items: [notes] }]);
-    expect(movedBookmark(inGroup, notes, { before: doc })).toEqual([notes, doc, ideas]);
-    expect(movedBookmark(inGroup, notes, { end: true })).toEqual([doc, ideas, notes]);
-  });
-
-  it("drops beside a bookmark inside a group", () => {
-    const list = [notes, { ...ideas, items: [doc] }];
-    expect(movedBookmark(list, notes, { before: doc })).toEqual([
-      { ...ideas, items: [notes, doc] },
-    ]);
-  });
-
-  it("takes a bookmark out of a group on a second toggle, and keeps a deleted group's bookmarks", () => {
-    const list = [{ ...ideas, items: [notes] }];
-    expect(toggled(list, notes)).toEqual([{ ...ideas, items: [] }]);
-    expect(ungrouped([doc, ...list], "g1")).toEqual([doc, notes]);
-  });
-
-  it("renames a group and follows a doc's move inside it", () => {
-    const list = renamedGroup([{ ...ideas, items: [notes] }], "g1", "Later");
-    expect(list).toEqual([{ ...ideas, name: "Later", items: [notes] }]);
-    expect(flatBookmarks(movedDocs(list, [{ from: "Notes.md", to: "A/Notes.md" }]))[0]?.path).toBe(
-      "A/Notes.md",
-    );
   });
 });

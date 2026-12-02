@@ -234,11 +234,3 @@ export const PageViewIcon = (p: IconProps) => (
     </g>
   </Svg>
 );
-
-/** A ribbon with a plus, as Obsidian's "bookmark this"; filled once the open doc is bookmarked. */
-export const BookmarkIcon = ({ filled, ...p }: IconProps & { filled?: boolean }) => (
-  <Svg {...p}>
-    <path d="M4.25 2.25h7.5v11.5L8 10.75l-3.75 3z" fill={filled ? "currentColor" : "none"} />
-    {filled ? null : <path d="M8 4.75v3.5M6.25 6.5h3.5" />}
-  </Svg>
-);
