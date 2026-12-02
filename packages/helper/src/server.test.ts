@@ -53,6 +53,13 @@ beforeAll(() => {
   // agent step, and the person's own takes as long as their dotfiles do.
   writeFileSync(path.join(build, "shell"), `#!/bin/sh\nexec /bin/sh -c "$2"\n`);
   chmodSync(path.join(build, "shell"), 0o755);
+  // macOS checks a new executable on its first run, and on a slow network that
+  // takes about a round trip each. Run both once here so the first pairing
+  // doesn't miss its wait.
+  execFileSync(path.join(build, "shell"), ["-ilc", "true"]);
+  execFileSync(path.join(build, "claude"), ["auth", "status"], {
+    env: { ...process.env, ANUR_FAKE: build },
+  });
 }, 300_000);
 afterAll(() => {
   if (build) rmSync(build, { recursive: true, force: true });
