@@ -2331,6 +2331,16 @@ export function App() {
         recent={recentDocs}
         onOpenLine={openLine}
         onNewDoc={folder?.mode === "writable" ? newDoc : null}
+        onNewDrawing={
+          doc && centerView === "page" && folder?.mode === "writable"
+            ? () => {
+                const v = view.current;
+                if (!v || v.state.readOnly) return;
+                v.focus();
+                insertById(v, "drawing");
+              }
+            : null
+        }
         onSwitchView={
           doc && sections
             ? () => {

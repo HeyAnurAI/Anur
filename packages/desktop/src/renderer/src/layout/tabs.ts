@@ -73,13 +73,13 @@ export const docOf = (tab: Tab | null) => (tab ? (tab.history[tab.index] ?? null
 
 export const currentDoc = (t: Tabs) => docOf(activeTab(t));
 
-/** A tab's title: its doc's name, without the folder or ".md". */
+/** A tab's title: its doc's name, without the folder, ".md" or a drawing's ".excalidraw". */
 export function titleOf(tab: Tab): string {
   const path = docOf(tab);
   if (!path) return "New tab";
   if (path === SYSTEM_TAB) return "Repos";
   if (path.startsWith("anur:task/")) return "Task";
-  return (path.split("/").pop() ?? path).replace(/\.md$/i, "");
+  return (path.split("/").pop() ?? path).replace(/(\.excalidraw)?(\.md)?$/i, "");
 }
 
 const replaceTab = (t: Tabs, tab: Tab): Tabs => ({

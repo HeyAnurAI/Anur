@@ -1,8 +1,19 @@
 import { CompletionContext, type Completion } from "@codemirror/autocomplete";
 import { EditorState, type TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { describe, expect, it } from "vitest";
-import { docLinks, folderDocs, insertById, slashMenu } from "./insert-menu.ts";
+import { describe, expect, it, vi } from "vitest";
+import { docLinks, drawingName, folderDocs, insertById, slashMenu } from "./insert-menu.ts";
+
+const created: { near: string; name: string }[] = [];
+vi.mock("../bridge.ts", () => ({
+  anur: {
+    call: (_channel: string, req: { near: string; name: string }) => {
+      created.push(req);
+      const dir = req.near.includes("/") ? req.near.slice(0, req.near.lastIndexOf("/") + 1) : "";
+      return Promise.resolve({ kind: "created", path: `${dir}${req.name}.excalidraw.md` });
+    },
+  },
+}));
 
 const stateAt = (doc: string, docs: string[] = []) =>
   EditorState.create({ doc, selection: { anchor: doc.length }, extensions: folderDocs.of(docs) });
@@ -32,7 +43,12 @@ function pick(before: string, label: string, after = "") {
     result.from,
     before.length,
   );
-  return { text: state.doc.toString(), cursor: state.selection.main.head };
+  return {
+    text: state.doc.toString(),
+    cursor: state.selection.main.head,
+    /** The doc later, after an item that finishes on its own. */
+    now: () => state.doc.toString(),
+  };
 }
 
 describe("the / menu", () => {
@@ -72,6 +88,48 @@ describe("the / menu", () => {
     const r = pick("/code", "Code block");
     expect(r.text).toBe("```\n\n```");
     expect(r.cursor).toBe(4);
+  });
+});
+
+describe("/draw", () => {
+  it("names the drawing for the heading it's under, then the doc", () => {
+    const doc = EditorState.create({ doc: "# Plan\n\n## **Global** audience\n\ntext" }).doc;
+    expect(drawingName(doc, doc.length, "Prep/Assort.md")).toBe("Global audience");
+    expect(drawingName(EditorState.create({ doc: "no headings" }).doc, 3, "Prep/Assort.md")).toBe(
+      "Assort",
+    );
+  });
+
+  it("makes the drawing, then puts its embed on its own line where /draw was", async () => {
+    created.length = 0;
+    const opened: string[] = [];
+    // Tests run without a page: an EventTarget stands in for the window.
+    vi.stubGlobal("window", new EventTarget());
+    window.addEventListener("anur:open-path", (e) => {
+      opened.push((e as CustomEvent<{ path: string }>).detail.path);
+    });
+    const doc = await new Promise<string>((done) => {
+      const out = pick("## Global audience\n\n/dra", "Drawing");
+      setTimeout(() => {
+        done(out.now());
+      }, 0);
+    });
+    vi.unstubAllGlobals();
+    expect(created).toEqual([expect.objectContaining({ name: "Global audience" })]);
+    expect(doc).toBe("## Global audience\n\n![[Global audience.excalidraw.md]]");
+    expect(opened).toEqual(["Global audience.excalidraw.md"]);
+  });
+
+  it("puts the embed after a line with text, never splitting it", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    const doc = await new Promise<string>((done) => {
+      const out = pick("## Plan /dra", "Drawing");
+      setTimeout(() => {
+        done(out.now());
+      }, 0);
+    });
+    vi.unstubAllGlobals();
+    expect(doc).toBe("## Plan\n\n![[Plan.excalidraw.md]]");
   });
 });
 

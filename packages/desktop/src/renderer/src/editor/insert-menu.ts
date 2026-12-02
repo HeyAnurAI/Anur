@@ -8,6 +8,8 @@ import {
 import { EditorSelection, Facet, type Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { INSERT_ITEMS, type InsertId } from "../../../shared/insert-items.ts";
+import { anur } from "../bridge.ts";
+import { pagePath } from "./bases/base-widget.ts";
 import { blankTable } from "./table/table-model.ts";
 import { focusTableWhenDrawn } from "./table/table-widget.ts";
 
@@ -73,11 +75,56 @@ function block(text: string, cursorOffset: number | "end", after?: (from: number
 
 type Apply = (view: EditorView, c: Completion, from: number, to: number) => void;
 
+/** An empty Excalidraw scene, as Excalidraw saves one. */
+const BLANK_SCENE = JSON.stringify({
+  type: "excalidraw",
+  version: 2,
+  source: "anur",
+  elements: [],
+  appState: { viewBackgroundColor: "#ffffff" },
+  files: {},
+});
+
+/** The heading the cursor sits under, as plain words, or the doc's name. */
+export function drawingName(doc: EditorView["state"]["doc"], pos: number, path: string): string {
+  for (let n = doc.lineAt(pos).number; n >= 1; n--) {
+    const m = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(doc.line(n).text);
+    const words = m?.[1]?.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]|[*_`~]/g, "$1").trim();
+    if (words) return words;
+  }
+  return (path.split("/").pop() ?? path).replace(/\.md$/i, "") || "Drawing";
+}
+
+/**
+ * A blank drawing beside the doc, named for the section it's made in: its embed
+ * goes on its own line, then it opens in a new tab to draw on.
+ */
+const drawing: Apply = (view, _c, from, to) => {
+  view.dispatch({
+    changes: { from, to },
+    selection: { anchor: from },
+    userEvent: "input.complete",
+  });
+  const near = view.state.facet(pagePath);
+  const name = drawingName(view.state.doc, from, near);
+  void anur.call("drawing:create", { near, name, scene: BLANK_SCENE }).then((r) => {
+    if (r.kind !== "created") return;
+    const embed = `![[${r.path.split("/").pop() ?? r.path}]]`;
+    // On its own line: after the line's text, never splitting it.
+    const at = view.state.doc.lineAt(Math.min(from, view.state.doc.length)).to;
+    block(embed, "end")(view, { label: "drawing" }, at, at);
+    window.dispatchEvent(
+      new CustomEvent("anur:open-path", { detail: { path: r.path, newTab: true } }),
+    );
+  });
+};
+
 /** What each item does, given the range of what was typed to ask for it. */
 const APPLY: Record<InsertId, Apply> = {
   table: block(blankTable(3, 2), 0, (from) => {
     focusTableWhenDrawn(from, 0, 0);
   }),
+  drawing,
   h1: onLine(() => ({ prefix: "# " })),
   h2: onLine(() => ({ prefix: "## " })),
   h3: onLine(() => ({ prefix: "### " })),

@@ -38,6 +38,7 @@ export function CommandPalette({
   onOpen,
   onOpenLine,
   onNewDoc,
+  onNewDrawing,
   onSwitchView,
   onThread,
   onAsk,
@@ -51,6 +52,8 @@ export function CommandPalette({
   onOpenLine: (path: string, line: number, column: number, length: number) => void;
   /** Make a new doc named as given (2.26); null when no writable folder is open. */
   onNewDoc: ((name: string) => void) | null;
+  /** A blank drawing at the cursor, as /draw makes one; null off an editable page. */
+  onNewDrawing: (() => void) | null;
   /** Page to Map and back; null with no doc open. */
   onSwitchView: (() => void) | null;
   /** Think on the cursor's section, ready to type; null with no doc open. */
@@ -123,6 +126,7 @@ export function CommandPalette({
           }
         : null,
     },
+    { kind: "command" as const, name: "New drawing", hint: "/draw", run: onNewDrawing },
     { kind: "command" as const, name: "Switch Page and Map", hint: "⇧⌘M", run: onSwitchView },
     { kind: "command" as const, name: "Start a chat on this section", hint: "", run: onThread },
     { kind: "command" as const, name: "Chat on the whole doc", hint: "", run: onAsk },
