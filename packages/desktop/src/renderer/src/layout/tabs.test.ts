@@ -105,6 +105,8 @@ describe("tabs", () => {
     expect(titleOf(t.tabs[1] ?? { id: "", history: [], index: -1 })).toBe("New tab");
     expect(currentDoc(open(t, "b.md"))).toBe("b.md");
     expect(titleOf(t.tabs[0] ?? { id: "", history: [], index: -1 })).toBe("a");
+    const drawing = open(noTabs, "Prep/Global audience.excalidraw.md");
+    expect(titleOf(drawing.tabs[0] ?? { id: "", history: [], index: -1 })).toBe("Global audience");
   });
 
   it("cycle through tabs, wrapping round", () => {
