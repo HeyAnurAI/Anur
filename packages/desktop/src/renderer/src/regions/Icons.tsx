@@ -142,26 +142,11 @@ export const RedoIcon = (p: IconProps) => (
   </Svg>
 );
 
-/**
- * The file list's four buttons, as Obsidian draws them (Duy, 2026-11-24): Lucide's
- * square-pen, folder-plus, arrow-up-narrow-wide and chevrons-down-up (ISC), drawn
- * on 24 and scaled to 16 as the gear is.
- */
-function Lucide({ children, ...p }: IconProps & { children: React.ReactNode }) {
-  return (
-    <Svg {...p}>
-      <g transform="scale(0.6667)" strokeWidth="2.1">
-        {children}
-      </g>
-    </Svg>
-  );
-}
-
 /** Collapse all: two chevrons folding toward the middle. */
 export const CollapseAllIcon = (p: IconProps) => (
-  <Lucide {...p}>
-    <path d="m7 20 5-5 5 5M7 4l5 5 5-5" />
-  </Lucide>
+  <Svg {...p}>
+    <path d="M5 2.75l3 3 3-3M5 13.25l3-3 3 3" />
+  </Svg>
 );
 
 export const DocIcon = (p: IconProps) => (
@@ -171,25 +156,24 @@ export const DocIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** New doc: a pen on a page, as a new note is drawn in Obsidian. */
 export const NewDocIcon = (p: IconProps) => (
-  <Lucide {...p}>
-    <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-    <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
-  </Lucide>
+  <Svg {...p}>
+    <path d="M4 1.75h5.25L12.5 5v9.25H4z" />
+    <path d="M8.25 7.5v4M6.25 9.5h4" />
+  </Svg>
 );
 
 export const NewFolderIcon = (p: IconProps) => (
-  <Lucide {...p}>
-    <path d="M12 10v6M9 13h6" />
-    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-  </Lucide>
+  <Svg {...p}>
+    <path d="M1.75 4.25a1 1 0 0 1 1-1h3.1l1.4 1.5h5.99a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z" />
+    <path d="M8 7.25v4M6 9.25h4" />
+  </Svg>
 );
 
 export const SortIcon = (p: IconProps) => (
-  <Lucide {...p}>
-    <path d="m3 8 4-4 4 4M7 4v16M11 12h4M11 16h7M11 20h10" />
-  </Lucide>
+  <Svg {...p}>
+    <path d="M4.5 2.5v11M2.5 11.5l2 2 2-2M9.5 4h4.5M9.5 8h3.5M9.5 12h2" />
+  </Svg>
 );
 
 /** Anur's mark, the app icon's rounded diamond, about as wide as the marks beside it. */
@@ -232,13 +216,5 @@ export const PageViewIcon = (p: IconProps) => (
       <path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z" />
       <path d="M9 9h1M9 13h6M9 17h6" />
     </g>
-  </Svg>
-);
-
-/** A ribbon with a plus, as Obsidian's "bookmark this"; filled once the open doc is bookmarked. */
-export const BookmarkIcon = ({ filled, ...p }: IconProps & { filled?: boolean }) => (
-  <Svg {...p}>
-    <path d="M4.25 2.25h7.5v11.5L8 10.75l-3.75 3z" fill={filled ? "currentColor" : "none"} />
-    {filled ? null : <path d="M8 4.75v3.5M6.25 6.5h3.5" />}
   </Svg>
 );
