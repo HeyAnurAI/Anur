@@ -583,7 +583,10 @@ export function Page({
             : []),
           pagePath.of(doc.path),
           ...(threadsOn ? [previewExtension, previewActions.of(actions)] : []),
-          EditorView.contentAttributes.of({ "aria-label": `Page: ${fileName}` }),
+          EditorView.contentAttributes.of({
+            "aria-label": `Page: ${fileName}`,
+            spellcheck: "true",
+          }),
           EditorView.updateListener.of((u) => {
             for (const listen of pageUpdates) listen(u);
             if (u.selectionSet || u.docChanged) onCursorRef.current?.(u.state.selection.main.head);

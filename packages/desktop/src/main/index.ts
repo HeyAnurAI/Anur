@@ -63,6 +63,7 @@ import { settleConflicts } from "./folder/conflicts.ts";
 import { FolderService, type OpenOutcome } from "./folder/folder-service.ts";
 import { readEmbeddedBase } from "./folder/bases.ts";
 import { emptyDrawing, findDrawing, sceneOf, withScene } from "./drawings/drawing-file.ts";
+import { textMenuItems } from "./text-menu.ts";
 import { listDocs } from "./folder/list-docs.ts";
 import { ClaudeSkill, claudeHome } from "./claude-skill/install.ts";
 import { terminalHandler, writeTerminalFile } from "./claude-skill/terminal.ts";
@@ -2983,6 +2984,25 @@ function createWindow(): BrowserWindow {
     event.preventDefault();
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // Right-click on text: Electron shows no menu of its own. Places with their own
+  // menu (the map, the file list, tables) stop the event, so this never doubles them.
+  win.webContents.on("context-menu", (_e, params) => {
+    const wc = win.webContents;
+    const items = textMenuItems(params, {
+      replaceMisspelling: (word) => {
+        wc.replaceMisspelling(word);
+      },
+      learnSpelling: (word) => wc.session.addWordToSpellCheckerDictionary(word),
+      lookUp: () => {
+        wc.showDefinitionForSelection();
+      },
+      search: (text) =>
+        void shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(text)}`),
+      openLink: (url) => void shell.openExternal(url),
+      copyLink: (url) => void systemClipboard.writeText(url),
+    });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
   win.once("ready-to-show", () => {
     win.show();
   });
