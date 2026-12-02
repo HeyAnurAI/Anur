@@ -200,6 +200,8 @@ export const AddedInputLine = LineEnvelope.extend({
   hash: SnapshotHash.nullable(),
   /** A link is text from the web: untrusted. */
   trust: z.enum(["trusted", "untrusted"]),
+  /** Kept on the device it was attached on, never in the folder: a past chat (R-D35BYR). */
+  local: z.boolean().optional(),
 });
 
 /** A person removed an input: it no longer reaches new threads (4.4). */

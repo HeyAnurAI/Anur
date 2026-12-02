@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { loadDraft, saveDraft } from "./think-memory.ts";
 import { anur } from "../bridge.ts";
 import { Icon, type Attachment, type Queued, FileCard } from "./think-parts.tsx";
+import { PastChats } from "./PastChats.tsx";
 
 export function Composer({
   placeholder,
@@ -16,6 +17,7 @@ export function Composer({
   pickers,
   attached = [],
   onAttach,
+  pastChats = false,
   onAttachImage,
   onUnattach,
   inserted = null,
@@ -45,12 +47,16 @@ export function Composer({
   attached?: readonly Attachment[];
   /** Files or folders to attach, by full path; none opens the picker. */
   onAttach?: (paths: string[] | null) => void;
+  /** The paperclip also brings in a past chat, as a transcript attached like a file (R-D35BYR). */
+  pastChats?: boolean;
   /** A copied image pasted into the box, which has no path yet. */
   onAttachImage?: (image: File) => void;
   onUnattach?: (path: string) => void;
   /** Text to add where the cursor is, as a link dropped on the panel. */
   inserted?: { text: string; n: number } | null;
 }) {
+  /** The past-chat picker, while open: from an agent Anur runs, or from Claude. */
+  const [chatsFrom, setChatsFrom] = useState<"agents" | "claude" | null>(null);
   const [text, setText] = useState(() =>
     draftKey ? loadDraft(window.localStorage, draftKey) : "",
   );
@@ -188,11 +194,31 @@ export function Composer({
             <button
               type="button"
               className="think-attach"
-              aria-label="Attach files or folders"
-              title="Attach files or folders (or drop them here)"
+              aria-label={pastChats ? "Attach" : "Attach files or folders"}
+              title={
+                pastChats
+                  ? "Attach files, folders or a past chat (or drop files here)"
+                  : "Attach files or folders (or drop them here)"
+              }
               disabled={disabled}
               onClick={() => {
-                onAttach(null);
+                if (!pastChats) {
+                  onAttach(null);
+                  return;
+                }
+                void anur
+                  .call("menu:popup", {
+                    items: [
+                      { id: "files", label: "Files or folders…" },
+                      { separator: true },
+                      { id: "agents", label: "A past chat…" },
+                      { id: "claude", label: "A chat from Claude…" },
+                    ],
+                  })
+                  .then(({ id }) => {
+                    if (id === "files") onAttach(null);
+                    else if (id === "agents" || id === "claude") setChatsFrom(id);
+                  });
               }}
             >
               <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
@@ -243,6 +269,18 @@ export function Composer({
           )}
         </div>
       </div>
+      {chatsFrom && onAttach ? (
+        <PastChats
+          from={chatsFrom}
+          onAttach={(p) => {
+            onAttach([p]);
+          }}
+          onClose={() => {
+            setChatsFrom(null);
+            box.current?.focus();
+          }}
+        />
+      ) : null}
     </>
   );
 }

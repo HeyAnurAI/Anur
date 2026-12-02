@@ -66,7 +66,7 @@ export function addedCarried(l: Extract<KnownThreadLine, { kind: "added-input" }
     ref: l.ref,
     hash: l.hash,
     trust: l.trust,
-    local: false,
+    local: l.local ?? false,
     at: l.at,
   };
 }

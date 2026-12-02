@@ -64,6 +64,18 @@ import { FolderService, type OpenOutcome } from "./folder/folder-service.ts";
 import { readEmbeddedBase } from "./folder/bases.ts";
 import { emptyDrawing, findDrawing, sceneOf, withScene } from "./drawings/drawing-file.ts";
 import { textMenuItems } from "./text-menu.ts";
+import {
+  chatAt,
+  isInside,
+  keepTranscript,
+  listClaudeCode,
+  listKiro,
+  titleFrom,
+  transcript,
+  turnsOf,
+  type ChatAgent,
+} from "./past-chats/past-chats.ts";
+import { readExport, type ExportChat } from "./past-chats/claude-export.ts";
 import { listDocs } from "./folder/list-docs.ts";
 import { ClaudeSkill, claudeHome } from "./claude-skill/install.ts";
 import { terminalHandler, writeTerminalFile } from "./claude-skill/terminal.ts";
@@ -455,6 +467,16 @@ function rememberChoices(agent: AgentId, options: SessionOption[]) {
 const anurSocket = new AnurSocket(mkdtempSync(path.join(tmpdir(), "anur-")));
 /** Copied images pasted into a message wait here until it is sent; removed on quit. */
 const pastedImages = mkdtempSync(path.join(tmpdir(), "anur-pasted-"));
+/** Past chats written out to attach; each is copied into the folder when sent. */
+const pastedChats = mkdtempSync(path.join(tmpdir(), "anur-chats-"));
+/** Where each agent keeps its chats on this Mac. */
+const chatHomes = (): Record<ChatAgent, string> => ({
+  "claude-code": claudeHome().claudeDir,
+  kiro: path.join(homedir(), ".kiro"),
+});
+const AGENT_NAME: Record<ChatAgent, string> = { "claude-code": "Claude Code", kiro: "Kiro" };
+/** The Claude export last opened, read once, so picking from it is quick. */
+let openExport: { zip: string; chats: ExportChat[] } | null = null;
 void anurSocket.start().catch((e: unknown) => {
   console.error("Anur's tool socket didn't start; threads run without Anur's tools:", e);
 });
@@ -923,6 +945,7 @@ function threadsFor(folder: FolderState): Threads | null {
       folder: folder.path,
       device,
       appSupport: app.getPath("userData"),
+      localChats: pastedChats,
       hub,
       hookScript: hookEntry(here),
       node: process.execPath,
@@ -2559,6 +2582,75 @@ const handlers: { [C in Channel]: Handler<C> } = {
       properties: ["openFile", "openDirectory", "multiSelections"],
     });
     return { files: picked.canceled ? [] : picked.filePaths };
+  },
+  "pastchats:list": async () => {
+    const on = appSettings.get().agents;
+    const homes = chatHomes();
+    const lists = await Promise.all([
+      on.includes("claude-code") ? listClaudeCode(homes["claude-code"]) : [],
+      on.includes("kiro") ? listKiro(homes.kiro) : [],
+    ]);
+    return { chats: lists.flat().sort((a, b) => b.at.localeCompare(a.at)) };
+  },
+  "pastchats:take": async ({ agent, id }) => {
+    // Only an agent's own chats are read, never another file the page names.
+    if (!isInside(chatHomes()[agent], id))
+      return { kind: "failed", reason: "That chat isn't there." };
+    try {
+      const chat = await chatAt(agent, id);
+      const turns = await turnsOf(agent, id);
+      if (!chat || !turns.length) return { kind: "failed", reason: "That chat has nothing in it." };
+      const md = transcript({
+        title: chat.title,
+        source: AGENT_NAME[agent],
+        agentName: AGENT_NAME[agent],
+        at: chat.at,
+        folder: chat.folder,
+        turns,
+      });
+      return { kind: "saved", path: await keepTranscript(pastedChats, chat.title, md) };
+    } catch (e) {
+      return { kind: "failed", reason: (e as Error).message };
+    }
+  },
+  "pastchats:paste": async ({ text }) => {
+    const title = titleFrom(text) || "Chat from Claude";
+    const md = `# ${title}\n\nA chat from Claude, pasted into Anur.\n\n${text.trim()}\n`;
+    return { kind: "saved", path: await keepTranscript(pastedChats, title, md) };
+  },
+  "pastchats:open-export": async (_req, { webContentsId }) => {
+    const win = windows.get(webContentsId);
+    if (!win) return { kind: "none" };
+    const picked = await dialog.showOpenDialog(win, {
+      title: "Open Claude's export",
+      buttonLabel: "Open",
+      filters: [{ name: "Claude export", extensions: ["zip"] }],
+      properties: ["openFile"],
+    });
+    const zip = picked.filePaths[0];
+    if (picked.canceled || !zip) return { kind: "none" };
+    const chats = await readExport(zip);
+    if (!chats)
+      return {
+        kind: "failed",
+        reason: "That isn't Claude's export: it has no conversations.json.",
+      };
+    openExport = { zip, chats };
+    return { kind: "chats", zip, chats: chats.map(({ id, title, at }) => ({ id, title, at })) };
+  },
+  "pastchats:take-export": async ({ zip, id }) => {
+    const chat = openExport?.zip === zip ? openExport.chats.find((c) => c.id === id) : undefined;
+    if (!chat) return { kind: "failed", reason: "Open the export again." };
+    const title = titleFrom(chat.title);
+    const md = transcript({
+      title,
+      source: "Claude",
+      agentName: "Claude",
+      at: chat.at || null,
+      folder: null,
+      turns: chat.turns,
+    });
+    return { kind: "saved", path: await keepTranscript(pastedChats, title, md) };
   },
   "inputs:paste-image": ({ type, data }) =>
     savePasted(pastedImages, type, Buffer.from(data, "base64")),
