@@ -13,7 +13,8 @@ type FromExport = { id: string; title: string; at: string };
 type Row = {
   key: string;
   title: string;
-  meta: string;
+  folder: string;
+  day: string;
   agent: Listed["agent"] | null;
   take: () => Promise<Response<"pastchats:take">>;
 };
@@ -98,9 +99,8 @@ export function PastChats({
       const row = (c: Listed, withFolder: boolean): Row => ({
         key: `${c.agent}:${c.id}`,
         title: c.title,
-        meta: [withFolder && c.folder ? tilde(c.folder) : "", dayOf(c.at)]
-          .filter(Boolean)
-          .join(" · "),
+        folder: withFolder && c.folder ? tilde(c.folder) : "",
+        day: dayOf(c.at),
         agent: c.agent,
         take: () => anur.call("pastchats:take", { agent: c.agent, id: c.id }),
       });
@@ -117,7 +117,8 @@ export function PastChats({
         .map((c): Row => ({
           key: c.id,
           title: c.title,
-          meta: dayOf(c.at),
+          folder: "",
+          day: dayOf(c.at),
           agent: null,
           take: () => anur.call("pastchats:take-export", { zip: exported.zip, id: c.id }),
         }));
@@ -289,7 +290,10 @@ export function PastChats({
                             </span>
                           ) : null}
                           <span className="truncate">{r.title}</span>
-                          <span className="quiet truncate">{r.meta}</span>
+                          {r.folder ? (
+                            <span className="quiet truncate past-chat-folder">{r.folder}</span>
+                          ) : null}
+                          <span className="quiet past-chat-day">{r.day}</span>
                         </button>
                       </li>
                     );

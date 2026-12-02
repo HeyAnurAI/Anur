@@ -945,6 +945,7 @@ function threadsFor(folder: FolderState): Threads | null {
       folder: folder.path,
       device,
       appSupport: app.getPath("userData"),
+      localChats: pastedChats,
       hub,
       hookScript: hookEntry(here),
       node: process.execPath,

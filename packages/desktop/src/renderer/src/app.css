@@ -9046,3 +9046,14 @@ body.resizing-rows * {
   padding: 12px 18px;
   border-top: 1px solid var(--rule);
 }
+
+.past-chat > .past-chat-folder {
+  flex-shrink: 1;
+  max-width: 34%;
+}
+
+.past-chat > .past-chat-day {
+  flex-shrink: 0;
+  min-width: 64px;
+  text-align: right;
+}

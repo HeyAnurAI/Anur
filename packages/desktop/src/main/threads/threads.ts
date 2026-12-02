@@ -178,6 +178,8 @@ export type ThreadDeps = {
   device: string;
   /** App support, where each thread's hook settings and log are kept. */
   appSupport: string;
+  /** Where past chats are written out to attach: kept local, never copied into the folder. */
+  localChats?: string;
   hub: AgentHub;
   /** The hook program, run as Node by Electron itself. */
   hookScript: string;
@@ -2618,6 +2620,15 @@ export class Threads {
     for (const l of lines) {
       if (l.kind !== "added-input") continue;
       const id = carried?.find((c) => c.id === l.id)?.id ?? l.id;
+      if (l.local) {
+        const bytes = l.hash ? await this.localSnapshots.get(l.hash) : null;
+        parts.push(
+          bytes && bytes.length <= ATTACH_INLINE
+            ? `### Chat: ${l.label}\n\`\`\`\n${new TextDecoder().decode(bytes)}\n\`\`\``
+            : `### Chat: ${l.label}\nRead it with Anur's anur_read_input tool, ID ${id}.`,
+        );
+        continue;
+      }
       const full = path.join(this.d.folder, l.ref);
       const kind = await lstat(full).catch(() => null);
       const ext = path.extname(l.ref).toLowerCase();
@@ -2677,6 +2688,20 @@ export class Threads {
         (await sizeOf(real)) > FOLDER_LIMIT
       )
         continue;
+      // A past chat stays on this device: its text in the local store, a pointer in the line.
+      const chats = this.d.localChats ? await realpath(this.d.localChats).catch(() => null) : null;
+      if (chats && kind.isFile() && real.startsWith(chats + path.sep)) {
+        const text = await readFile(real);
+        const hash = await this.localSnapshots.put(new Uint8Array(text));
+        const name = path.basename(real);
+        lines.push({
+          ...addedLine(section, thread, "attachment", name),
+          label: name.replace(/\.md$/i, ""),
+          hash,
+          local: true,
+        });
+        continue;
+      }
       if (real.startsWith(root + path.sep)) {
         const inFolder = path.relative(root, real).split(path.sep).join("/");
         if (inFolder.split("/").some((p) => p.startsWith("."))) continue;
@@ -2755,7 +2780,7 @@ export class Threads {
     const store = this.storeFor(c.local);
     // An image a person added reaches the agent as an image (10.3).
     const imageType = IMAGE_TYPES[path.extname(c.ref).toLowerCase()];
-    if ((c.source === "attachment" || c.source === "file") && imageType) {
+    if (!c.local && (c.source === "attachment" || c.source === "file") && imageType) {
       const bytes = await readFile(path.join(this.d.folder, c.ref)).catch(() => null);
       if (!bytes) return { error: `${c.label} is gone from the folder.` };
       if (bytes.length > 5 * 1024 * 1024)
@@ -2774,7 +2799,7 @@ export class Threads {
       await store.put(new TextEncoder().encode(page.text));
       return { text: `${head}\nFetched now.\n\n${page.text}` };
     }
-    if (c.source === "file" || c.source === "doc" || c.source === "attachment") {
+    if (!c.local && (c.source === "file" || c.source === "doc" || c.source === "attachment")) {
       const file = path.isAbsolute(c.ref) ? c.ref : path.join(this.d.folder, c.ref);
       // A folder: what's in it, to read with your own tools or anur_read_input.
       const entries = await listFolder(file);

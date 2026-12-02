@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1741,6 +1741,44 @@ describe("inputs a person adds, and Branch (group 10)", () => {
     const sentText = prompt?.type === "prompt" ? prompt.text : "";
     expect(sentText).toContain("The person attached these to this message");
     expect(sentText).toMatch(/### attachments\/brief\.txt\n```\nHERON\n```/);
+  });
+
+  it("keeps an attached past chat on this device: nothing in the folder, its text still sent", async () => {
+    const chats = await mkdtemp(path.join(tmpdir(), "anur-chats-"));
+    const t = await setup({ localChats: chats });
+    await writeFile(path.join(t.folder, "Plan.md"), DOC);
+    await writeFile(
+      path.join(chats, "Gripper research.md"),
+      "# Gripper research\n\n**You:** HERON",
+    );
+    const s = await t.threads.start(
+      "Plan.md",
+      DOC,
+      risks,
+      "Map this.",
+      undefined,
+      [],
+      undefined,
+      undefined,
+      [path.join(chats, "Gripper research.md")],
+    );
+    if (s.kind !== "started") throw new Error(s.reason);
+    expect(await readdir(t.folder)).not.toContain("attachments");
+    const inputs = await t.threads.listInputs("Plan.md", DOC, risks.index, risks.path);
+    expect(inputs.map((c) => [c.source, c.label, c.local])).toEqual([
+      ["attachment", "Gripper research", true],
+    ]);
+    const prompt = t.sent.filter((m) => m.type === "prompt").at(-1);
+    const sentText = prompt?.type === "prompt" ? prompt.text : "";
+    expect(sentText).toMatch(
+      /### Chat: Gripper research\n```\n# Gripper research\n\n\*\*You:\*\* HERON\n```/,
+    );
+    // Nothing of it in .anur/, which is shared: only the pointer and its hash.
+    const anurFiles = await readdir(path.join(t.folder, ".anur"), { recursive: true });
+    for (const f of anurFiles) {
+      const full = path.join(t.folder, ".anur", f);
+      if ((await stat(full)).isFile()) expect(await readFile(full, "utf8")).not.toContain("HERON");
+    }
   });
 });
 
