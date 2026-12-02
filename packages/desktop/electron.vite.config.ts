@@ -60,6 +60,8 @@ function builtFrom(): { count: number; commit: string; subject: string; branch: 
   }
 }
 
+// electron-vite leaves code unminified; minified, the app's code is about half
+// the size and starts faster. Stack traces in the logs show short names.
 export default defineConfig({
   // Main bundles its dependencies, @anur/core's TypeScript source included.
   // The agent host, the index process and the hook are entries of their own:
@@ -67,6 +69,7 @@ export default defineConfig({
   main: {
     define: { __ANUR_BUILD__: JSON.stringify(builtFrom()) },
     build: {
+      minify: true,
       externalizeDeps: false,
       rolldownOptions: {
         input: {
@@ -89,6 +92,7 @@ export default defineConfig({
   // A sandboxed preload can't load modules, so it is one CommonJS file.
   preload: {
     build: {
+      minify: true,
       externalizeDeps: false,
       rolldownOptions: { output: { format: "cjs", entryFileNames: "[name].cjs" } },
     },
@@ -98,5 +102,6 @@ export default defineConfig({
     publicDir: path.resolve(import.meta.dirname, "src/renderer/public"),
     // brand/tokens.css lives at the repo root.
     server: { fs: { allow: [root] } },
+    build: { minify: true },
   },
 });

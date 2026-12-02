@@ -468,6 +468,13 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - "Ready" means the Mac installer holds the update. electron-updater says downloaded earlier, and a restart then would install the older one under the newer one's notes.
 - The installer is given one local feed address per run (`squirrel-feed.ts`). electron-updater gives a new one per download, and Squirrel.Mac then deletes the update it was holding.
 
+## Anur ships for Apple silicon only (2026-12-01)
+
+- The release builds for Apple silicon, not a universal app (Harshit, 2026-12-01): most Macs are Apple silicon now, and a universal app was twice the download. The DMG went from 232 MB to 124 MB, the update zip from 157 MB to 122 MB.
+- The release files are named `-arm64`, so an Intel Mac's updater (electron-updater) finds no file for it and keeps the version it has, rather than installing one it can't run.
+- The DMG is LZFSE (`ULFO`), about 10% smaller than the default zlib; it opens on macOS 10.11 and later.
+- The app's code is minified (`electron.vite.config.ts`): 30 MB down to 18 MB. Stack traces in the logs show short names.
+
 ## The map on the web reuses the desktop's map
 
 - `packages/web` is one map in the browser and `packages/helper` runs the person's own Claude Code on their Mac (2026-11-22, a demo). No account and no server of ours: the page is static.
