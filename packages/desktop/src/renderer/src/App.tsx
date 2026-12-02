@@ -2205,9 +2205,11 @@ export function App() {
                     >
                       {t === "style"
                         ? "Style"
-                        : shownAgent && shownAgent !== "claude-code"
-                          ? AGENTS[shownAgent].name
-                          : "Claude"}
+                        : shownAgent === "claude-code"
+                          ? "Claude"
+                          : shownAgent
+                            ? AGENTS[shownAgent].name
+                            : "Agent"}
                     </button>
                   ))}
                 </div>

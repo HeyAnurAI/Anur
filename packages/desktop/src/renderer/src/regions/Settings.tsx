@@ -891,7 +891,7 @@ export function Settings({
             </Row>
             <Row
               title="Dev mode"
-              detail="Adds a button at the top of each chat that copies its session info, to paste into Claude when something goes wrong."
+              detail="Adds a button at the top of each chat that copies its session info, to paste into your agent when something goes wrong."
             >
               <Switch
                 on={devMode}
@@ -1000,7 +1000,7 @@ export function Settings({
             </Row>
             <Row
               title="Style tab"
-              detail="Beside Claude in the panel on the map: a box's person, status and priority, for one box or several picked together."
+              detail="Beside the agent's tab in the panel on the map: a box's person, status and priority, for one box or several picked together."
             >
               <Switch
                 on={styleTab}
