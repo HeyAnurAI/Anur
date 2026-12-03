@@ -3153,6 +3153,18 @@ body.resizing * {
   min-width: 2ch;
   max-width: 560px;
   field-sizing: content;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* The name looks the same while it's typed as after. */
+.map-box.title .map-rename {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.map .map-box.textual .map-rename {
+  font-weight: 500;
 }
 
 .map-box.renaming {
