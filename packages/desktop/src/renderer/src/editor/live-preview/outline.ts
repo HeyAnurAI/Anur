@@ -101,6 +101,9 @@ export function outlineDecorations(state: EditorState): DecorationSet {
       const rows = railsAt(n);
       under.push({ line: n, level: heading });
       if (heading < OUTLINE_FROM) continue;
+      // A row has the half-line gap text has above it, not a heading's full line.
+      if (n > 1 && doc.line(n - 1).length === 0)
+        out.push(Decoration.line({ class: "cm-lp-gap" }).range(doc.line(n - 1).from));
       out.push(
         lineStyle((heading - OUTLINE_FROM) * OUTLINE_STEP, rows).range(ln.from),
         Decoration.line({ class: "cm-lp-row" }).range(ln.from),
@@ -146,8 +149,8 @@ const outlineTheme = EditorView.theme({
     background: "var(--lp-rails, none)",
     pointerEvents: "none",
   },
-  // A row reads as a line of the outline, not a big heading.
-  ".cm-lp-row, .cm-lp-row span": { fontWeight: "500" },
+  // A row reads as a line of the outline, at the text's size, not a big heading.
+  ".cm-lp-row, .cm-lp-row span": { fontWeight: "500", fontSize: "1em", lineHeight: "inherit" },
   ".cm-lp-row-dot": {
     display: "inline-block",
     width: `${String(OUTLINE_STEP)}px`,

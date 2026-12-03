@@ -103,7 +103,7 @@ export function Page({
   /** The folder's docs, for "[[" links. */
   docs: readonly string[];
   source: boolean;
-  /** The lines down the outline past the third heading level; the rows and their steps show either way. */
+  /** The page past the third heading level as an outline with lines; off, those are headings. */
   lines?: boolean;
   onSections: (tree: SectionTree | null) => void;
   /** Where the cursor is, so the Think panel follows the section it's in. */
@@ -147,8 +147,11 @@ export function Page({
       markClickNow.current(click);
     }),
   ).current;
-  const previewFor = (src: boolean) =>
-    src ? [] : [livePreview, livePreviewTheme, pageOutline, marksOn];
+  const linesNow = useRef(lines);
+  linesNow.current = lines;
+  /** Preview, with the outline past the third heading level only while Lines is on. */
+  const previewFor = (src: boolean, withLines = linesNow.current) =>
+    src ? [] : [livePreview, livePreviewTheme, ...(withLines ? [pageOutline] : []), marksOn];
   const [notice, setNotice] = useState<{ text: string; undo: (() => void) | null } | null>(null);
   /** Typing kept from a clash with a change made outside Anur (2.18). */
   const [kept, setKept] = useState<KeptEntry[]>([]);
@@ -961,10 +964,10 @@ export function Page({
 
   // ⌘E: switch between live preview and source without reopening the doc.
   useEffect(() => {
-    view.current?.dispatch({ effects: preview.current.reconfigure(previewFor(source)) });
+    view.current?.dispatch({ effects: preview.current.reconfigure(previewFor(source, lines)) });
     // Back from source, the marks are read again.
     if (!source) window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: {} }));
-  }, [source]);
+  }, [source, lines]);
   useEffect(() => {
     // A doc added, renamed or deleted can mend or break a link: refade them.
     view.current?.dispatch({
@@ -1048,7 +1051,7 @@ export function Page({
           </NoticeBar>
         );
       })}
-      <div ref={host} className={lines ? "page" : "page no-lines"} />
+      <div ref={host} className="page" />
       {notice ? (
         <div className="toast" role="status">
           <span>{notice.text}</span>
