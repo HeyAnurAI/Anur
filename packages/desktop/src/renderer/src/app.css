@@ -7737,6 +7737,37 @@ body.resizing-rows * {
   content: "";
 }
 
+/* A choice or a step with nothing under it: its buttons on its outer side,
+   level with it, as a section's Execute bar (docs/ux.md). */
+.map-option.beside > .map-acts {
+  top: 50%;
+  right: auto;
+  left: calc(100% + 10px);
+  transform: translateY(-50%);
+}
+
+.map-option.beside.left > .map-acts {
+  right: calc(100% + 10px);
+  left: auto;
+}
+
+/* The gap to the buttons stays hovered. */
+.map-option.beside > .map-acts::after {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  left: auto;
+  width: 12px;
+  height: auto;
+  content: "";
+}
+
+.map-option.beside.left > .map-acts::after {
+  right: auto;
+  left: 100%;
+}
+
 /* Map marks: a heading's owner, status and priority, all left of its name, as EdrawMind sets them. */
 .map-box .map-box-head {
   align-items: center;
