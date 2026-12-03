@@ -54,7 +54,7 @@ import {
 } from "../layout/name-command.ts";
 import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
-import { branches, pickAfter, tops, touched } from "../layout/map-group.ts";
+import { between, branches, pickAfter, tops, touched } from "../layout/map-group.ts";
 import { landingAt, type Landing } from "../layout/map-landing.ts";
 import {
   keysOf,
@@ -553,6 +553,8 @@ export function MapView({
   } | null>(null);
   /** Sections picked together, by box id, with a box dragged out on empty map: they move and go together. */
   const [group, setGroup] = useState<ReadonlySet<string>>(() => new Set());
+  /** The section a run of Shift-clicks counts from: the one picked before the first. */
+  const shiftFrom = useRef<string | null>(null);
   /** That box while it is dragged out, in the map's own units. */
   const [marquee, setMarquee] = useState<{
     x0: number;
@@ -1691,6 +1693,24 @@ export function MapView({
       const ask = { handled: false };
       window.dispatchEvent(new CustomEvent("anur:open-panel", { detail: ask }));
       if (!ask.handled) showCard(b.index);
+      return;
+    }
+    // Shift-click a section: it and every section between it and the one picked
+    // first are picked, as in Finder; never a drag. Never the title, as with the selection box.
+    if (e.shiftKey && b.kind === "section" && b.parent !== null) {
+      picked.current = null;
+      closeCard();
+      setToolsOn(null);
+      const was = laid.find((o) => o.index === selected && o.kind === "section");
+      const from =
+        group.size > 1 && shiftFrom.current && group.has(shiftFrom.current)
+          ? shiftFrom.current
+          : was && was.parent !== null
+            ? was.id
+            : b.id;
+      shiftFrom.current = from;
+      setGroup(new Set(between(laid, from, b.id)));
+      onSelect(b.index);
       return;
     }
     closeCard();
