@@ -201,6 +201,8 @@ async function dragTo(
   r: Rect,
   dx: number,
   top: number,
+  /** Run while still held, before the let-go. */
+  held?: () => Promise<void>,
 ): Promise<{ x: number; y: number; w: number } | null> {
   const from = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
   await s.win.mouse.move(from.x, from.y);
@@ -217,6 +219,7 @@ async function dragTo(
     const b = e?.getBoundingClientRect();
     return b ? { x: b.x, y: b.y + b.height / 2, w: b.width } : null;
   });
+  await held?.();
   await s.win.mouse.up();
   await s.win.waitForTimeout(1500);
   return line;
@@ -747,6 +750,62 @@ export const MAP_SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "map-drag-scroll",
+    about:
+      "A box held in a drag stays under the pointer while the map scrolls under it, and lands where it's let go",
+    folder: { open: "Roadmap.md", files: { "Roadmap.md": ROADMAP } },
+    async run(s, check) {
+      const start = await s.file();
+      const last = h2s(start).at(-1) ?? "";
+      // The map can still be settling after it opens: wait until the box holds still.
+      let r: Rect | undefined;
+      for (let i = 0; i < 20; i++) {
+        const was = r;
+        await s.win.waitForTimeout(300);
+        r = (await sectionRects(s)).find((x) => x.name === last);
+        if (r && was && Math.abs(r.x - was.x) < 1 && Math.abs(r.y - was.y) < 1) break;
+      }
+      check("found", !!r, "The last section is on the map", last);
+      if (!r) return;
+      // Out into clear space, then the map scrolls the same way, so the box goes further out.
+      const out = r.x < r.tx ? -300 : 300;
+      const pointer = { x: r.x + r.w / 2 + out, y: r.y + r.h / 2 };
+      const middle = () =>
+        s.win.evaluate((name) => {
+          const b = [...document.querySelectorAll<HTMLElement>(".map-box")].find(
+            (e) => e.querySelector(".map-box-name")?.textContent.trim() === name,
+          );
+          const q = b?.getBoundingClientRect();
+          return q ? { x: q.x + q.width / 2, y: q.y + q.height / 2 } : null;
+        }, last);
+      let held: { x: number; y: number } | null = null;
+      await dragTo(s, r, out, r.y, async () => {
+        await s.win.mouse.wheel(out > 0 ? 150 : -150, 0);
+        await s.win.waitForTimeout(400);
+        held = await middle();
+      });
+      const off = (p: { x: number; y: number } | null) =>
+        p ? Math.round(Math.hypot(p.x - pointer.x, p.y - pointer.y)) : null;
+      const heldOff = off(held);
+      check(
+        "under-pointer",
+        heldOff !== null && heldOff < 4,
+        "While the map scrolls, the held box stays under the pointer",
+        { heldOff, held, pointer },
+      );
+      await s.win.mouse.move(5, 5);
+      await s.win.waitForTimeout(800);
+      const dropOff = off(await middle());
+      check(
+        "lands-there",
+        dropOff !== null && dropOff < 4,
+        "Let go, it stays where the pointer left it",
+        dropOff,
+      );
+      check("page-same", (await s.file()) === start, "The page is unchanged");
+    },
+  },
+  {
     name: "map-reorder",
     about:
       "A section dragged past its siblings on the map moves there in the page, keeps its place and ID, and undoes",
@@ -788,7 +847,20 @@ export const MAP_SCENARIOS: Scenario[] = [
       // Far to the side, past its siblings: a free move, so the page stays and the box with it.
       const lowFree = (await now(low.name)) ?? low;
       const out = lowFree.x < lowFree.tx ? -300 : 300;
-      await dragTo(s, lowFree, out, lowFree.y - lowFree.h * 3);
+      // Held there: lines among the boxes it carries, never one back to the box it was under.
+      let lifted = { boxes: 0, lines: 0 };
+      await dragTo(s, lowFree, out, lowFree.y - lowFree.h * 3, async () => {
+        lifted = await s.win.evaluate(() => ({
+          boxes: document.querySelectorAll(".map-box.dragging").length,
+          lines: document.querySelectorAll(".map-edges.lifted .map-edge:not(.joining)").length,
+        }));
+      });
+      check(
+        "no-old-line",
+        lifted.boxes > 0 && lifted.lines === lifted.boxes - 1,
+        "…drawn without its line back to the box it was under",
+        lifted,
+      );
       await s.win.mouse.move(5, 5);
       await s.win.waitForTimeout(800);
       const freeAt = await now(low.name);

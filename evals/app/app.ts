@@ -30,6 +30,7 @@ interface Page {
     move(x: number, y: number): Promise<void>;
     down(): Promise<void>;
     up(): Promise<void>;
+    wheel(dx: number, dy: number): Promise<void>;
   };
   on(event: "console", f: (m: { type(): string; text(): string }) => void): void;
   on(event: "pageerror", f: (e: Error) => void): void;
