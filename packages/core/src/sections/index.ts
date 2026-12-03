@@ -22,6 +22,15 @@ export {
 } from "./tree.ts";
 export { samePath, withoutHeading } from "./paths.ts";
 export {
+  PRIORITY_SIGN,
+  STATUS_SIGN,
+  headingParts,
+  marksEdit,
+  marksText,
+  splitMarks,
+  type MarksPatch,
+} from "./heading-marks.ts";
+export {
   bulletAppendEdit,
   bulletBlock,
   bulletBody,

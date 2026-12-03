@@ -522,6 +522,8 @@ describe("Threads", () => {
     const tool = (
       t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
     ).tool.bind(t);
+    // Marks are written at the end of their headings, in the file on disk.
+    await writeFile(path.join(folder, "plan.md"), DOC);
     const r = await t.start("plan.md", DOC, risks, "Red is me, green is Priyanka.");
     if (r.kind !== "started") throw new Error(r.reason);
     const now = (await tool(r.thread.id, "anur_set_mark", {
@@ -532,8 +534,9 @@ describe("Threads", () => {
     expect(changed).toEqual([["plan.md", true]]);
     const read = (await tool(r.thread.id, "anur_outline", {})) as { text?: string };
     expect(read.text).toMatch(/Risks \[[^\]]*owner: Priyanka/);
-    expect(await t.outlineOf("plan.md", DOC)).toContain("Risks [");
-    expect(await t.outlineOf("plan.md", DOC)).toMatch(/Risks \[[^\]]*owner: Priyanka/);
+    const onDisk = await readFile(path.join(folder, "plan.md"), "utf8");
+    expect(onDisk).toContain("## Risks @Priyanka\n");
+    expect(await t.outlineOf("plan.md", onDisk)).toMatch(/Risks \[[^\]]*owner: Priyanka/);
     // A doc the agent makes this turn is only in its working copy until the turn ends.
     const sprint = "# Sprint\n\n## Customers\n\nFive calls a day.\n";
     const copies = path.join(support, "agent", "copies", r.thread.id);
@@ -562,9 +565,15 @@ describe("Threads", () => {
 
   it("sets owners on boxes a thread's edit adds once the edit lands", async () => {
     const changed: [string, boolean | undefined][] = [];
-    const { support, threads: t } = await setup({
+    const {
+      folder,
+      support,
+      threads: t,
+    } = await setup({
       marksChanged: (rel, people) => changed.push([rel, people]),
     });
+    const file = path.join(folder, "plan.md");
+    await writeFile(file, DOC);
     const tool = (
       t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
     ).tool.bind(t);
@@ -582,11 +591,15 @@ describe("Threads", () => {
     expect(said.text).toContain('Marked "Plan > Risks" in plan.md.');
     expect(said.text).toContain('"Plan > Hiring" is a box your edit adds');
     expect(said.text).toContain('There\'s no section "Nowhere"');
-    expect(await t.outlineOf("plan.md", DOC)).not.toContain("Priyanka");
-    // The page uses the edit: its text now has the box.
-    await t.list("plan.md", withHiring);
+    expect(await readFile(file, "utf8")).not.toContain("Priyanka");
+    // The page uses the edit and saves it: its text now has the box.
+    const saved = `${await readFile(file, "utf8")}\n## Hiring\n\nOne designer.\n`;
+    await writeFile(file, saved);
+    await t.list("plan.md", saved);
     await eventually(async () => {
-      expect(await t.outlineOf("plan.md", withHiring)).toMatch(/Hiring \[[^\]]*owner: Priyanka/);
+      expect(await t.outlineOf("plan.md", await readFile(file, "utf8"))).toMatch(
+        /Hiring \[[^\]]*owner: Priyanka/,
+      );
     });
     expect(changed.at(-1)).toEqual(["plan.md", true]);
   });
@@ -595,15 +608,17 @@ describe("Threads", () => {
     const { folder, threads: t } = await setup();
     await notePerson(folder, "dev1", "Duy Tran", "itduyduc");
     await notePerson(folder, "dev2", "Harshit Khandelwal", "harshit-pi");
+    const file = path.join(folder, "plan.md");
+    await writeFile(file, DOC);
     await t.marksOf("plan.md", DOC, [
       { section: "Risks", owner: "Duy" },
       { section: "Budget", owner: "harshit" },
     ]);
     // As anur_outline prints a person, "Name (handle)".
-    await t.marksOf("plan.md", DOC, [
+    await t.marksOf("plan.md", await readFile(file, "utf8"), [
       { section: "Budget", owner: "Harshit Khandelwal (harshit-pi)" },
     ]);
-    const outline = await t.outlineOf("plan.md", DOC);
+    const outline = await t.outlineOf("plan.md", await readFile(file, "utf8"));
     expect(outline).toMatch(/Risks \[[^\]]*owner: Duy Tran \(itduyduc\)/);
     expect(outline).toMatch(/Budget \[[^\]]*owner: Harshit Khandelwal \(harshit-pi\)/);
     expect((await peopleIn(folder)).map((p) => p.name)).toEqual(["Duy Tran", "Harshit Khandelwal"]);
@@ -2297,8 +2312,9 @@ describe("landingNote (30.38)", () => {
 describe("marks an agent sets from the person's terminal", () => {
   const text = "# Plan\n\n## Risks\n\nx\n\n## Pricing\n\ny\n";
 
-  it("sets many sections' status, owner and priority together, and the outline lists them", async () => {
-    const { threads: t } = await setup();
+  it("sets many sections' status, owner and priority together, at the end of their headings", async () => {
+    const { threads: t, folder } = await setup();
+    await writeFile(path.join(folder, "plan.md"), text);
     const at = await t.marksOf("plan.md", text, [
       { section: "Risks", status: "in_progress", owner: "Sam", priority: "high" },
       { section: "Plan > Pricing", owner: "sam", priority: "one-thing" },
@@ -2307,17 +2323,24 @@ describe("marks an agent sets from the person's terminal", () => {
       { section: "Plan", status: "done" },
     ]);
     expect(at).toEqual([["Plan", "Risks"], ["Plan", "Pricing"], null, null]);
-    const outline = await t.outlineOf("plan.md", text);
-    expect(outline).toContain("in_progress, owner: Sam, priority: high]");
+    const now = await readFile(path.join(folder, "plan.md"), "utf8");
     // Sam, added by the first row, is the same person in the second.
+    expect(now).toBe("# Plan\n\n## Risks 🚧 @Sam ⏫\n\nx\n\n## Pricing @Sam 🔺\n\ny\n");
+    const outline = await t.outlineOf("plan.md", now);
+    expect(outline).toContain("- Risks [");
+    expect(outline).toContain("in_progress, owner: Sam, priority: high]");
     expect(outline).toContain("owner: Sam, priority: one-thing]");
   });
 
   it("leaves a mark that's left out, and clears one given as null", async () => {
-    const { threads: t } = await setup();
+    const { threads: t, folder } = await setup();
+    const file = path.join(folder, "plan.md");
+    await writeFile(file, text);
     await t.marksOf("plan.md", text, [{ section: "Risks", status: "done", priority: "low" }]);
-    await t.marksOf("plan.md", text, [{ section: "Risks", priority: null }]);
-    const outline = await t.outlineOf("plan.md", text);
+    await t.marksOf("plan.md", await readFile(file, "utf8"), [
+      { section: "Risks", priority: null },
+    ]);
+    const outline = await t.outlineOf("plan.md", await readFile(file, "utf8"));
     expect(outline).toContain(", done]");
     expect(outline).not.toContain("priority");
   });

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { DeviceId } from "../ids.ts";
 
 /**
- * A section's map marks, kept by section ID in `docs/<doc>/marks/<device>.json`
+ * A section's map marks, written at the end of its heading (heading-marks.ts); before 2026-12-02 kept by section ID in `docs/<doc>/marks/<device>.json`
  * so agents, and later Linear, can read them: its status, its owner and its
  * priority, as on Living Map. Each mark changes apart: for each, the newest entry on any device wins.
  */

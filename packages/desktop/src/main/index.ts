@@ -92,6 +92,7 @@ import {
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, readImage, saveImage, savePasted } from "./folder/images.ts";
 import { MapInk } from "./folder/map-ink.ts";
 import { MapMarks } from "./folder/map-marks.ts";
+import { marksById, writeHeadingMarks } from "./folder/heading-marks.ts";
 import { MapLayouts } from "./folder/map-layout.ts";
 import { writeFileAtomic } from "../vault/anur-folder.ts";
 import { createDoc, searchFolder } from "./folder/search.ts";
@@ -2338,10 +2339,36 @@ const handlers: { [C in Channel]: Handler<C> } = {
       const at = await ids.locate(doc, text);
       if (!at) return { ids: [], positions: {} };
       const home = homeDir(folder.path, ids, doc);
+      const marks = marksById(at.tree, at.ids);
+      // Marks kept in .anur before they moved to the end of each heading (2026-12-02):
+      // written into the file once, where its heading has none yet, then gone from .anur.
+      const legacy = new MapMarks(home, me);
+      const old = folder.mode === "writable" ? await legacy.read(at.doc) : {};
+      if (Object.keys(old).length) {
+        const changes = Object.entries(old).flatMap(([id, patch]) =>
+          marks[id] ? [] : [{ id, patch }],
+        );
+        const r = await writeHeadingMarks(
+          folder.path,
+          doc,
+          (rel, t) => ids.locate(rel, t),
+          changes,
+        );
+        if (r.text !== null) {
+          void ids.saved(doc, r.text);
+          threadsFor(folder)?.ownWrite(doc, r.text);
+        }
+        changes.forEach((c, i) => {
+          if (r.done[i]) marks[c.id] = { ...c.patch };
+        });
+        // Once the file is read: a mark whose heading is gone goes with it, and none comes back
+        // over a sign someone takes out in Obsidian.
+        if (r.before !== null) await legacy.clear(at.doc);
+      }
       return {
         ids: at.ids,
         positions: await new MapLayouts(home, me).read(at.doc),
-        marks: await new MapMarks(home, me).read(at.doc),
+        marks,
       };
     });
   },
@@ -2350,12 +2377,18 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const ids = folder ? versionsFor(folder) : null;
     if (!folder || folder.mode !== "writable" || !ids || !device || !folder.docs.includes(doc))
       return { ok: false };
-    const me = device;
     return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
       const at = await ids.locate(doc, text);
       if (!at?.ids.some((x) => x === section)) return { ok: false };
-      await new MapMarks(homeDir(folder.path, ids, doc), me).set(at.doc, section, mark);
-      return { ok: true };
+      // At the end of its heading in the file; the page, when it has the doc, writes its own.
+      const r = await writeHeadingMarks(folder.path, doc, (rel, t) => ids.locate(rel, t), [
+        { id: section, patch: mark },
+      ]);
+      if (r.text !== null) {
+        void ids.saved(doc, r.text);
+        threadsFor(folder)?.ownWrite(doc, r.text);
+      }
+      return { ok: r.done[0] ?? false };
     });
   },
   "map:ink": async ({ path: doc, text }, { webContentsId }) => {

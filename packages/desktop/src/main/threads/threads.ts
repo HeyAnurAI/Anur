@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { MapMarks } from "../folder/map-marks.ts";
+import { marksById, writeHeadingMarks } from "../folder/heading-marks.ts";
 import { peopleIn, personKey, setPerson } from "../folder/people.ts";
-import type { SectionPriority, SectionStatus } from "@anur/core";
+import type { MarksPatch, SectionPriority, SectionStatus } from "@anur/core";
 import { usedText } from "./used-list.ts";
 import { markedReport, marksFrom, type AgentMark } from "./agent-marks.ts";
 import { SnapshotStore } from "../../vault/snapshot-store.ts";
@@ -3101,7 +3101,7 @@ export class Threads {
     if (!at) return null;
     const counts = await this.threadCounts(at, rel, text);
     // Each heading's status, owner and priority, so an agent can act on them (map marks).
-    const marks = await new MapMarks(this.homeDirOf(at.doc), this.d.device).read(at.doc);
+    const marks = marksById(at.tree, at.ids);
     const people = await peopleIn(this.d.folder);
     const ownerName = (key: string) => {
       const p = people.find((x) => personKey(x) === key);
@@ -3163,8 +3163,8 @@ export class Threads {
         }
       }
       if (!status) return;
-      await new MapMarks(this.homeDirOf(doc), this.d.device).set(doc, begun.section, { status });
-      this.d.marksChanged?.(rel);
+      if (await this.writeMarks(rel, [{ id: begun.section, patch: { status } }]))
+        this.d.marksChanged?.(rel);
     } catch (e: unknown) {
       console.error("Anur couldn't set the box's status for its Execute:", e);
     }
@@ -3187,9 +3187,9 @@ export class Threads {
   ): Promise<(string[] | null)[]> {
     const at = await this.d.locate(rel, text);
     if (!at) return marks.map(() => null);
-    const store = new MapMarks(this.homeDirOf(at.doc), this.d.device);
+    const changes: { id: string; patch: MarksPatch; path: string[] | null }[] = [];
     let people: Awaited<ReturnType<typeof peopleIn>> | null = null;
-    const out: (string[] | null)[] = [];
+    const out: (number | null)[] = [];
     // One after another: they share a file.
     for (const { section, ...mark } of marks) {
       const index = Threads.findSection(at, section);
@@ -3219,10 +3219,40 @@ export class Threads {
           people = null;
         }
       }
-      await store.set(at.doc, id, { ...mark, ...(owner !== undefined ? { owner } : {}) });
-      out.push(at.tree.sections[index]?.path ?? null);
+      out.push(changes.length);
+      changes.push({
+        id,
+        patch: { ...mark, ...(owner !== undefined ? { owner } : {}) },
+        path: at.tree.sections[index]?.path ?? null,
+      });
     }
-    return out;
+    // All at once, into the headings of the file on disk.
+    const done = await this.writeMarks(rel, changes);
+    return out.map((o) => {
+      if (o === null) return null;
+      const c = changes[o];
+      return c && done?.[o] ? c.path : null;
+    });
+  }
+
+  /**
+   * Marks written at the end of their headings in the file on disk (heading-marks.ts);
+   * a page that has the doc open takes the change as one made outside it.
+   * Whether each change found its section, or null when the file wasn't written.
+   */
+  private async writeMarks(
+    rel: string,
+    changes: readonly { id: string; patch: MarksPatch }[],
+  ): Promise<boolean[] | null> {
+    if (!changes.length) return [];
+    const r = await writeHeadingMarks(this.d.folder, rel, (p, t) => this.d.locate(p, t), changes);
+    if (r.text !== null) {
+      this.ownWrite(rel, r.text);
+      // A thread whose page had the file as it was reads the marks at once.
+      for (const live of this.live.values())
+        if (live.rel === rel && live.docText === r.before) live.docText = r.text;
+    }
+    return r.done.some(Boolean) ? r.done : null;
   }
 
   /** anur_list_threads: each section with threads, how many, and whether any is running. */
