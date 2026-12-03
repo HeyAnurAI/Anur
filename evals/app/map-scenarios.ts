@@ -750,6 +750,62 @@ export const MAP_SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "map-drag-scroll",
+    about:
+      "A box held in a drag stays under the pointer while the map scrolls under it, and lands where it's let go",
+    folder: { open: "Roadmap.md", files: { "Roadmap.md": ROADMAP } },
+    async run(s, check) {
+      const start = await s.file();
+      const last = h2s(start).at(-1) ?? "";
+      // The map can still be settling after it opens: wait until the box holds still.
+      let r: Rect | undefined;
+      for (let i = 0; i < 20; i++) {
+        const was = r;
+        await s.win.waitForTimeout(300);
+        r = (await sectionRects(s)).find((x) => x.name === last);
+        if (r && was && Math.abs(r.x - was.x) < 1 && Math.abs(r.y - was.y) < 1) break;
+      }
+      check("found", !!r, "The last section is on the map", last);
+      if (!r) return;
+      // Out into clear space, then the map scrolls the same way, so the box goes further out.
+      const out = r.x < r.tx ? -300 : 300;
+      const pointer = { x: r.x + r.w / 2 + out, y: r.y + r.h / 2 };
+      const middle = () =>
+        s.win.evaluate((name) => {
+          const b = [...document.querySelectorAll<HTMLElement>(".map-box")].find(
+            (e) => e.querySelector(".map-box-name")?.textContent.trim() === name,
+          );
+          const q = b?.getBoundingClientRect();
+          return q ? { x: q.x + q.width / 2, y: q.y + q.height / 2 } : null;
+        }, last);
+      let held: { x: number; y: number } | null = null;
+      await dragTo(s, r, out, r.y, async () => {
+        await s.win.mouse.wheel(out > 0 ? 150 : -150, 0);
+        await s.win.waitForTimeout(400);
+        held = await middle();
+      });
+      const off = (p: { x: number; y: number } | null) =>
+        p ? Math.round(Math.hypot(p.x - pointer.x, p.y - pointer.y)) : null;
+      const heldOff = off(held);
+      check(
+        "under-pointer",
+        heldOff !== null && heldOff < 4,
+        "While the map scrolls, the held box stays under the pointer",
+        { heldOff, held, pointer },
+      );
+      await s.win.mouse.move(5, 5);
+      await s.win.waitForTimeout(800);
+      const dropOff = off(await middle());
+      check(
+        "lands-there",
+        dropOff !== null && dropOff < 4,
+        "Let go, it stays where the pointer left it",
+        dropOff,
+      );
+      check("page-same", (await s.file()) === start, "The page is unchanged");
+    },
+  },
+  {
     name: "map-reorder",
     about:
       "A section dragged past its siblings on the map moves there in the page, keeps its place and ID, and undoes",

@@ -530,6 +530,14 @@ export function MapView({
   const [previews, setPreviews] = useState<PreviewView[]>([]);
   const previewed = useMemo(() => new Set(previews.map((p) => p.thread)), [previews]);
   const [view, setView] = useState<View | null>(null);
+  /** The view as last drawn, for a drag already under way: a scroll mid-drag moves the map under it. */
+  const viewNow = useRef(view);
+  /** A drag under way, done again at its last pointer: the map scrolled or zoomed under a held box. */
+  const following = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    viewNow.current = view;
+    following.current?.();
+  }, [view]);
   /** The person panned or zoomed: the map stays where they put it. Until then it fits itself. */
   const userMoved = useRef(came?.userMoved ?? false);
   /** Returned to and still drawing: the title is held where it was left. */
@@ -1293,17 +1301,15 @@ export function MapView({
     setView({ ...view, x: r.width / 2 - b.x * view.z, y: r.height / 2 - b.y * view.z });
   }, [show, view, loaded, selected, selectedId, boxes]);
 
-  const toWorld = useCallback(
-    (clientX: number, clientY: number): Pos => {
-      const r = host.current?.getBoundingClientRect();
-      const v = view ?? { x: 0, y: 0, z: 1 };
-      return {
-        x: (clientX - (r?.left ?? 0) - v.x) / v.z,
-        y: (clientY - (r?.top ?? 0) - v.y) / v.z,
-      };
-    },
-    [view],
-  );
+  // Read from the view now, not as it was when a drag began: a scroll mid-drag moves the map.
+  const toWorld = useCallback((clientX: number, clientY: number): Pos => {
+    const r = host.current?.getBoundingClientRect();
+    const v = viewNow.current ?? { x: 0, y: 0, z: 1 };
+    return {
+      x: (clientX - (r?.left ?? 0) - v.x) / v.z,
+      y: (clientY - (r?.top ?? 0) - v.y) / v.z,
+    };
+  }, []);
 
   /** A stroke's points on the map now: with its box, wherever that box has moved. */
   const inkPoints = (st: InkStroke): [number, number][] | null => {
@@ -1753,18 +1759,26 @@ export function MapView({
         return;
       }
       const z = view?.z ?? 1;
-      const start = { x: e.clientX, y: e.clientY };
+      // In the map's own units, so a scroll mid-drag keeps the box under the pointer.
+      const grab = toWorld(e.clientX, e.clientY);
       let moving = false;
-      const move = (ev: PointerEvent) => {
-        const dx = (ev.clientX - start.x) / z;
-        const dy = (ev.clientY - start.y) / z;
-        if (!moving && Math.hypot(dx, dy) < 3) return;
+      let last: Point | null = null;
+      const move = (ev: Point) => {
+        last = { clientX: ev.clientX, clientY: ev.clientY };
+        const at = toWorld(ev.clientX, ev.clientY);
+        const dx = at.x - grab.x;
+        const dy = at.y - grab.y;
+        if (!moving && Math.hypot(dx, dy) < 3 / z) return;
         moving = true;
         setDrag({ id: b.id, dx, dy });
+      };
+      following.current = () => {
+        if (last) move(last);
       };
       const up = (ev: PointerEvent) => {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
+        following.current = null;
         setDrag(null);
         if (!moving) {
           open();
@@ -1773,10 +1787,11 @@ export function MapView({
         // Kept as how far it moved from its place in the layout, so it still
         // follows its section, and what hangs off it follows it.
         const was = moved[b.id] ?? { x: 0, y: 0 };
+        const at = toWorld(ev.clientX, ev.clientY);
         moveBoxes({
           [b.id]: {
-            x: was.x + (ev.clientX - start.x) / z,
-            y: was.y + (ev.clientY - start.y) / z,
+            x: was.x + at.x - grab.x,
+            y: was.y + at.y - grab.y,
           },
         });
       };
@@ -1799,7 +1814,7 @@ export function MapView({
     }
     let moving = false;
     // Within four pixels on screen it is still a click, at any zoom.
-    const far = (ev: PointerEvent) =>
+    const far = (ev: Point) =>
       moving || (moving = Math.hypot(ev.clientX - start.x, ev.clientY - start.y) >= 4);
     // The title has nowhere to go, nor has any box of a doc that can't be edited: the map moves.
     if (b.parent === null || !writable) {
@@ -1842,17 +1857,24 @@ export function MapView({
     const ids = movers.map((m) => m.id);
     /** Where the dragged box was last drawn, by its own anchor: where a free drop leaves it. */
     let dropAt: Pos | null = null;
-    const move = (ev: PointerEvent) => {
+    let last: Point | null = null;
+    const move = (ev: Point) => {
       if (!far(ev)) return;
+      last = { clientX: ev.clientX, clientY: ev.clientY };
       const at = toWorld(ev.clientX, ev.clientY);
       dropAt = { x: at.x + off.x, y: at.y + off.y };
-      landing = landingAt(field, lead.id, at.x, at.y, z);
+      landing = landingAt(field, lead.id, at.x, at.y, viewNow.current?.z ?? z);
       // One box moves live, with all under it and its lines; several follow as one copy.
       if (movers.length === 1) setDrag({ id: b.id, dx: at.x - grab.x, dy: at.y - grab.y });
       setCarry({ id: b.id, ids, x: at.x + off.x, y: at.y + off.y, landing });
     };
+    // The map scrolled under the held box: it stays under the pointer, and its landing is found again.
+    following.current = () => {
+      if (last) move(last);
+    };
     // On the window, as for a handle: a box drawn again mid-drag still hears the let-go.
     const end = () => {
+      following.current = null;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", end);
@@ -1968,12 +1990,18 @@ export function MapView({
     };
     const sx = e.clientX;
     const sy = e.clientY;
+    let last: PointerEvent | null = null;
     const move = (ev: PointerEvent) => {
+      last = ev;
       setLinking({ from: b.id, to: toWorld(ev.clientX, ev.clientY), over: target(ev) });
+    };
+    following.current = () => {
+      if (last) move(last);
     };
     // On the window, not the handle: if the box is drawn again mid-drag (its
     // section's ID settling after a save), a let-go is still heard.
     const stop = () => {
+      following.current = null;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
@@ -4086,6 +4114,9 @@ function RunMark({
 }
 
 /** A section's last run in its hover card: "✓ Done 3 min ago · Plan.md ↗ · Execute again". */
+/** Where a pointer is on screen: an event, or the last one kept to replay after a scroll. */
+type Point = { clientX: number; clientY: number };
+
 function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => void) | null }) {
   const t = run.thread;
   const made = t.items.flatMap((x) => (x.kind === "created" && !x.undone ? [x.doc] : []));
