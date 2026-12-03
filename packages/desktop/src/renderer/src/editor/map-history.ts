@@ -95,7 +95,7 @@ function apply(step: MapStep, text: string, view: EditorView | null = null) {
 /**
  * What a chat did along with an edit to the page, so the chat follows when ⌘Z takes
  * the edit back or ⇧⌘Z does it again: an option used, a proposed edit applied, an
- * agent's edit that landed by itself, or an option added on the web map.
+ * agent's edit that landed by itself, a step taken off the map, or an option added on the web map.
  */
 export type ChatAct =
   | {
@@ -107,6 +107,7 @@ export type ChatAct =
     }
   | { type: "preview"; thread: string; path: string; before: unknown[]; after: unknown[] }
   | { type: "landed"; thread: string; path: string; section: string[] }
+  | { type: "step-off"; thread: string; path: string; action: string; off: boolean }
   | { type: "web-option"; ids: string[] };
 
 /** A chat act, done (as it first was) or undone. */

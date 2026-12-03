@@ -7662,6 +7662,15 @@ body.resizing-rows * {
   gap: 6px;
 }
 
+/* A step taken off the map, shown faded under its "removed" chip, with Put back. */
+.map .map-option.map-step.removed {
+  opacity: 0.55;
+}
+
+.map .map-option.map-step.removed:hover {
+  opacity: 1;
+}
+
 /* A run's one mark (spinner, !, ✓, ×), on its step or its section's box. */
 .map-run {
   display: inline-flex;
