@@ -1828,11 +1828,14 @@ export function MapView({
         window.dispatchEvent(
           new CustomEvent("anur:open-thread", { detail: { thread: thread.id } }),
         );
-        // An option: its card in the thread, once the thread has drawn.
+        // An option or a step: its card in the thread, once the thread has drawn.
         const option = b.kind === "option" ? b.option?.id : undefined;
-        if (option)
+        const action = b.kind === "action" ? b.act?.proposal?.action : undefined;
+        if (option || action)
           window.setTimeout(() => {
-            window.dispatchEvent(new CustomEvent("anur:show-option", { detail: { option } }));
+            window.dispatchEvent(
+              new CustomEvent("anur:show-option", { detail: option ? { option } : { action } }),
+            );
           }, 250);
       };
       // An action stays in its lane; a choice, a thread or an edit can be dragged
@@ -2340,7 +2343,8 @@ export function MapView({
   }, [tree, ids, keys, renaming, selected, idOf]);
 
   /** Whether Execute and Fact-check float above this box: clicked alone, still the one picked, not being named or dragged. */
-  /** The bar goes beside a box with nothing drawn under it: its outer side is empty, unlike above and below. */
+  /** The bar goes beside a box with nothing drawn under it: its outer side is empty, unlike above and below.
+   *  The same for a choice's or a step's buttons. */
   const barBeside = (b: Box) => b.side !== 0 && !boxes.some((x) => x.parent === b.id);
   const toolsAt = (b: Box) =>
     canRunNamed &&
@@ -2941,6 +2945,7 @@ export function MapView({
                 `map-option textual map-step ${b.act.state}` +
                 (b.skipped ? " removed" : "") +
                 (b.side === -1 ? " left" : "") +
+                (barBeside(b) ? " beside" : "") +
                 (focusBox === b.id ? " selected" : "") +
                 (find ? " find-dim" : "")
               }
@@ -3001,6 +3006,7 @@ export function MapView({
                         : "map-option") +
                 (b.textual ? " textual" : "") +
                 (b.side === -1 ? " left" : "") +
+                (barBeside(b) ? " beside" : "") +
                 (focusBox === b.id ? " selected" : "") +
                 (find ? " find-dim" : "")
               }
