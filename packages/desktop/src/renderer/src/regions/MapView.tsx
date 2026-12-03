@@ -2065,7 +2065,27 @@ export function MapView({
       movedTo.current = { path: to.path, from: tree, until: Date.now() + 2000 };
   };
 
-  /** A box's right-click menu (mock: Rename, Add, Status, Owner, Copy link, Delete). */
+  /** ⌘C or ⌘X, or the box's menu: the box with everything under it goes on the clipboard; a cut one moves on Paste. */
+  const copyBox = (at: number, cut: boolean) => {
+    void anur.call("clipboard:write", { text: onCopyBranch(at) });
+    setCutId(cut && at !== 0 ? idOf(at) : null);
+  };
+  /** ⌘V, or the box's menu: a cut box moves under `at`; otherwise what is on the clipboard goes in under it. */
+  const pasteInto = (at: number) => {
+    const cut = cutId ? boxes.find((o) => o.id === cutId && o.kind === "section") : undefined;
+    if (cut) {
+      const why = asOneStep(page(), () => onMoveUnder(cut.index, at));
+      if (why) setNote(why);
+      else setCutId(null);
+      return;
+    }
+    void anur.call("clipboard:read-text", {}).then(({ text }) => {
+      const why = asOneStep(page(), () => onPasteBranch(at, text));
+      if (why) setNote(why);
+    });
+  };
+
+  /** A box's right-click menu (mock: Cut, Copy, Paste, Rename, Add, Status, Owner, Copy link, Delete). */
   const openBoxMenu = (b: Box) => {
     const at = tree.sections[b.index];
     if (!at || b.kind !== "section") return;
@@ -2077,6 +2097,10 @@ export function MapView({
     const items: MenuEntry[] = [
       ...(writable
         ? [
+            ...(title ? [] : [{ id: "cut", label: "Cut", key: "CmdOrCtrl+X" }]),
+            { id: "copy", label: "Copy", key: "CmdOrCtrl+C" },
+            { id: "paste", label: "Paste", key: "CmdOrCtrl+V" },
+            { separator: true as const },
             { id: "rename", label: "Rename", key: "CmdOrCtrl+Enter" },
             { id: "describe", label: "Description", key: "CmdOrCtrl+I" },
             {
@@ -2124,6 +2148,10 @@ export function MapView({
           id,
         });
         // Its keys work at once.
+        host.current?.focus();
+      } else if (picked === "cut" || picked === "copy") copyBox(b.index, picked === "cut");
+      else if (picked === "paste") {
+        pasteInto(b.index);
         host.current?.focus();
       } else if (picked === "rename") setRenaming(b.index);
       else if (picked === "describe") showCard(b.index);
@@ -2304,28 +2332,14 @@ export function MapView({
     }
     // Cut, copy and paste a box with everything under it, as in XMind.
     if (mod && (key === "c" || key === "x") && writable) {
-      const s = tree.sections[selected];
-      if (!s) return;
+      if (!tree.sections[selected]) return;
       e.preventDefault();
-      void anur.call("clipboard:write", { text: onCopyBranch(selected) });
-      setCutId(key === "x" && selected !== 0 ? idOf(selected) : null);
+      copyBox(selected, key === "x");
       return;
     }
     if (mod && key === "v" && writable) {
       e.preventDefault();
-      const cut = cutId ? boxes.find((o) => o.id === cutId && o.kind === "section") : undefined;
-      if (cut) {
-        const why = asOneStep(page(), () => onMoveUnder(cut.index, selected));
-        if (why) setNote(why);
-        else {
-          setCutId(null);
-        }
-        return;
-      }
-      void anur.call("clipboard:read-text", {}).then(({ text }) => {
-        const why = asOneStep(page(), () => onPasteBranch(selected, text));
-        if (why) setNote(why);
-      });
+      pasteInto(selected);
       return;
     }
     if (e.key === "Escape" && cutId) {
