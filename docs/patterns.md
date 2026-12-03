@@ -85,6 +85,7 @@ ANUR_SCREENSHOT=/tmp/shot.png ANUR_OPEN_FOLDER=/path/to/folder ANUR_SCREENSHOT_C
 | `ANUR_SCREENSHOT_PALETTE=1`, `_DRAG=1` or `=narrow` | Opens the palette, or drags the dividers                                                 |
 | `ANUR_CHECK_PROFILE=<dir>`                          | Shares one profile across runs, to test what is remembered, such as resuming a thread    |
 | `ANUR_CHECK_HOME=<dir>`                             | Stands in for the home folder, to fake an iCloud path                                    |
+| `ANUR_CHECK_ASK=1`                                  | `ANUR_OPEN_FOLDER` inside a space asks first, as a person's open does                    |
 | `ANUR_THEME=light` or `dark`                        | Overrides the system theme                                                               |
 | `ANUR_CLAUDE=<path>`                                | Uses that `claude` instead of the one on the login shell's PATH                          |
 | `CLAUDE_CONFIG_DIR=<empty dir>`                     | Makes Claude Code look signed out, to see the sign-in view                               |
