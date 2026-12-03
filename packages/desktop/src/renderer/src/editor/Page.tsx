@@ -28,6 +28,7 @@ import type { ClickedLink } from "./link-click.ts";
 import { knownDocs, livePreview } from "./live-preview/live-preview.ts";
 import { restoreFolds, sectionFolding } from "./fold/section-fold.ts";
 import { livePreviewTheme } from "./live-preview/style.ts";
+import { pageOutline } from "./live-preview/outline.ts";
 import { editorFilter } from "./editor-filter.ts";
 import { changeWithin, diffSpan, mergeOutside, putBack } from "./outside.ts";
 import { settled, track } from "./pending-saves.ts";
@@ -84,6 +85,7 @@ export function Page({
   doc,
   docs,
   source,
+  lines = false,
   onSections,
   onCursor,
   onView,
@@ -97,6 +99,8 @@ export function Page({
   /** The folder's docs, for "[[" links. */
   docs: readonly string[];
   source: boolean;
+  /** The page past the third heading level as an outline with lines; off, those are headings. */
+  lines?: boolean;
   onSections: (tree: SectionTree | null) => void;
   /** Where the cursor is, so the Think panel follows the section it's in. */
   onCursor?: (pos: number) => void;
@@ -132,7 +136,11 @@ export function Page({
   // Read when a doc opens; a folder's list changing doesn't reopen the doc.
   const docsNow = useRef(docs);
   docsNow.current = docs;
-  const previewFor = (src: boolean) => (src ? [] : [livePreview, livePreviewTheme]);
+  const linesNow = useRef(lines);
+  linesNow.current = lines;
+  /** Preview, with the outline past the third heading level only while Lines is on. */
+  const previewFor = (src: boolean, withLines = linesNow.current) =>
+    src ? [] : [livePreview, livePreviewTheme, ...(withLines ? [pageOutline] : [])];
   const [notice, setNotice] = useState<{ text: string; undo: (() => void) | null } | null>(null);
   /** Typing kept from a clash with a change made outside Anur (2.18). */
   const [kept, setKept] = useState<KeptEntry[]>([]);
@@ -872,8 +880,8 @@ export function Page({
 
   // ⌘E: switch between live preview and source without reopening the doc.
   useEffect(() => {
-    view.current?.dispatch({ effects: preview.current.reconfigure(previewFor(source)) });
-  }, [source]);
+    view.current?.dispatch({ effects: preview.current.reconfigure(previewFor(source, lines)) });
+  }, [source, lines]);
   useEffect(() => {
     // A doc added, renamed or deleted can mend or break a link: refade them.
     view.current?.dispatch({

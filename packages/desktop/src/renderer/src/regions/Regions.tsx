@@ -508,7 +508,7 @@ export function Center({
   folder: FolderState | null;
   selected: string | null;
   /** Live preview or source, beside the link and ⋯: only while the page shows, as only the page has it. */
-  preview?: { source: boolean; onToggle: () => void } | null;
+  preview?: { source: boolean; onToggle: () => void; lines: boolean; onLines: () => void } | null;
   /** A breadcrumb was pressed: show a menu of what the folder it names holds. */
   onCrumb: (folder: string) => void;
   /** Copy a link to the section at the cursor; resolves with it once copied, or null. */
@@ -605,6 +605,23 @@ export function Center({
               <span className="copied" role="status">
                 Copied <span className="copied-link">{copied}</span>
               </span>
+            ) : null}
+            {preview && !preview.source ? (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={preview.lines}
+                aria-label="Nested"
+                className="path-switch"
+                title="Show headings past the third level as plain headings, or nested under each other with lines"
+                onClick={preview.onLines}
+              >
+                <span className={preview.lines ? "" : "on"}>Headings</span>
+                <span className="path-switch-track" aria-hidden="true">
+                  <span className="path-switch-knob" />
+                </span>
+                <span className={preview.lines ? "on" : ""}>Nested</span>
+              </button>
             ) : null}
             {preview ? (
               <button
