@@ -1596,6 +1596,11 @@ export class Threads {
     const end = setTimeout(stop, WATCH_AFTER_TURN_MS);
     const handle = { stop };
     live.watching = handle;
+    // An edit made while the turn wrapped up, or before the Mac's watcher woke, sends no
+    // event: one merge soon after catches it; unchanged copies are skipped.
+    timer = setTimeout(() => {
+      if (!live.turn) void this.mergeCopies(thread, live).catch(() => undefined);
+    }, 800);
   }
 
   /** The person picked a mode or model for the thread. */
