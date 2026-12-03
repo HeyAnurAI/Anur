@@ -90,8 +90,8 @@ export type OpenDoc = {
  * pauses (task 2.7); a read-only doc, or one over 5 MB shown as plain text,
  * can't be typed into. Markdown renders in place (live preview) unless the
  * person switches to source with ⌘E. Closing the window waits for the last
- * save. A change made outside Anur is folded in at once (2.17), with Undo on
- * a toast, never on the editor's own undo stack.
+ * save. A change made outside Anur is folded in at once and quietly (2.17),
+ * never on the editor's own undo stack.
  */
 export function Page({
   doc,
@@ -753,23 +753,9 @@ export function Page({
           }
         });
       }
-      // Only marks changed (an agent's, or an Execute's status): taken in without a notice.
-      if (onlyMarksDiffer(mine, text)) {
-        loadMarks();
-        return;
-      }
-      const undo = editable
-        ? () => {
-            const back = diffSpan(editor.state.doc.toString(), mine);
-            if (back) editor.dispatch({ changes: back, userEvent: "input.restore" });
-            setNotice(null);
-          }
-        : null;
-      setNotice({ text: "This doc changed outside Anur; the change is in.", undo });
-      clearTimeout(noticeTimer);
-      noticeTimer = setTimeout(() => {
-        setNotice(null);
-      }, 12_000);
+      // Only marks changed (an agent's, or an Execute's status): read them again.
+      // Any other change made outside Anur just lands, with no notice, as in Obsidian.
+      if (onlyMarksDiffer(mine, text)) loadMarks();
     };
     // The page may be rebuilt long after the doc was read, as when the dev
     // server hot-reloads it: read it again, once any save from the page it
