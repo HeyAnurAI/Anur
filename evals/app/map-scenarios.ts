@@ -201,6 +201,8 @@ async function dragTo(
   r: Rect,
   dx: number,
   top: number,
+  /** Run while still held, before the let-go. */
+  held?: () => Promise<void>,
 ): Promise<{ x: number; y: number; w: number } | null> {
   const from = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
   await s.win.mouse.move(from.x, from.y);
@@ -217,6 +219,7 @@ async function dragTo(
     const b = e?.getBoundingClientRect();
     return b ? { x: b.x, y: b.y + b.height / 2, w: b.width } : null;
   });
+  await held?.();
   await s.win.mouse.up();
   await s.win.waitForTimeout(1500);
   return line;
@@ -788,7 +791,20 @@ export const MAP_SCENARIOS: Scenario[] = [
       // Far to the side, past its siblings: a free move, so the page stays and the box with it.
       const lowFree = (await now(low.name)) ?? low;
       const out = lowFree.x < lowFree.tx ? -300 : 300;
-      await dragTo(s, lowFree, out, lowFree.y - lowFree.h * 3);
+      // Held there: lines among the boxes it carries, never one back to the box it was under.
+      let lifted = { boxes: 0, lines: 0 };
+      await dragTo(s, lowFree, out, lowFree.y - lowFree.h * 3, async () => {
+        lifted = await s.win.evaluate(() => ({
+          boxes: document.querySelectorAll(".map-box.dragging").length,
+          lines: document.querySelectorAll(".map-edges.lifted .map-edge:not(.joining)").length,
+        }));
+      });
+      check(
+        "no-old-line",
+        lifted.boxes > 0 && lifted.lines === lifted.boxes - 1,
+        "…drawn without its line back to the box it was under",
+        lifted,
+      );
       await s.win.mouse.move(5, 5);
       await s.win.waitForTimeout(800);
       const freeAt = await now(low.name);

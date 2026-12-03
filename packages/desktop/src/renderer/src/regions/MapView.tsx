@@ -2651,7 +2651,8 @@ export function MapView({
       }),
   ];
   const liftedEdges = [
-    ...boxes.filter((b) => lifted.has(b.id)).flatMap(edgeOf),
+    // Not the dragged box's own line in: it is let go of its box, and only the joining line shows where it goes.
+    ...boxes.filter((b) => lifted.has(b.id) && b.id !== drag?.id).flatMap(edgeOf),
     ...(landing && landOn
       ? line(
           "joining",
