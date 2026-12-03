@@ -29,6 +29,18 @@ import { knownDocs, livePreview } from "./live-preview/live-preview.ts";
 import { restoreFolds, sectionFolding } from "./fold/section-fold.ts";
 import { livePreviewTheme } from "./live-preview/style.ts";
 import { pageOutline } from "./live-preview/outline.ts";
+import {
+  type MarkClick,
+  onlyMarksDiffer,
+  pageMarkAt,
+  pageMarks,
+  pageMarksOf,
+  setPageMarks,
+} from "./page-marks.ts";
+import { markPicked, type Marks, ownerMenu, PRIORITIES, statusMenu } from "../layout/marks.tsx";
+import { knownPeople } from "../layout/people.ts";
+import { marksEdit, type MarksPatch } from "@anur/core";
+import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { editorFilter } from "./editor-filter.ts";
 import { changeWithin, diffSpan, mergeOutside, putBack } from "./outside.ts";
 import { settled, track } from "./pending-saves.ts";
@@ -138,9 +150,18 @@ export function Page({
   docsNow.current = docs;
   const linesNow = useRef(lines);
   linesNow.current = lines;
-  /** Preview, with the outline past the third heading level only while Lines is on. */
+  /** A click on a heading's mark, handled by the open doc. */
+  const markClickNow = useRef<(click: MarkClick) => void>(() => undefined);
+  /** The headings' marks read again from the open doc's text. */
+  const loadMarksNow = useRef<() => void>(() => undefined);
+  const marksOn = useRef(
+    pageMarks((click) => {
+      markClickNow.current(click);
+    }),
+  ).current;
+  /** Preview, with the outline past the third heading level only while Lines is on, and the marks. */
   const previewFor = (src: boolean, withLines = linesNow.current) =>
-    src ? [] : [livePreview, livePreviewTheme, ...(withLines ? [pageOutline] : [])];
+    src ? [] : [livePreview, livePreviewTheme, ...(withLines ? [pageOutline] : []), marksOn];
   const [notice, setNotice] = useState<{ text: string; undo: (() => void) | null } | null>(null);
   /** Typing kept from a clash with a change made outside Anur (2.18). */
   const [kept, setKept] = useState<KeptEntry[]>([]);
@@ -544,6 +565,48 @@ export function Page({
       if (span) editor.dispatch({ changes: span, userEvent: "input.links" });
     });
 
+    /** The headings' marks, read from the text as it is now (they're written at each heading's end). */
+    const loadMarks = () => {
+      if (!markdownDoc || closed) return;
+      editor.dispatch({
+        effects: setPageMarks.of(pageMarksOf(editor.state, sectionsOf(editor.state, fileName))),
+      });
+    };
+    loadMarksNow.current = loadMarks;
+    /** A heading's mark clicked: its list, as on the map, and the pick written into the heading. */
+    markClickNow.current = ({ line, kind }) => {
+      if (!markdownDoc || editor.state.readOnly) return;
+      const now: Marks = pageMarkAt(editor.state, line);
+      const priorities: MenuEntry[] = [
+        { id: "priority:", label: "No priority", checked: !now.priority },
+        ...PRIORITIES.map((p) => ({
+          id: `priority:${p.id}`,
+          label: p.label,
+          checked: now.priority === p.id,
+        })),
+      ];
+      const owners = ownerMenu(now, knownPeople());
+      const items: MenuEntry[] =
+        kind === "status" ? statusMenu(now) : kind === "owner" ? owners : priorities;
+      void anur.call("menu:popup", { items }).then(({ id: picked }) => {
+        if (!picked || closed) return;
+        const patch: MarksPatch | null = picked.startsWith("priority:")
+          ? { priority: (picked.slice(9) || null) as Marks["priority"] | null }
+          : markPicked(picked);
+        if (!patch) return;
+        // The heading on that line now: the menu was open while the text could change.
+        const s = sectionsOf(editor.state, fileName).sections.find(
+          (x, i) =>
+            i > 0 && x.headingRange && editor.state.doc.lineAt(x.headingRange.from).from === line,
+        );
+        const edit = s ? marksEdit(editor.state.doc.toString(), s, patch) : null;
+        if (!edit) return;
+        editor.dispatch({ changes: edit, userEvent: "input.marks" });
+        loadMarks();
+        window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: doc.path } }));
+      });
+    };
+
     const editor = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -613,6 +676,7 @@ export function Page({
             sectionsTimer = setTimeout(
               () => {
                 if (markdownDoc) onSections(sectionsOf(editor.state, fileName));
+                loadMarks();
                 setConflicts(conflictsIn(editor.state.doc.toString()).length);
               },
               fromMap ? 0 : 300,
@@ -688,6 +752,11 @@ export function Page({
             ]);
           }
         });
+      }
+      // Only marks changed (an agent's, or an Execute's status): taken in without a notice.
+      if (onlyMarksDiffer(mine, text)) {
+        loadMarks();
+        return;
       }
       const undo = editable
         ? () => {
@@ -837,8 +906,11 @@ export function Page({
     onView(editor);
     startupMark("page shown");
     onSections(markdownDoc ? sectionsOf(editor.state, fileName) : null);
+    loadMarks();
 
     return () => {
+      markClickNow.current = () => undefined;
+      loadMarksNow.current = () => undefined;
       window.removeEventListener("beforeunload", beforeUnload);
       dropHold();
       window.removeEventListener("anur:show-preview", onShowPreview);
@@ -881,6 +953,8 @@ export function Page({
   // ⌘E: switch between live preview and source without reopening the doc.
   useEffect(() => {
     view.current?.dispatch({ effects: preview.current.reconfigure(previewFor(source, lines)) });
+    // Back from source, the marks are read again.
+    if (!source) loadMarksNow.current();
   }, [source, lines]);
   useEffect(() => {
     // A doc added, renamed or deleted can mend or break a link: refade them.
