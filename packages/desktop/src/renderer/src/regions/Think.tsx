@@ -24,6 +24,7 @@ import type {
 } from "../../../shared/ipc-contract.ts";
 import { AGENTS, runsThreads, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
+import { sectionsOf } from "../editor/sections.ts";
 import { mergeLanded } from "../layout/landed-notes.ts";
 import { advance, planQueue, plannedOn, runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
 import { toBase64 } from "../editor/images/image-widget.ts";
@@ -1024,7 +1025,12 @@ export function Think({
     picked: { title: string } | null = null,
   ) => {
     const main = page();
-    const section = tree?.sections.find((x) => t.path && samePath(t.path, x.path));
+    // The page's sections as they are now: Add all adds one after another, and
+    // the second must find the heading the first just wrote.
+    const sections = main
+      ? sectionsOf(main.state, docPath?.split("/").pop() ?? docPath ?? "").sections
+      : tree?.sections;
+    const section = sections?.find((x) => t.path && samePath(t.path, x.path));
     if (!main || !docPath || !section) {
       setError("This chat's box is gone, so the option has nowhere to go.");
       return;
@@ -1037,7 +1043,7 @@ export function Think({
     // A narrower part, found exploring a part: under that part, which comes with it if new.
     const parent = partParent(threads, t, option.id);
     if (parent) {
-      const own = tree?.sections.find(
+      const own = sections?.find(
         (x) =>
           x.path.length === section.path.length + 1 &&
           samePath(x.path.slice(0, section.path.length), section.path) &&
@@ -1087,8 +1093,8 @@ export function Think({
     let mode: "replace" | "subsection" | "beside" = how === "also" ? "beside" : how;
     if (heading) {
       const name = heading.trim().toLowerCase();
-      const own = tree?.sections
-        .filter(
+      const own = sections
+        ?.filter(
           (x) =>
             x.path.length > section.path.length &&
             samePath(x.path.slice(0, section.path.length), section.path) &&
