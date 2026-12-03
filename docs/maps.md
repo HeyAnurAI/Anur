@@ -82,6 +82,7 @@ Thread    italic text on a line, or 💬 N on a box
 
 ## History
 
+- 2026-12-02: a branch with children sits 20 px from its neighbours, plain boxes still 8 (`GAP_BRANCH` in `core/src/map/layout.ts`), and a branch reserves room for its column's shift, since children line up by their lines: To discuss's first item had sat 5 px into Vision and tenets above it. Harshit, from the core map.
 - 2026-12-02: a Shift-click on a section picks every section between it and the one picked before. Duy: "make shift select works. like shift click can select these 2"; then, when it added only the box clicked, "i expected shift click should have selected linkedin as well".
 - 2026-11-28: a map with two or more sections under its title always has some on each side. The page is cut in two where the sides' heights come closest, its start on the right. Duy: his sprint map had two sections, both on the right, since the right took sections until it held half the height and the first was the smaller.
 - 2026-11-28: a heading drawn as text on its line ends in "…" when its name is wider than the line (340px at most). Duy: a bare `<claude://…>` link under a level-six heading ran over the name of the box beside it, since the name stayed on one line past its slot.

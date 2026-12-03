@@ -2200,6 +2200,8 @@ export function MapView({
   }, [tree, ids, keys, renaming, selected, idOf]);
 
   /** Whether Execute and Fact-check float above this box: clicked alone, still the one picked, not being named or dragged. */
+  /** The bar goes beside a box with nothing drawn under it: its outer side is empty, unlike above and below. */
+  const barBeside = (b: Box) => b.side !== 0 && !boxes.some((x) => x.parent === b.id);
   const toolsAt = (b: Box) =>
     canRunNamed &&
     toolsOn === b.id &&
@@ -3038,9 +3040,14 @@ export function MapView({
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
-              {/* Clicked, it shows Execute and Fact-check above it, as Miro shows its toolbar. */}
+              {/* Clicked, it shows Execute and Fact-check above it, as Miro shows its toolbar;
+                  a box with nothing under it, on its outer side, so no neighbour is covered. */}
               {toolsAt(b) ? (
-                <div className="map-box-tools" role="toolbar" aria-label="Run on this box">
+                <div
+                  className={`map-box-tools${barBeside(b) ? ` beside ${b.side === -1 ? "left" : "right"}` : ""}`}
+                  role="toolbar"
+                  aria-label="Run on this box"
+                >
                   {(["build", "check"] as const).map((purpose) => (
                     <button
                       key={purpose}
