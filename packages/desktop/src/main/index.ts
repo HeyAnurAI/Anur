@@ -154,7 +154,7 @@ import { LAUNCH_MS, slowCall, startupMark } from "./startup-marks.ts";
 import { SessionWatch, heartbeat, poolProbe, watchDns } from "./session-watch.ts";
 import { memoryLogger, swapNow, totalGb } from "./memory-now.ts";
 import { profileStartup } from "./startup-profile.ts";
-import { onGitHub, spacesIn } from "./folder/spaces.ts";
+import { onGitHub, spaceAbove, spacesIn } from "./folder/spaces.ts";
 import { makeStartFolder } from "./folder/new-folder.ts";
 import { guarded, trustedSenders, type Handler } from "./ipc.ts";
 import { buildMenu } from "./menu.ts";
@@ -215,6 +215,8 @@ import { Threads } from "./threads/threads.ts";
 const here = import.meta.dirname;
 const devUrl = process.env.ELECTRON_RENDERER_URL;
 const isCheck = Boolean(process.env.ANUR_SCREENSHOT);
+/** A check run that asks, as a person's open does, before a folder inside a space opens. */
+const checkAsks = isCheck && process.env.ANUR_CHECK_ASK === "1";
 /** Windows reopen at launch as they were; checks opt in with ANUR_CHECK_RESTORE. */
 const restoresWindows = !isCheck || Boolean(process.env.ANUR_CHECK_RESTORE);
 const rendererUrl = () =>
@@ -1167,7 +1169,49 @@ function send<E extends EventName>(win: BrowserWindow, event: E, payload: EventP
 const openingIn = new Map<number, string>();
 
 /** Open a folder: in its own window if it is open already, in a new window if this one has a folder. */
-async function openFolderIn(win: BrowserWindow, folder: string): Promise<OpenOutcome> {
+/**
+ * Open a folder in `win`, or a new window if it has one. A folder inside a
+ * space asks first: on its own, or as part of that space (`ask: false`
+ * opens the space, as reopening at launch does).
+ */
+async function openFolderIn(
+  win: BrowserWindow,
+  folder: string,
+  { ask = true }: { ask?: boolean } = {},
+): Promise<OpenOutcome> {
+  if (ask && (!isCheck || checkAsks)) {
+    const real = await realpath(folder).catch(() => null);
+    const above = real ? await spaceAbove(real) : null;
+    if (real && above && above !== real) {
+      const name = path.basename(real);
+      const outer = path.basename(above);
+      const { response } = await dialog.showMessageBox(win, {
+        type: "question",
+        message: `“${name}” is in the “${outer}” space`,
+        detail: `Open just “${name}”, or all of “${outer}”? Opening just “${name}” makes “${outer}” a regular folder until you open it again. Nothing is deleted.`,
+        buttons: [`Open Just “${name}”`, `Open All of “${outer}”`, "Cancel"],
+        defaultId: 0,
+        cancelId: 2,
+      });
+      if (response === 2) return { kind: "cancelled" };
+      if (response === 0) {
+        const r = await folders.standAlone(real);
+        if (!r.ok) {
+          const other = r.windowId === undefined ? undefined : windows.get(r.windowId);
+          if (other) {
+            if (other.isMinimized()) other.restore();
+            other.focus();
+          }
+          await dialog.showMessageBox(other ?? win, {
+            type: "info",
+            message: `“${name}” can't open on its own yet`,
+            detail: r.reason,
+          });
+          return { kind: "cancelled" };
+        }
+      }
+    }
+  }
   // iCloud may have offloaded the folder's files; fetch them now, not one by one as they're read.
   void fetchOffloaded(folder).catch(() => undefined);
   let target = win;
@@ -3587,7 +3631,9 @@ void app.whenReady().then(async () => {
       void (async () => {
         // The first in this window; each next in a window of its own, the front one focused last.
         for (const w of reopenAll) {
-          const outcome = await openFolderIn(win, w.folder).catch(() => null);
+          // A check's ANUR_OPEN_FOLDER opens as a person's open would when it asks.
+          const ask = checkAsks && w.folder === process.env.ANUR_OPEN_FOLDER;
+          const outcome = await openFolderIn(win, w.folder, { ask }).catch(() => null);
           const id = outcome?.kind === "opened" ? folders.windowFor(outcome.folder.path) : null;
           const at = id === null ? undefined : windows.get(id);
           if (at && w.bounds && onSomeScreen(w.bounds)) at.setBounds(w.bounds);

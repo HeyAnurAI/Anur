@@ -8,14 +8,16 @@ import { listOffloaded } from "../../vault/icloud.ts";
 import { acquireFolderLock, type LockHolder } from "./folder-lock.ts";
 import { docTimes, listDocs } from "./list-docs.ts";
 import { rememberFolder } from "./recent.ts";
-import { markSpace, spaceAbove } from "./spaces.ts";
+import { markSpace, spaceAbove, unmarkSpace } from "./spaces.ts";
 import { inICloud } from "./icloud.ts";
 
 export type OpenOutcome =
   /** `inside`: the folder asked for, from the space it's part of, when that space opened instead. */
   | { kind: "opened"; folder: FolderState; inside?: string }
   | { kind: "elsewhere"; windowId: number }
-  | { kind: "refused"; reason: string };
+  | { kind: "refused"; reason: string }
+  /** The person said no, or was told why not, in a dialog already. */
+  | { kind: "cancelled" };
 
 type Open = { state: FolderState; release: () => Promise<void> };
 
@@ -76,6 +78,36 @@ export class FolderService {
       await lock.release();
       return { kind: "refused", reason: `${folder} couldn't be opened: ${(e as Error).message}` };
     }
+  }
+
+  /**
+   * Let `asked`, inside a space, open as a space of its own: the space around
+   * it stops being one, as a space opened around another takes it over. Not
+   * while that space is open in a window or held by another copy of Anur, so
+   * two windows never work on the same docs.
+   */
+  async standAlone(
+    asked: string,
+  ): Promise<{ ok: true } | { ok: false; reason: string; windowId?: number }> {
+    const real = await realpath(asked);
+    const above = await spaceAbove(real);
+    if (!above || above === real) return { ok: true };
+    const name = path.basename(above);
+    const open = this.windowFor(above);
+    if (open !== null)
+      return {
+        ok: false,
+        windowId: open,
+        reason: `Close “${name}” first. It's open in another window, and “${path.basename(real)}” is part of it.`,
+      };
+    const lock = await acquireFolderLock(this.lockDir, above);
+    if (!lock.ok) return { ok: false, reason: heldMessage(lock.heldBy) };
+    try {
+      await unmarkSpace(above);
+    } finally {
+      await lock.release();
+    }
+    return { ok: true };
   }
 
   /** What the sidebar and banners need to know about a folder, read fresh from disk. */
