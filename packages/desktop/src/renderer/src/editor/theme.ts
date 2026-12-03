@@ -83,10 +83,13 @@ export const pageTheme = EditorView.theme({
 
 export const pageHighlight = syntaxHighlighting(
   HighlightStyle.define([
-    { tag: t.heading1, fontSize: "30px", fontWeight: "700", lineHeight: "1.3" },
-    { tag: t.heading2, fontSize: "23px", fontWeight: "700", lineHeight: "1.35" },
-    { tag: t.heading3, fontSize: "19px", fontWeight: "650" },
-    { tag: [t.heading4, t.heading5, t.heading6], fontSize: "17px", fontWeight: "650" },
+    // Obsidian's six sizes, weights and line heights (its app.css, 1.15.1), so each level reads apart (Duy, 2026-12-02).
+    { tag: t.heading1, fontSize: "1.618em", fontWeight: "700", lineHeight: "1.2" },
+    { tag: t.heading2, fontSize: "1.462em", fontWeight: "680", lineHeight: "1.2" },
+    { tag: t.heading3, fontSize: "1.318em", fontWeight: "660", lineHeight: "1.3" },
+    { tag: t.heading4, fontSize: "1.188em", fontWeight: "640", lineHeight: "1.4" },
+    { tag: t.heading5, fontSize: "1.076em", fontWeight: "620" },
+    { tag: t.heading6, fontSize: "1em", fontWeight: "600" },
     { tag: t.processingInstruction, color: "var(--pencil)" },
     { tag: t.meta, color: "var(--graphite)" },
     { tag: t.emphasis, fontStyle: "italic" },
