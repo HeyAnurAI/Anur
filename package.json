@@ -23,6 +23,7 @@
     "map:helper": "node packages/helper/scripts/serve.mjs",
     "prepare": "husky",
     "eval:context": "node evals/context/run.ts",
+    "eval:context-bench": "node evals/context-bench/run.ts",
     "eval:carry": "node evals/carry/start.mjs",
     "eval:app": "node evals/app/run.ts",
     "plugins:feed": "node scripts/plugins.mjs feed",
