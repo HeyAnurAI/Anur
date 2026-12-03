@@ -266,6 +266,23 @@ export const livePreviewTheme = EditorView.theme({
   },
   ".cm-fold-arrow.folded::after": { transform: "translate(-50%, -50%) rotate(-90deg)" },
   ".cm-fold-arrow.shown": { visibility: "visible" },
+  // The level, left of the arrow while the section is hovered, as Quip names it.
+  ".cm-fold-level": {
+    position: "absolute",
+    right: "100%",
+    top: "50%",
+    marginRight: "2px",
+    transform: "translateY(-50%)",
+    color: "var(--graphite)",
+    fontFamily: "var(--font-ui)",
+    fontSize: "11px",
+    fontWeight: "500",
+    fontStyle: "normal",
+    lineHeight: "1",
+    letterSpacing: "0.02em",
+    whiteSpace: "nowrap",
+    pointerEvents: "none",
+  },
   ".cm-fold-arrow:hover::before": { background: "var(--hover)" },
   ".cm-fold-arrow:hover::after": { borderTopColor: "var(--ink)" },
   ".cm-fold-dots": {
