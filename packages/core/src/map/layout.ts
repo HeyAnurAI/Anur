@@ -55,6 +55,8 @@ export function boxSize(heading: string, firstLine: string): { w: number; h: num
 const GAP_DEPTH = 52;
 /** Between stacked siblings, in the mind map (2026-11-24, as EdrawMind's; it was 18). */
 const GAP_STACK = 8;
+/** Between siblings when either has children, so one branch never sits on the next (2026-12-02). */
+const GAP_BRANCH = 20;
 
 /**
  * The sides the title's children keep in the next mind map (30.35): each its
@@ -119,12 +121,24 @@ export function mindLayout(
 
   // A subtree's height: its box, or its children stacked, whichever is taller.
   const height = new Map<string, number>();
+  const hasKids = (n: MapNode) => (children.get(n.id)?.length ?? 0) > 0;
+  /** The gap above the `i`th of `kids`: wider where it or the one before is a branch. */
+  const gapAbove = (kids: readonly MapNode[], i: number) => {
+    const prev = kids[i - 1];
+    const k = kids[i];
+    if (!prev || !k) return 0;
+    return hasKids(prev) || hasKids(k) ? GAP_BRANCH : GAP_STACK;
+  };
   const stack = (kids: readonly MapNode[]) =>
-    kids.reduce((sum, k, i) => sum + (height.get(k.id) ?? k.h) + (i > 0 ? GAP_STACK : 0), 0);
+    kids.reduce((sum, k, i) => sum + (height.get(k.id) ?? k.h) + gapAbove(kids, i), 0);
+  /** How far a column of `kids` sits off its parent's middle: it is placed by their lines, not their middles. */
+  const offset = (n: MapNode, kids: readonly MapNode[]) =>
+    kids.length ? (n.line ?? 0) - kids.reduce((sum, k) => sum + (k.line ?? 0), 0) / kids.length : 0;
   const measure = (n: MapNode): void => {
     const kids = children.get(n.id) ?? [];
     for (const k of kids) measure(k);
-    height.set(n.id, Math.max(n.h, stack(kids)));
+    // Room for the column on both sides of the box's middle, so a shifted one never reaches a neighbour.
+    height.set(n.id, Math.max(n.h, stack(kids) + 2 * Math.abs(offset(n, kids))));
   };
   measure(root);
 
@@ -147,11 +161,12 @@ export function mindLayout(
   const column = (kids: readonly MapNode[], side: -1 | 1, edge: number, at: number) => {
     const lines = kids.reduce((sum, k) => sum + (k.line ?? 0), 0) / Math.max(1, kids.length);
     let top = at - lines - stack(kids) / 2;
-    for (const k of kids) {
+    kids.forEach((k, i) => {
+      top += gapAbove(kids, i);
       const h = height.get(k.id) ?? k.h;
       place(k, side, edge, top + h / 2);
-      top += h + GAP_STACK;
-    }
+      top += h;
+    });
   };
 
   placed.set(root.id, { id: root.id, x: 0, y: 0, w: root.w, h: root.h, side: 0 });
