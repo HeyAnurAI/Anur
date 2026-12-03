@@ -117,9 +117,12 @@ any Claude Code session, any folder
 - **Tabs.** Obsidian sets nested bullets in with a tab. The Markdown reader here keeps a paragraph after a blank line inside such a bullet only when the bullet's own line is written with spaces, so the first text written into one rewrites that one line with spaces (`bulletBody`'s `fix`). A move keeps a task's checkbox and a bullet's mark.
 - **Left out.** The system map's own doc still sets boxes past six beside their parent (`system-doc.ts`). A page made for a section is not noticed as stale when that section was a bullet (`stale-page.ts` reads headings). The page's ⌘⌥1–6 keys set headings only.
 
-## Six heading sizes, as Obsidian's (2026-12-02)
+## Heading levels: 1–3 by size, 4–6 by look (2026-12-02)
 
-- Each heading level has its own size, weight and line height, taken from Obsidian's own app.css (1.15.1): 1.618, 1.462, 1.318, 1.188, 1.076 and 1 em, weights 700 to 600 (`editor/theme.ts`). Before, levels 4 to 6 were one size and read as one level, so a deep page looked flat (Duy). The sizes are in em, so they follow the page's text size.
+- Levels 1 to 3 are sizes wide apart, as Notion's and Quip's three: 1.9, 1.5 and 1.25 em, weights 700, 700, 650. Levels 4 to 6 are text size and told apart by look, as Google Docs and Word do past their third: 4 bold in ink, 5 semibold grey, 6 italic grey (`editor/theme.ts`). Sizes are in em, so they follow the page's text size.
+- Why: Obsidian's six sizes (1.618 to 1 em, weights 700 to 600), taken the same morning so levels 4 to 6 stopped reading as one (Duy, #500), still left neighbours about 10% apart, and H3 to H6 hard to tell apart; Harshit compared Quip, where each level is plain, and picked this from a side-by-side mockup.
+- While the pointer is over a section, its heading's level (H1 to H6) shows in small grey type left of its fold arrow, as Quip shows it (Harshit).
+- Duy's Nested view draws levels 4 to 6 with the same look, at text size: its rows were plain, weight 500 in ink, and now each keeps its level's weight, grey and italic, so a level reads the same in both views (Harshit).
 
 ## Headings / Nested: the page past the third heading as an outline (2026-12-02)
 

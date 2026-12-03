@@ -150,7 +150,8 @@ const outlineTheme = EditorView.theme({
     pointerEvents: "none",
   },
   // A row reads as a line of the outline, at the text's size, not a big heading.
-  ".cm-lp-row, .cm-lp-row span": { fontWeight: "500", fontSize: "1em", lineHeight: "inherit" },
+  // At text size; each level keeps its own weight, grey and italic, as in Headings (Harshit, 2026-12-02).
+  ".cm-lp-row, .cm-lp-row span": { fontSize: "1em", lineHeight: "inherit" },
   ".cm-lp-row-dot": {
     display: "inline-block",
     width: `${String(OUTLINE_STEP)}px`,
