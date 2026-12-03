@@ -523,7 +523,8 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
     const ln = doc.line(n);
     if (ln.length > 0 || active.has(n)) continue;
     // A heading keeps its full line above: more room before a section than within it.
-    if (n < doc.lines && /^#{1,6}[ \t]/.test(doc.line(n + 1).text)) continue;
+    // Not one past the third level, which the page draws as a row of its outline (outline.ts).
+    if (n < doc.lines && /^#{1,3}[ \t]/.test(doc.line(n + 1).text)) continue;
     let inside = false;
     for (let node: SyntaxNode | null = tree.resolveInner(ln.from, 1); node; node = node.parent)
       if (KEEPS_BLANKS.has(node.name)) inside = true;

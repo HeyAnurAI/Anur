@@ -28,6 +28,11 @@ import type { ClickedLink } from "./link-click.ts";
 import { knownDocs, livePreview } from "./live-preview/live-preview.ts";
 import { restoreFolds, sectionFolding } from "./fold/section-fold.ts";
 import { livePreviewTheme } from "./live-preview/style.ts";
+import { pageOutline } from "./live-preview/outline.ts";
+import { type MarkClick, pageMarks, pageMarksIn, pageMarksOf, setPageMarks } from "./page-marks.ts";
+import { markPicked, type Marks, ownerMenu, PRIORITIES, statusMenu } from "../layout/marks.tsx";
+import { knownPeople } from "../layout/people.ts";
+import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { editorFilter } from "./editor-filter.ts";
 import { changeWithin, diffSpan, mergeOutside, putBack } from "./outside.ts";
 import { settled, track } from "./pending-saves.ts";
@@ -84,6 +89,7 @@ export function Page({
   doc,
   docs,
   source,
+  lines = false,
   onSections,
   onCursor,
   onView,
@@ -97,6 +103,8 @@ export function Page({
   /** The folder's docs, for "[[" links. */
   docs: readonly string[];
   source: boolean;
+  /** The lines down the outline past the third heading level; the rows and their steps show either way. */
+  lines?: boolean;
   onSections: (tree: SectionTree | null) => void;
   /** Where the cursor is, so the Think panel follows the section it's in. */
   onCursor?: (pos: number) => void;
@@ -132,7 +140,15 @@ export function Page({
   // Read when a doc opens; a folder's list changing doesn't reopen the doc.
   const docsNow = useRef(docs);
   docsNow.current = docs;
-  const previewFor = (src: boolean) => (src ? [] : [livePreview, livePreviewTheme]);
+  /** A click on a heading's mark, handled by the open doc. */
+  const markClickNow = useRef<(click: MarkClick) => void>(() => undefined);
+  const marksOn = useRef(
+    pageMarks((click) => {
+      markClickNow.current(click);
+    }),
+  ).current;
+  const previewFor = (src: boolean) =>
+    src ? [] : [livePreview, livePreviewTheme, pageOutline, marksOn];
   const [notice, setNotice] = useState<{ text: string; undo: (() => void) | null } | null>(null);
   /** Typing kept from a clash with a change made outside Anur (2.18). */
   const [kept, setKept] = useState<KeptEntry[]>([]);
@@ -536,6 +552,74 @@ export function Page({
       if (span) editor.dispatch({ changes: span, userEvent: "input.links" });
     });
 
+    /** The headings' map marks, read again for the text as it is now. */
+    const loadMarks = () => {
+      if (!markdownDoc || closed) return;
+      const text = editor.state.doc.toString();
+      const tree = sectionsOf(editor.state, fileName);
+      void anur.call("map:read", { path: doc.path, text }).then((r) => {
+        // Typed into since: the next pause reads them again.
+        if (closed || editor.state.doc.toString() !== text) return;
+        const marks = (r.marks ?? {}) as Record<string, Marks>;
+        editor.dispatch({
+          effects: setPageMarks.of(pageMarksOf(editor.state, tree, r.ids, marks)),
+        });
+      });
+    };
+    const onMarksChanged = (e: Event) => {
+      const path = (e as CustomEvent<{ path?: string } | null>).detail?.path;
+      if (!path || path === doc.path) loadMarks();
+    };
+    window.addEventListener("anur:marks-changed", onMarksChanged);
+    const offMarks = anur.on("map:marks-changed", ({ path }) => {
+      if (path === doc.path) loadMarks();
+    });
+    /** A heading's mark clicked: its list, as on the map, and the pick saved where the map keeps it. */
+    markClickNow.current = ({ id, kind }) => {
+      if (!markdownDoc || editor.state.readOnly) return;
+      const now: Marks = pageMarksIn(editor.state).find((m) => m.id === id)?.marks ?? {};
+      const priorities: MenuEntry[] = [
+        { id: "priority:", label: "No priority", checked: !now.priority },
+        ...PRIORITIES.map((p) => ({
+          id: `priority:${p.id}`,
+          label: p.label,
+          checked: now.priority === p.id,
+        })),
+      ];
+      const owners = ownerMenu(now, knownPeople());
+      const items: MenuEntry[] =
+        kind === "status"
+          ? statusMenu(now)
+          : kind === "owner"
+            ? owners
+            : kind === "priority"
+              ? priorities
+              : [
+                  { label: "Status", submenu: statusMenu(now) },
+                  { label: "Owner", submenu: owners },
+                  { label: "Priority", submenu: priorities },
+                ];
+      void anur.call("menu:popup", { items }).then(({ id: picked }) => {
+        if (!picked || closed) return;
+        const patch = picked.startsWith("priority:")
+          ? { priority: (picked.slice(9) || null) as Marks["priority"] | null }
+          : markPicked(picked);
+        if (!patch) return;
+        void anur
+          .call("map:mark", {
+            path: doc.path,
+            text: editor.state.doc.toString(),
+            section: id,
+            ...patch,
+          })
+          .then(() => {
+            window.dispatchEvent(
+              new CustomEvent("anur:marks-changed", { detail: { path: doc.path } }),
+            );
+          });
+      });
+    };
+
     const editor = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -605,6 +689,7 @@ export function Page({
             sectionsTimer = setTimeout(
               () => {
                 if (markdownDoc) onSections(sectionsOf(editor.state, fileName));
+                loadMarks();
                 setConflicts(conflictsIn(editor.state.doc.toString()).length);
               },
               fromMap ? 0 : 300,
@@ -829,8 +914,12 @@ export function Page({
     onView(editor);
     startupMark("page shown");
     onSections(markdownDoc ? sectionsOf(editor.state, fileName) : null);
+    loadMarks();
 
     return () => {
+      window.removeEventListener("anur:marks-changed", onMarksChanged);
+      offMarks();
+      markClickNow.current = () => undefined;
       window.removeEventListener("beforeunload", beforeUnload);
       dropHold();
       window.removeEventListener("anur:show-preview", onShowPreview);
@@ -873,6 +962,8 @@ export function Page({
   // ⌘E: switch between live preview and source without reopening the doc.
   useEffect(() => {
     view.current?.dispatch({ effects: preview.current.reconfigure(previewFor(source)) });
+    // Back from source, the marks are read again.
+    if (!source) window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: {} }));
   }, [source]);
   useEffect(() => {
     // A doc added, renamed or deleted can mend or break a link: refade them.
@@ -957,7 +1048,7 @@ export function Page({
           </NoticeBar>
         );
       })}
-      <div ref={host} className="page" />
+      <div ref={host} className={lines ? "page" : "page no-lines"} />
       {notice ? (
         <div className="toast" role="status">
           <span>{notice.text}</span>

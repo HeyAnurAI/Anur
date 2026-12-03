@@ -447,6 +447,11 @@ button {
 }
 
 /* Preview or Source, a switch named on both sides beside the header's icon buttons. */
+/* The page's outline without its lines (the Lines switch): the rows and their steps stay. */
+.page.no-lines .cm-line.cm-lp-in-outline::before {
+  display: none;
+}
+
 .path-switch {
   display: flex;
   align-items: center;

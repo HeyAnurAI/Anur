@@ -35,3 +35,7 @@ export const nameOfHandle = (key: string) => known.find((p) => personKey(p) === 
 
 /** Everyone to suggest as an owner, by the value an `owner` list stores. */
 export const ownerChoices = () => known.map((p) => ({ value: personKey(p), name: p.name }));
+
+/** The open folder's people, each with the icon the map gives them. */
+export const knownPeople = () =>
+  known.map((p) => ({ ...p, icon: p.icon ?? defaultIcon(personKey(p)) }));

@@ -117,6 +117,13 @@ any Claude Code session, any folder
 - **Tabs.** Obsidian sets nested bullets in with a tab. The Markdown reader here keeps a paragraph after a blank line inside such a bullet only when the bullet's own line is written with spaces, so the first text written into one rewrites that one line with spaces (`bulletBody`'s `fix`). A move keeps a task's checkbox and a bullet's mark.
 - **Left out.** The system map's own doc still sets boxes past six beside their parent (`system-doc.ts`). A page made for a section is not noticed as stale when that section was a bullet (`stale-page.ts` reads headings). The page's ⌘⌥1–6 keys set headings only.
 
+## The page past the third heading: an outline, with the map's marks (2026-12-02)
+
+- The page draws a level 4, 5 or 6 heading as a row of an outline: a dot, set in a step for each level past 4, its text at body size, and what is under it a step further in, with a thin line from the row's dot to its branch's last line of text (`editor/live-preview/outline.ts`). The lines are a switch, No lines / Lines, beside Preview / Source while the page is in Preview: off until turned on, and remembered (Duy: he doesn't want to see them; the rows and steps stay either way). Asked by Duy: levels 4 to 6 look alike as headings, so a deep page read as a flat list of bold lines. Headings 1 to 3 stay headings. The bullets past the sixth level stay bullets, set in under their level-six row.
+- **The file keeps its headings.** Only the page in Preview draws them this way; Source, a box's card, Obsidian and GitHub show headings as before. A row has the half-line gap of text above it, not a heading's full line.
+- **Marks show on the page.** Each heading and section bullet shows its owner, status and priority before its name, as on the map, and Done and Cancelled names fade as there (`editor/page-marks.ts`). A click on a mark opens its list; a heading with none shows a faint ring at its end while the pointer is on it, for Status, Owner and Priority. They are read and saved through `map:read` and `map:mark`, where the map keeps them, so the map and the page always show the same marks.
+- **Left out.** A mark set on the page isn't a step of the page's ⌘Z, as it is on the map's. The page has no ⌘. or ⌘S for marks: ⌘S there is the Mac's save.
+
 ## Writing in Think
 
 - Think's section text is a second CodeMirror view of the page, not a copy: each keystroke is forwarded to the page as an edit at the section's place, so the page stays the only writer of the file, and ⌘Z there undoes in the page's one history.

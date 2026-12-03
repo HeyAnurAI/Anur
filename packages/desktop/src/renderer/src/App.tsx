@@ -248,6 +248,14 @@ export function App() {
     setCursorSection((i) => (i === at ? i : at));
   }, [sections]);
   const [source, setSource] = useState(false);
+  /** The outline's lines on the page, past the third heading level: off unless turned on, and remembered. */
+  const [lines, setLines] = useState(() => window.localStorage.getItem("anur.page-lines") === "1");
+  const toggleLines = () => {
+    setLines((on) => {
+      window.localStorage.setItem("anur.page-lines", on ? "0" : "1");
+      return !on;
+    });
+  };
   const [save, setSave] = useState<{ status: SaveStatus | null; detail: string | null }>({
     status: null,
     detail: null,
@@ -2031,6 +2039,8 @@ export function App() {
                 onToggle: () => {
                   setSource((s) => !s);
                 },
+                lines,
+                onLines: toggleLines,
               }
             : null
         }
@@ -2049,6 +2059,7 @@ export function App() {
               doc={doc}
               docs={folder?.docs ?? []}
               source={source}
+              lines={lines}
               onSections={setSections}
               onCursor={onCursor}
               onView={onView}
