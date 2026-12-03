@@ -13,8 +13,9 @@
  * finish on a Mac with many, so each checkpoint replays its turns into fresh
  * chats; probes at a checkpoint share a chat in order.
  */
-import { spawn } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { execFileSync, spawn } from "node:child_process";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -103,6 +104,22 @@ const context = (u: Usage) => u.input + u.cachedRead + u.cachedWrite;
 
 type Mcp = { socket: string; token: string } | null;
 
+/** Where the run is, so each transcript line says which way, run and checkpoint it belongs to. */
+const where = { way: "", run: 0, checkpoint: 0 };
+const dir = path.join(import.meta.dirname, "results");
+await mkdir(dir, { recursive: true });
+const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+const transcript = path.join(dir, `${stamp}.transcript.jsonl`);
+/** One line per prompt or memory call, written as it happens, so a stopped run keeps its evidence. */
+const record = (line: Record<string, unknown>) =>
+  appendFile(
+    transcript,
+    `${JSON.stringify({ at: new Date().toISOString(), ...where, ...line })}\n`,
+  );
+
+/** Every model name a session reported, for the run's provenance. */
+const models = new Set<string>();
+
 async function connect(model: string) {
   const pathEnv = await loginPath();
   const claude = await findClaude(pathEnv);
@@ -169,6 +186,16 @@ async function connect(model: string) {
         (o) => o.id === "model",
       )?.currentValue;
       if (picked !== model) throw new Error(`Model ${model} wasn't set: ${String(picked)}`);
+      // The model the alias stands for, as Claude Code names it.
+      const option = (
+        set.configOptions as {
+          id: string;
+          options?: { value?: string; name?: string; description?: string }[];
+        }[]
+      ).find((o) => o.id === "model");
+      const named = option?.options?.find((o) => o.value === model);
+      const modelName = [named?.name, named?.description].filter(Boolean).join(" · ") || model;
+      models.add(modelName);
       let used = NONE;
       return {
         async ask(prompt: string): Promise<string> {
@@ -178,13 +205,23 @@ async function connect(model: string) {
             prompt: [{ type: "text", text: prompt }],
           });
           const u = (r as { usage?: Record<string, number> | null }).usage ?? {};
-          used = add(used, {
+          const turn = {
             input: u.inputTokens ?? 0,
             cachedRead: u.cachedReadTokens ?? 0,
             cachedWrite: u.cachedWriteTokens ?? 0,
             output: u.outputTokens ?? 0,
+          };
+          used = add(used, turn);
+          const reply = (text.get(s.sessionId) ?? "").slice(before).trim();
+          await record({
+            kind: "prompt",
+            session: s.sessionId,
+            model: modelName,
+            prompt,
+            reply,
+            usage: turn,
           });
-          return (text.get(s.sessionId) ?? "").slice(before).trim();
+          return reply;
         },
         used: () => used,
         reads: () => reads.get(s.sessionId) ?? 0,
@@ -246,12 +283,16 @@ async function fullContext(agent: Agent, k: number): Promise<Done> {
 async function memory(agent: Agent, k: number, run: number): Promise<Done & { memories: number }> {
   const m = mem0(MEM0_KEY);
   const user = `${benchId}-r${String(run)}-k${String(k)}`;
-  for (const t of turnsTo(k)) await m.add(user, asTurn(t));
+  for (const t of turnsTo(k)) {
+    await m.add(user, asTurn(t));
+    await record({ kind: "mem0-add", user, content: asTurn(t) });
+  }
   const answers: Answer[] = [];
   let used = NONE;
   let memories = 0;
   for (const p of PROBES) {
     const found = await m.search(user, p.ask);
+    await record({ kind: "mem0-search", user, query: p.ask, found });
     memories += found.length;
     const recalled = found.map((f) => `- ${f.memory}`).join("\n") || "(none)";
     const chat = await agent.session();
@@ -391,6 +432,64 @@ const token = socket.issue((_tool, a) => {
 });
 const mcp = { socket: socket.path, token };
 
+const sh = (cmd: string, a: string[]) => {
+  try {
+    return execFileSync(cmd, a, { encoding: "utf8", cwd: import.meta.dirname }).trim();
+  } catch {
+    return null;
+  }
+};
+/** A package's version, from the package.json above its entry point (not every package exports it). */
+const version = async (pkg: string) => {
+  let entry: string;
+  try {
+    entry = desktop.resolve(`${pkg}/package.json`);
+  } catch {
+    entry = desktop.resolve(pkg);
+  }
+  for (let d = path.dirname(entry); d !== path.dirname(d); d = path.dirname(d)) {
+    const json = await readFile(path.join(d, "package.json"), "utf8").catch(() => null);
+    const v = json ? (JSON.parse(json) as { name?: string; version?: string }) : null;
+    if (v?.name === pkg) return v.version ?? null;
+  }
+  return null;
+};
+const claudePath = await findClaude(await loginPath());
+/** What anyone checking the numbers needs: what ran, on what, with which text and scoring. */
+const provenance = {
+  startedAt: new Date().toISOString(),
+  args: process.argv.slice(2),
+  modelAlias: args.model,
+  commit: sh("git", ["rev-parse", "HEAD"]),
+  uncommittedChanges: (sh("git", ["status", "--porcelain"]) ?? "") !== "",
+  claudeCode: claudePath ? sh(claudePath, ["--version"]) : null,
+  adapter: await version("@agentclientprotocol/claude-agent-acp"),
+  acpSdk: await version("@agentclientprotocol/sdk"),
+  node: process.version,
+  os: `${os.type()} ${os.release()} ${os.arch()}`,
+  method: {
+    ways,
+    checkpoints,
+    runs,
+    noFork:
+      "Claude Code's session fork searches every saved transcript and didn't finish, so each checkpoint replays its turns into fresh chats; a checkpoint's probes share one chat in order.",
+    scoring:
+      "Text match only, no model grading. Recall: must-appear facts found over those checked. Leak: probes with any never-appear word, over probes that check one; a mention counts even when it rules the thing out.",
+    mem0: "v3 add (add-only: corrections stored beside what they correct), one Mem0 user per run and checkpoint, top 10 memories per probe.",
+  },
+  scenario: {
+    doc: DOC,
+    turns: TURNS,
+    probes: PROBES,
+    facts: FACTS.map((f) => ({ ...f, re: { source: f.re.source, flags: f.re.flags } })),
+    kept: KEPT,
+  },
+};
+await writeFile(
+  path.join(dir, `${stamp}.provenance.json`),
+  `${JSON.stringify(provenance, null, 2)}\n`,
+);
+
 const agent = await connect(args.model);
 type Row = { way: Way; run: number; checkpoint: number } & Done & ReturnType<typeof score>;
 const rows: Row[] = [];
@@ -401,6 +500,7 @@ try {
     for (const way of ways)
       for (const k of checkpoints) {
         if (budget && spent > budget) throw new Error(`Stopped: past ${String(budget)} tokens.`);
+        Object.assign(where, { way, run, checkpoint: k });
         const done =
           way === "one-chat"
             ? await oneChat(agent, k)
@@ -426,12 +526,9 @@ try {
   socket.close();
 }
 
-const dir = path.join(import.meta.dirname, "results");
-await mkdir(dir, { recursive: true });
-const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 await writeFile(
   path.join(dir, `${stamp}.json`),
-  `${JSON.stringify({ model: args.model, runs, ways, checkpoints, rows }, null, 2)}\n`,
+  `${JSON.stringify({ provenance: { ...provenance, models: [...models], finishedAt: new Date().toISOString() }, rows }, null, 2)}\n`,
 );
 const csv = [
   "way,run,checkpoint,recall,leak,why,prompts,context_tokens,cached_read,output_tokens,reads",
@@ -452,4 +549,6 @@ const csv = [
   ),
 ].join("\n");
 await writeFile(path.join(dir, `${stamp}.csv`), `${csv}\n`);
-process.stdout.write(`\nWrote evals/context-bench/results/${stamp}.json and .csv\n`);
+process.stdout.write(
+  `\nWrote evals/context-bench/results/${stamp}: .json, .csv, .provenance.json, .transcript.jsonl\n`,
+);
