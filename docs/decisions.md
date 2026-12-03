@@ -117,6 +117,10 @@ any Claude Code session, any folder
 - **Tabs.** Obsidian sets nested bullets in with a tab. The Markdown reader here keeps a paragraph after a blank line inside such a bullet only when the bullet's own line is written with spaces, so the first text written into one rewrites that one line with spaces (`bulletBody`'s `fix`). A move keeps a task's checkbox and a bullet's mark.
 - **Left out.** The system map's own doc still sets boxes past six beside their parent (`system-doc.ts`). A page made for a section is not noticed as stale when that section was a bullet (`stale-page.ts` reads headings). The page's ⌘⌥1–6 keys set headings only.
 
+## Six heading sizes, as Obsidian's (2026-12-02)
+
+- Each heading level has its own size, weight and line height, taken from Obsidian's own app.css (1.15.1): 1.618, 1.462, 1.318, 1.188, 1.076 and 1 em, weights 700 to 600 (`editor/theme.ts`). Before, levels 4 to 6 were one size and read as one level, so a deep page looked flat (Duy). The sizes are in em, so they follow the page's text size.
+
 ## Writing in Think
 
 - Think's section text is a second CodeMirror view of the page, not a copy: each keystroke is forwarded to the page as an edit at the section's place, so the page stays the only writer of the file, and ⌘Z there undoes in the page's one history.
