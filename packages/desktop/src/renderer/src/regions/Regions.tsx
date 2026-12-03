@@ -611,16 +611,16 @@ export function Center({
                 type="button"
                 role="switch"
                 aria-checked={preview.lines}
-                aria-label="Lines"
+                aria-label="Nested"
                 className="path-switch"
-                title="Show or hide the lines down the outline, past the third heading level"
+                title="Show headings past the third level as plain headings, or nested under each other with lines"
                 onClick={preview.onLines}
               >
-                <span className={preview.lines ? "" : "on"}>No lines</span>
+                <span className={preview.lines ? "" : "on"}>Headings</span>
                 <span className="path-switch-track" aria-hidden="true">
                   <span className="path-switch-knob" />
                 </span>
-                <span className={preview.lines ? "on" : ""}>Lines</span>
+                <span className={preview.lines ? "on" : ""}>Nested</span>
               </button>
             ) : null}
             {preview ? (

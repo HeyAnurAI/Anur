@@ -121,9 +121,9 @@ any Claude Code session, any folder
 
 - Each heading level has its own size, weight and line height, taken from Obsidian's own app.css (1.15.1): 1.618, 1.462, 1.318, 1.188, 1.076 and 1 em, weights 700 to 600 (`editor/theme.ts`). Before, levels 4 to 6 were one size and read as one level, so a deep page looked flat (Duy). The sizes are in em, so they follow the page's text size.
 
-## Lines: the page past the third heading as an outline (2026-12-02)
+## Headings / Nested: the page past the third heading as an outline (2026-12-02)
 
-- A No lines / Lines switch beside Preview / Source, shown only in Preview: off until turned on, and remembered. On, a level 4, 5 or 6 heading is a row with a dot, at text size, set in a step for each level past 4. What is under it is set in a step further, with a thin line from the row's dot to its branch's last line of text (`editor/live-preview/outline.ts`). Off, the page shows the six heading sizes. Asked by Duy: a deep page read as a flat list of bold lines.
+- A Headings / Nested switch beside Preview / Source, shown only in Preview: off until turned on, and remembered. On, a level 4, 5 or 6 heading is a row with a dot, at text size, set in a step for each level past 4. What is under it is set in a step further, with a thin line from the row's dot to its branch's last line of text (`editor/live-preview/outline.ts`). Off, the page shows the six heading sizes. Asked by Duy: a deep page read as a flat list of bold lines. Named Headings / Nested, not Outline, since the left panel's heading list is already called Outline (Duy chose the name).
 - The file keeps its headings. Only Preview draws them this way; Source, a box's card, Obsidian and GitHub show plain headings. Bullets past the sixth level stay bullets, set in under their level-six row.
 
 ## Writing in Think
