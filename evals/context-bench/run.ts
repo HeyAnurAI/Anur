@@ -5,8 +5,8 @@
  *
  *   node evals/context-bench/run.ts [--runs 1] [--ways a,b] [--checkpoints 6,15,30] [--model sonnet]
  *
- * ways: one-chat, full-context, anur-outline, anur-full, anur-fetch (default all).
- * Mem0 isn't here yet: it needs a Mem0 API key.
+ * ways: one-chat, full-context, mem0, anur-outline, anur-full, anur-fetch (default all).
+ * mem0 needs MEM0_API_KEY in the environment; without it, that way is left out.
  * It runs the person's own Claude Code, so every run spends their tokens.
  *
  * Claude Code's session fork searches every saved transcript and doesn't
@@ -24,6 +24,7 @@ import { findClaude, loginPath } from "../../packages/desktop/src/agent/find-cla
 import { AnurSocket } from "../../packages/desktop/src/main/threads/anur-socket.ts";
 import { readSection } from "../../packages/desktop/src/main/threads/read-section.ts";
 import { tempDir } from "../temp.ts";
+import { mem0 } from "./mem0.ts";
 import {
   CHECKPOINTS,
   DOC,
@@ -55,11 +56,29 @@ const { values: args } = parseArgs({
     model: { type: "string", default: "sonnet" },
   },
 });
-const WAYS = ["one-chat", "full-context", "anur-outline", "anur-full", "anur-fetch"] as const;
+const WAYS = [
+  "one-chat",
+  "full-context",
+  "mem0",
+  "anur-outline",
+  "anur-full",
+  "anur-fetch",
+] as const;
 type Way = (typeof WAYS)[number];
-const ways = (args.ways?.split(",") ?? [...WAYS]).filter((w): w is Way =>
-  (WAYS as readonly string[]).includes(w),
-);
+const MEM0_KEY = process.env.MEM0_API_KEY ?? "";
+const ways = (args.ways?.split(",") ?? [...WAYS])
+  .filter((w): w is Way => (WAYS as readonly string[]).includes(w))
+  .filter((w) => {
+    if (w !== "mem0" || MEM0_KEY) return true;
+    process.stdout.write("Leaving out mem0: MEM0_API_KEY isn't set.\n");
+    return false;
+  });
+if (ways.length === 0) {
+  process.stdout.write("No ways to run.\n");
+  process.exit(1);
+}
+/** One Mem0 user per run and checkpoint, so memories never carry between them. */
+const benchId = `anur-bench-${Date.now().toString(36)}`;
 const checkpoints = (args.checkpoints?.split(",").map(Number) ?? [...CHECKPOINTS]).filter(
   (k) => k > 0 && k <= TURNS.length,
 );
@@ -220,6 +239,31 @@ async function fullContext(agent: Agent, k: number): Promise<Done> {
   return { answers, used, prompts: PROBES.length, reads: 0 };
 }
 
+/**
+ * A memory layer: every turn stored in Mem0 as it happens; each probe a fresh
+ * chat with the doc and the memories Mem0 finds for it, in place of history.
+ */
+async function memory(agent: Agent, k: number, run: number): Promise<Done & { memories: number }> {
+  const m = mem0(MEM0_KEY);
+  const user = `${benchId}-r${String(run)}-k${String(k)}`;
+  for (const t of turnsTo(k)) await m.add(user, asTurn(t));
+  const answers: Answer[] = [];
+  let used = NONE;
+  let memories = 0;
+  for (const p of PROBES) {
+    const found = await m.search(user, p.ask);
+    memories += found.length;
+    const recalled = found.map((f) => `- ${f.memory}`).join("\n") || "(none)";
+    const chat = await agent.session();
+    const reply = await chat.ask(
+      `Here is a doc, and what you remember from planning it. ${ONLY_GIVEN}\n\n${DOC}\n\n---\n\nWhat you remember:\n${recalled}\n\n---\n\n${asTurn({ section: p.section, text: p.ask })}`,
+    );
+    answers.push({ probe: p.id, reply });
+    used = add(used, chat.used());
+  }
+  return { answers, used, prompts: PROBES.length, reads: 0, memories };
+}
+
 const RULES: Record<"outline" | "full" | "fetch", readonly BundleRule[]> = {
   outline: ["ancestors-own-text", "section-subtree", "doc-outline"],
   full: ["ancestors-own-text", "section-subtree", "doc-full"],
@@ -362,7 +406,14 @@ try {
             ? await oneChat(agent, k)
             : way === "full-context"
               ? await fullContext(agent, k)
-              : await anur(agent, k, way.replace("anur-", "") as "outline" | "full" | "fetch", mcp);
+              : way === "mem0"
+                ? await memory(agent, k, run)
+                : await anur(
+                    agent,
+                    k,
+                    way.replace("anur-", "") as "outline" | "full" | "fetch",
+                    mcp,
+                  );
         spent += context(done.used) + done.used.output;
         const s = score(done.answers, k);
         rows.push({ way, run, checkpoint: k, ...done, ...s });
