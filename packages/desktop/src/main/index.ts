@@ -1267,6 +1267,19 @@ async function openFolderIn(
   return outcome;
 }
 
+/**
+ * An open as the window that asked hears it: the folder only when it opened
+ * there. A window with a space open opens the next in a new window, which
+ * hears its folder itself; the asker taking it too showed one space's docs
+ * under another's name, read and saved against the wrong folder.
+ */
+function forAsker(outcome: OpenOutcome | { kind: "cancelled" }, asker: number) {
+  if (outcome.kind === "elsewhere") return { kind: "elsewhere" as const };
+  if (outcome.kind === "opened" && folders.windowFor(outcome.folder.path) !== asker)
+    return { kind: "elsewhere" as const };
+  return outcome;
+}
+
 async function chooseFolder(win: BrowserWindow): Promise<OpenOutcome | { kind: "cancelled" }> {
   const picked = await dialog.showOpenDialog(win, {
     title: "Open a folder",
@@ -1327,14 +1340,12 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "folder:choose": async (_req, { webContentsId }) => {
     const win = windows.get(webContentsId);
     if (!win) return { kind: "cancelled" };
-    const outcome = await chooseFolder(win);
-    return outcome.kind === "elsewhere" ? { kind: "elsewhere" } : outcome;
+    return forAsker(await chooseFolder(win), webContentsId);
   },
   "folder:new": async (_req, { webContentsId }) => {
     const win = windows.get(webContentsId);
     if (!win) return { kind: "cancelled" };
-    const outcome = await newFolder(win);
-    return outcome.kind === "elsewhere" ? { kind: "elsewhere" } : outcome;
+    return forAsker(await newFolder(win), webContentsId);
   },
   "doc:open": async ({ path: requested }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
