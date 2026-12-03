@@ -2025,7 +2025,12 @@ export function App() {
         // The map shows the sections itself: the outline is for the page.
         outline={
           centerView === "map" ? null : (
-            <OutlinePanel sections={sections} current={outlineAt} onJump={jumpTo} />
+            <OutlinePanel
+              sections={sections}
+              current={outlineAt}
+              onJump={jumpTo}
+              docKey={selected ?? ""}
+            />
           )
         }
       />
