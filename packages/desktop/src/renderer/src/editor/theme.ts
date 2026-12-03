@@ -83,13 +83,20 @@ export const pageTheme = EditorView.theme({
 
 export const pageHighlight = syntaxHighlighting(
   HighlightStyle.define([
-    // Obsidian's six sizes, weights and line heights (its app.css, 1.15.1), so each level reads apart (Duy, 2026-12-02).
-    { tag: t.heading1, fontSize: "1.618em", fontWeight: "700", lineHeight: "1.2" },
-    { tag: t.heading2, fontSize: "1.462em", fontWeight: "680", lineHeight: "1.2" },
-    { tag: t.heading3, fontSize: "1.318em", fontWeight: "660", lineHeight: "1.3" },
-    { tag: t.heading4, fontSize: "1.188em", fontWeight: "640", lineHeight: "1.4" },
-    { tag: t.heading5, fontSize: "1.076em", fontWeight: "620" },
-    { tag: t.heading6, fontSize: "1em", fontWeight: "600" },
+    // Levels 1–3 by size, wide apart as in Notion and Quip; 4–6 at text size, told
+    // apart by weight, grey and italic as in Google Docs and Word (decisions.md).
+    { tag: t.heading1, fontSize: "1.9em", fontWeight: "700", lineHeight: "1.2" },
+    { tag: t.heading2, fontSize: "1.5em", fontWeight: "700", lineHeight: "1.25" },
+    { tag: t.heading3, fontSize: "1.25em", fontWeight: "650", lineHeight: "1.3" },
+    { tag: t.heading4, fontSize: "1em", fontWeight: "700" },
+    { tag: t.heading5, fontSize: "1em", fontWeight: "650", color: "var(--graphite)" },
+    {
+      tag: t.heading6,
+      fontSize: "1em",
+      fontWeight: "500",
+      fontStyle: "italic",
+      color: "var(--graphite)",
+    },
     { tag: t.processingInstruction, color: "var(--pencil)" },
     { tag: t.meta, color: "var(--graphite)" },
     { tag: t.emphasis, fontStyle: "italic" },

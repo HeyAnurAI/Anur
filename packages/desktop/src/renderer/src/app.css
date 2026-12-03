@@ -7396,6 +7396,23 @@ body.resizing-rows * {
   cursor: default;
 }
 
+/* Beside a box with nothing under it, past its +, level with it (docs/ux.md). */
+.map-box-tools.beside {
+  top: 50%;
+  bottom: auto;
+  margin: 0;
+  transform: translateY(-50%);
+}
+
+.map-box-tools.beside.right {
+  left: calc(100% + 30px);
+}
+
+.map-box-tools.beside.left {
+  right: calc(100% + 30px);
+  left: auto;
+}
+
 .map-act {
   padding: 2px 10px;
   border: 0;

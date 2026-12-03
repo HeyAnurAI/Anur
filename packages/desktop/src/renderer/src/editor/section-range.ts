@@ -6,6 +6,7 @@ import {
   bulletBodyEdit,
   bulletInsertEdit,
   bulletRenameEdit,
+  headingParts,
   sectionBody,
   type SectionNode,
 } from "@anur/core";
@@ -107,12 +108,10 @@ export function renameSection(
     main.dispatch({ changes: bullet, userEvent: "input.rename" });
     return true;
   }
-  const line = main.state.doc.sliceString(h.from, h.to);
-  const atx = /^(\s{0,3}#{1,6}[ \t]+)(.*?)([ \t]+#+[ \t]*)?$/.exec(line.split("\n")[0] ?? "");
-  const [from, to] = atx
-    ? [h.from + (atx[1]?.length ?? 0), h.from + (atx[1]?.length ?? 0) + (atx[2]?.length ?? 0)]
-    : // A setext heading: its words are its first line.
-      [h.from, h.from + (line.split("\n")[0] ?? "").trimEnd().length];
+  // Its words only: its level and the marks after them stay.
+  const parts = headingParts(main.state.doc.toString(), s);
+  if (!parts) return false;
+  const { from, to } = parts;
   if (main.state.doc.sliceString(from, to) === name) return false;
   main.dispatch({ changes: { from, to, insert: name }, userEvent: "input.rename" });
   return true;

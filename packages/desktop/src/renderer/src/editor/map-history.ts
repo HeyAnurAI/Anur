@@ -1,10 +1,12 @@
 /**
- * One undo history for a doc: the page's. The map's own changes (marks and box places,
- * which aren't in the Markdown) go into it as effects it knows how to reverse, so ⌘Z
+ * One undo history for a doc: the page's. The map's own changes (marks, written at the
+ * end of each heading, and box places, which aren't in the Markdown) go into it as
+ * effects it knows how to reverse, so ⌘Z
  * takes back the last thing done, whether typed on the page or done on the map.
  */
 import { history, historyField, invertedEffects, redo, undo } from "@codemirror/commands";
-import { EditorState, StateEffect, type Extension, type Transaction } from "@codemirror/state";
+import { EditorState, StateEffect, Transaction, type Extension } from "@codemirror/state";
+import { buildSectionTree, marksEdit } from "@anur/core";
 import { EditorView } from "@codemirror/view";
 import { anur } from "../bridge.ts";
 
@@ -36,9 +38,41 @@ export function invertStep(s: MapStep): MapStep {
     : { ...s, before: s.after, after: s.before, why: "undo" };
 }
 
-/** The map's step, made real: kept in `.anur`, and told to any map showing that doc. */
-function apply(step: MapStep, text: string) {
-  if (step.kind === "marks") {
+/**
+ * Marks written at the end of their headings by the page's editor, the doc's one
+ * writer while it's open: the map's IDs are read for the page's text first. The
+ * step in the history takes them back, so the text change itself isn't kept there.
+ */
+function writeMarks(view: EditorView, step: Extract<MapStep, { kind: "marks" }>) {
+  const text = view.state.doc.toString();
+  void anur.call("map:read", { path: step.path, text }).then(({ ids }) => {
+    // Typed into since: read again for the text as it is now.
+    if (view.state.doc.toString() !== text) {
+      writeMarks(view, step);
+      return;
+    }
+    const sections = buildSectionTree(text, {
+      fileName: step.path.split("/").pop() ?? step.path,
+    }).sections;
+    const changes = step.items.flatMap((it) => {
+      const s = sections[ids.indexOf(it.id)];
+      const edit = s && s.index > 0 ? marksEdit(text, s, it.after) : null;
+      return edit ? [edit] : [];
+    });
+    if (changes.length)
+      view.dispatch({
+        changes,
+        annotations: Transaction.addToHistory.of(false),
+        userEvent: "input.marks",
+      });
+    window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: step.path } }));
+  });
+}
+
+/** The map's step, made real: marks into the doc, places in `.anur`, and told to any map showing that doc. */
+function apply(step: MapStep, text: string, view: EditorView | null = null) {
+  if (step.kind === "marks" && view) writeMarks(view, step);
+  else if (step.kind === "marks") {
     for (const it of step.items)
       void anur
         .call("map:mark", { path: step.path, text, section: it.id, ...it.after })
@@ -120,7 +154,7 @@ export function docHistory(): Extension {
     // Done, undone or redone, a map step is applied as it says.
     EditorView.updateListener.of((u) => {
       for (const tr of u.transactions) {
-        for (const step of stepsIn(tr)) apply(step, u.state.doc.toString());
+        for (const step of stepsIn(tr)) apply(step, u.state.doc.toString(), u.view);
         for (const step of chatStepsIn(tr))
           window.dispatchEvent(
             new CustomEvent<ChatStepEvent>("anur:chat-step", {
