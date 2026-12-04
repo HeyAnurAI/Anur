@@ -16,6 +16,7 @@ import {
 import type { PreviewView, ThreadView } from "../../../shared/ipc-contract.ts";
 
 import type { BoxStatus } from "./box-status.ts";
+import { checkState } from "./check-state.ts";
 import { taskService } from "../icons/services/index.tsx";
 import { changeSummary } from "./change-summary.ts";
 import { offsetsOf } from "./map-moves.ts";
@@ -210,7 +211,10 @@ export type ActionState = "planned" | "running" | "needs" | "done" | "failed" | 
  * status instead; only a run waiting on the person shows beside it. A finished
  * Fact-check doesn't: what it found is in its chat (Harshit, 2026-11-25).
  */
-export const runMark = (run: Box["run"]) => !!run && run.state === "needs";
+/** A run that wants the person: one waiting on them, or a check with problems still open (31.9). */
+export const runMark = (run: Box["run"]) =>
+  !!run &&
+  (run.state === "needs" || (run.purpose === "check" && run.state === "done" && run.issues > 0));
 
 /** A line of Markdown as plain words, for a box's second line. */
 export const plainLine = (text: string) =>
@@ -330,7 +334,8 @@ export function mapBoxes({
     for (const t of [...here].sort((a, b) => depth(a) - depth(b))) {
       const tid = `t:${t.id}`;
       if (t.purpose && t.action) {
-        run = t;
+        // The newest run is the box's mark: an older check must not speak for a newer one (31.9).
+        if (!run || (t.startedAt ?? "") >= (run.startedAt ?? "")) run = t;
         continue;
       }
       const from = t.branchedFrom?.thread;
@@ -391,9 +396,10 @@ export function mapBoxes({
     if (run?.action && run.purpose) {
       const own = info.get(id);
       if (own) {
+        // Still open, against the box's text now: a fix that landed, or a line fixed by hand, closes one (31.9).
         const issues =
-          run.items.findLast((x) => x.kind === "check")?.claims.filter((c) => c.verdict !== "holds")
-            .length ?? 0;
+          checkState(run, text().slice(s.headingRange?.to ?? s.ownRange.from, s.ownRange.to))
+            ?.open ?? 0;
         own.run = { state: run.action.state, purpose: run.purpose, thread: run, issues };
       }
     }

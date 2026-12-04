@@ -50,6 +50,7 @@ import { choiceActs } from "../layout/map-acts.ts";
 import { popPlace, type PopPlace } from "../layout/map-popover.ts";
 import { MapPopover } from "./MapPopover.tsx";
 import { waitsOn } from "../layout/run-waits.ts";
+import { checkState } from "../layout/check-state.ts";
 import { MapCard } from "./MapCard.tsx";
 import { KINDS, kindOf } from "../layout/map-kinds.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
@@ -3973,7 +3974,10 @@ export function MapView({
                     ) : null}
                     {b.run && runMark(b.run) ? (
                       <RunMark
-                        state={b.run.state}
+                        // A check with problems still open wants a look, as a run waiting on you does.
+                        state={
+                          b.run.purpose === "check" && b.run.issues > 0 ? "needs" : b.run.state
+                        }
                         title={runSays(b.run)}
                         onOpen={() => {
                           clickedAt.current = Date.now();
@@ -4702,11 +4706,15 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
     e.stopPropagation();
     window.dispatchEvent(new CustomEvent("anur:open-thread", { detail: { thread: t.id } }));
   };
+  // A check's problems, and how many are settled since (31.9).
+  const found = run.purpose === "check" ? (checkState(t, null)?.problems.length ?? 0) : 0;
   const said =
     run.purpose === "check" && run.state === "done"
       ? run.issues > 0
-        ? `! ${String(run.issues)} to look at`
-        : "Checked"
+        ? `! ${String(run.issues)} to fix`
+        : found > 0
+          ? `Checked · ${String(found)} fixed`
+          : "Checked"
       : run.state === "done"
         ? "Done"
         : run.state === "running"
@@ -4785,7 +4793,7 @@ const STEP_STATUS: Record<Exclude<ActionState, "planned" | "needs">, SectionStat
 function runSays(run: NonNullable<Box["run"]>): string {
   const what = run.purpose === "build" ? PURPOSE.build : PURPOSE.check;
   if (run.purpose === "check" && run.state === "done")
-    return `${what}: ${String(run.issues)} to look at`;
+    return `${what}: ${String(run.issues)} to fix`;
   return `${what} · ${ACTION_STATE[run.state]}`;
 }
 

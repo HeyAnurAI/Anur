@@ -48,6 +48,7 @@ import { linkedFromLabel } from "./linked-from.ts";
 import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
 import { PanelView } from "./PanelView.tsx";
+import { checkState } from "../layout/check-state.ts";
 import { stepTasks, taskRun, tasksUnder, useTaskRun } from "../layout/task-run.ts";
 import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
@@ -1815,6 +1816,19 @@ export function Think({
                   key={i}
                   claims={item.claims}
                   corrected={item.corrected}
+                  state={(() => {
+                    // Where it stands now, against the box's text (31.9): what the map's mark says too.
+                    const node = tree.sections.find(
+                      (x) => thread.path && samePath(x.path, thread.path),
+                    );
+                    const text = node
+                      ? docText().slice(
+                          node.headingRange?.to ?? node.ownRange.from,
+                          node.ownRange.to,
+                        )
+                      : null;
+                    return checkState(thread, text);
+                  })()}
                   onKeep={
                     writable
                       ? (claim, source) => {

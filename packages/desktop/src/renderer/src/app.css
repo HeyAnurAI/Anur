@@ -4308,6 +4308,17 @@ body.resizing * {
   color: var(--amber);
 }
 
+/* A problem settled since the check: its fix landed, or its line was fixed by hand (31.9). */
+.think-claim.fixed .think-verdict {
+  background: var(--green-wash, var(--accent-wash));
+  color: var(--green);
+}
+
+.think-claim.fixed .think-claim-line > span:last-child {
+  color: var(--graphite);
+  text-decoration: line-through;
+}
+
 .think-source {
   font-style: normal;
   text-decoration: underline dotted;

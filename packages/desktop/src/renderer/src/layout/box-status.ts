@@ -1,4 +1,5 @@
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
+import { checkState } from "./check-state.ts";
 
 /**
  * What happened on a box, said on the box itself (mock 9): the one thing a
@@ -38,9 +39,9 @@ export function boxStatus(threads: readonly Thread[], previewed: number): BoxSta
     };
   // What a Check found, if it found anything.
   for (const t of [...threads].reverse()) {
-    const check = t.items.findLast((x) => x.kind === "check");
-    if (check?.kind !== "check") continue;
-    const off = check.claims.filter((c) => c.verdict !== "holds").length;
+    const state = checkState(t as ThreadView, null);
+    if (!state) continue;
+    const off = state.open;
     return off
       ? { label: `Check: ${String(off)} to look at`, tone: "amber" }
       : { label: "Checked", tone: "green" };
