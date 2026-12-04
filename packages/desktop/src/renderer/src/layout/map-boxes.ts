@@ -328,9 +328,9 @@ export function mapBoxes({
     /** A chat hung off another chat on this section: its label, not the box, says it's working. */
     const offChat = (t: ThreadView) =>
       !!t.branchedFrom?.thread && onSection.has(t.branchedFrom.thread);
-    // A run has its own mark, and an explore spins on its option.
-    if (here.some((t) => t.busy && !(t.purpose && t.action) && !t.explores && !offChat(t)))
-      workingOn.add(id);
+    // Any chat at work on it spins the box, a Check or Execute too: its mark shows only
+    // once it waits on the person. An explore spins on its option instead.
+    if (here.some((t) => t.busy && !t.explores && !offChat(t))) workingOn.add(id);
     for (const t of [...here].sort((a, b) => depth(a) - depth(b))) {
       const tid = `t:${t.id}`;
       if (t.purpose && t.action) {
