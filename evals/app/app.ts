@@ -442,6 +442,18 @@ export class Session {
     return true;
   }
 
+  /** Keys pressed where the focus already is, as in a box being named: no click first (31.5). */
+  async keys(...combos: string[]): Promise<void> {
+    for (const c of combos) await this.win.keyboard.press(c);
+    await this.win.waitForTimeout(1500);
+  }
+
+  /** Text typed where the focus is, a key at a time, as a person types it. */
+  async typeText(text: string): Promise<void> {
+    for (const ch of text) await this.win.keyboard.type(ch);
+    await this.win.waitForTimeout(600);
+  }
+
   async key(combo: string): Promise<void> {
     await this.win
       .locator(".map")

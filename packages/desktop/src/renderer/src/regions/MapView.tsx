@@ -50,6 +50,7 @@ import {
   finishCommand,
   takeCommand,
   typingCommand,
+  commandWord,
   type NameCommand,
 } from "../layout/name-command.ts";
 import { useTweened } from "../layout/use-tweened.ts";
@@ -159,6 +160,13 @@ const LABEL_TOWARD_BOX = 24;
 
 /** Items a host adds to a box's right-click menu, and what picking one does. */
 export type BoxMenuExtras = { items: MenuEntry[]; pick: (id: string) => void };
+
+/** What each command typed on the map is called, and does, in its pill and list (31.5). */
+const COMMAND: Record<NameCommand, { name: string; tip: string }> = {
+  build: { name: "Execute", tip: EXECUTE_TIP },
+  check: { name: "Check", tip: FACT_TIP },
+  deeper: { name: "Deeper", tip: "Narrower ideas inside this box, faint under it to keep or drop" },
+};
 
 /** No command offered: one list for every render, so the state holds still. */
 const NO_COMMANDS: readonly NameCommand[] = [];
@@ -2430,7 +2438,9 @@ export function MapView({
     if (!el || !run) return;
     const at = typingCommand(el.value, el.selectionStart ?? el.value.length);
     if (!at) return;
-    el.value = finishCommand(el.value, at, run);
+    const rest = finishCommand(el.value, at, run);
+    // On a line just made, the command alone is shown as typed, not as a pill (31.5).
+    el.value = rest === "" && freshIndex === renaming ? commandWord(run) : rest;
     setRunNamed(run);
     closeOffer();
   };
@@ -2439,12 +2449,44 @@ export function MapView({
     if (!s) return;
     // After this render, so the chat panel has the section under the name just typed.
     window.setTimeout(() => {
+      // /deeper (31.5): a question about the box, its narrower ideas growing faint under it.
+      if (run === "deeper") {
+        const name = s.path.at(-1) ?? "this";
+        window.dispatchEvent(
+          new CustomEvent("anur:map-ask", {
+            detail: {
+              index: s.index,
+              path: s.path,
+              // Its first line names it on the map, as typed; the second says what it asks.
+              question: `/deeper\nWhat are the narrower ideas inside “${name}”?`,
+            },
+          }),
+        );
+        return;
+      }
       window.dispatchEvent(
         new CustomEvent("anur:map-section-action", {
           detail: { index: s.index, path: s.path, purpose: run },
         }),
       );
     }, 0);
+  };
+  /** A line just made whose text is only a command (31.5): shown as typed, run on the box above. */
+  const onlyCommand = (index: number, typed: string): NameCommand | null => {
+    if (freshIndex !== index) return null;
+    const took = takeCommand(typed.trim());
+    return took.run && took.name === "" ? took.run : null;
+  };
+  /** A command typed alone on a line just made (31.5): it runs on the box above, and the line goes. */
+  const runFromLine = (index: number, run: NameCommand) => {
+    const parent = tree.sections[tree.sections[index]?.parent ?? 0];
+    noteAction(COMMAND[run].name);
+    // The line was only ever a place to type: taken back, so ⌘Z goes to what came before it.
+    undoEdit();
+    if (parent) {
+      onSelect(parent.index);
+      runOn(parent, run);
+    }
   };
   // A name typed with a command: it runs once the name is in the doc.
   useEffect(() => {
@@ -3317,6 +3359,15 @@ export function MapView({
                   )}
                 </div>
               ) : null}
+              {/* A new line holding only a command: where Return runs it (31.5). */}
+              {renaming === b.index &&
+              runNamed &&
+              onlyCommand(b.index, nameBox.current?.value ?? "") ? (
+                <span className="map-ask-hint" aria-hidden="true">
+                  <kbd>↵</kbd> {COMMAND[runNamed].name} on “
+                  {tree.sections[tree.sections[b.index]?.parent ?? 0]?.path.at(-1) ?? ""}”
+                </span>
+              ) : null}
               {/* A new box named as a question: ⌘↵ asks it instead of naming it (31.4). */}
               {renaming === b.index && askable ? (
                 <span className="map-ask-hint" aria-hidden="true">
@@ -3337,6 +3388,12 @@ export function MapView({
                       else {
                         const end = e.currentTarget.value.length;
                         e.currentTarget.setSelectionRange(end, end);
+                        // Opened by typing “/”: its commands list once the name has settled (31.5);
+                        // set during focus itself, the re-render takes the focus away.
+                        const el = e.currentTarget;
+                        requestAnimationFrame(() => {
+                          if (document.activeElement === el) offerRun(el, b.index);
+                        });
                       }
                     }}
                     onPointerDown={(e) => {
@@ -3351,10 +3408,13 @@ export function MapView({
                       if (!canRunNamed || b.index === 0) return;
                       const took = takeCommand(e.currentTarget.value);
                       if (!took.run) {
+                        setRunNamed(null);
                         offerRun(e.currentTarget, b.index);
                         return;
                       }
-                      e.currentTarget.value = took.name;
+                      // A line just made holding only the command keeps it as typed, caret at its end (31.5).
+                      if (!onlyCommand(b.index, e.currentTarget.value))
+                        e.currentTarget.value = took.name;
                       setRunNamed(took.run);
                       closeOffer();
                     }}
@@ -3382,6 +3442,20 @@ export function MapView({
                       ) {
                         e.preventDefault();
                         const question = e.currentTarget.value.trim();
+                        const lineRun =
+                          onlyCommand(b.index, question) ?? (question ? null : runNamed);
+                        if (lineRun) {
+                          const run = lineRun;
+                          cancelRename.current = true;
+                          setRenaming(null);
+                          setFreshIndex(null);
+                          setRunNamed(null);
+                          setAskable(false);
+                          closeOffer();
+                          runFromLine(b.index, run);
+                          host.current?.focus();
+                          return;
+                        }
                         if (!question) return;
                         const parent = tree.sections[tree.sections[b.index]?.parent ?? 0];
                         cancelRename.current = true;
@@ -3391,7 +3465,8 @@ export function MapView({
                         setAskable(false);
                         closeOffer();
                         noteAction("Ask on the map");
-                        onDelete(b.index);
+                        // Taken back, not deleted: ⌘Z goes to what came before the line.
+                        undoEdit();
                         if (parent) {
                           window.dispatchEvent(
                             new CustomEvent("anur:map-ask", {
@@ -3502,6 +3577,21 @@ export function MapView({
                         return;
                       }
                       const name = e.currentTarget.value.trim();
+                      // A line just made, holding only a command: it runs on the box above (31.5).
+                      const lineRun =
+                        onlyCommand(b.index, name) ??
+                        (name === "" && freshIndex === b.index ? runNamed : null);
+                      if (lineRun) {
+                        const only = lineRun;
+                        setRenaming(null);
+                        setFreshIndex(null);
+                        setRunNamed(null);
+                        setAskable(false);
+                        closeOffer();
+                        runFromLine(b.index, only);
+                        host.current?.focus();
+                        return;
+                      }
                       const run = name !== "" ? runNamed : null;
                       setRenaming(null);
                       setFreshIndex(null);
@@ -3526,7 +3616,9 @@ export function MapView({
                     }}
                   />
                 ) : null}
-                {renaming === b.index && runNamed ? (
+                {renaming === b.index &&
+                runNamed &&
+                !onlyCommand(b.index, nameBox.current?.value ?? "") ? (
                   <button
                     type="button"
                     className="map-run-pill"
@@ -3542,7 +3634,7 @@ export function MapView({
                       setRunNamed(null);
                     }}
                   >
-                    {PURPOSE[runNamed]}
+                    {COMMAND[runNamed].name}
                   </button>
                 ) : null}
                 {renaming === b.index && runOffer.length > 0 ? (
@@ -3565,10 +3657,8 @@ export function MapView({
                           pickRun(run);
                         }}
                       >
-                        <span>{PURPOSE[run]}</span>
-                        <span className="map-run-offer-detail">
-                          {run === "build" ? EXECUTE_TIP : FACT_TIP}
-                        </span>
+                        <span>{COMMAND[run].name}</span>
+                        <span className="map-run-offer-detail">{COMMAND[run].tip}</span>
                       </button>
                     ))}
                   </div>
@@ -4366,6 +4456,7 @@ const KEYS: readonly (readonly [string, string, "marks"?])[] = [
   ["⌘A", "owner", "marks"],
   ["⌘-click", "chats"],
   ["⌘↵", "ask a question"],
+  ["/", "commands"],
 ];
 
 /** Without marks (status and owner), their keys are left out. */

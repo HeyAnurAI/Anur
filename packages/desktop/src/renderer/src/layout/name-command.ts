@@ -1,13 +1,17 @@
 /**
- * A command typed in a box's name on the map, `/execute` or `/fact-check`: it
+ * A command typed in a box's name on the map, `/execute`, `/check` (or `/fact-check`)
+ * or `/deeper` (smart map 31.5): it
  * leaves the name and shows as a pill in the box, so Enter names the box and
  * runs it. From the slash on, a list under the box offers what it could be.
  */
-export type NameCommand = "build" | "check";
+export type NameCommand = "build" | "check" | "deeper";
 
 const WORDS: readonly { word: string; run: NameCommand }[] = [
   { word: "/execute", run: "build" },
+  // `/check` first: it's what a picked Check writes; `/fact-check` still works.
+  { word: "/check", run: "check" },
   { word: "/fact-check", run: "check" },
+  { word: "/deeper", run: "deeper" },
 ];
 
 /** A command typed in full: the name without it, and what it runs. */
@@ -40,7 +44,9 @@ export function typingCommand(
   while (to < typed.length && !/\s/.test(typed[to] ?? "")) to++;
   const word = typed.slice(from, to).toLowerCase();
   if (word === "") return null;
-  const offers = WORDS.filter((w) => w.word !== word && w.word.startsWith(word)).map((w) => w.run);
+  // A command typed in full under either of its words offers nothing more.
+  if (WORDS.some((w) => w.word === word)) return null;
+  const offers = [...new Set(WORDS.filter((w) => w.word.startsWith(word)).map((w) => w.run))];
   return offers.length > 0 ? { from, to, offers } : null;
 }
 
@@ -52,4 +58,9 @@ export function finishCommand(
 ): string {
   const word = WORDS.find((w) => w.run === run)?.word ?? "";
   return takeCommand(typed.slice(0, at.from) + word + typed.slice(at.to)).name;
+}
+
+/** The word a command is written as when picked: `/check` for Check (31.5). */
+export function commandWord(run: NameCommand): string {
+  return WORDS.find((w) => w.run === run)?.word ?? "";
 }
