@@ -3556,6 +3556,27 @@ export function MapView({
                         undo();
                         return;
                       }
+                      // Opened by typing, the field's own undo stops short of the key that
+                      // opened it; ⌘Z there takes that key back too, leaving the name as it was
+                      // (a box that key made goes, as in a name not changed yet).
+                      const backToKey =
+                        (e.metaKey || e.ctrlKey) &&
+                        e.key.toLowerCase() === "z" &&
+                        !e.shiftKey &&
+                        typedFirst.current !== null &&
+                        e.currentTarget.value === typedFirst.current;
+                      if (backToKey) {
+                        e.preventDefault();
+                        const fresh = freshIndex === b.index;
+                        cancelRename.current = true;
+                        setRenaming(null);
+                        setFreshIndex(null);
+                        setRunNamed(null);
+                        closeOffer();
+                        host.current?.focus();
+                        if (fresh) undo();
+                        return;
+                      }
                       if (e.key === "Escape") {
                         const fresh = freshIndex === b.index;
                         cancelRename.current = true;
