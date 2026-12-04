@@ -30,6 +30,7 @@ import {
 import { findClaude, loginPath } from "../../packages/desktop/src/agent/find-claude.ts";
 import { AnurSocket } from "../../packages/desktop/src/main/threads/anur-socket.ts";
 import { readSection } from "../../packages/desktop/src/main/threads/read-section.ts";
+import { THINKING_TOOLS } from "../../packages/desktop/src/agent/thinking-tools.ts";
 import { tempDir } from "../temp.ts";
 import { mem0 } from "./mem0.ts";
 import { score, type Answer } from "./score.ts";
@@ -84,24 +85,8 @@ const DEFAULT_WAYS: readonly Way[] = [
   "anur-default",
   "anur-slim",
 ];
-/**
- * The app's list for a thinking chat (packages/desktop/src/agent/thinking-tools.ts
- * on branch reach-and-slim, 2026-12-04): Claude Code's other tool definitions
- * cost ~15k tokens a prompt. ToolSearch keeps connected tools loading on demand.
- */
-const SLIM_TOOLS = [
-  "Read",
-  "Edit",
-  "Write",
-  "Glob",
-  "Grep",
-  "WebSearch",
-  "WebFetch",
-  "ToolSearch",
-  "Skill",
-  "Bash",
-  "Agent",
-];
+/** The app's own list for a thinking chat, so anur-slim measures what ships. */
+const SLIM_TOOLS = THINKING_TOOLS;
 const ways = (args.ways?.split(",") ?? [...DEFAULT_WAYS])
   .filter((w): w is Way => (WAYS as readonly string[]).includes(w))
   .filter((w) => {
@@ -143,7 +128,8 @@ type Mcp = { socket: string; token: string } | null;
 const where = { way: "", run: 0, checkpoint: 0 };
 const dir = path.join(import.meta.dirname, "results");
 await mkdir(dir, { recursive: true });
-const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+// The process ID too: two runs started together must never share files.
+const stamp = `${new Date().toISOString().replace(/[:.]/g, "-")}-${String(process.pid)}`;
 const transcript = path.join(dir, `${stamp}.transcript.jsonl`);
 /** One line per prompt or memory call, written as it happens, so a stopped run keeps its evidence. */
 const record = (line: Record<string, unknown>) =>
