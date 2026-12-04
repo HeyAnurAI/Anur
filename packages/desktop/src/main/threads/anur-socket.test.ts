@@ -130,6 +130,18 @@ describe("Anur's tool socket", () => {
       "anur_list_inputs",
       "anur_read_input",
     ]);
+    // The ones called on most turns load with the prompt, not behind tool search.
+    const upFront = (byId.get(2)?.tools as { name: string; _meta?: Record<string, unknown> }[])
+      .filter((t) => t._meta?.["anthropic/alwaysLoad"] === true)
+      .map((t) => t.name);
+    expect(upFront).toEqual([
+      "anur_read_section",
+      "anur_propose_finding",
+      "anur_note_decision",
+      "anur_offer_options",
+      "anur_propose_action",
+      "anur_name_thread",
+    ]);
     expect(byId.get(3)).toEqual({ content: [{ type: "text", text: "section Risks" }] });
   });
 });
