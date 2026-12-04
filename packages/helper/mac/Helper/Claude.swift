@@ -70,9 +70,10 @@ func agentEnv(_ env: [String: String], path: String?) -> [String: String] {
 /// The modes the page may pick, as Claude Code's `--permission-mode` names them.
 let MODES: Set<String> = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"]
 
-func turnArgs(session: String, resume: Bool, mcpFile: String, mode: String, model: String?, shared: Shared) -> [String] {
+func turnArgs(session: String, resume: Bool, mcpFile: String, mode: String, model: String?, effort: String? = nil, shared: Shared) -> [String] {
   let mapTools = shared.toolNames.filter { $0 != shared.permissionTool }.map { "mcp__\(shared.server)__\($0)" }
-  return ["-p"] + (resume ? ["--resume", session] : ["--session-id", session]) + [
+  var args: [String] = ["-p"] + (resume ? ["--resume", session] : ["--session-id", session])
+  args += [
     "--output-format", "stream-json", "--verbose", "--include-partial-messages",
     // The map's own tools never ask: they change only the map, which ⌘Z takes back.
     "--allowedTools", mapTools.joined(separator: ","),
@@ -80,8 +81,11 @@ func turnArgs(session: String, resume: Bool, mcpFile: String, mode: String, mode
     "--permission-prompt-tool", "mcp__\(shared.server)__\(shared.permissionTool)",
     "--mcp-config", mcpFile,
     "--append-system-prompt", shared.system,
-  ] + (mode == "bypassPermissions" ? ["--allow-dangerously-skip-permissions"] : [])
-    + (model.map { ["--model", $0] } ?? [])
+  ]
+  if mode == "bypassPermissions" { args.append("--allow-dangerously-skip-permissions") }
+  if let model { args += ["--model", model] }
+  if let effort { args += ["--effort", effort] }
+  return args
 }
 
 /// Claude Code's own models and default mode, as it tells any client that asks: no turn, no tokens.
@@ -121,7 +125,12 @@ func agentChoices(_ command: String, env: [String: String], cwd: URL) -> (models
       // Its main list, as its own /model shows first; older models stay out.
       let models = (reply["models"] as? [[String: Any]] ?? []).compactMap { m -> [String: Any]? in
         guard m["overflow"] as? Bool != true, let value = m["value"] as? String, let name = m["displayName"] as? String else { return nil }
-        return ["value": value, "name": name, "description": m["description"] as? String ?? ""]
+        var out: [String: Any] = ["value": value, "name": name, "description": m["description"] as? String ?? ""]
+        // Its effort levels, lowest first, as its own /model offers them.
+        if m["supportsEffort"] as? Bool == true, let efforts = m["supportedEffortLevels"] as? [String], !efforts.isEmpty {
+          out["efforts"] = efforts
+        }
+        return out
       }
       let mode = (reply["current_permission_mode"] as? String).flatMap { MODES.contains($0) ? $0 : nil }
       return (models, mode)
@@ -245,7 +254,7 @@ final class ClaudeCode {
   }
 
   /// Events and the end arrive on the main queue.
-  func turn(prompt: String, session: String, resume: Bool, mode: String, model: String?, mcpURL: String, token: String, running: Running, on: @escaping (TurnEvent) -> Void, end: @escaping (TurnEnd) -> Void) {
+  func turn(prompt: String, session: String, resume: Bool, mode: String, model: String?, effort: String?, mcpURL: String, token: String, running: Running, on: @escaping (TurnEvent) -> Void, end: @escaping (TurnEnd) -> Void) {
     work.async {
       let finish = { (result: TurnEnd) in DispatchQueue.main.async { end(result) } }
       let (path, found) = self.whereIs()
@@ -266,7 +275,7 @@ final class ClaudeCode {
       let process = Process()
       process.executableURL = URL(fileURLWithPath: command)
       process.arguments = turnArgs(
-        session: session, resume: resume, mcpFile: mcpFile.path, mode: mode, model: model ?? self.model, shared: self.shared)
+        session: session, resume: resume, mcpFile: mcpFile.path, mode: mode, model: model ?? self.model, effort: effort, shared: self.shared)
       process.currentDirectoryURL = cwd
       process.environment = agentEnv(ProcessInfo.processInfo.environment, path: path)
       let input = Pipe(), output = Pipe(), errors = Pipe()

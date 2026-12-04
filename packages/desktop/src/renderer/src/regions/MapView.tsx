@@ -2420,7 +2420,7 @@ export function MapView({
     };
   };
   /** Where a pop-up on this thing opens, by the one rule (layout/map-popover.ts). */
-  const placeOf = (b: Box, need = 60): PopPlace =>
+  const placeOf = (b: Box, need = 60, wide = need > 100 ? 340 : 200): PopPlace =>
     popPlace({
       side: b.side === -1 ? -1 : b.side === 0 ? 0 : 1,
       nothingPast: barBeside(b),
@@ -2431,19 +2431,20 @@ export function MapView({
       // Room beside it before the map's edge, where the chat panel starts (the `/` list is wider).
       outer: (b.side === -1 ? b.x - b.w / 2 : b.x + b.w / 2) * v.z + v.x,
       width: host.current?.clientWidth ?? 1200,
-      wide: need > 100 ? 340 : 200,
+      wide,
     });
 
-  const toolsAt = (b: Box) =>
+  /** A task not done yet has Execute and Done: shown on hover, as a choice's Keep · Drop is. */
+  const taskTools = (b: Box) =>
     canRunNamed &&
     !!b.marks?.status &&
     b.marks.status !== "done" &&
     b.marks.status !== "cancelled" &&
-    toolsOn === b.id &&
-    selected === b.index &&
     group.size <= 1 &&
     renaming !== b.index &&
     carry?.id !== b.id;
+  /** And kept up once it's clicked, till a click elsewhere or Escape. */
+  const toolsAt = (b: Box) => taskTools(b) && toolsOn === b.id && selected === b.index;
   /** Which commands the list under the box being named offers, from what is typed where the caret is. */
   const offerRun = (el: HTMLInputElement, index: number) => {
     const typing =
@@ -3301,7 +3302,8 @@ export function MapView({
                 const acts = b.kind === "option" && writable && b.thread ? choiceActs(b) : null;
                 return acts ? (
                   <MapActs
-                    place={placeOf(b)}
+                    // Beside it when its own buttons fit there, not a wider menu's room.
+                    place={placeOf(b, 60, actsWidth([acts.keep, ...(acts.drop ? ["Drop"] : [])]))}
                     acts={[
                       {
                         label: acts.keep,
@@ -3360,8 +3362,8 @@ export function MapView({
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed /> : null}
-              {/* Working, as /plan or /deeper does: the spinner an Execute shows, on its label. */}
-              {b.thread.busy ? (
+              {/* Working, hung off another chat: the spinner is its own, not its section's. */}
+              {b.spins ? (
                 <span className="map-option-spin" role="status" aria-label="Working" />
               ) : null}
               {/* The services it acted in, such as Linear or Gmail, by their marks. */}
@@ -3385,7 +3387,7 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -3427,7 +3429,7 @@ export function MapView({
               {/* Clicked, a task not done yet shows Done above it, as Miro shows its toolbar;
                   a box with nothing under it, on its outer side, so no neighbour is covered.
                   Execute and Fact-check are typed now, as /execute and /check (31.12). */}
-              {toolsAt(b) ? (
+              {taskTools(b) ? (
                 <MapPopover
                   place={placeOf(b)}
                   kind="map-box-tools"
@@ -3947,8 +3949,8 @@ export function MapView({
                       </button>
                     ) : null}
                     <span className="map-box-name">{markedName(b)}</span>
-                    {/* A chat on it is working with nothing on the map yet (/plan, /deeper, Ask). */}
-                    {b.chats?.some((t) => t.busy) ? (
+                    {/* A chat on it is working (/plan, /deeper, Ask): here from start to end. */}
+                    {b.working ? (
                       <span className="map-option-spin" role="status" aria-label="Working" />
                     ) : null}
                     {/* A task is a box with a status (31.3): the tool its name says it acts in. */}
@@ -4819,6 +4821,10 @@ function useSays(b: Box): string {
  * The buttons a box shows while hovered or picked (30.32): on its top edge,
  * over the line in, so the box never grows and nothing around it moves.
  */
+/** About how wide a row of MapActs is: its gap, padding and each button's label. */
+const actsWidth = (labels: readonly string[]): number =>
+  16 + labels.reduce((w, l) => w + 28 + l.length * 8, 0);
+
 function MapActs({
   acts,
   place,

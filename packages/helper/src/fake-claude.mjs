@@ -25,7 +25,13 @@ if (args.includes("--input-format")) {
       response: {
         current_permission_mode: "auto",
         models: [
-          { value: "default", displayName: "Default (recommended)", description: "Opus 5.5" },
+          {
+            value: "default",
+            displayName: "Default (recommended)",
+            description: "Opus 5.5",
+            supportsEffort: true,
+            supportedEffortLevels: ["low", "medium", "high"],
+          },
           { value: "opus", displayName: "Opus 5.5", description: "Complex tasks" },
           { value: "claude-opus-4-8", displayName: "Opus 4.8", description: "", overflow: true },
         ],

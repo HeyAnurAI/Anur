@@ -873,7 +873,12 @@ function agentsOwnMode(c: Record<string, unknown>): boolean {
 export function optionsOf(raw: unknown): SessionOption[] {
   if (!Array.isArray(raw)) return [];
   return (raw as Record<string, unknown>[]).flatMap((o) => {
-    if (o.type !== "select" || (o.category !== "mode" && o.category !== "model")) return [];
+    // Its mode, model and effort (ACP's thought_level), where the agent offers them.
+    if (
+      o.type !== "select" ||
+      (o.category !== "mode" && o.category !== "model" && o.category !== "thought_level")
+    )
+      return [];
     const choices = Array.isArray(o.options)
       ? (o.options as Record<string, unknown>[]).flatMap((c) =>
           typeof c.value === "string" &&
@@ -881,7 +886,13 @@ export function optionsOf(raw: unknown): SessionOption[] {
             ? [
                 {
                   value: c.value,
-                  name: typeof c.name === "string" ? c.name : c.value,
+                  name:
+                    // Beside the model's name, a bare "Default" would read as the model's.
+                    o.category === "thought_level" && c.value === "default"
+                      ? "Default effort"
+                      : typeof c.name === "string"
+                        ? c.name
+                        : c.value,
                   description: typeof c.description === "string" ? c.description : null,
                 },
               ]

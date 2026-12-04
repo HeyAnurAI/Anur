@@ -183,6 +183,12 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
         "The first question offers the agent's modes and models to pick, not just names the current one",
         picks,
       );
+      check(
+        "question-effort",
+        picks.some((p) => p.menu === "Effort" && p.choices > 1),
+        "The first question offers the model's effort levels, as Claude Code's own /model does",
+        picks,
+      );
 
       const box = s.win.locator(".first-question textarea");
       await box.fill(BRIEF);

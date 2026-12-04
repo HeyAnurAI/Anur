@@ -78,7 +78,7 @@ export type Shown = {
   map: number;
 };
 
-type Picks = { mode: Mode; model: string | null };
+type Picks = { mode: Mode; model: string | null; effort?: string | null };
 /** Before Anur Connect names Claude Code's own models, from an older one. */
 const MODEL_CHOICES = [
   { value: "default", name: "Default", description: "The model your Claude Code uses" },
@@ -106,6 +106,7 @@ function lastPicks(agent: AgentInfo | null): Picks {
     return {
       mode: MODES.find((m) => m === kept?.mode) ?? own,
       model: typeof kept?.model === "string" ? kept.model : null,
+      effort: typeof kept?.effort === "string" ? kept.effort : null,
     };
   } catch {
     return { mode: own, model: null };
@@ -123,14 +124,35 @@ function keepPicks(picks: Picks) {
 export function choicesOf(picks: Picks, agent: AgentInfo | null): SessionOption[] {
   const models = agent?.models?.length ? agent.models : MODEL_CHOICES;
   const model = picks.model ?? "default";
+  // A model it no longer offers: its default, as Claude Code would.
+  const current = models.some((m) => m.value === model) ? model : "default";
+  // The model's effort levels, lowest first, as Claude Code's own /model offers them.
+  const efforts = agent?.models?.find((m) => m.value === current)?.efforts ?? [];
+  const effort = picks.effort ?? "default";
   return [
-    {
-      id: "model",
-      name: "Model",
-      // A model it no longer offers: its default, as Claude Code would.
-      current: models.some((m) => m.value === model) ? model : "default",
-      choices: models.map((c) => ({ ...c })),
-    },
+    { id: "model", name: "Model", current, choices: models.map((c) => ({ ...c })) },
+    ...(efforts.length > 0
+      ? [
+          {
+            id: "effort",
+            name: "Effort",
+            // A level this model doesn't have: its own effort, as Claude Code would.
+            current: efforts.includes(effort) ? effort : "default",
+            choices: [
+              {
+                value: "default",
+                name: "Default effort",
+                description: "The effort your Claude Code uses",
+              },
+              ...efforts.map((e) => ({
+                value: e,
+                name: e.charAt(0).toUpperCase() + e.slice(1),
+                description: null,
+              })),
+            ],
+          },
+        ]
+      : []),
     { id: "mode", name: "Mode", current: picks.mode, choices: MODE_CHOICES.map((c) => ({ ...c })) },
   ];
 }
@@ -138,9 +160,11 @@ export function choicesOf(picks: Picks, agent: AgentInfo | null): SessionOption[
 function picked(options: readonly { id: string; value: string }[] | undefined, was: Picks): Picks {
   const mode = options?.find((o) => o.id === "mode")?.value;
   const model = options?.find((o) => o.id === "model")?.value;
+  const effort = options?.find((o) => o.id === "effort")?.value;
   return {
     mode: MODES.find((m) => m === mode) ?? was.mode,
     model: model === undefined ? was.model : model === "default" ? null : model,
+    effort: effort === undefined ? (was.effort ?? null) : effort === "default" ? null : effort,
   };
 }
 
@@ -610,6 +634,7 @@ export function createSession(
       history: said,
       mode: picks.mode,
       model: picks.model,
+      effort: picks.effort ?? null,
     });
     if (!sent) return "Your Mac's helper didn't answer.";
     show({ turns: [...shown.turns, turn] });

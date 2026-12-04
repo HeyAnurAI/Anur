@@ -20,6 +20,7 @@ struct Ask {
   let history: [(who: String, text: String)]
   let mode: String
   let model: String?
+  let effort: String?
 }
 
 private func isUUID(_ v: Any?) -> Bool { (v as? String).flatMap { UUID(uuidString: $0) } != nil }
@@ -51,7 +52,9 @@ enum ToHelper {
         j["session"] is NSNull || isUUID(j["session"]),
         let said = j["history"] as? [[String: Any]], said.count <= 60,
         let mode = j["mode"] as? String, MODES.contains(mode),
-        j["model"] is NSNull || (j["model"] as? String).map({ $0.range(of: "^[A-Za-z0-9.\\[\\]-]{1,60}$", options: .regularExpression) != nil }) == true
+        j["model"] is NSNull || (j["model"] as? String).map({ $0.range(of: "^[A-Za-z0-9.\\[\\]-]{1,60}$", options: .regularExpression) != nil }) == true,
+        // Left out by a page from before effort; null for the person's own.
+        j["effort"] == nil || j["effort"] is NSNull || (j["effort"] as? String).map({ $0.range(of: "^[a-z]{1,20}$", options: .regularExpression) != nil }) == true
       else { return nil }
       let history = said.compactMap { h -> (String, String)? in
         guard let who = h["who"] as? String, who == "person" || who == "agent", let t = text(h["text"], max: 20_000) else { return nil }
@@ -61,7 +64,7 @@ enum ToHelper {
       return .ask(Ask(
         turn: j["turn"] as! String, message: message, map: map, changed: changed, selected: selected,
         about: about, session: j["session"] as? String, history: history.map { (who: $0.0, text: $0.1) },
-        mode: mode, model: j["model"] as? String))
+        mode: mode, model: j["model"] as? String, effort: j["effort"] as? String))
     case "stop":
       return isUUID(j["turn"]) ? .stop(j["turn"] as! String) : nil
     case "check-agent":
@@ -277,7 +280,7 @@ final class Helper {
         if resume == nil { sessions.add(session) }
         send(["type": "session", "turn": a.turn, "session": session, "resumed": resume != nil])
         agent.turn(
-          prompt: promptFor(a, fresh: resume == nil), session: session, resume: resume != nil, mode: a.mode, model: a.model,
+          prompt: promptFor(a, fresh: resume == nil), session: session, resume: resume != nil, mode: a.mode, model: a.model, effort: a.effort,
           mcpURL: "http://127.0.0.1:\(tools.port)/mcp", token: token, running: handle,
           on: { event in
             switch event {

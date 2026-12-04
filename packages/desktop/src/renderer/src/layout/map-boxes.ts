@@ -65,6 +65,13 @@ export type Box = {
   };
   /** For a section: threads with nothing drawn off them yet, shown as a 💬 count. */
   chats?: ThreadView[];
+  /**
+   * For a section: a chat on it is working, as /plan or /deeper does. Its spinner
+   * stays in the box from the first word to the last, as the chat's parts arrive.
+   */
+  working?: boolean;
+  /** For a thread's label: it's working and hangs off another chat, so the spinner is its own. */
+  spins?: boolean;
   /** For a label naming one of a thread's choices: that choice's heading, shown instead of the thread's title. */
   label?: string;
   /** The chip folding a made choice's other options, and whether it's open. */
@@ -282,6 +289,8 @@ export function mapBoxes({
 }: MapInput): Box[] {
   const nodes: MapNode[] = [];
   const info = new Map<string, Omit<Box, "x" | "y" | "w" | "h" | "side">>();
+  /** The sections a chat is working on, spinning in their box. */
+  const workingOn = new Set<string>();
   let read: string | null = null;
   /** The doc's text, read once however many sections ask. */
   const text = () => (read ??= docText());
@@ -312,6 +321,12 @@ export function mapBoxes({
     };
     // The section's own Execute and Fact-check: the latest shows as one mark on its box.
     let run: ThreadView | undefined;
+    /** A chat hung off another chat on this section: its label, not the box, says it's working. */
+    const offChat = (t: ThreadView) =>
+      !!t.branchedFrom?.thread && onSection.has(t.branchedFrom.thread);
+    // A run has its own mark, and an explore spins on its option.
+    if (here.some((t) => t.busy && !(t.purpose && t.action) && !t.explores && !offChat(t)))
+      workingOn.add(id);
     for (const t of [...here].sort((a, b) => depth(a) - depth(b))) {
       const tid = `t:${t.id}`;
       if (t.purpose && t.action) {
@@ -327,7 +342,8 @@ export function mapBoxes({
           : id;
       // A thread is a label on the line to its choices; one with none is counted on its section below.
       // Working: a spinner before its name takes room too.
-      nodes.push({ id: tid, parent, w: labelWidth(t.title) + (t.busy ? SPIN_ROOM : 0), h: 36 });
+      const spins = t.busy && parent !== id && !t.explores;
+      nodes.push({ id: tid, parent, w: labelWidth(t.title) + (spins ? SPIN_ROOM : 0), h: 36 });
       info.set(tid, {
         id: tid,
         kind: "thread",
@@ -335,6 +351,7 @@ export function mapBoxes({
         thread: t,
         heading: t.title,
         parent,
+        ...(spins ? { spins } : {}),
       });
     }
     // Links to other docs' sections (8.6): one badge on the section, with the list on a click.
@@ -466,7 +483,8 @@ export function mapBoxes({
           nodes.push({
             id: did,
             parent: at,
-            w: labelWidth(label ?? t.title) + (t.busy ? SPIN_ROOM : 0),
+            // A choice's name: the chat's spinner is on its box or its own label.
+            w: labelWidth(label ?? t.title),
             h: 36,
           });
           info.set(did, {
@@ -767,11 +785,12 @@ export function mapBoxes({
     const m = i?.kind === "section" && n.parent !== null ? marks[n.id] : undefined;
     const ran = runMark(i?.run);
     const linked = !!i?.webLinks;
-    // A chat on it working with nothing on the map yet, as /plan while it thinks: a spinner.
-    const working = !!i?.chats?.some((t) => t.busy);
+    // A chat on it working, as /plan or /deeper does: a spinner, for the whole run.
+    const working = workingOn.has(n.id);
     if (!i || ((!m || (!m.status && !m.owner && !m.priority)) && !ran && !linked && !working))
       return n;
     if (m) i.marks = m;
+    if (working) i.working = true;
     const extra =
       (linked ? LINK_ROOM : 0) +
       (m?.owner ? OWNER_ROOM : 0) +

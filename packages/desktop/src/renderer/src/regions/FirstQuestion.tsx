@@ -8,11 +8,13 @@ import type { AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { sendable, STARTERS } from "../layout/first-question.ts";
-import { OptionPicker, SignInCard, withPicks } from "./AgentPicker.tsx";
+import { AgentPicker, OptionPicker, openAgents, SignInCard, withPicks } from "./AgentPicker.tsx";
 import { loadDraft, saveDraft } from "./think-memory.ts";
 
 /** The agent last found, so a new tab's box is there to type in at once. */
 let found: AgentId | null | undefined;
+/** The agents on and ready, last found: the agent menu, as a side chat's. */
+let foundReady: AgentId[] = [];
 
 export type Asked = { question: string; agent: AgentId; options: SessionOption[] };
 
@@ -33,6 +35,9 @@ export function FirstQuestion({
 }) {
   /** The agent to ask; null when none is on and ready, undefined until known. */
   const [agent, setAgent] = useState<AgentId | null | undefined>(found);
+  const [ready, setReady] = useState<AgentId[]>(foundReady);
+  /** The agent picked here, kept while it stays on and ready. */
+  const picked = useRef<AgentId | null>(null);
   const [options, setOptions] = useState<SessionOption[]>([]);
   const [auth, setAuth] = useState<AgentSignIn | null>(null);
   const [text, setText] = useState(() => loadDraft(window.localStorage, draftKey));
@@ -46,9 +51,11 @@ export function FirstQuestion({
       void Promise.all([anur.call("agents:list", {}), anur.call("settings:get", {})]).then(
         ([a, s]) => {
           if (!current) return;
-          const ready = a.agents.filter((r) => r.on && r.ready && !r.soon).map((r) => r.id);
-          found = ready.includes(s.defaultAgent) ? s.defaultAgent : (ready[0] ?? null);
-          setAgent(found);
+          const on = a.agents.filter((r) => r.on && r.ready && !r.soon).map((r) => r.id);
+          foundReady = on;
+          found = on.includes(s.defaultAgent) ? s.defaultAgent : (on[0] ?? null);
+          setReady(on);
+          setAgent(picked.current && on.includes(picked.current) ? picked.current : found);
         },
       );
     };
@@ -169,12 +176,26 @@ export function FirstQuestion({
               />
               <div className="first-question-foot">
                 <span className="think-pickers first-question-picks">
-                  <span>{AGENTS[agent].name}</span>
-                  {/* Its mode and model, as a side chat's Ask box offers them. */}
+                  {/* The agent, its model, effort and mode, as a side chat's Ask box offers them. */}
+                  {ready.length > 1 ? (
+                    <AgentPicker
+                      value={agent}
+                      agents={ready}
+                      disabled={busy}
+                      onChange={(next) => {
+                        picked.current = next;
+                        setAgent(next);
+                      }}
+                    />
+                  ) : (
+                    <span>{AGENTS[agent].name}</span>
+                  )}
                   {options.map((o) => (
                     <OptionPicker
                       key={o.id}
                       option={o}
+                      // One agent, so no agent menu: the model menu leads to the others.
+                      onMore={o.id === "model" && ready.length <= 1 ? openAgents : null}
                       disabled={busy}
                       onChange={(value) => {
                         setOptions((all) =>

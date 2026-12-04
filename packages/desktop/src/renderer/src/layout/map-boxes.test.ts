@@ -125,6 +125,17 @@ describe("the doc map's boxes", () => {
     expect(w(now, "o:y")).toBe(w(idle, "o:y"));
   });
 
+  it("spins in the section's box for a chat's whole run, its parts drawn or not", () => {
+    const run = (items: Item[]) =>
+      boxes({ threads: [{ ...thread("a", PRICING, items), busy: true }] });
+    for (const bs of [run([]), run([options(["x", "y"], { several: true })])]) {
+      expect(bs.find((b) => b.id === pricing)?.working).toBe(true);
+      expect(bs.some((b) => b.spins)).toBe(false);
+    }
+    const idle = boxes({ threads: [thread("a", PRICING, [options(["x", "y"])])] });
+    expect(idle.find((b) => b.id === pricing)?.working).toBeUndefined();
+  });
+
   it("folds the options passed over once one is used, and opens the fold on request", () => {
     // x used, w added beside it: both are in the doc, so only y and z fold.
     const used = thread("a", PRICING, [options(["w", "x", "y", "z"], { used: "x", added: ["w"] })]);

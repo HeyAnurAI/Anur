@@ -171,6 +171,7 @@ const ask = (over: Partial<Ask> = {}): Ask => ({
   history: [{ who: "person", text: "Somewhere warm" }],
   mode: "auto",
   model: null,
+  effort: "high",
   ...over,
 });
 
@@ -202,7 +203,12 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
         agent: {
           mode: "auto",
           models: [
-            { value: "default", name: "Default (recommended)", description: "Opus 5.5" },
+            {
+              value: "default",
+              name: "Default (recommended)",
+              description: "Opus 5.5",
+              efforts: ["low", "medium", "high"],
+            },
             { value: "opus", name: "Opus 5.5", description: "Complex tasks" },
           ],
         },
@@ -274,6 +280,7 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     for (const cut of ["--tools", "--setting-sources", "--strict-mcp-config", "--system-prompt"])
       expect(turn?.args).not.toContain(cut);
     expect(value("--permission-mode")).toBe("auto");
+    expect(value("--effort")).toBe("high");
     expect(value("--permission-prompt-tool")).toBe("mcp__map__ask_permission");
     expect(value("--append-system-prompt")).toContain("all their tools and connectors");
     expect(turn?.args.join(" ")).not.toMatch(/skip-permissions|bypassPermissions/);
