@@ -36,8 +36,9 @@ export function mem0(key: string) {
           user_id: user,
         })) as { event_id?: string; status?: string };
         if (!r.event_id) return [...tries, { event: "", status: r.status ?? "none" }];
+        // PENDING, then RUNNING while Mem0 works; only SUCCEEDED or FAILED ends it.
         let status = "PENDING";
-        for (let i = 0; i < 150 && status === "PENDING"; i++) {
+        for (let i = 0; i < 150 && status !== "SUCCEEDED" && status !== "FAILED"; i++) {
           await new Promise((d) => setTimeout(d, 2000));
           const e = (await call("GET", `/v1/event/${r.event_id}/`)) as { status?: string };
           status = e.status ?? "PENDING";
