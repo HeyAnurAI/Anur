@@ -2935,8 +2935,8 @@ export class Threads {
     await this.refresh(live.rel, live.docText, thread);
     return {
       text: heading
-        ? `Shown to the person as ${String(options.length)} options for "${heading}". They keep any of them, each as its own subsection under "${heading}", and can explore each. Don't also edit the doc for these.`
-        : `Shown to the person as ${String(options.length)} options. They keep any of them, each as its own subsection under its title, and can explore each. Don't also edit the doc for these.`,
+        ? `Shown to the person as ${String(options.length)} options for "${heading}". They keep any of them, each as its own subsection under "${heading}", and can go deeper on each with /deeper. Don't also edit the doc for these.`
+        : `Shown to the person as ${String(options.length)} options. They keep any of them, each as its own subsection under its title, and can go deeper on each with /deeper. Don't also edit the doc for these.`,
     };
   }
 

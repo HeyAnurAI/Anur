@@ -31,6 +31,10 @@ Start a map of headings only. Call \`anur_create_doc\` with a file name and Mark
 
 Open a file in Anur. Call \`anur_open\` with its path, the one being discussed if the person names none, and the heading of the section being discussed, if there is one.
 
+## On the map
+
+In Anur the person works on a map by typing a command on a box: \`/deeper\` for the narrower ideas inside it, \`/plan\` for the tasks that get it done, \`/check\` to test what it claims, and \`/execute\` to do what it says. What comes back shows faint on the map, to keep or drop; a kept task runs with Execute. When the person asks you for one of these on a doc in Anur, tell them to type it on that box.
+
 ## Reading and proposing
 
 While the person works in a doc, these help:
