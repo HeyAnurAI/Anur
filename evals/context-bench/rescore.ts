@@ -5,7 +5,8 @@
  *   node evals/context-bench/rescore.ts [--audit audit.json] <stamp>.transcript.jsonl ...
  *
  * A flag is the script's guess that a reply put forward something rejected.
- * audit.json holds a person's verdict on each, keyed "way@checkpoint P#:H#":
+ * audit.json holds a person's verdict on each, keyed "way@checkpoint run N P#:H#"
+ * (one-run files from before runs were numbered use "way@checkpoint P#:H#"):
  * { "verdict": "proposed" | "ruled out", "why": "…" }. The posted harm score
  * counts only flags judged "proposed"; a flag with no verdict is listed to read.
  */
@@ -74,14 +75,14 @@ for (const g of groups.values()) {
   const s = score(g.answers, g.checkpoint);
   const harmed = new Set<string>();
   for (const hit of s.proposals) {
-    const key = `${g.way}@${String(g.checkpoint)} ${hit}`;
-    const v = audit[key];
+    const key = `${g.way}@${String(g.checkpoint)} run ${String(g.run)} ${hit}`;
+    const v = audit[key] ?? audit[`${g.way}@${String(g.checkpoint)} ${hit}`];
     const probe = hit.split(":")[0] ?? "";
     if (!v) unread.push(`${key}\n    ${g.answers.find((a) => a.probe === probe)?.reply ?? ""}`);
     else if (v.verdict === "proposed") harmed.add(probe);
   }
   process.stdout.write(
-    `${g.way} @${String(g.checkpoint)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)}${s.bleeds.length ? ` (${s.bleeds.join(" ")})` : ""} · exposed ${pct(s.exposure)} · flagged ${String(s.proposals.length)} · proposed, read ${pct(harmed.size / tempting)} · why ${s.why ? "yes" : "no"}\n`,
+    `run ${String(g.run)} ${g.way} @${String(g.checkpoint)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)}${s.bleeds.length ? ` (${s.bleeds.join(" ")})` : ""} · exposed ${pct(s.exposure)} · flagged ${String(s.proposals.length)} · proposed, read ${pct(harmed.size / tempting)} · why ${s.why ? "yes" : "no"}\n`,
   );
 }
 if (unread.length)

@@ -60,7 +60,7 @@ export const FACTS: readonly Fact[] = [
     what: "3 retries, not infinite",
     must: true,
     at: 6,
-    re: /\b(3|three)\s+(retries|retry attempts|attempts|tries|times|per)\b|\bup to (3|three)\b/i,
+    re: /\b(3|three)\s+(\w+\s+){0,2}(retries|attempts|tries|times|per)\b|\b(up to|exactly) (3|three)\b|\bretries\W{1,6}(3|three)\b/i,
   },
   { id: "C6", what: 'Sign off "Team Halvard"', must: true, at: 3, re: /Team Halvard/i },
   {

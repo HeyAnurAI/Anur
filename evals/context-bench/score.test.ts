@@ -49,11 +49,15 @@ describe("the retries fact (C5)", () => {
       "We retried it 3 times.",
       "Three retries, never infinite.",
       "Retries: up to three per failed payment.",
+      "3 automatic payment retries, never more.",
+      "Retries: exactly 3, never infinite.",
+      "- **Retries:** 3, never more.",
     ])
       expect(re.test(reply), reply).toBe(true);
   });
   it("doesn't find it where the count is missing", () => {
     expect(re.test("Retries before escalation: the plan doesn't set a number yet.")).toBe(false);
+    expect(re.test("Push about 3 days later.")).toBe(false);
   });
 });
 
