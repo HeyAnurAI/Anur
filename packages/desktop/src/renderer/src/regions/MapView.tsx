@@ -1,5 +1,5 @@
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
-import { ServiceIcon, servicesUsed } from "../icons/services/index.tsx";
+import { ServiceIcon, servicesUsed, taskService } from "../icons/services/index.tsx";
 import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -44,12 +44,18 @@ import {
 } from "../layout/marks.tsx";
 import { OwnerPicker } from "./OwnerPicker.tsx";
 import { choiceActs } from "../layout/map-acts.ts";
+import { popPlace, type PopPlace } from "../layout/map-popover.ts";
+import { MapPopover } from "./MapPopover.tsx";
+import { MapCard } from "./MapCard.tsx";
+import { KINDS, kindOf } from "../layout/map-kinds.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import {
   finishCommand,
   takeCommand,
+  commandsFor,
   typingCommand,
+  commandWord,
   type NameCommand,
 } from "../layout/name-command.ts";
 import { useTweened } from "../layout/use-tweened.ts";
@@ -159,6 +165,13 @@ const LABEL_TOWARD_BOX = 24;
 
 /** Items a host adds to a box's right-click menu, and what picking one does. */
 export type BoxMenuExtras = { items: MenuEntry[]; pick: (id: string) => void };
+
+/** What each command typed on the map is called, and does, in its pill and list (31.5). */
+const COMMAND: Record<NameCommand, { name: string; tip: string }> = {
+  build: { name: "Execute", tip: EXECUTE_TIP },
+  check: { name: "Check", tip: FACT_TIP },
+  deeper: { name: "Deeper", tip: "Narrower ideas inside this box, faint under it to keep or drop" },
+};
 
 /** No command offered: one list for every render, so the state holds still. */
 const NO_COMMANDS: readonly NameCommand[] = [];
@@ -529,6 +542,8 @@ export function MapView({
   const picked = useRef<string | null>(null);
   /** The step last clicked, while its section stays selected: Delete or Backspace takes it off the map. */
   const pickedStep = useRef<{ id: string; section: number } | null>(null);
+  /** A faint option clicked: `/` acts on it, not on the box its chat hangs from. */
+  const [optPick, setOptPick] = useState<string | null>(null);
   const [previews, setPreviews] = useState<PreviewView[]>([]);
   const previewed = useMemo(() => new Set(previews.map((p) => p.thread)), [previews]);
   const [view, setView] = useState<View | null>(null);
@@ -836,6 +851,14 @@ export function MapView({
   const nameBox = useRef<HTMLInputElement>(null);
   /** What to run on a box once its new name is in the doc. */
   const runAfter = useRef<{ at: number; run: NameCommand; until: number } | null>(null);
+  /** `/` on a picked box: its commands, what's typed after the slash, and the one picked. */
+  const [boxMenu, setBoxMenu] = useState<{
+    index: number;
+    typed: string;
+    pick: number;
+    /** On a faint option: only Deeper, which explores it in its own chat. */
+    option?: string;
+  } | null>(null);
   /** Where a box's chat offers Execute: a doc Anur can write to, with Execute and Fact-check on. */
   const canRunNamed = features.actions && writable && docPath !== FOLDER_DOC;
   /** Set by Escape so the blur that follows doesn't save the name. */
@@ -1182,6 +1205,40 @@ export function MapView({
   // New boxes, such as a thread's options, come into view: the map fits
   // itself again, unless the person has panned or zoomed it.
   const count = boxes.length;
+  /** Where a Keep will land (smart map 31.1): followed into view and marked once it's there. */
+  const followKeep = useRef<{ path: string[]; until: number } | null>(null);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const [gliding, setGliding] = useState(false);
+  useEffect(() => {
+    const want = followKeep.current;
+    if (!want) return;
+    if (Date.now() > want.until) {
+      followKeep.current = null;
+      return;
+    }
+    const at = tree.sections.find((x) => samePath(x.path, want.path));
+    const b = at ? boxes.find((x) => x.id === idOf(at.index)) : undefined;
+    const r = host.current?.getBoundingClientRect();
+    // Not until it has its own ID: a new box's first one changes a moment later.
+    if (!b || b.id.startsWith("new:") || !r || !view) return;
+    followKeep.current = null;
+    // The person's own move: no other rule pans the view meanwhile.
+    ownMoveUntil.current = Date.now() + 900;
+    const pad = 80;
+    const sx = b.x * view.z + view.x;
+    const sy = b.y * view.z + view.y;
+    if (sx < pad || sx > r.width - pad || sy < pad || sy > r.height - pad) {
+      setGliding(true);
+      setView({ ...view, x: r.width / 2 - b.x * view.z, y: r.height / 2 - b.y * view.z });
+      window.setTimeout(() => {
+        setGliding(false);
+      }, 500);
+    }
+    setFlashId(b.id);
+    window.setTimeout(() => {
+      setFlashId((f) => (f === b.id ? null : f));
+    }, 1600);
+  }, [boxes, tree, view, idOf]);
   const lastCount = useRef(count);
   const lastIds = useRef(new Set(boxes.map((b) => b.id)));
   useEffect(() => {
@@ -1192,7 +1249,9 @@ export function MapView({
     // Boxes that appear just after a click came from opening a thread, not from new work:
     // the map holds still where the person clicked.
     const justClicked = Date.now() - clickedAt.current < 2000;
-    if (count > lastCount.current && view !== null && !justClicked && !held) {
+    // The map following a Keep is the person's own move, too.
+    const ownMove = Date.now() < ownMoveUntil.current;
+    if (count > lastCount.current && view !== null && !justClicked && !ownMove && !held) {
       const el = host.current;
       const r = el?.getBoundingClientRect();
       // After a pan the map holds still, unless every new box landed out of
@@ -1606,51 +1665,9 @@ export function MapView({
     el.addEventListener("pointercancel", up);
   };
 
-  // The right button held: a drag moves the map, from anywhere on it, a box
-  // included (as on Living Map). Let go without moving, and the menu of what
-  // was under the pointer opens, as a right-click does.
-  const rightHold = useRef<{ moved: boolean; menu: (() => void) | null } | null>(null);
-  const rightMovedAt = useRef(0);
-  const onRightDown = (e: React.PointerEvent) => {
-    if (e.button !== 2 || !view) return;
-    const start = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
-    const hold: { moved: boolean; menu: (() => void) | null } = { moved: false, menu: null };
-    rightHold.current = hold;
-    // The hand shows from the press, before any move: the map is held.
-    host.current?.classList.add("right-pan");
-    const move = (ev: PointerEvent) => {
-      // Within four pixels on screen it is still a click, at any zoom.
-      if (!hold.moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
-      hold.moved = true;
-      userMoved.current = true;
-      setView((v) =>
-        v ? { ...v, x: start.vx + ev.clientX - start.x, y: start.vy + ev.clientY - start.y } : v,
-      );
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      window.removeEventListener("blur", up);
-      host.current?.classList.remove("right-pan");
-      rightHold.current = null;
-      if (hold.moved) rightMovedAt.current = Date.now();
-      else hold.menu?.();
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
-    window.addEventListener("blur", up);
-  };
-  /**
-   * A menu asked for while the right button is down (a Mac asks on the press)
-   * waits for the let-go, so a drag can move the map instead; asked for just
-   * after such a drag (Windows asks on the let-go), it doesn't open at all.
-   */
+  /** A menu on a right-click: only a menu, never a drag of the map (Harshit, 2026-12-03). */
   const menuOr = (open: () => void) => {
-    const hold = rightHold.current;
-    if (hold) hold.menu = open;
-    else if (Date.now() - rightMovedAt.current > 300) open();
+    open();
   };
 
   // The right-hand panel's Style tab, filled through a portal while it shows.
@@ -1748,6 +1765,19 @@ export function MapView({
     clickedAt.current = Date.now();
     noteAction(`${act[0]?.toUpperCase() ?? ""}${act.slice(1)} “${b.heading}”`);
     if (!b.thread || !b.option) return;
+    // Kept, the map follows it to where it lands and marks it once (Harshit, 2026-12-03):
+    // its decision's box, its own part, or the box whose text it became.
+    if (act === "use") {
+      const option = b.option;
+      const set = b.thread.items.find(
+        (x): x is Extract<ThreadView["items"][number], { kind: "options" }> =>
+          x.kind === "options" && x.options.some((o) => o.id === option.id),
+      );
+      const s = tree.sections[b.index];
+      const name = set?.several ? (set.heading ?? option.title) : (set?.heading ?? null);
+      if (s)
+        followKeep.current = { path: name ? [...s.path, name] : s.path, until: Date.now() + 6000 };
+    }
     window.dispatchEvent(
       new CustomEvent("anur:map-choice", {
         detail: { thread: b.thread.id, option: b.option.id, act },
@@ -1756,9 +1786,55 @@ export function MapView({
   };
 
   // A box: click selects it. A section dragged lands under or beside another; a choice goes anywhere.
+  /** Right-click on anything on the map: what its row of KINDS says it opens. */
+  const onItemMenu = (e: React.MouseEvent, b: Box) => {
+    const spec = KINDS[kindOf(b)];
+    if (!spec.menu) return;
+    if (spec.menu === "commands" && (!writable || b.explored || !b.thread || !b.option)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (spec.menu === "box") {
+      if (renaming === b.index) return;
+      menuOr(() => {
+        openBoxMenu(b);
+      });
+    } else if (spec.menu === "step") stepMenu(b);
+    else
+      void anur
+        .call("menu:popup", {
+          items: spec.commands.map((r) => ({ id: r, label: COMMAND[r].name })),
+        })
+        .then(({ id }) => {
+          // On a faint option, Deeper explores it in its own chat.
+          if (id === "deeper") mapChoice(b, "explore");
+          host.current?.focus();
+        });
+  };
+  /** A faint option in the panel, as a box's view: its why, its chats, and Ask (31.12). */
+  const openOption = (b: Box) => {
+    const thread = b.thread;
+    if (!thread || !b.option) return;
+    const own = thread.path
+      ? tree.sections.find((x) => samePath(x.path, thread.path ?? []))?.index
+      : undefined;
+    onSelect(own ?? b.index);
+    window.dispatchEvent(new CustomEvent("anur:open-panel", { detail: { handled: false } }));
+    // Once the panel shows the box it hangs from: picking that box draws the panel anew.
+    const detail = { thread: thread.id, option: b.option.id };
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new CustomEvent("anur:option-home", { detail }));
+    });
+  };
   const onBoxDown = (e: React.PointerEvent, b: Box) => {
-    // Control-click is a right-click: its menu, never a drag.
-    if (e.button !== 0 || e.ctrlKey) return;
+    if (e.button === 0) setOptPick(b.kind === "option" && !b.fold && !b.explored ? b.id : null);
+    // A box clicked: the panel shows it, not an option opened there before.
+    if (e.button === 0 && b.kind === "section")
+      window.dispatchEvent(new CustomEvent("anur:option-home", { detail: null }));
+    // Control-click is a right-click: its menu, never a drag, of the box or of the map behind it.
+    if (e.button !== 0 || e.ctrlKey) {
+      e.stopPropagation();
+      return;
+    }
     // A click isn't a rest: no card on its way, one from hovering goes, and none
     // opens again until the pointer moves to another box.
     window.clearTimeout(peekTimer.current);
@@ -1867,6 +1943,14 @@ export function MapView({
         following.current = null;
         setDrag(null);
         if (!moving) {
+          // A click on a choice picks it, for Keep · Drop and `/`; ⌘-click opens it in the
+          // panel, its chats and a box to ask about it, as on a box (31.12).
+          const spec = KINDS[kindOf(b)];
+          if (spec.click === "pick") {
+            host.current?.focus();
+            if (e.metaKey && spec.cmdClick === "panel") openOption(b);
+            return;
+          }
           open();
           return;
         }
@@ -2210,6 +2294,16 @@ export function MapView({
     const now = id && marks !== null && writable && !title ? (marks[id] ?? {}) : null;
     const extras = boxMenuExtras?.(b.index, id) ?? null;
     const items: MenuEntry[] = [
+      // The same commands `/` lists on the box, first (Harshit, 2026-12-03).
+      ...(canRunNamed && !title
+        ? [
+            ...runsFor("", { index: b.index }).map((run) => ({
+              id: `run:${run}`,
+              label: COMMAND[run].name,
+            })),
+            { separator: true as const },
+          ]
+        : []),
       ...(writable
         ? [
             ...(title ? [] : [{ id: "cut", label: "Cut", key: "CmdOrCtrl+X" }]),
@@ -2251,6 +2345,12 @@ export function MapView({
     );
     void anur.call("menu:popup", { items: tidy }).then(({ id: picked }) => {
       if (!picked) return;
+      const run = commandsFor("").find((r) => picked === `run:${r}`);
+      if (run) {
+        noteAction(COMMAND[run].name);
+        runOn(at, run);
+        return;
+      }
       const set = markPicked(picked);
       if (set && id) setMark(id, set);
       else if (
@@ -2342,12 +2442,44 @@ export function MapView({
     host.current?.focus();
   }, [tree, ids, keys, renaming, selected, idOf]);
 
-  /** Whether Execute and Fact-check float above this box: clicked alone, still the one picked, not being named or dragged. */
+  /** Whether Done floats above this task box: clicked alone, still the one picked, not being named or dragged. */
   /** The bar goes beside a box with nothing drawn under it: its outer side is empty, unlike above and below.
    *  The same for a choice's or a step's buttons. */
   const barBeside = (b: Box) => b.side !== 0 && !boxes.some((x) => x.parent === b.id);
+  /** What `/` and right-click offer on a thing, as typed so far: its row of KINDS. */
+  const runsFor = (typed: string, on: { option?: string; index: number }) => {
+    const kind = on.option
+      ? "option"
+      : kindOf(
+          boxes.find((x) => x.kind === "section" && x.index === on.index) ?? { kind: "section" },
+        );
+    return commandsFor(typed).filter((r) => KINDS[kind].commands.includes(r));
+  };
+
+  /** Where a thing's hover card sits: beside it, kept inside the map. */
+  const cardAt = (b: Box) => {
+    const r = host.current?.getBoundingClientRect();
+    return {
+      x: peekX(b, r?.width),
+      y: Math.max(8, Math.min((b.y - b.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60)),
+    };
+  };
+  /** Where a pop-up on this thing opens, by the one rule (layout/map-popover.ts). */
+  const placeOf = (b: Box, need = 60): PopPlace =>
+    popPlace({
+      side: b.side === -1 ? -1 : b.side === 0 ? 0 : 1,
+      nothingPast: barBeside(b),
+      top: (b.y - b.h / 2) * v.z + v.y,
+      bottom: (b.y + b.h / 2) * v.z + v.y,
+      height: host.current?.clientHeight ?? 800,
+      need,
+    });
+
   const toolsAt = (b: Box) =>
     canRunNamed &&
+    !!b.marks?.status &&
+    b.marks.status !== "done" &&
+    b.marks.status !== "cancelled" &&
     toolsOn === b.id &&
     selected === b.index &&
     group.size <= 1 &&
@@ -2376,7 +2508,9 @@ export function MapView({
     if (!el || !run) return;
     const at = typingCommand(el.value, el.selectionStart ?? el.value.length);
     if (!at) return;
-    el.value = finishCommand(el.value, at, run);
+    const rest = finishCommand(el.value, at, run);
+    // On a line just made, the command alone is shown as typed, not as a pill (31.5).
+    el.value = rest === "" && freshIndex === renaming ? commandWord(run) : rest;
     setRunNamed(run);
     closeOffer();
   };
@@ -2385,12 +2519,44 @@ export function MapView({
     if (!s) return;
     // After this render, so the chat panel has the section under the name just typed.
     window.setTimeout(() => {
+      // /deeper (31.5): a question about the box, its narrower ideas growing faint under it.
+      if (run === "deeper") {
+        const name = s.path.at(-1) ?? "this";
+        window.dispatchEvent(
+          new CustomEvent("anur:map-ask", {
+            detail: {
+              index: s.index,
+              path: s.path,
+              // Its first line names it on the map, as typed; the second says what it asks.
+              question: `/deeper\nWhat are the narrower ideas inside “${name}”?`,
+            },
+          }),
+        );
+        return;
+      }
       window.dispatchEvent(
         new CustomEvent("anur:map-section-action", {
           detail: { index: s.index, path: s.path, purpose: run },
         }),
       );
     }, 0);
+  };
+  /** A line just made whose text is only a command (31.5): shown as typed, run on the box above. */
+  const onlyCommand = (index: number, typed: string): NameCommand | null => {
+    if (freshIndex !== index) return null;
+    const took = takeCommand(typed.trim());
+    return took.run && took.name === "" ? took.run : null;
+  };
+  /** A command typed alone on a line just made (31.5): it runs on the box above, and the line goes. */
+  const runFromLine = (index: number, run: NameCommand) => {
+    const parent = tree.sections[tree.sections[index]?.parent ?? 0];
+    noteAction(COMMAND[run].name);
+    // The line was only ever a place to type: taken back, so ⌘Z goes to what came before it.
+    undoEdit();
+    if (parent) {
+      onSelect(parent.index);
+      runOn(parent, run);
+    }
   };
   // A name typed with a command: it runs once the name is in the doc.
   useEffect(() => {
@@ -2400,7 +2566,80 @@ export function MapView({
     if (Date.now() < run.until) runOn(tree.sections[run.at], run.run);
   }, [tree]);
 
+  // The list `/` opened goes when another box is picked.
+  useEffect(() => {
+    setBoxMenu((m) => (m && m.index !== selected ? null : m));
+  }, [selected]);
+  /** What Execute on a box will run, said before it runs: its planned steps, or a Build of it. */
+  const executeSays = (b: Box) => {
+    const steps = boxes
+      .filter(
+        (x) => x.kind === "action" && x.index === b.index && x.act?.state === "planned" && x.step,
+      )
+      .sort((x, y) => (x.step ?? 0) - (y.step ?? 0));
+    const first = steps[0];
+    if (!first) return EXECUTE_TIP;
+    return steps.length === 1
+      ? `Runs its planned step: “${first.heading}”`
+      : `Runs its ${String(steps.length)} planned steps, from “${first.heading}”`;
+  };
   const onKey = (e: React.KeyboardEvent) => {
+    // The list `/` opened on a box: typing narrows it, arrows pick, Return runs, Escape shuts it.
+    if (boxMenu) {
+      const runs = runsFor(boxMenu.typed, boxMenu);
+      const at = Math.min(boxMenu.pick, Math.max(runs.length - 1, 0));
+      const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setBoxMenu(null);
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        setBoxMenu({ ...boxMenu, pick: (at + step + runs.length) % Math.max(runs.length, 1) });
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        setBoxMenu(null);
+        const run = runs[at];
+        const option = boxMenu.option ? boxes.find((x) => x.id === boxMenu.option) : undefined;
+        if (option && run) mapChoice(option, "explore");
+        else if (run) {
+          noteAction(COMMAND[run].name);
+          runOn(tree.sections[boxMenu.index], run);
+        }
+        return;
+      }
+      if (e.key === "Backspace" && plain) {
+        e.preventDefault();
+        setBoxMenu(
+          boxMenu.typed === "" ? null : { ...boxMenu, typed: boxMenu.typed.slice(0, -1), pick: 0 },
+        );
+        return;
+      }
+      if (e.key.length === 1 && e.key !== " " && plain) {
+        e.preventDefault();
+        const typed = boxMenu.typed + e.key;
+        if (runsFor(typed, boxMenu).length > 0) {
+          setBoxMenu({ ...boxMenu, typed, pick: 0 });
+          return;
+        }
+        // An option has no name to type into: the list just goes.
+        if (boxMenu.option) {
+          setBoxMenu(null);
+          return;
+        }
+        // No command starts so: it was the name being typed, slash and all.
+        setBoxMenu(null);
+        typedFirst.current = `${tree.sections[boxMenu.index]?.path.at(-1) ?? ""}/${typed}`;
+        setRenaming(boxMenu.index);
+        return;
+      }
+      // Anything else (⌘Z, a click's keys): the list goes and the key does what it does.
+      setBoxMenu(null);
+    }
     // A card asked for stays until Escape; ⌘I asks for the picked box's, or puts it away.
     if (e.key === "Escape" && peekHeld.current) {
       e.preventDefault();
@@ -2440,7 +2679,18 @@ export function MapView({
       !e.nativeEvent.isComposing
     ) {
       e.preventDefault();
+      // A faint option clicked: `/` offers Deeper on it; other keys don't rename the box behind it.
+      if (optPick) {
+        if (e.key === "/") setBoxMenu({ index: typed.index, typed: "", pick: 0, option: optPick });
+        return;
+      }
       const made = !!freshPath.current && samePath(typed.path, freshPath.current);
+      // `/` on a box already there acts on it: its commands, not its name (Harshit, 2026-12-03).
+      // On a line just made it starts a command typed into it, as `/execute Email Arjun`.
+      if (e.key === "/" && !made && canRunNamed && typed.index !== 0) {
+        setBoxMenu({ index: typed.index, typed: "", pick: 0 });
+        return;
+      }
       typedFirst.current = made ? e.key : `${typed.path.at(-1) ?? ""}${e.key}`;
       if (made) setFreshIndex(selected);
       setRenaming(selected);
@@ -2805,13 +3055,15 @@ export function MapView({
       tabIndex={0}
       role="application"
       aria-label="Map of the doc's sections"
-      onPointerDown={onBackgroundDown}
+      onPointerDown={(e) => {
+        setOptPick(null);
+        onBackgroundDown(e);
+      }}
       onContextMenu={(e) => {
         // The map's own menus, never the browser's, on the web as on the Mac.
         e.preventDefault();
         if (e.target === e.currentTarget && onMenu) menuOr(onMenu);
       }}
-      onPointerDownCapture={onRightDown}
       onPointerOver={onHover}
       onPointerEnter={() => {
         pointerIn.current = true;
@@ -2829,6 +3081,8 @@ export function MapView({
         className="map-world"
         style={{
           transform: `translate(${String(v.x)}px, ${String(v.y)}px) scale(${String(v.z)})`,
+          // Following a Keep, the view glides, so the eye goes with it.
+          ...(gliding ? { transition: "transform 450ms ease" } : {}),
           // Unseen until framed, so boxes never jump from the corner as a map opens.
           visibility: view ? "visible" : "hidden",
         }}
@@ -2911,10 +3165,14 @@ export function MapView({
                   ? b.fold.open
                     ? "Fold the steps taken off the map"
                     : "Steps taken off the map: open to put one back"
-                  : b.fold.open
-                    ? "Fold the options not picked"
-                    : "The options not picked: open to explore one or switch to it"
+                  : b.fold.items?.length
+                    ? undefined
+                    : b.fold.open
+                      ? "Fold the options not picked"
+                      : "The options not picked: open to explore one or switch to it"
               }
+              // What's folded, and why, on hover (31.2).
+              data-peek={b.kind === "option" && b.fold.items?.length ? b.id : undefined}
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
                 e.stopPropagation();
@@ -2955,9 +3213,7 @@ export function MapView({
                 onBoxDown(e, b);
               }}
               onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                stepMenu(b);
+                onItemMenu(e, b);
               }}
             >
               <div className="map-box-head">
@@ -2975,6 +3231,7 @@ export function MapView({
               </div>
               {writable && b.skipped ? (
                 <MapActs
+                  place={placeOf(b)}
                   acts={[
                     {
                       label: "Put back",
@@ -2986,7 +3243,7 @@ export function MapView({
                   ]}
                 />
               ) : writable ? (
-                <StepActs b={b} docPath={docPath} docText={docText} />
+                <StepActs b={b} docPath={docPath} docText={docText} place={placeOf(b)} />
               ) : null}
             </div>
           ) : (b.kind === "option" || b.kind === "edit") && b.option ? (
@@ -3007,25 +3264,54 @@ export function MapView({
                 (b.textual ? " textual" : "") +
                 (b.side === -1 ? " left" : "") +
                 (barBeside(b) ? " beside" : "") +
-                (focusBox === b.id ? " selected" : "") +
+                (focusBox === b.id || optPick === b.id ? " selected" : "") +
+                (boxMenu?.option === b.id ? " menu-open" : "") +
                 (find ? " find-dim" : "")
               }
+              // No browser tooltip: its card says what it is, as a box's does.
               data-peek={b.id}
-              title={
-                b.kind === "edit"
-                  ? "An edit a chat proposed: Use puts it in the doc"
-                  : b.notPicked
-                    ? "Not picked: open it to explore, or to use it instead"
-                    : b.textual && b.sub
-                      ? b.sub
-                      : "An option from a chat: open it to pick"
-              }
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
                 onBoxDown(e, b);
               }}
+              onContextMenu={(e) => {
+                onItemMenu(e, b);
+              }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
+              {/* `/` on this option: Deeper explores it in its own chat, its ideas faint under it. */}
+              {boxMenu?.option === b.id ? (
+                <MapPopover
+                  place={placeOf(b, 230)}
+                  kind="map-run-offer"
+                  role="listbox"
+                  label="Commands"
+                >
+                  <span className="map-run-offer-typed">/{boxMenu.typed}</span>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected
+                    className="map-run-offer-item on"
+                    tabIndex={-1}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setBoxMenu(null);
+                      mapChoice(b, "explore");
+                      host.current?.focus();
+                    }}
+                  >
+                    <span>{COMMAND.deeper.name}</span>
+                    <span className="map-run-offer-detail">
+                      Narrower ideas inside this one, in its own chat, faint under it
+                    </span>
+                  </button>
+                </MapPopover>
+              ) : null}
               <div className="map-box-head">
                 {b.exploring ? (
                   <span className="map-option-spin" role="status" aria-label="Exploring" />
@@ -3054,33 +3340,24 @@ export function MapView({
                 ) : null}
               </div>
               {b.sub && !b.textual ? <div className="map-box-sub">{b.sub}</div> : null}
-              {/* Use and Explore on the choice itself (30.32): what its card's buttons do. */}
+              {/* Keep · Drop on the choice itself (31.1): the one gesture for anything faint. */}
               {(() => {
                 const acts = b.kind === "option" && writable && b.thread ? choiceActs(b) : null;
                 return acts ? (
                   <MapActs
+                    place={placeOf(b)}
                     acts={[
                       {
-                        label: acts.use,
+                        label: acts.keep,
                         primary: true,
                         run: () => {
                           mapChoice(b, "use");
                         },
                       },
-                      ...(acts.explore
+                      ...(acts.drop
                         ? [
                             {
-                              label: "Explore",
-                              run: () => {
-                                mapChoice(b, "explore");
-                              },
-                            },
-                          ]
-                        : []),
-                      ...(acts.skip
-                        ? [
-                            {
-                              label: "Skip",
+                              label: "Drop",
                               run: () => {
                                 mapChoice(b, "skip");
                               },
@@ -3148,7 +3425,7 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -3170,7 +3447,9 @@ export function MapView({
                         minWidth: b.w,
                         transform: "translateY(-50%)",
                       }),
-                ...((runOffer.length > 0 && renaming === b.index) || toolsAt(b)
+                ...((runOffer.length > 0 && renaming === b.index) ||
+                toolsAt(b) ||
+                boxMenu?.index === b.index
                   ? { zIndex: 30 }
                   : {}),
               }}
@@ -3181,46 +3460,52 @@ export function MapView({
                 if (writable) setRenaming(b.index);
               }}
               onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                if (renaming === b.index) return;
-                menuOr(() => {
-                  openBoxMenu(b);
-                });
+                onItemMenu(e, b);
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
-              {/* Clicked, it shows Execute and Fact-check above it, as Miro shows its toolbar;
-                  a box with nothing under it, on its outer side, so no neighbour is covered. */}
+              {/* Clicked, a task not done yet shows Done above it, as Miro shows its toolbar;
+                  a box with nothing under it, on its outer side, so no neighbour is covered.
+                  Execute and Fact-check are typed now, as /execute and /check (31.12). */}
               {toolsAt(b) ? (
-                <div
-                  className={`map-box-tools${barBeside(b) ? ` beside ${b.side === -1 ? "left" : "right"}` : ""}`}
+                <MapPopover
+                  place={placeOf(b)}
+                  kind="map-box-tools"
+                  gap={30}
                   role="toolbar"
-                  aria-label="Run on this box"
+                  label="Run on this box"
                 >
-                  {(["build", "check"] as const).map((purpose) => (
+                  {/* A task not done yet: Done sets ✅, ⌘Z takes it back (31.3). */}
+                  {b.marks?.status &&
+                  b.marks.status !== "done" &&
+                  b.marks.status !== "cancelled" ? (
                     <button
-                      key={purpose}
                       type="button"
-                      className={purpose === "build" ? "map-act primary" : "map-act"}
-                      title={purpose === "build" ? EXECUTE_TIP : FACT_TIP}
+                      className="map-act"
+                      title="Mark it done"
                       onPointerDown={(e) => {
-                        e.stopPropagation();
-                      }}
-                      onDoubleClick={(e) => {
                         e.stopPropagation();
                       }}
                       onClick={(e) => {
                         e.stopPropagation();
                         clickedAt.current = Date.now();
                         setToolsOn(null);
-                        runOn(tree.sections[b.index], purpose);
+                        setMark(b.id, { status: "done" });
                       }}
                     >
-                      {PURPOSE[purpose]}
+                      Done
                     </button>
-                  ))}
-                </div>
+                  ) : null}
+                </MapPopover>
+              ) : null}
+              {/* A new line holding only a command: where Return runs it (31.5). */}
+              {renaming === b.index &&
+              runNamed &&
+              onlyCommand(b.index, nameBox.current?.value ?? "") ? (
+                <span className="map-ask-hint" aria-hidden="true">
+                  <kbd>↵</kbd> {COMMAND[runNamed].name} on “
+                  {tree.sections[tree.sections[b.index]?.parent ?? 0]?.path.at(-1) ?? ""}”
+                </span>
               ) : null}
               <div className="map-box-head">
                 {renaming === b.index ? (
@@ -3236,6 +3521,12 @@ export function MapView({
                       else {
                         const end = e.currentTarget.value.length;
                         e.currentTarget.setSelectionRange(end, end);
+                        // Opened by typing “/”: its commands list once the name has settled (31.5);
+                        // set during focus itself, the re-render takes the focus away.
+                        const el = e.currentTarget;
+                        requestAnimationFrame(() => {
+                          if (document.activeElement === el) offerRun(el, b.index);
+                        });
                       }
                     }}
                     onPointerDown={(e) => {
@@ -3246,10 +3537,13 @@ export function MapView({
                       if (!canRunNamed || b.index === 0) return;
                       const took = takeCommand(e.currentTarget.value);
                       if (!took.run) {
+                        setRunNamed(null);
                         offerRun(e.currentTarget, b.index);
                         return;
                       }
-                      e.currentTarget.value = took.name;
+                      // A line just made holding only the command keeps it as typed, caret at its end (31.5).
+                      if (!onlyCommand(b.index, e.currentTarget.value))
+                        e.currentTarget.value = took.name;
                       setRunNamed(took.run);
                       closeOffer();
                     }}
@@ -3345,6 +3639,27 @@ export function MapView({
                         undo();
                         return;
                       }
+                      // Opened by typing, the field's own undo stops short of the key that
+                      // opened it; ⌘Z there takes that key back too, leaving the name as it was
+                      // (a box that key made goes, as in a name not changed yet).
+                      const backToKey =
+                        (e.metaKey || e.ctrlKey) &&
+                        e.key.toLowerCase() === "z" &&
+                        !e.shiftKey &&
+                        typedFirst.current !== null &&
+                        e.currentTarget.value === typedFirst.current;
+                      if (backToKey) {
+                        e.preventDefault();
+                        const fresh = freshIndex === b.index;
+                        cancelRename.current = true;
+                        setRenaming(null);
+                        setFreshIndex(null);
+                        setRunNamed(null);
+                        closeOffer();
+                        host.current?.focus();
+                        if (fresh) undo();
+                        return;
+                      }
                       if (e.key === "Escape") {
                         const fresh = freshIndex === b.index;
                         cancelRename.current = true;
@@ -3366,6 +3681,20 @@ export function MapView({
                         return;
                       }
                       const name = e.currentTarget.value.trim();
+                      // A line just made, holding only a command: it runs on the box above (31.5).
+                      const lineRun =
+                        onlyCommand(b.index, name) ??
+                        (name === "" && freshIndex === b.index ? runNamed : null);
+                      if (lineRun) {
+                        const only = lineRun;
+                        setRenaming(null);
+                        setFreshIndex(null);
+                        setRunNamed(null);
+                        closeOffer();
+                        runFromLine(b.index, only);
+                        host.current?.focus();
+                        return;
+                      }
                       const run = name !== "" ? runNamed : null;
                       setRenaming(null);
                       setFreshIndex(null);
@@ -3375,7 +3704,14 @@ export function MapView({
                       const next = nextAdd.current;
                       if (name && name !== b.heading) {
                         noteAction("Rename");
-                        onRename(b.index, name);
+                        // `/execute` on a line just made names a task: it gets ◌ with its name, one ⌘Z.
+                        const id = b.id;
+                        if (run === "build" && freshIndex === b.index && !id.startsWith("new:"))
+                          asOneStep(page(), () => {
+                            onRename(b.index, name);
+                            setMark(id, { status: "pending" });
+                          });
+                        else onRename(b.index, name);
                         // The next one goes in once the new name is in the doc.
                         if (next) next.wait = true;
                         // So does what its pill runs.
@@ -3390,7 +3726,9 @@ export function MapView({
                     }}
                   />
                 ) : null}
-                {renaming === b.index && runNamed ? (
+                {renaming === b.index &&
+                runNamed &&
+                !onlyCommand(b.index, nameBox.current?.value ?? "") ? (
                   <button
                     type="button"
                     className="map-run-pill"
@@ -3406,11 +3744,55 @@ export function MapView({
                       setRunNamed(null);
                     }}
                   >
-                    {PURPOSE[runNamed]}
+                    {COMMAND[runNamed].name}
                   </button>
                 ) : null}
+                {boxMenu?.index === b.index && !boxMenu.option && renaming !== b.index ? (
+                  <MapPopover
+                    place={placeOf(b, 230)}
+                    kind="map-run-offer"
+                    role="listbox"
+                    label="Commands"
+                  >
+                    <span className="map-run-offer-typed">/{boxMenu.typed}</span>
+                    {runsFor(boxMenu.typed, boxMenu).map((run, i, all) => {
+                      const on = i === Math.min(boxMenu.pick, all.length - 1);
+                      return (
+                        <button
+                          key={run}
+                          type="button"
+                          role="option"
+                          aria-selected={on}
+                          className={`map-run-offer-item${on ? " on" : ""}`}
+                          tabIndex={-1}
+                          onPointerDown={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setBoxMenu(null);
+                            noteAction(COMMAND[run].name);
+                            runOn(tree.sections[b.index], run);
+                            host.current?.focus();
+                          }}
+                        >
+                          <span>{COMMAND[run].name}</span>
+                          <span className="map-run-offer-detail">
+                            {run === "build" ? executeSays(b) : COMMAND[run].tip}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </MapPopover>
+                ) : null}
                 {renaming === b.index && runOffer.length > 0 ? (
-                  <div className="map-run-offer" role="listbox" aria-label="Commands">
+                  <MapPopover
+                    place={placeOf(b, 230)}
+                    kind="map-run-offer"
+                    role="listbox"
+                    label="Commands"
+                  >
                     {runOffer.map((run) => (
                       <button
                         key={run}
@@ -3429,13 +3811,11 @@ export function MapView({
                           pickRun(run);
                         }}
                       >
-                        <span>{PURPOSE[run]}</span>
-                        <span className="map-run-offer-detail">
-                          {run === "build" ? EXECUTE_TIP : FACT_TIP}
-                        </span>
+                        <span>{COMMAND[run].name}</span>
+                        <span className="map-run-offer-detail">{COMMAND[run].tip}</span>
                       </button>
                     ))}
-                  </div>
+                  </MapPopover>
                 ) : null}
                 {renaming === b.index ? null : (
                   <>
@@ -3497,6 +3877,17 @@ export function MapView({
                       </button>
                     ) : null}
                     <span className="map-box-name">{markedName(b)}</span>
+                    {/* A task is a box with a status (31.3): the tool its name says it acts in. */}
+                    {b.marks?.status && b.side !== 0
+                      ? (() => {
+                          const tool = taskService(b.heading);
+                          return tool ? (
+                            <span className="map-task-tool" title={tool.name}>
+                              <ServiceIcon service={tool} />
+                            </span>
+                          ) : null;
+                        })()
+                      : null}
                     {b.webLinks ? (
                       <LinkMark
                         links={b.webLinks}
@@ -3785,21 +4176,9 @@ export function MapView({
         // A step: what it will do; once run, one line of what it made (the rest is in its chat).
         const act = peek ? byId.get(peek) : undefined;
         if (act?.kind === "action" && act.act && act.thread && !drag && !carry && !linking) {
-          const r = host.current?.getBoundingClientRect();
-          const x = peekX(act, r?.width);
-          const y = Math.max(
-            8,
-            Math.min((act.y - act.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60),
-          );
           const ran = act.act.state !== "planned";
           return (
-            <div
-              className="map-peek"
-              style={{ left: x, top: y }}
-              role="note"
-              aria-label={act.heading}
-            >
-              <div className="map-peek-name">{act.heading}</div>
+            <MapCard at={cardAt(act)} name={act.heading} label={act.heading}>
               {ran ? (
                 <RunLine
                   run={{ state: act.act.state, purpose: "build", thread: act.thread, issues: 0 }}
@@ -3808,7 +4187,29 @@ export function MapView({
               ) : act.act.what ? (
                 <Markdown text={act.act.what} />
               ) : null}
-            </div>
+            </MapCard>
+          );
+        }
+        // A fold of options set aside (31.2): each one's name, why, and who set it aside when.
+        const folded = peek ? byId.get(peek) : undefined;
+        if (folded?.fold?.items?.length && !drag && !carry && !linking) {
+          return (
+            <MapCard
+              at={cardAt(folded)}
+              name={folded.heading}
+              label={folded.heading}
+              kind="map-peek-fold"
+            >
+              <ul>
+                {folded.fold.items.map((it) => (
+                  <li key={it.title}>
+                    <strong>{it.title}</strong>
+                    {it.why ? <span className="map-peek-why">{it.why}</span> : null}
+                    <span className="quiet">{it.note}</span>
+                  </li>
+                ))}
+              </ul>
+            </MapCard>
           );
         }
         const opt = peek?.startsWith("o:") || peek?.startsWith("p:") ? byId.get(peek) : undefined;
@@ -3822,45 +4223,40 @@ export function MapView({
         if (!b || drag || carry || linking || (!s && !opt?.option)) return null;
         const name = opt?.option ? opt.option.title : (s?.path.at(-1) ?? "");
         const body = opt?.option ? opt.option.text : s ? bodyOf(docText(), s) : "";
-        const r = host.current?.getBoundingClientRect();
-        const x = peekX(b, r?.width);
-        const y = Math.max(8, Math.min((b.y - b.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60));
-        return (
-          <div
-            className="map-peek"
-            style={{ left: x, top: y }}
-            role="note"
-            aria-label={`${name}: its text`}
-          >
-            <div className="map-peek-name">
-              <span>
-                {opt?.kind === "edit"
-                  ? `Proposed edit to ${tree.sections[opt.index]?.path.at(-1) ?? ""}`
-                  : opt
-                    ? `Option: ${name}`
-                    : name}
-              </span>
-              {/* A new thread on this section (30.37): selected, its box to type in focused. */}
-              {s && writable && docPath !== FOLDER_DOC ? (
-                <button
-                  type="button"
-                  className="map-peek-new"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    clickedAt.current = Date.now();
-                    peekHeld.current = false;
-                    setPeek(null);
+        const leaveCard = () => {
+          clickedAt.current = Date.now();
+          peekHeld.current = false;
+          setPeek(null);
+        };
+        // A chat on it: an option's view in the panel, or the box's own Ask (30.37, 31.12).
+        const newChat =
+          writable && docPath !== FOLDER_DOC && KINDS[kindOf(opt ?? b)].newChat
+            ? opt
+              ? () => {
+                  leaveCard();
+                  openOption(opt);
+                }
+              : s
+                ? () => {
+                    leaveCard();
                     onSelect(s.index);
                     window.dispatchEvent(new CustomEvent("anur:map-new-thread"));
-                  }}
-                >
-                  New chat
-                </button>
-              ) : null}
-            </div>
+                  }
+                : undefined
+            : undefined;
+        return (
+          <MapCard
+            at={cardAt(b)}
+            label={`${name}: its text`}
+            name={
+              opt?.kind === "edit"
+                ? `Proposed edit to ${tree.sections[opt.index]?.path.at(-1) ?? ""}`
+                : opt
+                  ? `Option: ${name}`
+                  : name
+            }
+            onNewChat={newChat}
+          >
             {opt ? <p className="map-peek-use quiet">{useSays(opt)}</p> : null}
             {/* Its last Execute or Fact-check, in one line: what it made, and Execute again. */}
             {!opt && s && b.run ? (
@@ -3907,7 +4303,7 @@ export function MapView({
             ) : (
               <p className="quiet">Add notes</p>
             )}
-          </div>
+          </MapCard>
         );
       })()}
       {(() => {
@@ -4189,6 +4585,7 @@ const KEYS: readonly (readonly [string, string, "marks"?])[] = [
   ["⌘S", "status", "marks"],
   ["⌘A", "owner", "marks"],
   ["⌘-click", "chats"],
+  ["/", "commands"],
 ];
 
 /** Without marks (status and owner), their keys are left out. */
@@ -4318,25 +4715,35 @@ function runSays(run: NonNullable<Box["run"]>): string {
 }
 
 /** A step's buttons on hover: Execute and Skip while planned; Stop, Approve or Retry once run. */
-function StepActs({ b, docPath, docText }: { b: Box; docPath: string; docText: () => string }) {
+function StepActs({
+  b,
+  docPath,
+  docText,
+  place,
+}: {
+  b: Box;
+  docPath: string;
+  docText: () => string;
+  place: PopPlace;
+}) {
   const queue = usePlanQueue();
   const act = b.act;
   const proposal = act?.proposal;
   if (!act || !b.thread || act.state === "done") return null;
   if (act.state !== "planned")
     return (
-      <div className="map-acts" role="group">
+      <MapPopover place={place} kind="map-acts" role="group">
         <ActionControl act={act} thread={b.thread} docPath={docPath} docText={docText} />
-      </div>
+      </MapPopover>
     );
   const now = proposal ? stepNow(queue, proposal, act.waits ?? null) : null;
   if (now?.kind === "next")
     return (
-      <div className="map-acts" role="group">
+      <MapPopover place={place} kind="map-acts" role="group">
         <span className="map-action-waits" title="Runs when the one before is done">
           Next
         </span>
-      </div>
+      </MapPopover>
     );
   const skip = () => {
     if (!proposal) return;
@@ -4351,7 +4758,7 @@ function StepActs({ b, docPath, docText }: { b: Box; docPath: string; docText: (
   // Can't run yet (a pick to make first): it says why, and can still be skipped.
   if (now?.kind === "waits")
     return (
-      <div className="map-acts" role="group">
+      <MapPopover place={place} kind="map-acts" role="group">
         <span className="map-action-waits" title={now.why}>
           Waits
         </span>
@@ -4368,10 +4775,11 @@ function StepActs({ b, docPath, docText }: { b: Box; docPath: string; docText: (
         >
           Skip
         </button>
-      </div>
+      </MapPopover>
     );
   return (
     <MapActs
+      place={place}
       acts={[
         {
           label: PURPOSE.build,
@@ -4477,10 +4885,10 @@ function useSays(b: Box): string {
   );
   const heading = set?.kind === "options" ? set.heading : null;
   if (set?.kind === "options" && set.several)
-    return `Add puts this under § ${section} as its own box.`;
+    return `Keep puts this under § ${section} as its own box.`;
   return heading
-    ? `Pick puts this under § ${heading}, in § ${section}.`
-    : `Pick replaces § ${section}'s text with this.`;
+    ? `Keep puts this under § ${heading}, in § ${section}.`
+    : `Keep replaces § ${section}'s text with this.`;
 }
 
 /**
@@ -4489,11 +4897,13 @@ function useSays(b: Box): string {
  */
 function MapActs({
   acts,
+  place,
 }: {
   acts: readonly { label: string; title?: string; primary?: boolean; run: () => void }[];
+  place: PopPlace;
 }) {
   return (
-    <div className="map-acts" role="group">
+    <MapPopover place={place} kind="map-acts" role="group">
       {acts.map((a) => (
         <button
           key={a.label}
@@ -4511,6 +4921,6 @@ function MapActs({
           {a.label}
         </button>
       ))}
-    </div>
+    </MapPopover>
   );
 }

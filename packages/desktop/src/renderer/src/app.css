@@ -2895,13 +2895,6 @@ body.resizing * {
   cursor: grabbing;
 }
 
-/* The right button held: the map is in the hand from the press, whatever is under the
-   pointer. It has to win over every part's own pointer, the + beside a box included. */
-.map.right-pan,
-.map.right-pan * {
-  cursor: grabbing !important;
-}
-
 /* The selection box dragged out on empty map: the sections it touches are picked together. */
 .map-marquee {
   position: absolute;
@@ -3186,15 +3179,10 @@ body.resizing * {
 
 /* "/" typed in a box's name: the commands, under the box, the first one picked by Enter or Tab. */
 .map-run-offer {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  z-index: 30;
   display: flex;
   flex-direction: column;
   width: max-content;
   max-width: 320px;
-  margin-top: 6px;
   padding: 4px;
   border: 1px solid var(--rule);
   border-radius: 10px;
@@ -3220,6 +3208,106 @@ body.resizing * {
 .map-run-offer-item.on,
 .map-run-offer-item:hover {
   background: var(--hover);
+}
+
+/*
+ * Where every pop-up on the map opens, by one rule (layout/map-popover.ts):
+ * beside a thing with nothing past it, else above; flipped near the window's edge.
+ */
+.map .map-pop {
+  position: absolute;
+  z-index: 30;
+  margin: 0;
+}
+
+.map .map-pop.beside {
+  top: 50%;
+  right: auto;
+  bottom: auto;
+  left: calc(100% + var(--pop-gap, 10px));
+  transform: translateY(-50%);
+}
+
+.map .map-pop.beside.left {
+  right: calc(100% + var(--pop-gap, 10px));
+  left: auto;
+}
+
+.map .map-pop.beside.low {
+  top: auto;
+  bottom: 0;
+  transform: none;
+}
+
+.map .map-pop.above,
+.map .map-pop.below {
+  right: auto;
+  left: 0;
+  transform: none;
+}
+
+.map .map-pop.above {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.map .map-pop.below {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+
+.map .map-pop.above.left,
+.map .map-pop.below.left {
+  right: 0;
+  left: auto;
+}
+
+/* The gap between a thing and its pop-up stays hovered, so the pop-up can be reached. */
+.map .map-pop::after {
+  position: absolute;
+  content: "";
+}
+
+.map .map-pop.beside::after {
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  width: calc(var(--pop-gap, 10px) + 2px);
+}
+
+.map .map-pop.beside.left::after {
+  right: auto;
+  left: 100%;
+}
+
+.map .map-pop.above::after {
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 8px;
+}
+
+.map .map-pop.below::after {
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 8px;
+}
+
+/* A choice whose list is open sits over its neighbours, and its Keep · Drop gives way. */
+.map-option.menu-open {
+  z-index: 30;
+}
+
+.map .map-option.menu-open > .map-acts {
+  display: none;
+}
+
+/* What's typed after the slash, at the list's head, as the command it narrows to. */
+.map-run-offer-typed {
+  padding: 2px 10px 4px;
+  color: var(--graphite);
+  font: 12px var(--font-mono);
 }
 
 .map-run-offer-detail {
@@ -4096,17 +4184,23 @@ body.resizing * {
   cursor: default;
 }
 
+/* A faint option opened in the panel: what it is, under its name (31.12). */
+.think-option-where {
+  margin: -4px 0 8px;
+  font-size: 13px;
+}
+
+/* A faint option opened in the panel: its why, under its name (31.12). */
+.think-option-why {
+  margin: 0 0 12px;
+  color: var(--graphite);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .think-closed-toggle {
   margin-top: 4px;
   font-size: 12px;
-}
-
-/* Actions (group 15): Build and Check on a section. */
-.think-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: -2px;
 }
 
 .think-plan {
@@ -6211,7 +6305,7 @@ button.file-card-name:hover {
 }
 
 .map-option.not-picked {
-  opacity: 0.55;
+  opacity: 1;
 }
 
 .map-fold,
@@ -7122,6 +7216,11 @@ body.resizing-rows * {
   min-height: 100%;
 }
 
+/* Under the tabs, less the 40px they take (48 tall, -16 top margin, 8 below), so a short chat doesn't scroll. */
+.right-main > .panel-tabs + .think {
+  min-height: calc(100% - 40px);
+}
+
 /* A thread's reply box stays at the panel's foot as the thread scrolls under it, as the list's does. */
 .think-reply-foot {
   position: sticky;
@@ -7371,10 +7470,6 @@ body.resizing-rows * {
  * its Execute and Fact-check are in its chat.
  */
 .map-acts {
-  position: absolute;
-  top: 0;
-  left: 12px;
-  z-index: 3;
   display: none;
   gap: 4px;
   padding: 3px;
@@ -7382,7 +7477,6 @@ body.resizing-rows * {
   border-radius: 8px;
   background: var(--sheet);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 12%, transparent);
-  transform: translateY(-60%);
 }
 
 .map-option:hover > .map-acts,
@@ -7390,39 +7484,16 @@ body.resizing-rows * {
   display: flex;
 }
 
-/* A section's box, clicked: Execute and Fact-check float above it with room between, as Miro's toolbar does. */
+/* A task's box, clicked: Done floats by it (where: MapPopover). */
 .map-box-tools {
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  z-index: 3;
   display: flex;
   gap: 4px;
-  margin-bottom: 10px;
   padding: 4px;
   border: 1px solid var(--rule);
   border-radius: 10px;
   background: var(--sheet);
   box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 14%, transparent);
-  transform: translateX(-50%);
   cursor: default;
-}
-
-/* Beside a box with nothing under it, past its +, level with it (docs/ux.md). */
-.map-box-tools.beside {
-  top: 50%;
-  bottom: auto;
-  margin: 0;
-  transform: translateY(-50%);
-}
-
-.map-box-tools.beside.right {
-  left: calc(100% + 30px);
-}
-
-.map-box-tools.beside.left {
-  right: calc(100% + 30px);
-  left: auto;
 }
 
 .map-act {
@@ -7518,6 +7589,11 @@ body.resizing-rows * {
 /* Think's top line stops short of the rail's mark, with the gap its own buttons keep. */
 .right-main .think-head {
   padding-right: 44px;
+}
+
+/* Under the tabs the mark sits on the tabs' line, so the header runs to the panel's edge. */
+.right-main > .panel-tabs + .think .think-head {
+  padding-right: 16px;
 }
 
 .right-main .think-home > .think-section:first-child {
@@ -7632,6 +7708,24 @@ body.resizing-rows * {
   align-items: flex-end;
 }
 
+/*
+ * A choice Claude sent back reads as not kept yet (31.1): in italics, on its
+ * dashed line, in its usual blue; lighter was too faint to read (Harshit,
+ * 2026-12-03). Hovered or picked, it shows Keep · Drop.
+ */
+.map .map-option:not(.map-step, .edit) {
+  font-style: italic;
+}
+
+/* Explored in its own chat is still not kept: dashed, as solid means in the doc (Harshit, 2026-12-03). */
+.map .map-option.explored:not(.map-step, .edit) {
+  border-style: dashed;
+}
+
+.map .map-option:not(.map-step, .edit) .map-acts {
+  font-style: normal;
+}
+
 .map .map-option.textual .map-box-name {
   font-weight: 500;
   white-space: nowrap;
@@ -7643,12 +7737,9 @@ body.resizing-rows * {
   background: var(--blue-wash);
 }
 
-.map .map-option.textual.explored {
-  border-bottom-style: solid;
-}
-
+/* Inside an opened fold, set aside but full blue: the fold already says so (Harshit, 2026-12-03). */
 .map .map-option.textual.not-picked {
-  opacity: 0.55;
+  opacity: 1;
 }
 
 /* A step: blue on a dashed line as an option is, numbered; solid and quiet once run. */
@@ -7716,56 +7807,6 @@ body.resizing-rows * {
 .map-run .map-option-spin {
   align-self: center;
   margin: 0;
-}
-
-.map-option.textual > .map-acts {
-  left: 0;
-  transform: translateY(calc(-100% - 4px));
-}
-
-.map-option.textual.left > .map-acts {
-  right: 0;
-  left: auto;
-}
-
-.map-option.textual > .map-acts::after {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  left: 0;
-  height: 8px;
-  content: "";
-}
-
-/* A choice or a step with nothing under it: its buttons on its outer side,
-   level with it, as a section's Execute bar (docs/ux.md). */
-.map-option.beside > .map-acts {
-  top: 50%;
-  right: auto;
-  left: calc(100% + 10px);
-  transform: translateY(-50%);
-}
-
-.map-option.beside.left > .map-acts {
-  right: calc(100% + 10px);
-  left: auto;
-}
-
-/* The gap to the buttons stays hovered. */
-.map-option.beside > .map-acts::after {
-  position: absolute;
-  top: 0;
-  right: 100%;
-  bottom: 0;
-  left: auto;
-  width: 12px;
-  height: auto;
-  content: "";
-}
-
-.map-option.beside.left > .map-acts::after {
-  right: auto;
-  left: 100%;
 }
 
 /* Map marks: a heading's owner, status and priority, all left of its name, as EdrawMind sets them. */
@@ -8735,6 +8776,11 @@ body.resizing-rows * {
   opacity: 0;
 }
 
+/* Above a chat's label drawn in toward the box, which would cover the + past the fold. */
+.map .map-box:hover {
+  z-index: 2;
+}
+
 .map .map-box:hover .map-handle.map-plus,
 .map .map-box.title .map-handle.map-plus:hover {
   background: var(--blue);
@@ -9149,4 +9195,95 @@ body.resizing-rows * {
 
 .outline-fold:hover {
   background: var(--hover);
+}
+
+/* An option dropped on the map, in its chat's one line (31.1). */
+.think-offer-name-inline.dropped {
+  text-decoration: line-through;
+}
+
+/* A fold's card (31.2): what was set aside, its why, and who and when. */
+.map-peek-fold ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-peek-fold li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.map-peek-fold li:first-child {
+  border-top: 0;
+}
+
+.map-peek-fold .map-peek-why {
+  font-family: var(--font-doc);
+}
+
+.map-peek-fold .quiet {
+  font-size: 12px;
+}
+
+/* The tool a task box acts in, after its name (31.3). */
+.map-task-tool {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  /* The name's own line box, so the icon sits on its middle, not at the box's foot. */
+  height: 20px;
+  margin-left: 6px;
+}
+
+.map-task-tool .service-icon {
+  width: 13px;
+  height: 13px;
+}
+
+/* Where a Keep landed, marked once as the map follows it there (31.1). */
+@keyframes kept-flash {
+  0%,
+  40% {
+    background: var(--green-wash);
+    box-shadow: 0 0 0 3px var(--green);
+  }
+
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
+.map-box.kept-flash {
+  animation: kept-flash 1.6s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-box.kept-flash {
+    animation: none;
+    box-shadow: 0 0 0 3px var(--green);
+  }
+}
+
+/* Under a new line holding only a command: where Return runs it (31.5). */
+.map-ask-hint {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 3;
+  padding: 1px 6px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--sheet);
+  color: var(--graphite);
+  font: 11px/16px var(--font-ui);
+  white-space: nowrap;
+}
+
+.map-ask-hint kbd {
+  font: inherit;
+  color: var(--ink);
 }

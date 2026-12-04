@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finishCommand, takeCommand, typingCommand } from "./name-command.ts";
+import { commandsFor, finishCommand, takeCommand, typingCommand } from "./name-command.ts";
 
 describe("a command typed in a box's name", () => {
   it("leaves the name once typed in full, at the end", () => {
@@ -37,7 +37,11 @@ describe("a command typed in a box's name", () => {
 
 describe("the list under a box while a command is being typed", () => {
   it("offers both from the slash, then only what still fits", () => {
-    expect(typingCommand("/", 1)).toEqual({ from: 0, to: 1, offers: ["build", "check"] });
+    expect(typingCommand("/", 1)).toEqual({
+      from: 0,
+      to: 1,
+      offers: ["build", "check", "deeper"],
+    });
     expect(typingCommand("test /exec", 10)).toEqual({ from: 5, to: 10, offers: ["build"] });
     expect(typingCommand("test /F more", 7)).toEqual({ from: 5, to: 7, offers: ["check"] });
   });
@@ -49,11 +53,36 @@ describe("the list under a box while a command is being typed", () => {
     expect(typingCommand("test /exec ", 11)).toBeNull();
     expect(typingCommand("/execute", 8)).toBeNull();
     expect(typingCommand("/fact-check", 11)).toBeNull();
+    expect(typingCommand("/check", 6)).toBeNull();
   });
 
   it("picked, takes what was typed of the command out of the name", () => {
     expect(finishCommand("test /exec", { from: 5, to: 10 }, "build")).toBe("test");
     expect(finishCommand("/", { from: 0, to: 1 }, "check")).toBe("");
     expect(finishCommand("test /f more", { from: 5, to: 7 }, "check")).toBe("test more");
+  });
+});
+
+describe("the smart map's commands (31.5)", () => {
+  it("knows /check and /deeper, and /fact-check still checks", () => {
+    expect(takeCommand("Pricing /check")).toEqual({ name: "Pricing", run: "check" });
+    expect(takeCommand("/deeper")).toEqual({ name: "", run: "deeper" });
+    expect(takeCommand("Pricing /fact-check")).toEqual({ name: "Pricing", run: "check" });
+  });
+
+  it("offers each once while typed, and writes /check when Check is picked", () => {
+    expect(typingCommand("/c", 2)?.offers).toEqual(["check"]);
+    expect(typingCommand("/d", 2)?.offers).toEqual(["deeper"]);
+    expect(finishCommand("/c", { from: 0, to: 2 }, "check")).toBe("");
+  });
+});
+
+describe("/ on a picked box", () => {
+  it("lists every command, Execute last, and narrows as letters follow", () => {
+    expect(commandsFor("")).toEqual(["deeper", "check", "build"]);
+    expect(commandsFor("c")).toEqual(["check"]);
+    expect(commandsFor("fact")).toEqual(["check"]);
+    expect(commandsFor("EX")).toEqual(["build"]);
+    expect(commandsFor("q")).toEqual([]);
   });
 });

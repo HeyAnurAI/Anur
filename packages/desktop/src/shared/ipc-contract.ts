@@ -208,6 +208,10 @@ export const ThreadItem = z.discriminatedUnion("kind", [
     added: z.array(z.string()),
     /** Parts the person skipped: folded away, each with Undo. */
     skipped: z.array(z.string()),
+    /** When each option was last kept or dropped, and by whom (null: this person), for the fold's card (31.2). */
+    decided: z
+      .record(z.string(), z.object({ at: z.string(), by: z.string().nullable() }))
+      .optional(),
   }),
   /** An action the agent proposed and didn't run (Mock 10): ▶ Run starts it. */
   z.object({
@@ -1549,6 +1553,8 @@ export const ipcContract = {
           .array(z.object({ id: z.string().max(100), value: z.string().max(200) }))
           .max(10)
           .optional(),
+        /** Asked from the map, as /deeper (smart map 31.5): answered as parts to keep, shown as asked. */
+        asked: z.boolean().optional(),
         /** A proposed action this Build runs (Mock 10): the thread that proposed it, and its ID. */
         fromAction: z
           .object({ thread: z.string().max(200), action: z.string().max(200) })
@@ -1657,6 +1663,15 @@ export const ipcContract = {
         path: z.string().max(4096),
         text: z.string(),
         option: z.string().max(100),
+        /** A question about the option, asked in the panel. */
+        ask: z.string().max(20000).optional(),
+        /** As a new thread's: the agent, its mode and model, and files attached. */
+        agent: AgentIdSchema.optional(),
+        options: z
+          .array(z.object({ id: z.string().max(100), value: z.string().max(200) }))
+          .max(10)
+          .optional(),
+        files: z.array(z.string().max(4096)).max(50).optional(),
       })
       .strict(),
     response: z.discriminatedUnion("kind", [

@@ -2470,7 +2470,19 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return { options: choices.get(agent) };
   },
   "thread:start": async (
-    { path: doc, text, section, message, agent, options, purpose, branch, files, fromAction },
+    {
+      path: doc,
+      text,
+      section,
+      message,
+      agent,
+      options,
+      purpose,
+      branch,
+      files,
+      fromAction,
+      asked,
+    },
     { webContentsId },
   ) => {
     const folder = folders.current(webContentsId);
@@ -2487,6 +2499,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
       purpose,
       branch,
       files ?? [],
+      undefined,
+      asked ?? false,
     );
     // A proposed action run from the map: its box points at the Build now.
     if (fromAction && r.kind === "started")
@@ -2989,12 +3003,15 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder || !t || !threadable(folder, rel)) return { ok: false };
     return { ok: await t.skipOption(rel, text, thread, option, skip) };
   },
-  "thread:explore-option": async ({ thread, path: rel, text, option }, { webContentsId }) => {
+  "thread:explore-option": async (
+    { thread, path: rel, text, option, ask, agent, options, files },
+    { webContentsId },
+  ) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
     if (!folder || !t || !threadable(folder, rel))
       return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
-    return t.exploreOption(rel, text, thread, option);
+    return t.exploreOption(rel, text, thread, option, ask, { agent, options, files });
   },
   "thread:unuse-option": async ({ thread, path: rel, text, option }, { webContentsId }) => {
     const folder = folders.current(webContentsId);

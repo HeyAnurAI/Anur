@@ -286,6 +286,19 @@ const WATCH_AFTER_TURN_MS = 10 * 60_000;
 const newThreadId = () => `t${randomBytes(9).toString("hex")}`;
 const newTurnId = () => `u${randomBytes(6).toString("hex")}`;
 
+/**
+ * Asked from the map, as /deeper (smart map 31.5): its answers come back as
+ * options the person keeps or drops, each kept one a short subsection under
+ * the box it was asked on.
+ */
+export function askPrompt(question: string): string {
+  return [
+    question,
+    "",
+    "The person asked this on the doc's map, as a question under this section. Answer it by offering the answers with anur_offer_options, `several: true` and no heading: each a title of a few words and a line or two of text. The person keeps any of them, each as its own short subsection under this section, and drops the rest. Keep your reply to a sentence or two; the options carry the answer. Don't rename this chat: on the map, its name is the question as asked.",
+  ].join("\n");
+}
+
 export class Threads {
   private readonly live = new Map<string, Live>();
   /** Sends waiting for a thread's running turn to end, by thread. */
@@ -695,7 +708,13 @@ export class Threads {
     const skipped = new Set<string>();
     // When each option was last used: a choice switched to another option shows the latest.
     const usedAt = new Map<string, number>();
+    /** When and by whom each option was last kept or dropped (31.2). */
+    const decided = new Map<string, { at: string; by: string | null }>();
     lines.forEach((l, n) => {
+      if (l.kind === "option-used" || (l.kind === "option-skipped" && l.skipped))
+        decided.set(l.option, { at: l.at, by: who(l.dev) });
+      if (l.kind === "option-unused" || (l.kind === "option-skipped" && !l.skipped))
+        decided.delete(l.option);
       if (l.kind === "option-used") {
         used.set(l.option, l.how);
         // Added beside the pick isn't the pick: only a use in its place is.
@@ -822,6 +841,12 @@ export class Threads {
                 .sort((a, b) => (usedAt.get(b.id) ?? 0) - (usedAt.get(a.id) ?? 0))[0]?.id ?? null),
           explored: l.options.filter((o) => explored.has(o.id)).map((o) => o.id),
           skipped: l.options.filter((o) => skipped.has(o.id)).map((o) => o.id),
+          decided: Object.fromEntries(
+            l.options.flatMap((o) => {
+              const d = decided.get(o.id);
+              return d ? [[o.id, d] as const] : [];
+            }),
+          ),
           within: l.within ?? null,
           heading: l.heading ?? null,
           several: l.several ?? false,
@@ -933,6 +958,8 @@ export class Threads {
     files: readonly string[] = [],
     /** Exploring another thread's option: the thread and option, and what the person sees sent. */
     explore?: { thread: string; option: string; shown: string },
+    /** Asked from the map, as /deeper (smart map 31.5): the person sees it as asked. */
+    asked = false,
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     if (purpose && this.d.features?.().actions === false)
       return { kind: "refused", reason: "Build and check is off in Settings → Core plugins." };
@@ -969,7 +996,7 @@ export class Threads {
       title: purpose
         ? actionTitle(purpose, name)
         : explore
-          ? explore.shown.slice(0, 140)
+          ? (explore.shown.split("\n")[0]?.trim().slice(0, 140) ?? "")
           : (message.split("\n")[0]?.trim().slice(0, 140) ?? ""),
       start: branch ? "branch" : "new",
       branchedFrom: branch ? { thread: branch.thread, line: String(branch.upTo) } : null,
@@ -1012,8 +1039,11 @@ export class Threads {
     const note = message === "-" ? "" : message.trim();
     const shown = purpose
       ? `${purpose === "build" ? "Execute" : "Fact-check"}${note ? `: ${note}` : ""}`
-      : explore?.shown;
+      : asked
+        ? note
+        : explore?.shown;
     if (purpose) message = actionPrompt(purpose, name, note);
+    else if (asked) message = askPrompt(note);
     this.picked.set(thread, agent ?? this.d.defaultAgent());
     // Picks made before the first message: the host sets them as the session opens.
     for (const o of options) this.setOption(thread, o.id, o.value);
@@ -3009,6 +3039,14 @@ export class Threads {
     text: string,
     thread: string,
     option: string,
+    /** What the person asked about it, from the panel (31.12); else plain Deeper. */
+    ask?: string,
+    /** As a new thread's, from the panel: the agent, its mode and model, files attached. */
+    pick: {
+      agent?: AgentId | undefined;
+      options?: { id: string; value: string }[] | undefined;
+      files?: readonly string[] | undefined;
+    } = {},
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     const at = await this.d.locate(rel, text);
     if (!at) return { kind: "refused", reason: "Resolve the doc's merge conflict first." };
@@ -3054,21 +3092,25 @@ export class Threads {
       set.several
         ? "The person may keep this one beside others, so work it through on its own: what it would take and what could go wrong. If it splits into narrower ways to do it, offer those as options: each the person keeps goes in under this one."
         : `Work it through: what it would take, what could go wrong, and what it costs. If it splits into narrower choices, offer those as options${heading ? ` with the heading "${heading}"` : "; each is still the section's whole text"}.`,
+      ...(ask?.trim() ? ["", `The person asks about it: ${ask.trim()}`] : []),
+      "",
+      "Don't rename this chat: on the map, its name is what was asked.",
     ].join("\n");
     return this.start(
       rel,
       text,
       { index, path },
       message,
+      pick.agent,
+      pick.options ?? [],
       undefined,
-      [],
       undefined,
-      undefined,
-      [],
+      pick.files ?? [],
       {
         thread,
         option,
-        shown: `Explore: ${o.title}`,
+        // Named on the map as a box's is: `/deeper`, or the question asked (31.12).
+        shown: ask?.trim() || `/deeper\nWhat are the narrower ideas inside “${o.title}”?`,
       },
     );
   }

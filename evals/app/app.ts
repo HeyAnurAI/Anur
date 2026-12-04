@@ -13,7 +13,8 @@ interface Locator {
   last(): Locator;
   nth(n: number): Locator;
   count(): Promise<number>;
-  click(o?: { position?: { x: number; y: number } }): Promise<void>;
+  click(o?: { position?: { x: number; y: number }; modifiers?: "Meta"[] }): Promise<void>;
+  getAttribute(name: string): Promise<string | null>;
   hover(): Promise<void>;
   fill(text: string): Promise<void>;
   press(key: string): Promise<void>;
@@ -27,9 +28,9 @@ interface Page {
   evaluate<R, A>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R>;
   keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
   mouse: {
-    move(x: number, y: number): Promise<void>;
-    down(): Promise<void>;
-    up(): Promise<void>;
+    move(x: number, y: number, o?: { steps?: number }): Promise<void>;
+    down(o?: { button?: "left" | "right" }): Promise<void>;
+    up(o?: { button?: "left" | "right" }): Promise<void>;
     wheel(dx: number, dy: number): Promise<void>;
   };
   on(event: "console", f: (m: { type(): string; text(): string }) => void): void;
@@ -440,6 +441,26 @@ export class Session {
     await el.click();
     await this.win.waitForTimeout(2500);
     return true;
+  }
+
+  /** Keys pressed where the focus already is, as in a box being named: no click first (31.5). */
+  async keys(...combos: string[]): Promise<void> {
+    for (const c of combos) await this.win.keyboard.press(c);
+    await this.win.waitForTimeout(1500);
+  }
+
+  /** A command typed on a new line under a box and run with Return, as a person runs one now (31.12). */
+  async command(section: string, word: string): Promise<void> {
+    await this.select(section);
+    await this.keys("Tab");
+    await this.typeText(word);
+    await this.keys("Enter");
+  }
+
+  /** Text typed where the focus is, a key at a time, as a person types it. */
+  async typeText(text: string): Promise<void> {
+    for (const ch of text) await this.win.keyboard.type(ch);
+    await this.win.waitForTimeout(600);
   }
 
   async key(combo: string): Promise<void> {

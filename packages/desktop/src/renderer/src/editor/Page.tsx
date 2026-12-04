@@ -20,6 +20,21 @@ import { TERMINAL_EDIT, UNSAVED_EDIT } from "../../../shared/agents.ts";
 import { CloseIcon } from "../regions/Icons.tsx";
 import { NoticeBar } from "../regions/NoticeBar.tsx";
 import { Autosaver, type SaveStatus } from "./autosave.ts";
+
+/** Every open page's saver: a run saves them first (saveOpenDocs). */
+const openSavers = new Set<Autosaver>();
+
+/**
+ * Saves what's typed in every open doc, before something else writes the file.
+ * A run sets its box's status on disk as it starts: a name typed just before
+ * (a task written with /execute) must be in the file by then, or the two clash
+ * on one line and the file's side wins (found 2026-12-04).
+ */
+export async function saveOpenDocs(): Promise<void> {
+  await Promise.all(
+    [...openSavers].map((s) => (s.dirty && !s.failed ? s.flush() : Promise.resolve())),
+  );
+}
 import { pagePath } from "./bases/base-widget.ts";
 import { pageUpdates } from "./page-updates.ts";
 import { landedUndo } from "./landed-undo.ts";
@@ -697,6 +712,7 @@ export function Page({
           });
         },
       });
+      openSavers.add(saver);
     }
 
     /** The file is now `text`: fold it in, keeping unsaved typing on other lines. */
@@ -917,6 +933,7 @@ export function Page({
       landedUndo.dropDoc(doc.path);
       if (saver) {
         const s = saver;
+        openSavers.delete(s);
         track(
           s.flush().then(() => {
             if (journaled && !s.dirty) void anur.call("recovery:clear", { path: doc.path });

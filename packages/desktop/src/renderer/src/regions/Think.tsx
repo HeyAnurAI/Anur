@@ -49,14 +49,10 @@ import { SectionHistory, ChangeSet } from "./SectionHistory.tsx";
 import { linkedFromLabel } from "./linked-from.ts";
 import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
-import {
-  type ThreadState,
-  EXECUTE_TIP,
-  FACT_TIP,
-  GroupedThreads,
-  PURPOSE,
-  ThreadList,
-} from "./ThreadList.tsx";
+import { PanelView } from "./PanelView.tsx";
+import { saveOpenDocs } from "../editor/Page.tsx";
+import { sentCommand } from "../layout/name-command.ts";
+import { type ThreadState, GroupedThreads, PURPOSE, ThreadList } from "./ThreadList.tsx";
 import {
   turnAgent,
   openAgents,
@@ -70,7 +66,7 @@ import { useThreads } from "./useThreads.ts";
 import { useDevMode } from "./dev-mode-pref.ts";
 import { addedInDoc } from "../layout/added-in-doc.ts";
 import { Disagreements } from "./Disagreements.tsx";
-import { OfferText, EditCard, ChangeRow } from "./OfferRows.tsx";
+import { EditCard, ChangeRow } from "./OfferRows.tsx";
 
 /**
  * The Think panel (task 3.5): the section the cursor is in, its text as it
@@ -223,7 +219,7 @@ export function Think({
     const onOption = (e: Event) => {
       const { option, action } = (e as CustomEvent<{ option?: string; action?: string }>).detail;
       const selector = option
-        ? `.think-offer[data-option="${CSS.escape(option)}"]`
+        ? `[data-option="${CSS.escape(option)}"]`
         : action
           ? `.think-proposed-action[data-action="${CSS.escape(action)}"]`
           : null;
@@ -266,7 +262,6 @@ export function Think({
   );
   /** Closed threads on this section, shown on a click (11.3). */
   const [showClosed, setShowClosed] = useState(false);
-  const [openOffers, setOpenOffers] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<string | null>(() =>
     docPath ? loadOpenThread(window.localStorage, docPath) : null,
   );
@@ -280,10 +275,24 @@ export function Think({
     }
     if (docPath) saveOpenThread(window.localStorage, docPath, open);
   }, [docPath, open]);
+  /** A faint option opened here with ⌘-click (31.12): its chats and a box to ask about it. */
+  const [optHome, setOptHome] = useState<{ thread: string; option: string } | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ thread: string; option: string } | null>).detail;
+      if (d) setOpen(null);
+      setOptHome(d);
+    };
+    window.addEventListener("anur:option-home", on);
+    return () => {
+      window.removeEventListener("anur:option-home", on);
+    };
+  }, []);
   // ⌘-click on a box: its own chats, not a chat left open from another box.
   useEffect(() => {
     const home = () => {
       setOpen(null);
+      setOptHome(null);
     };
     window.addEventListener("anur:open-panel", home);
     return () => {
@@ -313,11 +322,6 @@ export function Think({
   const [agentsOn, setAgentsOn] = useState<AgentId[] | null>(null);
   /** A new thread's mode and model: the agent's choices, as last seen, with the person's picks. */
   const [newChoices, setNewChoices] = useState<SessionOption[]>([]);
-  /** The mode a Build started now runs in, named on its button: it acts as that mode does. */
-  const buildMode = (() => {
-    const mode = newChoices.find((o) => o.choices.some((c) => c.value === "plan"));
-    return mode?.choices.find((c) => c.value === mode.current)?.name ?? null;
-  })();
   /** Each agent's sign-in, as main last reported it (3.16). */
   const [signIns, setSignIns] = useState<Partial<Record<AgentId, AgentSignIn>>>({});
   useEffect(
@@ -773,10 +777,14 @@ export function Think({
       from?: ThreadView,
       /** Build or Check pressed on a section's box on the map (30.32), when it isn't the one shown. */
       on?: { index: number; path: string[] },
+      /** Asked from the map, as /deeper: answered as parts to keep (31.5). */
+      asked = false,
     ) => {
       const at = on ?? section;
       if (!docPath || !at) return false;
       setError(null);
+      // A name typed just before is in the file before the run writes its status there.
+      await saveOpenDocs();
       // An action runs in the mode the person picked, as any thread does:
       // Anur adds no approval Claude Code wouldn't ask for.
       const choices = from?.options ?? newChoices;
@@ -819,6 +827,7 @@ export function Think({
         ...(purpose ? { purpose } : {}),
         ...(branch && !purpose ? { branch: { thread: branch.thread, upTo: branch.upTo } } : {}),
         ...(attached.length && !purpose ? { files: attached.map((a) => a.path) } : {}),
+        ...(asked ? { asked: true } : {}),
       });
       setStarting(null);
       if (r.kind === "refused") {
@@ -847,6 +856,7 @@ export function Think({
       from: ThreadView,
       a: { id: string; what: string; path: readonly string[] | null },
     ): Promise<boolean> => {
+      await saveOpenDocs();
       const target = a.path ?? from.path;
       const node = tree?.sections.find((x) => target && samePath(target, x.path));
       if (!docPath || !node) {
@@ -919,6 +929,19 @@ export function Think({
       window.removeEventListener("anur:map-new-thread", on);
     };
   }, []);
+  // /deeper on a box (31.5): a chat on that box, its answers faint under it to keep or drop.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ index: number; path: string[]; question: string }>).detail;
+      const node = tree?.sections[d.index];
+      if (!node || !samePath(node.path, d.path)) return;
+      void start(d.question, undefined, undefined, { index: node.index, path: node.path }, true);
+    };
+    window.addEventListener("anur:map-ask", on);
+    return () => {
+      window.removeEventListener("anur:map-ask", on);
+    };
+  }, [tree, start]);
   // Build or Check pressed on a section's box on the map (30.32): the same as the links here.
   useEffect(() => {
     const on = (e: Event) => {
@@ -1159,18 +1182,30 @@ export function Think({
   };
 
   /** Explore this: its own thread, clean of the other options (30.18). */
-  const exploreOption = (t: ThreadView, option: string) => {
-    if (!docPath) return;
+  const exploreOption = (t: ThreadView, option: string, ask?: string): Promise<boolean> => {
+    if (!docPath) return Promise.resolve(false);
     setError(null);
-    void anur
-      .call("thread:explore-option", { thread: t.id, path: docPath, text: docText(), option })
+    return anur
+      .call("thread:explore-option", {
+        thread: t.id,
+        path: docPath,
+        text: docText(),
+        option,
+        ...(ask ? { ask } : {}),
+        agent: newAgent,
+        options: newChoices.map((o) => ({ id: o.id, value: o.current })),
+        ...(attached.length ? { files: attached.map((a) => a.path) } : {}),
+      })
       .then((r) => {
         if (r.kind === "refused") {
           setError(r.reason);
-          return;
+          return false;
         }
         setThreads((ts) => [...ts.filter((x) => x.id !== r.thread.id), r.thread]);
+        setAttached([]);
+        setOptHome(null);
         setOpen(r.thread.id);
+        return true;
       });
   };
 
@@ -1190,9 +1225,24 @@ export function Think({
     const o = item?.options.find((x) => x.id === option);
     if (!t || !item || !o) return;
     const press = choicePress(item, o.id, act);
-    if (press?.kind === "explore") exploreOption(t, o.id);
-    else if (press?.kind === "skip") skipOption(t, o.id, true);
-    else if (press) useOption(t, o, press.how, press.heading);
+    if (press?.kind === "explore") void exploreOption(t, o.id);
+    else if (press?.kind === "skip") {
+      // Dropped: in the page's history, so ⌘Z brings it back (31.1).
+      if (docPath)
+        page()?.dispatch({
+          effects: chatDid({
+            type: "step-off",
+            thread: t.id,
+            path: docPath,
+            action: o.id,
+            off: true,
+          }),
+        });
+      skipOption(t, o.id, true);
+    } else if (press) {
+      const picked = item.options.find((x) => x.id === item.used) ?? null;
+      useOption(t, o, press.how, press.heading, press.how === "also" ? picked : null);
+    }
   };
   useEffect(() => {
     const on = (e: Event) => {
@@ -1247,6 +1297,107 @@ export function Think({
       </div>
     );
   };
+
+  /** A new chat's agent, mode and model: the same under a box and under an option. */
+  const newPickers = (
+    <>
+      <AgentPicker
+        value={newAgent}
+        agents={agentsOn ?? []}
+        disabled={!writable}
+        onChange={setNewAgent}
+      />
+      {newChoices.map((o) => (
+        <OptionPicker
+          key={o.id}
+          option={o}
+          // One agent on, so no agent menu: the model menu leads to the others.
+          onMore={o.id === "model" && (agentsOn ?? []).length <= 1 ? openAgents : null}
+          disabled={!writable}
+          onChange={(value) => {
+            setNewChoices((all) => all.map((x) => (x.id === o.id ? { ...x, current: value } : x)));
+          }}
+        />
+      ))}
+    </>
+  ); /** The Ask box at a panel view's foot, with what stands in for it: the same for a box and an option. */
+  const askBox = (o: {
+    id: string;
+    /** Where its unsent text is kept, as it was before PanelView. */
+    draftKey: string;
+    placeholder: string;
+    chip?: React.ReactNode;
+    onSend: (m: string) => Promise<boolean>;
+  }) => (
+    <>
+      {/* No agent on: only the way to turn one on, below. */}
+      {agentsOn?.length === 0 ? null : notConnected(newAgent)}
+      {error ? <p className="think-error">{error}</p> : null}
+      {agentsOn?.length === 0 ? (
+        <div className="think-no-agent" role="group" aria-label="No agent">
+          <p>Turn on an agent to ask about this.</p>
+          <button type="button" className="think-button" onClick={openAgents}>
+            Turn on an agent
+          </button>
+        </div>
+      ) : (
+        (signedOut(newAgent) ?? (
+          <Composer
+            key={o.id}
+            draftKey={o.draftKey}
+            placeholder={o.placeholder}
+            chip={o.chip}
+            sendLabel="Start chat"
+            {...composerAttach}
+            pickers={newPickers}
+            busy={false}
+            disabled={!writable || !runsThreads(newAgent)}
+            onSend={o.onSend}
+          />
+        ))
+      )}
+    </>
+  );
+
+  // A faint option opened with ⌘-click: what it is, its chats, and a box to ask about it,
+  // as a box's own view has (31.12). Asking starts a Deeper chat on it.
+  const optFrom = !thread && optHome ? threads.find((t) => t.id === optHome.thread) : undefined;
+  const opt = optFrom?.items
+    .flatMap((x) => (x.kind === "options" ? x.options : []))
+    .find((x) => x.id === optHome?.option);
+  if (optFrom && opt) {
+    const chats = threads.filter((t) => t.explores?.option === opt.id);
+    return (
+      <PanelView
+        back={{
+          label: section.path.at(-1) ?? "",
+          onBack: () => {
+            setOptHome(null);
+          },
+        }}
+        ask={askBox({
+          id: `option:${opt.id}`,
+          draftKey: `option:${space}:${docPath}#${opt.id}`,
+          placeholder: `Ask about ${opt.title}…`,
+          onSend: (m) =>
+            exploreOption(optFrom, opt.id, sentCommand(m) === "deeper" ? undefined : m),
+        })}
+      >
+        <h2 className="think-section">{opt.title}</h2>
+        <p className="think-option-where quiet">An idea not in the doc yet</p>
+        <div className="think-option-why">
+          <Markdown text={opt.text} />
+        </div>
+        <ThreadList
+          threads={[...chats, optFrom]}
+          onOpen={(id) => {
+            setOptHome(null);
+            setOpen(id);
+          }}
+        />
+      </PanelView>
+    );
+  }
 
   if (thread) {
     const asks = prompts.filter((p) => p.thread === thread.id);
@@ -1560,171 +1711,32 @@ export function Think({
                   {item.status === "completed" || item.status === "failed" ? "" : "…"}
                 </div>
               ) : item.kind === "options" ? (
-                <div key={i} className="think-offers" role="group" aria-label="Options">
-                  {item.several ? (
-                    <p className="think-offers-within quiet">
-                      Parts that can all belong: add any of them, each as its own {part}
-                      {writable && item.added.length < item.options.length ? (
-                        <>
-                          {" · "}
-                          <button
-                            type="button"
-                            className="think-more"
-                            onClick={() => {
-                              for (const o of item.options)
-                                if (!item.added.includes(o.id) && !item.skipped.includes(o.id))
-                                  useOption(thread, o, "subsection", item.heading);
-                            }}
-                          >
-                            Add all
-                          </button>
-                        </>
-                      ) : null}
-                    </p>
-                  ) : item.heading ? (
-                    <p className="think-offers-within quiet">
-                      For <strong>{item.heading}</strong>, under this {part}
-                    </p>
+                // The options are on the map, faint, with Keep · Drop (31.1): here, one line.
+                <p key={i} className="think-offers-line quiet" role="group" aria-label="Options">
+                  {String(item.options.length)} {item.several ? "parts" : "ideas"} on the map
+                  {item.heading ? (
+                    <>
+                      {" "}
+                      for <strong>{item.heading}</strong>
+                    </>
                   ) : null}
-                  {item.within ? (
-                    <p className="think-offers-within quiet">
-                      Within{" "}
-                      {thread.items
-                        .flatMap((x) => (x.kind === "options" ? x.options : []))
-                        .find((o) => o.id === item.within)?.title ?? "an earlier option"}
-                    </p>
-                  ) : null}
-                  {item.options.map((o) =>
-                    // A part skipped: one quiet line, with Undo.
-                    item.several && item.skipped.includes(o.id) && !item.added.includes(o.id) ? (
-                      <p key={o.id} data-option={o.id} className="think-offer-skipped quiet">
-                        Skipped “{o.title}”
-                        {writable ? (
-                          <>
-                            {" · "}
-                            <button
-                              type="button"
-                              className="think-more"
-                              onClick={() => {
-                                skipOption(thread, o.id, false);
-                              }}
-                            >
-                              Undo
-                            </button>
-                          </>
-                        ) : null}
-                      </p>
-                    ) : (
-                      <div
+                  {": "}
+                  {item.options.map((o, n) => {
+                    const kept = item.used === o.id || item.added.includes(o.id);
+                    const dropped = !kept && item.skipped.includes(o.id);
+                    return (
+                      <span
                         key={o.id}
                         data-option={o.id}
-                        className={`think-offer${item.used === o.id || item.added.includes(o.id) ? " used" : item.explored.includes(o.id) ? " explored" : ""}${openOffers.has(o.id) ? "" : " compact"}`}
+                        className={`think-offer-name-inline${kept ? " kept" : dropped ? " dropped" : ""}`}
                       >
-                        <div className="think-offer-head">
-                          {/* One line until its name is clicked: the full text is on its map box too (30.44). */}
-                          <button
-                            type="button"
-                            className="think-offer-name"
-                            aria-expanded={openOffers.has(o.id)}
-                            title={openOffers.has(o.id) ? "Show less" : "Show all"}
-                            onClick={() => {
-                              setOpenOffers((cur) => {
-                                const next = new Set(cur);
-                                if (!next.delete(o.id)) next.add(o.id);
-                                return next;
-                              });
-                            }}
-                          >
-                            {o.title}
-                          </button>
-                          {item.used === o.id || item.added.includes(o.id) ? (
-                            <span className="quiet">
-                              {view === "map" ? "On the map" : "On the page"}
-                            </span>
-                          ) : item.explored.includes(o.id) ? (
-                            <span className="quiet">Explored</span>
-                          ) : null}
-                        </div>
-                        {openOffers.has(o.id) ? (
-                          <OfferText
-                            open
-                            onToggle={() => {
-                              setOpenOffers((cur) => {
-                                const next = new Set(cur);
-                                next.delete(o.id);
-                                return next;
-                              });
-                            }}
-                          >
-                            <Markdown text={o.text} />
-                          </OfferText>
-                        ) : null}
-                        {writable && item.several && !item.added.includes(o.id) ? (
-                          <div className="think-offer-actions">
-                            <button
-                              type="button"
-                              className="think-button primary"
-                              onClick={() => {
-                                useOption(thread, o, "subsection", item.heading);
-                              }}
-                            >
-                              Add
-                            </button>
-                            {item.explored.includes(o.id) ? null : (
-                              <button
-                                type="button"
-                                className="think-more"
-                                onClick={() => {
-                                  exploreOption(thread, o.id);
-                                }}
-                              >
-                                Explore this
-                              </button>
-                            )}
-                            {/* Passed over far more than dismissed: Skip is the × on hover. */}
-                            <button
-                              type="button"
-                              className="think-skip"
-                              aria-label={`Skip ${o.title}`}
-                              title="Skip"
-                              onClick={() => {
-                                skipOption(thread, o.id, true);
-                              }}
-                            >
-                              ×
-                            </button>
-                          </div>
-                        ) : writable &&
-                          !item.several &&
-                          item.used !== o.id &&
-                          !item.added.includes(o.id) ? (
-                          <div className="think-offer-actions">
-                            <button
-                              type="button"
-                              className="think-button primary"
-                              onClick={() => {
-                                useOption(thread, o, "replace", item.heading);
-                              }}
-                            >
-                              {item.used ? "Pick instead" : "Pick"}
-                            </button>
-                            {item.explored.includes(o.id) ? null : (
-                              <button
-                                type="button"
-                                className="think-more"
-                                onClick={() => {
-                                  exploreOption(thread, o.id);
-                                }}
-                              >
-                                Explore this
-                              </button>
-                            )}
-                          </div>
-                        ) : null}
-                      </div>
-                    ),
-                  )}
-                </div>
+                        {n > 0 ? ", " : ""}
+                        {o.title}
+                        {kept ? " ✓" : ""}
+                      </span>
+                    );
+                  })}
+                </p>
               ) : item.kind === "auto-used" ? (
                 // One line per page changed: the reply already says what changed.
                 <ChangeRow
@@ -2208,7 +2220,39 @@ export function Think({
   }
 
   return (
-    <div className={`think think-home${dropOver ? " think-drop" : ""}`} {...dropProps()}>
+    <PanelView
+      rootProps={{ ...dropProps(), className: dropOver ? "think-drop" : "" }}
+      ask={askBox({
+        id: `new:${docPath}#${section.path.join(" › ")}`,
+        draftKey: `new:${space}:${docPath}#${section.path.join(" › ")}`,
+        placeholder: !writable
+          ? "Chats need a folder Anur can write to"
+          : scope?.value === "folder"
+            ? `Ask about everything in ${scope.folderName}…`
+            : scope?.value === "doc" || section.index === 0
+              ? `Ask about ${section.path[0] ?? "this doc"}…`
+              : `Ask about ${section.path.at(-1) ?? `this ${noun}`}…`,
+        chip: scope ? <ScopeChip scope={scope} section={section} disabled={!!branch} /> : null,
+        onSend: (m) => {
+          // A command alone runs on this box, as typed on the map (31.12).
+          const run = sentCommand(m);
+          if (run === "build") {
+            build();
+            return Promise.resolve(true);
+          }
+          if (run === "check") return start("-", "check");
+          if (run === "deeper")
+            return start(
+              `/deeper\nWhat are the narrower ideas inside “${section.path.at(-1) ?? ""}”?`,
+              undefined,
+              undefined,
+              undefined,
+              true,
+            );
+          return start(m);
+        },
+      })}
+    >
       {nameEditing ? (
         <h2
           className="think-section"
@@ -2559,100 +2603,7 @@ export function Think({
           docPath={docPath}
         />
       ) : null}
-      <div className="think-foot">
-        {/* No agent on: only the way to turn one on, below. */}
-        {agentsOn?.length === 0 ? null : notConnected(newAgent)}
-        {error ? <p className="think-error">{error}</p> : null}
-        {features.actions &&
-        agentsOn?.length !== 0 &&
-        writable &&
-        docPath !== FOLDER_DOC &&
-        runsThreads(newAgent) &&
-        !signedOut(newAgent) ? (
-          <div className="think-actions" role="group" aria-label="Actions">
-            <button
-              type="button"
-              className="think-more"
-              title={`${EXECUTE_TIP}, in the mode picked below${buildMode ? ` (${buildMode})` : ""}`}
-              onClick={() => {
-                build();
-              }}
-            >
-              {PURPOSE.build}
-            </button>
-            <button
-              type="button"
-              className="think-more"
-              title={FACT_TIP}
-              onClick={() => {
-                void start("-", "check");
-              }}
-            >
-              {PURPOSE.check}
-            </button>
-          </div>
-        ) : null}
-        {agentsOn?.length === 0 ? (
-          <div className="think-no-agent" role="group" aria-label="No agent">
-            <p>Turn on an agent to ask about this.</p>
-            <button type="button" className="think-button" onClick={openAgents}>
-              Turn on an agent
-            </button>
-          </div>
-        ) : null}
-        {agentsOn?.length === 0
-          ? null
-          : (signedOut(newAgent) ?? (
-              <Composer
-                key={`new:${docPath}#${section.path.join(" › ")}`}
-                draftKey={`new:${space}:${docPath}#${section.path.join(" › ")}`}
-                placeholder={
-                  !writable
-                    ? "Chats need a folder Anur can write to"
-                    : scope?.value === "folder"
-                      ? `Ask about everything in ${scope.folderName}…`
-                      : scope?.value === "doc" || section.index === 0
-                        ? `Ask about ${section.path[0] ?? "this doc"}…`
-                        : `Ask about ${section.path.at(-1) ?? `this ${noun}`}…`
-                }
-                chip={
-                  scope ? <ScopeChip scope={scope} section={section} disabled={!!branch} /> : null
-                }
-                sendLabel="Start chat"
-                {...composerAttach}
-                pickers={
-                  <>
-                    <AgentPicker
-                      value={newAgent}
-                      agents={agentsOn ?? []}
-                      disabled={!writable}
-                      onChange={setNewAgent}
-                    />
-                    {newChoices.map((o) => (
-                      <OptionPicker
-                        key={o.id}
-                        option={o}
-                        // One agent on, so no agent menu: the model menu leads to the others.
-                        onMore={
-                          o.id === "model" && (agentsOn ?? []).length <= 1 ? openAgents : null
-                        }
-                        disabled={!writable}
-                        onChange={(value) => {
-                          setNewChoices((all) =>
-                            all.map((x) => (x.id === o.id ? { ...x, current: value } : x)),
-                          );
-                        }}
-                      />
-                    ))}
-                  </>
-                }
-                busy={false}
-                disabled={!writable || !runsThreads(newAgent)}
-                onSend={(m) => start(m)}
-              />
-            ))}
-      </div>
-    </div>
+    </PanelView>
   );
 }
 

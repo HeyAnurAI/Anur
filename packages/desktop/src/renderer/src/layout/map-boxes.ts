@@ -17,12 +17,25 @@ import type { PreviewView, ThreadItem, ThreadView } from "../../../shared/ipc-co
 
 type ProposedStep = Extract<ThreadItem, { kind: "proposed-action" }>;
 import type { BoxStatus } from "./box-status.ts";
+import { taskService } from "../icons/services/index.tsx";
 import { changeSummary } from "./change-summary.ts";
 import { offsetsOf } from "./map-moves.ts";
 import { lineY } from "./map-lines.ts";
 import { sidesSeen, withNames } from "./map-sides.ts";
 import { actionWaits } from "../regions/action-waits.ts";
 import type { Marks } from "./marks.tsx";
+
+/** Who set an option aside, and when, for its fold's card (31.2): "Dropped by you, 3 Dec". */
+export function foldNote(
+  how: "dropped" | "passed",
+  d: { at: string; by: string | null } | undefined,
+  kept: string | null = null,
+): string {
+  const what = how === "dropped" ? "Dropped" : kept ? `Not picked: “${kept}” kept` : "Not picked";
+  if (!d) return what;
+  const when = new Date(d.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return `${what}, by ${d.by ?? "you"}, ${when}`;
+}
 
 export type Pos = { x: number; y: number };
 export type Box = {
@@ -75,7 +88,12 @@ export type Box = {
   /** For a label naming one of a thread's choices: that choice's heading, shown instead of the thread's title. */
   label?: string;
   /** The chip folding a made choice's other options, and whether it's open. */
-  fold?: { open: boolean; count: number };
+  fold?: {
+    open: boolean;
+    count: number;
+    /** What's folded, for its hover card (31.2): each one's name, why, and who set it aside when. */
+    items?: { title: string; why: string | null; note: string }[];
+  };
   /** The box's second line: what's under it, or what sets it apart. */
   sub?: string;
   /** What happened on a section's box, from its threads (mock 9). */
@@ -139,6 +157,8 @@ let labelProbe: HTMLSpanElement | null = null;
  */
 export const OWNER_ROOM = 22 + 8;
 export const STATUS_ROOM = 16 + 8;
+/** Room for a task's tool icon after its name (31.3). */
+const TOOL_ROOM = 13 + 6 + 8 + 6;
 /** A priority flag, left of a heading's name with its owner and status, with the head's 8px gap. */
 export const LOOK_ROOM = 16 + 8;
 /** A box's link mark, right of its name, with the head's 8px gap. */
@@ -544,7 +564,15 @@ export function mapBoxes({
               kind: "option",
               index: s.index,
               thread: t,
-              fold: { open, count: skipped.length },
+              fold: {
+                open,
+                count: skipped.length,
+                items: skipped.map((o) => ({
+                  title: o.title,
+                  why: o.why ?? null,
+                  note: foldNote("dropped", f.decided?.[o.id]),
+                })),
+              },
               sub: open ? "Hide" : "Show",
               heading: label,
               parent: tid,
@@ -579,7 +607,25 @@ export function mapBoxes({
             kind: "option",
             index: s.index,
             thread: t,
-            fold: { open, count: left.length },
+            fold: {
+              open,
+              count: left.length,
+              items: left.map((o) => {
+                const pick = family.find((x) => x.used);
+                const kept = pick?.options.find((p) => p.id === pick.used);
+                return {
+                  title: o.title,
+                  why: o.why ?? null,
+                  note: family.some((x) => x.skipped.includes(o.id))
+                    ? foldNote("dropped", family.find((x) => x.decided?.[o.id])?.decided?.[o.id])
+                    : foldNote(
+                        "passed",
+                        kept ? pick?.decided?.[kept.id] : undefined,
+                        kept?.title ?? null,
+                      ),
+                };
+              }),
+            },
             sub: open ? "Hide" : "Show",
             heading: label,
             parent: tid,
@@ -601,9 +647,39 @@ export function mapBoxes({
           shown.push(
             ...f.options.filter((o) => exploredIds.has(o.id)).map((o) => ({ o, under: null })),
           );
-        const shownIds = new Set(shown.map((x) => x.o.id));
-        for (const { o, under } of shown)
+        // Dropped while still open (31.1): folded under one chip, with their why, still there to keep.
+        const dropped = new Set(family.flatMap((x) => x.skipped));
+        const open = shown.filter((x) => !dropped.has(x.o.id));
+        const shownIds = new Set(open.map((x) => x.o.id));
+        for (const { o, under } of open)
           optionBox(o, under && shownIds.has(under) ? `o:${under}` : tid);
+        const gone = shown.filter((x) => dropped.has(x.o.id)).map((x) => x.o);
+        if (gone.length > 0) {
+          const fid = `f:${f.options[0]?.id ?? t.id}`;
+          const label = `${String(gone.length)} not picked`;
+          const unfoldedNow = unfolded.has(fid);
+          nodes.push({ id: fid, parent: tid, ...boxSize(label, "") });
+          info.set(fid, {
+            id: fid,
+            kind: "option",
+            index: s.index,
+            thread: t,
+            fold: {
+              open: unfoldedNow,
+              count: gone.length,
+              items: gone.map((o) => ({
+                title: o.title,
+                why: o.why ?? null,
+                note: foldNote("dropped", family.find((x) => x.decided?.[o.id])?.decided?.[o.id]),
+              })),
+            },
+            sub: unfoldedNow ? "Hide" : "Show",
+            heading: label,
+            parent: tid,
+          });
+          if (unfoldedNow)
+            for (const o of gone) optionBox(o, fid, { notPicked: true, skipped: true });
+        }
       }
     }
     // An edit a thread proposed to this section: a dashed box until it's used or set aside.
@@ -762,6 +838,8 @@ export function mapBoxes({
       (m?.owner ? OWNER_ROOM : 0) +
       (m?.priority ? LOOK_ROOM : 0) +
       (m?.status ? STATUS_ROOM : 0) +
+      // A task's tool, after its name (31.3).
+      (m?.status && i.heading && taskService(i.heading) ? TOOL_ROOM : 0) +
       (ran ? STATUS_ROOM : 0);
     markW.set(n.id, extra);
     return { ...n, w: n.w + extra };
