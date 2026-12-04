@@ -1187,6 +1187,9 @@ export function Think({
         text: docText(),
         option,
         ...(ask ? { ask } : {}),
+        agent: newAgent,
+        options: newChoices.map((o) => ({ id: o.id, value: o.current })),
+        ...(attached.length ? { files: attached.map((a) => a.path) } : {}),
       })
       .then((r) => {
         if (r.kind === "refused") {
@@ -1194,6 +1197,7 @@ export function Think({
           return false;
         }
         setThreads((ts) => [...ts.filter((x) => x.id !== r.thread.id), r.thread]);
+        setAttached([]);
         setOptHome(null);
         setOpen(r.thread.id);
         return true;
@@ -1289,6 +1293,29 @@ export function Think({
     );
   };
 
+  /** A new chat's agent, mode and model: the same under a box and under an option. */
+  const newPickers = (
+    <>
+      <AgentPicker
+        value={newAgent}
+        agents={agentsOn ?? []}
+        disabled={!writable}
+        onChange={setNewAgent}
+      />
+      {newChoices.map((o) => (
+        <OptionPicker
+          key={o.id}
+          option={o}
+          // One agent on, so no agent menu: the model menu leads to the others.
+          onMore={o.id === "model" && (agentsOn ?? []).length <= 1 ? openAgents : null}
+          disabled={!writable}
+          onChange={(value) => {
+            setNewChoices((all) => all.map((x) => (x.id === o.id ? { ...x, current: value } : x)));
+          }}
+        />
+      ))}
+    </>
+  );
   // A faint option opened with ⌘-click: what it is, its chats, and a box to ask about it,
   // as a box's own view has (31.12). Asking starts a Deeper chat on it.
   const optFrom = !thread && optHome ? threads.find((t) => t.id === optHome.thread) : undefined;
@@ -1327,16 +1354,24 @@ export function Think({
         />
         <div className="think-foot">
           {error ? <p className="think-error">{error}</p> : null}
-          <Composer
-            key={`option:${opt.id}`}
-            placeholder={`Ask about ${opt.title}…`}
-            sendLabel="Start chat"
-            busy={false}
-            disabled={!writable}
-            onSend={(m) =>
-              exploreOption(optFrom, opt.id, sentCommand(m) === "deeper" ? undefined : m)
-            }
-          />
+          {agentsOn?.length === 0 ? null : notConnected(newAgent)}
+          {agentsOn?.length === 0
+            ? null
+            : (signedOut(newAgent) ?? (
+                <Composer
+                  key={`option:${opt.id}`}
+                  draftKey={`option:${space}:${docPath}#${opt.id}`}
+                  placeholder={`Ask about ${opt.title}…`}
+                  sendLabel="Start chat"
+                  {...composerAttach}
+                  pickers={newPickers}
+                  busy={false}
+                  disabled={!writable || !runsThreads(newAgent)}
+                  onSend={(m) =>
+                    exploreOption(optFrom, opt.id, sentCommand(m) === "deeper" ? undefined : m)
+                  }
+                />
+              ))}
         </div>
       </div>
     );
@@ -2546,32 +2581,7 @@ export function Think({
                 }
                 sendLabel="Start chat"
                 {...composerAttach}
-                pickers={
-                  <>
-                    <AgentPicker
-                      value={newAgent}
-                      agents={agentsOn ?? []}
-                      disabled={!writable}
-                      onChange={setNewAgent}
-                    />
-                    {newChoices.map((o) => (
-                      <OptionPicker
-                        key={o.id}
-                        option={o}
-                        // One agent on, so no agent menu: the model menu leads to the others.
-                        onMore={
-                          o.id === "model" && (agentsOn ?? []).length <= 1 ? openAgents : null
-                        }
-                        disabled={!writable}
-                        onChange={(value) => {
-                          setNewChoices((all) =>
-                            all.map((x) => (x.id === o.id ? { ...x, current: value } : x)),
-                          );
-                        }}
-                      />
-                    ))}
-                  </>
-                }
+                pickers={newPickers}
                 busy={false}
                 disabled={!writable || !runsThreads(newAgent)}
                 onSend={(m) => {

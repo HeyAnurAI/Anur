@@ -1665,6 +1665,13 @@ export const ipcContract = {
         option: z.string().max(100),
         /** A question about the option, asked in the panel. */
         ask: z.string().max(20000).optional(),
+        /** As a new thread's: the agent, its mode and model, and files attached. */
+        agent: AgentIdSchema.optional(),
+        options: z
+          .array(z.object({ id: z.string().max(100), value: z.string().max(200) }))
+          .max(10)
+          .optional(),
+        files: z.array(z.string().max(4096)).max(50).optional(),
       })
       .strict(),
     response: z.discriminatedUnion("kind", [

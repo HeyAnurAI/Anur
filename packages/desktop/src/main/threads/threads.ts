@@ -3041,6 +3041,12 @@ export class Threads {
     option: string,
     /** What the person asked about it, from the panel (31.12); else plain Deeper. */
     ask?: string,
+    /** As a new thread's, from the panel: the agent, its mode and model, files attached. */
+    pick: {
+      agent?: AgentId | undefined;
+      options?: { id: string; value: string }[] | undefined;
+      files?: readonly string[] | undefined;
+    } = {},
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     const at = await this.d.locate(rel, text);
     if (!at) return { kind: "refused", reason: "Resolve the doc's merge conflict first." };
@@ -3095,11 +3101,11 @@ export class Threads {
       text,
       { index, path },
       message,
+      pick.agent,
+      pick.options ?? [],
       undefined,
-      [],
       undefined,
-      undefined,
-      [],
+      pick.files ?? [],
       {
         thread,
         option,
