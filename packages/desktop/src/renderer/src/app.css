@@ -3252,7 +3252,8 @@ body.resizing * {
 .map .map-pop.below {
   right: auto;
   left: 0;
-  transform: none;
+  /* Slid in sideways, as a bar beside a thing is, to stay inside the map. */
+  transform: translateX(var(--pop-shift, 0));
 }
 
 .map .map-pop.above {

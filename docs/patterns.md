@@ -153,6 +153,14 @@ Who gets Anur: approval emails the app's downloads and a link into the map on th
 
 - A line of text with "-" under it is a heading in Markdown (setext), and the outline reads setext headings, so it becomes a section and a box. Typing "-" or "- " on the line under text puts a blank line in first, so it starts a bullet instead (`editor/bullet-under-text.ts`, in every editor through `markdownEditing`). Found 2026-11-24: Duy typed "- " under his text in a box's card and the text turned into a big heading.
 
+## Layout checks
+
+`pnpm check:ui` builds the app and opens it on `evals/ui/fixture/`, a real Anur folder with its chats already made (ideas, planned tasks, kept tasks in every status, a check), at a wide and a narrow window. It measures what a CSS or placement change can break elsewhere without a test failing: hover cards whole on the map, Keep · Drop and the `/` list inside the map, a chat's title not squeezed (with the Style tab on and off), ideas and tasks told apart, kept tasks' status colours. No agent runs, so it costs nothing and takes a few minutes; it runs on your Mac, not in CI.
+
+- Run it after a change to `app.css`, the map's or the panel's layout, or anything under `layout/` that places things.
+- A layout bug, when fixed, gets a check here in the same PR, measured as a person would see it.
+- The fixture is made by running /deeper, /plan and /check on `Launch.md` in Anur Dev; remake it if the folder format changes, with names and home paths replaced.
+
 ## Git and PRs
 
 - Never commit to `main`. Work on a branch such as `task/3.12-mcp`, open a PR, wait for CI (`gh pr checks <number> --watch`), and squash-merge it once every check is green (`gh pr merge <number> --squash`). GitHub blocks nothing here (a private repo on the free plan has no branch rules), so it refuses auto-merge and lets a PR merge while CI is running or red: check first.

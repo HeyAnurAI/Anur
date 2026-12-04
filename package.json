@@ -27,6 +27,7 @@
     "eval:context-bench": "node evals/context-bench/run.ts",
     "eval:carry": "node evals/carry/start.mjs",
     "eval:app": "node evals/app/run.ts",
+    "check:ui": "pnpm --filter @anur/desktop build && node evals/ui/run.ts",
     "plugins:feed": "node scripts/plugins.mjs feed",
     "plugins:check": "node scripts/plugins.mjs check",
     "plugins:publish": "node scripts/plugins.mjs publish",
