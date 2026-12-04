@@ -1847,7 +1847,12 @@ export function MapView({
       (b.kind === "thread" || b.kind === "option" || b.kind === "edit" || b.kind === "action") &&
       b.thread
     ) {
-      const thread = b.thread;
+      // A choice gone deeper opens its own chat, the one about it; else the chat it came from.
+      const deeper =
+        b.kind === "option"
+          ? boxes.find((x) => x.kind === "thread" && x.parent === b.id && x.thread)?.thread
+          : undefined;
+      const thread = deeper ?? b.thread;
       const open = () => {
         picked.current = b.kind === "thread" ? thread.id : null;
         // The thread's own section, wherever this box hangs: a choice under its
@@ -1861,7 +1866,7 @@ export function MapView({
           new CustomEvent("anur:open-thread", { detail: { thread: thread.id } }),
         );
         // An option or a step: its card in the thread, once the thread has drawn.
-        const option = b.kind === "option" ? b.option?.id : undefined;
+        const option = b.kind === "option" && !deeper ? b.option?.id : undefined;
         const action = b.kind === "action" ? b.act?.proposal?.action : undefined;
         if (option || action)
           window.setTimeout(() => {
