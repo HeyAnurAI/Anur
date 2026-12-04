@@ -3234,7 +3234,7 @@ body.resizing * {
   right: auto;
   bottom: auto;
   left: calc(100% + var(--pop-gap, 10px));
-  transform: translateY(-50%);
+  transform: translate(var(--pop-shift, 0), -50%);
 }
 
 .map .map-pop.beside.left {
@@ -3245,7 +3245,7 @@ body.resizing * {
 .map .map-pop.beside.low {
   top: auto;
   bottom: 0;
-  transform: none;
+  transform: translateX(var(--pop-shift, 0));
 }
 
 .map .map-pop.above,

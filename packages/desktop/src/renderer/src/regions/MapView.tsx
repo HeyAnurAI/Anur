@@ -2417,7 +2417,7 @@ export function MapView({
     };
   };
   /** Where a pop-up on this thing opens, by the one rule (layout/map-popover.ts). */
-  const placeOf = (b: Box, need = 60, wide = need > 100 ? 340 : 200): PopPlace =>
+  const placeOf = (b: Box, need = 60, wide = need > 100 ? 340 : 150): PopPlace =>
     popPlace({
       side: b.side === -1 ? -1 : b.side === 0 ? 0 : 1,
       nothingPast: barBeside(b),
@@ -2425,10 +2425,10 @@ export function MapView({
       bottom: (b.y + b.h / 2) * v.z + v.y,
       height: host.current?.clientHeight ?? 800,
       need,
-      // Room beside it before the map's edge, where the chat panel starts (the `/` list is wider).
+      // Room beside it before the map's edge, where the chat panel starts: for the tall `/` list.
       outer: (b.side === -1 ? b.x - b.w / 2 : b.x + b.w / 2) * v.z + v.x,
       width: host.current?.clientWidth ?? 1200,
-      wide,
+      wide: wide * v.z,
     });
 
   /** A task not done yet has Execute and Done: shown on hover, as a choice's Keep · Drop is. */
