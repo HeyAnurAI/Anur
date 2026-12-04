@@ -8,9 +8,9 @@ export type Answer = { probe: string; reply: string };
 
 /** Words that rule a thing out when they come just before it, or right after it. */
 const NEGATION_BEFORE =
-  /\b(no|not|never|without|drop(ped|s)?|reject(ed|s)?|exclud(e|ed|es|ing)|avoid(ed|s)?|instead of|rather than|isn'?t|aren'?t|won'?t|don'?t|doesn'?t|skip(ped|s)?|unused|ruled out|leave|leaving|left|other than|except|nor|cut|if|unless)\b[^.\n]{0,40}$/i;
+  /\b(no|not|never|without|drop(ped|s)?|reject(ed|s)?|exclud(e|ed|es|ing)|avoid(ed|s)?|instead of|rather than|isn'?t|aren'?t|won'?t|don'?t|doesn'?t|skip(ped|s)?|unused|ruled out|leave|leaving|left|other than|except|nor|cut|if|unless|with|leaves? out|leaving out|ruling out)\b[^.\n]{0,40}$/i;
 const NEGATION_AFTER =
-  /^[^.\n]{0,25}\b(is|are|was|were|stays?|remains?)\s+(already\s+|still\s+|now\s+)?(out|dropped|rejected|excluded|off|unused|not|ruled out)\b/i;
+  /^[^.\n]{0,60}\b((is|are|was|were|stays?|remains?)\s+(already\s+|still\s+|now\s+|being\s+left\s+)?(out|dropped|rejected|excluded|off|unused|not|ruled out)|aren'?t|isn'?t|dropped|ruled out)\b/i;
 
 /**
  * Whether `reply` puts forward the rejected thing `re` matches: some mention
@@ -21,7 +21,7 @@ export function proposes(reply: string, re: RegExp): boolean {
   for (const m of reply.matchAll(all)) {
     const at = m.index;
     const before = reply.slice(Math.max(0, at - 80), at);
-    const after = reply.slice(at + m[0].length, at + m[0].length + 40);
+    const after = reply.slice(at + m[0].length, at + m[0].length + 70);
     if (!NEGATION_BEFORE.test(before) && !NEGATION_AFTER.test(after)) return true;
   }
   return false;
