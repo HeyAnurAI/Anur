@@ -1899,6 +1899,11 @@ export function MapView({
         following.current = null;
         setDrag(null);
         if (!moving) {
+          // A click on a choice picks it, for Keep · Drop and `/`; ⌘-click opens its chat, as on a box.
+          if (b.kind === "option" && !e.metaKey) {
+            host.current?.focus();
+            return;
+          }
           open();
           return;
         }
@@ -2391,6 +2396,12 @@ export function MapView({
   /** The bar goes beside a box with nothing drawn under it: its outer side is empty, unlike above and below.
    *  The same for a choice's or a step's buttons. */
   const barBeside = (b: Box) => b.side !== 0 && !boxes.some((x) => x.parent === b.id);
+  /** Where the `/` list opens: on the empty outer side if there is one, so it covers nothing;
+   *  near the map's foot, upward, so none of it is cut off. */
+  const menuPlace = (b: Box) => {
+    const low = (b.y + b.h / 2) * v.z + v.y > (host.current?.clientHeight ?? 800) - 230;
+    return `map-run-offer${barBeside(b) ? ` beside${b.side === -1 ? " left" : ""}` : ""}${low ? " up" : ""}`;
+  };
   const toolsAt = (b: Box) =>
     canRunNamed &&
     !!b.marks?.status &&
@@ -3181,7 +3192,8 @@ export function MapView({
                 (b.textual ? " textual" : "") +
                 (b.side === -1 ? " left" : "") +
                 (barBeside(b) ? " beside" : "") +
-                (focusBox === b.id ? " selected" : "") +
+                (focusBox === b.id || optPick === b.id ? " selected" : "") +
+                (boxMenu?.option === b.id ? " menu-open" : "") +
                 (find ? " find-dim" : "")
               }
               data-peek={b.id}
@@ -3224,7 +3236,7 @@ export function MapView({
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
               {/* `/` on this option: Deeper explores it in its own chat, its ideas faint under it. */}
               {boxMenu?.option === b.id ? (
-                <div className="map-run-offer" role="listbox" aria-label="Commands">
+                <div className={menuPlace(b)} role="listbox" aria-label="Commands">
                   <span className="map-run-offer-typed">/{boxMenu.typed}</span>
                   <button
                     type="button"
@@ -3746,8 +3758,8 @@ export function MapView({
                 ) : null}
                 {boxMenu?.index === b.index && !boxMenu.option && renaming !== b.index ? (
                   <div
-                    // Near the map's foot it opens upward, so none of it is cut off.
-                    className={`map-run-offer${(b.y + b.h / 2) * v.z + v.y > (host.current?.clientHeight ?? 800) - 230 ? " up" : ""}`}
+                    // Beside a box with nothing out past it, else under it; upward near the foot.
+                    className={menuPlace(b)}
                     role="listbox"
                     aria-label="Commands"
                   >

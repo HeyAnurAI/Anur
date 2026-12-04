@@ -3221,6 +3221,32 @@ body.resizing * {
   margin: 0 0 6px;
 }
 
+/* Beside a box or a choice with nothing out past it: on that empty side, level with its top. */
+.map-run-offer.beside {
+  top: 0;
+  left: calc(100% + 10px);
+  margin: 0;
+}
+
+.map-run-offer.beside.left {
+  right: calc(100% + 10px);
+  left: auto;
+}
+
+.map-run-offer.beside.up {
+  top: auto;
+  bottom: 0;
+}
+
+/* A choice whose list is open sits over its neighbours, and its Keep · Drop gives way. */
+.map-option.menu-open {
+  z-index: 30;
+}
+
+.map .map-option.menu-open > .map-acts {
+  display: none;
+}
+
 /* What's typed after the slash, at the list's head, as the command it narrows to. */
 .map-run-offer-typed {
   padding: 2px 10px 4px;
