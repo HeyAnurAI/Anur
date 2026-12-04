@@ -858,6 +858,25 @@ export function Page({
       .then(({ entry }) => {
         if (entry) restore(entry);
       });
+    // A run set its box's status (31.6): written into its heading here, as a status
+    // set on the map is, so the page's text and the file never disagree on it.
+    const offStatus = anur.on("map:set-status", ({ path: at, section, status }) => {
+      if (at !== doc.path || closed) return;
+      const s = sectionsOf(editor.state, fileName).sections.find(
+        (x, i) =>
+          i > 0 && x.path.length === section.length && x.path.every((n, k) => n === section[k]),
+      );
+      const edit = s ? marksEdit(editor.state.doc.toString(), s, { status }) : null;
+      if (!edit) return;
+      // The run's, not the person's: ⌘Z doesn't take it back.
+      editor.dispatch({
+        changes: edit,
+        annotations: Transaction.addToHistory.of(false),
+        userEvent: "input.marks",
+      });
+      loadMarks();
+      window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: doc.path } }));
+    });
     const offOutside = anur.on("doc:changed", (change) => {
       if (change.path !== doc.path) return;
       if (change.kind === "changed") fold(change.text, change.hash);
@@ -925,6 +944,7 @@ export function Page({
       offReplace();
       offRelink();
       offOutside();
+      offStatus();
       clearTimeout(sectionsTimer);
       clearTimeout(noticeTimer);
       clearInterval(journalTimer);

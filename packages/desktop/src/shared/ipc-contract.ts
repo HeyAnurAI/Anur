@@ -2198,6 +2198,16 @@ export const ipcEvents = {
   "preview:changed": z.object({ path: z.string() }),
   /** A doc's map marks changed outside the window, as when an agent set a status. */
   "map:marks-changed": z.object({ path: z.string() }),
+  /**
+   * A run set its box's status (31.6) while the doc is open: the page writes it
+   * into the heading, as a status set on the map, so it never clashes with the
+   * page's own unsaved text on disk.
+   */
+  "map:set-status": z.object({
+    path: z.string(),
+    section: z.array(z.string()),
+    status: SectionStatus.nullable(),
+  }),
   /** A thread changed: all of it, or a reply arriving piece by piece. */
   "thread:event": z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("thread"), path: z.string(), thread: ThreadView }),

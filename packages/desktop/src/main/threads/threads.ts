@@ -192,6 +192,11 @@ export type ThreadDeps = {
   previewsChanged: (rel: string) => void;
   /** A doc's map marks changed here (an Execute set its box's status), so the map reads them again. */
   marksChanged?: (rel: string, people?: boolean) => void;
+  /**
+   * A run's status for a box, handed to a window that has the doc open, which
+   * writes it into its page (31.6); false when none has it, and Anur writes the file.
+   */
+  statusToPage?: (rel: string, section: string[], status: SectionStatus | null) => boolean;
   /** The agent new threads run on, from settings. */
   defaultAgent: () => AgentId;
   /** Anur's MCP tools: the socket they reach Anur over, and the server program the agent runs (3.12). */
@@ -3208,6 +3213,24 @@ export class Threads {
   }
 
   /**
+   * A run's status on its box: through the open page when there is one, so
+   * the page's unsaved text and the file never disagree; else into the file.
+   */
+  private async setRunStatus(
+    rel: string,
+    text: string,
+    section: SectionId,
+    status: SectionStatus | null,
+  ): Promise<void> {
+    const at = await this.d.locate(rel, text);
+    const index = at ? at.ids.indexOf(section) : -1;
+    const path = index > 0 ? at?.tree.sections[index]?.path : undefined;
+    if (path && this.d.statusToPage?.(rel, path, status)) return;
+    if (await this.writeMarks(rel, [{ id: section, patch: { status } }]))
+      this.d.marksChanged?.(rel);
+  }
+
+  /**
    * An Execute sets its box's status, the field a person sets by hand: In progress
    * while it works, Done once it and the box's other steps are done, Blocked if
    * it failed. Fact-checks and plain threads leave it alone.
@@ -3243,8 +3266,7 @@ export class Threads {
               : reported.kind === "nothing"
                 ? before
                 : "in_progress";
-        const r = await this.writeMarks(rel, [{ id: begun.section, patch: { status: next } }]);
-        if (r) this.d.marksChanged?.(rel);
+        await this.setRunStatus(rel, text, begun.section, next);
         return;
       }
       if (phase === "end") {
@@ -3269,8 +3291,7 @@ export class Threads {
         }
       }
       if (!status) return;
-      if (await this.writeMarks(rel, [{ id: begun.section, patch: { status } }]))
-        this.d.marksChanged?.(rel);
+      await this.setRunStatus(rel, text, begun.section, status);
     } catch (e: unknown) {
       console.error("Anur couldn't set the box's status for its Execute:", e);
     }

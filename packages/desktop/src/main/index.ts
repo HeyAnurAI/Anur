@@ -1056,6 +1056,15 @@ function threadsFor(folder: FolderState): Threads | null {
             send(win, "preview:changed", { path: rel });
         }
       },
+      statusToPage: (rel, section, status) => {
+        let shown = false;
+        for (const [id, win] of windows) {
+          if (folders.current(id)?.path !== folder.path || shownDoc.get(id) !== rel) continue;
+          send(win, "map:set-status", { path: rel, section, status });
+          shown = true;
+        }
+        return shown;
+      },
       marksChanged: (rel, people) => {
         for (const [id, win] of windows) {
           if (folders.current(id)?.path !== folder.path) continue;
