@@ -44,6 +44,8 @@ import {
 } from "../layout/marks.tsx";
 import { OwnerPicker } from "./OwnerPicker.tsx";
 import { choiceActs } from "../layout/map-acts.ts";
+import { popPlace, type PopPlace } from "../layout/map-popover.ts";
+import { MapPopover } from "./MapPopover.tsx";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import {
@@ -2429,18 +2431,17 @@ export function MapView({
       on.option ? r === "deeper" : task ? r !== "deeper" : true,
     );
   };
-  /** Where the `/` list opens, by the one rule for the map's pop-ups (Design - Smart Map):
-   *  on the empty outer side if there is one, else above; flipped near the map's edge. */
-  const menuPlace = (b: Box) => {
-    const top = (b.y - b.h / 2) * v.z + v.y;
-    const bottom = (b.y + b.h / 2) * v.z + v.y;
-    const room = 230;
-    if (barBeside(b)) {
-      const low = bottom > (host.current?.clientHeight ?? 800) - room;
-      return `map-run-offer beside${b.side === -1 ? " left" : ""}${low ? " up" : ""}`;
-    }
-    return top < room ? "map-run-offer" : "map-run-offer up";
-  };
+  /** Where a pop-up on this thing opens, by the one rule (layout/map-popover.ts). */
+  const placeOf = (b: Box, need = 60): PopPlace =>
+    popPlace({
+      side: b.side === -1 ? -1 : b.side === 0 ? 0 : 1,
+      nothingPast: barBeside(b),
+      top: (b.y - b.h / 2) * v.z + v.y,
+      bottom: (b.y + b.h / 2) * v.z + v.y,
+      height: host.current?.clientHeight ?? 800,
+      need,
+    });
+
   const toolsAt = (b: Box) =>
     canRunNamed &&
     !!b.marks?.status &&
@@ -3199,6 +3200,7 @@ export function MapView({
               </div>
               {writable && b.skipped ? (
                 <MapActs
+                  place={placeOf(b)}
                   acts={[
                     {
                       label: "Put back",
@@ -3210,7 +3212,7 @@ export function MapView({
                   ]}
                 />
               ) : writable ? (
-                <StepActs b={b} docPath={docPath} docText={docText} />
+                <StepActs b={b} docPath={docPath} docText={docText} place={placeOf(b)} />
               ) : null}
             </div>
           ) : (b.kind === "option" || b.kind === "edit") && b.option ? (
@@ -3267,7 +3269,12 @@ export function MapView({
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
               {/* `/` on this option: Deeper explores it in its own chat, its ideas faint under it. */}
               {boxMenu?.option === b.id ? (
-                <div className={menuPlace(b)} role="listbox" aria-label="Commands">
+                <MapPopover
+                  place={placeOf(b, 230)}
+                  kind="map-run-offer"
+                  role="listbox"
+                  label="Commands"
+                >
                   <span className="map-run-offer-typed">/{boxMenu.typed}</span>
                   <button
                     type="button"
@@ -3291,7 +3298,7 @@ export function MapView({
                       Narrower ideas inside this one, in its own chat, faint under it
                     </span>
                   </button>
-                </div>
+                </MapPopover>
               ) : null}
               <div className="map-box-head">
                 {b.exploring ? (
@@ -3326,6 +3333,7 @@ export function MapView({
                 const acts = b.kind === "option" && writable && b.thread ? choiceActs(b) : null;
                 return acts ? (
                   <MapActs
+                    place={placeOf(b)}
                     acts={[
                       {
                         label: acts.keep,
@@ -3453,10 +3461,12 @@ export function MapView({
                   a box with nothing under it, on its outer side, so no neighbour is covered.
                   Execute and Fact-check are typed now, as /execute and /check (31.12). */}
               {toolsAt(b) ? (
-                <div
-                  className={`map-box-tools${barBeside(b) ? ` beside ${b.side === -1 ? "left" : "right"}` : ""}`}
+                <MapPopover
+                  place={placeOf(b)}
+                  kind="map-box-tools"
+                  gap={30}
                   role="toolbar"
-                  aria-label="Run on this box"
+                  label="Run on this box"
                 >
                   {/* A task not done yet: Done sets ✅, ⌘Z takes it back (31.3). */}
                   {b.marks?.status &&
@@ -3479,7 +3489,7 @@ export function MapView({
                       Done
                     </button>
                   ) : null}
-                </div>
+                </MapPopover>
               ) : null}
               {/* A new line holding only a command: where Return runs it (31.5). */}
               {renaming === b.index &&
@@ -3788,11 +3798,11 @@ export function MapView({
                   </button>
                 ) : null}
                 {boxMenu?.index === b.index && !boxMenu.option && renaming !== b.index ? (
-                  <div
-                    // Beside a box with nothing out past it, else under it; upward near the foot.
-                    className={menuPlace(b)}
+                  <MapPopover
+                    place={placeOf(b, 230)}
+                    kind="map-run-offer"
                     role="listbox"
-                    aria-label="Commands"
+                    label="Commands"
                   >
                     <span className="map-run-offer-typed">/{boxMenu.typed}</span>
                     {runsFor(boxMenu.typed, boxMenu).map((run, i, all) => {
@@ -3824,10 +3834,15 @@ export function MapView({
                         </button>
                       );
                     })}
-                  </div>
+                  </MapPopover>
                 ) : null}
                 {renaming === b.index && runOffer.length > 0 ? (
-                  <div className="map-run-offer" role="listbox" aria-label="Commands">
+                  <MapPopover
+                    place={placeOf(b, 230)}
+                    kind="map-run-offer"
+                    role="listbox"
+                    label="Commands"
+                  >
                     {runOffer.map((run) => (
                       <button
                         key={run}
@@ -3850,7 +3865,7 @@ export function MapView({
                         <span className="map-run-offer-detail">{COMMAND[run].tip}</span>
                       </button>
                     ))}
-                  </div>
+                  </MapPopover>
                 ) : null}
                 {renaming === b.index ? null : (
                   <>
@@ -4794,25 +4809,35 @@ function runSays(run: NonNullable<Box["run"]>): string {
 }
 
 /** A step's buttons on hover: Execute and Skip while planned; Stop, Approve or Retry once run. */
-function StepActs({ b, docPath, docText }: { b: Box; docPath: string; docText: () => string }) {
+function StepActs({
+  b,
+  docPath,
+  docText,
+  place,
+}: {
+  b: Box;
+  docPath: string;
+  docText: () => string;
+  place: PopPlace;
+}) {
   const queue = usePlanQueue();
   const act = b.act;
   const proposal = act?.proposal;
   if (!act || !b.thread || act.state === "done") return null;
   if (act.state !== "planned")
     return (
-      <div className="map-acts" role="group">
+      <MapPopover place={place} kind="map-acts" role="group">
         <ActionControl act={act} thread={b.thread} docPath={docPath} docText={docText} />
-      </div>
+      </MapPopover>
     );
   const now = proposal ? stepNow(queue, proposal, act.waits ?? null) : null;
   if (now?.kind === "next")
     return (
-      <div className="map-acts" role="group">
+      <MapPopover place={place} kind="map-acts" role="group">
         <span className="map-action-waits" title="Runs when the one before is done">
           Next
         </span>
-      </div>
+      </MapPopover>
     );
   const skip = () => {
     if (!proposal) return;
@@ -4827,7 +4852,7 @@ function StepActs({ b, docPath, docText }: { b: Box; docPath: string; docText: (
   // Can't run yet (a pick to make first): it says why, and can still be skipped.
   if (now?.kind === "waits")
     return (
-      <div className="map-acts" role="group">
+      <MapPopover place={place} kind="map-acts" role="group">
         <span className="map-action-waits" title={now.why}>
           Waits
         </span>
@@ -4844,10 +4869,11 @@ function StepActs({ b, docPath, docText }: { b: Box; docPath: string; docText: (
         >
           Skip
         </button>
-      </div>
+      </MapPopover>
     );
   return (
     <MapActs
+      place={place}
       acts={[
         {
           label: PURPOSE.build,
@@ -4965,11 +4991,13 @@ function useSays(b: Box): string {
  */
 function MapActs({
   acts,
+  place,
 }: {
   acts: readonly { label: string; title?: string; primary?: boolean; run: () => void }[];
+  place: PopPlace;
 }) {
   return (
-    <div className="map-acts" role="group">
+    <MapPopover place={place} kind="map-acts" role="group">
       {acts.map((a) => (
         <button
           key={a.label}
@@ -4987,6 +5015,6 @@ function MapActs({
           {a.label}
         </button>
       ))}
-    </div>
+    </MapPopover>
   );
 }

@@ -3179,15 +3179,10 @@ body.resizing * {
 
 /* "/" typed in a box's name: the commands, under the box, the first one picked by Enter or Tab. */
 .map-run-offer {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  z-index: 30;
   display: flex;
   flex-direction: column;
   width: max-content;
   max-width: 320px;
-  margin-top: 6px;
   padding: 4px;
   border: 1px solid var(--rule);
   border-radius: 10px;
@@ -3215,27 +3210,88 @@ body.resizing * {
   background: var(--hover);
 }
 
-.map-run-offer.up {
-  top: auto;
-  bottom: 100%;
-  margin: 0 0 6px;
-}
-
-/* Beside a box or a choice with nothing out past it: on that empty side, level with its top. */
-.map-run-offer.beside {
-  top: 0;
-  left: calc(100% + 10px);
+/*
+ * Where every pop-up on the map opens, by one rule (layout/map-popover.ts):
+ * beside a thing with nothing past it, else above; flipped near the window's edge.
+ */
+.map .map-pop {
+  position: absolute;
+  z-index: 30;
   margin: 0;
 }
 
-.map-run-offer.beside.left {
-  right: calc(100% + 10px);
+.map .map-pop.beside {
+  top: 50%;
+  right: auto;
+  bottom: auto;
+  left: calc(100% + var(--pop-gap, 10px));
+  transform: translateY(-50%);
+}
+
+.map .map-pop.beside.left {
+  right: calc(100% + var(--pop-gap, 10px));
   left: auto;
 }
 
-.map-run-offer.beside.up {
+.map .map-pop.beside.low {
   top: auto;
   bottom: 0;
+  transform: none;
+}
+
+.map .map-pop.above,
+.map .map-pop.below {
+  right: auto;
+  left: 0;
+  transform: none;
+}
+
+.map .map-pop.above {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.map .map-pop.below {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+
+.map .map-pop.above.left,
+.map .map-pop.below.left {
+  right: 0;
+  left: auto;
+}
+
+/* The gap between a thing and its pop-up stays hovered, so the pop-up can be reached. */
+.map .map-pop::after {
+  position: absolute;
+  content: "";
+}
+
+.map .map-pop.beside::after {
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  width: calc(var(--pop-gap, 10px) + 2px);
+}
+
+.map .map-pop.beside.left::after {
+  right: auto;
+  left: 100%;
+}
+
+.map .map-pop.above::after {
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 8px;
+}
+
+.map .map-pop.below::after {
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 8px;
 }
 
 /* A choice whose list is open sits over its neighbours, and its Keep · Drop gives way. */
@@ -7408,10 +7464,6 @@ body.resizing-rows * {
  * its Execute and Fact-check are in its chat.
  */
 .map-acts {
-  position: absolute;
-  top: 0;
-  left: 12px;
-  z-index: 3;
   display: none;
   gap: 4px;
   padding: 3px;
@@ -7419,7 +7471,6 @@ body.resizing-rows * {
   border-radius: 8px;
   background: var(--sheet);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 12%, transparent);
-  transform: translateY(-60%);
 }
 
 .map-option:hover > .map-acts,
@@ -7427,39 +7478,16 @@ body.resizing-rows * {
   display: flex;
 }
 
-/* A section's box, clicked: Execute and Fact-check float above it with room between, as Miro's toolbar does. */
+/* A task's box, clicked: Done floats by it (where: MapPopover). */
 .map-box-tools {
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  z-index: 3;
   display: flex;
   gap: 4px;
-  margin-bottom: 10px;
   padding: 4px;
   border: 1px solid var(--rule);
   border-radius: 10px;
   background: var(--sheet);
   box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 14%, transparent);
-  transform: translateX(-50%);
   cursor: default;
-}
-
-/* Beside a box with nothing under it, past its +, level with it (docs/ux.md). */
-.map-box-tools.beside {
-  top: 50%;
-  bottom: auto;
-  margin: 0;
-  transform: translateY(-50%);
-}
-
-.map-box-tools.beside.right {
-  left: calc(100% + 30px);
-}
-
-.map-box-tools.beside.left {
-  right: calc(100% + 30px);
-  left: auto;
 }
 
 .map-act {
@@ -7773,56 +7801,6 @@ body.resizing-rows * {
 .map-run .map-option-spin {
   align-self: center;
   margin: 0;
-}
-
-.map-option.textual > .map-acts {
-  left: 0;
-  transform: translateY(calc(-100% - 4px));
-}
-
-.map-option.textual.left > .map-acts {
-  right: 0;
-  left: auto;
-}
-
-.map-option.textual > .map-acts::after {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  left: 0;
-  height: 8px;
-  content: "";
-}
-
-/* A choice or a step with nothing under it: its buttons on its outer side,
-   level with it, as a section's Execute bar (docs/ux.md). */
-.map-option.beside > .map-acts {
-  top: 50%;
-  right: auto;
-  left: calc(100% + 10px);
-  transform: translateY(-50%);
-}
-
-.map-option.beside.left > .map-acts {
-  right: calc(100% + 10px);
-  left: auto;
-}
-
-/* The gap to the buttons stays hovered. */
-.map-option.beside > .map-acts::after {
-  position: absolute;
-  top: 0;
-  right: 100%;
-  bottom: 0;
-  left: auto;
-  width: 12px;
-  height: auto;
-  content: "";
-}
-
-.map-option.beside.left > .map-acts::after {
-  right: auto;
-  left: 100%;
 }
 
 /* Map marks: a heading's owner, status and priority, all left of its name, as EdrawMind sets them. */
