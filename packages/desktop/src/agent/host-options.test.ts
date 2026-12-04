@@ -39,3 +39,33 @@ describe("an agent's session choices", () => {
     expect(mode?.choices).toHaveLength(2);
   });
 });
+
+describe("an agent's effort", () => {
+  it("is offered beside its model, as Claude Code offers it", () => {
+    const options = optionsOf([
+      {
+        type: "select",
+        id: "model",
+        name: "Model",
+        category: "model",
+        currentValue: "default",
+        options: [{ value: "default", name: "Default (recommended)" }],
+      },
+      {
+        type: "select",
+        id: "effort",
+        name: "Effort",
+        category: "thought_level",
+        currentValue: "default",
+        options: [
+          { value: "default", name: "Default" },
+          { value: "low", name: "Low" },
+          { value: "max", name: "Max" },
+        ],
+      },
+      { type: "boolean", id: "fast", name: "Fast mode", category: "other", currentValue: false },
+    ]);
+    expect(options.map((o) => o.id)).toEqual(["model", "effort"]);
+    expect(options[1]?.choices.map((c) => c.name)).toEqual(["Default effort", "Low", "Max"]);
+  });
+});

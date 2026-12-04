@@ -119,6 +119,8 @@ const MAP_MAX = 500_000;
 export const MODES = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"] as const;
 export const Mode = z.enum(MODES);
 export type Mode = z.infer<typeof Mode>;
+/** An effort level, as Claude Code's `--effort` names it: low, medium, high, xhigh, max. */
+export const Effort = z.string().regex(/^[a-z]{1,20}$/);
 /** The permission tool's name as Claude Code is given it. */
 export const PERMISSION_TOOL = "mcp__map__ask_permission";
 
@@ -145,6 +147,8 @@ export const ToHelper = z.discriminatedUnion("type", [
       .string()
       .regex(/^[a-z0-9.[\]-]{1,60}$/i)
       .nullable(),
+    /** The effort picked there, as `--effort` names it; null or left out for the person's own. */
+    effort: Effort.nullable().optional(),
   }),
   z.object({ type: z.literal("stop"), turn: z.uuid() }),
   z.object({ type: z.literal("check-agent") }),
@@ -172,7 +176,15 @@ export const AgentInfo = z.object({
   install: z.url(),
   /** Its own models, by its own names, when ready: the page's model menu. */
   models: z
-    .array(z.object({ value: z.string(), name: z.string(), description: z.string() }))
+    .array(
+      z.object({
+        value: z.string(),
+        name: z.string(),
+        description: z.string(),
+        /** Its effort levels, lowest first; left out for a model with none. */
+        efforts: z.array(z.string()).optional(),
+      }),
+    )
     .optional(),
   /** The mode it starts in by its own settings: a new chat's, until one is picked. */
   mode: Mode.optional(),

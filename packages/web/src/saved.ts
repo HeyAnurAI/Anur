@@ -33,8 +33,8 @@ export type Thread = {
   items: Item[];
   /** What each turn sent the agent, by turn, when Anur wrote more than shows. */
   sent?: Record<string, string>;
-  /** The mode and model picked for it under the Ask box (32.5). */
-  picks?: { mode: Mode; model: string | null };
+  /** The mode, model and effort picked for it under the Ask box (32.5); no effort is its own. */
+  picks?: { mode: Mode; model: string | null; effort?: string | null };
   /** How its last run ended, as reported; and how its last turn ended. */
   outcome?: Outcome | null;
   ended?: { turn: string; how: "done" | "stopped" | "error" } | null;

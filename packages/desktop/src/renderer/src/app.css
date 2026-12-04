@@ -7506,7 +7506,21 @@ body.resizing-rows * {
   display: flex;
 }
 
-/* A task's box, clicked: Done floats by it (where: MapPopover). */
+/* A task's box, hovered or clicked: Execute and Done float by it (where: MapPopover). */
+.map-box > .map-box-tools {
+  display: none;
+}
+
+.map-box.has-tools:hover > .map-box-tools,
+.map-box.tools-on > .map-box-tools {
+  display: flex;
+}
+
+/* Over its neighbours while its tools show. */
+.map-box.has-tools:hover {
+  z-index: 30;
+}
+
 .map-box-tools {
   display: flex;
   gap: 4px;
@@ -7608,14 +7622,15 @@ body.resizing-rows * {
   background: var(--sheet);
 }
 
-/* Think's top line stops short of the rail's mark, with the gap its own buttons keep. */
-.right-main .think-head {
-  padding-right: 44px;
+/* The way back stops short of the rail's mark, on its line; the title and its
+   buttons, below the mark, run to the chat's own right edge. */
+.right-main .think-head .think-back {
+  width: calc(100% - 22px);
 }
 
-/* Under the tabs the mark sits on the tabs' line, so the header runs to the panel's edge. */
-.right-main > .panel-tabs + .think .think-head {
-  padding-right: 16px;
+/* Under the tabs the mark sits on the tabs' line, so the way back runs to the edge too. */
+.right-main > .panel-tabs + .think .think-head .think-back {
+  width: calc(100% + 6px);
 }
 
 .right-main .think-home > .think-section:first-child {

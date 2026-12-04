@@ -25,11 +25,12 @@ describe("the toolbar on a box", () => {
     expect(css).not.toMatch(/\.map-box[^,{]*\.map-acts/);
   });
 
-  it("floats a clicked task's Done by it, with room between", () => {
+  it("floats a task's Execute and Done by it, with room between", () => {
     // Above, clear of the box, when it can't go beside (MapPopover).
     expect(rule(".map .map-pop.above")).toMatch(/bottom:\s*calc\(100% \+ \d+px\)/);
     expect(rule(".map .map-pop.beside")).toMatch(/left:\s*calc\(100% \+ var\(--pop-gap/);
-    // Shown by a click, never by hover.
-    expect(css).not.toMatch(/:hover[^,{]*\.map-box-tools/);
+    // Shown on hover, as a choice's Keep · Drop is, and kept up once clicked.
+    expect(css).toMatch(/\.map-box\.has-tools:hover > \.map-box-tools/);
+    expect(css).toMatch(/\.map-box\.tools-on > \.map-box-tools/);
   });
 });

@@ -213,7 +213,12 @@ describe("the Ask box's menus (32.5)", () => {
     install: "https://claude.com/claude-code",
     mode: "auto" as const,
     models: [
-      { value: "default", name: "Default (recommended)", description: "Opus 5.5" },
+      {
+        value: "default",
+        name: "Default (recommended)",
+        description: "Opus 5.5",
+        efforts: ["low", "medium", "xhigh"],
+      },
       { value: "opus", name: "Opus 5.5", description: "Complex tasks" },
     ],
   };
@@ -222,6 +227,21 @@ describe("the Ask box's menus (32.5)", () => {
     const [model] = choicesOf({ mode: "default", model: "haiku" }, agent);
     expect(model?.choices.map((c) => c.name)).toEqual(["Default (recommended)", "Opus 5.5"]);
     expect(model?.current).toBe("default");
+  });
+  it("offers the model's own effort levels, and none for a model without", async () => {
+    const { choicesOf } = await import("./session.ts");
+    const withEffort = choicesOf({ mode: "default", model: null, effort: "xhigh" }, agent);
+    expect(withEffort.map((o) => o.id)).toEqual(["model", "effort", "mode"]);
+    const effort = withEffort[1];
+    expect(effort?.current).toBe("xhigh");
+    expect(effort?.choices.map((c) => c.name)).toEqual([
+      "Default effort",
+      "Low",
+      "Medium",
+      "Xhigh",
+    ]);
+    const without = choicesOf({ mode: "default", model: "opus", effort: "xhigh" }, agent);
+    expect(without.map((o) => o.id)).toEqual(["model", "mode"]);
   });
   it("keeps the short list for an older Anur Connect that names none", async () => {
     const { choicesOf } = await import("./session.ts");
