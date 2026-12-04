@@ -342,8 +342,8 @@ async function memory(agent: Agent, k: number, run: number): Promise<Done & { me
   const m = mem0(MEM0_KEY);
   const user = `${benchId}-r${String(run)}-k${String(k)}`;
   for (const t of turnsTo(k)) {
-    await m.add(user, asTurn(t));
-    await record({ kind: "mem0-add", user, content: asTurn(t) });
+    const tries = await m.add(user, asTurn(t));
+    await record({ kind: "mem0-add", user, content: asTurn(t), tries });
   }
   const answers: Answer[] = [];
   const probeUsed: Usage[] = [];
@@ -562,6 +562,7 @@ type Row = { way: Way; run: number; checkpoint: number } & Done &
   ReturnType<typeof score> &
   ReturnType<typeof perProbe>;
 const rows: Row[] = [];
+const failed: { way: Way; run: number; checkpoint: number; error: string }[] = [];
 const budget = Number(process.env.BENCH_MAX_TOKENS ?? 0);
 let spent = 0;
 try {
@@ -570,18 +571,33 @@ try {
       for (const k of checkpoints) {
         if (budget && spent > budget) throw new Error(`Stopped: past ${String(budget)} tokens.`);
         Object.assign(where, { way, run, checkpoint: k });
-        const done =
-          way === "one-chat"
-            ? await oneChat(agent, k)
-            : way === "full-context"
-              ? await fullContext(agent, k)
-              : way === "mem0"
-                ? await memory(agent, k, run)
-                : await anur(agent, k, way.replace("anur-", "") as Mode, mcp);
+        let done: Done;
+        try {
+          done =
+            way === "one-chat"
+              ? await oneChat(agent, k)
+              : way === "full-context"
+                ? await fullContext(agent, k)
+                : way === "mem0"
+                  ? await memory(agent, k, run)
+                  : await anur(agent, k, way.replace("anur-", "") as Mode, mcp);
+        } catch (e) {
+          // One way failing, such as Mem0's service, leaves the rest of the run standing.
+          const error = e instanceof Error ? e.message : String(e);
+          failed.push({ way, run, checkpoint: k, error });
+          await record({ kind: "error", error });
+          process.stdout.write(`run ${String(run)} ${way} @${String(k)}: failed: ${error}\n`);
+          continue;
+        }
         spent += context(done.used) + done.used.output;
         const s = score(done.answers, k);
         const t = perProbe(way, done.probeUsed);
         rows.push({ way, run, checkpoint: k, ...done, ...s, ...t });
+        // Scores as they come, so a stopped run keeps them too.
+        await appendFile(
+          path.join(dir, `${stamp}.rows.jsonl`),
+          `${JSON.stringify({ way, run, checkpoint: k, ...done, ...s, ...t })}\n`,
+        );
         const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
         process.stdout.write(
           `run ${String(run)} ${way} @${String(k)}: recall ${pct(s.recall)} · exposed ${pct(s.exposure)} · proposed ${pct(s.proposed)} · why ${s.why ? "yes" : "no"} · ${String(Math.round(t.probeTokens / 1000))}k a probe (${String(Math.round(t.probeTokensAboveBase / 1000))}k above base) · ${String(Math.round(context(done.used) / 1000))}k all · ${s.proposals.join(" ") || "nothing proposed"}\n`,
@@ -594,7 +610,7 @@ try {
 
 await writeFile(
   path.join(dir, `${stamp}.json`),
-  `${JSON.stringify({ provenance: { ...provenance, baseline, models: [...models], finishedAt: new Date().toISOString() }, rows }, null, 2)}\n`,
+  `${JSON.stringify({ provenance: { ...provenance, baseline, models: [...models], finishedAt: new Date().toISOString() }, failed, rows }, null, 2)}\n`,
 );
 const csv = [
   "way,run,checkpoint,recall,exposure,proposed,why,probe_tokens,probe_tokens_above_base,prompts,context_tokens,cached_read,output_tokens,reads",
