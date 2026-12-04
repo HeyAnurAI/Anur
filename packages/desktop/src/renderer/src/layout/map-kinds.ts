@@ -12,7 +12,7 @@ export type KindSpec = {
   /** What `/` and right-click offer on it, in this order. */
   commands: readonly NameCommand[];
   /** The bar a click shows on it. */
-  bar: readonly ("keep" | "drop" | "done" | "use" | "run")[];
+  bar: readonly ("keep" | "drop" | "send" | "done" | "use" | "run")[];
   /** A click: picks it, opens what it is (a chat, a doc), or opens or shuts a fold. */
   click: "pick" | "open" | "fold";
   /** ⌘-click: it in the panel, its chat, or nothing more than a click. */
@@ -34,7 +34,8 @@ export const KINDS: Record<ItemKind, KindSpec> = {
   },
   task: {
     commands: ["check", "build"],
-    bar: ["done"],
+    // Send only while its run waits with something ready to go out (31.6).
+    bar: ["send", "done"],
     click: "pick",
     cmdClick: "panel",
     newChat: true,

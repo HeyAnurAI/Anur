@@ -392,6 +392,16 @@ export const ThreadView = z.object({
       detail: z.string(),
       /** The plan or question waiting on the person, and the option that approves it. */
       ask: z.object({ request: z.string(), option: z.string() }).nullable(),
+      /** How its last run ended, as its agent reported it (31.6, 31.16); none before it reports. */
+      outcome: z
+        .object({
+          kind: z.enum(["done", "partial", "needs_you", "nothing", "blocked"]),
+          note: z.string(),
+          /** What is ready to go out and waits for Send. */
+          send: z.string().nullable(),
+        })
+        .nullable()
+        .optional(),
     })
     .nullable()
     .optional(),

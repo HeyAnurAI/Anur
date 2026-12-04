@@ -356,6 +356,24 @@ const TOOLS = [
     },
   },
   {
+    name: "anur_report_run",
+    description:
+      "Report how this Execute ended, last, once: it sets the box's status. done: everything the box asked for is done. partial: some is done and some is left; say what. needs_you: the work is ready but waits on the person before anything goes out (a draft to send, an invite to approve) or on something only they can do (a sign-in, a missing file); say exactly what. nothing: there was nothing to do. blocked: it couldn't be done; say why. With needs_you, `send` names what is ready to go out, such as \"the Gmail draft to Arjun\": the person sends it with Send.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        outcome: { type: "string", enum: ["done", "partial", "needs_you", "nothing", "blocked"] },
+        note: { type: "string", description: "One line on what was done, or what's left and why." },
+        send: {
+          type: "string",
+          description: "With needs_you: what is ready to go out and waits for the person's Send.",
+        },
+      },
+      required: ["outcome", "note"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "anur_outline",
     description:
       "A doc's headings, as a tree, each with its section ID, how many chats it has in Anur, and its owner, status and priority when set: read it to answer who owns what, or before changing marks. This doc unless you name another in the folder.",

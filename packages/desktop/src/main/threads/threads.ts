@@ -102,7 +102,7 @@ import {
   listFolder,
 } from "./attachments.ts";
 import { KNOWN, tokensOf } from "./tokens.ts";
-import { actionOf, landingNote, linksIn } from "./turn-notes.ts";
+import { actionOf, landingNote, linksIn, outcomeOf } from "./turn-notes.ts";
 
 export { readSection } from "./read-section.ts";
 
@@ -1682,6 +1682,8 @@ export class Threads {
   }
 
   /** A prompt waiting on the person in each thread (a plan to approve, a question), for its map box. */
+  /** A box's status as an Execute on it began, by thread: what "nothing to do" goes back to. */
+  private readonly beforeRun = new Map<string, SectionStatus | null>();
   private readonly asking = new Map<string, { request: string; option: string }>();
 
   /** Whether any thread is working, or waiting on the person, so nothing should restart under it. */
@@ -3222,6 +3224,29 @@ export class Threads {
       const begun = lines.find((l) => l.kind === "thread");
       if (begun?.kind !== "thread" || begun.purpose !== "build") return;
       let status: SectionStatus | null = phase === "start" ? "in_progress" : null;
+      // The box's status before the run: a run with nothing to do leaves it as it was.
+      if (phase === "start") {
+        const at = await this.d.locate(rel, text);
+        const index = at ? at.ids.indexOf(begun.section) : -1;
+        this.beforeRun.set(thread, (index > 0 && at?.tree.sections[index]?.marks?.status) || null);
+      }
+      // How the run ended, as its agent reported it (31.6, 31.16): the status says that.
+      const reported = phase === "end" ? outcomeOf(lines) : null;
+      if (reported) {
+        const before = this.beforeRun.get(thread) ?? null;
+        this.beforeRun.delete(thread);
+        const next: SectionStatus | null =
+          reported.kind === "done"
+            ? "done"
+            : reported.kind === "blocked"
+              ? "blocked"
+              : reported.kind === "nothing"
+                ? before
+                : "in_progress";
+        const r = await this.writeMarks(rel, [{ id: begun.section, patch: { status: next } }]);
+        if (r) this.d.marksChanged?.(rel);
+        return;
+      }
       if (phase === "end") {
         const views = await this.list(rel, text);
         const own = views.find((v) => v.id === thread);
@@ -3492,6 +3517,40 @@ export class Threads {
       });
     }
     return thread;
+  }
+
+  /**
+   * anur_report_run (31.6, 31.16): how an Execute ended, which its box's status
+   * follows when the turn ends, in place of guessing from its last words.
+   */
+  private async reportRunTool(thread: string, args: unknown): Promise<ToolAnswer> {
+    const live = this.live.get(thread);
+    if (!live?.turn) return { error: "A run can only be reported during a turn." };
+    const raw = (args ?? {}) as { outcome?: unknown; note?: unknown; send?: unknown };
+    const outcomes = ["done", "partial", "needs_you", "nothing", "blocked"] as const;
+    const outcome = outcomes.find((o) => o === raw.outcome);
+    if (!outcome) return { error: `Say how it ended: ${outcomes.join(", ")}.` };
+    const note = typeof raw.note === "string" ? raw.note.trim().slice(0, 300) : "";
+    const send =
+      outcome === "needs_you" && typeof raw.send === "string" && raw.send.trim()
+        ? raw.send.trim().slice(0, 200)
+        : null;
+    await this.append(live.doc, thread, {
+      kind: "run-outcome",
+      turn: live.turn,
+      outcome,
+      note,
+      send,
+    });
+    await this.refresh(live.rel, live.docText, thread);
+    const says = {
+      done: "done (✅)",
+      partial: "in progress, with what's left (🚧)",
+      needs_you: send ? `waiting for the person to send ${send}` : "waiting on the person",
+      nothing: "as it was: there was nothing to do",
+      blocked: "blocked (⛔)",
+    }[outcome];
+    return { text: `The box now reads ${says}.` };
   }
 
   /**
@@ -4257,6 +4316,7 @@ export class Threads {
     if (tool === "anur_remove_doc") return this.removeDocTool(thread, args);
     if (tool === "anur_plugin_action") return this.pluginActionTool(args);
     if (tool === "anur_report_check") return this.reportCheckTool(thread, args);
+    if (tool === "anur_report_run") return this.reportRunTool(thread, args);
     if (tool === "anur_read_input") return this.readInputTool(thread, args);
     if (tool === "anur_set_mark") return this.markTool(thread, args);
     if (tool === "anur_outline") return this.outlineTool(thread, args);

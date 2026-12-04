@@ -3504,6 +3504,34 @@ export function MapView({
                   role="toolbar"
                   label="Run on this box"
                 >
+                  {/* Its run made something ready to go out and waits (31.6): Send, beside what it is. */}
+                  {(() => {
+                    const out = b.run?.thread.action?.outcome;
+                    const run = b.run?.thread;
+                    return out?.kind === "needs_you" && out.send && run ? (
+                      <button
+                        type="button"
+                        className="map-act primary"
+                        title={`Send ${out.send}`}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          clickedAt.current = Date.now();
+                          setToolsOn(null);
+                          noteAction(`Send ${out.send ?? ""}`);
+                          window.dispatchEvent(
+                            new CustomEvent("anur:run-send", {
+                              detail: { thread: run.id, what: out.send },
+                            }),
+                          );
+                        }}
+                      >
+                        Send
+                      </button>
+                    ) : null;
+                  })()}
                   {/* A task not done yet: Done sets ✅, ⌘Z takes it back (31.3). */}
                   {b.marks?.status &&
                   b.marks.status !== "done" &&

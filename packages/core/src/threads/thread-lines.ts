@@ -331,6 +331,19 @@ export const CheckLine = LineEnvelope.extend({
   corrected: z.boolean(),
 });
 
+/**
+ * How an Execute ended, as its agent reported it (smart map 31.6, 31.16): what
+ * the box's status says. `send` names what is ready to go out and waits for the
+ * person's Send, such as "the Gmail draft to Arjun".
+ */
+export const RunOutcomeLine = LineEnvelope.extend({
+  kind: z.literal("run-outcome"),
+  turn: z.string().min(1),
+  outcome: z.enum(["done", "partial", "needs_you", "nothing", "blocked"]),
+  note: z.string(),
+  send: z.string().nullable(),
+});
+
 /** A doc an agent made (15.6): kept in the folder; `undo` restores while the app runs. */
 export const CreatedLine = LineEnvelope.extend({
   kind: z.literal("created"),
@@ -412,6 +425,7 @@ export const KnownThreadLine = z.discriminatedUnion("kind", [
   AutoUndoneLine,
   RenamedLine,
   CheckLine,
+  RunOutcomeLine,
   CreatedLine,
   PageGoneLine,
   PageBackLine,
@@ -443,6 +457,7 @@ const KNOWN_KINDS = new Set([
   "auto-undone",
   "renamed",
   "check",
+  "run-outcome",
   "created",
   "page-gone",
   "page-back",
