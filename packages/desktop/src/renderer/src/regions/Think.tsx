@@ -49,6 +49,7 @@ import { SectionHistory, ChangeSet } from "./SectionHistory.tsx";
 import { linkedFromLabel } from "./linked-from.ts";
 import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
+import { PanelView } from "./PanelView.tsx";
 import { sentCommand } from "../layout/name-command.ts";
 import { type ThreadState, GroupedThreads, PURPOSE, ThreadList } from "./ThreadList.tsx";
 import {
@@ -1315,7 +1316,45 @@ export function Think({
         />
       ))}
     </>
+  ); /** The Ask box at a panel view's foot, with what stands in for it: the same for a box and an option. */
+  const askBox = (o: {
+    id: string;
+    /** Where its unsent text is kept, as it was before PanelView. */
+    draftKey: string;
+    placeholder: string;
+    chip?: React.ReactNode;
+    onSend: (m: string) => Promise<boolean>;
+  }) => (
+    <>
+      {/* No agent on: only the way to turn one on, below. */}
+      {agentsOn?.length === 0 ? null : notConnected(newAgent)}
+      {error ? <p className="think-error">{error}</p> : null}
+      {agentsOn?.length === 0 ? (
+        <div className="think-no-agent" role="group" aria-label="No agent">
+          <p>Turn on an agent to ask about this.</p>
+          <button type="button" className="think-button" onClick={openAgents}>
+            Turn on an agent
+          </button>
+        </div>
+      ) : (
+        (signedOut(newAgent) ?? (
+          <Composer
+            key={o.id}
+            draftKey={o.draftKey}
+            placeholder={o.placeholder}
+            chip={o.chip}
+            sendLabel="Start chat"
+            {...composerAttach}
+            pickers={newPickers}
+            busy={false}
+            disabled={!writable || !runsThreads(newAgent)}
+            onSend={o.onSend}
+          />
+        ))
+      )}
+    </>
   );
+
   // A faint option opened with ⌘-click: what it is, its chats, and a box to ask about it,
   // as a box's own view has (31.12). Asking starts a Deeper chat on it.
   const optFrom = !thread && optHome ? threads.find((t) => t.id === optHome.thread) : undefined;
@@ -1325,23 +1364,23 @@ export function Think({
   if (optFrom && opt) {
     const chats = threads.filter((t) => t.explores?.option === opt.id);
     return (
-      <div className="think think-home">
-        <div className="think-head">
-          <button
-            type="button"
-            className="think-back"
-            aria-label={`Chats on ${section.path.at(-1) ?? ""}`}
-            onClick={() => {
-              setOptHome(null);
-            }}
-          >
-            ←<span className="think-back-to">{section.path.at(-1)}</span>
-          </button>
-          <div className="think-head-main">
-            <h2 className="think-title">{opt.title}</h2>
-            <span className="think-where quiet">An idea not in the doc yet</span>
-          </div>
-        </div>
+      <PanelView
+        back={{
+          label: section.path.at(-1) ?? "",
+          onBack: () => {
+            setOptHome(null);
+          },
+        }}
+        ask={askBox({
+          id: `option:${opt.id}`,
+          draftKey: `option:${space}:${docPath}#${opt.id}`,
+          placeholder: `Ask about ${opt.title}…`,
+          onSend: (m) =>
+            exploreOption(optFrom, opt.id, sentCommand(m) === "deeper" ? undefined : m),
+        })}
+      >
+        <h2 className="think-section">{opt.title}</h2>
+        <p className="think-option-where quiet">An idea not in the doc yet</p>
         <div className="think-option-why">
           <Markdown text={opt.text} />
         </div>
@@ -1352,28 +1391,7 @@ export function Think({
             setOpen(id);
           }}
         />
-        <div className="think-foot">
-          {error ? <p className="think-error">{error}</p> : null}
-          {agentsOn?.length === 0 ? null : notConnected(newAgent)}
-          {agentsOn?.length === 0
-            ? null
-            : (signedOut(newAgent) ?? (
-                <Composer
-                  key={`option:${opt.id}`}
-                  draftKey={`option:${space}:${docPath}#${opt.id}`}
-                  placeholder={`Ask about ${opt.title}…`}
-                  sendLabel="Start chat"
-                  {...composerAttach}
-                  pickers={newPickers}
-                  busy={false}
-                  disabled={!writable || !runsThreads(newAgent)}
-                  onSend={(m) =>
-                    exploreOption(optFrom, opt.id, sentCommand(m) === "deeper" ? undefined : m)
-                  }
-                />
-              ))}
-        </div>
-      </div>
+      </PanelView>
     );
   }
 
@@ -2198,7 +2216,39 @@ export function Think({
   }
 
   return (
-    <div className={`think think-home${dropOver ? " think-drop" : ""}`} {...dropProps()}>
+    <PanelView
+      rootProps={{ ...dropProps(), className: dropOver ? "think-drop" : "" }}
+      ask={askBox({
+        id: `new:${docPath}#${section.path.join(" › ")}`,
+        draftKey: `new:${space}:${docPath}#${section.path.join(" › ")}`,
+        placeholder: !writable
+          ? "Chats need a folder Anur can write to"
+          : scope?.value === "folder"
+            ? `Ask about everything in ${scope.folderName}…`
+            : scope?.value === "doc" || section.index === 0
+              ? `Ask about ${section.path[0] ?? "this doc"}…`
+              : `Ask about ${section.path.at(-1) ?? `this ${noun}`}…`,
+        chip: scope ? <ScopeChip scope={scope} section={section} disabled={!!branch} /> : null,
+        onSend: (m) => {
+          // A command alone runs on this box, as typed on the map (31.12).
+          const run = sentCommand(m);
+          if (run === "build") {
+            build();
+            return Promise.resolve(true);
+          }
+          if (run === "check") return start("-", "check");
+          if (run === "deeper")
+            return start(
+              `/deeper\nWhat are the narrower ideas inside “${section.path.at(-1) ?? ""}”?`,
+              undefined,
+              undefined,
+              undefined,
+              true,
+            );
+          return start(m);
+        },
+      })}
+    >
       {nameEditing ? (
         <h2
           className="think-section"
@@ -2549,63 +2599,7 @@ export function Think({
           docPath={docPath}
         />
       ) : null}
-      <div className="think-foot">
-        {/* No agent on: only the way to turn one on, below. */}
-        {agentsOn?.length === 0 ? null : notConnected(newAgent)}
-        {error ? <p className="think-error">{error}</p> : null}
-        {agentsOn?.length === 0 ? (
-          <div className="think-no-agent" role="group" aria-label="No agent">
-            <p>Turn on an agent to ask about this.</p>
-            <button type="button" className="think-button" onClick={openAgents}>
-              Turn on an agent
-            </button>
-          </div>
-        ) : null}
-        {agentsOn?.length === 0
-          ? null
-          : (signedOut(newAgent) ?? (
-              <Composer
-                key={`new:${docPath}#${section.path.join(" › ")}`}
-                draftKey={`new:${space}:${docPath}#${section.path.join(" › ")}`}
-                placeholder={
-                  !writable
-                    ? "Chats need a folder Anur can write to"
-                    : scope?.value === "folder"
-                      ? `Ask about everything in ${scope.folderName}…`
-                      : scope?.value === "doc" || section.index === 0
-                        ? `Ask about ${section.path[0] ?? "this doc"}…`
-                        : `Ask about ${section.path.at(-1) ?? `this ${noun}`}…`
-                }
-                chip={
-                  scope ? <ScopeChip scope={scope} section={section} disabled={!!branch} /> : null
-                }
-                sendLabel="Start chat"
-                {...composerAttach}
-                pickers={newPickers}
-                busy={false}
-                disabled={!writable || !runsThreads(newAgent)}
-                onSend={(m) => {
-                  // A command alone runs on this box, as typed on the map (31.12).
-                  const run = sentCommand(m);
-                  if (run === "build") {
-                    build();
-                    return Promise.resolve(true);
-                  }
-                  if (run === "check") return start("-", "check");
-                  if (run === "deeper")
-                    return start(
-                      `/deeper\nWhat are the narrower ideas inside “${section.path.at(-1) ?? ""}”?`,
-                      undefined,
-                      undefined,
-                      undefined,
-                      true,
-                    );
-                  return start(m);
-                }}
-              />
-            ))}
-      </div>
-    </div>
+    </PanelView>
   );
 }
 

@@ -4184,6 +4184,12 @@ body.resizing * {
   cursor: default;
 }
 
+/* A faint option opened in the panel: what it is, under its name (31.12). */
+.think-option-where {
+  margin: -4px 0 8px;
+  font-size: 13px;
+}
+
 /* A faint option opened in the panel: its why, under its name (31.12). */
 .think-option-why {
   margin: 0 0 12px;
