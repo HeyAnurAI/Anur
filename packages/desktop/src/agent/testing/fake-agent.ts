@@ -15,7 +15,8 @@ import { createInterface } from "node:readline";
  * FAKE_ENDS=1 ends each session after its first turn without saying so, as
  * when its Claude Code process dies; a prompt to a session it doesn't have is
  * answered "Resource not found", as the adapter answers. FAKE_SAVED=1 lets a
- * session be loaded again, as one Claude Code saved.
+ * session be loaded again, as one Claude Code saved. FAKE_SIGNED_OUT=1 refuses
+ * every new session, as an agent not signed in yet does.
  */
 
 type Hook = { command: string; args?: string[] };
@@ -82,6 +83,10 @@ function handle(m: Rpc): void {
       });
       return;
     case "session/new": {
+      if (process.env.FAKE_SIGNED_OUT === "1") {
+        write({ id: m.id, error: { code: -32000, message: "Authentication required." } });
+        return;
+      }
       const sessionId = `fake-${String(++n)}`;
       const h = hooksOf(p);
       sessions.set(sessionId, h);

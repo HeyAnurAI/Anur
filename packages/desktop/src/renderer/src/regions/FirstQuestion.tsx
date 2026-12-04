@@ -83,6 +83,10 @@ export function FirstQuestion({
       void anur.call("agent:auth", { agent }).then((e) => {
         if (current) setAuth((now) => now ?? e);
       });
+      // Its choices too, if none could be read before it was signed in.
+      void anur.call("agent:options", { agent }).then((r) => {
+        if (current) setOptions((now) => (now.length > 0 ? now : r.options));
+      });
     };
     readAuth();
     // Signed in meanwhile, in a terminal: asking reads it again, and the event says.

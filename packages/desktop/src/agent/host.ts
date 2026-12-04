@@ -516,9 +516,15 @@ export class AgentHost {
    * model runs and no tool can be called.
    */
   private async probe(agent: AgentId, cwd: string): Promise<void> {
-    if (!(await this.connect(agent))) return;
-    const c = this.connected(agent);
-    if (!c) return;
+    // None read (not connected, or not signed in yet): said, so the next ask reads again.
+    const none = () => {
+      this.send({ type: "agent-options", agent, options: [] });
+    };
+    const c = (await this.connect(agent)) ? this.connected(agent) : null;
+    if (!c) {
+      none();
+      return;
+    }
     try {
       const s = await c.conn.agent.request(acp.methods.agent.session.new, { cwd, mcpServers: [] });
       await c.conn.agent
@@ -526,7 +532,8 @@ export class AgentHost {
         .catch(() => undefined);
       this.send({ type: "agent-options", agent, options: optionsOf(s.configOptions ?? null) });
     } catch {
-      // The choices then come with the thread's first session, as before.
+      // Signed out, say: the choices come with the next ask, or the thread's first session.
+      none();
     }
   }
 

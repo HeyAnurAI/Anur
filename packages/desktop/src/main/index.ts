@@ -462,7 +462,11 @@ const hub = new AgentHub(
 );
 /** An agent's choices changed: keep them, and tell every window. */
 function rememberChoices(agent: AgentId, options: SessionOption[]) {
-  if (options.length === 0) return;
+  // None read, as from an agent not signed in yet: the next ask reads them again.
+  if (options.length === 0) {
+    probed.delete(agent);
+    return;
+  }
   void choices.set(agent, options);
   for (const win of windows.values()) send(win, "agent:options", { agent, options });
 }
@@ -697,7 +701,7 @@ async function syncAgent(id: AgentId, on: boolean): Promise<void> {
   if (!(await taskHooks.status()).added) await taskHooks.add();
 }
 
-/** Agents whose choices were read this run; once per run is enough. */
+/** Agents whose choices were read this run, or are being read; once per run is enough. */
 const probed = new Set<AgentId>();
 const probeFolder = () => {
   const dir = path.join(app.getPath("userData"), "agent", "empty");
