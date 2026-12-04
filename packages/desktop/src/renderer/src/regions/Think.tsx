@@ -273,10 +273,24 @@ export function Think({
     }
     if (docPath) saveOpenThread(window.localStorage, docPath, open);
   }, [docPath, open]);
+  /** A faint option opened here with ⌘-click (31.12): its chats and a box to ask about it. */
+  const [optHome, setOptHome] = useState<{ thread: string; option: string } | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ thread: string; option: string } | null>).detail;
+      if (d) setOpen(null);
+      setOptHome(d);
+    };
+    window.addEventListener("anur:option-home", on);
+    return () => {
+      window.removeEventListener("anur:option-home", on);
+    };
+  }, []);
   // ⌘-click on a box: its own chats, not a chat left open from another box.
   useEffect(() => {
     const home = () => {
       setOpen(null);
+      setOptHome(null);
     };
     window.addEventListener("anur:open-panel", home);
     return () => {
@@ -1163,18 +1177,26 @@ export function Think({
   };
 
   /** Explore this: its own thread, clean of the other options (30.18). */
-  const exploreOption = (t: ThreadView, option: string) => {
-    if (!docPath) return;
+  const exploreOption = (t: ThreadView, option: string, ask?: string): Promise<boolean> => {
+    if (!docPath) return Promise.resolve(false);
     setError(null);
-    void anur
-      .call("thread:explore-option", { thread: t.id, path: docPath, text: docText(), option })
+    return anur
+      .call("thread:explore-option", {
+        thread: t.id,
+        path: docPath,
+        text: docText(),
+        option,
+        ...(ask ? { ask } : {}),
+      })
       .then((r) => {
         if (r.kind === "refused") {
           setError(r.reason);
-          return;
+          return false;
         }
         setThreads((ts) => [...ts.filter((x) => x.id !== r.thread.id), r.thread]);
+        setOptHome(null);
         setOpen(r.thread.id);
+        return true;
       });
   };
 
@@ -1194,7 +1216,7 @@ export function Think({
     const o = item?.options.find((x) => x.id === option);
     if (!t || !item || !o) return;
     const press = choicePress(item, o.id, act);
-    if (press?.kind === "explore") exploreOption(t, o.id);
+    if (press?.kind === "explore") void exploreOption(t, o.id);
     else if (press?.kind === "skip") {
       // Dropped: in the page's history, so ⌘Z brings it back (31.1).
       if (docPath)
@@ -1266,6 +1288,59 @@ export function Think({
       </div>
     );
   };
+
+  // A faint option opened with ⌘-click: what it is, its chats, and a box to ask about it,
+  // as a box's own view has (31.12). Asking starts a Deeper chat on it.
+  const optFrom = !thread && optHome ? threads.find((t) => t.id === optHome.thread) : undefined;
+  const opt = optFrom?.items
+    .flatMap((x) => (x.kind === "options" ? x.options : []))
+    .find((x) => x.id === optHome?.option);
+  if (optFrom && opt) {
+    const chats = threads.filter((t) => t.explores?.option === opt.id);
+    return (
+      <div className="think think-home">
+        <div className="think-head">
+          <button
+            type="button"
+            className="think-back"
+            aria-label={`Chats on ${section.path.at(-1) ?? ""}`}
+            onClick={() => {
+              setOptHome(null);
+            }}
+          >
+            ←<span className="think-back-to">{section.path.at(-1)}</span>
+          </button>
+          <div className="think-head-main">
+            <h2 className="think-title">{opt.title}</h2>
+            <span className="think-where quiet">An idea not in the doc yet</span>
+          </div>
+        </div>
+        <div className="think-option-why">
+          <Markdown text={opt.text} />
+        </div>
+        <ThreadList
+          threads={[...chats, optFrom]}
+          onOpen={(id) => {
+            setOptHome(null);
+            setOpen(id);
+          }}
+        />
+        <div className="think-foot">
+          {error ? <p className="think-error">{error}</p> : null}
+          <Composer
+            key={`option:${opt.id}`}
+            placeholder={`Ask about ${opt.title}…`}
+            sendLabel="Start chat"
+            busy={false}
+            disabled={!writable}
+            onSend={(m) =>
+              exploreOption(optFrom, opt.id, sentCommand(m) === "deeper" ? undefined : m)
+            }
+          />
+        </div>
+      </div>
+    );
+  }
 
   if (thread) {
     const asks = prompts.filter((p) => p.thread === thread.id);

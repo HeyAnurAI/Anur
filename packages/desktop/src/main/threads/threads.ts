@@ -996,7 +996,7 @@ export class Threads {
       title: purpose
         ? actionTitle(purpose, name)
         : explore
-          ? explore.shown.slice(0, 140)
+          ? (explore.shown.split("\n")[0]?.trim().slice(0, 140) ?? "")
           : (message.split("\n")[0]?.trim().slice(0, 140) ?? ""),
       start: branch ? "branch" : "new",
       branchedFrom: branch ? { thread: branch.thread, line: String(branch.upTo) } : null,
@@ -3039,6 +3039,8 @@ export class Threads {
     text: string,
     thread: string,
     option: string,
+    /** What the person asked about it, from the panel (31.12); else plain Deeper. */
+    ask?: string,
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     const at = await this.d.locate(rel, text);
     if (!at) return { kind: "refused", reason: "Resolve the doc's merge conflict first." };
@@ -3084,6 +3086,9 @@ export class Threads {
       set.several
         ? "The person may keep this one beside others, so work it through on its own: what it would take and what could go wrong. If it splits into narrower ways to do it, offer those as options: each the person keeps goes in under this one."
         : `Work it through: what it would take, what could go wrong, and what it costs. If it splits into narrower choices, offer those as options${heading ? ` with the heading "${heading}"` : "; each is still the section's whole text"}.`,
+      ...(ask?.trim() ? ["", `The person asks about it: ${ask.trim()}`] : []),
+      "",
+      "Don't rename this chat: on the map, its name is what was asked.",
     ].join("\n");
     return this.start(
       rel,
@@ -3098,7 +3103,8 @@ export class Threads {
       {
         thread,
         option,
-        shown: `Explore: ${o.title}`,
+        // Named on the map as a box's is: `/deeper`, or the question asked (31.12).
+        shown: ask?.trim() || `/deeper\nWhat are the narrower ideas inside “${o.title}”?`,
       },
     );
   }

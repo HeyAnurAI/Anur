@@ -1786,6 +1786,9 @@ export function MapView({
   // A box: click selects it. A section dragged lands under or beside another; a choice goes anywhere.
   const onBoxDown = (e: React.PointerEvent, b: Box) => {
     if (e.button === 0) setOptPick(b.kind === "option" && !b.fold && !b.explored ? b.id : null);
+    // A box clicked: the panel shows it, not an option opened there before.
+    if (e.button === 0 && b.kind === "section")
+      window.dispatchEvent(new CustomEvent("anur:option-home", { detail: null }));
     // Control-click is a right-click: its menu, never a drag, of the box or of the map behind it.
     if (e.button !== 0 || e.ctrlKey) {
       e.stopPropagation();
@@ -1847,12 +1850,7 @@ export function MapView({
       (b.kind === "thread" || b.kind === "option" || b.kind === "edit" || b.kind === "action") &&
       b.thread
     ) {
-      // A choice gone deeper opens its own chat, the one about it; else the chat it came from.
-      const deeper =
-        b.kind === "option"
-          ? boxes.find((x) => x.kind === "thread" && x.parent === b.id && x.thread)?.thread
-          : undefined;
-      const thread = deeper ?? b.thread;
+      const thread = b.thread;
       const open = () => {
         picked.current = b.kind === "thread" ? thread.id : null;
         // The thread's own section, wherever this box hangs: a choice under its
@@ -1866,7 +1864,7 @@ export function MapView({
           new CustomEvent("anur:open-thread", { detail: { thread: thread.id } }),
         );
         // An option or a step: its card in the thread, once the thread has drawn.
-        const option = b.kind === "option" && !deeper ? b.option?.id : undefined;
+        const option = b.kind === "option" ? b.option?.id : undefined;
         const action = b.kind === "action" ? b.act?.proposal?.action : undefined;
         if (option || action)
           window.setTimeout(() => {
@@ -1904,9 +1902,23 @@ export function MapView({
         following.current = null;
         setDrag(null);
         if (!moving) {
-          // A click on a choice picks it, for Keep · Drop and `/`; ⌘-click opens its chat, as on a box.
-          if (b.kind === "option" && !e.metaKey) {
+          // A click on a choice picks it, for Keep · Drop and `/`; ⌘-click opens it in the
+          // panel, its chats and a box to ask about it, as on a box (31.12).
+          if (b.kind === "option") {
             host.current?.focus();
+            if (e.metaKey && b.option) {
+              const own = thread.path
+                ? tree.sections.find((x) => samePath(x.path, thread.path ?? []))?.index
+                : undefined;
+              onSelect(own ?? b.index);
+              const ask = { handled: false };
+              window.dispatchEvent(new CustomEvent("anur:open-panel", { detail: ask }));
+              // Once the panel shows the box it hangs from: picking that box draws the panel anew.
+              const detail = { thread: b.thread?.id ?? thread.id, option: b.option.id };
+              requestAnimationFrame(() => {
+                window.dispatchEvent(new CustomEvent("anur:option-home", { detail }));
+              });
+            }
             return;
           }
           open();
@@ -2255,7 +2267,10 @@ export function MapView({
       // The same commands `/` lists on the box, first (Harshit, 2026-12-03).
       ...(canRunNamed && !title
         ? [
-            ...commandsFor("").map((run) => ({ id: `run:${run}`, label: COMMAND[run].name })),
+            ...runsFor("", { index: b.index }).map((run) => ({
+              id: `run:${run}`,
+              label: COMMAND[run].name,
+            })),
             { separator: true as const },
           ]
         : []),
@@ -2401,11 +2416,27 @@ export function MapView({
   /** The bar goes beside a box with nothing drawn under it: its outer side is empty, unlike above and below.
    *  The same for a choice's or a step's buttons. */
   const barBeside = (b: Box) => b.side !== 0 && !boxes.some((x) => x.parent === b.id);
-  /** Where the `/` list opens: on the empty outer side if there is one, so it covers nothing;
-   *  near the map's foot, upward, so none of it is cut off. */
+  /** What `/` and right-click offer on a thing, as typed so far (Design - Smart Map, gestures):
+   *  a faint option, Deeper; a task, Check and Execute; any other box, all three. */
+  const runsFor = (typed: string, on: { option?: string; index: number }) => {
+    const task =
+      !on.option &&
+      !!boxes.find((x) => x.kind === "section" && x.index === on.index)?.marks?.status;
+    return commandsFor(typed).filter((r) =>
+      on.option ? r === "deeper" : task ? r !== "deeper" : true,
+    );
+  };
+  /** Where the `/` list opens, by the one rule for the map's pop-ups (Design - Smart Map):
+   *  on the empty outer side if there is one, else above; flipped near the map's edge. */
   const menuPlace = (b: Box) => {
-    const low = (b.y + b.h / 2) * v.z + v.y > (host.current?.clientHeight ?? 800) - 230;
-    return `map-run-offer${barBeside(b) ? ` beside${b.side === -1 ? " left" : ""}` : ""}${low ? " up" : ""}`;
+    const top = (b.y - b.h / 2) * v.z + v.y;
+    const bottom = (b.y + b.h / 2) * v.z + v.y;
+    const room = 230;
+    if (barBeside(b)) {
+      const low = bottom > (host.current?.clientHeight ?? 800) - room;
+      return `map-run-offer beside${b.side === -1 ? " left" : ""}${low ? " up" : ""}`;
+    }
+    return top < room ? "map-run-offer" : "map-run-offer up";
   };
   const toolsAt = (b: Box) =>
     canRunNamed &&
@@ -2518,7 +2549,7 @@ export function MapView({
   const onKey = (e: React.KeyboardEvent) => {
     // The list `/` opened on a box: typing narrows it, arrows pick, Return runs, Escape shuts it.
     if (boxMenu) {
-      const runs = commandsFor(boxMenu.typed).filter((r) => !boxMenu.option || r === "deeper");
+      const runs = runsFor(boxMenu.typed, boxMenu);
       const at = Math.min(boxMenu.pick, Math.max(runs.length - 1, 0));
       const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
       if (e.key === "Escape") {
@@ -2554,7 +2585,7 @@ export function MapView({
       if (e.key.length === 1 && e.key !== " " && plain) {
         e.preventDefault();
         const typed = boxMenu.typed + e.key;
-        if (commandsFor(typed).some((r) => !boxMenu.option || r === "deeper")) {
+        if (runsFor(typed, boxMenu).length > 0) {
           setBoxMenu({ ...boxMenu, typed, pick: 0 });
           return;
         }
@@ -3769,7 +3800,7 @@ export function MapView({
                     aria-label="Commands"
                   >
                     <span className="map-run-offer-typed">/{boxMenu.typed}</span>
-                    {commandsFor(boxMenu.typed).map((run, i, all) => {
+                    {runsFor(boxMenu.typed, boxMenu).map((run, i, all) => {
                       const on = i === Math.min(boxMenu.pick, all.length - 1);
                       return (
                         <button

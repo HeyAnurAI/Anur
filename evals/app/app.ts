@@ -13,7 +13,8 @@ interface Locator {
   last(): Locator;
   nth(n: number): Locator;
   count(): Promise<number>;
-  click(o?: { position?: { x: number; y: number } }): Promise<void>;
+  click(o?: { position?: { x: number; y: number }; modifiers?: "Meta"[] }): Promise<void>;
+  getAttribute(name: string): Promise<string | null>;
   hover(): Promise<void>;
   fill(text: string): Promise<void>;
   press(key: string): Promise<void>;
@@ -27,9 +28,9 @@ interface Page {
   evaluate<R, A>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R>;
   keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
   mouse: {
-    move(x: number, y: number): Promise<void>;
-    down(): Promise<void>;
-    up(): Promise<void>;
+    move(x: number, y: number, o?: { steps?: number }): Promise<void>;
+    down(o?: { button?: "left" | "right" }): Promise<void>;
+    up(o?: { button?: "left" | "right" }): Promise<void>;
     wheel(dx: number, dy: number): Promise<void>;
   };
   on(event: "console", f: (m: { type(): string; text(): string }) => void): void;

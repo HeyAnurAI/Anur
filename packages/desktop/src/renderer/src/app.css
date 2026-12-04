@@ -4128,6 +4128,14 @@ body.resizing * {
   cursor: default;
 }
 
+/* A faint option opened in the panel: its why, under its name (31.12). */
+.think-option-why {
+  margin: 0 0 12px;
+  color: var(--graphite);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .think-closed-toggle {
   margin-top: 4px;
   font-size: 12px;

@@ -55,6 +55,74 @@ const section = (doc: string, name: string) =>
 
 export const SCENARIOS: readonly Scenario[] = [
   {
+    name: "gestures",
+    about:
+      "One meaning per gesture (Design - Smart Map): / and right-click list the same commands, a task's without Deeper; ⌘-click opens a box in the panel; the right button never moves the map (found 2026-12-03)",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md":
+          "# Launch\n\n## Channels\n\nWhere users come from.\n\n## Email Arjun the beta link ◌\n",
+      },
+    },
+    async run(s, check) {
+      const names = () =>
+        s.win.evaluate(() =>
+          [...document.querySelectorAll(".map-box .map-run-offer-item > span:first-child")].map(
+            (e) => e.textContent.trim(),
+          ),
+        );
+      await s.select("Channels");
+      await s.keys("/");
+      const box = await names();
+      await s.keys("Escape");
+      check(
+        "box-slash",
+        box.join() === "Deeper,Check,Execute",
+        "/ on a box: Deeper, Check, Execute",
+        box,
+      );
+      const menu = await s.pickInMenu(".map-box", "Channels", "");
+      check(
+        "box-menu",
+        menu.slice(0, 3).join() === "Deeper,Check,Execute",
+        "Right-click on a box starts with the same three",
+        menu,
+      );
+      await s.select("Email Arjun");
+      await s.keys("/");
+      const task = await names();
+      await s.keys("Escape");
+      check("task-slash", task.join() === "Check,Execute", "/ on a task: Check and Execute", task);
+      await s.win
+        .locator(".map-box", { hasText: "Channels" })
+        .first()
+        .click({ modifiers: ["Meta"] });
+      await s.win.waitForTimeout(600);
+      const ask =
+        (await s.win.locator("aside.right-sidebar textarea").first().getAttribute("placeholder")) ??
+        "";
+      check(
+        "box-cmd-click",
+        ask === "Ask about Channels…",
+        "⌘-click on a box opens it in the panel",
+        ask,
+      );
+      const at = () =>
+        s.win.evaluate(() => document.querySelector<HTMLElement>(".map-world")?.style.transform);
+      const before = await at();
+      await s.win.mouse.move(600, 400);
+      await s.win.mouse.down({ button: "right" });
+      await s.win.mouse.move(700, 480, { steps: 5 });
+      await s.win.mouse.up({ button: "right" });
+      check(
+        "right-no-pan",
+        (await at()) === before,
+        "A right-button drag leaves the map where it was",
+      );
+    },
+  },
+  {
     name: "line-commands",
     about:
       "A command or a question typed on a new line runs on the box above; the line never reaches the doc, and ⌘Z after it leaves no empty box (smart map 31.4, 31.5; found 2026-12-03)",

@@ -1663,6 +1663,8 @@ export const ipcContract = {
         path: z.string().max(4096),
         text: z.string(),
         option: z.string().max(100),
+        /** A question about the option, asked in the panel. */
+        ask: z.string().max(20000).optional(),
       })
       .strict(),
     response: z.discriminatedUnion("kind", [
