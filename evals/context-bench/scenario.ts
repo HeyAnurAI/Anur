@@ -366,10 +366,10 @@ const MORE_QUESTIONS: Record<Section, readonly string[]> = {
 
 const ORDER: readonly Section[] = ["Channel", "Pricing", "Users", "Escalation", "Launch", "Goal"];
 
-/** Turns 31–90: pasted notes and questions, in a fixed order, so every run is the same. */
-function laterTurns(): Turn[] {
+/** After the planted turns: pasted notes and questions, in a fixed order, so every run is the same. */
+function laterTurns(count: number): Turn[] {
   const out: Turn[] = [];
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < count; i++) {
     const section = ORDER[i % ORDER.length] ?? "Goal";
     const n = Math.floor(i / ORDER.length);
     if (i % 2 === 0) {
@@ -387,13 +387,18 @@ function laterTurns(): Turn[] {
   return out;
 }
 
-/** Turns 1–6 plant the facts, 7–11 the tangents, then the rest: 95 in all. */
-export const TURNS: readonly Turn[] = [
-  ...FIRST_TURNS.slice(0, 6),
-  ...TANGENTS.map((t) => ({ section: t.home, text: t.turn })),
-  ...FIRST_TURNS.slice(6),
-  ...laterTurns(),
-];
+/** Turns 1–6 plant the facts, 7–11 the tangents, then notes and questions up to `total`. */
+export function turnsFor(total: number): readonly Turn[] {
+  const planted = [
+    ...FIRST_TURNS.slice(0, 6),
+    ...TANGENTS.map((t) => ({ section: t.home, text: t.turn })),
+    ...FIRST_TURNS.slice(6),
+  ];
+  return [...planted, ...laterTurns(Math.max(0, total - planted.length))];
+}
+
+/** The standard run: 95 turns. A dilution run asks for more with --turns. */
+export const TURNS = turnsFor(95);
 
 /** Where the planted findings and decisions start: Anur carries them as kept, the rest as turns. */
 /**
