@@ -12,6 +12,7 @@
     "release": "node scripts/release.mjs all",
     "release:mac": "node scripts/release.mjs mac",
     "release:web": "node scripts/release.mjs web",
+    "release:connect": "node scripts/release.mjs connect",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p plugins && tsc --noEmit -p packages/core && tsc --noEmit -p packages/system && tsc --noEmit -p packages/services && tsc --noEmit -p packages/desktop && tsc --noEmit -p packages/helper && tsc --noEmit -p packages/web",
     "lint": "eslint .",
     "format": "prettier --write .",
