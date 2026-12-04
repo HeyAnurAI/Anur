@@ -3580,7 +3580,7 @@ export class Threads {
     });
     await this.refresh(live.rel, live.docText, thread);
     return {
-      text: `Shown to the person as a check of ${String(claims.length)} claim${claims.length === 1 ? "" : "s"}${proposed ? ", with the corrected text as a proposal on the section" : ""}.`,
+      text: `Shown to the person as a check of ${String(claims.length)} claim${claims.length === 1 ? "" : "s"}${proposed ? ", with the corrected text as an edit on the section. Whether it is already in the doc or waits for the person follows their mode, as Anur tells you each turn: say it the way it lands" : ""}.`,
     };
   }
 
