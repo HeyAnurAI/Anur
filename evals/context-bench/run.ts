@@ -342,7 +342,15 @@ async function memory(
       await record({ kind: "mem0-add", user, content: asTurn(t), tries, stored: true });
     } catch (e) {
       lost += 1;
-      await record({ kind: "mem0-add", user, content: asTurn(t), stored: false, error: String(e) });
+      const tries = (e as { tries?: unknown }).tries ?? null;
+      await record({
+        kind: "mem0-add",
+        user,
+        content: asTurn(t),
+        tries,
+        stored: false,
+        error: String(e),
+      });
     }
   }
   const answers: Answer[] = [];

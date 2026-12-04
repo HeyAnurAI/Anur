@@ -23,24 +23,30 @@ export function mem0(key: string) {
   };
   return {
     /**
-     * Store one turn for `user`, and wait until Mem0 has extracted its
-     * memories; a store Mem0 fails is tried twice more. Returns the tries it took.
+     * Store one turn for `user`, and wait up to five minutes until Mem0 has
+     * extracted its memories: it slows down for minutes at a time (2026-12-04).
+     * Only a store Mem0 reports as failed is sent again, twice at most, so a
+     * slow one is never stored twice. Returns each try's event ID and status.
      */
-    async add(user: string, content: string): Promise<number> {
+    async add(user: string, content: string): Promise<{ event: string; status: string }[]> {
+      const tries: { event: string; status: string }[] = [];
       for (let attempt = 1; attempt <= 3; attempt++) {
         const r = (await call("POST", "/v3/memories/add/", {
           messages: [{ role: "user", content }],
           user_id: user,
         })) as { event_id?: string; status?: string };
-        if (!r.event_id) return attempt;
-        for (let i = 0; i < 60; i++) {
-          await new Promise((d) => setTimeout(d, 1000));
+        if (!r.event_id) return [...tries, { event: "", status: r.status ?? "none" }];
+        let status = "PENDING";
+        for (let i = 0; i < 150 && status === "PENDING"; i++) {
+          await new Promise((d) => setTimeout(d, 2000));
           const e = (await call("GET", `/v1/event/${r.event_id}/`)) as { status?: string };
-          if (e.status === "SUCCEEDED") return attempt;
-          if (e.status === "FAILED") break;
+          status = e.status ?? "PENDING";
         }
+        tries.push({ event: r.event_id, status });
+        if (status === "SUCCEEDED") return tries;
+        if (status !== "FAILED") break;
       }
-      throw new Error(`Mem0 couldn't store, three times: ${content.slice(0, 60)}`);
+      throw Object.assign(new Error(`Mem0 couldn't store: ${content.slice(0, 60)}`), { tries });
     },
     /** The memories Mem0 finds for `query`, best first. */
     async search(user: string, query: string, topK = 10): Promise<Memory[]> {
