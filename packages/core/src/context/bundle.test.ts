@@ -438,3 +438,9 @@ it("carries at most 30 decisions, nearest first, and counts the rest (18.3)", ()
   expect(b.markdown).not.toContain("Rule 31.");
   expect(b.markdown).toContain("- And 5 more decided further from here, not listed.");
 });
+
+it("says options show faint on the map, never as cards (31.11)", () => {
+  const md = buildBundle({ text: DOC, tree, index: at("Problem"), docPath: "notes.md" }).markdown;
+  expect(md).toContain("faint lines on the map");
+  expect(md).not.toMatch(/as cards|the cards/);
+});
