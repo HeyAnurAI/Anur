@@ -13,6 +13,8 @@ struct Shared {
   let tools: [[String: Any]]
 
   var toolNames: [String] { tools.compactMap { $0["name"] as? String } }
+  /// Claude Code's permission prompts come here (32.6): the page answers them.
+  let permissionTool = "ask_permission"
 
   static func load(_ url: URL) throws -> Shared {
     let data = try Data(contentsOf: url)

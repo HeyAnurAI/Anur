@@ -18,6 +18,8 @@ struct Ask {
   let about: [String]?
   let session: String?
   let history: [(who: String, text: String)]
+  let mode: String
+  let model: String?
 }
 
 private func isUUID(_ v: Any?) -> Bool { (v as? String).flatMap { UUID(uuidString: $0) } != nil }
@@ -47,7 +49,9 @@ enum ToHelper {
         let selected = boxPath(j["selected"]),
         let about = boxPath(j["about"]),
         j["session"] is NSNull || isUUID(j["session"]),
-        let said = j["history"] as? [[String: Any]], said.count <= 60
+        let said = j["history"] as? [[String: Any]], said.count <= 60,
+        let mode = j["mode"] as? String, MODES.contains(mode),
+        j["model"] is NSNull || (j["model"] as? String).map({ $0.range(of: "^[A-Za-z0-9.\\[\\]-]{1,60}$", options: .regularExpression) != nil }) == true
       else { return nil }
       let history = said.compactMap { h -> (String, String)? in
         guard let who = h["who"] as? String, who == "person" || who == "agent", let t = text(h["text"], max: 20_000) else { return nil }
@@ -56,7 +60,8 @@ enum ToHelper {
       guard history.count == said.count else { return nil }
       return .ask(Ask(
         turn: j["turn"] as! String, message: message, map: map, changed: changed, selected: selected,
-        about: about, session: j["session"] as? String, history: history.map { (who: $0.0, text: $0.1) }))
+        about: about, session: j["session"] as? String, history: history.map { (who: $0.0, text: $0.1) },
+        mode: mode, model: j["model"] as? String))
     case "stop":
       return isUUID(j["turn"]) ? .stop(j["turn"] as! String) : nil
     case "check-agent":
@@ -239,7 +244,7 @@ final class Helper {
       }
       mine[a.turn] = stop
       let token = randomHex(24)
-      let run = { (name: String, args: [String: Any], said: @escaping (Bool, String) -> Void) in
+      let run = { [shared] (name: String, args: [String: Any], said: @escaping (Bool, String) -> Void) in
         if handle.stopped { said(false, "The turn was stopped."); return }
         let call = UUID().uuidString.lowercased()
         var settled = false
@@ -256,7 +261,8 @@ final class Helper {
         }
         waiting[call] = answer
         calls[call] = answer
-        DispatchQueue.main.asyncAfter(deadline: .now() + TOOL_S, execute: timer)
+        // A permission waits on the person, for as long as the turn may run.
+        if name != shared.permissionTool { DispatchQueue.main.asyncAfter(deadline: .now() + TOOL_S, execute: timer) }
         send(["type": "tool", "turn": a.turn, "call": call, "tool": ["name": name, "args": args]])
       }
       running[token] = (a.session, run, stop)
@@ -271,12 +277,14 @@ final class Helper {
         if resume == nil { sessions.add(session) }
         send(["type": "session", "turn": a.turn, "session": session, "resumed": resume != nil])
         agent.turn(
-          prompt: promptFor(a, fresh: resume == nil), session: session, resume: resume != nil,
+          prompt: promptFor(a, fresh: resume == nil), session: session, resume: resume != nil, mode: a.mode, model: a.model,
           mcpURL: "http://127.0.0.1:\(tools.port)/mcp", token: token, running: handle,
           on: { event in
             switch event {
             case .text(let t): send(["type": "text", "turn": a.turn, "text": t])
             case .message: send(["type": "message", "turn": a.turn])
+            case .step(let id, let title, let status):
+              send(["type": "step", "turn": a.turn, "id": id, "title": title, "status": status])
             }
           }, end: then)
       }

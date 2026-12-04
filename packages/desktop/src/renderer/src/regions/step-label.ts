@@ -76,13 +76,19 @@ export const TOOL_NAMES: Record<string, { done: string; doing: string }> = {
   anur_open: { done: "Opened a doc", doing: "Opening a doc" },
   anur_remove_doc: { done: "Removed a page", doing: "Removing a page" },
   anur_plugin_action: { done: "Ran a plugin action", doing: "Running a plugin action" },
+  read_map: { done: "Read the map", doing: "Reading the map" },
+  change_map: { done: "Changed the map", doing: "Changing the map" },
 };
 
 /** An Anur tool's name, done or running; null for any other tool. */
 export function ownToolName(title: string, when: "done" | "doing"): string | null {
-  const own = /^mcp__anur__(\w+)/.exec(title)?.[1];
+  // The web map's own tools come through Anur Connect's server, "map" (32.5).
+  const own = /^mcp__(?:anur|map)__(\w+)/.exec(title)?.[1];
   if (!own) return null;
-  return TOOL_NAMES[own]?.[when] ?? own.replace(/^anur_/, "").replace(/_/g, " ");
+  return (
+    (TOOL_NAMES[own] ?? TOOL_NAMES[`anur_${own}`])?.[when] ??
+    own.replace(/^anur_/, "").replace(/_/g, " ")
+  );
 }
 
 /** What a running step says: an Anur tool by what it does, anything else as it came. */

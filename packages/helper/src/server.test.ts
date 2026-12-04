@@ -169,6 +169,8 @@ const ask = (over: Partial<Ask> = {}): Ask => ({
   about: null,
   session: null,
   history: [{ who: "person", text: "Somewhere warm" }],
+  mode: "auto",
+  model: null,
   ...over,
 });
 
@@ -185,7 +187,7 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       expect(page?.got[0]).toMatchObject({
         type: "ready",
         token: token(),
-        version: 2,
+        version: 3,
         agent: { name: "Claude Code", state: "ready" },
       });
     });
@@ -239,7 +241,7 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect(events).toContainEqual({ event: "status", pages: 1, agent: "Claude Code connected" });
   });
 
-  it("runs the agent with the map's tools only, outside the session it came from", async () => {
+  it("runs the agent at full power, in the mode picked, outside the session it came from", async () => {
     const { paired, turns } = await setup("done", {
       CLAUDECODE: "1",
       CLAUDE_CODE_OAUTH_TOKEN: "x",
@@ -252,13 +254,17 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect(page.got.map((m) => m.type)).toEqual(["ready", "session", "message", "text", "done"]);
     const [turn] = turns();
     const value = (flag: string) => turn?.args[turn.args.indexOf(flag) + 1];
-    expect(value("--tools")).toBe("");
-    expect(value("--setting-sources")).toBe("");
-    expect(value("--permission-mode")).toBe("dontAsk");
-    expect(turn?.args).toContain("--strict-mcp-config");
+    // The person's own tools, connectors and settings: none of them are cut (32.5).
+    for (const cut of ["--tools", "--setting-sources", "--strict-mcp-config", "--system-prompt"])
+      expect(turn?.args).not.toContain(cut);
+    expect(value("--permission-mode")).toBe("auto");
+    expect(value("--permission-prompt-tool")).toBe("mcp__map__ask_permission");
+    expect(value("--append-system-prompt")).toContain("all their tools and connectors");
     expect(turn?.args.join(" ")).not.toMatch(/skip-permissions|bypassPermissions/);
-    for (const tool of (value("--allowedTools") ?? "").split(","))
-      expect(tool).toMatch(/^mcp__map__/);
+    const allowed = (value("--allowedTools") ?? "").split(",");
+    expect(allowed).toContain("mcp__map__anur_report_run");
+    expect(allowed).not.toContain("mcp__map__ask_permission");
+    for (const tool of allowed) expect(tool).toMatch(/^mcp__map__/);
     expect(turn?.env).toEqual({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
     expect(turn?.prompt).toContain("# Trip");
   });
@@ -289,6 +295,8 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       "read_map",
       "change_map",
       "offer_options",
+      "anur_report_run",
+      "ask_permission",
       "name_thread",
     ]);
     expect(tools.said.result).toMatchObject({ isError: false, content: [{ text: "# Trip" }] });
@@ -297,6 +305,54 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     // With the turn over, its tools are gone.
     const rpc = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     expect((await fetch(tools.url, { method: "POST", body: rpc })).status).toBe(404);
+  });
+
+  it("passes the agent's own steps to the page, and not a subagent's", async () => {
+    const { paired } = await setup("steps");
+    const page = await paired();
+    page.socket.send(JSON.stringify(ask()));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    });
+    expect(page.got.filter((m) => m.type === "step")).toMatchObject([
+      { id: "s1", title: "mcp__claude_ai_Gmail__send_email", status: "running" },
+      { id: "s1", status: "completed" },
+    ]);
+  });
+
+  it("asks the page before a tool runs, and passes its answer back (32.6)", async () => {
+    const { paired, dir } = await setup("permission");
+    const page = await paired();
+    page.socket.on("message", (data: Buffer) => {
+      const m = JSON.parse(data.toString()) as ToPage;
+      if (m.type === "tool" && m.tool.name === "ask_permission")
+        page.socket.send(
+          JSON.stringify({
+            type: "tool-result",
+            call: m.call,
+            ok: true,
+            text: JSON.stringify({ behavior: "allow", updatedInput: m.tool.args.input }),
+          }),
+        );
+    });
+    page.socket.send(JSON.stringify(ask({ mode: "default" })));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    const said = JSON.parse(readFileSync(path.join(dir, "permission.json"), "utf8")) as {
+      result: { content: { text: string }[] };
+    };
+    expect(JSON.parse(said.result.content[0]?.text ?? "")).toEqual({
+      behavior: "allow",
+      updatedInput: { command: "ls" },
+    });
+  });
+
+  it("refuses a mode Claude Code doesn't have", async () => {
+    const { paired } = await setup("done");
+    const page = await paired();
+    page.socket.send(JSON.stringify({ ...ask(), mode: "yolo" }));
+    await new Promise((resolve) => page.socket.once("close", resolve));
   });
 
   it("never resumes a session it didn't make", async () => {

@@ -184,9 +184,12 @@ export function Think({
   extra = null,
   scope = null,
   space = "",
+  files = true,
 }: {
   /** The open folder's path: unsent text is kept per folder, as two can hold the same doc. */
   space?: string;
+  /** Files, folders and past chats to attach or drop: none on the web map, which has no disk (32.4). */
+  files?: boolean;
   /**
    * What a new thread is about: this section, this doc or the whole folder,
    * shown as a chip in the box; with it, the list ends in Recent, every
@@ -456,16 +459,18 @@ export function Think({
       });
     }
   }, [threads, queued]);
-  const composerAttach = {
-    attached,
-    pastChats: true,
-    inserted,
-    onAttach: attach,
-    onAttachImage: attachImage,
-    onUnattach: (p: string) => {
-      setAttached((a) => a.filter((x) => x.path !== p));
-    },
-  };
+  const composerAttach = files
+    ? {
+        attached,
+        pastChats: true,
+        inserted,
+        onAttach: attach,
+        onAttachImage: attachImage,
+        onUnattach: (p: string) => {
+          setAttached((a) => a.filter((x) => x.path !== p));
+        },
+      }
+    : { inserted };
   /** Files or links held over the panel, to add as inputs. */
   const [dropOver, setDropOver] = useState(false);
   /** The name being edited shows its Markdown as typed; otherwise **bold** and the rest show as marks. */
@@ -1028,7 +1033,7 @@ export function Think({
 
   /** Dropping files, rows from the files panel, or links on Think adds them as inputs. */
   const dropProps = () =>
-    writable
+    writable && files
       ? {
           onDragOver: (e: React.DragEvent) => {
             const t = e.dataTransfer.types;

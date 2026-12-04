@@ -49,6 +49,36 @@ if (mode === "no-session" && args.includes("--resume")) {
   ).json();
   writeFileSync(path.join(dir, "tools.json"), JSON.stringify({ url, refused, list, said, bad }));
   answer();
+} else if (mode === "steps") {
+  // A step of its own and a subagent's, which stays inside it.
+  const use = (id, name, input, parent = null) =>
+    out({
+      type: "assistant",
+      parent_tool_use_id: parent,
+      message: { content: [{ type: "tool_use", id, name, input }] },
+    });
+  use("s1", "mcp__claude_ai_Gmail__send_email", { to: "a@b.c" });
+  use("s2", "Bash", { command: "ls", description: "List files" }, "s1");
+  out({
+    type: "user",
+    parent_tool_use_id: null,
+    message: { content: [{ type: "tool_result", tool_use_id: "s1", is_error: false }] },
+  });
+  answer();
+} else if (mode === "permission") {
+  const { url, headers } = JSON.parse(readFileSync(value("--mcp-config"), "utf8")).mcpServers.map;
+  const body = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: {
+      name: "ask_permission",
+      arguments: { tool_name: "Bash", input: { command: "ls" }, tool_use_id: "u1" },
+    },
+  });
+  const said = await (await fetch(url, { method: "POST", headers, body })).json();
+  writeFileSync(path.join(dir, "permission.json"), JSON.stringify(said));
+  answer();
 } else if (mode === "gate") {
   const wait = () => (existsSync(path.join(dir, "release")) ? answer() : setTimeout(wait, 50));
   wait();

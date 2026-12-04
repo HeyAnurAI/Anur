@@ -20,7 +20,10 @@ export type ToolItem = Extract<ThreadItem, { kind: "tool" }>;
 /** Anur's own bookkeeping, never shown as the agent's work. */
 // Steps a person never needs, and steps a card in the chat already stands for.
 export const HOUSEKEEPING =
-  /^(mcp__anur__anur_(name_thread|list_inputs|propose_finding|offer_options|report_check|report_run)|ToolSearch)\b/;
+  /^(mcp__anur__anur_(name_thread|list_inputs|propose_finding|offer_options|report_check|report_run)|mcp__map__(name_thread|offer_options|anur_report_run)|ToolSearch)\b/;
+
+/** Anur's own tools: the Mac's server, and the web map's through Anur Connect (32.5). */
+const OWN_SERVER = /^mcp__(anur|map)__/;
 
 export type Folded = { item: ThreadItem; i: number; steps: ToolItem[] | null; leads?: boolean };
 
@@ -109,7 +112,7 @@ export function toolLabel(title: string): string {
 
 /** A finished run in one line: the files it read, then anything else it did. */
 export function stepsSummary(steps: { title: string }[]): string {
-  const all = steps.map((t) => (t.title.startsWith("mcp__anur__") ? null : stepOf(t.title)));
+  const all = steps.map((t) => (OWN_SERVER.test(t.title) ? null : stepOf(t.title)));
   const read = all.flatMap((x) => x?.read ?? []);
   const other = [...new Set(all.flatMap((x) => (x && x.read.length === 0 ? [x.label] : [])))];
   const parts = [...(read.length ? [`Read ${listOf(read)}`] : []), ...other];
