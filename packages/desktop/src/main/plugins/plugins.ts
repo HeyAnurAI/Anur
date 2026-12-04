@@ -10,6 +10,8 @@ import {
   writeValues,
   type FolderPlugins,
   type Value,
+  onGitHub,
+  pluginsChosen,
 } from "./folder-config.ts";
 import { PluginRuntime, loadModule, runWith } from "./runtime.ts";
 import { inICloud } from "../folder/icloud.ts";
@@ -99,6 +101,16 @@ export class Plugins {
   async startFolder(folder: string): Promise<void> {
     this.folders.delete(folder);
     const c = await this.config(folder);
+    // A repo already on GitHub, its plugins never chosen: Git on, so it syncs with teammates.
+    if (!c.on.includes("git") && !(await pluginsChosen(folder)) && (await onGitHub(folder))) {
+      c.on = [...c.on, "git"];
+      await writeEnabled(folder, c.on);
+      this.d.notify(
+        folder,
+        "Git is on: this folder is on GitHub, so it syncs with your teammates. Turn it off in Plugins.",
+        "info",
+      );
+    }
     let have = await this.installed();
     for (const id of c.on) {
       if (!have[id]) {

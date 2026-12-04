@@ -20,6 +20,10 @@ A conflict left by a merge shows on the page with its bar, and on the map as a b
 
 Obsidian's Git plugin committing the same repo ("vault backup") doubles the merges. When `.obsidian/community-plugins.json` has `obsidian-git`, Anur says so once and the panel keeps a line about it.
 
+## On by itself for a GitHub folder
+
+A folder whose `origin` is on GitHub gets Git turned on when Anur first opens it, as long as nobody has chosen its plugins yet (no `.anur/plugins/enabled.json`). It says so once, with where to turn it off. Once `enabled.json` exists, what it says stands, so turning Git off stays off for everyone who pulls (`plugins.ts`, `startFolder`).
+
 ## Merging Markdown by section
 
 Git merges line by line, so two people adding to neighbouring sections clash when their new lines land at the same line of the file, though they touched different sections (Team Mindmap, 2026-12-03: Harshit added `#### Harshit` after `#### Duy` while Duy added children under it).
@@ -37,3 +41,4 @@ Checked on 8,850 random two-sided edits of the vault's real docs (adds, edits, d
 
 - 2026-12-04: Pull now; syncing waits for a pause and runs when you pause by default; Keep all mine, Keep all theirs and Undo this pull in the panel; a note when Obsidian Git also syncs. Harshit's list after the Team Mindmap day.
 - 2026-12-04: Markdown merges by section, Harshit's call after three people's edits to the Team Mindmap clashed in sections none of them shared.
+- 2026-12-04: Git turns itself on for a GitHub folder whose plugins nobody chose, Harshit's call.
