@@ -10,6 +10,7 @@ import { classify } from "./inputs.ts";
 import { LinkIndex } from "../folder/link-index.ts";
 import { editsLand } from "../../shared/edits-land.ts";
 import { actionPrompt, actionTitle, type Purpose } from "./actions.ts";
+import { THINKING_TOOLS } from "../../agent/thinking-tools.ts";
 import { pageHome } from "./page-home.ts";
 import { staleFor } from "./stale-page.ts";
 import { writeFileAtomic } from "../../vault/anur-folder.ts";
@@ -955,7 +956,8 @@ export class Threads {
     const home = this.homeDirOf(at.doc);
     const cwd =
       home === this.d.folder ? null : path.relative(this.d.folder, home).split(path.sep).join("/");
-    const spare = this.spare?.agent === runOn && cwd === null ? this.spare : null;
+    // The spare is a thinking chat's session: an Execute or Fact-check opens its own, with every tool.
+    const spare = !purpose && this.spare?.agent === runOn && cwd === null ? this.spare : null;
     if (spare) this.spare = null;
     const thread = spare?.thread ?? newThreadId();
     const name = at.tree.sections[index]?.path.at(-1) ?? "this section";
@@ -1172,7 +1174,7 @@ export class Threads {
         });
       this.fromHost.set(thread, next);
     });
-    const spec = await this.spec(thread, agent, resume, live.cwd);
+    const spec = await this.spec(thread, agent, resume, live.cwd, start.purpose ?? null);
     // Stopped while it was being prepared: nothing goes to the agent.
     if (live.turn !== turn) return { kind: "sent" };
     live.sent = true;
@@ -1289,6 +1291,8 @@ export class Threads {
     agent: AgentId,
     resume: string | null,
     cwd: string = this.d.folder,
+    /** An Execute or Fact-check: every tool. A thinking chat gets fewer, so each prompt costs less. */
+    purpose: Purpose | null = null,
   ): Promise<SessionSpec> {
     const dir = path.join(this.d.appSupport, "agent", "hooks");
     await mkdir(dir, { recursive: true });
@@ -1336,6 +1340,7 @@ export class Threads {
             }
           : null,
       hookLog: path.join(dir, `${thread}.log.jsonl`),
+      ...(purpose ? {} : { tools: THINKING_TOOLS }),
       // The agent's adapter puts this into that agent's own settings.
       guard: {
         hook: {
@@ -1835,7 +1840,13 @@ export class Threads {
           if (prompt) {
             this.d.hub.send({
               type: "prompt",
-              spec: await this.spec(thread, this.agentOf(thread, lines), null, this.cwdOf(lines)),
+              spec: await this.spec(
+                thread,
+                this.agentOf(thread, lines),
+                null,
+                this.cwdOf(lines),
+                start?.kind === "thread" ? (start.purpose ?? null) : null,
+              ),
               turn: live.turn,
               text: prompt,
             });

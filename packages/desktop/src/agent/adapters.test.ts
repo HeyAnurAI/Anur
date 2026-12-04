@@ -18,6 +18,28 @@ describe("the Claude Code adapter", () => {
     expect(launch.env[THREAD_SESSION_ENV]).toBe("1");
     expect(launch.env.CLAUDE_CODE_EXECUTABLE).toBe("/x/claude");
   });
+
+  it("limits a session to the tools it's given, and leaves them all otherwise", () => {
+    const adapter = claudeCode({
+      node: "/x/node",
+      adapter: "/x/adapter.js",
+      adapterVersion: "0.0.0",
+      nodeEnv: {},
+      locate: () => Promise.resolve({ claude: "/x/claude", version: "2.1.0", path: "/usr/bin" }),
+    });
+    const guard = {
+      hook: { command: "/usr/bin/env", args: [] },
+      config: "/x/c.json",
+      anurDir: "/v/.anur",
+      copies: "/x/copies",
+    };
+    const options = (tools?: readonly string[] | null) =>
+      (adapter.sessionMeta(guard, tools) as { claudeCode: { options: Record<string, unknown> } })
+        .claudeCode.options;
+    expect(options(["Read", "Edit"]).tools).toEqual(["Read", "Edit"]);
+    expect(options(null)).not.toHaveProperty("tools");
+    expect(options()).not.toHaveProperty("tools");
+  });
 });
 
 describe("the Kiro adapter", () => {
