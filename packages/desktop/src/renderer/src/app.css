@@ -9212,3 +9212,27 @@ body.resizing-rows * {
   width: 13px;
   height: 13px;
 }
+
+/* Where a Keep landed, marked once as the map follows it there (31.1). */
+@keyframes kept-flash {
+  0%,
+  40% {
+    background: var(--green-wash);
+    box-shadow: 0 0 0 3px var(--green);
+  }
+
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
+.map-box.kept-flash {
+  animation: kept-flash 1.6s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-box.kept-flash {
+    animation: none;
+    box-shadow: 0 0 0 3px var(--green);
+  }
+}

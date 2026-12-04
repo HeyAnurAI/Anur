@@ -1182,6 +1182,40 @@ export function MapView({
   // New boxes, such as a thread's options, come into view: the map fits
   // itself again, unless the person has panned or zoomed it.
   const count = boxes.length;
+  /** Where a Keep will land (smart map 31.1): followed into view and marked once it's there. */
+  const followKeep = useRef<{ path: string[]; until: number } | null>(null);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const [gliding, setGliding] = useState(false);
+  useEffect(() => {
+    const want = followKeep.current;
+    if (!want) return;
+    if (Date.now() > want.until) {
+      followKeep.current = null;
+      return;
+    }
+    const at = tree.sections.find((x) => samePath(x.path, want.path));
+    const b = at ? boxes.find((x) => x.id === idOf(at.index)) : undefined;
+    const r = host.current?.getBoundingClientRect();
+    // Not until it has its own ID: a new box's first one changes a moment later.
+    if (!b || b.id.startsWith("new:") || !r || !view) return;
+    followKeep.current = null;
+    // The person's own move: no other rule pans the view meanwhile.
+    ownMoveUntil.current = Date.now() + 900;
+    const pad = 80;
+    const sx = b.x * view.z + view.x;
+    const sy = b.y * view.z + view.y;
+    if (sx < pad || sx > r.width - pad || sy < pad || sy > r.height - pad) {
+      setGliding(true);
+      setView({ ...view, x: r.width / 2 - b.x * view.z, y: r.height / 2 - b.y * view.z });
+      window.setTimeout(() => {
+        setGliding(false);
+      }, 500);
+    }
+    setFlashId(b.id);
+    window.setTimeout(() => {
+      setFlashId((f) => (f === b.id ? null : f));
+    }, 1600);
+  }, [boxes, tree, view, idOf]);
   const lastCount = useRef(count);
   const lastIds = useRef(new Set(boxes.map((b) => b.id)));
   useEffect(() => {
@@ -1192,7 +1226,9 @@ export function MapView({
     // Boxes that appear just after a click came from opening a thread, not from new work:
     // the map holds still where the person clicked.
     const justClicked = Date.now() - clickedAt.current < 2000;
-    if (count > lastCount.current && view !== null && !justClicked && !held) {
+    // The map following a Keep is the person's own move, too.
+    const ownMove = Date.now() < ownMoveUntil.current;
+    if (count > lastCount.current && view !== null && !justClicked && !ownMove && !held) {
       const el = host.current;
       const r = el?.getBoundingClientRect();
       // After a pan the map holds still, unless every new box landed out of
@@ -1748,6 +1784,19 @@ export function MapView({
     clickedAt.current = Date.now();
     noteAction(`${act[0]?.toUpperCase() ?? ""}${act.slice(1)} “${b.heading}”`);
     if (!b.thread || !b.option) return;
+    // Kept, the map follows it to where it lands and marks it once (Harshit, 2026-12-03):
+    // its decision's box, its own part, or the box whose text it became.
+    if (act === "use") {
+      const option = b.option;
+      const set = b.thread.items.find(
+        (x): x is Extract<ThreadView["items"][number], { kind: "options" }> =>
+          x.kind === "options" && x.options.some((o) => o.id === option.id),
+      );
+      const s = tree.sections[b.index];
+      const name = set?.several ? (set.heading ?? option.title) : (set?.heading ?? null);
+      if (s)
+        followKeep.current = { path: name ? [...s.path, name] : s.path, until: Date.now() + 6000 };
+    }
     window.dispatchEvent(
       new CustomEvent("anur:map-choice", {
         detail: { thread: b.thread.id, option: b.option.id, act },
@@ -2832,6 +2881,8 @@ export function MapView({
         className="map-world"
         style={{
           transform: `translate(${String(v.x)}px, ${String(v.y)}px) scale(${String(v.z)})`,
+          // Following a Keep, the view glides, so the eye goes with it.
+          ...(gliding ? { transition: "transform 450ms ease" } : {}),
           // Unseen until framed, so boxes never jump from the corner as a map opens.
           visibility: view ? "visible" : "hidden",
         }}
@@ -3166,7 +3217,7 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
