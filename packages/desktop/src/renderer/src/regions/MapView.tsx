@@ -47,6 +47,7 @@ import { choiceActs } from "../layout/map-acts.ts";
 import { popPlace, type PopPlace } from "../layout/map-popover.ts";
 import { MapPopover } from "./MapPopover.tsx";
 import { MapCard } from "./MapCard.tsx";
+import { KINDS, kindOf } from "../layout/map-kinds.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import {
@@ -1787,6 +1788,30 @@ export function MapView({
   };
 
   // A box: click selects it. A section dragged lands under or beside another; a choice goes anywhere.
+  /** Right-click on anything on the map: what its row of KINDS says it opens. */
+  const onItemMenu = (e: React.MouseEvent, b: Box) => {
+    const spec = KINDS[kindOf(b)];
+    if (!spec.menu) return;
+    if (spec.menu === "commands" && (!writable || b.explored || !b.thread || !b.option)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (spec.menu === "box") {
+      if (renaming === b.index) return;
+      menuOr(() => {
+        openBoxMenu(b);
+      });
+    } else if (spec.menu === "step") stepMenu(b);
+    else
+      void anur
+        .call("menu:popup", {
+          items: spec.commands.map((r) => ({ id: r, label: COMMAND[r].name })),
+        })
+        .then(({ id }) => {
+          // On a faint option, Deeper explores it in its own chat.
+          if (id === "deeper") mapChoice(b, "explore");
+          host.current?.focus();
+        });
+  };
   /** A faint option in the panel, as a box's view: its why, its chats, and Ask (31.12). */
   const openOption = (b: Box) => {
     const thread = b.thread;
@@ -1922,9 +1947,10 @@ export function MapView({
         if (!moving) {
           // A click on a choice picks it, for Keep · Drop and `/`; ⌘-click opens it in the
           // panel, its chats and a box to ask about it, as on a box (31.12).
-          if (b.kind === "option") {
+          const spec = KINDS[kindOf(b)];
+          if (spec.click === "pick") {
             host.current?.focus();
-            if (e.metaKey) openOption(b);
+            if (e.metaKey && spec.cmdClick === "panel") openOption(b);
             return;
           }
           open();
@@ -2422,16 +2448,16 @@ export function MapView({
   /** The bar goes beside a box with nothing drawn under it: its outer side is empty, unlike above and below.
    *  The same for a choice's or a step's buttons. */
   const barBeside = (b: Box) => b.side !== 0 && !boxes.some((x) => x.parent === b.id);
-  /** What `/` and right-click offer on a thing, as typed so far (Design - Smart Map, gestures):
-   *  a faint option, Deeper; a task, Check and Execute; any other box, all three. */
+  /** What `/` and right-click offer on a thing, as typed so far: its row of KINDS. */
   const runsFor = (typed: string, on: { option?: string; index: number }) => {
-    const task =
-      !on.option &&
-      !!boxes.find((x) => x.kind === "section" && x.index === on.index)?.marks?.status;
-    return commandsFor(typed).filter((r) =>
-      on.option ? r === "deeper" : task ? r !== "deeper" : true,
-    );
+    const kind = on.option
+      ? "option"
+      : kindOf(
+          boxes.find((x) => x.kind === "section" && x.index === on.index) ?? { kind: "section" },
+        );
+    return commandsFor(typed).filter((r) => KINDS[kind].commands.includes(r));
   };
+
   /** Where a thing's hover card sits: beside it, kept inside the map. */
   const cardAt = (b: Box) => {
     const r = host.current?.getBoundingClientRect();
@@ -3189,9 +3215,7 @@ export function MapView({
                 onBoxDown(e, b);
               }}
               onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                stepMenu(b);
+                onItemMenu(e, b);
               }}
             >
               <div className="map-box-head">
@@ -3253,26 +3277,7 @@ export function MapView({
                 onBoxDown(e, b);
               }}
               onContextMenu={(e) => {
-                if (
-                  b.kind !== "option" ||
-                  !b.thread ||
-                  !b.option ||
-                  b.fold ||
-                  b.explored ||
-                  !writable
-                )
-                  return;
-                e.preventDefault();
-                e.stopPropagation();
-                void anur
-                  .call("menu:popup", {
-                    // Named as `/` names it: Deeper, in its own chat.
-                    items: [{ id: "explore", label: COMMAND.deeper.name }],
-                  })
-                  .then(({ id }) => {
-                    if (id === "explore") mapChoice(b, "explore");
-                    host.current?.focus();
-                  });
+                onItemMenu(e, b);
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
@@ -3457,12 +3462,7 @@ export function MapView({
                 if (writable) setRenaming(b.index);
               }}
               onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                if (renaming === b.index) return;
-                menuOr(() => {
-                  openBoxMenu(b);
-                });
+                onItemMenu(e, b);
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
@@ -4289,8 +4289,8 @@ export function MapView({
         };
         // A chat on it: an option's view in the panel, or the box's own Ask (30.37, 31.12).
         const newChat =
-          writable && docPath !== FOLDER_DOC
-            ? opt?.kind === "option"
+          writable && docPath !== FOLDER_DOC && KINDS[kindOf(opt ?? b)].newChat
+            ? opt
               ? () => {
                   leaveCard();
                   openOption(opt);

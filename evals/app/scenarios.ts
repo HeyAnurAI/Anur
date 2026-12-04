@@ -94,6 +94,13 @@ export const SCENARIOS: readonly Scenario[] = [
       const task = await names();
       await s.keys("Escape");
       check("task-slash", task.join() === "Check,Execute", "/ on a task: Check and Execute", task);
+      const taskMenu = await s.pickInMenu(".map-box", "Email Arjun", "");
+      check(
+        "task-menu",
+        taskMenu.slice(0, 2).join() === "Check,Execute" && !taskMenu.includes("Deeper"),
+        "Right-click on a task offers the same two, no Deeper",
+        taskMenu,
+      );
       await s.win
         .locator(".map-box", { hasText: "Channels" })
         .first()
@@ -133,7 +140,14 @@ export const SCENARIOS: readonly Scenario[] = [
       await s.typeText("/check");
       await s.keys("Enter");
       await s.idle();
-      check("command-no-line", (await s.file()) === before, "A /check line never reaches the doc");
+      // Only the line: the check it runs is a real agent, which may write on its own.
+      const after = await s.file();
+      check(
+        "command-no-line",
+        !after.includes("/check") && !after.includes("New section"),
+        "A /check line never reaches the doc",
+        after === before ? "doc unchanged" : after,
+      );
       await s.keys("Meta+z");
       check(
         "command-undo-clean",
