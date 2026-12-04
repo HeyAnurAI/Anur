@@ -173,11 +173,8 @@ export type BoxMenuExtras = { items: MenuEntry[]; pick: (id: string) => void };
 const COMMAND: Record<NameCommand, { name: string; tip: string }> = {
   build: { name: "Execute", tip: EXECUTE_TIP },
   check: { name: "Check", tip: FACT_TIP },
-  deeper: { name: "Deeper", tip: "Narrower ideas inside this box, faint under it to keep or drop" },
-  plan: {
-    name: "Plan",
-    tip: "The tasks that get this done, faint under it with their tools; nothing runs",
-  },
+  deeper: { name: "Deeper", tip: "Break it into smaller ideas" },
+  plan: { name: "Plan", tip: "List the tasks to get it done" },
 };
 
 /** No command offered: one list for every render, so the state holds still. */
@@ -2420,7 +2417,7 @@ export function MapView({
     };
   };
   /** Where a pop-up on this thing opens, by the one rule (layout/map-popover.ts). */
-  const placeOf = (b: Box, need = 60, wide = need > 100 ? 340 : 200): PopPlace =>
+  const placeOf = (b: Box, need = 60, wide = need > 100 ? 340 : 150): PopPlace =>
     popPlace({
       side: b.side === -1 ? -1 : b.side === 0 ? 0 : 1,
       nothingPast: barBeside(b),
@@ -2428,10 +2425,10 @@ export function MapView({
       bottom: (b.y + b.h / 2) * v.z + v.y,
       height: host.current?.clientHeight ?? 800,
       need,
-      // Room beside it before the map's edge, where the chat panel starts (the `/` list is wider).
+      // Room beside it before the map's edge, where the chat panel starts: for the tall `/` list.
       outer: (b.side === -1 ? b.x - b.w / 2 : b.x + b.w / 2) * v.z + v.x,
       width: host.current?.clientWidth ?? 1200,
-      wide,
+      wide: wide * v.z,
     });
 
   /** A task not done yet has Execute and Done: shown on hover, as a choice's Keep · Drop is. */
@@ -2548,10 +2545,10 @@ export function MapView({
     if (tasks.length > 0) {
       const waiting = tasks.filter((x) => x.marks?.status === "pending");
       const first = waiting[0];
-      if (!first) return "Nothing left to run: its tasks are done or under way";
+      if (!first) return "Its tasks are done or running";
       return waiting.length === 1
-        ? `Runs its task still to do: “${first.heading}”`
-        : `Runs its ${String(waiting.length)} tasks still to do, in order, from “${first.heading}”`;
+        ? `Run its task: “${first.heading}”`
+        : `Run its ${String(waiting.length)} tasks, in order`;
     }
     return EXECUTE_TIP;
   };
@@ -2694,7 +2691,8 @@ export function MapView({
       const made = !!freshPath.current && samePath(typed.path, freshPath.current);
       // `/` on a box already there acts on it: its commands, not its name (Harshit, 2026-12-03).
       // On a line just made it starts a command typed into it, as `/execute Email Arjun`.
-      if (e.key === "/" && !made && canRunNamed && typed.index !== 0) {
+      // The title too: its `/` lists what its right-click does (a doc-wide Deeper, Plan, Check).
+      if (e.key === "/" && !made && canRunNamed) {
         setBoxMenu({ index: typed.index, typed: "", pick: 0 });
         return;
       }
@@ -3247,9 +3245,7 @@ export function MapView({
                     }}
                   >
                     <span>{COMMAND.deeper.name}</span>
-                    <span className="map-run-offer-detail">
-                      Narrower ideas inside this one, in its own chat, faint under it
-                    </span>
+                    <span className="map-run-offer-detail">Break this idea down</span>
                   </button>
                 </MapPopover>
               ) : null}

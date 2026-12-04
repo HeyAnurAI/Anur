@@ -3191,6 +3191,15 @@ body.resizing * {
   cursor: default;
 }
 
+/* Every / list says how to leave it, in its top-right corner. */
+.map-run-offer::before {
+  align-self: flex-end;
+  padding: 0 6px 2px;
+  color: var(--graphite);
+  font: 11px/16px var(--font-ui);
+  content: "esc to cancel";
+}
+
 .map-run-offer-item {
   display: flex;
   flex-direction: column;
@@ -3225,7 +3234,7 @@ body.resizing * {
   right: auto;
   bottom: auto;
   left: calc(100% + var(--pop-gap, 10px));
-  transform: translateY(-50%);
+  transform: translate(var(--pop-shift, 0), -50%);
 }
 
 .map .map-pop.beside.left {
@@ -3236,7 +3245,7 @@ body.resizing * {
 .map .map-pop.beside.low {
   top: auto;
   bottom: 0;
-  transform: none;
+  transform: translateX(var(--pop-shift, 0));
 }
 
 .map .map-pop.above,

@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { PopPlace } from "../layout/map-popover.ts";
-import { popClass } from "../layout/map-popover.ts";
+import { popClass, slideIn } from "../layout/map-popover.ts";
 
 /**
  * Every pop-up on the map (Keep · Drop, Done, the `/` list) opens through this,
@@ -23,13 +23,31 @@ export function MapPopover({
   label?: string;
   children: ReactNode;
 }) {
+  const el = useRef<HTMLDivElement>(null);
+  // Beside a thing near the map's edge: slid in on its row, just enough to show whole.
+  useLayoutEffect(() => {
+    const e = el.current;
+    if (!e) return;
+    e.style.setProperty("--pop-shift", "0px");
+    if (place.at !== "beside") return;
+    const map = e.closest(".map")?.getBoundingClientRect();
+    const r = e.getBoundingClientRect();
+    if (!map || r.width === 0) return;
+    // Drawn inside the zoomed map: a screen pixel is 1/zoom of the pop-up's own.
+    const zoom = r.width / (e.offsetWidth || r.width);
+    const shift = slideIn(r, map) / zoom;
+    if (shift) e.style.setProperty("--pop-shift", `${String(Math.round(shift))}px`);
+  });
   return (
     <div
+      ref={el}
       className={`${popClass(place)} ${kind}`}
       role={role}
       aria-label={label}
       style={
-        gap === undefined ? undefined : ({ "--pop-gap": `${String(gap)}px` } as React.CSSProperties)
+        {
+          ...(gap === undefined ? {} : { "--pop-gap": `${String(gap)}px` }),
+        } as React.CSSProperties
       }
     >
       {children}
