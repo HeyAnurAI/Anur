@@ -864,6 +864,8 @@ export function Think({
     async (
       from: ThreadView,
       a: { id: string; what: string; path: readonly string[] | null },
+      /** Execute on a box runs its steps (31.17): the running step's chat opens, as a box's own run does. */
+      show = false,
     ): Promise<boolean> => {
       await saveOpenDocs();
       const target = a.path ?? from.path;
@@ -891,9 +893,10 @@ export function Think({
         setError(r.reason);
         return false;
       }
-      // The Build runs beside you: the thread you ran it from stays open, and
-      // its action opens the Build when you want it.
+      // A step run from its chat runs beside you: that chat stays open, and the
+      // step opens the Build when you want it.
       setThreads((ts) => [...ts.filter((t) => t.id !== r.thread.id), r.thread]);
+      if (show) setOpen(r.thread.id);
       return true;
     },
     [tree, docPath, docText, newAgent, newChoices, setThreads],
@@ -910,7 +913,7 @@ export function Think({
     const a = from?.items.find((x) => x.kind === "proposed-action" && x.id === step.action);
     if (!from || a?.kind !== "proposed-action") return;
     // A refusal (the session limit, a gone section) ends the plan; its reason shows.
-    void runAction(from, a).then((ok) => {
+    void runAction(from, a, true).then((ok) => {
       if (!ok) planQueue.set([]);
     });
   }, [queue, threads, runAction]);
