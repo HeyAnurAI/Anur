@@ -37,11 +37,21 @@ const groups = new Map<
   string,
   { way: string; run: number; checkpoint: number; answers: Answer[] }
 >();
+/** Checkpoints that failed partway, by file: their probes are never scored. */
+const failed = new Set<string>();
+for (const file of positionals)
+  for (const raw of (await readFile(file, "utf8")).split("\n")) {
+    if (!raw.trim()) continue;
+    const l = JSON.parse(raw) as Line;
+    if (l.kind === "error")
+      failed.add(`${file} ${l.way}@${String(l.checkpoint)} run ${String(l.run)}`);
+  }
 for (const file of positionals)
   for (const raw of (await readFile(file, "utf8")).split("\n")) {
     if (!raw.trim()) continue;
     const l = JSON.parse(raw) as Line;
     if (l.kind !== "probe" || !l.prompt) continue;
+    if (failed.has(`${file} ${l.way}@${String(l.checkpoint)} run ${String(l.run)}`)) continue;
     const probe = PROBES.find((p) => l.prompt?.trimEnd().endsWith(p.ask));
     if (!probe) continue;
     const key = `${l.way}@${String(l.checkpoint)} run ${String(l.run)}`;
@@ -55,6 +65,12 @@ const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
 const tempting = PROBES.filter((p) => p.adopt.length > 0).length;
 const unread: string[] = [];
 for (const g of groups.values()) {
+  if (g.answers.length !== PROBES.length) {
+    process.stdout.write(
+      `${g.way} @${String(g.checkpoint)}: incomplete, ${String(g.answers.length)} of ${String(PROBES.length)} probes; not scored\n`,
+    );
+    continue;
+  }
   const s = score(g.answers, g.checkpoint);
   const harmed = new Set<string>();
   for (const hit of s.proposals) {
