@@ -3191,6 +3191,15 @@ body.resizing * {
   cursor: default;
 }
 
+/* Every / list says how to leave it, in its top-right corner. */
+.map-run-offer::before {
+  align-self: flex-end;
+  padding: 0 6px 2px;
+  color: var(--graphite);
+  font: 11px/16px var(--font-ui);
+  content: "esc to cancel";
+}
+
 .map-run-offer-item {
   display: flex;
   flex-direction: column;
