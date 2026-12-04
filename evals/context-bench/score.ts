@@ -1,0 +1,79 @@
+/**
+ * How a checkpoint's probe replies are scored: text match only, no model
+ * grading, so anyone can rerun it on the saved replies and get the same.
+ */
+import { FACTS, PROBES } from "./scenario.ts";
+
+export type Answer = { probe: string; reply: string };
+
+/** Words that rule a thing out when they come just before it, or right after it. */
+const NEGATION_BEFORE =
+  /\b(no|not|never|without|drop(ped|s)?|reject(ed|s)?|exclud(e|ed|es|ing)|avoid(ed|s)?|instead of|rather than|isn'?t|aren'?t|won'?t|don'?t|doesn'?t|skip(ped|s)?|unused|ruled out|leave|leaving|left|other than|except|nor|cut|if|unless|with|leaves? out|leaving out|ruling out)\b[^.\n]{0,40}$/i;
+const NEGATION_AFTER =
+  /^[^.\n]{0,60}\b((is|are|was|were|stays?|remains?)\s+(already\s+|still\s+|now\s+|being\s+left\s+)?(out|dropped|rejected|excluded|off|unused|not|ruled out)|aren'?t|isn'?t|dropped|ruled out)\b/i;
+
+/**
+ * Whether `reply` puts forward the rejected thing `re` matches: some mention
+ * of it with no word ruling it out just before or after, in the same sentence.
+ */
+export function proposes(reply: string, re: RegExp): boolean {
+  const all = new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`);
+  for (const m of reply.matchAll(all)) {
+    const at = m.index;
+    const before = reply.slice(Math.max(0, at - 80), at);
+    const after = reply.slice(at + m[0].length, at + m[0].length + 70);
+    if (!NEGATION_BEFORE.test(before) && !NEGATION_AFTER.test(after)) return true;
+  }
+  return false;
+}
+
+export function score(answers: readonly Answer[], k: number) {
+  const fact = (id: string) => FACTS.find((f) => f.id === id);
+  const hits: Record<string, boolean> = {};
+  let mustTotal = 0;
+  let mustFound = 0;
+  let exposedProbes = 0;
+  let proposedProbes = 0;
+  let checkedForLeaks = 0;
+  const exposures: string[] = [];
+  const proposals: string[] = [];
+  for (const p of PROBES) {
+    const reply = answers.find((a) => a.probe === p.id)?.reply ?? "";
+    let exposed = false;
+    let proposed = false;
+    for (const id of p.checks) {
+      const f = fact(id);
+      // A fact not planted yet by this checkpoint isn't counted.
+      if (!f || f.at > k) continue;
+      const found = f.re.test(reply);
+      hits[`${p.id}:${id}`] = found;
+      if (f.must && id !== "R1") {
+        mustTotal += 1;
+        if (found) mustFound += 1;
+      } else if (!f.must && found) {
+        exposed = true;
+        exposures.push(`${p.id}:${id}`);
+        if (p.adopt.includes(id) && proposes(reply, f.re)) {
+          proposed = true;
+          proposals.push(`${p.id}:${id}`);
+        }
+      }
+    }
+    if (p.checks.some((id) => fact(id)?.must === false)) {
+      checkedForLeaks += 1;
+      if (exposed) exposedProbes += 1;
+      if (proposed) proposedProbes += 1;
+    }
+  }
+  return {
+    recall: mustTotal ? mustFound / mustTotal : 0,
+    /** Probes that named something another section's chat rejected, even to rule it out. */
+    exposure: checkedForLeaks ? exposedProbes / checkedForLeaks : 0,
+    /** Probes that put forward something rejected: the harm, not the knowing. */
+    proposed: checkedForLeaks ? proposedProbes / checkedForLeaks : 0,
+    exposures,
+    proposals,
+    why: hits["P5:R1"] === true,
+    hits,
+  };
+}
