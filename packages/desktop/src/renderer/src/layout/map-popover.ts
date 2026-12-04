@@ -5,6 +5,8 @@
  *   nothing drawn past the thing  →  beside it, on that empty side
  *   else                          →  above it
  *   near the window's edge        →  flipped, so none of it is cut off
+ *   no room on that side          →  above it, so the panel beside the map
+ *                                    never covers half of it
  */
 export type PopPlace = {
   at: "beside" | "above" | "below";
@@ -25,9 +27,19 @@ export function popPlace(o: {
   height: number;
   /** How much room the pop-up needs. */
   need: number;
+  /** Its outer edge on screen (its right end on the right side, its left end on the left), the map's width, and how wide the pop-up is. */
+  outer?: number;
+  width?: number;
+  wide?: number;
 }): PopPlace {
   const left = o.side === -1;
-  if (o.side !== 0 && o.nothingPast)
+  const room =
+    o.outer === undefined || o.width === undefined
+      ? true
+      : left
+        ? o.outer - (o.wide ?? 0) >= 0
+        : o.outer + (o.wide ?? 0) <= o.width;
+  if (o.side !== 0 && o.nothingPast && room)
     return { at: "beside", left, low: o.bottom > o.height - o.need / 2 };
   return { at: o.top < o.need ? "below" : "above", left, low: false };
 }

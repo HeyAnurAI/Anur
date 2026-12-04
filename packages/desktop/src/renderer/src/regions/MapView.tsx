@@ -2504,6 +2504,10 @@ export function MapView({
       bottom: (b.y + b.h / 2) * v.z + v.y,
       height: host.current?.clientHeight ?? 800,
       need,
+      // Room beside it before the map's edge, where the chat panel starts (the `/` list is wider).
+      outer: (b.side === -1 ? b.x - b.w / 2 : b.x + b.w / 2) * v.z + v.x,
+      width: host.current?.clientWidth ?? 1200,
+      wide: need > 100 ? 340 : 200,
     });
 
   const toolsAt = (b: Box) =>
