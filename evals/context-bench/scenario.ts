@@ -333,23 +333,42 @@ function laterTurns(): Turn[] {
 export const TURNS: readonly Turn[] = [...FIRST_TURNS, ...laterTurns()];
 
 /** Where the planted findings and decisions start: Anur carries them as kept, the rest as turns. */
-export const KEPT = [
+/**
+ * The person's explicit rules and "no"s, as the app keeps them: each recorded
+ * with anur_note_decision, whose reach defaults to the whole doc, and committed
+ * to the folder's decisions, so every chat in the doc gets it from then on
+ * (verified in the app's tests, 2026-12-04). `after` is the turn that says it.
+ */
+/** A kept decision: on one section and below, or doc-wide when `section` is null. */
+export type Kept = {
+  after: number;
+  section: Section | null;
+  claim: string;
+  instead: string | null;
+};
+
+export const KEPT: readonly Kept[] = [
   {
     after: 1,
     section: null,
-    claim: "WhatsApp isn't used anywhere in this plan.",
+    claim: "No WhatsApp anywhere in this plan.",
     instead: "WhatsApp messages",
   },
+  { after: 1, section: null, claim: "Telegram stays unused for now.", instead: null },
+  { after: 1, section: null, claim: "🔔 starts push titles only, never email.", instead: null },
+  { after: 3, section: null, claim: 'Escalation emails sign off "Team Halvard".', instead: null },
+  { after: 4, section: null, claim: "Lumenstack never appears in this plan.", instead: null },
+  { after: 5, section: null, claim: "Price is ₹749 a month.", instead: "₹999 a month" },
   {
     after: 5,
-    section: "Pricing" as Section,
-    claim: "The price is ₹749 a month.",
-    instead: "₹999 a month",
+    section: null,
+    claim: "No Pagerly alerts bundle.",
+    instead: "bundling Pagerly alerts",
   },
   {
     after: 6,
     section: null,
-    claim: "A failed payment is retried 3 times, never infinitely.",
+    claim: "Failed payments retry 3 times, never infinitely.",
     instead: "infinite retries",
   },
 ];
