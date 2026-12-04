@@ -129,6 +129,41 @@ describe("the Git plugin", () => {
     );
   }, 60_000);
 
+  it("merges two people's new sections side by side, where git's line merge would clash", async () => {
+    const origin = temp("anur-git-origin-");
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    const sam = temp("anur-git-sam-");
+    writeFileSync(path.join(sam, "map.md"), "### Daily\n\n#### Duy\n\n## Iterations\n");
+    const a = open(sam, "Sam");
+    await settle();
+    git(sam, "remote", "add", "origin", origin);
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    // Anur's merge is set in the repo's own settings, not in its files.
+    expect(git(sam, "config", "merge.anur.driver")).toContain("anur-merge");
+    expect(readFileSync(path.join(sam, ".git", "info", "attributes"), "utf8")).toContain(
+      "*.md merge=anur",
+    );
+    expect(git(sam, "status", "--porcelain")).toBe("");
+    const duy = path.join(temp("anur-git-duy-"), "map");
+    execFileSync("git", ["clone", "-q", origin, duy]);
+    const b = open(duy, "Duy");
+    await settle();
+    // Sam adds a sibling, Duy children: both at the same line of the file.
+    writeFileSync(
+      path.join(sam, "map.md"),
+      "### Daily\n\n#### Duy\n\n#### Sam\n\n##### Make content\n\n## Iterations\n",
+    );
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    writeFileSync(
+      path.join(duy, "map.md"),
+      "### Daily\n\n#### Duy\n\n##### Prep the pitch\n\n## Iterations\n",
+    );
+    expect(await b.act("syncNow")).toBe("Synced with GitHub.");
+    expect(readFileSync(path.join(duy, "map.md"), "utf8")).toBe(
+      "### Daily\n\n#### Duy\n\n##### Prep the pitch\n\n#### Sam\n\n##### Make content\n\n## Iterations\n",
+    );
+  }, 30_000);
+
   it("puts back a branch a cut-off commit left as a stale lock, and says when a commit fails", async () => {
     const origin = temp("anur-git-lock-origin-");
     git(origin, "init", "-q", "--bare", "-b", "main");
