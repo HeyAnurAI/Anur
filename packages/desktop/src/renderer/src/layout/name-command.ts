@@ -64,3 +64,9 @@ export function finishCommand(
 export function commandWord(run: NameCommand): string {
   return WORDS.find((w) => w.run === run)?.word ?? "";
 }
+
+/** A message sent in the chat that is only a command (`/execute`, `/check`, `/deeper`): what it runs. */
+export function sentCommand(message: string): NameCommand | null {
+  const word = message.trim().toLowerCase();
+  return WORDS.find((w) => w.word === word)?.run ?? null;
+}

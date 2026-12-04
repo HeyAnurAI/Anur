@@ -448,6 +448,14 @@ export class Session {
     await this.win.waitForTimeout(1500);
   }
 
+  /** A command typed on a new line under a box and run with Return, as a person runs one now (31.12). */
+  async command(section: string, word: string): Promise<void> {
+    await this.select(section);
+    await this.keys("Tab");
+    await this.typeText(word);
+    await this.keys("Enter");
+  }
+
   /** Text typed where the focus is, a key at a time, as a person types it. */
   async typeText(text: string): Promise<void> {
     for (const ch of text) await this.win.keyboard.type(ch);

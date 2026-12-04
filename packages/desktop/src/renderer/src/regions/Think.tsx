@@ -49,14 +49,8 @@ import { SectionHistory, ChangeSet } from "./SectionHistory.tsx";
 import { linkedFromLabel } from "./linked-from.ts";
 import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
-import {
-  type ThreadState,
-  EXECUTE_TIP,
-  FACT_TIP,
-  GroupedThreads,
-  PURPOSE,
-  ThreadList,
-} from "./ThreadList.tsx";
+import { sentCommand } from "../layout/name-command.ts";
+import { type ThreadState, GroupedThreads, PURPOSE, ThreadList } from "./ThreadList.tsx";
 import {
   turnAgent,
   openAgents,
@@ -312,11 +306,6 @@ export function Think({
   const [agentsOn, setAgentsOn] = useState<AgentId[] | null>(null);
   /** A new thread's mode and model: the agent's choices, as last seen, with the person's picks. */
   const [newChoices, setNewChoices] = useState<SessionOption[]>([]);
-  /** The mode a Build started now runs in, named on its button: it acts as that mode does. */
-  const buildMode = (() => {
-    const mode = newChoices.find((o) => o.choices.some((c) => c.value === "plan"));
-    return mode?.choices.find((c) => c.value === mode.current)?.name ?? null;
-  })();
   /** Each agent's sign-in, as main last reported it (3.16). */
   const [signIns, setSignIns] = useState<Partial<Record<AgentId, AgentSignIn>>>({});
   useEffect(
@@ -2454,35 +2443,6 @@ export function Think({
         {/* No agent on: only the way to turn one on, below. */}
         {agentsOn?.length === 0 ? null : notConnected(newAgent)}
         {error ? <p className="think-error">{error}</p> : null}
-        {features.actions &&
-        agentsOn?.length !== 0 &&
-        writable &&
-        docPath !== FOLDER_DOC &&
-        runsThreads(newAgent) &&
-        !signedOut(newAgent) ? (
-          <div className="think-actions" role="group" aria-label="Actions">
-            <button
-              type="button"
-              className="think-more"
-              title={`${EXECUTE_TIP}, in the mode picked below${buildMode ? ` (${buildMode})` : ""}`}
-              onClick={() => {
-                build();
-              }}
-            >
-              {PURPOSE.build}
-            </button>
-            <button
-              type="button"
-              className="think-more"
-              title={FACT_TIP}
-              onClick={() => {
-                void start("-", "check");
-              }}
-            >
-              {PURPOSE.check}
-            </button>
-          </div>
-        ) : null}
         {agentsOn?.length === 0 ? (
           <div className="think-no-agent" role="group" aria-label="No agent">
             <p>Turn on an agent to ask about this.</p>
@@ -2539,7 +2499,24 @@ export function Think({
                 }
                 busy={false}
                 disabled={!writable || !runsThreads(newAgent)}
-                onSend={(m) => start(m)}
+                onSend={(m) => {
+                  // A command alone runs on this box, as typed on the map (31.12).
+                  const run = sentCommand(m);
+                  if (run === "build") {
+                    build();
+                    return Promise.resolve(true);
+                  }
+                  if (run === "check") return start("-", "check");
+                  if (run === "deeper")
+                    return start(
+                      `/deeper\nWhat are the narrower ideas inside “${section.path.at(-1) ?? ""}”?`,
+                      undefined,
+                      undefined,
+                      undefined,
+                      true,
+                    );
+                  return start(m);
+                }}
               />
             ))}
       </div>

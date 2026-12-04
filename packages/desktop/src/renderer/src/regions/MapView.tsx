@@ -2404,12 +2404,15 @@ export function MapView({
     host.current?.focus();
   }, [tree, ids, keys, renaming, selected, idOf]);
 
-  /** Whether Execute and Fact-check float above this box: clicked alone, still the one picked, not being named or dragged. */
+  /** Whether Done floats above this task box: clicked alone, still the one picked, not being named or dragged. */
   /** The bar goes beside a box with nothing drawn under it: its outer side is empty, unlike above and below.
    *  The same for a choice's or a step's buttons. */
   const barBeside = (b: Box) => b.side !== 0 && !boxes.some((x) => x.parent === b.id);
   const toolsAt = (b: Box) =>
     canRunNamed &&
+    !!b.marks?.status &&
+    b.marks.status !== "done" &&
+    b.marks.status !== "cancelled" &&
     toolsOn === b.id &&
     selected === b.index &&
     group.size <= 1 &&
@@ -3303,8 +3306,9 @@ export function MapView({
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
-              {/* Clicked, it shows Execute and Fact-check above it, as Miro shows its toolbar;
-                  a box with nothing under it, on its outer side, so no neighbour is covered. */}
+              {/* Clicked, a task not done yet shows Done above it, as Miro shows its toolbar;
+                  a box with nothing under it, on its outer side, so no neighbour is covered.
+                  Execute and Fact-check are typed now, as /execute and /check (31.12). */}
               {toolsAt(b) ? (
                 <div
                   className={`map-box-tools${barBeside(b) ? ` beside ${b.side === -1 ? "left" : "right"}` : ""}`}
@@ -3332,31 +3336,6 @@ export function MapView({
                       Done
                     </button>
                   ) : null}
-                  {/* A task's bar has no Fact-check: there's nothing in it to check (Harshit, 2026-12-03). */}
-                  {(b.marks?.status ? (["build"] as const) : (["build", "check"] as const)).map(
-                    (purpose) => (
-                      <button
-                        key={purpose}
-                        type="button"
-                        className={purpose === "build" ? "map-act primary" : "map-act"}
-                        title={purpose === "build" ? EXECUTE_TIP : FACT_TIP}
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                        }}
-                        onDoubleClick={(e) => {
-                          e.stopPropagation();
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          clickedAt.current = Date.now();
-                          setToolsOn(null);
-                          runOn(tree.sections[b.index], purpose);
-                        }}
-                      >
-                        {PURPOSE[purpose]}
-                      </button>
-                    ),
-                  )}
                 </div>
               ) : null}
               {/* A new line holding only a command: where Return runs it (31.5). */}

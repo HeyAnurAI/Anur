@@ -4101,14 +4101,6 @@ body.resizing * {
   font-size: 12px;
 }
 
-/* Actions (group 15): Build and Check on a section. */
-.think-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: -2px;
-}
-
 .think-plan {
   padding: 10px 12px;
   border: 1px solid var(--accent);

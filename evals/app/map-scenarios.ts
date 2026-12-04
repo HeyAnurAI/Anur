@@ -452,7 +452,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       await pageSame(s, check, "page-same", start);
       const docsBefore = await s.docs();
-      await s.press("Launch steps", "Execute");
+      await s.command("Launch steps", "/execute");
       const waiting = await s.win.evaluate(() =>
         [...document.querySelectorAll(".map-action-waits")].map((e) => e.textContent),
       );
@@ -560,8 +560,7 @@ export const MAP_SCENARIOS: Scenario[] = [
     folder: FOLDER,
     async run(s, check) {
       const start = await s.file();
-      await s.select("Risks");
-      await s.click("aside.right-sidebar .think-actions button", "Fact-check");
+      await s.command("Risks", "/check");
       await s.idle();
       await s.shot("checked");
       const claims = (await s.lines("docs"))
@@ -665,8 +664,10 @@ export const MAP_SCENARIOS: Scenario[] = [
         "Can you organize this? Give each part we'll need to dig into its own map, in a folder, so we can go into each one in detail from here.",
       );
       // Planned as actions instead of done: run them, as a person would.
-      if ((await allDocs(s)).length === before.length && (await s.press("Launch Plan", "Execute")))
+      if ((await allDocs(s)).length === before.length) {
+        await s.command("Launch Plan", "/execute");
         await s.idle();
+      }
       await s.shot("organized");
       const docs = await allDocs(s);
       const made = docs.filter((d) => !before.includes(d));
@@ -1774,7 +1775,7 @@ export const MAP_SCENARIOS: Scenario[] = [
   {
     name: "map-first-words",
     about:
-      "The map's actions read Execute and Fact-check, on the box and in Think; Think asks about the box by name",
+      "No Execute or Fact-check button on the box or in Think, as they're typed now (31.12); Think asks about the box by name",
     folder: {
       open: "Launch.md",
       files: { "Launch.md": "# Launch Plan\n\n## Growth\n\nMore signups.\n\n## Pricing\n" },
@@ -1789,35 +1790,20 @@ export const MAP_SCENARIOS: Scenario[] = [
           b.textContent.trim(),
           b.title,
         ]),
-        think: [...document.querySelectorAll<HTMLElement>(".think-actions button")].map((b) => [
-          b.textContent.trim(),
-          b.title,
-        ]),
+        think: [...document.querySelectorAll<HTMLElement>("aside.right-sidebar .think-foot button")]
+          .filter((b) => /^(Execute|Fact-check)$/.test(b.textContent.trim()))
+          .map((b) => [b.textContent.trim(), b.title]),
         ask:
           document.querySelector<HTMLTextAreaElement>("aside.right-sidebar textarea")
             ?.placeholder ?? "",
         hints: document.querySelector(".map-keys")?.textContent ?? "",
         empty: document.querySelector(".map-hint")?.textContent ?? "",
       }));
-      const names = (l: string[][]) => l.map((x) => x[0]);
       check(
-        "pill",
-        seen.pill.length >= 2 &&
-          names(seen.pill).every((n, i) => n === (i % 2 === 0 ? "Execute" : "Fact-check")),
-        "The box's pill reads Execute and Fact-check",
-        seen.pill,
-      );
-      check(
-        "pill-tips",
-        seen.pill.every((x) => (x[1] ?? "").length > 10),
-        "…each with a tooltip",
-        seen.pill,
-      );
-      check(
-        "think",
-        JSON.stringify(names(seen.think)) === '["Execute","Fact-check"]',
-        "Think offers Execute and Fact-check too",
-        seen.think,
+        "no-buttons",
+        seen.pill.length === 0 && seen.think.length === 0,
+        "Neither the box nor Think has Execute or Fact-check",
+        seen,
       );
       check("ask", seen.ask === "Ask about Growth…", "Think asks about the box by name", seen.ask);
       check(
