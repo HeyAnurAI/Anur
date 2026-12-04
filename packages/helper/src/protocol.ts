@@ -3,11 +3,12 @@
  * in this file: the page imports it.
  */
 import { z } from "zod";
+import { OUTCOMES } from "../../core/src/runs/runs.ts";
 
 export const SUBPROTOCOL = "anur-map.1";
 export const DEFAULT_PORT = 4388;
 /** Raised when the page needs something an older helper doesn't send. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 /** How long the helper's link pairs a page. */
 export const CODE_MS = 10 * 60 * 1000;
 /** How a pairing code and a paired token travel: as a subprotocol, never in the address. */
@@ -52,10 +53,11 @@ export const TOOLS = {
   },
   offer_options: {
     description:
-      "Offer the person choices. They show as cards in this thread and as dashed boxes on the map, under `box`. The person adds any number of them, explores any, and skips the rest. One call for each choice. Don't also add the options to the map or list them in your reply.",
+      "Offer the person choices. They show faint on the map under this thread's box (under the option it explores, in an explore thread), with one line naming them in the thread; the person keeps or drops each one. One call for each choice. Don't also add the options to the map or list them in your reply.",
     input: z.object({
-      box: BoxPath,
-      choice: Name.describe('What these choose between, in a few words, such as "Where to stay"'),
+      choice: Name.optional().describe(
+        'What these choose between, in a few words, such as "Where to stay"; the ones kept go under a box of that name. Leave it out when they are ideas or tasks for the box itself.',
+      ),
       options: z
         .array(
           z.object({
@@ -71,6 +73,28 @@ export const TOOLS = {
         .max(6),
     }),
   },
+  anur_report_run: {
+    description:
+      "Report how this Execute ended, last, once: it sets the task's status on the map. done: everything the box asked for is done. partial: some is done and some is left; say what. needs_you: it waits on the person: something made ready but not sent, because the box asked for a draft or you'd have had to guess who gets it, or something only they can do (a sign-in, a missing file); say exactly what. nothing: there was nothing to do. blocked: it couldn't be done; say why. With needs_you, `send` names what is ready to go out, such as \"the Gmail draft to Arjun\": the person sends it with Send.",
+    input: z.object({
+      outcome: z.enum(OUTCOMES),
+      note: z.string().max(500).describe("One line on what was done, or what's left and why."),
+      send: z
+        .string()
+        .max(300)
+        .optional()
+        .describe("With needs_you: what is ready to go out and waits for the person's Send."),
+    }),
+  },
+  ask_permission: {
+    description:
+      "Anur Connect's own: Claude Code asks the person here before a tool runs, in the mode they picked. Never call it yourself.",
+    input: z.object({
+      tool_name: z.string().max(300),
+      input: z.record(z.string(), z.unknown()),
+      tool_use_id: z.string().max(300).optional(),
+    }),
+  },
   name_thread: {
     description:
       "Name this thread in two to five words, for its label on the map. Once, in a new thread, along with your first other tool call.",
@@ -84,10 +108,19 @@ export const ToolCall = z.discriminatedUnion("name", [
   z.object({ name: z.literal("change_map"), args: TOOLS.change_map.input }),
   z.object({ name: z.literal("offer_options"), args: TOOLS.offer_options.input }),
   z.object({ name: z.literal("name_thread"), args: TOOLS.name_thread.input }),
+  z.object({ name: z.literal("anur_report_run"), args: TOOLS.anur_report_run.input }),
+  z.object({ name: z.literal("ask_permission"), args: TOOLS.ask_permission.input }),
 ]);
 export type ToolCall = z.infer<typeof ToolCall>;
 
 const MAP_MAX = 500_000;
+
+/** Claude Code's permission modes, as its `--permission-mode` names them; Manual is "default". */
+export const MODES = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"] as const;
+export const Mode = z.enum(MODES);
+export type Mode = z.infer<typeof Mode>;
+/** The permission tool's name as Claude Code is given it. */
+export const PERMISSION_TOOL = "mcp__map__ask_permission";
 
 export const ToHelper = z.discriminatedUnion("type", [
   z.object({
@@ -105,6 +138,13 @@ export const ToHelper = z.discriminatedUnion("type", [
     history: z
       .array(z.object({ who: z.enum(["person", "agent"]), text: z.string().max(20_000) }))
       .max(60),
+    /** The mode picked under the Ask box (32.5): what asks first, as in Claude Code. */
+    mode: Mode,
+    /** The model picked there; null for the person's own default. */
+    model: z
+      .string()
+      .regex(/^[a-z0-9.[\]-]{1,60}$/i)
+      .nullable(),
   }),
   z.object({ type: z.literal("stop"), turn: z.uuid() }),
   z.object({ type: z.literal("check-agent") }),
@@ -152,6 +192,14 @@ export const ToPage = z.discriminatedUnion("type", [
   /** A new message in the same turn: a new paragraph. */
   z.object({ type: z.literal("message"), turn: z.string() }),
   z.object({ type: z.literal("tool"), turn: z.string(), call: z.string(), tool: ToolCall }),
+  /** One of the agent's own steps (32.5): a tool of its own or a connector's, started or ended. */
+  z.object({
+    type: z.literal("step"),
+    turn: z.string(),
+    id: z.string(),
+    title: z.string(),
+    status: z.enum(["running", "completed", "failed"]),
+  }),
   z.object({
     type: z.literal("done"),
     turn: z.string(),

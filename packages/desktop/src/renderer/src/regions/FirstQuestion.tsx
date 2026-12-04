@@ -8,7 +8,7 @@ import type { AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { sendable, STARTERS } from "../layout/first-question.ts";
-import { SignInCard, withPicks } from "./AgentPicker.tsx";
+import { OptionPicker, SignInCard, withPicks } from "./AgentPicker.tsx";
 import { loadDraft, saveDraft } from "./think-memory.ts";
 
 /** The agent last found, so a new tab's box is there to type in at once. */
@@ -110,9 +110,6 @@ export function FirstQuestion({
       setError(problem);
     });
   };
-  const mode = options.find((o) => o.choices.some((c) => c.value === "plan"));
-  const modeName = mode?.choices.find((c) => c.value === mode.current)?.name;
-
   const byHand = (
     <button type="button" className="first-question-hand" onClick={onByHand}>
       Map it myself
@@ -171,7 +168,22 @@ export function FirstQuestion({
                 }}
               />
               <div className="first-question-foot">
-                <span>{modeName ? `${AGENTS[agent].name} · ${modeName}` : AGENTS[agent].name}</span>
+                <span className="think-pickers first-question-picks">
+                  <span>{AGENTS[agent].name}</span>
+                  {/* Its mode and model, as a side chat's Ask box offers them. */}
+                  {options.map((o) => (
+                    <OptionPicker
+                      key={o.id}
+                      option={o}
+                      disabled={busy}
+                      onChange={(value) => {
+                        setOptions((all) =>
+                          all.map((x) => (x.id === o.id ? { ...x, current: value } : x)),
+                        );
+                      }}
+                    />
+                  ))}
+                </span>
                 <button
                   type="button"
                   className={`think-send${sendable(text) && !busy ? " ready" : ""}`}

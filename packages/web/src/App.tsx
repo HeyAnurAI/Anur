@@ -6,7 +6,7 @@ import { openLink } from "./bridge.ts";
 import { Panel } from "./Panel.tsx";
 import { ConnectScreen, useConnect } from "./Connect.tsx";
 import { readyAgent, type Link } from "./connection.ts";
-import type { Act, Session, Shown } from "./session.ts";
+import type { Session, Shown } from "./session.ts";
 import * as edits from "./shared.ts";
 import { mapMatches, stepHit } from "../../desktop/src/renderer/src/layout/map-find.ts";
 import {
@@ -222,6 +222,15 @@ function TheMap({
   );
 }
 
+/** What opens the chat beside the map, as on the Mac. */
+const OPENS_CHAT = [
+  "anur:map-section-action",
+  "anur:map-ask",
+  "anur:open-thread",
+  "anur:run-action",
+  "anur:map-new-thread",
+];
+
 /** The chat beside the map: its width and whether it shows, kept in this browser. */
 const CHAT = { width: "anur-map.chat-width", shown: "anur-map.chat-shown" };
 function kept(key: string): string | null {
@@ -357,72 +366,13 @@ export function App({ session }: { session: Session }) {
     };
   }, [notice]);
 
+  // The side chat starts and opens chats itself, as on the Mac (32.4); here the agent is looked at again.
   useEffect(() => {
-    const focusBox = () => {
-      session.openThread(null);
-      requestAnimationFrame(() => {
-        document.querySelector<HTMLTextAreaElement>(".web-chat .think-input")?.focus();
-      });
-    };
-    const act = (e: Event) => {
-      const { index, purpose } = (e as CustomEvent<{ index: number; purpose: "build" | "check" }>)
-        .detail;
-      session.select(index);
-      const name = session.get().tree?.sections[index]?.path.at(-1) ?? "";
-      const problem =
-        purpose === "build"
-          ? session.askOn(
-              index,
-              `Execute: ${name}`,
-              "Do what this box says, as far as you can on the map.",
-              "build",
-            )
-          : session.askOn(
-              index,
-              `Fact-check: ${name}`,
-              "Fact-check what this box says against the map and what you know, changing nothing.",
-              "check",
-            );
-      if (problem) {
-        // Not started, as with no agent: the chat shows the box pressed, not the last thread.
-        session.openThread(null);
-        setNotice(problem);
-      }
-    };
-    // /deeper or /plan on a box (31.5, 31.7), from its / list or its menu, as on the Mac.
-    const fromMap = (e: Event) => {
-      const d = (e as CustomEvent<{ index: number; plan?: boolean }>).detail;
-      session.select(d.index);
-      const problem = session.askFromMap(d.index, d.plan ? "plan" : "deeper");
-      if (problem) {
-        session.openThread(null);
-        setNotice(problem);
-      }
-    };
-    const openThread = (e: Event) => {
-      session.openThread((e as CustomEvent<{ thread: string }>).detail.thread);
-    };
-    const choice = (e: Event) => {
-      const { option, act } = (e as CustomEvent<{ option: string; act: Act }>).detail;
-      const problem = session.choose(option, act);
-      if (problem) setNotice(problem);
-    };
     const check = () => {
       session.checkAgent();
     };
-    // The shared components ask by these events, as on the desktop.
-    window.addEventListener("anur:map-new-thread", focusBox);
-    window.addEventListener("anur:open-thread", openThread);
-    window.addEventListener("anur:map-choice", choice);
-    window.addEventListener("anur:map-section-action", act);
-    window.addEventListener("anur:map-ask", fromMap);
     window.addEventListener("focus", check);
     return () => {
-      window.removeEventListener("anur:map-new-thread", focusBox);
-      window.removeEventListener("anur:open-thread", openThread);
-      window.removeEventListener("anur:map-choice", choice);
-      window.removeEventListener("anur:map-section-action", act);
-      window.removeEventListener("anur:map-ask", fromMap);
       window.removeEventListener("focus", check);
     };
   }, [session]);
@@ -439,8 +389,6 @@ export function App({ session }: { session: Session }) {
   useEffect(() => {
     const onPanel = (e: Event) => {
       (e as CustomEvent<{ handled: boolean }>).detail.handled = true;
-      // Its own chats, not a chat left open from another box.
-      session.openThread(null);
       keep(CHAT.shown, "1");
       setDocked(true);
     };
@@ -454,18 +402,16 @@ export function App({ session }: { session: Session }) {
   const connect = useConnect(link, () => {
     session.signIn();
   });
-  // Execute or Fact-check on a box: the chat opens on the thread it starts, as on the Mac.
+  // Execute, Check, /deeper or /plan on a box, or a chat's label: the chat opens on it, as on the Mac.
   useEffect(() => {
     const open = () => {
       peek.reset();
       setDocked(true);
       keep(CHAT.shown, "1");
     };
-    window.addEventListener("anur:map-section-action", open);
-    window.addEventListener("anur:map-ask", open);
+    for (const e of OPENS_CHAT) window.addEventListener(e, open);
     return () => {
-      window.removeEventListener("anur:map-section-action", open);
-      window.removeEventListener("anur:map-ask", open);
+      for (const e of OPENS_CHAT) window.removeEventListener(e, open);
     };
   }, [peek]);
 
@@ -540,7 +486,14 @@ export function App({ session }: { session: Session }) {
               onByHand={() => {
                 session.byHand();
               }}
-              onAsk={({ question }) => Promise.resolve(session.ask(question))}
+              onAsk={({ question, options }) =>
+                Promise.resolve(
+                  session.ask(
+                    question,
+                    options.map((o) => ({ id: o.id, value: o.current })),
+                  ),
+                )
+              }
             />
           ) : (
             <TheMap session={session} shown={shown} notify={setNotice} />
@@ -562,7 +515,7 @@ export function App({ session }: { session: Session }) {
               />
             ) : null}
             {docked ? (
-              <Panel session={session} shown={shown} notify={setNotice} />
+              <Panel session={session} shown={shown} />
             ) : floating ? (
               <div
                 className={`web-chat-float${peek.state === "leaving" ? " leaving" : ""}`}
@@ -573,7 +526,7 @@ export function App({ session }: { session: Session }) {
                   peek.onHover(false);
                 }}
               >
-                <Panel session={session} shown={shown} notify={setNotice} />
+                <Panel session={session} shown={shown} />
               </div>
             ) : null}
             <RightRail

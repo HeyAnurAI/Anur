@@ -93,12 +93,6 @@
   width: calc(var(--chat-w, 340px) + 48px);
 }
 
-/* Only its top line stops short of the mark. */
-.web-chat .web-thread-head,
-.web-chat > .web-chat-title {
-  padding-right: 44px;
-}
-
 /* Over the rail too, as the Mac's floating panel is: leaving it is what lets it go. */
 .web-chat-float {
   position: absolute;
@@ -131,77 +125,23 @@
   min-height: 0;
 }
 
+/* Scrolls as the Mac's right panel does: the side chat fills it, its Ask box sticks to the foot. */
 .web-chat {
   flex: none;
   width: var(--chat-w, 340px);
   min-height: 0;
   padding: 16px;
+  overflow-y: auto;
   border-left: 1px solid var(--rule);
   background: var(--sheet);
 }
 
-.web-chat-title {
-  flex: none;
-  font-size: 16px;
-  font-weight: 600;
+.web-chat > .think {
+  min-height: 100%;
 }
 
-.web-chat-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.web-chat-list > * {
-  flex: none;
-}
-
-.web-chat-foot {
-  flex: none;
-}
-
-.web-chip {
-  max-width: 100%;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--accent-wash);
-  font-weight: 600;
-}
-
-.web-changed > span {
-  min-width: 0;
-}
-
-.web-thread-head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-}
-
-.web-thread-head .think-back {
-  flex: none;
-  align-self: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  color: var(--slate);
-  font-size: 16px;
-}
-
-.web-thread-head .think-back:hover {
-  background: var(--hover);
-}
-
-.web-thread-head .web-chat-title {
-  flex: 1;
-  min-width: 0;
-}
-
-.web-thread-on {
-  flex: none;
-  margin: -6px 0 0 34px;
-  font-size: 12px;
+.web-chat > .web-connect {
+  margin-bottom: 12px;
 }
 
 .web-banner {

@@ -4,7 +4,7 @@ import "@fontsource-variable/source-serif-4/opsz.css";
 import { App } from "./App.tsx";
 import { installBridge } from "./bridge.ts";
 import { openSaved, type Saved } from "./saved.ts";
-import { isOneChat, withThreads } from "./upgrade.ts";
+import { isOneChat, isOwnChat, sharedChat, withThreads } from "./upgrade.ts";
 import { createSession, type Session } from "./session.ts";
 import "./shared-ui.ts";
 import { startWebUsage } from "./usage.ts";
@@ -48,7 +48,7 @@ async function openMap(): Promise<Session> {
   if (isOneChat(saved)) {
     setAside(saved);
     map = withThreads(saved, new Date().toISOString());
-  }
+  } else if (isOwnChat(saved)) map = sharedChat(saved);
   const session = createSession(map, write);
   installBridge(session, usage);
   usage.track("doc.opened", {

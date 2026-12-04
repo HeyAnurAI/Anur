@@ -1,55 +1,65 @@
 /**
  * The one map while it's open: its hidden editor, which is the only writer of
- * its Markdown, its threads, and the turns under way.
+ * its Markdown, its threads, and the turns under way. The desktop's side chat
+ * reads and drives the threads through the bridge (32.3), as on the Mac.
  */
 import {
+  actionPrompt,
+  actionTitle,
+  askPrompt,
   buildSectionTree,
   defaultIcon,
+  marksEdit,
+  planPrompt,
+  statusAfterRun,
+  stepName,
   type PersonIcon,
+  type Purpose,
   type SectionStatus,
   type SectionTree,
 } from "@anur/core";
-import type { Ask, ToolCall, ToPage } from "@anur/helper/protocol";
-import { isolateHistory, undo } from "@codemirror/commands";
-import {
-  chatDid,
-  docHistory,
-  type ChatStepEvent,
-} from "../../desktop/src/renderer/src/editor/map-history.ts";
-import { EditorState, type ChangeDesc, type TransactionSpec } from "@codemirror/state";
+import { MODES, type Ask, type Mode, type ToolCall, type ToPage } from "@anur/helper/protocol";
+import { docHistory } from "../../desktop/src/renderer/src/editor/map-history.ts";
+import { EditorState, Transaction, type ChangeDesc, type TransactionSpec } from "@codemirror/state";
+import { isolateHistory } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
-import { changesFor, FILE, findBox, fitsInBox } from "./agent-changes.ts";
+import { changesFor, FILE, fitsInBox } from "./agent-changes.ts";
 import { nextBoxes, TITLE_ID, type Kept } from "./box-ids.ts";
 import { connectHelper, readyAgent, type Link } from "./connection.ts";
-import { addedWith, addOption } from "./options.ts";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
+import { explorePrompt, findOption, optionsItem, viewOf, waitsOnOption } from "./threads.ts";
 import {
-  explorePrompt,
-  findOption,
-  mapViews,
-  threadBox,
-  threadIdOf,
-  waitsOnOption,
-} from "./threads.ts";
-import {
-  choicePress,
   markdownSupport,
-  sentCommand,
   pageUpdates,
   questionName,
   UNNAMED,
   type InkStroke,
+  type SessionOption,
+  type ThreadView,
 } from "./shared.ts";
 
 const SAVE_MS = 300;
 const ITEMS_MAX = 500;
 /** What a new session is told of the chat before it. */
 const HISTORY_ITEMS = 30;
+/** The mode and model last picked, for the next new chat. */
+const PICKS = "anur-map.picks";
 
-export type Turn = { id: string; thread: string; since: number; doing: string | null };
+export type Turn = { id: string; thread: string; since: number };
 
-export type Act = "use" | "explore" | "skip" | "unskip";
+/** One of the agent's permission prompts, waiting on the person (32.6), as the side chat shows it. */
+export type Prompt = {
+  kind: "permission";
+  thread: string;
+  request: string;
+  title: string;
+  options: { id: string; name: string; kind: string }[];
+  plan?: string | null;
+  /** What the tool was asked to do, given back as it was when allowed. */
+  input: Record<string, unknown>;
+  turn: string;
+};
 
 export type Shown = {
   /** Null before there's a map. */
@@ -59,16 +69,123 @@ export type Shown = {
   selected: number;
   selectedBox: string;
   threads: readonly Thread[];
-  /** The thread open beside the map. Only the person's own click changes it. */
-  open: string | null;
   link: Link;
   turns: readonly Turn[];
-  /** The change Undo takes back, while nothing was edited since. */
-  undoable: string | null;
+  prompts: readonly Prompt[];
   saveFailed: boolean;
   /** Counts each new map, so its view starts fresh. */
   map: number;
 };
+
+type Picks = { mode: Mode; model: string | null };
+const MODEL_CHOICES = [
+  { value: "default", name: "Default", description: "The model your Claude Code uses" },
+  { value: "opus", name: "Opus", description: "For complex work and everyday tasks" },
+  { value: "sonnet", name: "Sonnet", description: "Most efficient for simpler tasks" },
+  { value: "haiku", name: "Haiku", description: "Fastest for quick answers" },
+];
+const MODE_CHOICES: { value: Mode; name: string; description: string }[] = [
+  { value: "default", name: "Manual", description: "Always ask before making changes" },
+  { value: "acceptEdits", name: "Accept edits", description: "Automatically accept file edits" },
+  { value: "plan", name: "Plan", description: "Create a plan before making changes" },
+  { value: "auto", name: "Auto", description: "Claude handles permission decisions" },
+  {
+    value: "bypassPermissions",
+    name: "Bypass permissions",
+    description: "Accepts all permissions",
+  },
+];
+
+function lastPicks(): Picks {
+  try {
+    const kept = JSON.parse(localStorage.getItem(PICKS) ?? "null") as Partial<Picks> | null;
+    return {
+      mode: MODES.find((m) => m === kept?.mode) ?? "default",
+      model: typeof kept?.model === "string" ? kept.model : null,
+    };
+  } catch {
+    return { mode: "default", model: null };
+  }
+}
+function keepPicks(picks: Picks) {
+  try {
+    localStorage.setItem(PICKS, JSON.stringify(picks));
+  } catch {
+    // The next chat starts in Manual: a nicety lost, nothing more.
+  }
+}
+
+/** The Ask box's mode and model menus, as the desktop's agent offers them. */
+export function choicesOf(picks: Picks): SessionOption[] {
+  return [
+    {
+      id: "model",
+      name: "Model",
+      current: picks.model ?? "default",
+      choices: MODEL_CHOICES.map((c) => ({ ...c })),
+    },
+    { id: "mode", name: "Mode", current: picks.mode, choices: MODE_CHOICES.map((c) => ({ ...c })) },
+  ];
+}
+
+function picked(options: readonly { id: string; value: string }[] | undefined, was: Picks): Picks {
+  const mode = options?.find((o) => o.id === "mode")?.value;
+  const model = options?.find((o) => o.id === "model")?.value;
+  return {
+    mode: MODES.find((m) => m === mode) ?? was.mode,
+    model: model === undefined ? was.model : model === "default" ? null : model,
+  };
+}
+
+/** Arguments too long to read on a prompt: the text itself, which the chat already shows. */
+const LONG_ARGS = /^(body|text|content|html|message|description|prompt)$/i;
+
+/** What a permission prompt asks, in a person's words, with what it would do: who an email goes to. */
+export function askedFor(tool: string, input: Record<string, unknown>): string {
+  const said = (k: string) => (typeof input[k] === "string" ? input[k].trim() : "");
+  if (tool === "Bash")
+    return `Run ${said("description") || `\`${said("command").slice(0, 120)}\``}?`;
+  if (/^(Write|Edit|MultiEdit)$/.test(tool))
+    return `${tool} ${said("file_path").split("/").pop() ?? "a file"}?`;
+  if (tool === "WebFetch") return `Open ${said("url").slice(0, 120)}?`;
+  const args = Object.entries(input).flatMap(([k, v]) => {
+    if (LONG_ARGS.test(k)) return [];
+    const text = Array.isArray(v)
+      ? v.filter((x) => typeof x === "string").join(", ")
+      : typeof v === "string" || typeof v === "number" || typeof v === "boolean"
+        ? String(v).trim()
+        : "";
+    return text ? [`${k}: ${text.slice(0, 120)}`] : [];
+  });
+  return `Use ${stepName(tool)}?${args.length ? ` ${args.slice(0, 6).join(" · ")}` : ""}`;
+}
+
+export type StartRequest = {
+  index: number;
+  path: readonly string[];
+  message: string;
+  purpose?: Purpose | undefined;
+  asked?: boolean | undefined;
+  plan?: boolean | undefined;
+  options?: readonly { id: string; value: string }[] | undefined;
+};
+
+/**
+ * A turn still under way when the page last closed: Anur Connect stopped it as the
+ * page went, so it reads as stopped, its steps no longer running.
+ */
+export function settled(thread: Thread): Thread {
+  const last = thread.items.findLast((i) => i.kind === "message" && i.role === "person");
+  const turn = last?.kind === "message" ? last.turn : null;
+  if (!turn || thread.ended?.turn === turn) return thread;
+  return {
+    ...thread,
+    ended: { turn, how: "stopped" },
+    items: thread.items.map((i) =>
+      i.kind === "tool" && !/^(completed|failed)$/.test(i.status) ? { ...i, status: "failed" } : i,
+    ),
+  };
+}
 
 export function createSession(
   saved: Saved | null,
@@ -81,9 +198,10 @@ export function createSession(
   let marks: NonNullable<Saved["marks"]> = saved?.marks ?? {};
   let people: NonNullable<Saved["people"]> = saved?.people ?? [];
   let selectedId: string = TITLE_ID;
-  let last: { id: string; text: string } | null = null;
   /** Turns whose next words are their own paragraph: a new message began. */
   const broke = new Set<string>();
+  /** A box's status before its run, which a run with nothing to do leaves as it was. */
+  const beforeRun = new Map<string, SectionStatus | null>();
   let released = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -93,11 +211,10 @@ export function createSession(
     boxes,
     selected: 0,
     selectedBox: TITLE_ID,
-    threads: saved?.threads ?? [],
-    open: saved?.open ?? null,
+    threads: (saved?.threads ?? []).map(settled),
     link: { kind: "none" },
     turns: [],
-    undoable: null,
+    prompts: [],
     saveFailed: false,
     map: 0,
   };
@@ -111,12 +228,12 @@ export function createSession(
     clearTimeout(timer);
     timer = undefined;
     if (released) return;
-    const { text, threads, open } = shown;
+    const { text, threads } = shown;
     const map: Saved | null =
       text === null
         ? null
         : {
-            version: 2,
+            version: 3,
             text,
             boxes,
             positions,
@@ -124,7 +241,6 @@ export function createSession(
             marks,
             people,
             threads: threads.map((t) => ({ ...t, items: t.items.slice(-ITEMS_MAX) })),
-            open,
           };
     write(map, () => {
       show({ saveFailed: true });
@@ -143,20 +259,12 @@ export function createSession(
   const say = (id: string, ...items: Item[]) => {
     change(id, (t) => ({ items: [...t.items, ...items], lastAt: new Date().toISOString() }));
   };
-  const changeSet = (set: string, next: (set: Options) => Partial<Options>) => {
-    show({
-      threads: shown.threads.map((t) =>
-        t.items.some((i) => i.kind === "options" && i.id === set)
-          ? {
-              ...t,
-              items: t.items.map((i) =>
-                i.kind === "options" && i.id === set ? { ...i, ...next(i) } : i,
-              ),
-            }
-          : t,
+  const changeSet = (id: string, option: string, next: (set: Options) => Partial<Options>) => {
+    change(id, (t) => ({
+      items: t.items.map((i) =>
+        i.kind === "options" && i.options.some((o) => o.id === option) ? { ...i, ...next(i) } : i,
       ),
-    });
-    saveSoon();
+    }));
   };
 
   function edited(text: string, changes: ChangeDesc | null) {
@@ -169,14 +277,7 @@ export function createSession(
     );
     const at = boxes.findIndex((b) => b.id === selectedId);
     if (at < 0) selectedId = TITLE_ID;
-    show({
-      text,
-      tree,
-      boxes,
-      selected: Math.max(0, at),
-      selectedBox: selectedId,
-      undoable: last?.text === text ? last.id : null,
-    });
+    show({ text, tree, boxes, selected: Math.max(0, at), selectedBox: selectedId });
     saveSoon();
   }
 
@@ -202,65 +303,136 @@ export function createSession(
   const land = (spec: TransactionSpec) =>
     view?.dispatch({ ...spec, annotations: isolateHistory.of("full") });
 
-  function runTool(id: string, tool: ToolCall): { ok: boolean; text: string } {
-    const { text, tree, threads } = shown;
+  /** A box's status as its heading carries it. */
+  const statusOf = (box: string): SectionStatus | null => {
+    const at = boxes.findIndex((b) => b.id === box);
+    return (at > 0 && shown.tree?.sections[at]?.marks?.status) || null;
+  };
+  /**
+   * A run sets its task's status (31.6), written into its heading as a status set on the
+   * map is; the run's, not the person's, so ⌘Z doesn't take it back.
+   */
+  function setStatus(box: string, status: SectionStatus | null) {
+    const at = boxes.findIndex((b) => b.id === box);
+    const s = at > 0 ? shown.tree?.sections[at] : undefined;
+    if (!view || !s || statusOf(box) === status) return;
+    const edit = marksEdit(view.state.doc.toString(), s, { status });
+    if (!edit) return;
+    view.dispatch({
+      changes: edit,
+      annotations: Transaction.addToHistory.of(false),
+      userEvent: "input.marks",
+    });
+    window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: FILE } }));
+  }
+
+  /** The answer to one of the agent's tool calls; null when it waits on the person. */
+  function runTool(
+    id: string,
+    turn: string,
+    call: string,
+    tool: ToolCall,
+  ): { ok: boolean; text: string } | null {
+    const { text, tree } = shown;
     const thread = threadOf(id);
     if (!view || text === null || !tree || !thread) return { ok: false, text: "There's no map." };
-    if (tool.name === "read_map") {
-      change(id, () => ({ seen: text }));
-      return { ok: true, text };
-    }
-    if (tool.name === "name_thread") {
-      // A command's chat keeps its name: on the map it reads as what was asked, /plan.
-      if (thread.title.startsWith("/")) return { ok: true, text: "Named." };
-      change(id, () => ({ title: tool.args.name.replace(/\s+/g, " ").trim() || thread.title }));
-      return { ok: true, text: "Named." };
-    }
-    if (tool.name === "offer_options") {
-      const { options, choice } = tool.args;
-      if (!options.every((o) => o.title.trim() && fitsInBox(o.text)))
-        return { ok: false, text: "Each option needs a title, and text without headings." };
-      // Exploring, they narrow that option, so they're for the same box as it.
-      const exploring = thread.explores && findOption(threads, thread.explores.option);
-      let box: string;
-      if (exploring) box = exploring.set.box;
-      else {
-        const at = findBox(tree, tool.args.box);
-        if (typeof at !== "number") return { ok: false, text: at.refused };
-        box = boxes[at]?.id ?? TITLE_ID;
+    switch (tool.name) {
+      case "read_map":
+        change(id, () => ({ seen: text }));
+        return { ok: true, text };
+      case "name_thread":
+        // A command's or a question's chat keeps its name: on the map it reads as asked.
+        if (thread.title.startsWith("/") || thread.asked || thread.purpose)
+          return { ok: true, text: "Named." };
+        change(id, () => ({ title: tool.args.name.replace(/\s+/g, " ").trim() || thread.title }));
+        return { ok: true, text: "Named." };
+      case "anur_report_run":
+        change(id, () => ({
+          outcome: {
+            turn,
+            kind: tool.args.outcome,
+            note: tool.args.note.trim(),
+            send: tool.args.send?.trim() || null,
+          },
+        }));
+        return { ok: true, text: "Reported: the task's status says so." };
+      case "ask_permission": {
+        const { tool_name: name, input } = tool.args;
+        const plan = name === "ExitPlanMode" && typeof input.plan === "string" ? input.plan : null;
+        show({
+          prompts: [
+            ...shown.prompts,
+            {
+              kind: "permission",
+              thread: id,
+              request: call,
+              turn,
+              input,
+              title: plan ? "Go ahead with this plan?" : askedFor(name, input),
+              plan,
+              options: plan
+                ? [
+                    { id: "allow", name: "Go ahead", kind: "allow_once" },
+                    { id: "reject", name: "Keep planning", kind: "reject_once" },
+                  ]
+                : [
+                    { id: "allow", name: "Allow", kind: "allow_once" },
+                    { id: "reject", name: "Deny", kind: "reject_once" },
+                  ],
+            },
+          ],
+        });
+        return null;
       }
-      say(id, {
-        kind: "options",
-        id: crypto.randomUUID(),
-        box,
-        choice: choice.trim(),
-        within: exploring ? exploring.option.id : null,
-        options: options.map((o) => ({ ...o, id: crypto.randomUUID() })),
-        added: [],
-        explored: [],
-        skipped: [],
-      });
-      return {
-        ok: true,
-        text: `Shown in the thread and as dashed boxes on the map, under ${JSON.stringify(
-          exploring ? exploring.option.title : boxes.find((b) => b.id === box)?.path.at(-1),
-        )}. Don't repeat them in your reply; they'll pick.`,
-      };
+      case "offer_options": {
+        const { options, choice } = tool.args;
+        if (!options.every((o) => o.title.trim() && fitsInBox(o.text)))
+          return { ok: false, text: "Each option needs a title, and text without headings." };
+        // Exploring, they narrow that option.
+        const within = thread.explores?.option ?? null;
+        say(id, optionsItem(turn, choice?.trim() || null, within, options));
+        const on = boxes.find((b) => b.id === thread.box)?.path.at(-1);
+        return {
+          ok: true,
+          text: `Shown faint on the map, under ${JSON.stringify(
+            within ? (findOption(shown.threads, within)?.option.title ?? on) : on,
+          )}. Don't repeat them in your reply; they'll keep or drop each.`,
+        };
+      }
+      case "change_map": {
+        if (waitsOnOption(shown.threads, thread))
+          return {
+            ok: false,
+            text: "Nothing from exploring reaches the map until they keep the option. Say it in your reply, or offer narrower options.",
+          };
+        const landed = changesFor(text, tool.args.changes);
+        if ("refused" in landed) return { ok: false, text: landed.refused };
+        land({ changes: landed.changes, userEvent: "input.agent" });
+        // It knows its own change, but not what the person or another thread did meanwhile.
+        if (thread.seen === text) change(id, () => ({ seen: landed.text }));
+        return { ok: true, text: "The map is changed." };
+      }
     }
-    if (waitsOnOption(threads, thread))
-      return {
-        ok: false,
-        text: "Nothing from exploring reaches the map until they add the option. Say it in your reply, or offer narrower options.",
-      };
-    const landed = changesFor(text, tool.args.changes);
-    if ("refused" in landed) return { ok: false, text: landed.refused };
-    const step = crypto.randomUUID();
-    last = { id: step, text: landed.text };
-    land({ changes: landed.changes, userEvent: "input.agent" });
-    // It knows its own change, but not what the person or another thread did meanwhile.
-    if (thread.seen === text) change(id, () => ({ seen: landed.text }));
-    say(id, { kind: "changed", id: step, boxes: landed.boxes, undone: false });
-    return { ok: true, text: "The map is changed." };
+  }
+
+  function ended(turn: Turn, how: "done" | "stopped" | "error") {
+    const id = turn.thread;
+    change(id, () => ({ ended: { turn: turn.id, how } }));
+    show({
+      turns: shown.turns.filter((t) => t.id !== turn.id),
+      prompts: shown.prompts.filter((p) => p.turn !== turn.id),
+    });
+    const thread = threadOf(id);
+    // An Execute's task says how it went (31.6, 31.16), from its report when it made one.
+    if (thread?.purpose === "build") {
+      const before = beforeRun.get(id) ?? null;
+      beforeRun.delete(id);
+      const reported = thread.outcome?.turn === turn.id ? thread.outcome : null;
+      if (reported) setStatus(thread.box, statusAfterRun(reported.kind, before));
+      else if (how === "error") setStatus(thread.box, "blocked");
+      else if (how === "stopped") setStatus(thread.box, before);
+    }
+    saveNow();
   }
 
   function heard(message: ToPage) {
@@ -277,37 +449,54 @@ export function createSession(
       return;
     }
     const id = turn.thread;
-    const doing = (what: string | null) => {
-      show({ turns: shown.turns.map((t) => (t.id === turn.id ? { ...t, doing: what } : t)) });
-    };
     switch (message.type) {
       case "session":
         change(id, () => ({ session: message.session }));
         break;
       case "message":
         broke.add(turn.id);
-        doing(null);
         break;
       case "text": {
         const items = threadOf(id)?.items ?? [];
         const end = items.at(-1);
-        if (end?.kind === "agent") {
+        if (end?.kind === "message" && end.role === "agent" && end.turn === turn.id) {
           const text = end.text + (broke.has(turn.id) ? "\n\n" : "") + message.text;
-          change(id, () => ({ items: [...items.slice(0, -1), { kind: "agent", text }] }));
-        } else say(id, { kind: "agent", text: message.text.trimStart() });
+          change(id, () => ({ items: [...items.slice(0, -1), { ...end, text }] }));
+        } else
+          say(id, {
+            kind: "message",
+            turn: turn.id,
+            role: "agent",
+            text: message.text.trimStart(),
+          });
         broke.delete(turn.id);
         break;
       }
+      case "step": {
+        const items = threadOf(id)?.items ?? [];
+        const had = items.find((i) => i.kind === "tool" && i.toolUse === message.id);
+        const status = message.status === "running" ? "in_progress" : message.status;
+        if (had)
+          change(id, () => ({
+            items: items.map((i) =>
+              i.kind === "tool" && i.toolUse === message.id ? { ...i, status } : i,
+            ),
+          }));
+        else if (message.title)
+          say(id, {
+            kind: "tool",
+            turn: turn.id,
+            toolUse: message.id,
+            title: message.title,
+            status,
+          });
+        // A reply after a step starts its own paragraph.
+        broke.add(turn.id);
+        break;
+      }
       case "tool": {
-        doing(
-          {
-            read_map: "Reading the map…",
-            change_map: "Changing the map…",
-            offer_options: "Finding options…",
-            name_thread: "Naming the chat…",
-          }[message.tool.name],
-        );
-        helper.send({ type: "tool-result", call: message.call, ...runTool(id, message.tool) });
+        const answer = runTool(id, turn.id, message.call, message.tool);
+        if (answer) helper.send({ type: "tool-result", call: message.call, ...answer });
         break;
       }
       case "done":
@@ -316,12 +505,10 @@ export function createSession(
           ms: Math.max(0, Date.now() - turn.since),
         });
         broke.delete(turn.id);
-        show({ turns: shown.turns.filter((t) => t.id !== turn.id) });
         // It may not have read what it was sent: send the map again next time.
         if (message.error || message.stopped) change(id, () => ({ seen: null }));
-        if (message.stopped) say(id, { kind: "note", text: "Stopped", error: false });
-        else if (message.error) say(id, { kind: "note", text: message.error, error: true });
-        saveNow();
+        if (message.error) say(id, { kind: "error", turn: turn.id, text: message.error });
+        ended(turn, message.error ? "error" : message.stopped ? "stopped" : "done");
     }
   }
 
@@ -335,15 +522,14 @@ export function createSession(
         track("helper.connected", { ok: link.kind === "on", state: link.kind });
       show({ link });
       if (link.kind === "on" || shown.turns.length === 0) return;
-      const { turns } = shown;
-      show({ turns: [] });
-      for (const { thread } of turns) {
-        change(thread, () => ({ seen: null }));
-        say(thread, {
-          kind: "note",
+      for (const turn of shown.turns) {
+        change(turn.thread, () => ({ seen: null }));
+        say(turn.thread, {
+          kind: "error",
+          turn: turn.id,
           text: "The connection to your Mac dropped, so that answer stopped.",
-          error: true,
         });
+        ended(turn, "error");
       }
     },
   });
@@ -361,7 +547,6 @@ export function createSession(
     positions = {};
     ink = [];
     marks = {};
-    last = null;
     selectedId = TITLE_ID;
     show({
       text: null,
@@ -370,9 +555,8 @@ export function createSession(
       selected: 0,
       selectedBox: TITLE_ID,
       threads: [],
-      open: null,
       turns: [],
-      undoable: null,
+      prompts: [],
       map: shown.map + 1,
     });
   }
@@ -385,160 +569,106 @@ export function createSession(
     return null;
   }
 
-  function send(id: string, item: Extract<Item, { kind: "person" }>): string | null {
+  /** The next turn in a thread: `shown` is what the chat shows, `prompt` what the agent is sent. */
+  function send(id: string, shownText: string, prompt: string = shownText): string | null {
     const thread = threadOf(id);
     const { text, tree, selected } = shown;
     if (!thread || text === null) return "That chat is gone.";
     if (turnOf(id)) return "This chat is still answering.";
+    const why = cantAsk(prompt);
+    if (why) return why;
     const said: Ask["history"] = thread.items
       .flatMap((i) =>
-        i.kind === "person" || i.kind === "agent"
+        i.kind === "message"
           ? [
               {
-                who: i.kind,
-                text: ((i.kind === "person" && i.prompt) || i.text).slice(0, 20_000),
+                who: i.role,
+                text: ((i.role === "person" && thread.sent?.[i.turn]) || i.text).slice(0, 20_000),
               },
             ]
           : [],
       )
       .slice(-HISTORY_ITEMS);
-    const turn = { id: crypto.randomUUID(), thread: id, since: Date.now(), doing: null };
+    const picks = thread.picks ?? lastPicks();
+    const turn = { id: crypto.randomUUID(), thread: id, since: Date.now() };
     const sent = helper.send({
       type: "ask",
       turn: turn.id,
-      message: item.prompt ?? item.text,
+      message: prompt,
       map: text,
       changed: thread.seen !== text,
       selected: selected ? (tree?.sections[selected]?.path.slice(0, 8) ?? null) : null,
-      about:
-        boxes.find((b) => b.id === threadBox(shown.threads, boxes, thread))?.path.slice(0, 8) ??
-        null,
+      about: boxes.find((b) => b.id === thread.box)?.path.slice(0, 8) ?? null,
       session: thread.session,
       history: said,
+      mode: picks.mode,
+      model: picks.model,
     });
     if (!sent) return "Your Mac's helper didn't answer.";
     show({ turns: [...shown.turns, turn] });
-    change(id, () => ({ seen: text }));
-    say(id, item);
+    change(id, (t) => ({
+      seen: text,
+      outcome: null,
+      ...(prompt !== shownText ? { sent: { ...(t.sent ?? {}), [turn.id]: prompt } } : {}),
+    }));
+    say(id, { kind: "message", turn: turn.id, role: "person", text: shownText });
+    // An Execute's task is in progress while it runs (31.6).
+    if (thread.purpose === "build") {
+      if (!beforeRun.has(id)) beforeRun.set(id, statusOf(thread.box));
+      setStatus(thread.box, "in_progress");
+    }
     saveNow();
     return null;
   }
 
   function newThread(
     box: string,
-    item: Extract<Item, { kind: "person" }>,
-    explores: Thread["explores"] = null,
-    title = questionName(item.text),
-    plans = false,
-  ): string | null {
-    const why = cantAsk(item.prompt ?? item.text);
+    first: { shown: string; prompt: string },
+    over: Partial<Thread>,
+    options?: readonly { id: string; value: string }[],
+  ): Thread | string {
+    const why = cantAsk(first.prompt);
     if (why) return why;
     if (!view) start(`# ${UNNAMED}\n`);
-    const id = crypto.randomUUID();
+    const picks = picked(options, lastPicks());
+    keepPicks(picks);
+    const now = new Date().toISOString();
     const thread: Thread = {
-      id,
+      id: crypto.randomUUID(),
       box,
-      title,
-      explores,
-      ...(plans ? { plans: true } : {}),
-      lastAt: new Date().toISOString(),
+      title: questionName(first.shown),
+      explores: null,
+      startedAt: now,
+      lastAt: now,
       items: [],
       session: null,
       seen: null,
+      picks,
+      ...over,
     };
-    const was = shown.open;
-    show({ threads: [...shown.threads, thread], open: id });
-    const failed = send(id, item);
-    if (failed) show({ threads: shown.threads.filter((t) => t.id !== id), open: was });
-    return failed;
+    show({ threads: [...shown.threads, thread] });
+    const failed = send(thread.id, first.shown, first.prompt);
+    if (failed) {
+      show({ threads: shown.threads.filter((t) => t.id !== thread.id) });
+      return failed;
+    }
+    return threadOf(thread.id) ?? thread;
   }
 
-  /** Use, Explore or Skip, the same from the map's box and the thread's card. */
-  function choose(option: string, act: Act): string | null {
-    const found = findOption(shown.threads, option);
-    if (!found) return "That option is gone.";
-    const { thread, set } = found;
-    if (act === "unskip") {
-      changeSet(set.id, (s) => ({ skipped: s.skipped.filter((o) => o !== option) }));
-      return null;
-    }
-    const pressed = choicePress(
-      { ...set, several: true, heading: set.choice || null, used: null },
-      option,
-      act,
-    );
-    if (!pressed) return null;
-    if (pressed.kind === "skip") {
-      changeSet(set.id, (s) => ({ skipped: [...s.skipped, option] }));
-      return null;
-    }
-    if (pressed.kind === "explore") {
-      const prompt = explorePrompt(shown.threads, option);
-      if (!prompt) return "That option is gone.";
-      const { title } = found.option;
-      const why = newThread(
-        set.box,
-        { kind: "person", text: `Explore: ${title}`, prompt },
-        { thread: thread.id, option },
-        title,
+  const views = () => {
+    const choices = (t: Thread) => choicesOf(t.picks ?? lastPicks());
+    return shown.threads.map((t) => {
+      const turn = turnOf(t.id) ?? null;
+      return viewOf(
+        t,
+        boxes,
+        turn,
+        choices(t),
+        shown.prompts.some((p) => p.thread === t.id),
       );
-      if (why) return why;
-      changeSet(set.id, (s) => ({ explored: [...s.explored, option] }));
-      return null;
-    }
-    if (shown.text === null) return "There's no map.";
-    const landed = addOption(shown.text, shown.threads, boxes, option);
-    if ("refused" in landed) return landed.refused;
-    const had = new Set(
-      shown.threads.flatMap((t) => t.items.flatMap((i) => (i.kind === "options" ? i.added : []))),
-    );
-    const ids = [...addedWith(shown.threads, option)].filter((id) => !had.has(id));
-    // ⌘Z on it takes the option off the map's list of added ones too.
-    land({
-      changes: landed.changes,
-      userEvent: "input.option",
-      effects: chatDid({ type: "web-option", ids }),
     });
-    markAdded(ids, true);
-    // A task /plan offered is kept as a task: Pending, as on the Mac (31.7).
-    if (thread.plans) {
-      const base = boxes.find((b) => b.id === set.box);
-      const name = found.option.title.replace(/\s+/g, " ").trim();
-      const kept = base && boxes.find((b) => b.path.join("\n") === [...base.path, name].join("\n"));
-      if (kept) {
-        marks = { ...marks, [kept.id]: { ...(marks[kept.id] ?? {}), status: "pending" } };
-        saveSoon();
-        window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: FILE } }));
-      }
-    }
-    return null;
-  }
-
-  /** Options shown as added to the map, or not. */
-  function markAdded(ids: readonly string[], on: boolean) {
-    const set = new Set(ids);
-    show({
-      threads: shown.threads.map((t) => ({
-        ...t,
-        items: t.items.map((i) =>
-          i.kind === "options"
-            ? {
-                ...i,
-                added: i.options
-                  .filter((o) => (set.has(o.id) ? on : i.added.includes(o.id)))
-                  .map((o) => o.id),
-              }
-            : i,
-        ),
-      })),
-    });
-    saveSoon();
-  }
-  // ⌘Z or ⇧⌘Z reaching an option added here.
-  window.addEventListener("anur:chat-step", (e) => {
-    const { act, done } = (e as CustomEvent<ChatStepEvent>).detail;
-    if (act.type === "web-option") markAdded(act.ids, done);
-  });
+  };
+  const viewNow = (id: string): ThreadView | null => views().find((v) => v.id === id) ?? null;
 
   return {
     get: () => shown,
@@ -550,6 +680,8 @@ export function createSession(
     },
     view: () => view,
     saveNow,
+    views,
+    newChoices: () => choicesOf(lastPicks()),
 
     byHand() {
       start(`# ${UNNAMED}\n`);
@@ -564,84 +696,148 @@ export function createSession(
       show({ selected: index, selectedBox: selectedId });
     },
 
-    openThread(id: string | null) {
-      show({ open: id === null ? null : threadIdOf(id) });
-      saveSoon();
+    /** A new map's first question: its chat on the title, as the Ask box would start one. */
+    ask(message: string, options?: readonly { id: string; value: string }[]): string | null {
+      const made = newThread(TITLE_ID, { shown: message, prompt: message }, {}, options);
+      if (typeof made === "string") return made;
+      track("thread.started", { purpose: "ask" });
+      return null;
     },
-    /** Resolves with why it couldn't be asked, or null once it's under way. */
-    ask(message: string): string | null {
-      // A command sent alone runs on the box it's about, as typed on the map (31.12).
-      const run = sentCommand(message);
-      if (run === "deeper" || run === "plan") return this.askFromMap(shown.selected, run);
-      if (run === "build" || run === "check") {
-        window.dispatchEvent(
-          new CustomEvent("anur:map-section-action", {
-            detail: {
-              index: shown.selected,
-              path: shown.tree?.sections[shown.selected]?.path ?? [],
-              purpose: run,
-            },
-          }),
-        );
-        return null;
-      }
-      const why = newThread(shown.text === null ? TITLE_ID : selectedId, {
-        kind: "person",
-        text: message,
-      });
-      if (!why) track("thread.started", { purpose: "ask" });
-      return why;
-    },
-    /**
-     * /deeper or /plan on a box (31.5, 31.7): its ideas or its tasks, offered as
-     * options under it to keep or drop; nothing is done.
-     */
-    askFromMap(index: number, kind: "deeper" | "plan"): string | null {
-      const box = boxes[index];
-      const name = box?.path.at(-1) ?? "this box";
-      const prompt =
-        kind === "deeper"
-          ? `/deeper on the map: offer the narrower ideas inside "${name}" with offer_options under that box, each a title of a few words and a line or two of text. The person keeps any of them, each as its own box under it, and drops the rest. Don't change the map yourself. Keep your reply to a sentence or two. Don't rename this chat.`
-          : `/plan on the map: offer the tasks that get "${name}" done with offer_options under that box, in the order they'd be done, the choice named "Tasks". Each task's title starts with a verb and names the tool it's done in when there is one (Gmail, Google Calendar, Figma, Linear, GitHub, Slack, Notion and so on), such as "Email Arjun the beta link"; its text says what it does and what it needs. Plan from what the map says; don't invent people or dates it doesn't name. Three to six tasks. Don't do any of them and don't change the map: the person keeps the tasks they want, each becomes a task, and runs it later. Keep your reply to a sentence or two. Don't rename this chat.`;
-      const why = newThread(
-        box?.id ?? TITLE_ID,
-        { kind: "person", text: `/${kind}`, prompt },
-        null,
-        `/${kind}`,
-        kind === "plan",
+
+    /** thread:start: a chat on a box, an Execute or Check, a /deeper or a /plan (31.5–31.8). */
+    startThread(r: StartRequest): ThreadView | string {
+      const box = boxes[r.index];
+      if (!box || box.path.join("\n") !== r.path.join("\n")) return "That box changed: try again.";
+      const name = box.path.at(-1) ?? "this box";
+      const note = r.message === "-" ? "" : r.message.trim();
+      const first = r.purpose
+        ? {
+            shown: `${r.purpose === "build" ? "Execute" : "Fact-check"}${note ? `: ${note}` : ""}`,
+            prompt: actionPrompt(r.purpose, name, note, "map"),
+          }
+        : r.plan
+          ? { shown: "/plan", prompt: planPrompt(name, note === "/plan" ? "" : note, "map") }
+          : r.asked
+            ? { shown: note, prompt: askPrompt(note, "map") }
+            : { shown: r.message, prompt: r.message };
+      const made = newThread(
+        box.id,
+        first,
+        {
+          title: r.purpose
+            ? actionTitle(r.purpose, name)
+            : r.plan
+              ? "/plan"
+              : r.asked
+                ? (note.split("\n")[0] ?? note)
+                : questionName(r.message),
+          purpose: r.purpose ?? null,
+          ...(r.plan ? { plans: true } : {}),
+          ...(r.asked ? { asked: true } : {}),
+        },
+        r.options,
       );
-      if (!why) track("thread.started", { purpose: "ask" });
-      return why;
+      return typeof made === "string"
+        ? made
+        : (viewNow(made.id) ?? "The chat couldn't be read back.");
     },
-    /** Execute and Fact-check on a box: each its own thread there. */
-    askOn(index: number, label: string, prompt: string, purpose: "build" | "check"): string | null {
-      const why = newThread(boxes[index]?.id ?? TITLE_ID, { kind: "person", text: label, prompt });
-      if (!why) track("thread.started", { purpose });
-      return why;
-    },
+
     reply(id: string, message: string): string | null {
-      return cantAsk(message) ?? send(id, { kind: "person", text: message });
+      return send(id, message);
     },
     stop(thread: string) {
       stopTurn(thread);
-      track("work.acted", { act: "stop" });
     },
-    deleteThread(viewId: string) {
-      const id = threadIdOf(viewId);
+    close(id: string, closed: boolean) {
+      if (closed) stopTurn(id);
+      change(id, () => ({ closed }));
+    },
+    rename(id: string, title: string) {
+      const name = title.replace(/\s+/g, " ").trim();
+      if (name) change(id, () => ({ title: name }));
+    },
+    deleteThread(id: string) {
       stopTurn(id);
       show({
         threads: shown.threads.filter((t) => t.id !== id),
         turns: shown.turns.filter((t) => t.thread !== id),
-        open: shown.open === id ? null : shown.open,
+        prompts: shown.prompts.filter((p) => p.thread !== id),
       });
       saveNow();
     },
+    /** The mode or model picked for a chat, from its next turn on, and for the next new one. */
+    pick(id: string, option: string, value: string) {
+      const thread = threadOf(id);
+      if (!thread) return;
+      const picks = picked([{ id: option, value }], thread.picks ?? lastPicks());
+      keepPicks(picks);
+      change(id, () => ({ picks }));
+    },
 
-    /** Use, Explore or Skip, the same from the map's box and the thread's card. */
-    choose(option: string, act: Act): string | null {
-      const why = choose(option, act);
-      if (!why) track("choice.acted", { act });
-      return why;
+    /** Kept on the map: the side chat wrote its text; the set shows it kept, or not (⌘Z). */
+    used(id: string, option: string, on: boolean) {
+      changeSet(id, option, (s) => ({
+        added: on
+          ? s.added.includes(option)
+            ? s.added
+            : [...s.added, option]
+          : s.added.filter((o) => o !== option),
+      }));
+    },
+    skipped(id: string, option: string, skip: boolean) {
+      changeSet(id, option, (s) => ({
+        skipped: skip
+          ? s.skipped.includes(option)
+            ? s.skipped
+            : [...s.skipped, option]
+          : s.skipped.filter((o) => o !== option),
+      }));
+    },
+    /** Explore an option: its own chat on the same box, clean of the other options. */
+    explore(
+      id: string,
+      option: string,
+      ask: string | null,
+      options?: readonly { id: string; value: string }[],
+    ): ThreadView | string {
+      const found = findOption(shown.threads, option);
+      const from = threadOf(id);
+      if (!found || !from) return "That option is gone.";
+      const prompt = explorePrompt(shown.threads, option, ask);
+      if (!prompt) return "That option is gone.";
+      const made = newThread(
+        from.box,
+        { shown: ask ?? `Explore: ${found.option.title}`, prompt },
+        { title: ask ? questionName(ask) : found.option.title, explores: { thread: id, option } },
+        options,
+      );
+      if (typeof made === "string") return made;
+      changeSet(id, option, (s) => ({
+        explored: s.explored.includes(option) ? s.explored : [...s.explored, option],
+      }));
+      return viewNow(made.id) ?? "The chat couldn't be read back.";
+    },
+    /** The person's answer to a permission prompt (32.6): as Claude Code's own prompt takes it. */
+    answer(request: string, option: string | null) {
+      const p = shown.prompts.find((x) => x.request === request);
+      if (!p) return;
+      show({ prompts: shown.prompts.filter((x) => x !== p) });
+      const allow = p.options.find((o) => o.id === option)?.kind.startsWith("allow") ?? false;
+      helper.send({
+        type: "tool-result",
+        call: request,
+        ok: true,
+        text: JSON.stringify(
+          allow
+            ? { behavior: "allow", updatedInput: p.input }
+            : {
+                behavior: "deny",
+                message: p.plan
+                  ? "The person wants to keep planning. Wait for what they say next."
+                  : "The person said no. Don't try another way to do it; say what you'd need.",
+              },
+        ),
+      });
     },
     signIn() {
       helper.send({ type: "sign-in" });
@@ -650,29 +846,18 @@ export function createSession(
       if (shown.link.kind === "on") helper.send({ type: "check-agent" });
     },
 
-    undoChange(id: string) {
-      if (!view || shown.undoable !== id) return;
-      undo(view);
-      last = null;
-      show({
-        undoable: null,
-        threads: shown.threads.map((t) => ({
-          ...t,
-          items: t.items.map((i) =>
-            i.kind === "changed" && i.id === id ? { ...i, undone: true } : i,
-          ),
-        })),
-      });
-      saveSoon();
-    },
-
     /** What the map asks of the desktop's main process, kept here instead. */
     store: {
-      read: () => ({
-        ids: boxes.map((b) => b.id),
-        positions: { ...positions },
-        marks: { ...marks },
-      }),
+      /** IDs and places; marks as the headings carry them, over any kept from before. */
+      read: () => {
+        const fromHeadings = Object.fromEntries(
+          boxes.flatMap((b, i) => {
+            const m = i > 0 ? shown.tree?.sections[i]?.marks : undefined;
+            return [[b.id, { ...(marks[b.id] ?? {}), ...(m ?? {}) }]];
+          }),
+        );
+        return { ids: boxes.map((b) => b.id), positions: { ...positions }, marks: fromHeadings };
+      },
       mark(section: string, set: { status?: SectionStatus | null; owner?: string | null }) {
         const m = { ...(marks[section] ?? {}) };
         if (set.status !== undefined) {
@@ -695,7 +880,6 @@ export function createSession(
           : [...people, { name, icon: icon ?? defaultIcon(name) }];
         saveSoon();
       },
-      threads: () => mapViews(shown.threads, boxes, new Set(shown.turns.map((t) => t.thread))),
       place(moved: Record<string, { x: number; y: number } | null>) {
         const next = new Map(Object.entries(positions));
         for (const [id, at] of Object.entries(moved)) {

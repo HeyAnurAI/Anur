@@ -9,6 +9,7 @@ import { popupMenu } from "./menu.ts";
 import type { MenuEntry } from "../../desktop/src/shared/ipc-contract.ts";
 import type { Reports } from "@anur/services";
 import { recentLog } from "./recent-log.ts";
+import { listenForChatSteps } from "../../desktop/src/renderer/src/editor/chat-undo.ts";
 import type { Session } from "./session.ts";
 import type { Analytics, UsageEventName } from "@anur/services";
 
@@ -65,14 +66,97 @@ export function installBridge(
       session.store.draw(r.add, r.erase);
       return { ok: true };
     },
-    "thread:list": () => ({ threads: session.store.threads() }),
+    // The desktop's side chat, served here (32.3): the same requests, the same views.
+    "thread:list": () => ({ threads: session.views() }),
+    "thread:start": (r: {
+      text: string;
+      section: { index: number; path: string[] };
+      message: string;
+      purpose?: "build" | "check";
+      asked?: boolean;
+      plan?: boolean;
+      options?: { id: string; value: string }[];
+    }) => {
+      const made = session.startThread({ ...r, ...r.section });
+      return typeof made === "string"
+        ? { kind: "refused", reason: made }
+        : { kind: "started", thread: made };
+    },
+    "thread:send": ({ thread, message }: { thread: string; message: string }) => {
+      const why = session.reply(thread, message);
+      return why ? { kind: "refused", reason: why } : { kind: "sent" };
+    },
+    "thread:stop": ({ thread }: { thread: string }) => {
+      session.stop(thread);
+      return {};
+    },
+    "thread:close": ({ thread, closed }: { thread: string; closed: boolean }) => {
+      session.close(thread, closed);
+      return { ok: true };
+    },
+    "thread:rename": ({ thread, title }: { thread: string; title: string }) => {
+      session.rename(thread, title);
+      return { ok: true };
+    },
     "thread:delete": ({ thread }: { thread: string }) => {
       session.deleteThread(thread);
       return { kind: "deleted" };
     },
+    "thread:use-option": ({ thread, option }: { thread: string; option: string }) => {
+      session.used(thread, option, true);
+      return { ok: true };
+    },
+    "thread:unuse-option": ({ thread, option }: { thread: string; option: string }) => {
+      session.used(thread, option, false);
+      return { ok: true };
+    },
+    "thread:skip-option": (r: { thread: string; option: string; skip: boolean }) => {
+      session.skipped(r.thread, r.option, r.skip);
+      return { ok: true };
+    },
+    "thread:explore-option": (r: {
+      thread: string;
+      option: string;
+      ask?: string;
+      options?: { id: string; value: string }[];
+    }) => {
+      const made = session.explore(r.thread, r.option, r.ask?.trim() || null, r.options);
+      return typeof made === "string"
+        ? { kind: "refused", reason: made }
+        : { kind: "started", thread: made };
+    },
+    "thread:option": ({ thread, id, value }: { thread: string; id: string; value: string }) => {
+      session.pick(thread, id, value);
+      return {};
+    },
+    "thread:agent": () => ({}),
+    "thread:permission": ({ request, option }: { request: string; option: string | null }) => {
+      session.answer(request, option);
+      return {};
+    },
+    // What the Mac keeps on disk, which the web map has none of: answered as nothing, and hidden.
+    "thread:recent": () => ({ threads: [] }),
+    "thread:session-info": () => ({ text: "" }),
+    "thread:undo-all": () => ({ kind: "failed", reason: "The web map can't do that." }),
+    "thread:undo-created": () => ({ ok: false }),
+    "thread:page-back": () => ({ ok: false }),
+    "thread:auto-undo": () => ({ ok: false }),
+    "thread:auto-used": () => ({ ok: false }),
+    "thread:auto-taken-back": () => ({ ok: false }),
+    "thread:lands": () => ({ lands: [] }),
+    "findings:list": () => ({ findings: [] }),
+    "finding:decide": () => ({ ok: false }),
+    "decision:revise": () => ({ ok: false }),
+    "inputs:list": () => ({ inputs: [] }),
+    "inputs:remove": () => ({ ok: false }),
+    "inputs:pick-files": () => ({ files: [] }),
+    "inputs:paste-image": () => failed,
+    "inputs:picture": () => failed,
+    "links:of": () => ({ out: [], into: [] }),
+    "history:list": () => ({ entries: [] }),
     // The agent's edits land, or wait as options: nothing previews.
     "preview:list": () => ({ previews: [] }),
-    "features:get": () => ({ links: true, history: false, actions: true }),
+    "features:get": () => ({ links: false, history: false, actions: true }),
     "agents:list": () => ({
       agents: [
         {
@@ -93,7 +177,7 @@ export function installBridge(
       name: "",
     }),
     "agent:status": () => ({ id: "claude-code", connected: null, reason: null, agent: null }),
-    "agent:options": () => ({ options: [] }),
+    "agent:options": () => ({ options: session.newChoices() }),
     "agent:auth": () => ({
       agent: "claude-code",
       auth: { state: "authenticated", account: null, methods: [] },
@@ -116,7 +200,7 @@ export function installBridge(
     "report:prepare": () => ({
       screenshot: null,
       log: recentLog(),
-      threads: JSON.stringify({ threads: session.store.threads() }, null, 1),
+      threads: JSON.stringify({ threads: session.views() }, null, 1),
       about: {
         app: `Anur web ${typeof __ANUR_WEB_VERSION__ === "string" ? __ANUR_WEB_VERSION__ : "local"}`,
         browser: navigator.userAgent,
@@ -163,31 +247,43 @@ export function installBridge(
     pathOf: () => "",
   };
   window.anur = bridge as unknown as AnurBridge;
+  // ⌘Z or ⇧⌘Z on an option kept from a chat: the chat shows it kept or not, as on the Mac.
+  listenForChatSteps();
 
   const emit = (event: string, payload: object) => {
     for (const listen of listeners.get(event) ?? []) listen(payload as never);
   };
-  // The first question looks again when the agent comes or goes, and the map
-  // when what it draws of a thread changes, which isn't every streamed word.
+  // The agent coming or going, each thread that changed as a whole view, and each
+  // permission prompt as it comes: as main tells the Mac's window.
   let was = ready();
-  const drawnOf = () =>
-    JSON.stringify(session.store.threads().map((t) => ({ ...t, lastAt: null, lastReply: null })));
-  let drawn = drawnOf();
-  let threadsWere = session.get().threads;
-  let turnsWere = session.get().turns;
+  const sent = new Map<string, string>();
+  for (const v of session.views()) sent.set(v.id, JSON.stringify(v));
+  let promptsWere = session.get().prompts;
   session.subscribe(() => {
     if (was !== ready()) {
       was = ready();
       emit("agents:changed", {});
     }
-    const { threads, turns } = session.get();
-    if (threads === threadsWere && turns === turnsWere) return;
-    threadsWere = threads;
-    turnsWere = turns;
-    const now = drawnOf();
-    if (now === drawn) return;
-    drawn = now;
-    emit("thread:event", { kind: "thread", path: FILE });
+    const views = session.views();
+    for (const v of views) {
+      const now = JSON.stringify(v);
+      if (sent.get(v.id) === now) continue;
+      sent.set(v.id, now);
+      emit("thread:event", { kind: "thread", path: FILE, thread: v });
+    }
+    for (const id of sent.keys())
+      if (!views.some((v) => v.id === id)) {
+        sent.delete(id);
+        window.dispatchEvent(new CustomEvent("anur:thread-deleted", { detail: { thread: id } }));
+      }
+    const { prompts } = session.get();
+    if (prompts === promptsWere) return;
+    for (const p of prompts)
+      if (!promptsWere.includes(p)) {
+        const { input: _input, turn: _turn, ...event } = p;
+        emit("thread:event", event);
+      }
+    promptsWere = prompts;
   });
 }
 
