@@ -486,7 +486,14 @@ export function App({ session }: { session: Session }) {
               onByHand={() => {
                 session.byHand();
               }}
-              onAsk={({ question }) => Promise.resolve(session.ask(question))}
+              onAsk={({ question, options }) =>
+                Promise.resolve(
+                  session.ask(
+                    question,
+                    options.map((o) => ({ id: o.id, value: o.current })),
+                  ),
+                )
+              }
             />
           ) : (
             <TheMap session={session} shown={shown} notify={setNotice} />

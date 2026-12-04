@@ -697,8 +697,8 @@ export function createSession(
     },
 
     /** A new map's first question: its chat on the title, as the Ask box would start one. */
-    ask(message: string): string | null {
-      const made = newThread(TITLE_ID, { shown: message, prompt: message }, {});
+    ask(message: string, options?: readonly { id: string; value: string }[]): string | null {
+      const made = newThread(TITLE_ID, { shown: message, prompt: message }, {}, options);
       if (typeof made === "string") return made;
       track("thread.started", { purpose: "ask" });
       return null;

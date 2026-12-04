@@ -161,6 +161,27 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
         filled,
       );
 
+      // The agent's own mode and model, pickable before the first question, as in a side chat.
+      for (let i = 0; i < 30; i++) {
+        const ready = await s.win.evaluate(
+          () => !!document.querySelector('.first-question-picks select[aria-label="Mode"]'),
+        );
+        if (ready) break;
+        await s.win.waitForTimeout(1000);
+      }
+      const picks = await s.win.evaluate(() =>
+        [...document.querySelectorAll<HTMLSelectElement>(".first-question-picks select")].map(
+          (x) => ({ menu: x.getAttribute("aria-label"), choices: x.options.length }),
+        ),
+      );
+      check(
+        "question-picks",
+        picks.some((p) => p.menu === "Mode" && p.choices > 1) &&
+          picks.some((p) => p.menu === "Model" && p.choices > 1),
+        "The first question offers the agent's modes and models to pick, not just names the current one",
+        picks,
+      );
+
       const box = s.win.locator(".first-question textarea");
       await box.fill(BRIEF);
       await box.press("Enter");

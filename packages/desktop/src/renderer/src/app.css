@@ -7369,6 +7369,12 @@ body.resizing-rows * {
   font-size: 12.5px;
 }
 
+/* The agent's name, then its mode and model menus, as under a side chat's Ask box. */
+.first-question-picks {
+  margin-left: 0;
+  gap: 4px;
+}
+
 .first-question-starters,
 .first-question-actions {
   display: flex;
