@@ -287,6 +287,21 @@ const newThreadId = () => `t${randomBytes(9).toString("hex")}`;
 const newTurnId = () => `u${randomBytes(6).toString("hex")}`;
 
 /**
+ * /plan on the map (smart map 31.7): the tasks that get a box done, offered as
+ * options the person keeps or drops; a kept one becomes a task box with ◌.
+ * Nothing runs here: a task runs when the person runs it.
+ */
+export function planPrompt(section: string, note: string): string {
+  return [
+    `/plan on the doc's map: propose the tasks that get "${section}" done.${note ? ` The person adds: ${note}` : ""}`,
+    "",
+    "Offer them with anur_offer_options, `several: true` and no heading, in the order they'd be done. Each is one task: a short title that starts with a verb and names the tool it's done in when there is one (Gmail, Google Calendar, Figma, Linear, GitHub, Slack, Notion, Google Docs and so on), as in \"Email Arjun the beta link\" or \"Mock the onboarding screens in Figma\"; and a line or two of text on what it does, what it needs and what it waits on. Plan from what the section and the doc already say; don't invent people or dates they don't name. Three to eight tasks, each one sitting's work.",
+    "",
+    "Don't do any of them, and don't edit the doc: the person keeps the tasks they want, each becomes a task on the map, and a task runs only when they run it. Keep your reply to a sentence or two; the tasks carry the plan. Don't rename this chat: on the map, its name is /plan.",
+  ].join("\n");
+}
+
+/**
  * Asked from the map, as /deeper (smart map 31.5): its answers come back as
  * options the person keeps or drops, each kept one a short subsection under
  * the box it was asked on.
@@ -928,6 +943,7 @@ export class Threads {
       tokens: tokensOf(lines),
       purpose: start.purpose ?? null,
       explores: start.explores ?? null,
+      ...(start.plans ? { plans: true } : {}),
       action: start.purpose
         ? actionOf(lines, Boolean(live?.turn), this.asking.get(thread), items)
         : null,
@@ -960,6 +976,8 @@ export class Threads {
     explore?: { thread: string; option: string; shown: string },
     /** Asked from the map, as /deeper (smart map 31.5): the person sees it as asked. */
     asked = false,
+    /** /plan on the map (smart map 31.7): tasks offered, none run. */
+    plan = false,
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     if (purpose && this.d.features?.().actions === false)
       return { kind: "refused", reason: "Build and check is off in Settings → Core plugins." };
@@ -1002,6 +1020,7 @@ export class Threads {
       branchedFrom: branch ? { thread: branch.thread, line: String(branch.upTo) } : null,
       ...(purpose ? { purpose } : {}),
       ...(explore ? { explores: { thread: explore.thread, option: explore.option } } : {}),
+      ...(plan ? { plans: true } : {}),
       ...(cwd ? { cwd } : {}),
     });
     if (files.length) await this.addTo(at, rel, section, thread, files, []);
@@ -1039,10 +1058,13 @@ export class Threads {
     const note = message === "-" ? "" : message.trim();
     const shown = purpose
       ? `${purpose === "build" ? "Execute" : "Fact-check"}${note ? `: ${note}` : ""}`
-      : asked
-        ? note
-        : explore?.shown;
+      : plan
+        ? "/plan"
+        : asked
+          ? note
+          : explore?.shown;
     if (purpose) message = actionPrompt(purpose, name, note);
+    else if (plan) message = planPrompt(name, note === "/plan" ? "" : note);
     else if (asked) message = askPrompt(note);
     this.picked.set(thread, agent ?? this.d.defaultAgent());
     // Picks made before the first message: the host sets them as the session opens.
@@ -2898,7 +2920,8 @@ export class Threads {
     const options = list
       .map((o) => (o ?? {}) as { title?: unknown; text?: unknown; why?: unknown })
       .filter((o) => typeof o.text === "string" && o.text.trim() !== "")
-      .slice(0, 6)
+      // As many as the tool takes: a plan's tasks run past six.
+      .slice(0, 8)
       .map((o, i) => ({
         id: `o${randomBytes(5).toString("hex")}`,
         title:

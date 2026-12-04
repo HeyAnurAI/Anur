@@ -2482,6 +2482,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       files,
       fromAction,
       asked,
+      plan,
     },
     { webContentsId },
   ) => {
@@ -2501,6 +2502,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       files ?? [],
       undefined,
       asked ?? false,
+      plan ?? false,
     );
     // A proposed action run from the map: its box points at the Build now.
     if (fromAction && r.kind === "started")

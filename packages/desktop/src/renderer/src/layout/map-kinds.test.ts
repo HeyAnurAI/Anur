@@ -8,8 +8,8 @@ describe("what each kind on the map does with each gesture", () => {
     expect(kindOf({ kind: "option" })).toBe("option");
   });
 
-  it("gives / and right-click the same commands, a task's without Deeper, an option's only Deeper", () => {
-    expect(KINDS.box.commands).toEqual(["deeper", "check", "build"]);
+  it("gives / and right-click the same commands, a task's without Deeper or Plan, an option's only Deeper", () => {
+    expect(KINDS.box.commands).toEqual(["deeper", "check", "plan", "build"]);
     expect(KINDS.task.commands).toEqual(["check", "build"]);
     expect(KINDS.option.commands).toEqual(["deeper"]);
   });

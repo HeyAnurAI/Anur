@@ -171,6 +171,10 @@ const COMMAND: Record<NameCommand, { name: string; tip: string }> = {
   build: { name: "Execute", tip: EXECUTE_TIP },
   check: { name: "Check", tip: FACT_TIP },
   deeper: { name: "Deeper", tip: "Narrower ideas inside this box, faint under it to keep or drop" },
+  plan: {
+    name: "Plan",
+    tip: "The tasks that get this done, faint under it with their tools; nothing runs",
+  },
 };
 
 /** No command offered: one list for every render, so the state holds still. */
@@ -2519,6 +2523,15 @@ export function MapView({
     if (!s) return;
     // After this render, so the chat panel has the section under the name just typed.
     window.setTimeout(() => {
+      // /plan (31.7): its tasks, faint under it with their tools, to keep as tasks.
+      if (run === "plan") {
+        window.dispatchEvent(
+          new CustomEvent("anur:map-ask", {
+            detail: { index: s.index, path: s.path, question: "/plan", plan: true },
+          }),
+        );
+        return;
+      }
       // /deeper (31.5): a question about the box, its narrower ideas growing faint under it.
       if (run === "deeper") {
         const name = s.path.at(-1) ?? "this";
@@ -3316,7 +3329,23 @@ export function MapView({
                 {b.exploring ? (
                   <span className="map-option-spin" role="status" aria-label="Exploring" />
                 ) : null}
+                {/* A task /plan offers (31.7): faint, with ◌ and its tool, as it will be once kept. */}
+                {b.kind === "option" && b.thread?.plans ? (
+                  <span className="map-mark status" aria-label="To do">
+                    <StatusIcon status="pending" />
+                  </span>
+                ) : null}
                 <span className="map-box-name">{b.option.title}</span>
+                {b.kind === "option" && b.thread?.plans
+                  ? (() => {
+                      const tool = taskService(b.option.title);
+                      return tool ? (
+                        <span className="map-task-tool" title={tool.name}>
+                          <ServiceIcon service={tool} />
+                        </span>
+                      ) : null;
+                    })()
+                  : null}
                 {b.kind === "edit" && writable && b.thread ? (
                   <button
                     type="button"

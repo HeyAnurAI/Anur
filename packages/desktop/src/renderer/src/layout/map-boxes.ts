@@ -865,7 +865,11 @@ export function mapBoxes({
         // Being explored: a spinner before its name takes room too.
         return {
           ...n,
-          w: textWidth(i.option.title, 0) + (i.exploring ? 20 : 0),
+          w:
+            textWidth(i.option.title, 0) +
+            (i.exploring ? 20 : 0) +
+            // A task /plan offers (31.7): ◌ before its name, its tool after.
+            (i.thread?.plans ? STATUS_ROOM + (taskService(i.option.title) ? TOOL_ROOM : 0) : 0),
           h: TEXT_H,
           line: TEXT_LINE,
         };

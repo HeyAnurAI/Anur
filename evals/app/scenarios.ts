@@ -78,15 +78,15 @@ export const SCENARIOS: readonly Scenario[] = [
       await s.keys("Escape");
       check(
         "box-slash",
-        box.join() === "Deeper,Check,Execute",
-        "/ on a box: Deeper, Check, Execute",
+        box.join() === "Deeper,Check,Plan,Execute",
+        "/ on a box: Deeper, Check, Plan, Execute",
         box,
       );
       const menu = await s.pickInMenu(".map-box", "Channels", "");
       check(
         "box-menu",
-        menu.slice(0, 3).join() === "Deeper,Check,Execute",
-        "Right-click on a box starts with the same three",
+        menu.slice(0, 4).join() === "Deeper,Check,Plan,Execute",
+        "Right-click on a box starts with the same four",
         menu,
       );
       await s.select("Email Arjun");
@@ -127,6 +127,52 @@ export const SCENARIOS: readonly Scenario[] = [
         (await at()) === before,
         "A right-button drag leaves the map where it was",
       );
+    },
+  },
+  {
+    name: "plan",
+    about:
+      "/plan on a box offers its tasks faint, each with ◌, and runs none; Keep writes one with ◌, and ⌘Z takes the Keep back whole (smart map 31.7; found 2026-12-04)",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md":
+          "# Launch\n\n## Launch day\n\n- **Announce:** a graphic made in Figma.\n- **Testers:** email them the invite in Gmail.\n- **Team:** a demo on the calendar.\n",
+      },
+    },
+    async run(s, check) {
+      const before = await s.file();
+      await s.select("Launch day");
+      await s.keys("/");
+      await s.typeText("pl");
+      await s.keys("Enter");
+      await s.idle();
+      const tasks = await s.win.evaluate(() =>
+        [...document.querySelectorAll(".map-option")]
+          .filter((e) => e.querySelector(".map-mark.status"))
+          .map((e) => e.querySelector(".map-box-name")?.textContent ?? ""),
+      );
+      check("tasks", tasks.length >= 3, "At least three faint tasks, each with ◌", tasks);
+      check("none-run", (await s.file()) === before, "Planning runs nothing and edits nothing");
+      const first = tasks[0] ?? "";
+      await s.win.evaluate((name) => {
+        const e = [...document.querySelectorAll(".map-option")].find(
+          (x) => x.querySelector(".map-box-name")?.textContent === name,
+        );
+        [...(e?.querySelectorAll<HTMLElement>(".map-act") ?? [])]
+          .find((b) => b.textContent === "Keep")
+          ?.click();
+      }, first);
+      await s.win.waitForTimeout(2500);
+      check(
+        "kept-as-task",
+        (await s.file()).includes(`${first} ◌`),
+        "Keep writes the task as a heading with ◌",
+        first,
+      );
+      await s.keys("Meta+z");
+      await s.win.waitForTimeout(1500);
+      check("undo-whole", (await s.file()) === before, "⌘Z takes the Keep back, text and all");
     },
   },
   {

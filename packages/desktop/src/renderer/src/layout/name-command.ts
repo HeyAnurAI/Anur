@@ -4,7 +4,7 @@
  * leaves the name and shows as a pill in the box, so Enter names the box and
  * runs it. From the slash on, a list under the box offers what it could be.
  */
-export type NameCommand = "build" | "check" | "deeper";
+export type NameCommand = "build" | "check" | "deeper" | "plan";
 
 const WORDS: readonly { word: string; run: NameCommand }[] = [
   { word: "/execute", run: "build" },
@@ -12,6 +12,7 @@ const WORDS: readonly { word: string; run: NameCommand }[] = [
   { word: "/check", run: "check" },
   { word: "/fact-check", run: "check" },
   { word: "/deeper", run: "deeper" },
+  { word: "/plan", run: "plan" },
 ];
 
 /** A command typed in full: the name without it, and what it runs. */
@@ -72,7 +73,7 @@ export function sentCommand(message: string): NameCommand | null {
 }
 
 /** The order the list on a box offers them: what reads first, what acts outside Anur last. */
-const MENU_ORDER: readonly NameCommand[] = ["deeper", "check", "build"];
+const MENU_ORDER: readonly NameCommand[] = ["deeper", "check", "plan", "build"];
 
 /** `/` pressed on a picked box, then what's typed after it: the commands it could be. */
 export function commandsFor(typed: string): NameCommand[] {
