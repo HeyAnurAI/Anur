@@ -30,7 +30,7 @@ afterEach(async () => {
   open = null;
 });
 
-async function make(committed: boolean) {
+async function make(committed: boolean, person: string | null = "harshit") {
   const folder = await mkdtemp(path.join(tmpdir(), "anur-reach-"));
   const versions = new SectionVersions(folder, "dev1");
   const sent: ToHost[] = [];
@@ -45,7 +45,8 @@ async function make(committed: boolean) {
     drop: () => undefined,
     send: (m: ToHost) => sent.push(m),
   } as unknown as AgentHub;
-  const store = new CommittedDecisions(folder, "dev1");
+  // The person's identity comes from git or gh; CI has neither, so the test sets it.
+  const store = new CommittedDecisions(folder, "dev1", () => Promise.resolve(person));
   open = new Threads({
     folder,
     device: "dev1",
@@ -73,29 +74,30 @@ async function make(committed: boolean) {
 }
 
 describe("a decision for the whole doc", () => {
-  // The app always passes the folder's committed decisions; a doc-wide one
-  // reaches through them, not through the section tree.
-  it("reaches a sibling section's new chat", async () => {
-    const { t, sent } = await make(true);
-    const a = await t.start("plan.md", DOC, risks, "No, the price is ₹749 a month, not ₹999.");
-    if (a.kind !== "started") throw new Error(a.reason);
-    const tool = (
-      t as unknown as {
-        tool: (th: string, n: string, args: unknown) => Promise<{ text?: string }>;
-      }
-    ).tool.bind(t);
-    const noted = await tool(a.thread.id, "anur_note_decision", {
-      quote: "No, the price is ₹749 a month, not ₹999.",
-      decision: "Price is ₹749 a month.",
-      instead: "₹999 a month",
-      confidence: 0.95,
+  // Through the folder's committed decisions when the person has a git or gh
+  // identity; through the doc's own chats when they have none.
+  for (const person of ["harshit", null])
+    it(`reaches a sibling section's new chat, ${person ? "with" : "without"} a git identity`, async () => {
+      const { t, sent } = await make(true, person);
+      const a = await t.start("plan.md", DOC, risks, "No, the price is ₹749 a month, not ₹999.");
+      if (a.kind !== "started") throw new Error(a.reason);
+      const tool = (
+        t as unknown as {
+          tool: (th: string, n: string, args: unknown) => Promise<{ text?: string }>;
+        }
+      ).tool.bind(t);
+      const noted = await tool(a.thread.id, "anur_note_decision", {
+        quote: "No, the price is ₹749 a month, not ₹999.",
+        decision: "Price is ₹749 a month.",
+        instead: "₹999 a month",
+        confidence: 0.95,
+      });
+      expect(noted.text).toMatch(/Recorded/);
+      const b = await t.start("plan.md", DOC, budget, "What's our price?");
+      if (b.kind !== "started") throw new Error(b.reason);
+      const asked = sent.filter((m) => m.type === "prompt").at(-1);
+      expect(asked?.type === "prompt" ? asked.text : "").toContain("₹749");
     });
-    expect(noted.text).toMatch(/Recorded/);
-    const b = await t.start("plan.md", DOC, budget, "What's our price?");
-    if (b.kind !== "started") throw new Error(b.reason);
-    const asked = sent.filter((m) => m.type === "prompt").at(-1);
-    expect(asked?.type === "prompt" ? asked.text : "").toContain("₹749");
-  });
 });
 
 describe("a session's tools", () => {

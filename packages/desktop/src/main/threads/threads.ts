@@ -2046,13 +2046,18 @@ export class Threads {
     for (const t of names) {
       const lines = await this.linesOf(at.doc, t);
       const start = lines.find((l) => l.kind === "thread");
-      if (start?.kind !== "thread" || !above.has(canonIn(at, start.section))) continue;
+      if (start?.kind !== "thread") continue;
+      // A thread on this section or above carries all it kept; one elsewhere, only what reaches the whole doc.
+      const onPath = above.has(canonIn(at, start.section));
       const sectionName =
         at.tree.sections[indexIn(at, start.section)]?.path.at(-1) ?? "an earlier section";
       for (const l of lines) {
         if (l.kind !== "finding") continue;
         const last = lines.findLast((d) => d.kind === "finding-decided" && d.finding === l.id);
         if (last?.kind !== "finding-decided" || last.status !== "kept") continue;
+        // The reach the person kept it with, else the agent's; a section's own when neither says.
+        const scope = last.scope ?? l.scope ?? "section";
+        if (!onPath && scope === "section") continue;
         const from = l.from ? lines.find((m) => m.id === l.from) : undefined;
         // Kept again with a new "until" (18.2), counted from then.
         const renewed = lines.findLast(
@@ -2076,7 +2081,7 @@ export class Threads {
           instead: l.instead ?? null,
           until,
           ...(l.by === "person" && l.concerns ? { concerns: l.concerns } : {}),
-          reach: canonIn(at, start.section) === canonIn(at, section) ? 0 : 1,
+          reach: !onPath ? 2 : canonIn(at, start.section) === canonIn(at, section) ? 0 : 1,
           lapsed: untilPassed(until, renewed?.at ?? l.at) ? "until" : null,
           against: l.against ?? null,
         });
