@@ -51,6 +51,7 @@ import { popPlace, type PopPlace } from "../layout/map-popover.ts";
 import { MapPopover } from "./MapPopover.tsx";
 import { waitsOn } from "../layout/run-waits.ts";
 import { checkState } from "../layout/check-state.ts";
+import { cardPlace } from "../layout/card-place.ts";
 import { MapCard } from "./MapCard.tsx";
 import { KINDS, kindOf } from "../layout/map-kinds.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
@@ -2412,10 +2413,22 @@ export function MapView({
   /** Where a thing's hover card sits: beside it, kept inside the map. */
   const cardAt = (b: Box) => {
     const r = host.current?.getBoundingClientRect();
-    return {
-      x: peekX(b, r?.width),
-      y: Math.max(8, Math.min((b.y - b.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60)),
-    };
+    // On screen: the box, and every other box the card shouldn't cover (layout/card-place.ts).
+    const onScreen = (x: Box) => ({
+      left: (x.x - x.w / 2) * v.z + v.x,
+      top: (x.y - x.h / 2) * v.z + v.y,
+      right: (x.x + x.w / 2) * v.z + v.x,
+      bottom: (x.y + x.h / 2) * v.z + v.y,
+    });
+    return cardPlace({
+      box: onScreen(b),
+      side: b.side === -1 ? -1 : b.side === 0 ? 0 : 1,
+      others: boxes.filter((x) => x.id !== b.id).map(onScreen),
+      width: r?.width ?? 1200,
+      height: r?.height ?? 800,
+      w: PEEK_W,
+      h: 260,
+    });
   };
   /** Where a pop-up on this thing opens, by the one rule (layout/map-popover.ts). */
   const placeOf = (b: Box, need = 60, wide = need > 100 ? 340 : 150): PopPlace =>
@@ -2893,18 +2906,6 @@ export function MapView({
   };
 
   const v = view ?? { x: 0, y: 0, z: 1 };
-  /**
-   * Where a box's card opens: toward the middle of the map, so a child added
-   * with Tab, which goes outward, stays in view; the other way if it won't fit.
-   */
-  const peekX = (b: Box, width = Infinity) => {
-    const right = (b.x + b.w / 2) * v.z + v.x + 12;
-    const left = (b.x - b.w / 2) * v.z + v.x - 12 - PEEK_W;
-    const fitsRight = right + PEEK_W <= width - 8;
-    const fitsLeft = left >= 8;
-    if (b.side === 1) return fitsLeft || !fitsRight ? Math.max(8, left) : right;
-    return fitsRight || !fitsLeft ? right : Math.max(8, left);
-  };
   /** A soft S from a box's side to a point, as the map's lines run; `inset` stops short of it. */
   const curveTo = (p: Box, to: Pos, inset: number) => {
     // Mostly below or above: from the box's bottom or top, as a child's line runs.
