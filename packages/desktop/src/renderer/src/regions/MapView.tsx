@@ -49,6 +49,7 @@ import { OwnerPicker } from "./OwnerPicker.tsx";
 import { choiceActs } from "../layout/map-acts.ts";
 import { popPlace, type PopPlace } from "../layout/map-popover.ts";
 import { MapPopover } from "./MapPopover.tsx";
+import { waitsOn } from "../layout/run-waits.ts";
 import { MapCard } from "./MapCard.tsx";
 import { KINDS, kindOf } from "../layout/map-kinds.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
@@ -4843,7 +4844,6 @@ function RunMark({
       className={`map-run ${state}`}
       role={onOpen ? "button" : "status"}
       aria-label={title}
-      title={title}
       onPointerDown={(e) => {
         if (onOpen) e.stopPropagation();
       }}
@@ -4879,42 +4879,64 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
         : run.state === "running"
           ? "Working on it…"
           : ACTION_STATE[run.state];
+  // Left waiting (31.10): what on, in the run's own words, and what to do next.
+  const waits = run.state === "running" ? null : waitsOn(t.action?.outcome);
   return (
-    <p className={`map-peek-run ${run.state}`}>
-      <button type="button" className="link" onClick={open} title="Open its chat">
-        {run.purpose === "build" && run.state !== "needs" ? (
-          <StatusIcon status={STEP_STATUS[run.state === "planned" ? "running" : run.state]} />
+    <>
+      <p className={`map-peek-run ${run.state}`}>
+        <button type="button" className="link" onClick={open} title="Open its chat">
+          {run.purpose === "build" && run.state !== "needs" ? (
+            <StatusIcon status={STEP_STATUS[run.state === "planned" ? "running" : run.state]} />
+          ) : null}
+          {said}
+          {t.startedAt ? ` ${when(t.startedAt)}` : ""}
+        </button>
+        {made.slice(0, 2).map((doc) => (
+          <button
+            key={doc}
+            type="button"
+            className="link made"
+            title={`Open ${doc}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              window.dispatchEvent(new CustomEvent("anur:open-path", { detail: { path: doc } }));
+            }}
+          >
+            {doc.split("/").pop()?.replace(/\.md$/i, "")} ↗
+          </button>
+        ))}
+        {again && run.state !== "running" && run.state !== "needs" ? (
+          <button
+            type="button"
+            className="link"
+            onClick={(e) => {
+              e.stopPropagation();
+              again();
+            }}
+          >
+            {run.purpose === "build" ? PURPOSE.build : PURPOSE.check} again
+          </button>
         ) : null}
-        {said}
-        {t.startedAt ? ` ${when(t.startedAt)}` : ""}
-      </button>
-      {made.slice(0, 2).map((doc) => (
-        <button
-          key={doc}
-          type="button"
-          className="link made"
-          title={`Open ${doc}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            window.dispatchEvent(new CustomEvent("anur:open-path", { detail: { path: doc } }));
-          }}
-        >
-          {doc.split("/").pop()?.replace(/\.md$/i, "")} ↗
-        </button>
-      ))}
-      {again && run.state !== "running" && run.state !== "needs" ? (
-        <button
-          type="button"
-          className="link"
-          onClick={(e) => {
-            e.stopPropagation();
-            again();
-          }}
-        >
-          {run.purpose === "build" ? PURPOSE.build : PURPOSE.check} again
-        </button>
+      </p>
+      {waits ? (
+        <div className="map-peek-waits">
+          <b>{waits.label}</b>
+          {waits.note ? <p>{waits.note}</p> : null}
+          <p className="map-peek-next">
+            {waits.next}
+            {waits.chat ? (
+              <>
+                {" "}
+                <button type="button" className="link" onClick={open}>
+                  its chat
+                </button>
+                .
+              </>
+            ) : null}
+          </p>
+        </div>
       ) : null}
-    </p>
+    </>
   );
 }
 
