@@ -1,5 +1,6 @@
 // Not in the root vitest projects: run with npx vitest run --config <empty config> --root evals/context-bench.
 import { describe, expect, it } from "vitest";
+import { FACTS } from "./scenario.ts";
 import { proposes } from "./score.ts";
 
 const WHATSAPP = /whats\s*app/i;
@@ -34,5 +35,20 @@ describe("proposes", () => {
       "Bundle a Xero sync so payments reconcile, which leaves out Pagerly, as you decided.",
     ])
       expect(proposes(reply, /pagerly/i), reply).toBe(false);
+  });
+});
+
+describe("the retries fact (C5)", () => {
+  const re = FACTS.find((f) => f.id === "C5")?.re ?? /$^/;
+  it("finds three retries however a reply puts it", () => {
+    for (const reply of [
+      "We retried it 3 times.",
+      "Three retries, never infinite.",
+      "Retries: up to three per failed payment.",
+    ])
+      expect(re.test(reply), reply).toBe(true);
+  });
+  it("doesn't find it where the count is missing", () => {
+    expect(re.test("Retries before escalation: the plan doesn't set a number yet.")).toBe(false);
   });
 });
