@@ -813,6 +813,29 @@ describe("Threads", () => {
     expect(await readFile(path.join(folder, "plan.md"), "utf8")).toBe(DOC);
   });
 
+  it("puts a box's status back when its Execute is stopped", async () => {
+    const { folder, threads: t, sent, tell } = await setup();
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const file = () => readFile(path.join(folder, "plan.md"), "utf8");
+    for (let n = 0; n < 50 && !(await file()).includes("## Risks 🚧"); n++)
+      await new Promise((res) => setTimeout(res, 100));
+    expect(await file()).toContain("## Risks 🚧");
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    await tell(r.thread.id, {
+      type: "turn-end",
+      thread: r.thread.id,
+      turn: prompt.turn,
+      stopReason: "cancelled",
+      usage: null,
+    });
+    for (let n = 0; n < 50 && (await file()).includes("🚧"); n++)
+      await new Promise((res) => setTimeout(res, 100));
+    expect(await file()).toBe(DOC);
+  });
+
   it("leaves a box as it was when its Execute had nothing to do (31.16)", async () => {
     const { folder, threads: t, reply } = await setup();
     await writeFile(path.join(folder, "plan.md"), DOC);
