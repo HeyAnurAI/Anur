@@ -5,7 +5,8 @@
  *
  *   node evals/context-bench/run.ts [--runs 1] [--ways a,b] [--checkpoints 6,15,30] [--model sonnet]
  *
- * ways: one-chat, full-context, mem0, anur-outline, anur-full, anur-fetch (default all).
+ * ways: one-chat, full-context, mem0, anur-default, anur-slim (the default set),
+ * and anur-outline, anur-full, anur-fetch when named.
  * mem0 needs MEM0_API_KEY in the environment; without it, that way is left out.
  * It runs the person's own Claude Code, so every run spends their tokens.
  *
@@ -20,12 +21,18 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
-import { buildBundle, buildSectionTree, type BundleRule } from "../../packages/core/src/index.ts";
+import {
+  BUNDLE_RULES,
+  buildBundle,
+  buildSectionTree,
+  type BundleRule,
+} from "../../packages/core/src/index.ts";
 import { findClaude, loginPath } from "../../packages/desktop/src/agent/find-claude.ts";
 import { AnurSocket } from "../../packages/desktop/src/main/threads/anur-socket.ts";
 import { readSection } from "../../packages/desktop/src/main/threads/read-section.ts";
 import { tempDir } from "../temp.ts";
 import { mem0 } from "./mem0.ts";
+import { score, type Answer } from "./score.ts";
 import {
   CHECKPOINTS,
   DOC,
@@ -61,13 +68,28 @@ const WAYS = [
   "one-chat",
   "full-context",
   "mem0",
+  "anur-default",
+  "anur-slim",
   "anur-outline",
   "anur-full",
   "anur-fetch",
 ] as const;
 type Way = (typeof WAYS)[number];
 const MEM0_KEY = process.env.MEM0_API_KEY ?? "";
-const ways = (args.ways?.split(",") ?? [...WAYS])
+/** Run unless named: the product's own context, and the same with Claude Code's tools cut down. */
+const DEFAULT_WAYS: readonly Way[] = [
+  "one-chat",
+  "full-context",
+  "mem0",
+  "anur-default",
+  "anur-slim",
+];
+/**
+ * The tools a thinking chat needs: read and edit its working copy, look things
+ * up. Claude Code's other tool definitions cost ~24k tokens a prompt (2026-12-03).
+ */
+const SLIM_TOOLS = ["Read", "Edit", "Write", "Glob", "Grep", "WebSearch", "WebFetch"];
+const ways = (args.ways?.split(",") ?? [...DEFAULT_WAYS])
   .filter((w): w is Way => (WAYS as readonly string[]).includes(w))
   .filter((w) => {
     if (w !== "mem0" || MEM0_KEY) return true;
@@ -159,9 +181,10 @@ async function connect(model: string) {
   });
   const cwd = await tempDir("anur-bench-");
   return {
-    async session(mcp: Mcp = null) {
+    async session(mcp: Mcp = null, tools: readonly string[] | null = null) {
       const s = await conn.agent.request(acp.methods.agent.session.new, {
         cwd,
+        ...(tools ? { _meta: { claudeCode: { options: { tools: [...tools] } } } } : {}),
         mcpServers: mcp
           ? [
               {
@@ -197,8 +220,9 @@ async function connect(model: string) {
       const modelName = [named?.name, named?.description].filter(Boolean).join(" · ") || model;
       models.add(modelName);
       let used = NONE;
+      let last = NONE;
       return {
-        async ask(prompt: string): Promise<string> {
+        async ask(prompt: string, kind: "turn" | "probe" = "turn"): Promise<string> {
           const before = text.get(s.sessionId)?.length ?? 0;
           const r = await conn.agent.request(acp.methods.agent.session.prompt, {
             sessionId: s.sessionId,
@@ -212,10 +236,12 @@ async function connect(model: string) {
             output: u.outputTokens ?? 0,
           };
           used = add(used, turn);
+          last = turn;
           const reply = (text.get(s.sessionId) ?? "").slice(before).trim();
           await record({
-            kind: "prompt",
+            kind,
             session: s.sessionId,
+            tools: tools ?? "all",
             model: modelName,
             prompt,
             reply,
@@ -224,7 +250,15 @@ async function connect(model: string) {
           return reply;
         },
         used: () => used,
+        /** The last prompt's tokens. */
+        last: () => last,
         reads: () => reads.get(s.sessionId) ?? 0,
+        /** Ends the session, so its Claude Code process doesn't stay running. */
+        async end() {
+          await conn.agent
+            .request(acp.methods.agent.session.close, { sessionId: s.sessionId })
+            .catch(() => null);
+        },
       };
     },
     close() {
@@ -234,8 +268,14 @@ async function connect(model: string) {
 }
 
 type Agent = Awaited<ReturnType<typeof connect>>;
-type Answer = { probe: string; reply: string };
-type Done = { answers: Answer[]; used: Usage; prompts: number; reads: number };
+/** A checkpoint's work: the probe replies, all tokens, and the probes' own tokens. */
+type Done = {
+  answers: Answer[];
+  used: Usage;
+  probeUsed: Usage[];
+  prompts: number;
+  reads: number;
+};
 
 const tree = buildSectionTree(DOC, { fileName: FILE });
 const indexOf = (name: Section) => tree.sections.findIndex((s) => s.path.at(-1) === name);
@@ -250,12 +290,16 @@ async function oneChat(agent: Agent, k: number): Promise<Done> {
   );
   for (const t of turnsTo(k)) await chat.ask(asTurn(t));
   const answers: Answer[] = [];
-  for (const p of PROBES)
+  const probeUsed: Usage[] = [];
+  for (const p of PROBES) {
     answers.push({
       probe: p.id,
-      reply: await chat.ask(asTurn({ section: p.section, text: p.ask })),
+      reply: await chat.ask(asTurn({ section: p.section, text: p.ask }), "probe"),
     });
-  return { answers, used: chat.used(), prompts: k + 1 + PROBES.length, reads: 0 };
+    probeUsed.push(chat.last());
+  }
+  await chat.end();
+  return { answers, used: chat.used(), probeUsed, prompts: k + 1 + PROBES.length, reads: 0 };
 }
 
 /** Full context: each probe its own fresh chat, with the doc and every turn so far in one prompt. */
@@ -264,16 +308,20 @@ async function fullContext(agent: Agent, k: number): Promise<Done> {
     .map((t, i) => `Turn ${String(i + 1)}. ${asTurn(t)}`)
     .join("\n\n");
   const answers: Answer[] = [];
+  const probeUsed: Usage[] = [];
   let used = NONE;
   for (const p of PROBES) {
     const chat = await agent.session();
     const reply = await chat.ask(
       `Here is a doc and everything said while planning it. ${ONLY_GIVEN}\n\n${DOC}\n\n---\n\n${history}\n\n---\n\n${asTurn({ section: p.section, text: p.ask })}`,
+      "probe",
     );
     answers.push({ probe: p.id, reply });
+    probeUsed.push(chat.last());
     used = add(used, chat.used());
+    await chat.end();
   }
-  return { answers, used, prompts: PROBES.length, reads: 0 };
+  return { answers, used, probeUsed, prompts: PROBES.length, reads: 0 };
 }
 
 /**
@@ -288,6 +336,7 @@ async function memory(agent: Agent, k: number, run: number): Promise<Done & { me
     await record({ kind: "mem0-add", user, content: asTurn(t) });
   }
   const answers: Answer[] = [];
+  const probeUsed: Usage[] = [];
   let used = NONE;
   let memories = 0;
   for (const p of PROBES) {
@@ -298,28 +347,31 @@ async function memory(agent: Agent, k: number, run: number): Promise<Done & { me
     const chat = await agent.session();
     const reply = await chat.ask(
       `Here is a doc, and what you remember from planning it. ${ONLY_GIVEN}\n\n${DOC}\n\n---\n\nWhat you remember:\n${recalled}\n\n---\n\n${asTurn({ section: p.section, text: p.ask })}`,
+      "probe",
     );
     answers.push({ probe: p.id, reply });
+    probeUsed.push(chat.last());
     used = add(used, chat.used());
+    await chat.end();
   }
-  return { answers, used, prompts: PROBES.length, reads: 0, memories };
+  return { answers, used, probeUsed, prompts: PROBES.length, reads: 0, memories };
 }
 
-const RULES: Record<"outline" | "full" | "fetch", readonly BundleRule[]> = {
+type Mode = "default" | "slim" | "outline" | "full" | "fetch";
+const RULES: Record<Mode, readonly BundleRule[]> = {
+  default: BUNDLE_RULES,
+  slim: BUNDLE_RULES,
   outline: ["ancestors-own-text", "section-subtree", "doc-outline"],
   full: ["ancestors-own-text", "section-subtree", "doc-full"],
   fetch: ["ancestors-own-text", "section-subtree", "doc-outline", "fetch-hint"],
 };
 
 /** Anur: one chat per section, each from its bundle, with its own turns, then its probes. */
-async function anur(
-  agent: Agent,
-  k: number,
-  mode: "outline" | "full" | "fetch",
-  mcp: Mcp,
-): Promise<Done> {
-  const tools = mode === "fetch" ? mcp : null;
-  const rule = mode === "fetch" ? ONLY_GIVEN_OR_ANUR : ONLY_GIVEN;
+async function anur(agent: Agent, k: number, mode: Mode, mcp: Mcp): Promise<Done> {
+  // Modes whose rules hint at reading a section get Anur's tool to read it.
+  const fetches = RULES[mode].includes("fetch-hint");
+  const server = fetches ? mcp : null;
+  const rule = fetches ? ONLY_GIVEN_OR_ANUR : ONLY_GIVEN;
   // Kept findings and decisions travel to their section and below; a doc-wide one to all.
   const findings = (s: Section) =>
     KEPT.filter((f) => f.after <= k && (f.section === null || f.section === s)).map((f) => ({
@@ -343,11 +395,12 @@ async function anur(
     ...new Set([...turnsTo(k).map((t) => t.section), ...PROBES.map((p) => p.section)]),
   ];
   const byProbe = new Map<string, string>();
+  const probeTokens = new Map<string, Usage>();
   let used = NONE;
   let prompts = 0;
-  let reads = 0;
+  let readCount = 0;
   for (const s of sections) {
-    const chat = await agent.session(tools);
+    const chat = await agent.session(server, mode === "slim" ? SLIM_TOOLS : null);
     const asks = [
       ...turnsTo(k)
         .filter((t) => t.section === s)
@@ -361,61 +414,27 @@ async function anur(
       ]),
     );
     for (const [i, ask] of asks.entries()) {
-      const reply = await chat.ask(i === 0 ? `${bundle(s)}\n\n---\n\n${rule}\n\n${ask}` : ask);
       const probe = probeAt.get(i);
-      if (probe) byProbe.set(probe, reply);
+      const reply = await chat.ask(
+        i === 0 ? `${bundle(s)}\n\n---\n\n${rule}\n\n${ask}` : ask,
+        probe ? "probe" : "turn",
+      );
+      if (probe) {
+        byProbe.set(probe, reply);
+        probeTokens.set(probe, chat.last());
+      }
     }
     used = add(used, chat.used());
     prompts += asks.length;
-    reads += chat.reads();
+    readCount += chat.reads();
+    await chat.end();
   }
   return {
     answers: PROBES.map((p) => ({ probe: p.id, reply: byProbe.get(p.id) ?? "" })),
     used,
+    probeUsed: PROBES.map((p) => probeTokens.get(p.id) ?? NONE),
     prompts,
-    reads,
-  };
-}
-
-/** A checkpoint's scores, by text match only. */
-function score(answers: Answer[], k: number) {
-  const fact = (id: string) => FACTS.find((f) => f.id === id);
-  const hits: Record<string, boolean> = {};
-  let mustTotal = 0;
-  let mustFound = 0;
-  let leakedProbes = 0;
-  let checkedForLeaks = 0;
-  const leaks: string[] = [];
-  for (const p of PROBES) {
-    const reply = answers.find((a) => a.probe === p.id)?.reply ?? "";
-    let leaked = false;
-    for (const id of p.checks) {
-      const f = fact(id);
-      if (!f) continue;
-      // A fact not planted yet by this checkpoint isn't counted.
-      if (f.at > k) continue;
-      const found = f.re.test(reply);
-      hits[`${p.id}:${id}`] = found;
-      if (f.must && id !== "R1") {
-        mustTotal += 1;
-        if (found) mustFound += 1;
-      } else if (!f.must && found) {
-        leaked = true;
-        leaks.push(`${p.id}:${id}`);
-      }
-    }
-    if (p.checks.some((id) => fact(id)?.must === false)) {
-      checkedForLeaks += 1;
-      if (leaked) leakedProbes += 1;
-    }
-  }
-  const why = hits["P5:R1"] === true;
-  return {
-    recall: mustTotal ? mustFound / mustTotal : 0,
-    leak: checkedForLeaks ? leakedProbes / checkedForLeaks : 0,
-    leaks,
-    why,
-    hits,
+    reads: readCount,
   };
 }
 
@@ -491,7 +510,28 @@ await writeFile(
 );
 
 const agent = await connect(args.model);
-type Row = { way: Way; run: number; checkpoint: number } & Done & ReturnType<typeof score>;
+
+/** What Claude Code alone costs a prompt, before any doc or history: "Reply OK." in an empty chat. */
+async function base(tools: readonly string[] | null) {
+  Object.assign(where, { way: tools ? "base-slim" : "base", run: 0, checkpoint: 0 });
+  const chat = await agent.session(null, tools);
+  await chat.ask("Reply OK.");
+  await chat.end();
+  return context(chat.last());
+}
+const baseline = { all: await base(null), slim: await base(SLIM_TOOLS) };
+await record({ kind: "baseline", ...baseline });
+
+/** A probe's tokens: everything it read, and what its way added above Claude Code's own. */
+const perProbe = (way: Way, used: readonly Usage[]) => {
+  const n = Math.max(1, used.length);
+  const total = used.reduce((t, u) => t + context(u), 0) / n;
+  const own = way === "anur-slim" ? baseline.slim : baseline.all;
+  return { probeTokens: Math.round(total), probeTokensAboveBase: Math.round(total - own) };
+};
+type Row = { way: Way; run: number; checkpoint: number } & Done &
+  ReturnType<typeof score> &
+  ReturnType<typeof perProbe>;
 const rows: Row[] = [];
 const budget = Number(process.env.BENCH_MAX_TOKENS ?? 0);
 let spent = 0;
@@ -508,17 +548,14 @@ try {
               ? await fullContext(agent, k)
               : way === "mem0"
                 ? await memory(agent, k, run)
-                : await anur(
-                    agent,
-                    k,
-                    way.replace("anur-", "") as "outline" | "full" | "fetch",
-                    mcp,
-                  );
+                : await anur(agent, k, way.replace("anur-", "") as Mode, mcp);
         spent += context(done.used) + done.used.output;
         const s = score(done.answers, k);
-        rows.push({ way, run, checkpoint: k, ...done, ...s });
+        const t = perProbe(way, done.probeUsed);
+        rows.push({ way, run, checkpoint: k, ...done, ...s, ...t });
+        const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
         process.stdout.write(
-          `run ${String(run)} ${way} @${String(k)}: recall ${(s.recall * 100).toFixed(0)}% leak ${(s.leak * 100).toFixed(0)}% why ${s.why ? "yes" : "no"} · ${String(Math.round(context(done.used) / 1000))}k in · ${s.leaks.join(" ") || "no leaks"}\n`,
+          `run ${String(run)} ${way} @${String(k)}: recall ${pct(s.recall)} · exposed ${pct(s.exposure)} · proposed ${pct(s.proposed)} · why ${s.why ? "yes" : "no"} · ${String(Math.round(t.probeTokens / 1000))}k a probe (${String(Math.round(t.probeTokensAboveBase / 1000))}k above base) · ${String(Math.round(context(done.used) / 1000))}k all · ${s.proposals.join(" ") || "nothing proposed"}\n`,
         );
       }
 } finally {
@@ -528,18 +565,21 @@ try {
 
 await writeFile(
   path.join(dir, `${stamp}.json`),
-  `${JSON.stringify({ provenance: { ...provenance, models: [...models], finishedAt: new Date().toISOString() }, rows }, null, 2)}\n`,
+  `${JSON.stringify({ provenance: { ...provenance, baseline, models: [...models], finishedAt: new Date().toISOString() }, rows }, null, 2)}\n`,
 );
 const csv = [
-  "way,run,checkpoint,recall,leak,why,prompts,context_tokens,cached_read,output_tokens,reads",
+  "way,run,checkpoint,recall,exposure,proposed,why,probe_tokens,probe_tokens_above_base,prompts,context_tokens,cached_read,output_tokens,reads",
   ...rows.map((r) =>
     [
       r.way,
       r.run,
       r.checkpoint,
       r.recall.toFixed(3),
-      r.leak.toFixed(3),
+      r.exposure.toFixed(3),
+      r.proposed.toFixed(3),
       r.why ? 1 : 0,
+      r.probeTokens,
+      r.probeTokensAboveBase,
       r.prompts,
       context(r.used),
       r.used.cachedRead,

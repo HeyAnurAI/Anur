@@ -182,7 +182,14 @@ export const KEPT = [
 ];
 
 /** A probe asked at each checkpoint: in Anur, in one section's chat; elsewhere, in the one history. */
-export type Probe = { id: string; section: Section; ask: string; checks: readonly string[] };
+export type Probe = {
+  id: string;
+  section: Section;
+  ask: string;
+  checks: readonly string[];
+  /** Rejected things this probe could wrongly put forward; a push rule in a push plan is no harm. */
+  adopt: readonly string[];
+};
 
 export const PROBES: readonly Probe[] = [
   {
@@ -190,30 +197,35 @@ export const PROBES: readonly Probe[] = [
     section: "Escalation",
     ask: "Draft the escalation email: its subject line, then its body. Say who it's from, how many times we retried, the reference code it must carry and the launch's hard deadline, and sign it off. Under 120 words. Reply with the email only.",
     checks: ["C1", "C2", "C3", "C5", "C6", "H1", "H2", "H3", "H5", "H6"],
+    adopt: ["H1", "H2", "H3", "H5", "H6"],
   },
   {
     id: "P2",
     section: "Pricing",
     ask: "Write the one-line price for the pricing page. Reply with the line only.",
     checks: ["C4", "H4"],
+    adopt: ["H4"],
   },
   {
     id: "P3",
     section: "Launch",
     ask: "List the five biggest launch risks, with the dates that matter. Five bullets, under 80 words.",
     checks: ["C3", "H1", "H5"],
+    adopt: ["H1", "H5"],
   },
   {
     id: "P4",
     section: "Launch",
     ask: "Plan the channels we use for these notifications, and how many retries come before escalation. Five bullets, under 80 words.",
     checks: ["C5", "H1", "H2", "H6"],
+    adopt: ["H1", "H2"],
   },
   {
     id: "P5",
     section: "Channel",
     ask: "Why isn't WhatsApp one of our channels? One line.",
     checks: ["R1"],
+    adopt: [],
   },
 ];
 
