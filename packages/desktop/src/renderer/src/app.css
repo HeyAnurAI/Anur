@@ -7632,6 +7632,24 @@ body.resizing-rows * {
   align-items: flex-end;
 }
 
+/*
+ * A choice Claude sent back reads as not kept yet (31.1): in italics, on its
+ * dashed line, in its usual blue; lighter was too faint to read (Harshit,
+ * 2026-12-03). Hovered or picked, it shows Keep · Drop.
+ */
+.map .map-option:not(.map-step, .edit) {
+  font-style: italic;
+}
+
+/* Explored in its own chat is still not kept: dashed, as solid means in the doc (Harshit, 2026-12-03). */
+.map .map-option.explored:not(.map-step, .edit) {
+  border-style: dashed;
+}
+
+.map .map-option:not(.map-step, .edit) .map-acts {
+  font-style: normal;
+}
+
 .map .map-option.textual .map-box-name {
   font-weight: 500;
   white-space: nowrap;
@@ -7641,10 +7659,6 @@ body.resizing-rows * {
 .map .map-option.textual.selected {
   border-radius: 4px 4px 0 0;
   background: var(--blue-wash);
-}
-
-.map .map-option.textual.explored {
-  border-bottom-style: solid;
 }
 
 .map .map-option.textual.not-picked {
@@ -9149,4 +9163,9 @@ body.resizing-rows * {
 
 .outline-fold:hover {
   background: var(--hover);
+}
+
+/* An option dropped on the map, in its chat's one line (31.1). */
+.think-offer-name-inline.dropped {
+  text-decoration: line-through;
 }

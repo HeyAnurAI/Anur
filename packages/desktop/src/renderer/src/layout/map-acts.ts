@@ -1,23 +1,21 @@
 /**
- * Actions on a box of the map (30.32): Use and Explore on a choice, as its
- * card in the thread does, so the map and the panel can never disagree.
+ * Actions on a choice on the map (30.32, 31.1): Keep and Drop, the one gesture
+ * for anything faint; Explore stays in its right-click menu.
  */
 
-/** What a choice's box offers: its Use (named as its card names it) and whether it can be explored. */
+/**
+ * What a choice on the map offers on hover (31.1): Keep, and Drop while it's
+ * still open. Faint until kept, one gesture for anything Claude sends back.
+ */
 export function choiceActs(b: {
   several?: boolean;
   notPicked?: boolean;
   explored?: boolean;
   exploring?: boolean;
   skipped?: boolean;
-}): { use: string; explore: boolean; skip: boolean } | null {
+}): { keep: string; drop: boolean } | null {
   if (b.exploring) return null;
-  return {
-    use: b.several ? "Add" : b.notPicked ? "Pick instead" : "Pick",
-    explore: !b.explored,
-    // A part can be passed over; one already skipped is only added, from its fold.
-    skip: !!b.several && !b.skipped,
-  };
+  return { keep: "Keep", drop: !b.notPicked && !b.skipped };
 }
 
 /** A thread's set of options, as far as acting on one goes. */
@@ -43,8 +41,9 @@ export function choicePress(
   | null {
   if (!set.options.some((o) => o.id === option)) return null;
   if (act === "explore") return set.explored.includes(option) ? null : { kind: "explore" };
+  // Drop: any option not kept yet, a part or a choice alike (31.1).
   if (act === "skip")
-    return set.several && !set.added.includes(option) && !set.skipped?.includes(option)
+    return set.used !== option && !set.added.includes(option) && !set.skipped?.includes(option)
       ? { kind: "skip" }
       : null;
   if (set.several)

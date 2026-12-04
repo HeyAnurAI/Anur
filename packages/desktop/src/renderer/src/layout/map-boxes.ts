@@ -601,9 +601,31 @@ export function mapBoxes({
           shown.push(
             ...f.options.filter((o) => exploredIds.has(o.id)).map((o) => ({ o, under: null })),
           );
-        const shownIds = new Set(shown.map((x) => x.o.id));
-        for (const { o, under } of shown)
+        // Dropped while still open (31.1): folded under one chip, with their why, still there to keep.
+        const dropped = new Set(family.flatMap((x) => x.skipped));
+        const open = shown.filter((x) => !dropped.has(x.o.id));
+        const shownIds = new Set(open.map((x) => x.o.id));
+        for (const { o, under } of open)
           optionBox(o, under && shownIds.has(under) ? `o:${under}` : tid);
+        const gone = shown.filter((x) => dropped.has(x.o.id)).map((x) => x.o);
+        if (gone.length > 0) {
+          const fid = `f:${f.options[0]?.id ?? t.id}`;
+          const label = `${String(gone.length)} not picked`;
+          const unfoldedNow = unfolded.has(fid);
+          nodes.push({ id: fid, parent: tid, ...boxSize(label, "") });
+          info.set(fid, {
+            id: fid,
+            kind: "option",
+            index: s.index,
+            thread: t,
+            fold: { open: unfoldedNow, count: gone.length },
+            sub: unfoldedNow ? "Hide" : "Show",
+            heading: label,
+            parent: tid,
+          });
+          if (unfoldedNow)
+            for (const o of gone) optionBox(o, fid, { notPicked: true, skipped: true });
+        }
       }
     }
     // An edit a thread proposed to this section: a dashed box until it's used or set aside.

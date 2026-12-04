@@ -138,6 +138,16 @@ describe("the doc map's boxes", () => {
     expect(ids(shown)).toEqual(["o:y", "o:z"]);
   });
 
+  it("folds a choice dropped while still open under “not picked”, and opens it on request (31.1)", () => {
+    const open = thread("a", PRICING, [options(["x", "y", "z"], { skipped: ["y", "z"] })]);
+    const folded = boxes({ threads: [open] });
+    expect(ids(folded.filter((b) => b.kind === "option" && !b.fold))).toEqual(["o:x"]);
+    const fold = folded.find((b) => b.fold);
+    expect(fold?.heading).toBe("2 not picked");
+    const shown = boxes({ threads: [open], unfolded: new Set([fold?.id ?? ""]) });
+    expect(ids(shown.filter((b) => b.notPicked))).toEqual(["o:y", "o:z"]);
+  });
+
   it("shows parts not yet added, and folds the skipped ones", () => {
     const parts = thread("a", PRICING, [
       options(["p", "q", "r"], { several: true, added: ["p"], skipped: ["q"] }),

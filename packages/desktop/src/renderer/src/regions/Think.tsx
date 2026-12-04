@@ -70,7 +70,7 @@ import { useThreads } from "./useThreads.ts";
 import { useDevMode } from "./dev-mode-pref.ts";
 import { addedInDoc } from "../layout/added-in-doc.ts";
 import { Disagreements } from "./Disagreements.tsx";
-import { OfferText, EditCard, ChangeRow } from "./OfferRows.tsx";
+import { EditCard, ChangeRow } from "./OfferRows.tsx";
 
 /**
  * The Think panel (task 3.5): the section the cursor is in, its text as it
@@ -223,7 +223,7 @@ export function Think({
     const onOption = (e: Event) => {
       const { option, action } = (e as CustomEvent<{ option?: string; action?: string }>).detail;
       const selector = option
-        ? `.think-offer[data-option="${CSS.escape(option)}"]`
+        ? `[data-option="${CSS.escape(option)}"]`
         : action
           ? `.think-proposed-action[data-action="${CSS.escape(action)}"]`
           : null;
@@ -266,7 +266,6 @@ export function Think({
   );
   /** Closed threads on this section, shown on a click (11.3). */
   const [showClosed, setShowClosed] = useState(false);
-  const [openOffers, setOpenOffers] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<string | null>(() =>
     docPath ? loadOpenThread(window.localStorage, docPath) : null,
   );
@@ -1191,8 +1190,20 @@ export function Think({
     if (!t || !item || !o) return;
     const press = choicePress(item, o.id, act);
     if (press?.kind === "explore") exploreOption(t, o.id);
-    else if (press?.kind === "skip") skipOption(t, o.id, true);
-    else if (press) useOption(t, o, press.how, press.heading);
+    else if (press?.kind === "skip") {
+      // Dropped: in the page's history, so ⌘Z brings it back (31.1).
+      if (docPath)
+        page()?.dispatch({
+          effects: chatDid({
+            type: "step-off",
+            thread: t.id,
+            path: docPath,
+            action: o.id,
+            off: true,
+          }),
+        });
+      skipOption(t, o.id, true);
+    } else if (press) useOption(t, o, press.how, press.heading);
   };
   useEffect(() => {
     const on = (e: Event) => {
@@ -1560,171 +1571,32 @@ export function Think({
                   {item.status === "completed" || item.status === "failed" ? "" : "…"}
                 </div>
               ) : item.kind === "options" ? (
-                <div key={i} className="think-offers" role="group" aria-label="Options">
-                  {item.several ? (
-                    <p className="think-offers-within quiet">
-                      Parts that can all belong: add any of them, each as its own {part}
-                      {writable && item.added.length < item.options.length ? (
-                        <>
-                          {" · "}
-                          <button
-                            type="button"
-                            className="think-more"
-                            onClick={() => {
-                              for (const o of item.options)
-                                if (!item.added.includes(o.id) && !item.skipped.includes(o.id))
-                                  useOption(thread, o, "subsection", item.heading);
-                            }}
-                          >
-                            Add all
-                          </button>
-                        </>
-                      ) : null}
-                    </p>
-                  ) : item.heading ? (
-                    <p className="think-offers-within quiet">
-                      For <strong>{item.heading}</strong>, under this {part}
-                    </p>
+                // The options are on the map, faint, with Keep · Drop (31.1): here, one line.
+                <p key={i} className="think-offers-line quiet" role="group" aria-label="Options">
+                  {String(item.options.length)} {item.several ? "parts" : "ideas"} on the map
+                  {item.heading ? (
+                    <>
+                      {" "}
+                      for <strong>{item.heading}</strong>
+                    </>
                   ) : null}
-                  {item.within ? (
-                    <p className="think-offers-within quiet">
-                      Within{" "}
-                      {thread.items
-                        .flatMap((x) => (x.kind === "options" ? x.options : []))
-                        .find((o) => o.id === item.within)?.title ?? "an earlier option"}
-                    </p>
-                  ) : null}
-                  {item.options.map((o) =>
-                    // A part skipped: one quiet line, with Undo.
-                    item.several && item.skipped.includes(o.id) && !item.added.includes(o.id) ? (
-                      <p key={o.id} data-option={o.id} className="think-offer-skipped quiet">
-                        Skipped “{o.title}”
-                        {writable ? (
-                          <>
-                            {" · "}
-                            <button
-                              type="button"
-                              className="think-more"
-                              onClick={() => {
-                                skipOption(thread, o.id, false);
-                              }}
-                            >
-                              Undo
-                            </button>
-                          </>
-                        ) : null}
-                      </p>
-                    ) : (
-                      <div
+                  {": "}
+                  {item.options.map((o, n) => {
+                    const kept = item.used === o.id || item.added.includes(o.id);
+                    const dropped = !kept && item.skipped.includes(o.id);
+                    return (
+                      <span
                         key={o.id}
                         data-option={o.id}
-                        className={`think-offer${item.used === o.id || item.added.includes(o.id) ? " used" : item.explored.includes(o.id) ? " explored" : ""}${openOffers.has(o.id) ? "" : " compact"}`}
+                        className={`think-offer-name-inline${kept ? " kept" : dropped ? " dropped" : ""}`}
                       >
-                        <div className="think-offer-head">
-                          {/* One line until its name is clicked: the full text is on its map box too (30.44). */}
-                          <button
-                            type="button"
-                            className="think-offer-name"
-                            aria-expanded={openOffers.has(o.id)}
-                            title={openOffers.has(o.id) ? "Show less" : "Show all"}
-                            onClick={() => {
-                              setOpenOffers((cur) => {
-                                const next = new Set(cur);
-                                if (!next.delete(o.id)) next.add(o.id);
-                                return next;
-                              });
-                            }}
-                          >
-                            {o.title}
-                          </button>
-                          {item.used === o.id || item.added.includes(o.id) ? (
-                            <span className="quiet">
-                              {view === "map" ? "On the map" : "On the page"}
-                            </span>
-                          ) : item.explored.includes(o.id) ? (
-                            <span className="quiet">Explored</span>
-                          ) : null}
-                        </div>
-                        {openOffers.has(o.id) ? (
-                          <OfferText
-                            open
-                            onToggle={() => {
-                              setOpenOffers((cur) => {
-                                const next = new Set(cur);
-                                next.delete(o.id);
-                                return next;
-                              });
-                            }}
-                          >
-                            <Markdown text={o.text} />
-                          </OfferText>
-                        ) : null}
-                        {writable && item.several && !item.added.includes(o.id) ? (
-                          <div className="think-offer-actions">
-                            <button
-                              type="button"
-                              className="think-button primary"
-                              onClick={() => {
-                                useOption(thread, o, "subsection", item.heading);
-                              }}
-                            >
-                              Add
-                            </button>
-                            {item.explored.includes(o.id) ? null : (
-                              <button
-                                type="button"
-                                className="think-more"
-                                onClick={() => {
-                                  exploreOption(thread, o.id);
-                                }}
-                              >
-                                Explore this
-                              </button>
-                            )}
-                            {/* Passed over far more than dismissed: Skip is the × on hover. */}
-                            <button
-                              type="button"
-                              className="think-skip"
-                              aria-label={`Skip ${o.title}`}
-                              title="Skip"
-                              onClick={() => {
-                                skipOption(thread, o.id, true);
-                              }}
-                            >
-                              ×
-                            </button>
-                          </div>
-                        ) : writable &&
-                          !item.several &&
-                          item.used !== o.id &&
-                          !item.added.includes(o.id) ? (
-                          <div className="think-offer-actions">
-                            <button
-                              type="button"
-                              className="think-button primary"
-                              onClick={() => {
-                                useOption(thread, o, "replace", item.heading);
-                              }}
-                            >
-                              {item.used ? "Pick instead" : "Pick"}
-                            </button>
-                            {item.explored.includes(o.id) ? null : (
-                              <button
-                                type="button"
-                                className="think-more"
-                                onClick={() => {
-                                  exploreOption(thread, o.id);
-                                }}
-                              >
-                                Explore this
-                              </button>
-                            )}
-                          </div>
-                        ) : null}
-                      </div>
-                    ),
-                  )}
-                </div>
+                        {n > 0 ? ", " : ""}
+                        {o.title}
+                        {kept ? " ✓" : ""}
+                      </span>
+                    );
+                  })}
+                </p>
               ) : item.kind === "auto-used" ? (
                 // One line per page changed: the reply already says what changed.
                 <ChangeRow

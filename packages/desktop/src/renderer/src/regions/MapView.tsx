@@ -3015,14 +3015,35 @@ export function MapView({
                 b.kind === "edit"
                   ? "An edit a chat proposed: Use puts it in the doc"
                   : b.notPicked
-                    ? "Not picked: open it to explore, or to use it instead"
+                    ? "Not picked: Keep to use it instead; right-click to explore it"
                     : b.textual && b.sub
                       ? b.sub
-                      : "An option from a chat: open it to pick"
+                      : "An option from a chat: Keep or Drop; right-click to explore it"
               }
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
                 onBoxDown(e, b);
+              }}
+              onContextMenu={(e) => {
+                if (
+                  b.kind !== "option" ||
+                  !b.thread ||
+                  !b.option ||
+                  b.fold ||
+                  b.explored ||
+                  !writable
+                )
+                  return;
+                e.preventDefault();
+                e.stopPropagation();
+                void anur
+                  .call("menu:popup", {
+                    items: [{ id: "explore", label: "Explore in its own chat" }],
+                  })
+                  .then(({ id }) => {
+                    if (id === "explore") mapChoice(b, "explore");
+                    host.current?.focus();
+                  });
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
@@ -3054,33 +3075,23 @@ export function MapView({
                 ) : null}
               </div>
               {b.sub && !b.textual ? <div className="map-box-sub">{b.sub}</div> : null}
-              {/* Use and Explore on the choice itself (30.32): what its card's buttons do. */}
+              {/* Keep · Drop on the choice itself (31.1): the one gesture for anything faint. */}
               {(() => {
                 const acts = b.kind === "option" && writable && b.thread ? choiceActs(b) : null;
                 return acts ? (
                   <MapActs
                     acts={[
                       {
-                        label: acts.use,
+                        label: acts.keep,
                         primary: true,
                         run: () => {
                           mapChoice(b, "use");
                         },
                       },
-                      ...(acts.explore
+                      ...(acts.drop
                         ? [
                             {
-                              label: "Explore",
-                              run: () => {
-                                mapChoice(b, "explore");
-                              },
-                            },
-                          ]
-                        : []),
-                      ...(acts.skip
-                        ? [
-                            {
-                              label: "Skip",
+                              label: "Drop",
                               run: () => {
                                 mapChoice(b, "skip");
                               },
