@@ -407,6 +407,22 @@ const TOOLS = [
  * and a terminal token are read, each call, from a file Anur writes on
  * launch that only the person can read, so a restarted Anur is found again.
  */
+/**
+ * The tools a thread's agent calls on most turns, in its prompt from the
+ * start: deferred behind Claude Code's tool search, each first use cost a
+ * whole extra round trip (2026-12-04). The rest load when asked for.
+ */
+const UP_FRONT = new Set([
+  "anur_name_thread",
+  "anur_offer_options",
+  "anur_note_decision",
+  "anur_propose_finding",
+  "anur_propose_action",
+  "anur_read_section",
+]);
+const loadedUpFront = <T extends { name: string }>(t: T) =>
+  UP_FRONT.has(t.name) ? { ...t, _meta: { "anthropic/alwaysLoad": true } } : t;
+
 const terminalFile = process.env.ANUR_TERMINAL ?? "";
 
 /** Plugins the folder switched on (group 19): their MCP tools run here, in this process. */
@@ -783,7 +799,9 @@ async function handle(m: Rpc): Promise<void> {
       return;
     case "tools/list":
       await pluginsReady;
-      reply({ tools: [...(inTerminal ? TERMINAL_TOOLS : TOOLS), ...pluginTools()] });
+      reply({
+        tools: [...(inTerminal ? TERMINAL_TOOLS : TOOLS.map(loadedUpFront)), ...pluginTools()],
+      });
       return;
     case "tools/call": {
       const p = (m.params ?? {}) as { name?: unknown; arguments?: unknown };
