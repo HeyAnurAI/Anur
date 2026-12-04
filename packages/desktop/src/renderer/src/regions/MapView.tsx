@@ -1784,6 +1784,21 @@ export function MapView({
   };
 
   // A box: click selects it. A section dragged lands under or beside another; a choice goes anywhere.
+  /** A faint option in the panel, as a box's view: its why, its chats, and Ask (31.12). */
+  const openOption = (b: Box) => {
+    const thread = b.thread;
+    if (!thread || !b.option) return;
+    const own = thread.path
+      ? tree.sections.find((x) => samePath(x.path, thread.path ?? []))?.index
+      : undefined;
+    onSelect(own ?? b.index);
+    window.dispatchEvent(new CustomEvent("anur:open-panel", { detail: { handled: false } }));
+    // Once the panel shows the box it hangs from: picking that box draws the panel anew.
+    const detail = { thread: thread.id, option: b.option.id };
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new CustomEvent("anur:option-home", { detail }));
+    });
+  };
   const onBoxDown = (e: React.PointerEvent, b: Box) => {
     if (e.button === 0) setOptPick(b.kind === "option" && !b.fold && !b.explored ? b.id : null);
     // A box clicked: the panel shows it, not an option opened there before.
@@ -1906,19 +1921,7 @@ export function MapView({
           // panel, its chats and a box to ask about it, as on a box (31.12).
           if (b.kind === "option") {
             host.current?.focus();
-            if (e.metaKey && b.option) {
-              const own = thread.path
-                ? tree.sections.find((x) => samePath(x.path, thread.path ?? []))?.index
-                : undefined;
-              onSelect(own ?? b.index);
-              const ask = { handled: false };
-              window.dispatchEvent(new CustomEvent("anur:open-panel", { detail: ask }));
-              // Once the panel shows the box it hangs from: picking that box draws the panel anew.
-              const detail = { thread: b.thread?.id ?? thread.id, option: b.option.id };
-              requestAnimationFrame(() => {
-                window.dispatchEvent(new CustomEvent("anur:option-home", { detail }));
-              });
-            }
+            if (e.metaKey) openOption(b);
             return;
           }
           open();
@@ -3232,16 +3235,8 @@ export function MapView({
                 (boxMenu?.option === b.id ? " menu-open" : "") +
                 (find ? " find-dim" : "")
               }
+              // No browser tooltip: its card says what it is, as a box's does.
               data-peek={b.id}
-              title={
-                b.kind === "edit"
-                  ? "An edit a chat proposed: Use puts it in the doc"
-                  : b.notPicked
-                    ? "Not picked: Keep adds it beside the one kept; / or right-click to go deeper"
-                    : b.textual && b.sub
-                      ? b.sub
-                      : "An option from a chat: Keep or Drop; / or right-click to go deeper"
-              }
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
                 onBoxDown(e, b);
@@ -4300,6 +4295,25 @@ export function MapView({
                     ? `Option: ${name}`
                     : name}
               </span>
+              {/* A new chat on this option: its view in the panel, as ⌘-click opens (31.12). */}
+              {opt?.kind === "option" && writable && docPath !== FOLDER_DOC ? (
+                <button
+                  type="button"
+                  className="map-peek-new"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    clickedAt.current = Date.now();
+                    peekHeld.current = false;
+                    setPeek(null);
+                    openOption(opt);
+                  }}
+                >
+                  New chat
+                </button>
+              ) : null}
               {/* A new thread on this section (30.37): selected, its box to type in focused. */}
               {s && writable && docPath !== FOLDER_DOC ? (
                 <button
@@ -4939,10 +4953,10 @@ function useSays(b: Box): string {
   );
   const heading = set?.kind === "options" ? set.heading : null;
   if (set?.kind === "options" && set.several)
-    return `Add puts this under § ${section} as its own box.`;
+    return `Keep puts this under § ${section} as its own box.`;
   return heading
-    ? `Pick puts this under § ${heading}, in § ${section}.`
-    : `Pick replaces § ${section}'s text with this.`;
+    ? `Keep puts this under § ${heading}, in § ${section}.`
+    : `Keep replaces § ${section}'s text with this.`;
 }
 
 /**
