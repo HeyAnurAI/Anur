@@ -59,9 +59,11 @@ const tipNow = (s: Session, named: string | null) =>
 const good = (t: Awaited<ReturnType<typeof tipNow>>, title: string) =>
   !!t && t.title === title && t.pointsRight && t.clear && t.inside;
 
-const OPTION = ".map-option:not(.not-picked):not(.edit)";
-/** An option on the map, or its row in the thread when the map can't show one. */
-const PICK = `${OPTION}, .right-sidebar .think-offer:not(.used), .map-thread`;
+const OPTION = ".map-option:not(.not-picked):not(.edit):not(.map-step)";
+/** An option on the map, or the thread it hangs off when the map can't show one. */
+const PICK = `${OPTION}, .map-thread`;
+/** The thread's one line naming the options it put on the map (31.1). */
+const LINE = "aside.right-sidebar .think-offers-line";
 const COMPOSER = ".right-sidebar .think-composer";
 const SWITCH = '.segmented[aria-label="View"]';
 
@@ -235,7 +237,10 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
           view: document.querySelector(".map") ? "map" : "page",
           thread: text("aside.right-sidebar .think-title"),
           chat: text("aside.right-sidebar .think-chat").includes("who we build for first"),
-          offers: document.querySelectorAll("aside.right-sidebar .think-offer").length,
+          options: document.querySelectorAll(
+            ".map-option:not(.not-picked):not(.edit):not(.map-step)",
+          ).length,
+          line: !!document.querySelector("aside.right-sidebar .think-offers-line"),
         };
       });
       check(
@@ -252,8 +257,8 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
       );
       check(
         "renamed-in-place",
-        named.view === "map" && named.chat && named.offers >= 2,
-        "Named, it's still on the map with its thread and options open beside it",
+        named.view === "map" && named.chat && named.options >= 2 && named.line,
+        "Named, it's still on the map, its options faint on it and its thread open beside it",
         named,
       );
 
@@ -264,24 +269,49 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
         "Pick what fits is on an option and clear of it: usual, smallest and dark",
         one,
       );
-      await s.click("aside.right-sidebar .think-offer button", /^(Use|Add)$/);
+      // Keep on a faint option, as a person uses one now (31.1): hover it, press Keep.
+      const kept = await s.win.evaluate(
+        (sel) =>
+          document.querySelector(sel)?.querySelector(".map-box-name")?.textContent.trim() ?? "",
+        OPTION,
+      );
+      await s.win.locator(OPTION).first().hover();
+      await s.win.waitForTimeout(400);
+      // Only the hovered option shows its buttons.
+      await s.win
+        .locator(".map-acts button:visible", { hasText: /^Keep$/ })
+        .first()
+        .click();
+      await s.win.waitForTimeout(2500);
       await s.win.mouse.move(700, 8);
       await s.win.waitForTimeout(1500);
       const two = await tipEverywhere(s, COMPOSER, "tip-2");
       check(
         "tip-ask",
         two.every((t) => good(t, "Ask the next question here")),
-        "Using an option brings Ask the next question, on the box you type in",
+        "Keeping an option brings Ask the next question, on the box you type in",
         two,
       );
-      const words = await s.win.evaluate(
-        () => document.querySelector<HTMLElement>("aside.right-sidebar")?.innerText ?? "",
-      );
+      const said = (sel: string) =>
+        s.win.evaluate(
+          ([line, side]) => ({
+            line: document.querySelector<HTMLElement>(line)?.innerText ?? "",
+            ticked: [...document.querySelectorAll<HTMLElement>(`${line} .kept`)].map((e) =>
+              e.innerText.trim(),
+            ),
+            words: document.querySelector<HTMLElement>(side)?.innerText ?? "",
+          }),
+          [LINE, sel] as const,
+        );
+      const onMap = await said("aside.right-sidebar");
       check(
         "used-says-map",
-        /On the map/.test(words) && !/In the doc|its own section|under this section/.test(words),
-        "On the map, a used option says On the map, in boxes rather than sections",
-        words,
+        !!kept &&
+          /on the map/.test(onMap.line) &&
+          onMap.ticked.some((t) => t.includes(kept)) &&
+          !/In the doc|its own section|under this section/.test(onMap.words),
+        "On the map, the thread's line ticks the kept option, in boxes rather than sections",
+        { kept, ...onMap },
       );
       const decided = await s.win.evaluate(
         () => document.querySelectorAll(".think-follows, .think-finding.kept").length,
@@ -296,14 +326,15 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
         three,
       );
       await s.click('[role="radio"]', /^Page$/);
-      const pageWords = await s.win.evaluate(
-        () => document.querySelector<HTMLElement>("aside.right-sidebar")?.innerText ?? "",
+      const onPage = await said("aside.right-sidebar");
+      const page = await s.win.evaluate(
+        () => document.querySelector<HTMLElement>(".cm-content")?.innerText ?? "",
       );
       check(
         "used-says-page",
-        /On the page/.test(pageWords),
-        "On the page the same option says On the page",
-        pageWords,
+        !!kept && onPage.ticked.some((t) => t.includes(kept)) && page.includes(kept),
+        "On the page the same option is still ticked, and is in the page's text",
+        { kept, ticked: onPage.ticked, page },
       );
       const live = await s.win.evaluate(
         () => !document.querySelector(".map") && !!document.querySelector(".tour-bubble"),

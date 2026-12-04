@@ -30,9 +30,9 @@ export type TourStep = {
 export const TOUR: readonly TourStep[] = [
   {
     title: "Pick what fits",
-    text: "These are ways you could go. Add the ones you like to your map.",
-    // On the map; in a window too small to show one, its row in the open thread.
-    targets: [".map-option:not(.not-picked):not(.edit)", ".right-sidebar .think-offer:not(.used)"],
+    text: "These are ways you could go. Keep the ones you like on your map.",
+    // A faint option on the map, never a planned step; too small to show one, the thread it hangs off.
+    targets: [".map-option:not(.not-picked):not(.edit):not(.map-step)"],
     near: ".map-thread",
     otherwise: {
       title: "Start from a box",
