@@ -199,6 +199,41 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "run-all",
+    about:
+      "Execute on a box with tasks under it runs those still ◌, in order, each to ✅; again, with none left, it runs nothing (smart map 31.8)",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md":
+          "# Launch of Anur\n\nAnur is a desktop app where a doc and its mind map are one: people brainstorm with their own agent on the map, and what they keep lands in the doc. It launches to alpha testers on Thursday.\n\n## Prep\n\n### Write a one-line tagline ◌\n\n### Write a one-line reminder that uses the tagline ◌\n",
+      },
+    },
+    async run(s, check) {
+      await s.select("Prep");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      // Two runs, one after the other.
+      for (let n = 0; n < 120 && !/reminder that uses the tagline ✅/.test(await s.file()); n++)
+        await s.win.waitForTimeout(2000);
+      const after = await s.file();
+      check(
+        "both-done",
+        after.includes("### Write a one-line tagline ✅") &&
+          after.includes("### Write a one-line reminder that uses the tagline ✅"),
+        "Both tasks run, each to ✅",
+        after,
+      );
+      await s.select("Prep");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      await s.win.waitForTimeout(3000);
+      check("none-left", (await s.file()) === after, "With none left, Execute runs nothing");
+    },
+  },
+  {
     name: "line-commands",
     about:
       "A command typed on a new line runs on the box above; the line never reaches the doc, and ⌘Z after it leaves no empty box (smart map 31.5; found 2026-12-03)",
