@@ -96,7 +96,10 @@ describe("a decision for the whole doc", () => {
       const b = await t.start("plan.md", DOC, budget, "What's our price?");
       if (b.kind !== "started") throw new Error(b.reason);
       const asked = sent.filter((m) => m.type === "prompt").at(-1);
-      expect(asked?.type === "prompt" ? asked.text : "").toContain("₹749");
+      const text = asked?.type === "prompt" ? asked.text : "";
+      expect(text).toContain("₹749");
+      // Once, though both the committed copy and the chat's own carry it.
+      expect(text.split("Price is ₹749 a month.").length - 1).toBe(1);
     });
 });
 
