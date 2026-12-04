@@ -42,7 +42,16 @@ const adds = (note: string) => (note.trim() ? `\n\nThe person adds: ${note.trim(
 const AS_CLAUDE_CODE =
   "Do what the section says, as Claude Code would when asked: if it says to email, invite or post, do that; how far you go without asking follows the mode the person picked, as in Claude Code. Make something ready without sending it only when the section asks for a draft, or to prepare or review something, or when you'd have to guess who gets it; then they send it with Send, and when they tell you to, send exactly what you made ready and report the run again.";
 
-const REPORT = `Then, as your very last step, call Anur's ${REPORT_RUN} tool with how it ended: done only if everything the section asks for is done; partial if some is left; needs_you if it waits on the person: something made ready but not sent, with \`send\` naming it ("the Gmail draft to Arjun"), or something only they can do, such as a sign-in; nothing if there was nothing to do; blocked if it couldn't be done. Its status on the map says what you report, so don't say done for work that waits on a tool you couldn't reach.`;
+/**
+ * How a run reports its end (31.6). A run told what to do, such as one step of a plan,
+ * is judged on that alone (31.18): its later steps still to come don't make it partial.
+ */
+const report = (note: string) =>
+  `Then, as your very last step, call Anur's ${REPORT_RUN} tool with how it ended: ${
+    note.trim()
+      ? "done once what the person adds is done, even if the section asks for more (the rest may be later steps); partial if some of what they add is left;"
+      : "done only if everything the section asks for is done; partial if some is left;"
+  } needs_you if it waits on the person: something made ready but not sent, with \`send\` naming it ("the Gmail draft to Arjun"), or something only they can do, such as a sign-in; nothing if there was nothing to do; blocked if it couldn't be done. Its status on the map says what you report, so don't say done for work that waits on a tool you couldn't reach.`;
 
 /**
  * Execute or Fact-check on a box (group 15; 31.6). Both run in the mode the
@@ -63,7 +72,7 @@ export function actionPrompt(
         "",
         `${AS_CLAUDE_CODE} Don't change the map for this: what you did goes in your reply, with links to what you made.`,
         "",
-        REPORT,
+        report(note),
       ].join("\n") + adds(note)
     );
   if (purpose === "build")
@@ -79,7 +88,7 @@ export function actionPrompt(
         "",
         `Build it. A new doc you write is kept in the folder as you make it; a change to an existing doc lands or waits for the person by the thread's mode, as you're told each turn. ${AS_CLAUDE_CODE} When you're done, report what you did (no progress notes), each change with its path relative to the folder (never a working copy's, never absolute) or link, then your guesses, each marked as a guess, then the section's remaining steps as next steps, if you built only one. Last, propose the section's text with a short line at its end saying it was built and where the work is, as an edit to your working copy.`,
         "",
-        REPORT,
+        report(note),
       ].join("\n") + adds(note)
     );
   if (host === "map")

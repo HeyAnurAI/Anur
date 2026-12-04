@@ -19,6 +19,16 @@ describe("runs, shared by the Mac and the web map", () => {
     }
   });
 
+  it("judges a step of a plan on the step, not the whole box (31.18)", () => {
+    for (const host of ["doc", "map"] as const) {
+      const step = actionPrompt("build", "Haiku corner", "Write the first poem", host);
+      expect(step).toContain("done once what the person adds is done");
+      expect(step).not.toContain("done only if everything the section asks for is done");
+      const box = actionPrompt("build", "Haiku corner", "", host);
+      expect(box).toContain("done only if everything the section asks for is done");
+    }
+  });
+
   it("never tells the web's agent about folders or working copies", () => {
     for (const p of [
       actionPrompt("build", "X", "", "map"),
