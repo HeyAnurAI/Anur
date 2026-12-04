@@ -2691,7 +2691,8 @@ export function MapView({
       const made = !!freshPath.current && samePath(typed.path, freshPath.current);
       // `/` on a box already there acts on it: its commands, not its name (Harshit, 2026-12-03).
       // On a line just made it starts a command typed into it, as `/execute Email Arjun`.
-      if (e.key === "/" && !made && canRunNamed && typed.index !== 0) {
+      // The title too: its `/` lists what its right-click does (a doc-wide Deeper, Plan, Check).
+      if (e.key === "/" && !made && canRunNamed) {
         setBoxMenu({ index: typed.index, typed: "", pick: 0 });
         return;
       }
