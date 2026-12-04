@@ -147,6 +147,31 @@ describe("Threads", () => {
     expect(first?.kind === "message" && first.text).toBe("Which risk bites first?");
   });
 
+  it("plans from the map: tasks offered as options, none run, the chat marked as a plan (31.7)", async () => {
+    const { threads: t, sent } = await setup();
+    const r = await t.start(
+      "plan.md",
+      DOC,
+      risks,
+      "/plan",
+      undefined,
+      [],
+      undefined,
+      undefined,
+      [],
+      undefined,
+      false,
+      true,
+    );
+    if (r.kind !== "started") throw new Error(r.reason);
+    const prompt = sent.find((m) => m.type === "prompt");
+    const text = prompt?.type === "prompt" ? prompt.text : "";
+    expect(text).toContain("anur_offer_options, `several: true`");
+    expect(text).toContain("Don't do any of them");
+    expect(r.thread.title).toBe("/plan");
+    expect(r.thread.plans).toBe(true);
+  });
+
   it("follows its doc's new name between turns, never mid-turn", async () => {
     const { threads: t, reply } = await setup();
     const r = await t.start("plan.md", DOC, risks, "Is the host a real risk?");

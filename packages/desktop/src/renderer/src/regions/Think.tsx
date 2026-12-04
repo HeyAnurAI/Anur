@@ -779,6 +779,8 @@ export function Think({
       on?: { index: number; path: string[] },
       /** Asked from the map, as /deeper: answered as parts to keep (31.5). */
       asked = false,
+      /** /plan (31.7): its tasks offered, none run. */
+      plan = false,
     ) => {
       const at = on ?? section;
       if (!docPath || !at) return false;
@@ -828,6 +830,7 @@ export function Think({
         ...(branch && !purpose ? { branch: { thread: branch.thread, upTo: branch.upTo } } : {}),
         ...(attached.length && !purpose ? { files: attached.map((a) => a.path) } : {}),
         ...(asked ? { asked: true } : {}),
+        ...(plan ? { plan: true } : {}),
       });
       setStarting(null);
       if (r.kind === "refused") {
@@ -932,10 +935,13 @@ export function Think({
   // /deeper on a box (31.5): a chat on that box, its answers faint under it to keep or drop.
   useEffect(() => {
     const on = (e: Event) => {
-      const d = (e as CustomEvent<{ index: number; path: string[]; question: string }>).detail;
+      const d = (
+        e as CustomEvent<{ index: number; path: string[]; question: string; plan?: boolean }>
+      ).detail;
       const node = tree?.sections[d.index];
       if (!node || !samePath(node.path, d.path)) return;
-      void start(d.question, undefined, undefined, { index: node.index, path: node.path }, true);
+      const on = { index: node.index, path: node.path };
+      void start(d.question, undefined, undefined, on, !d.plan, d.plan ?? false);
     };
     window.addEventListener("anur:map-ask", on);
     return () => {
@@ -1059,6 +1065,8 @@ export function Think({
       return;
     }
     window.dispatchEvent(new CustomEvent("anur:option-used"));
+    // A task /plan offered (31.7) is kept as a task: its heading carries ◌.
+    if (t.plans) option = { ...option, title: `${option.title.trim()} ◌` };
     // A decision with its own name goes under a subsection of that name:
     // into the one already there, nearest first at any depth, else a new one.
     let node = section;
@@ -2241,6 +2249,7 @@ export function Think({
             return Promise.resolve(true);
           }
           if (run === "check") return start("-", "check");
+          if (run === "plan") return start("/plan", undefined, undefined, undefined, false, true);
           if (run === "deeper")
             return start(
               `/deeper\nWhat are the narrower ideas inside “${section.path.at(-1) ?? ""}”?`,

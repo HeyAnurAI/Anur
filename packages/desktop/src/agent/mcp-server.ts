@@ -214,7 +214,8 @@ const TOOLS = [
         options: {
           type: "array",
           minItems: 2,
-          maxItems: 6,
+          // Eight: a /plan's tasks or /deeper's parts run past six (found 2026-12-04).
+          maxItems: 8,
           items: {
             type: "object",
             properties: {

@@ -37,6 +37,8 @@ export const ThreadStartLine = LineEnvelope.extend({
     .object({ thread: ThreadId, option: z.string().min(1) })
     .nullable()
     .optional(),
+  /** A /plan thread (smart map 31.7): the options it offers are tasks, kept with ◌. */
+  plans: z.boolean().optional(),
   /**
    * Where its agent runs, as a path from the opened folder: the doc's home,
    * such as a repo (18.15.6); absent for the opened folder itself.

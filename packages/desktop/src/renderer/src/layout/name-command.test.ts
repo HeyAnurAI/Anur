@@ -40,7 +40,7 @@ describe("the list under a box while a command is being typed", () => {
     expect(typingCommand("/", 1)).toEqual({
       from: 0,
       to: 1,
-      offers: ["build", "check", "deeper"],
+      offers: ["build", "check", "deeper", "plan"],
     });
     expect(typingCommand("test /exec", 10)).toEqual({ from: 5, to: 10, offers: ["build"] });
     expect(typingCommand("test /F more", 7)).toEqual({ from: 5, to: 7, offers: ["check"] });
@@ -79,7 +79,8 @@ describe("the smart map's commands (31.5)", () => {
 
 describe("/ on a picked box", () => {
   it("lists every command, Execute last, and narrows as letters follow", () => {
-    expect(commandsFor("")).toEqual(["deeper", "check", "build"]);
+    expect(commandsFor("")).toEqual(["deeper", "check", "plan", "build"]);
+    expect(commandsFor("p")).toEqual(["plan"]);
     expect(commandsFor("c")).toEqual(["check"]);
     expect(commandsFor("fact")).toEqual(["check"]);
     expect(commandsFor("EX")).toEqual(["build"]);

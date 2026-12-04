@@ -380,6 +380,8 @@ export const ThreadView = z.object({
   purpose: z.enum(["build", "check"]).nullable(),
   /** The option this thread explores: another thread's, which it hangs off on the map. */
   explores: z.object({ thread: z.string(), option: z.string() }).nullable().optional(),
+  /** A /plan thread (31.7): its options are tasks, drawn with ◌ and their tool, kept with ◌. */
+  plans: z.boolean().optional(),
   /**
    * An action's state on the map (Mock 10), for a Build or Check: running,
    * waiting on the person (with the prompt to answer), or how it ended.
@@ -1555,6 +1557,8 @@ export const ipcContract = {
           .optional(),
         /** Asked from the map, as /deeper (smart map 31.5): answered as parts to keep, shown as asked. */
         asked: z.boolean().optional(),
+        /** /plan on the map (smart map 31.7): the tasks that get the box done, faint, none run. */
+        plan: z.boolean().optional(),
         /** A proposed action this Build runs (Mock 10): the thread that proposed it, and its ID. */
         fromAction: z
           .object({ thread: z.string().max(200), action: z.string().max(200) })

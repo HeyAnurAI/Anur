@@ -110,6 +110,10 @@ function decorate(state: EditorState, all: readonly PageMark[]): DecorationSet {
     const ln = state.doc.lineAt(m.line);
     if (ln.from !== m.line) continue;
     const has = Boolean(m.marks.status ?? m.marks.owner ?? m.marks.priority);
+    // A heading an edit just took out, its marks not read again yet: its places can
+    // point past it, and a decoration there would throw and lose the edit (found
+    // 2026-12-04: ⌘Z on a task kept from /plan did nothing).
+    if (has && (m.nameAt < ln.from || m.nameAt > ln.to)) continue;
     if (has) {
       out.push(
         Decoration.line({ attributes: { "data-mark-line": String(ln.from) } }).range(ln.from),
@@ -118,7 +122,13 @@ function decorate(state: EditorState, all: readonly PageMark[]): DecorationSet {
         Decoration.widget({ widget: new MarksWidget(m.line, m.marks), side: -1 }).range(m.nameAt),
       );
       // The marks' text, hidden while the cursor is elsewhere: the icons stand for it.
-      if (m.text && m.text.to <= ln.to && !cursorLines.has(ln.number))
+      if (
+        m.text &&
+        m.text.from >= ln.from &&
+        m.text.from < m.text.to &&
+        m.text.to <= ln.to &&
+        !cursorLines.has(ln.number)
+      )
         out.push(Decoration.replace({}).range(m.text.from, m.text.to));
       if (m.marks.status === "done" || m.marks.status === "cancelled")
         out.push(Decoration.line({ class: `cm-lp-is-${m.marks.status}` }).range(ln.from));

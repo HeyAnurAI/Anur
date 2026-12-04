@@ -25,7 +25,7 @@ export type KindSpec = {
 
 export const KINDS: Record<ItemKind, KindSpec> = {
   box: {
-    commands: ["deeper", "check", "build"],
+    commands: ["deeper", "check", "plan", "build"],
     bar: [],
     click: "pick",
     cmdClick: "panel",
