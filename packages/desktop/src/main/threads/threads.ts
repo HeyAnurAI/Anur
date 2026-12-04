@@ -287,7 +287,7 @@ const newThreadId = () => `t${randomBytes(9).toString("hex")}`;
 const newTurnId = () => `u${randomBytes(6).toString("hex")}`;
 
 /**
- * A question typed on the map (smart map 31.4): its answers come back as
+ * Asked from the map, as /deeper (smart map 31.5): its answers come back as
  * options the person keeps or drops, each kept one a short subsection under
  * the box it was asked on.
  */
@@ -958,7 +958,7 @@ export class Threads {
     files: readonly string[] = [],
     /** Exploring another thread's option: the thread and option, and what the person sees sent. */
     explore?: { thread: string; option: string; shown: string },
-    /** A question typed on the map (smart map 31.4): the person sees it as asked. */
+    /** Asked from the map, as /deeper (smart map 31.5): the person sees it as asked. */
     asked = false,
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     if (purpose && this.d.features?.().actions === false)

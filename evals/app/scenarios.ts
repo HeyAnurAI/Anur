@@ -132,7 +132,7 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     name: "line-commands",
     about:
-      "A command or a question typed on a new line runs on the box above; the line never reaches the doc, and ⌘Z after it leaves no empty box (smart map 31.4, 31.5; found 2026-12-03)",
+      "A command typed on a new line runs on the box above; the line never reaches the doc, and ⌘Z after it leaves no empty box (smart map 31.5; found 2026-12-03)",
     async run(s, check) {
       const before = await s.file();
       await s.select("Pricing");
@@ -153,22 +153,6 @@ export const SCENARIOS: readonly Scenario[] = [
         "command-undo-clean",
         !(await s.file()).includes("New section"),
         "⌘Z after a command leaves no empty box",
-      );
-      await s.select("Audience");
-      await s.keys("Tab");
-      await s.typeText("Who pays first?");
-      await s.keys("Meta+Enter");
-      await s.idle();
-      check(
-        "question-no-line",
-        !(await s.file()).includes("Who pays first?"),
-        "A question asked with ⌘↵ never reaches the doc",
-      );
-      await s.keys("Meta+z");
-      check(
-        "question-undo-clean",
-        !(await s.file()).includes("New section"),
-        "⌘Z after a question leaves no empty box",
       );
     },
   },

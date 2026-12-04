@@ -840,8 +840,6 @@ export function MapView({
   /** ⌘S or ⌘A pressed while naming: the picker to open once the name has landed. */
   const nextPick = useRef<{ kind: "status" | "owner"; until: number } | null>(null);
   const [freshIndex, setFreshIndex] = useState<number | null>(null);
-  /** A new box's name ends in “?”: it can be asked with ⌘↵ (31.4). */
-  const [askable, setAskable] = useState(false);
   /** A command typed in the name being edited: it shows as a pill, and the name's Enter runs it. */
   const [runNamed, setRunNamed] = useState<NameCommand | null>(null);
   /** `/` or the start of a command is at the caret in that name: the commands a list under the box offers. */
@@ -3509,12 +3507,6 @@ export function MapView({
                   {tree.sections[tree.sections[b.index]?.parent ?? 0]?.path.at(-1) ?? ""}”
                 </span>
               ) : null}
-              {/* A new box named as a question: ⌘↵ asks it instead of naming it (31.4). */}
-              {renaming === b.index && askable ? (
-                <span className="map-ask-hint" aria-hidden="true">
-                  <kbd>⌘↵</kbd> ask
-                </span>
-              ) : null}
               <div className="map-box-head">
                 {renaming === b.index ? (
                   <input
@@ -3541,10 +3533,6 @@ export function MapView({
                       e.stopPropagation();
                     }}
                     onInput={(e) => {
-                      // A new box named as a question can be asked (31.4).
-                      setAskable(
-                        freshIndex === b.index && e.currentTarget.value.trim().endsWith("?"),
-                      );
                       // A command typed in full becomes the pill beside the name.
                       if (!canRunNamed || b.index === 0) return;
                       const took = takeCommand(e.currentTarget.value);
@@ -3573,52 +3561,6 @@ export function MapView({
                     }}
                     onKeyDown={(e) => {
                       e.stopPropagation();
-                      // ⌘↵ on a box just made asks what's typed (31.4): a chat on the box above,
-                      // its answers faint under it; the line itself never reaches the doc.
-                      if (
-                        e.key === "Enter" &&
-                        (e.metaKey || e.ctrlKey) &&
-                        freshIndex === b.index &&
-                        writable
-                      ) {
-                        e.preventDefault();
-                        const question = e.currentTarget.value.trim();
-                        const lineRun =
-                          onlyCommand(b.index, question) ?? (question ? null : runNamed);
-                        if (lineRun) {
-                          const run = lineRun;
-                          cancelRename.current = true;
-                          setRenaming(null);
-                          setFreshIndex(null);
-                          setRunNamed(null);
-                          setAskable(false);
-                          closeOffer();
-                          runFromLine(b.index, run);
-                          host.current?.focus();
-                          return;
-                        }
-                        if (!question) return;
-                        const parent = tree.sections[tree.sections[b.index]?.parent ?? 0];
-                        cancelRename.current = true;
-                        setRenaming(null);
-                        setFreshIndex(null);
-                        setRunNamed(null);
-                        setAskable(false);
-                        closeOffer();
-                        noteAction("Ask on the map");
-                        // Taken back, not deleted: ⌘Z goes to what came before the line.
-                        undoEdit();
-                        if (parent) {
-                          window.dispatchEvent(
-                            new CustomEvent("anur:map-ask", {
-                              detail: { index: parent.index, path: parent.path, question },
-                            }),
-                          );
-                          onSelect(parent.index);
-                        }
-                        host.current?.focus();
-                        return;
-                      }
                       // The list is open: the arrows move through it, Enter or Tab picks, Escape closes the list alone.
                       const open = runOffer.length > 0;
                       if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
@@ -3748,7 +3690,6 @@ export function MapView({
                         setRenaming(null);
                         setFreshIndex(null);
                         setRunNamed(null);
-                        setAskable(false);
                         closeOffer();
                         runFromLine(b.index, only);
                         host.current?.focus();
@@ -4644,7 +4585,6 @@ const KEYS: readonly (readonly [string, string, "marks"?])[] = [
   ["⌘S", "status", "marks"],
   ["⌘A", "owner", "marks"],
   ["⌘-click", "chats"],
-  ["⌘↵", "ask a question"],
   ["/", "commands"],
 ];
 

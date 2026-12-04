@@ -776,7 +776,7 @@ export function Think({
       from?: ThreadView,
       /** Build or Check pressed on a section's box on the map (30.32), when it isn't the one shown. */
       on?: { index: number; path: string[] },
-      /** A question typed on the map (31.4): answered as parts to keep. */
+      /** Asked from the map, as /deeper: answered as parts to keep (31.5). */
       asked = false,
     ) => {
       const at = on ?? section;
@@ -925,7 +925,7 @@ export function Think({
       window.removeEventListener("anur:map-new-thread", on);
     };
   }, []);
-  // A question typed on the map and asked with ⌘↵ (31.4): a chat on the box it was typed under.
+  // /deeper on a box (31.5): a chat on that box, its answers faint under it to keep or drop.
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<{ index: number; path: string[]; question: string }>).detail;

@@ -122,7 +122,7 @@ describe("Threads", () => {
     expect(prompt?.type === "prompt" && prompt.spec.resume).toBeNull();
   });
 
-  it("asks a question typed on the map: shown as asked, answered as parts to keep (31.4)", async () => {
+  it("asks /deeper from the map: shown as asked, answered as parts to keep (31.5)", async () => {
     const { threads: t, sent } = await setup();
     const r = await t.start(
       "plan.md",

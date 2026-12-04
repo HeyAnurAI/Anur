@@ -9268,7 +9268,7 @@ body.resizing-rows * {
   }
 }
 
-/* Under a new box named as a question: ⌘↵ asks it (31.4). */
+/* Under a new line holding only a command: where Return runs it (31.5). */
 .map-ask-hint {
   position: absolute;
   top: calc(100% + 6px);

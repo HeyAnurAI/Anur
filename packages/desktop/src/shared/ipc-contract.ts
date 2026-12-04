@@ -1553,7 +1553,7 @@ export const ipcContract = {
           .array(z.object({ id: z.string().max(100), value: z.string().max(200) }))
           .max(10)
           .optional(),
-        /** A question typed on the map (smart map 31.4): answered as parts to keep, shown as asked. */
+        /** Asked from the map, as /deeper (smart map 31.5): answered as parts to keep, shown as asked. */
         asked: z.boolean().optional(),
         /** A proposed action this Build runs (Mock 10): the thread that proposed it, and its ID. */
         fromAction: z
