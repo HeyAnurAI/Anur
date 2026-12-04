@@ -46,6 +46,7 @@ import { OwnerPicker } from "./OwnerPicker.tsx";
 import { choiceActs } from "../layout/map-acts.ts";
 import { popPlace, type PopPlace } from "../layout/map-popover.ts";
 import { MapPopover } from "./MapPopover.tsx";
+import { MapCard } from "./MapCard.tsx";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import {
@@ -2431,6 +2432,14 @@ export function MapView({
       on.option ? r === "deeper" : task ? r !== "deeper" : true,
     );
   };
+  /** Where a thing's hover card sits: beside it, kept inside the map. */
+  const cardAt = (b: Box) => {
+    const r = host.current?.getBoundingClientRect();
+    return {
+      x: peekX(b, r?.width),
+      y: Math.max(8, Math.min((b.y - b.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60)),
+    };
+  };
   /** Where a pop-up on this thing opens, by the one rule (layout/map-popover.ts). */
   const placeOf = (b: Box, need = 60): PopPlace =>
     popPlace({
@@ -4226,21 +4235,9 @@ export function MapView({
         // A step: what it will do; once run, one line of what it made (the rest is in its chat).
         const act = peek ? byId.get(peek) : undefined;
         if (act?.kind === "action" && act.act && act.thread && !drag && !carry && !linking) {
-          const r = host.current?.getBoundingClientRect();
-          const x = peekX(act, r?.width);
-          const y = Math.max(
-            8,
-            Math.min((act.y - act.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60),
-          );
           const ran = act.act.state !== "planned";
           return (
-            <div
-              className="map-peek"
-              style={{ left: x, top: y }}
-              role="note"
-              aria-label={act.heading}
-            >
-              <div className="map-peek-name">{act.heading}</div>
+            <MapCard at={cardAt(act)} name={act.heading} label={act.heading}>
               {ran ? (
                 <RunLine
                   run={{ state: act.act.state, purpose: "build", thread: act.thread, issues: 0 }}
@@ -4249,26 +4246,19 @@ export function MapView({
               ) : act.act.what ? (
                 <Markdown text={act.act.what} />
               ) : null}
-            </div>
+            </MapCard>
           );
         }
         // A fold of options set aside (31.2): each one's name, why, and who set it aside when.
         const folded = peek ? byId.get(peek) : undefined;
         if (folded?.fold?.items?.length && !drag && !carry && !linking) {
-          const r = host.current?.getBoundingClientRect();
-          const x = peekX(folded, r?.width);
-          const y = Math.max(
-            8,
-            Math.min((folded.y - folded.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60),
-          );
           return (
-            <div
-              className="map-peek map-peek-fold"
-              style={{ left: x, top: y }}
-              role="note"
-              aria-label={folded.heading}
+            <MapCard
+              at={cardAt(folded)}
+              name={folded.heading}
+              label={folded.heading}
+              kind="map-peek-fold"
             >
-              <div className="map-peek-name">{folded.heading}</div>
               <ul>
                 {folded.fold.items.map((it) => (
                   <li key={it.title}>
@@ -4278,7 +4268,7 @@ export function MapView({
                   </li>
                 ))}
               </ul>
-            </div>
+            </MapCard>
           );
         }
         const opt = peek?.startsWith("o:") || peek?.startsWith("p:") ? byId.get(peek) : undefined;
@@ -4292,64 +4282,40 @@ export function MapView({
         if (!b || drag || carry || linking || (!s && !opt?.option)) return null;
         const name = opt?.option ? opt.option.title : (s?.path.at(-1) ?? "");
         const body = opt?.option ? opt.option.text : s ? bodyOf(docText(), s) : "";
-        const r = host.current?.getBoundingClientRect();
-        const x = peekX(b, r?.width);
-        const y = Math.max(8, Math.min((b.y - b.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60));
-        return (
-          <div
-            className="map-peek"
-            style={{ left: x, top: y }}
-            role="note"
-            aria-label={`${name}: its text`}
-          >
-            <div className="map-peek-name">
-              <span>
-                {opt?.kind === "edit"
-                  ? `Proposed edit to ${tree.sections[opt.index]?.path.at(-1) ?? ""}`
-                  : opt
-                    ? `Option: ${name}`
-                    : name}
-              </span>
-              {/* A new chat on this option: its view in the panel, as ⌘-click opens (31.12). */}
-              {opt?.kind === "option" && writable && docPath !== FOLDER_DOC ? (
-                <button
-                  type="button"
-                  className="map-peek-new"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    clickedAt.current = Date.now();
-                    peekHeld.current = false;
-                    setPeek(null);
-                    openOption(opt);
-                  }}
-                >
-                  New chat
-                </button>
-              ) : null}
-              {/* A new thread on this section (30.37): selected, its box to type in focused. */}
-              {s && writable && docPath !== FOLDER_DOC ? (
-                <button
-                  type="button"
-                  className="map-peek-new"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    clickedAt.current = Date.now();
-                    peekHeld.current = false;
-                    setPeek(null);
+        const leaveCard = () => {
+          clickedAt.current = Date.now();
+          peekHeld.current = false;
+          setPeek(null);
+        };
+        // A chat on it: an option's view in the panel, or the box's own Ask (30.37, 31.12).
+        const newChat =
+          writable && docPath !== FOLDER_DOC
+            ? opt?.kind === "option"
+              ? () => {
+                  leaveCard();
+                  openOption(opt);
+                }
+              : s
+                ? () => {
+                    leaveCard();
                     onSelect(s.index);
                     window.dispatchEvent(new CustomEvent("anur:map-new-thread"));
-                  }}
-                >
-                  New chat
-                </button>
-              ) : null}
-            </div>
+                  }
+                : undefined
+            : undefined;
+        return (
+          <MapCard
+            at={cardAt(b)}
+            label={`${name}: its text`}
+            name={
+              opt?.kind === "edit"
+                ? `Proposed edit to ${tree.sections[opt.index]?.path.at(-1) ?? ""}`
+                : opt
+                  ? `Option: ${name}`
+                  : name
+            }
+            onNewChat={newChat}
+          >
             {opt ? <p className="map-peek-use quiet">{useSays(opt)}</p> : null}
             {/* Its last Execute or Fact-check, in one line: what it made, and Execute again. */}
             {!opt && s && b.run ? (
@@ -4396,7 +4362,7 @@ export function MapView({
             ) : (
               <p className="quiet">Add notes</p>
             )}
-          </div>
+          </MapCard>
         );
       })()}
       {(() => {
