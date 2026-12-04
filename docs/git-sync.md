@@ -4,7 +4,21 @@ How the Git plugin (`plugins/git`) keeps a space in step with its GitHub repo, s
 
 ## Sync
 
-A sync commits what changed, fetches, merges `origin/<branch>` and pushes. It runs on the plugin's timer, when Anur opens and quits, and from Sync now.
+A sync commits what changed, fetches, merges `origin/<branch>` and pushes. **Pull now** does the same without the push. Both are in the Git panel, beside the repo and when it last synced.
+
+What syncs by itself waits until the person has paused: no changed file written for 20 seconds, so a half-typed name is never committed and a pull never lands in a doc mid-word (Team Mindmap, 2026-12-03: "Make conte" and "New section" were committed mid-typing). Sync now and Pull now go at once.
+
+- **When you pause** (the default since 1.3.0): changes are sent 30 seconds after the pause, and teammates' changes are checked each minute (a `fetch`, then a sync only when the repo is behind). Five minutes was too long for three people on one map.
+- **Every 1, 5, 15 or 30 minutes**: as before, each waiting for a pause.
+- When Anur opens it pulls, and when it quits it pushes, as set.
+
+## Conflicts
+
+A conflict left by a merge shows on the page with its bar, and on the map as a badge on its box (`docs/maps.md`). The Git panel, while one is open, offers **Keep all mine** and **Keep all theirs**, which settle only the conflicting lines of every file (`keepSide`), so the rest of the merge stays, then finish the merge and sync; and **Undo this pull** (`git merge --abort`), which goes back to before that pull, keeps the person's changes and stops syncing by itself until Sync now.
+
+## One syncer per repo
+
+Obsidian's Git plugin committing the same repo ("vault backup") doubles the merges. When `.obsidian/community-plugins.json` has `obsidian-git`, Anur says so once and the panel keeps a line about it.
 
 ## Merging Markdown by section
 
@@ -21,4 +35,5 @@ Checked on 8,850 random two-sided edits of the vault's real docs (adds, edits, d
 
 ## History
 
+- 2026-12-04: Pull now; syncing waits for a pause and runs when you pause by default; Keep all mine, Keep all theirs and Undo this pull in the panel; a note when Obsidian Git also syncs. Harshit's list after the Team Mindmap day.
 - 2026-12-04: Markdown merges by section, Harshit's call after three people's edits to the Team Mindmap clashed in sections none of them shared.
