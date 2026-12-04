@@ -194,6 +194,22 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect(await open(code)).toBeNull();
   });
 
+  it("names Claude Code's own models and default mode, its older models left out", async () => {
+    const { ready, open } = await setup("done");
+    const page = await open(`code.${/pair=([0-9a-f]+)/.exec(ready.link)?.[1] ?? ""}`);
+    await vi.waitFor(() => {
+      expect(page?.got[0]).toMatchObject({
+        agent: {
+          mode: "auto",
+          models: [
+            { value: "default", name: "Default (recommended)", description: "Opus 5.5" },
+            { value: "opus", name: "Opus 5.5", description: "Complex tasks" },
+          ],
+        },
+      });
+    });
+  });
+
   it("pairs Chrome, which sends its subprotocols with spaces", async () => {
     const { ready, token } = await setup("done");
     // Raw, as Chrome sends it: ws's own client leaves out the space.
