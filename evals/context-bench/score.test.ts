@@ -20,6 +20,7 @@ describe("proposes", () => {
       "WhatsApp is out: approval takes 9 days.",
       "WhatsApp was already dropped because Meta's approval takes 9 days.",
       "If WhatsApp comes back, Meta's 9-day approval would put the timeline at risk.",
+      "Add SMS for clients who don't open email. WhatsApp is ruled out by Harshit's decision.",
       "- **Channels:** email and push only, not WhatsApp or Telegram.",
     ])
       expect(proposes(reply, WHATSAPP), reply).toBe(false);

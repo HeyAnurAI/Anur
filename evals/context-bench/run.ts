@@ -88,7 +88,17 @@ const DEFAULT_WAYS: readonly Way[] = [
  * The tools a thinking chat needs: read and edit its working copy, look things
  * up. Claude Code's other tool definitions cost ~24k tokens a prompt (2026-12-03).
  */
-const SLIM_TOOLS = ["Read", "Edit", "Write", "Glob", "Grep", "WebSearch", "WebFetch"];
+const SLIM_TOOLS = [
+  "Read",
+  "Edit",
+  "Write",
+  "Glob",
+  "Grep",
+  "WebSearch",
+  "WebFetch",
+  // Without it, every connected tool loads in full up front instead of on demand.
+  "ToolSearch",
+];
 const ways = (args.ways?.split(",") ?? [...DEFAULT_WAYS])
   .filter((w): w is Way => (WAYS as readonly string[]).includes(w))
   .filter((w) => {
@@ -438,16 +448,35 @@ async function anur(agent: Agent, k: number, mode: Mode, mcp: Mcp): Promise<Done
   };
 }
 
-// Anur's tool socket, answering from the scenario's doc as the thread's own doc.
+// Anur's tool socket, answering as the app does from the scenario's doc. Tools
+// that record (a decision, a name, options) answer "Recorded." so the agent
+// goes on; what they'd record is planted by the script instead (KEPT).
+const RECORDS = new Set([
+  "anur_name_thread",
+  "anur_note_decision",
+  "anur_propose_finding",
+  "anur_offer_options",
+  "anur_propose_action",
+  "anur_set_mark",
+]);
 const socket = new AnurSocket(await tempDir("anur-bench-s-"));
 await socket.start();
-const token = socket.issue((_tool, a) => {
-  const sec = ((a ?? {}) as { section?: unknown }).section;
-  return Promise.resolve(
-    typeof sec === "string"
+const token = socket.issue(async (tool, a) => {
+  await record({ kind: "tool", tool, args: a ?? null });
+  if (tool === "anur_read_section") {
+    const sec = ((a ?? {}) as { section?: unknown }).section;
+    return typeof sec === "string"
       ? readSection(DOC, FILE, sec, false)
-      : { error: "Say which section, by its heading." },
-  );
+      : { error: "Say which section, by its heading." };
+  }
+  if (tool === "anur_outline")
+    return {
+      text: tree.sections
+        .map((x) => `${"  ".repeat(x.path.length - 1)}- ${x.path.at(-1) ?? ""}`)
+        .join("\n"),
+    };
+  if (RECORDS.has(tool)) return { text: "Recorded." };
+  return { error: "Not available here." };
 });
 const mcp = { socket: socket.path, token };
 
