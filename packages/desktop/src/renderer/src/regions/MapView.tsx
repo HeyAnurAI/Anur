@@ -173,11 +173,8 @@ export type BoxMenuExtras = { items: MenuEntry[]; pick: (id: string) => void };
 const COMMAND: Record<NameCommand, { name: string; tip: string }> = {
   build: { name: "Execute", tip: EXECUTE_TIP },
   check: { name: "Check", tip: FACT_TIP },
-  deeper: { name: "Deeper", tip: "Narrower ideas inside this box, faint under it to keep or drop" },
-  plan: {
-    name: "Plan",
-    tip: "The tasks that get this done, faint under it with their tools; nothing runs",
-  },
+  deeper: { name: "Deeper", tip: "Break it into smaller ideas" },
+  plan: { name: "Plan", tip: "List the tasks to get it done" },
 };
 
 /** No command offered: one list for every render, so the state holds still. */
@@ -2548,10 +2545,10 @@ export function MapView({
     if (tasks.length > 0) {
       const waiting = tasks.filter((x) => x.marks?.status === "pending");
       const first = waiting[0];
-      if (!first) return "Nothing left to run: its tasks are done or under way";
+      if (!first) return "Its tasks are done or running";
       return waiting.length === 1
-        ? `Runs its task still to do: “${first.heading}”`
-        : `Runs its ${String(waiting.length)} tasks still to do, in order, from “${first.heading}”`;
+        ? `Run its task: “${first.heading}”`
+        : `Run its ${String(waiting.length)} tasks, in order`;
     }
     return EXECUTE_TIP;
   };
@@ -3247,9 +3244,7 @@ export function MapView({
                     }}
                   >
                     <span>{COMMAND.deeper.name}</span>
-                    <span className="map-run-offer-detail">
-                      Narrower ideas inside this one, in its own chat, faint under it
-                    </span>
+                    <span className="map-run-offer-detail">Break this idea down</span>
                   </button>
                 </MapPopover>
               ) : null}
