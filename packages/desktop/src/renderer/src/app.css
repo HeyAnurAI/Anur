@@ -6347,6 +6347,39 @@ button.file-card-name:hover {
   font: 500 12px var(--font-ui);
 }
 
+/* A task left waiting (31.10): what on, in the run's words, and what to do next. */
+.map-peek-waits {
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border-left: 3px solid var(--mark-progress);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--mark-progress) 10%, transparent);
+  font: 13px/1.4 var(--font-ui);
+}
+
+.map-peek-waits b {
+  display: block;
+  font-weight: 600;
+}
+
+.map-peek-waits p {
+  margin: 2px 0 0;
+}
+
+.map-peek-waits .map-peek-next {
+  margin-top: 5px;
+}
+
+.map-peek-waits .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .map-peek-run.done {
   color: var(--green);
 }
