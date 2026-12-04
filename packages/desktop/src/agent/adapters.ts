@@ -39,8 +39,8 @@ export interface AgentAdapter {
   adapterVersion: string;
   /** How to start the agent's ACP adapter, or why it can't start. */
   launch(): Promise<Launch | { fail: string }>;
-  /** The session's `_meta`: Anur's guard in the agent's own settings. */
-  sessionMeta(guard: Guard): Record<string, unknown>;
+  /** The session's `_meta`: Anur's guard in the agent's own settings, and the tools it may use. */
+  sessionMeta(guard: Guard, tools?: readonly string[] | null): Record<string, unknown>;
   /** The hook's form: Claude Code's, or Kiro's (its tool names, one global hook, exit 2). */
   hookFlavor?: "claude" | "kiro";
   /** Extra `clientCapabilities._meta` for initialize, such as Kiro's switch for its hooks. */
@@ -153,12 +153,13 @@ export function claudeCode(opts: {
         version: found.version,
       };
     },
-    sessionMeta(guard) {
+    sessionMeta(guard, tools) {
       // A command hook is the only kind that crosses ACP (spike, 2026-11-17).
       const hook = { type: "command", ...guard.hook, timeout: 10 };
       return {
         claudeCode: {
           options: {
+            ...(tools ? { tools: [...tools] } : {}),
             settings: {
               hooks: {
                 SessionStart: [{ hooks: [hook] }],

@@ -419,7 +419,7 @@ export class AgentHost {
     }
     const adapter = this.env.adapters[spec.agent];
     if (!adapter) throw new Error(`${AGENTS[spec.agent].name} can't run threads yet.`);
-    const meta = adapter.sessionMeta(spec.guard);
+    const meta = adapter.sessionMeta(spec.guard, spec.tools ?? null);
     const { conn } = c;
     if (spec.resume) {
       let loaded: unknown;
