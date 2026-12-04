@@ -157,6 +157,8 @@ let labelProbe: HTMLSpanElement | null = null;
  */
 export const OWNER_ROOM = 22 + 8;
 export const STATUS_ROOM = 16 + 8;
+/** A spinner before a chat's label while it works, with the gap after it. */
+const SPIN_ROOM = 14 + 6;
 /** Room for a task's tool icon after its name (31.3). */
 const TOOL_ROOM = 13 + 6 + 8 + 6;
 /** A priority flag, left of a heading's name with its owner and status, with the head's 8px gap. */
@@ -400,7 +402,8 @@ export function mapBoxes({
           ? `t:${from}`
           : id;
       // A thread is a label on the line to its choices; one with none is counted on its section below.
-      nodes.push({ id: tid, parent, w: labelWidth(t.title), h: 36 });
+      // Working: a spinner before its name takes room too.
+      nodes.push({ id: tid, parent, w: labelWidth(t.title) + (t.busy ? SPIN_ROOM : 0), h: 36 });
       info.set(tid, {
         id: tid,
         kind: "thread",
@@ -532,7 +535,12 @@ export function mapBoxes({
           const did = `d:${t.id}:${f.options[0]?.id ?? f.heading ?? t.id}`;
           const at = isRun ? id : tid;
           const label = f.heading ?? null;
-          nodes.push({ id: did, parent: at, w: labelWidth(label ?? t.title), h: 36 });
+          nodes.push({
+            id: did,
+            parent: at,
+            w: labelWidth(label ?? t.title) + (t.busy ? SPIN_ROOM : 0),
+            h: 36,
+          });
           info.set(did, {
             id: did,
             kind: "thread",
@@ -831,7 +839,10 @@ export function mapBoxes({
     const m = i?.kind === "section" && n.parent !== null ? marks[n.id] : undefined;
     const ran = runMark(i?.run);
     const linked = !!i?.webLinks;
-    if (!i || ((!m || (!m.status && !m.owner && !m.priority)) && !ran && !linked)) return n;
+    // A chat on it working with nothing on the map yet, as /plan while it thinks: a spinner.
+    const working = !!i?.chats?.some((t) => t.busy);
+    if (!i || ((!m || (!m.status && !m.owner && !m.priority)) && !ran && !linked && !working))
+      return n;
     if (m) i.marks = m;
     const extra =
       (linked ? LINK_ROOM : 0) +
@@ -840,7 +851,8 @@ export function mapBoxes({
       (m?.status ? STATUS_ROOM : 0) +
       // A task's tool, after its name (31.3).
       (m?.status && i.heading && taskService(i.heading) ? TOOL_ROOM : 0) +
-      (ran ? STATUS_ROOM : 0);
+      (ran ? STATUS_ROOM : 0) +
+      (working ? SPIN_ROOM : 0);
     markW.set(n.id, extra);
     return { ...n, w: n.w + extra };
   };

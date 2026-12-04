@@ -3506,6 +3506,10 @@ export function MapView({
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed /> : null}
+              {/* Working, as /plan or /deeper does: the spinner an Execute shows, on its label. */}
+              {b.thread.busy ? (
+                <span className="map-option-spin" role="status" aria-label="Working" />
+              ) : null}
               {/* The services it acted in, such as Linear or Gmail, by their marks. */}
               {servicesUsed(b.label ? [] : b.thread.items)
                 .slice(0, MARKS_SHOWN)
@@ -4069,6 +4073,10 @@ export function MapView({
                       </button>
                     ) : null}
                     <span className="map-box-name">{markedName(b)}</span>
+                    {/* A chat on it is working with nothing on the map yet (/plan, /deeper, Ask). */}
+                    {b.chats?.some((t) => t.busy) ? (
+                      <span className="map-option-spin" role="status" aria-label="Working" />
+                    ) : null}
                     {/* A task is a box with a status (31.3): the tool its name says it acts in. */}
                     {b.marks?.status && b.side !== 0
                       ? (() => {
