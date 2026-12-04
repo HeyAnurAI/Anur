@@ -133,4 +133,35 @@ describe("a folder's plugins live in the folder", () => {
     await p.reloadFolder(folder);
     expect(statuses.at(-1)).toBe(null);
   });
+
+  it("turns Git on for a GitHub folder nobody chose plugins for, and only then", async () => {
+    const feed = feedWithEcho();
+    const repo = (name: string, url: string) => {
+      const folder = temp(name);
+      mkdirSync(path.join(folder, ".git"), { recursive: true });
+      writeFileSync(path.join(folder, ".git/config"), `[remote "origin"]\n\turl = ${url}\n`);
+      return folder;
+    };
+    const enabled = (folder: string) =>
+      (
+        JSON.parse(readFileSync(path.join(folder, ".anur/plugins/enabled.json"), "utf8")) as {
+          on: string[];
+        }
+      ).on;
+    const { p, said } = plugins(feed);
+    const github = repo("anur-plug-gh-", "git@github.com:team/notes.git");
+    await p.startFolder(github);
+    expect(enabled(github)).toEqual(["git"]);
+    expect(said[0]).toMatch(/^Git is on/);
+    // Someone already chose: left alone, Git off stays off.
+    const chosen = repo("anur-plug-chosen-", "https://github.com/team/notes.git");
+    mkdirSync(path.join(chosen, ".anur/plugins"), { recursive: true });
+    writeFileSync(path.join(chosen, ".anur/plugins/enabled.json"), '{"on":[]}\n');
+    await p.startFolder(chosen);
+    expect(enabled(chosen)).toEqual([]);
+    // Not on GitHub: nothing written.
+    const other = repo("anur-plug-other-", "https://gitlab.com/team/notes.git");
+    await p.startFolder(other);
+    expect(() => enabled(other)).toThrow();
+  });
 });
