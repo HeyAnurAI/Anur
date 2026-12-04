@@ -976,6 +976,8 @@ export function Page({
     if (!next) return;
     editor.dispatch({ selection: { anchor: next.from }, scrollIntoView: true });
     editor.focus();
+    // The map, when it shows, picks the box this conflict is in.
+    window.dispatchEvent(new CustomEvent("anur:conflict-shown", { detail: { from: next.from } }));
   };
 
   return (

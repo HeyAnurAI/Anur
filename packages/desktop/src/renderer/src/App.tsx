@@ -1601,10 +1601,26 @@ export function App() {
       }, 120);
     };
     window.addEventListener("anur:show-preview", toPage);
+    // A place on the page asked for from the map, such as a conflict: the page, there.
+    const pageAt = (e: Event) => {
+      const { at } = (e as CustomEvent<{ at: number }>).detail;
+      setCenterView("page");
+      window.setTimeout(() => {
+        const v = view.current;
+        if (!v) return;
+        v.dispatch({
+          selection: { anchor: Math.min(at, v.state.doc.length) },
+          scrollIntoView: true,
+        });
+        v.focus();
+      }, 120);
+    };
+    window.addEventListener("anur:page-at", pageAt);
     return () => {
       window.removeEventListener("anur:open-thread", onThread);
       window.removeEventListener("anur:open-panel", onPanel);
       window.removeEventListener("anur:show-preview", toPage);
+      window.removeEventListener("anur:page-at", pageAt);
     };
   }, []);
   // Who works in this folder, so an owner property shows names, not handles: read
