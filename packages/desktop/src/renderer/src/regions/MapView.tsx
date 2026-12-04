@@ -49,6 +49,7 @@ import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import {
   finishCommand,
   takeCommand,
+  commandsFor,
   typingCommand,
   commandWord,
   type NameCommand,
@@ -846,6 +847,10 @@ export function MapView({
   const nameBox = useRef<HTMLInputElement>(null);
   /** What to run on a box once its new name is in the doc. */
   const runAfter = useRef<{ at: number; run: NameCommand; until: number } | null>(null);
+  /** `/` on a picked box: its commands, what's typed after the slash, and the one picked. */
+  const [boxMenu, setBoxMenu] = useState<{ index: number; typed: string; pick: number } | null>(
+    null,
+  );
   /** Where a box's chat offers Execute: a doc Anur can write to, with Execute and Fact-check on. */
   const canRunNamed = features.actions && writable && docPath !== FOLDER_DOC;
   /** Set by Escape so the blur that follows doesn't save the name. */
@@ -2499,7 +2504,73 @@ export function MapView({
     if (Date.now() < run.until) runOn(tree.sections[run.at], run.run);
   }, [tree]);
 
+  // The list `/` opened goes when another box is picked.
+  useEffect(() => {
+    setBoxMenu((m) => (m && m.index !== selected ? null : m));
+  }, [selected]);
+  /** What Execute on a box will run, said before it runs: its planned steps, or a Build of it. */
+  const executeSays = (b: Box) => {
+    const steps = boxes
+      .filter(
+        (x) => x.kind === "action" && x.index === b.index && x.act?.state === "planned" && x.step,
+      )
+      .sort((x, y) => (x.step ?? 0) - (y.step ?? 0));
+    const first = steps[0];
+    if (!first) return EXECUTE_TIP;
+    return steps.length === 1
+      ? `Runs its planned step: “${first.heading}”`
+      : `Runs its ${String(steps.length)} planned steps, from “${first.heading}”`;
+  };
   const onKey = (e: React.KeyboardEvent) => {
+    // The list `/` opened on a box: typing narrows it, arrows pick, Return runs, Escape shuts it.
+    if (boxMenu) {
+      const runs = commandsFor(boxMenu.typed);
+      const at = Math.min(boxMenu.pick, Math.max(runs.length - 1, 0));
+      const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setBoxMenu(null);
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        setBoxMenu({ ...boxMenu, pick: (at + step + runs.length) % Math.max(runs.length, 1) });
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        setBoxMenu(null);
+        const run = runs[at];
+        if (run) {
+          noteAction(COMMAND[run].name);
+          runOn(tree.sections[boxMenu.index], run);
+        }
+        return;
+      }
+      if (e.key === "Backspace" && plain) {
+        e.preventDefault();
+        setBoxMenu(
+          boxMenu.typed === "" ? null : { ...boxMenu, typed: boxMenu.typed.slice(0, -1), pick: 0 },
+        );
+        return;
+      }
+      if (e.key.length === 1 && e.key !== " " && plain) {
+        e.preventDefault();
+        const typed = boxMenu.typed + e.key;
+        if (commandsFor(typed).length > 0) {
+          setBoxMenu({ ...boxMenu, typed, pick: 0 });
+          return;
+        }
+        // No command starts so: it was the name being typed, slash and all.
+        setBoxMenu(null);
+        typedFirst.current = `${tree.sections[boxMenu.index]?.path.at(-1) ?? ""}/${typed}`;
+        setRenaming(boxMenu.index);
+        return;
+      }
+      // Anything else (⌘Z, a click's keys): the list goes and the key does what it does.
+      setBoxMenu(null);
+    }
     // A card asked for stays until Escape; ⌘I asks for the picked box's, or puts it away.
     if (e.key === "Escape" && peekHeld.current) {
       e.preventDefault();
@@ -2540,6 +2611,12 @@ export function MapView({
     ) {
       e.preventDefault();
       const made = !!freshPath.current && samePath(typed.path, freshPath.current);
+      // `/` on a box already there acts on it: its commands, not its name (Harshit, 2026-12-03).
+      // On a line just made it starts a command typed into it, as `/execute Email Arjun`.
+      if (e.key === "/" && !made && canRunNamed && typed.index !== 0) {
+        setBoxMenu({ index: typed.index, typed: "", pick: 0 });
+        return;
+      }
       typedFirst.current = made ? e.key : `${typed.path.at(-1) ?? ""}${e.key}`;
       if (made) setFreshIndex(selected);
       setRenaming(selected);
@@ -3286,7 +3363,9 @@ export function MapView({
                         minWidth: b.w,
                         transform: "translateY(-50%)",
                       }),
-                ...((runOffer.length > 0 && renaming === b.index) || toolsAt(b)
+                ...((runOffer.length > 0 && renaming === b.index) ||
+                toolsAt(b) ||
+                boxMenu?.index === b.index
                   ? { zIndex: 30 }
                   : {}),
               }}
@@ -3601,7 +3680,14 @@ export function MapView({
                       const next = nextAdd.current;
                       if (name && name !== b.heading) {
                         noteAction("Rename");
-                        onRename(b.index, name);
+                        // `/execute` on a line just made names a task: it gets ◌ with its name, one ⌘Z.
+                        const id = b.id;
+                        if (run === "build" && freshIndex === b.index && !id.startsWith("new:"))
+                          asOneStep(page(), () => {
+                            onRename(b.index, name);
+                            setMark(id, { status: "pending" });
+                          });
+                        else onRename(b.index, name);
                         // The next one goes in once the new name is in the doc.
                         if (next) next.wait = true;
                         // So does what its pill runs.
@@ -3636,6 +3722,45 @@ export function MapView({
                   >
                     {COMMAND[runNamed].name}
                   </button>
+                ) : null}
+                {boxMenu?.index === b.index && renaming !== b.index ? (
+                  <div
+                    // Near the map's foot it opens upward, so none of it is cut off.
+                    className={`map-run-offer${(b.y + b.h / 2) * v.z + v.y > (host.current?.clientHeight ?? 800) - 230 ? " up" : ""}`}
+                    role="listbox"
+                    aria-label="Commands"
+                  >
+                    <span className="map-run-offer-typed">/{boxMenu.typed}</span>
+                    {commandsFor(boxMenu.typed).map((run, i, all) => {
+                      const on = i === Math.min(boxMenu.pick, all.length - 1);
+                      return (
+                        <button
+                          key={run}
+                          type="button"
+                          role="option"
+                          aria-selected={on}
+                          className={`map-run-offer-item${on ? " on" : ""}`}
+                          tabIndex={-1}
+                          onPointerDown={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setBoxMenu(null);
+                            noteAction(COMMAND[run].name);
+                            runOn(tree.sections[b.index], run);
+                            host.current?.focus();
+                          }}
+                        >
+                          <span>{COMMAND[run].name}</span>
+                          <span className="map-run-offer-detail">
+                            {run === "build" ? executeSays(b) : COMMAND[run].tip}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 ) : null}
                 {renaming === b.index && runOffer.length > 0 ? (
                   <div className="map-run-offer" role="listbox" aria-label="Commands">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finishCommand, takeCommand, typingCommand } from "./name-command.ts";
+import { commandsFor, finishCommand, takeCommand, typingCommand } from "./name-command.ts";
 
 describe("a command typed in a box's name", () => {
   it("leaves the name once typed in full, at the end", () => {
@@ -74,5 +74,15 @@ describe("the smart map's commands (31.5)", () => {
     expect(typingCommand("/c", 2)?.offers).toEqual(["check"]);
     expect(typingCommand("/d", 2)?.offers).toEqual(["deeper"]);
     expect(finishCommand("/c", { from: 0, to: 2 }, "check")).toBe("");
+  });
+});
+
+describe("/ on a picked box", () => {
+  it("lists every command, Execute last, and narrows as letters follow", () => {
+    expect(commandsFor("")).toEqual(["deeper", "check", "build"]);
+    expect(commandsFor("c")).toEqual(["check"]);
+    expect(commandsFor("fact")).toEqual(["check"]);
+    expect(commandsFor("EX")).toEqual(["build"]);
+    expect(commandsFor("q")).toEqual([]);
   });
 });

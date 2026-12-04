@@ -70,3 +70,12 @@ export function sentCommand(message: string): NameCommand | null {
   const word = message.trim().toLowerCase();
   return WORDS.find((w) => w.word === word)?.run ?? null;
 }
+
+/** The order the list on a box offers them: what reads first, what acts outside Anur last. */
+const MENU_ORDER: readonly NameCommand[] = ["deeper", "check", "build"];
+
+/** `/` pressed on a picked box, then what's typed after it: the commands it could be. */
+export function commandsFor(typed: string): NameCommand[] {
+  const w = `/${typed}`.toLowerCase();
+  return MENU_ORDER.filter((run) => WORDS.some((x) => x.run === run && x.word.startsWith(w)));
+}

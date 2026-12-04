@@ -1806,6 +1806,27 @@ export const MAP_SCENARIOS: Scenario[] = [
         seen,
       );
       check("ask", seen.ask === "Ask about Growth…", "Think asks about the box by name", seen.ask);
+      // `/` on a picked box lists its commands; Escape leaves the box and its name as they were.
+      const before = await s.file();
+      await s.select("Growth");
+      await s.keys("/");
+      const listed = await s.win.evaluate(() =>
+        [...document.querySelectorAll(".map-box .map-run-offer-item > span:first-child")].map((e) =>
+          e.textContent.trim(),
+        ),
+      );
+      check(
+        "slash-lists",
+        JSON.stringify(listed) === '["Deeper","Check","Execute"]',
+        "/ on a box lists Deeper, Check and Execute",
+        listed,
+      );
+      await s.keys("Escape");
+      check(
+        "slash-escape",
+        (await s.file()) === before && (await s.win.locator(".map-rename").count()) === 0,
+        "Escape closes it, renaming nothing",
+      );
       check(
         "hints",
         /add under/.test(seen.hints) &&

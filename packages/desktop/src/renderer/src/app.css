@@ -3222,6 +3222,19 @@ body.resizing * {
   background: var(--hover);
 }
 
+.map-run-offer.up {
+  top: auto;
+  bottom: 100%;
+  margin: 0 0 6px;
+}
+
+/* What's typed after the slash, at the list's head, as the command it narrows to. */
+.map-run-offer-typed {
+  padding: 2px 10px 4px;
+  color: var(--graphite);
+  font: 12px var(--font-mono);
+}
+
 .map-run-offer-detail {
   color: var(--graphite);
   font-weight: 400;
