@@ -7791,6 +7791,48 @@ body.resizing-rows * {
   white-space: nowrap;
 }
 
+/*
+ * Told apart at a glance (Harshit, 2026-12-04): an idea is the agent's blue, in
+ * italics; a task offered to keep is plain, in the to-do grey of its ◌, its tool
+ * the one colour; a kept task stands on a line in its status's colour.
+ */
+.map .map-option.textual.task {
+  border-bottom-color: var(--mark-pending);
+  color: var(--slate);
+  font-style: normal;
+}
+
+.map .map-option.textual.task:hover,
+.map .map-option.textual.task.selected {
+  background: var(--accent-wash);
+}
+
+.map .map-box.textual[class*="status-"] {
+  border-bottom-width: 2px;
+}
+
+.map .map-box.textual.status-pending {
+  border-bottom-color: var(--mark-pending);
+}
+
+.map .map-box.textual.status-quarter,
+.map .map-box.textual.status-in_progress,
+.map .map-box.textual.status-three_quarters {
+  border-bottom-color: var(--mark-progress);
+}
+
+.map .map-box.textual.status-done {
+  border-bottom-color: var(--mark-done);
+}
+
+.map .map-box.textual.status-blocked {
+  border-bottom-color: var(--mark-blocked);
+}
+
+.map .map-box.textual.status-cancelled {
+  border-bottom-color: var(--mark-cancelled);
+}
+
 .map .map-option.textual:hover,
 .map .map-option.textual.selected {
   border-radius: 4px 4px 0 0;
