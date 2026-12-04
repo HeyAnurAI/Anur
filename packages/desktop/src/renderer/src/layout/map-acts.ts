@@ -37,7 +37,7 @@ export function choicePress(
 ):
   | { kind: "explore" }
   | { kind: "skip" }
-  | { kind: "use"; how: "replace" | "subsection"; heading: string | null }
+  | { kind: "use"; how: "replace" | "subsection" | "also"; heading: string | null }
   | null {
   if (!set.options.some((o) => o.id === option)) return null;
   if (act === "explore") return set.explored.includes(option) ? null : { kind: "explore" };
@@ -50,5 +50,9 @@ export function choicePress(
     return set.added.includes(option)
       ? null
       : { kind: "use", how: "subsection", heading: set.heading ?? null };
-  return set.used === option ? null : { kind: "use", how: "replace", heading: set.heading };
+  if (set.used === option || set.added.includes(option)) return null;
+  // Kept once one is picked: beside it, each in its own subsection, never in its place (Harshit, 2026-12-03).
+  return set.used
+    ? { kind: "use", how: "also", heading: set.heading }
+    : { kind: "use", how: "replace", heading: set.heading };
 }

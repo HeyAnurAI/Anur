@@ -3019,7 +3019,7 @@ export function MapView({
                 b.kind === "edit"
                   ? "An edit a chat proposed: Use puts it in the doc"
                   : b.notPicked
-                    ? "Not picked: Keep to use it instead; right-click to explore it"
+                    ? "Not picked: Keep adds it beside the one kept; right-click to explore it"
                     : b.textual && b.sub
                       ? b.sub
                       : "An option from a chat: Keep or Drop; right-click to explore it"

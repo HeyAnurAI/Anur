@@ -1203,7 +1203,10 @@ export function Think({
           }),
         });
       skipOption(t, o.id, true);
-    } else if (press) useOption(t, o, press.how, press.heading);
+    } else if (press) {
+      const picked = item.options.find((x) => x.id === item.used) ?? null;
+      useOption(t, o, press.how, press.heading, press.how === "also" ? picked : null);
+    }
   };
   useEffect(() => {
     const on = (e: Event) => {

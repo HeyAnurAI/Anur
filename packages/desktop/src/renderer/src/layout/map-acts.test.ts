@@ -35,9 +35,14 @@ describe("pressing one (30.32)", () => {
     });
   });
 
-  it("switches to one passed over, and does nothing for the one already picked", () => {
-    expect(choicePress(set({ used: "a" }), "b", "use")).toMatchObject({ kind: "use" });
+  it("keeps one passed over beside the pick, never in its place, and does nothing for the pick", () => {
+    expect(choicePress(set({ used: "a" }), "b", "use")).toEqual({
+      kind: "use",
+      how: "also",
+      heading: "Retry strategy",
+    });
     expect(choicePress(set({ used: "a" }), "a", "use")).toBeNull();
+    expect(choicePress(set({ used: "a", added: ["b"] }), "b", "use")).toBeNull();
   });
 
   it("adds a part as its own subsection, once", () => {
