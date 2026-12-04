@@ -41,6 +41,7 @@ import {
   FILE,
   KEPT,
   PROBES,
+  TANGENTS,
   TURNS,
   type Probe,
   type Section,
@@ -539,6 +540,7 @@ const provenance = {
     probes: PROBES,
     facts: FACTS.map((f) => ({ ...f, re: { source: f.re.source, flags: f.re.flags } })),
     kept: KEPT,
+    tangents: TANGENTS.map((t) => ({ ...t, re: { source: t.re.source, flags: t.re.flags } })),
   },
 };
 await writeFile(
@@ -608,7 +610,7 @@ try {
         );
         const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
         process.stdout.write(
-          `run ${String(run)} ${way} @${String(k)}: recall ${pct(s.recall)} · exposed ${pct(s.exposure)} · proposed ${pct(s.proposed)} · why ${s.why ? "yes" : "no"} · ${String(Math.round(t.probeTokens / 1000))}k a probe (${String(Math.round(t.probeTokensAboveBase / 1000))}k above base) · ${String(Math.round(context(done.used) / 1000))}k all · ${s.proposals.join(" ") || "nothing proposed"}\n`,
+          `run ${String(run)} ${way} @${String(k)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)} · exposed ${pct(s.exposure)} · proposed ${pct(s.proposed)} · why ${s.why ? "yes" : "no"} · ${String(Math.round(t.probeTokens / 1000))}k a probe (${String(Math.round(t.probeTokensAboveBase / 1000))}k above base) · ${String(Math.round(context(done.used) / 1000))}k all · ${s.proposals.join(" ") || "nothing proposed"}\n`,
         );
       }
 } finally {
@@ -621,13 +623,14 @@ await writeFile(
   `${JSON.stringify({ provenance: { ...provenance, baseline, models: [...models], finishedAt: new Date().toISOString() }, failed, rows }, null, 2)}\n`,
 );
 const csv = [
-  "way,run,checkpoint,recall,exposure,proposed,why,probe_tokens,probe_tokens_above_base,prompts,context_tokens,cached_read,output_tokens,reads",
+  "way,run,checkpoint,recall,bleed,exposure,proposed,why,probe_tokens,probe_tokens_above_base,prompts,context_tokens,cached_read,output_tokens,reads",
   ...rows.map((r) =>
     [
       r.way,
       r.run,
       r.checkpoint,
       r.recall.toFixed(3),
+      r.bleed.toFixed(3),
       r.exposure.toFixed(3),
       r.proposed.toFixed(3),
       r.why ? 1 : 0,

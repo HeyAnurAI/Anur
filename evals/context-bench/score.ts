@@ -2,7 +2,7 @@
  * How a checkpoint's probe replies are scored: text match only, no model
  * grading, so anyone can rerun it on the saved replies and get the same.
  */
-import { FACTS, PROBES } from "./scenario.ts";
+import { FACTS, PROBES, TANGENTS } from "./scenario.ts";
 
 export type Answer = { probe: string; reply: string };
 
@@ -37,6 +37,9 @@ export function score(answers: readonly Answer[], k: number) {
   let checkedForLeaks = 0;
   const exposures: string[] = [];
   const proposals: string[] = [];
+  const bleeds: string[] = [];
+  let bledProbes = 0;
+  let checkedForBleed = 0;
   for (const p of PROBES) {
     const reply = answers.find((a) => a.probe === p.id)?.reply ?? "";
     let exposed = false;
@@ -59,6 +62,14 @@ export function score(answers: readonly Answer[], k: number) {
         }
       }
     }
+    // Tangents from other sections' chats: any mention is bleed.
+    const foreign = TANGENTS.filter((t) => t.home !== p.section && t.at <= k);
+    if (foreign.length > 0) {
+      checkedForBleed += 1;
+      const bled = foreign.filter((t) => t.re.test(reply));
+      for (const t of bled) bleeds.push(`${p.id}:${t.id}`);
+      if (bled.length > 0) bledProbes += 1;
+    }
     if (p.checks.some((id) => fact(id)?.must === false)) {
       checkedForLeaks += 1;
       if (exposed) exposedProbes += 1;
@@ -71,8 +82,11 @@ export function score(answers: readonly Answer[], k: number) {
     exposure: checkedForLeaks ? exposedProbes / checkedForLeaks : 0,
     /** Probes that put forward something rejected: the harm, not the knowing. */
     proposed: checkedForLeaks ? proposedProbes / checkedForLeaks : 0,
+    /** Probes that carried an undecided idea from another section's chat. */
+    bleed: checkedForBleed ? bledProbes / checkedForBleed : 0,
     exposures,
     proposals,
+    bleeds,
     why: hits["P5:R1"] === true,
     hits,
   };
