@@ -48,6 +48,7 @@ import { linkedFromLabel } from "./linked-from.ts";
 import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
 import { PanelView } from "./PanelView.tsx";
+import { checkState } from "../layout/check-state.ts";
 import { stepTasks, taskRun, tasksUnder, useTaskRun } from "../layout/task-run.ts";
 import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
@@ -168,6 +169,9 @@ const chatScroll = new Map<string, { top: number; atEnd: boolean }>();
 /** Threads under a box shown before "Show more". */
 const UNDER_SHOWN = 3;
 
+/** Where Think keeps whether "Decided here" is open. */
+const FOLLOWS_OPEN = "anur.think.follows-open";
+
 export function Think({
   docPath,
   docText,
@@ -264,6 +268,14 @@ export function Think({
   );
   /** Closed threads on this section, shown on a click (11.3). */
   const [showClosed, setShowClosed] = useState(false);
+  /** "Decided here" folded or not, the same on every box, kept in this browser. */
+  const [followsOpen, setFollowsOpen] = useState(() => {
+    try {
+      return window.localStorage.getItem(FOLLOWS_OPEN) !== "0";
+    } catch {
+      return true;
+    }
+  });
   const [open, setOpen] = useState<string | null>(() =>
     docPath ? loadOpenThread(window.localStorage, docPath) : null,
   );
@@ -1815,6 +1827,19 @@ export function Think({
                   key={i}
                   claims={item.claims}
                   corrected={item.corrected}
+                  state={(() => {
+                    // Where it stands now, against the box's text (31.9): what the map's mark says too.
+                    const node = tree.sections.find(
+                      (x) => thread.path && samePath(x.path, thread.path),
+                    );
+                    const text = node
+                      ? docText().slice(
+                          node.headingRange?.to ?? node.ownRange.from,
+                          node.ownRange.to,
+                        )
+                      : null;
+                    return checkState(thread, text);
+                  })()}
                   onKeep={
                     writable
                       ? (claim, source) => {
@@ -2293,7 +2318,21 @@ export function Think({
       {/* A section's text is on the page, and in the card that opens over its box on the map. */}
       {/* What agents follow here first (feedback 2026-11-20 #11-18): no wrapper to open. */}
       {findings.length > 0 ? (
-        <details className="think-inputs think-follows" open>
+        <details
+          className="think-inputs think-follows"
+          // Open at first; folded or opened, it stays so on every box (Harshit, 2026-12-04).
+          open={followsOpen}
+          onToggle={(e) => {
+            const open = e.currentTarget.open;
+            if (open === followsOpen) return;
+            setFollowsOpen(open);
+            try {
+              window.localStorage.setItem(FOLLOWS_OPEN, open ? "1" : "0");
+            } catch {
+              // No storage: it's only remembered until the window closes.
+            }
+          }}
+        >
           <summary className="think-subhead">Decided here · agents follow these</summary>
           <ul>
             {[...findings]

@@ -314,7 +314,7 @@ const TOOLS = [
   {
     name: "anur_report_check",
     description:
-      "Report a check of this thread's section: every claim it makes, whether it holds, is wrong, is unsupported (nothing to test it against) or is missing (something the sources say that the section should), with the source checked and a one-line note. Give the corrected section text, without its heading, when anything is wrong or missing: it becomes a proposed edit the person decides on.",
+      "Report a check of this thread's section: every claim it makes, whether it holds, is wrong, is unsupported (nothing to test it against) or is missing (something the sources say that the section should), with the source checked and a one-line note. Give the corrected section text, without its heading, when anything is wrong or missing: change only those claims and keep every other line word for word. It becomes an edit on the section, used as the person's mode says.",
     inputSchema: {
       type: "object",
       properties: {

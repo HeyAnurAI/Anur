@@ -211,6 +211,17 @@ describe("the doc map's boxes", () => {
     expect(bs.find((b) => b.id === pricing)?.chats?.map((t) => t.id)).toEqual(["a"]);
   });
 
+  it("spins a box while its Check or Execute runs, as for any chat at work on it", () => {
+    const running = {
+      ...thread("r1", PRICING, []),
+      busy: true,
+      purpose: "check" as const,
+      action: { state: "running" as const, detail: "", ask: null },
+    };
+    const bs = boxes({ threads: [running] });
+    expect(bs.find((b) => b.id === pricing)?.working).toBe(true);
+  });
+
   it("draws no numbered steps from older chats, and a section's own run as one mark (31.12)", () => {
     const step: Item = {
       kind: "proposed-action",
