@@ -338,12 +338,23 @@ async function fullContext(agent: Agent, k: number): Promise<Done> {
  * A memory layer: every turn stored in Mem0 as it happens; each probe a fresh
  * chat with the doc and the memories Mem0 finds for it, in place of history.
  */
-async function memory(agent: Agent, k: number, run: number): Promise<Done & { memories: number }> {
+async function memory(
+  agent: Agent,
+  k: number,
+  run: number,
+): Promise<Done & { memories: number; lost: number }> {
   const m = mem0(MEM0_KEY);
   const user = `${benchId}-r${String(run)}-k${String(k)}`;
+  // A turn Mem0 won't store after three tries is a turn the memory layer lost: logged, and the run goes on.
+  let lost = 0;
   for (const t of turnsTo(k)) {
-    const tries = await m.add(user, asTurn(t));
-    await record({ kind: "mem0-add", user, content: asTurn(t), tries });
+    try {
+      const tries = await m.add(user, asTurn(t));
+      await record({ kind: "mem0-add", user, content: asTurn(t), tries, stored: true });
+    } catch (e) {
+      lost += 1;
+      await record({ kind: "mem0-add", user, content: asTurn(t), stored: false, error: String(e) });
+    }
   }
   const answers: Answer[] = [];
   const probeUsed: Usage[] = [];
@@ -364,7 +375,7 @@ async function memory(agent: Agent, k: number, run: number): Promise<Done & { me
     used = add(used, chat.used());
     await chat.end();
   }
-  return { answers, used, probeUsed, prompts: PROBES.length, reads: 0, memories };
+  return { answers, used, probeUsed, prompts: PROBES.length, reads: 0, memories, lost };
 }
 
 type Mode = "default" | "slim" | "outline" | "full" | "fetch";
