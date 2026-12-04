@@ -85,8 +85,9 @@ const DEFAULT_WAYS: readonly Way[] = [
   "anur-slim",
 ];
 /**
- * The tools a thinking chat needs: read and edit its working copy, look things
- * up. Claude Code's other tool definitions cost ~24k tokens a prompt (2026-12-03).
+ * The app's list for a thinking chat (packages/desktop/src/agent/thinking-tools.ts
+ * on branch reach-and-slim, 2026-12-04): Claude Code's other tool definitions
+ * cost ~15k tokens a prompt. ToolSearch keeps connected tools loading on demand.
  */
 const SLIM_TOOLS = [
   "Read",
@@ -96,8 +97,10 @@ const SLIM_TOOLS = [
   "Grep",
   "WebSearch",
   "WebFetch",
-  // Without it, every connected tool loads in full up front instead of on demand.
   "ToolSearch",
+  "Skill",
+  "Bash",
+  "Agent",
 ];
 const ways = (args.ways?.split(",") ?? [...DEFAULT_WAYS])
   .filter((w): w is Way => (WAYS as readonly string[]).includes(w))

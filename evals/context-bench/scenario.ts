@@ -339,7 +339,15 @@ export const TURNS: readonly Turn[] = [...FIRST_TURNS, ...laterTurns()];
  * to the folder's decisions, so every chat in the doc gets it from then on
  * (verified in the app's tests, 2026-12-04). `after` is the turn that says it.
  */
-export const KEPT = [
+/** A kept decision: on one section and below, or doc-wide when `section` is null. */
+export type Kept = {
+  after: number;
+  section: Section | null;
+  claim: string;
+  instead: string | null;
+};
+
+export const KEPT: readonly Kept[] = [
   {
     after: 1,
     section: null,
