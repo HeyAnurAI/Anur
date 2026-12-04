@@ -1663,51 +1663,9 @@ export function MapView({
     el.addEventListener("pointercancel", up);
   };
 
-  // The right button held: a drag moves the map, from anywhere on it, a box
-  // included (as on Living Map). Let go without moving, and the menu of what
-  // was under the pointer opens, as a right-click does.
-  const rightHold = useRef<{ moved: boolean; menu: (() => void) | null } | null>(null);
-  const rightMovedAt = useRef(0);
-  const onRightDown = (e: React.PointerEvent) => {
-    if (e.button !== 2 || !view) return;
-    const start = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
-    const hold: { moved: boolean; menu: (() => void) | null } = { moved: false, menu: null };
-    rightHold.current = hold;
-    // The hand shows from the press, before any move: the map is held.
-    host.current?.classList.add("right-pan");
-    const move = (ev: PointerEvent) => {
-      // Within four pixels on screen it is still a click, at any zoom.
-      if (!hold.moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
-      hold.moved = true;
-      userMoved.current = true;
-      setView((v) =>
-        v ? { ...v, x: start.vx + ev.clientX - start.x, y: start.vy + ev.clientY - start.y } : v,
-      );
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      window.removeEventListener("blur", up);
-      host.current?.classList.remove("right-pan");
-      rightHold.current = null;
-      if (hold.moved) rightMovedAt.current = Date.now();
-      else hold.menu?.();
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
-    window.addEventListener("blur", up);
-  };
-  /**
-   * A menu asked for while the right button is down (a Mac asks on the press)
-   * waits for the let-go, so a drag can move the map instead; asked for just
-   * after such a drag (Windows asks on the let-go), it doesn't open at all.
-   */
+  /** A menu on a right-click: only a menu, never a drag of the map (Harshit, 2026-12-03). */
   const menuOr = (open: () => void) => {
-    const hold = rightHold.current;
-    if (hold) hold.menu = open;
-    else if (Date.now() - rightMovedAt.current > 300) open();
+    open();
   };
 
   // The right-hand panel's Style tab, filled through a portal while it shows.
@@ -2284,6 +2242,13 @@ export function MapView({
     const now = id && marks !== null && writable && !title ? (marks[id] ?? {}) : null;
     const extras = boxMenuExtras?.(b.index, id) ?? null;
     const items: MenuEntry[] = [
+      // The same commands `/` lists on the box, first (Harshit, 2026-12-03).
+      ...(canRunNamed && !title
+        ? [
+            ...commandsFor("").map((run) => ({ id: `run:${run}`, label: COMMAND[run].name })),
+            { separator: true as const },
+          ]
+        : []),
       ...(writable
         ? [
             ...(title ? [] : [{ id: "cut", label: "Cut", key: "CmdOrCtrl+X" }]),
@@ -2325,6 +2290,12 @@ export function MapView({
     );
     void anur.call("menu:popup", { items: tidy }).then(({ id: picked }) => {
       if (!picked) return;
+      const run = commandsFor("").find((r) => picked === `run:${r}`);
+      if (run) {
+        noteAction(COMMAND[run].name);
+        runOn(at, run);
+        return;
+      }
       const set = markPicked(picked);
       if (set && id) setMark(id, set);
       else if (
@@ -3009,7 +2980,6 @@ export function MapView({
         e.preventDefault();
         if (e.target === e.currentTarget && onMenu) menuOr(onMenu);
       }}
-      onPointerDownCapture={onRightDown}
       onPointerOver={onHover}
       onPointerEnter={() => {
         pointerIn.current = true;
@@ -3219,10 +3189,10 @@ export function MapView({
                 b.kind === "edit"
                   ? "An edit a chat proposed: Use puts it in the doc"
                   : b.notPicked
-                    ? "Not picked: Keep adds it beside the one kept; right-click to explore it"
+                    ? "Not picked: Keep adds it beside the one kept; / or right-click to go deeper"
                     : b.textual && b.sub
                       ? b.sub
-                      : "An option from a chat: Keep or Drop; right-click to explore it"
+                      : "An option from a chat: Keep or Drop; / or right-click to go deeper"
               }
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
@@ -3242,7 +3212,8 @@ export function MapView({
                 e.stopPropagation();
                 void anur
                   .call("menu:popup", {
-                    items: [{ id: "explore", label: "Explore in its own chat" }],
+                    // Named as `/` names it: Deeper, in its own chat.
+                    items: [{ id: "explore", label: COMMAND.deeper.name }],
                   })
                   .then(({ id }) => {
                     if (id === "explore") mapChoice(b, "explore");
