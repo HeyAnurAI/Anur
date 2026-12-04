@@ -757,6 +757,82 @@ describe("Threads", () => {
     expect(await readFile(path.join(folder, "pricing.md"), "utf8")).toBe(other);
   });
 
+  it("sets an Execute's box by how its agent reports the run: waiting to send stays 🚧 (31.6, 31.16)", async () => {
+    const { folder, threads: t, reply } = await setup();
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const said = (await tool(r.thread.id, "anur_report_run", {
+      outcome: "needs_you",
+      note: "The invite is drafted.",
+      send: "the Gmail draft to Arjun",
+    })) as { text?: string };
+    expect(said.text).toContain("the Gmail draft to Arjun");
+    await reply(r.thread.id, "Drafted it.");
+    const heading = async () =>
+      /## Risks.*$/m.exec(await readFile(path.join(folder, "plan.md"), "utf8"))?.[0];
+    for (let n = 0; n < 50 && (await heading()) !== "## Risks 🚧"; n++)
+      await new Promise((res) => setTimeout(res, 100));
+    expect(await heading()).toBe("## Risks 🚧");
+    const view = (await t.list("plan.md", DOC)).find((x) => x.id === r.thread.id);
+    expect(view?.action).toMatchObject({
+      state: "needs",
+      outcome: { kind: "needs_you", send: "the Gmail draft to Arjun" },
+    });
+  });
+
+  it("hands a run's status to the window that has the doc open, never writing the file under it (31.6)", async () => {
+    const given: [string, string[], string | null][] = [];
+    const {
+      folder,
+      threads: t,
+      reply,
+    } = await setup({
+      statusToPage: (rel, section, status) => {
+        given.push([rel, section, status]);
+        return true;
+      },
+    });
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(r.thread.id, "anur_report_run", { outcome: "done", note: "Done." });
+    await reply(r.thread.id, "Done.");
+    for (let n = 0; n < 50 && given.length < 2; n++)
+      await new Promise((res) => setTimeout(res, 100));
+    expect(given).toEqual([
+      ["plan.md", ["Plan", "Risks"], "in_progress"],
+      ["plan.md", ["Plan", "Risks"], "done"],
+    ]);
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toBe(DOC);
+  });
+
+  it("leaves a box as it was when its Execute had nothing to do (31.16)", async () => {
+    const { folder, threads: t, reply } = await setup();
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(r.thread.id, "anur_report_run", { outcome: "nothing", note: "Nothing to build." });
+    await reply(r.thread.id, "Nothing to do.");
+    // It went 🚧 as it started; with nothing done it goes back to no status at all.
+    for (
+      let n = 0;
+      n < 50 && (await readFile(path.join(folder, "plan.md"), "utf8")).includes("🚧");
+      n++
+    )
+      await new Promise((res) => setTimeout(res, 100));
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("## Risks\n");
+  });
+
   it("marks a check's spelling slips as wording, and anything unmarked as a fact (17.3)", async () => {
     const { threads: t, reply } = await setup();
     const r = await t.start("plan.md", DOC, risks, "Check this section.");
@@ -1538,7 +1614,8 @@ describe("Threads", () => {
     // The person sees what they did; the agent gets Anur's whole instruction.
     expect(r.thread.items[0]).toMatchObject({ kind: "message", text: "Execute" });
     const asked = sent.find((m) => m.type === "prompt");
-    expect(asked?.type === "prompt" && asked.text).toContain("never send it yourself");
+    // It sends when the box says to, as Claude Code would; the mode picked decides what asks first.
+    expect(asked?.type === "prompt" && asked.text).toContain("as Claude Code would when asked");
     const copies = path.join(support, "agent", "copies", r.thread.id);
     await writeFile(path.join(copies, "FAQ.md"), "# FAQ\n");
     await reply(r.thread.id, "Made FAQ.md.");

@@ -23,6 +23,7 @@ export function actionOf(
   state: "running" | "needs" | "done" | "failed" | "stopped";
   detail: string;
   ask: { request: string; option: string } | null;
+  outcome?: RunOutcome | null;
 } {
   const tools = items.filter((i): i is Extract<ThreadItem, { kind: "tool" }> => i.kind === "tool");
   const made = items.filter((i) => i.kind === "created" && !i.undone).length;
@@ -44,6 +45,27 @@ export function actionOf(
       ask: null,
     };
   }
+  // How the run ended, as its agent reported it (31.6, 31.16): that, not a guess.
+  const outcome = outcomeOf(lines);
+  if (outcome) {
+    const state = (
+      {
+        done: "done",
+        partial: "needs",
+        needs_you: "needs",
+        nothing: "done",
+        blocked: "failed",
+      } as const
+    )[outcome.kind];
+    const fallback = {
+      done: did,
+      partial: "Not finished",
+      needs_you: "Needs you",
+      nothing: "Nothing to do",
+      blocked: "Blocked",
+    }[outcome.kind];
+    return { state, detail: (outcome.note || fallback || "Done").slice(0, 60), ask: null, outcome };
+  }
   const end = [...lines].reverse().find((l) => l.kind === "turn" && l.event === "end");
   const reason = (end as { stopReason?: unknown } | undefined)?.stopReason;
   const why = typeof reason === "string" ? reason : "";
@@ -58,6 +80,29 @@ export function actionOf(
   if (last?.kind === "message" && COULD_NOT.test(last.text))
     return { state: "needs", detail: "Didn't finish", ask: null };
   return { state: "done", detail: did || `${String(tools.length)} steps`, ask: null };
+}
+
+export type RunOutcome = {
+  kind: "done" | "partial" | "needs_you" | "nothing" | "blocked";
+  note: string;
+  send: string | null;
+};
+
+/** The outcome its agent reported for the latest turn, if it did (anur_report_run). */
+export function outcomeOf(lines: readonly ThreadLine[]): RunOutcome | null {
+  const starts = lines.filter((l) => l.kind === "turn" && l.event === "start");
+  const turn = (starts.at(-1) as { turn?: string } | undefined)?.turn;
+  const out = [...lines]
+    .reverse()
+    .find((l) => l.kind === "run-outcome" && (!turn || (l as { turn: string }).turn === turn));
+  if (out?.kind !== "run-outcome") return null;
+  // Read as written by anur_report_run; a line from a newer Anur can carry more.
+  const o = out as { outcome: RunOutcome["kind"]; note?: unknown; send?: unknown };
+  return {
+    kind: o.outcome,
+    note: typeof o.note === "string" ? o.note : "",
+    send: typeof o.send === "string" ? o.send : null,
+  };
 }
 
 /** An agent's closing reply that opens by saying the work wasn't done ("I couldn't build the funnel…"). */

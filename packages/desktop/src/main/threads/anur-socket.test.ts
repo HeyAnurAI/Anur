@@ -125,6 +125,7 @@ describe("Anur's tool socket", () => {
       "anur_plugin_action",
       "anur_name_thread",
       "anur_report_check",
+      "anur_report_run",
       "anur_outline",
       "anur_set_mark",
       "anur_list_inputs",

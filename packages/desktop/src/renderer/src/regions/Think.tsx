@@ -948,6 +948,19 @@ export function Think({
       window.removeEventListener("anur:map-ask", on);
     };
   }, [tree, start]);
+  // Send on a task whose run made something ready to go out (31.6): the person's go-ahead,
+  // in its chat, so what is sent and what came back stay there.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ thread: string; what: string }>).detail;
+      setOpen(d.thread);
+      void sendReply(d.thread, `Send it: ${d.what}.`, []);
+    };
+    window.addEventListener("anur:run-send", on);
+    return () => {
+      window.removeEventListener("anur:run-send", on);
+    };
+  });
   // Build or Check pressed on a section's box on the map (30.32): the same as the links here.
   useEffect(() => {
     const on = (e: Event) => {

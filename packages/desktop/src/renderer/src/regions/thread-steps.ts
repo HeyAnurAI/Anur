@@ -20,7 +20,7 @@ export type ToolItem = Extract<ThreadItem, { kind: "tool" }>;
 /** Anur's own bookkeeping, never shown as the agent's work. */
 // Steps a person never needs, and steps a card in the chat already stands for.
 export const HOUSEKEEPING =
-  /^(mcp__anur__anur_(name_thread|list_inputs|propose_finding|offer_options|report_check)|ToolSearch)\b/;
+  /^(mcp__anur__anur_(name_thread|list_inputs|propose_finding|offer_options|report_check|report_run)|ToolSearch)\b/;
 
 export type Folded = { item: ThreadItem; i: number; steps: ToolItem[] | null; leads?: boolean };
 

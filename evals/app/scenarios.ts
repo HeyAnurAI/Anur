@@ -176,6 +176,29 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "run-outcome",
+    about:
+      "A task's status says how its run ended, as its agent reported it: one with nothing to do stays ◌, never ✅ (smart map 31.16; found 2026-12-04)",
+    folder: {
+      open: "Launch.md",
+      files: { "Launch.md": "# Launch\n\n## Run\n\n### Nothing here yet ◌\n" },
+    },
+    async run(s, check) {
+      await s.select("Nothing here yet");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      await s.idle();
+      const after = await s.file();
+      check(
+        "nothing-stays",
+        after.includes("### Nothing here yet ◌") && !after.includes("Nothing here yet ✅"),
+        "Execute with nothing to do leaves the task ◌",
+        after,
+      );
+    },
+  },
+  {
     name: "line-commands",
     about:
       "A command typed on a new line runs on the box above; the line never reaches the doc, and ⌘Z after it leaves no empty box (smart map 31.5; found 2026-12-03)",
