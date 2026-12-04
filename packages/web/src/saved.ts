@@ -35,6 +35,8 @@ export type Thread = {
   title: string;
   /** The option it explores, and the thread that offered it. */
   explores: { thread: string; option: string } | null;
+  /** A /plan thread (smart map 31.7): its options are tasks, kept with Pending status. */
+  plans?: boolean;
   lastAt: string;
   items: Item[];
   session: string | null;

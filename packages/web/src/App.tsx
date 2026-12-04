@@ -389,6 +389,16 @@ export function App({ session }: { session: Session }) {
         setNotice(problem);
       }
     };
+    // /deeper or /plan on a box (31.5, 31.7), from its / list or its menu, as on the Mac.
+    const fromMap = (e: Event) => {
+      const d = (e as CustomEvent<{ index: number; plan?: boolean }>).detail;
+      session.select(d.index);
+      const problem = session.askFromMap(d.index, d.plan ? "plan" : "deeper");
+      if (problem) {
+        session.openThread(null);
+        setNotice(problem);
+      }
+    };
     const openThread = (e: Event) => {
       session.openThread((e as CustomEvent<{ thread: string }>).detail.thread);
     };
@@ -405,12 +415,14 @@ export function App({ session }: { session: Session }) {
     window.addEventListener("anur:open-thread", openThread);
     window.addEventListener("anur:map-choice", choice);
     window.addEventListener("anur:map-section-action", act);
+    window.addEventListener("anur:map-ask", fromMap);
     window.addEventListener("focus", check);
     return () => {
       window.removeEventListener("anur:map-new-thread", focusBox);
       window.removeEventListener("anur:open-thread", openThread);
       window.removeEventListener("anur:map-choice", choice);
       window.removeEventListener("anur:map-section-action", act);
+      window.removeEventListener("anur:map-ask", fromMap);
       window.removeEventListener("focus", check);
     };
   }, [session]);
@@ -450,8 +462,10 @@ export function App({ session }: { session: Session }) {
       keep(CHAT.shown, "1");
     };
     window.addEventListener("anur:map-section-action", open);
+    window.addEventListener("anur:map-ask", open);
     return () => {
       window.removeEventListener("anur:map-section-action", open);
+      window.removeEventListener("anur:map-ask", open);
     };
   }, [peek]);
 

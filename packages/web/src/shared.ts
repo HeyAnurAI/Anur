@@ -7,6 +7,7 @@ export { pageUpdates } from "../../desktop/src/renderer/src/editor/page-updates.
 export { putOption } from "../../desktop/src/renderer/src/editor/section-range.ts";
 export * from "../../desktop/src/renderer/src/layout/map-edits.ts";
 export { choicePress } from "../../desktop/src/renderer/src/layout/map-acts.ts";
+export { sentCommand } from "../../desktop/src/renderer/src/layout/name-command.ts";
 export { mapLegend } from "../../desktop/src/renderer/src/layout/map-legend-pref.ts";
 export { questionName, UNNAMED } from "../../desktop/src/renderer/src/layout/first-question.ts";
 export type { AnurBridge, InkStroke, ThreadView } from "../../desktop/src/shared/ipc-contract.ts";

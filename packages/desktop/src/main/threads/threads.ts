@@ -87,7 +87,15 @@ import {
   systemReach,
   type SystemShape,
 } from "./system-doc.ts";
-import { DecisionScope, decisionNamed, untilPassed, type CommittedEntry } from "@anur/core";
+import {
+  askPrompt,
+  DecisionScope,
+  decisionNamed,
+  planPrompt,
+  statusAfterRun,
+  untilPassed,
+  type CommittedEntry,
+} from "@anur/core";
 import { type Located, indexIn, reachOf, appliesTo, goneFrom, canonIn } from "./scope.ts";
 import { type KeptFinding, markDisputes } from "./findings.ts";
 import {
@@ -291,33 +299,7 @@ const WATCH_AFTER_TURN_MS = 10 * 60_000;
 const newThreadId = () => `t${randomBytes(9).toString("hex")}`;
 const newTurnId = () => `u${randomBytes(6).toString("hex")}`;
 
-/**
- * /plan on the map (smart map 31.7): the tasks that get a box done, offered as
- * options the person keeps or drops; a kept one becomes a task box with ◌.
- * Nothing runs here: a task runs when the person runs it.
- */
-export function planPrompt(section: string, note: string): string {
-  return [
-    `/plan on the doc's map: propose the tasks that get "${section}" done.${note ? ` The person adds: ${note}` : ""}`,
-    "",
-    "Offer them with anur_offer_options, `several: true` and no heading, in the order they'd be done. Each is one task: a short title that starts with a verb and names the tool it's done in when there is one (Gmail, Google Calendar, Figma, Linear, GitHub, Slack, Notion, Google Docs and so on), as in \"Email Arjun the beta link\" or \"Mock the onboarding screens in Figma\"; and a line or two of text on what it does, what it needs and what it waits on. Plan from what the section and the doc already say; don't invent people or dates they don't name. Three to eight tasks, each one sitting's work.",
-    "",
-    "Don't do any of them, and don't edit the doc: the person keeps the tasks they want, each becomes a task on the map, and a task runs only when they run it. Keep your reply to a sentence or two; the tasks carry the plan. Don't rename this chat: on the map, its name is /plan.",
-  ].join("\n");
-}
-
-/**
- * Asked from the map, as /deeper (smart map 31.5): its answers come back as
- * options the person keeps or drops, each kept one a short subsection under
- * the box it was asked on.
- */
-export function askPrompt(question: string): string {
-  return [
-    question,
-    "",
-    "The person asked this on the doc's map, as a question under this section. Answer it by offering the answers with anur_offer_options, `several: true` and no heading: each a title of a few words and a line or two of text. The person keeps any of them, each as its own short subsection under this section, and drops the rest. Keep your reply to a sentence or two; the options carry the answer. Don't rename this chat: on the map, its name is the question as asked.",
-  ].join("\n");
-}
+export { askPrompt, planPrompt } from "@anur/core";
 
 export class Threads {
   private readonly live = new Map<string, Live>();
@@ -3258,15 +3240,7 @@ export class Threads {
       if (reported) {
         const before = this.beforeRun.get(thread) ?? null;
         this.beforeRun.delete(thread);
-        const next: SectionStatus | null =
-          reported.kind === "done"
-            ? "done"
-            : reported.kind === "blocked"
-              ? "blocked"
-              : reported.kind === "nothing"
-                ? before
-                : "in_progress";
-        await this.setRunStatus(rel, text, begun.section, next);
+        await this.setRunStatus(rel, text, begun.section, statusAfterRun(reported.kind, before));
         return;
       }
       if (phase === "end") {
