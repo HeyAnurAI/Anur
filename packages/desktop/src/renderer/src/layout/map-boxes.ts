@@ -13,16 +13,14 @@ import {
   type MapNode,
   type SectionTree,
 } from "@anur/core";
-import type { PreviewView, ThreadItem, ThreadView } from "../../../shared/ipc-contract.ts";
+import type { PreviewView, ThreadView } from "../../../shared/ipc-contract.ts";
 
-type ProposedStep = Extract<ThreadItem, { kind: "proposed-action" }>;
 import type { BoxStatus } from "./box-status.ts";
 import { taskService } from "../icons/services/index.tsx";
 import { changeSummary } from "./change-summary.ts";
 import { offsetsOf } from "./map-moves.ts";
 import { lineY } from "./map-lines.ts";
 import { sidesSeen, withNames } from "./map-sides.ts";
-import { actionWaits } from "../regions/action-waits.ts";
 import type { Marks } from "./marks.tsx";
 
 /** Who set an option aside, and when, for its fold's card (31.2): "Dropped by you, 3 Dec". */
@@ -40,7 +38,7 @@ export function foldNote(
 export type Pos = { x: number; y: number };
 export type Box = {
   id: string;
-  kind: "section" | "thread" | "option" | "edit" | "link" | "action";
+  kind: "section" | "thread" | "option" | "edit" | "link";
   /** A link from this section to another doc's section (8.6). */
   link?: { doc: string | null; heading: string | null; written: string };
   index: number;
@@ -57,24 +55,6 @@ export type Box = {
   several?: boolean;
   /** A part the person skipped, shown when its fold is open. */
   skipped?: boolean;
-  /**
-   * An action (Mock 10): a Build or Check thread, or one a thread proposed
-   * and hasn't run. Its state, a few words, and the thread behind it.
-   */
-  act?: {
-    state: ActionState;
-    tag: "BUILD" | "CHECK";
-    detail: string;
-    ask: { request: string; option: string } | null;
-    /** For a planned one: the thread that proposed it, and its ID. */
-    proposal?: { thread: string; action: string };
-    /** For a planned one: what it will do, shown on hover. */
-    what?: string;
-    /** For a planned one that can't run yet: why (30.26). */
-    waits?: string | null;
-  };
-  /** A step's place in its section's plan, from 1. */
-  step?: number;
   /** A section's latest Execute or Fact-check, shown as one mark on its box. */
   run?: {
     state: ActionState;
@@ -330,68 +310,12 @@ export function mapBoxes({
       const source = here.find((x) => x.id === from);
       return source ? 1 + depth(source, new Set([...seen, t.id])) : 0;
     };
-    // Steps a thread proposed for this section, numbered, each its own box: Execute
-    // on one runs it, Execute on the section runs them in order.
-    const stepRuns = new Set<string>();
-    let step = 0;
-    // Numbered in the order they were proposed: the oldest thread's first.
-    const byAge = [...threads].sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
-    /** Steps taken off the map: folded under one chip, faded when it's open. */
-    const off: [ThreadView, ProposedStep][] = [];
-    const stepBox = (t: ThreadView, it: ProposedStep, parent: string, n?: number) => {
-      const ran = it.run ? threads.find((x) => x.id === it.run) : undefined;
-      const aid = `a:${it.id}`;
-      nodes.push({ id: aid, parent, w: 150, h: TEXT_H });
-      info.set(aid, {
-        id: aid,
-        kind: "action",
-        index: s.index,
-        thread: ran ?? t,
-        ...(n ? { step: n } : { skipped: true }),
-        heading: it.title,
-        parent,
-        act: {
-          // Run but its thread not loaded yet: under way.
-          state: ran?.action?.state ?? (it.run ? "running" : "planned"),
-          tag: "BUILD",
-          detail: ran?.action?.detail ?? it.what,
-          ask: ran?.action?.ask ?? null,
-          proposal: { thread: t.id, action: it.id },
-          what: it.what,
-          waits: it.run ? null : actionWaits(threads, t, it.id),
-        },
-      });
-    };
-    for (const t of byAge)
-      for (const it of t.items) {
-        if (it.kind !== "proposed-action") continue;
-        const on = it.path ?? t.path;
-        if (!on || !samePath(on, s.path)) continue;
-        if (it.run) stepRuns.add(it.run);
-        if (it.skipped) off.push([t, it]);
-        else stepBox(t, it, id, (step += 1));
-      }
-    if (off.length > 0) {
-      const fid = `k:steps:${id}`;
-      const label = `${String(off.length)} removed`;
-      const open = unfolded.has(fid);
-      nodes.push({ id: fid, parent: id, ...boxSize(label, "") });
-      info.set(fid, {
-        id: fid,
-        kind: "action",
-        index: s.index,
-        fold: { open, count: off.length },
-        heading: label,
-        parent: id,
-      });
-      if (open) for (const [t, it] of off) stepBox(t, it, fid);
-    }
     // The section's own Execute and Fact-check: the latest shows as one mark on its box.
     let run: ThreadView | undefined;
     for (const t of [...here].sort((a, b) => depth(a) - depth(b))) {
       const tid = `t:${t.id}`;
       if (t.purpose && t.action) {
-        if (!stepRuns.has(t.id)) run = t;
+        run = t;
         continue;
       }
       const from = t.branchedFrom?.thread;
@@ -866,16 +790,6 @@ export function mapBoxes({
       const n = marksRoom(raw);
       const i = info.get(n.id);
       // An option is text on a dashed line too: its reason shows on hover.
-      // A step too, numbered, with room for its state's mark.
-      if (i?.kind === "action" && i.act) {
-        i.textual = true;
-        return {
-          ...n,
-          w: textWidth(i.step ? `${String(i.step)}. ${i.heading}` : i.heading, 0) + 22,
-          h: TEXT_H,
-          line: TEXT_LINE,
-        };
-      }
       if (i?.kind === "option" && i.option && !i.fold) {
         i.textual = true;
         // Being explored: a spinner before its name takes room too.

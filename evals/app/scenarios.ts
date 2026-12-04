@@ -465,102 +465,59 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     name: "plans",
-    about: "Three planned steps run by Execute on their box, then a skipped one stays off the run",
+    about:
+      "Work a chat proposes for later shows as faint tasks with ◌, never numbered steps; kept, Execute on their box runs them in turn (smart map 31.12)",
     async run(s, check) {
       await s.newThread("Launch steps");
       await s.ask(
-        "Turn these launch steps into three actions I can run: draft the beta email, write the FAQ, and draft the two community posts, each as a note in this folder, not in Gmail or any other service. Don't do them yet.",
+        "Turn these launch steps into three pieces of work I can run later: draft the beta email, write the FAQ, and draft the two community posts, each as a note in this folder, not in Gmail or any other service. Don't do them yet.",
       );
-      const planned = await s.steps();
+      const tasks = await s.tasks();
+      check("faint", tasks.length === 3, "Three faint tasks, each with ◌", tasks);
       check(
-        "planned",
-        planned.length === 3 && planned.every((p, i) => p.startsWith(`${String(i + 1)}. `)),
-        "Three numbered steps show under the box",
-        planned,
+        "no-steps",
+        (await s.win.locator(".map-step").count()) === 0 && tasks.every((t) => !/^\d+\. /.test(t)),
+        "No numbered steps on the map",
+      );
+      check(
+        "one-line",
+        /3 tasks on the map/.test(await s.think()),
+        "The chat names them in one line",
+      );
+      for (const name of tasks) {
+        await s.win.evaluate((n) => {
+          const e = [...document.querySelectorAll(".map-option")].find(
+            (x) => x.querySelector(".map-box-name")?.textContent === n,
+          );
+          [...(e?.querySelectorAll<HTMLElement>(".map-act") ?? [])]
+            .find((b) => b.textContent === "Keep")
+            ?.click();
+        }, name);
+        await s.win.waitForTimeout(1500);
+      }
+      const kept = await s.file();
+      check(
+        "kept",
+        tasks.every((t) => kept.includes(`${t} ◌`)),
+        "Each kept one is a task with ◌ under the box",
+        kept,
       );
       const docsBefore = (await s.docs()).length;
-      await s.press("Launch steps", "Execute");
-      await s.shot("running");
-      const running = await s.win.evaluate(() =>
-        [...document.querySelectorAll(".map-step .map-action-waits")].map((e) => e.textContent),
-      );
-      check("next", running.length === 2, "The two after the first say Next", running);
+      await s.select("Launch steps");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
       await s.idle();
       await s.shot("ran");
+      const after = await s.file();
       check(
         "all-done",
-        (await s.steps()).filter((p) => p.endsWith("· done")).length === 3,
+        tasks.every((t) => after.includes(`${t} ✅`)),
         "Execute on the box runs all three in turn",
-        await s.steps(),
+        after,
       );
       const made = (await s.docs()).length - docsBefore;
-      check("docs", made === 3, "Each step makes its doc beside the plan", await s.docs());
-      // How a ran step and its box look hovered.
-      await s.win.mouse.move(5, 5);
-      await s.win.locator(".map-step").first().hover();
-      await s.win.waitForTimeout(1200);
-      await s.shot("hover-step");
-      // Its line's two kinds of link: the note it made, and its chat.
-      const note = await s.win.evaluate(
-        () =>
-          document.querySelector(".map-peek-run .link.made")?.textContent.replace("↗", "").trim() ??
-          "",
-      );
-      await s.win.locator(".map-peek-run .link.made").first().click();
-      await s.win.waitForTimeout(1500);
-      const tabs = await s.win.evaluate(() =>
-        [...document.querySelectorAll(".tab-title")].map((e) => e.textContent.trim()),
-      );
-      check("opens-made", tabs.includes(note), "The note's link opens that note", { note, tabs });
-      // The note may open in the plan's own tab: open the plan again.
-      await s.win.evaluate(() => {
-        window.dispatchEvent(
-          new CustomEvent("anur:open-path", { detail: { path: "Launch Plan.md" } }),
-        );
-      });
-      await s.win.waitForTimeout(2000);
-      await s.win.mouse.move(5, 5);
-      await s.win.locator(".map-step").first().hover();
-      await s.win.waitForTimeout(1200);
-      await s.win.locator(".map-peek-run .link").first().click();
-      await s.win.waitForTimeout(1500);
-      const title = await s.win.evaluate(
-        () => document.querySelector("aside.right-sidebar .think-title")?.textContent ?? "",
-      );
-      check("opens-chat", /^Execute/.test(title), "Its first words open its chat", title);
-      await s.win.mouse.move(5, 5);
-      await s.win.locator(".map-box", { hasText: "Launch steps" }).first().hover();
-      await s.win.waitForTimeout(1200);
-      await s.shot("hover-box");
-      check(
-        "status-done",
-        (await s.win.locator(".map-box.is-done", { hasText: "Launch steps" }).count()) > 0,
-        "The box's own status turns Done once its steps are done",
-      );
-      await s.newThread("Launch steps");
-      await s.ask(
-        "Plan two more actions here: a launch-day checklist note and a thank-you email draft for beta flats, each as a note in this folder, not in Gmail or any other service. Don't do them yet.",
-      );
-      const skipped = await s.press("thank-you", "Skip");
-      check("skip", skipped, "A step can be skipped from the map");
-      const builds = (await s.threads()).filter((t) => t.purpose === "build").length;
-      await s.press("Launch steps", "Execute");
-      await s.idle();
-      await s.shot("built");
-      const after = (await s.threads()).filter((t) => t.purpose === "build");
-      check(
-        "only-kept",
-        after.length === builds + 1,
-        "Execute runs only the step left, no free-form Build",
-        after.map((t) => t.title),
-      );
-      check(
-        "quiet",
-        (await s.steps()).every((p) => p.endsWith("· done")) &&
-          !(await s.steps()).some((p) => /thank/i.test(p)),
-        "Every step left is done; the skipped one is off the map",
-        await s.steps(),
-      );
+      check("docs", made === 3, "Each task makes its doc beside the plan", await s.docs());
     },
   },
   {
@@ -653,9 +610,9 @@ export const SCENARIOS: readonly Scenario[] = [
       await s.shot("lane");
       check(
         "lane-room",
-        (await s.steps()).length > 0 && (await s.overlaps()).length === 0,
-        "Steps under a section with cards beside it make room too",
-        { steps: await s.steps(), overlaps: await s.overlaps() },
+        (await s.tasks()).length > 0 && (await s.overlaps()).length === 0,
+        "Faint tasks under a section with cards beside it make room too",
+        { tasks: await s.tasks(), overlaps: await s.overlaps() },
       );
     },
   },

@@ -533,23 +533,19 @@ export class Session {
     );
   }
 
-  /** The map's steps, as "1. Draft the email · planned". */
-  steps(): Promise<string[]> {
+  /** The faint tasks on the map, by name: what /plan and a chat's proposed work offer (31.12). */
+  tasks(): Promise<string[]> {
     return this.win.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>(".map-step")].map((p) => {
-        const state =
-          ["planned", "running", "needs", "done", "failed", "stopped"].find((c) =>
-            p.classList.contains(c),
-          ) ?? "";
-        return `${p.querySelector(".map-box-name")?.textContent.trim() ?? ""} · ${state}`;
-      }),
+      [...document.querySelectorAll<HTMLElement>(".map-option")]
+        .filter((e) => e.querySelector(".map-mark.status"))
+        .map((e) => e.querySelector(".map-box-name")?.textContent.trim() ?? ""),
     );
   }
 
-  /** Hover a box or a step and press one of its buttons (Execute, Skip, Fact-check). */
+  /** Hover a box or a faint line and press one of its buttons (Keep, Drop, Execute). */
   async press(box: string | RegExp, button: string, nth = 0): Promise<boolean> {
     await this.win.mouse.move(5, 5);
-    const el = this.win.locator(".map-box, .map-step", { hasText: box }).nth(nth);
+    const el = this.win.locator(".map-box, .map-option", { hasText: box }).nth(nth);
     if ((await el.count()) === 0) return false;
     await el.hover();
     await this.win.waitForTimeout(400);

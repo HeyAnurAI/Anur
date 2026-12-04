@@ -82,14 +82,13 @@ import { useMapStyle } from "./map-style-pref.ts";
 import { loadMapKeys, saveMapKeys, useMapKeys } from "./map-keys-pref.ts";
 import "../editor/drawings/assets.ts";
 import { EditorView } from "@codemirror/view";
-import { asOneStep, changeMap, chatDid, type MapStep } from "../editor/map-history.ts";
+import { asOneStep, changeMap, type MapStep } from "../editor/map-history.ts";
 import { SectionEditor } from "../editor/section-editor.tsx";
 import { webAddress, type ClickedLink } from "../editor/link-click.ts";
 import { appendToSection, sectionNow } from "../editor/section-range.ts";
 import { LinkDialog, LinkMark } from "./BoxLink.tsx";
 import { Markdown, bodyOf } from "./Markdown.tsx";
 import { EXECUTE_TIP, FACT_TIP, PURPOSE, ThreadName } from "./ThreadList.tsx";
-import { runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
 import { startupMark } from "../startup.ts";
 import { when } from "./thread-time.ts";
 import { track } from "../usage.ts";
@@ -572,7 +571,6 @@ export function MapView({
   /** The thread box last clicked: Delete or Backspace deletes that thread, as Think's Delete does. */
   const picked = useRef<string | null>(null);
   /** The step last clicked, while its section stays selected: Delete or Backspace takes it off the map. */
-  const pickedStep = useRef<{ id: string; section: number } | null>(null);
   /** A faint option clicked: `/` acts on it, not on the box its chat hangs from. */
   const [optPick, setOptPick] = useState<string | null>(null);
   const [previews, setPreviews] = useState<PreviewView[]>([]);
@@ -645,14 +643,13 @@ export function MapView({
     const skeleton = mapSkeleton(
       boxes.map((b) => ({
         id: b.id,
-        // In a sketch an action draws as a section-like box, its state in its second line.
-        kind: b.kind === "action" ? "section" : b.kind,
+        kind: b.kind,
         x: b.x,
         y: b.y,
         w: b.w,
         h: b.h,
         heading: b.kind === "link" ? `→ ${b.heading}` : b.heading,
-        sub: b.act ? `${b.act.tag} · ${ACTION_STATE[b.act.state]}` : b.sub,
+        sub: b.sub,
         parent: b.parent,
       })),
       [],
@@ -1553,36 +1550,6 @@ export function MapView({
     ownMoveUntil.current = Date.now() + 800;
     onRedo();
   };
-  /** A step off the map, or back on: its chat and what it did stay; ⌘Z takes it back. */
-  const stepOff = (b: Box, off: boolean) => {
-    const p = b.act?.proposal;
-    if (!p || !writable) return;
-    if (off && (b.act?.state === "running" || b.act?.state === "needs")) {
-      setNote("Stop this step first, then remove it.");
-      return;
-    }
-    noteAction(off ? "Remove step" : "Put step back");
-    const act = {
-      type: "step-off" as const,
-      thread: p.thread,
-      path: docPath,
-      action: p.action,
-      off,
-    };
-    // In the page's history for ⌘Z; the first doing is made here.
-    page()?.dispatch({ effects: chatDid(act) });
-    void anur.call("thread:skip-option", {
-      thread: p.thread,
-      path: docPath,
-      text: docText(),
-      option: p.action,
-      skip: off,
-    });
-    if (off) {
-      pickedStep.current = null;
-      setNote(`Removed “${b.heading}” from the map. ${MOD}Z brings it back.`);
-    }
-  };
   /** A chat deleted, asked first: its messages and proposed edits go for good. */
   const deleteChat = (thread: ThreadView) => {
     if (
@@ -1597,37 +1564,10 @@ export function MapView({
         return;
       }
       picked.current = null;
-      pickedStep.current = null;
       setThreads((ts) => ts.filter((t) => t.id !== thread.id));
       window.dispatchEvent(
         new CustomEvent("anur:thread-deleted", { detail: { thread: thread.id } }),
       );
-    });
-  };
-  /** A step's right-click menu: open its chat, take it off the map, or delete the chat. */
-  const stepMenu = (b: Box) => {
-    const thread = b.thread;
-    if (!thread) return;
-    const items = [
-      { id: "open", label: "Open chat" },
-      ...(writable
-        ? [
-            { separator: true as const },
-            b.skipped
-              ? { id: "back", label: "Put back on map" }
-              : { id: "off", label: "Remove from map", key: "Backspace" },
-            { id: "delete", label: "Delete chat…" },
-          ]
-        : []),
-    ];
-    void anur.call("menu:popup", { items }).then(({ id }) => {
-      if (id === "open")
-        window.dispatchEvent(
-          new CustomEvent("anur:open-thread", { detail: { thread: thread.id } }),
-        );
-      else if (id === "off" || id === "back") stepOff(b, id === "off");
-      else if (id === "delete") deleteChat(thread);
-      host.current?.focus();
     });
   };
 
@@ -1685,7 +1625,6 @@ export function MapView({
       const one = hit.length === 1 ? boxes.find((b) => b.id === hit[0]) : undefined;
       if (far && one) {
         picked.current = null;
-        pickedStep.current = null;
         clickedAt.current = Date.now();
         onSelect(one.index);
       }
@@ -1829,8 +1768,7 @@ export function MapView({
       menuOr(() => {
         openBoxMenu(b);
       });
-    } else if (spec.menu === "step") stepMenu(b);
-    else
+    } else
       void anur
         .call("menu:popup", {
           items: spec.commands.map((r) => ({ id: r, label: COMMAND[r].name })),
@@ -1881,7 +1819,6 @@ export function MapView({
     // ⌘-click a section: its chats, in the panel beside the map (its card where there's none), never a drag.
     if (e.metaKey && b.kind === "section") {
       picked.current = null;
-      pickedStep.current = null;
       if (group.size) setGroup(new Set());
       onSelect(b.index);
       const ask = { handled: false };
@@ -1893,7 +1830,6 @@ export function MapView({
     // first are picked, as in Finder; never a drag. Never the title, as with the selection box.
     if (e.shiftKey && b.kind === "section" && b.parent !== null) {
       picked.current = null;
-      pickedStep.current = null;
       closeCard();
       setToolsOn(null);
       const was = laid.find((o) => o.index === selected && o.kind === "section");
@@ -1918,10 +1854,7 @@ export function MapView({
         );
       return;
     }
-    if (
-      (b.kind === "thread" || b.kind === "option" || b.kind === "edit" || b.kind === "action") &&
-      b.thread
-    ) {
+    if ((b.kind === "thread" || b.kind === "option" || b.kind === "edit") && b.thread) {
       const thread = b.thread;
       const open = () => {
         picked.current = b.kind === "thread" ? thread.id : null;
@@ -1931,26 +1864,18 @@ export function MapView({
           ? tree.sections.find((x) => samePath(x.path, thread.path ?? []))?.index
           : undefined;
         onSelect(own ?? b.index);
-        pickedStep.current = b.kind === "action" ? { id: b.id, section: own ?? b.index } : null;
         window.dispatchEvent(
           new CustomEvent("anur:open-thread", { detail: { thread: thread.id } }),
         );
-        // An option or a step: its card in the thread, once the thread has drawn.
+        // An option: its card in the thread, once the thread has drawn.
         const option = b.kind === "option" ? b.option?.id : undefined;
-        const action = b.kind === "action" ? b.act?.proposal?.action : undefined;
-        if (option || action)
+        if (option)
           window.setTimeout(() => {
-            window.dispatchEvent(
-              new CustomEvent("anur:show-option", { detail: option ? { option } : { action } }),
-            );
+            window.dispatchEvent(new CustomEvent("anur:show-option", { detail: { option } }));
           }, 250);
       };
-      // An action stays in its lane; a choice, a thread or an edit can be dragged
-      // anywhere (30.35), and a click that doesn't move opens its thread.
-      if (b.kind === "action") {
-        open();
-        return;
-      }
+      // A choice, a thread or an edit can be dragged anywhere (30.35), and a click
+      // that doesn't move opens its thread.
       const z = view?.z ?? 1;
       // In the map's own units, so a scroll mid-drag keeps the box under the pointer.
       const grab = toWorld(e.clientX, e.clientY);
@@ -2001,7 +1926,6 @@ export function MapView({
       return;
     }
     picked.current = null;
-    pickedStep.current = null;
     // One of several picked together: they all move with it. Any other box lets go of them.
     const many =
       writable && group.size > 1 && group.has(b.id) ? tops(laid, group) : ([] as typeof laid);
@@ -2624,16 +2548,7 @@ export function MapView({
         ? `Runs its task still to do: “${first.heading}”`
         : `Runs its ${String(waiting.length)} tasks still to do, in order, from “${first.heading}”`;
     }
-    const steps = boxes
-      .filter(
-        (x) => x.kind === "action" && x.index === b.index && x.act?.state === "planned" && x.step,
-      )
-      .sort((x, y) => (x.step ?? 0) - (y.step ?? 0));
-    const first = steps[0];
-    if (!first) return EXECUTE_TIP;
-    return steps.length === 1
-      ? `Runs its planned step: “${first.heading}”`
-      : `Runs its ${String(steps.length)} planned steps, from “${first.heading}”`;
+    return EXECUTE_TIP;
   };
   /** Merge conflicts in the doc, from a sync: each shown on the boxes whose own text it's in. */
   const clashes = useMemo(() => conflictsIn(docText()), [tree, docText]);
@@ -2902,16 +2817,6 @@ export function MapView({
         host.current?.focus();
       }
       return;
-    }
-    // A step just clicked, its section still the selected one: off the map, its chat kept.
-    const step = pickedStep.current;
-    if ((e.key === "Backspace" || e.key === "Delete") && step && step.section === selected) {
-      const b = byId.get(step.id);
-      if (b?.act) {
-        e.preventDefault();
-        stepOff(b, true);
-        return;
-      }
     }
     // Backspace or Delete: a section goes with everything under it, as in XMind; ⌘Z brings it back.
     if ((e.key === "Backspace" || e.key === "Delete") && picked.current) {
@@ -3248,15 +3153,11 @@ export function MapView({
               type="button"
               className={`map-fold${b.fold.open ? " open" : ""}`}
               title={
-                b.kind === "action"
-                  ? b.fold.open
-                    ? "Fold the steps taken off the map"
-                    : "Steps taken off the map: open to put one back"
-                  : b.fold.items?.length
-                    ? undefined
-                    : b.fold.open
-                      ? "Fold the options not picked"
-                      : "The options not picked: open to explore one or switch to it"
+                b.fold.items?.length
+                  ? undefined
+                  : b.fold.open
+                    ? "Fold the options not picked"
+                    : "The options not picked: open to explore one or switch to it"
               }
               // What's folded, and why, on hover (31.2).
               data-peek={b.kind === "option" && b.fold.items?.length ? b.id : undefined}
@@ -3281,58 +3182,6 @@ export function MapView({
                 <ChevronDownIcon />
               </span>
             </button>
-          ) : b.kind === "action" && b.act && b.thread ? (
-            <div
-              key={b.id}
-              role="button"
-              tabIndex={-1}
-              className={
-                `map-option textual map-step ${b.act.state}` +
-                (b.skipped ? " removed" : "") +
-                (b.side === -1 ? " left" : "") +
-                (barBeside(b) ? " beside" : "") +
-                (focusBox === b.id ? " selected" : "") +
-                (find ? " find-dim" : "")
-              }
-              data-peek={b.id}
-              style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
-              onPointerDown={(e) => {
-                onBoxDown(e, b);
-              }}
-              onContextMenu={(e) => {
-                onItemMenu(e, b);
-              }}
-            >
-              <div className="map-box-head">
-                <span className="map-box-name">
-                  {b.step ? `${String(b.step)}. ${b.heading}` : b.heading}
-                </span>
-                {b.act.state === "planned" ? null : b.act.state === "needs" ? (
-                  <RunMark state="needs" title={ACTION_STATE.needs} />
-                ) : (
-                  // The status a box would show for the same: one set of icons on the map.
-                  <span className="map-step-status" title={ACTION_STATE[b.act.state]}>
-                    <StatusIcon status={STEP_STATUS[b.act.state]} />
-                  </span>
-                )}
-              </div>
-              {writable && b.skipped ? (
-                <MapActs
-                  place={placeOf(b)}
-                  acts={[
-                    {
-                      label: "Put back",
-                      title: "Back on the map",
-                      run: () => {
-                        stepOff(b, false);
-                      },
-                    },
-                  ]}
-                />
-              ) : writable ? (
-                <StepActs b={b} docPath={docPath} docText={docText} place={placeOf(b)} />
-              ) : null}
-            </div>
           ) : (b.kind === "option" || b.kind === "edit") && b.option ? (
             <div
               key={b.id}
@@ -4394,23 +4243,6 @@ export function MapView({
         />
       ) : null}
       {(() => {
-        // A step: what it will do; once run, one line of what it made (the rest is in its chat).
-        const act = peek ? byId.get(peek) : undefined;
-        if (act?.kind === "action" && act.act && act.thread && !drag && !carry && !linking) {
-          const ran = act.act.state !== "planned";
-          return (
-            <MapCard at={cardAt(act)} name={act.heading} label={act.heading}>
-              {ran ? (
-                <RunLine
-                  run={{ state: act.act.state, purpose: "build", thread: act.thread, issues: 0 }}
-                  again={null}
-                />
-              ) : act.act.what ? (
-                <Markdown text={act.act.what} />
-              ) : null}
-            </MapCard>
-          );
-        }
         // A fold of options set aside (31.2): each one's name, why, and who set it aside when.
         const folded = peek ? byId.get(peek) : undefined;
         if (folded?.fold?.items?.length && !drag && !carry && !linking) {
@@ -4533,7 +4365,6 @@ export function MapView({
         const keys = [
           { cls: "section", label: "Section", on: true },
           { cls: "choice", label: "Choice · proposed", on: has("option") || has("edit") },
-          { cls: "step", label: "Step · proposed", on: has("action") },
           {
             cls: "thread",
             label: "Chat",
@@ -4541,7 +4372,7 @@ export function MapView({
           },
         ].filter((k) => k.on);
         // The legend shows only when turned on from ⋯ (30.44); the first hint still shows.
-        if (!has("thread") && !has("action") && !boxes.some((b) => b.chats?.length))
+        if (!has("thread") && !boxes.some((b) => b.chats?.length))
           return (
             <div className="map-legend map-hint">
               Ask about a box and its chat appears here, under it.
@@ -4956,92 +4787,7 @@ function runSays(run: NonNullable<Box["run"]>): string {
   return `${what} · ${ACTION_STATE[run.state]}`;
 }
 
-/** A step's buttons on hover: Execute and Skip while planned; Stop, Approve or Retry once run. */
-function StepActs({
-  b,
-  docPath,
-  docText,
-  place,
-}: {
-  b: Box;
-  docPath: string;
-  docText: () => string;
-  place: PopPlace;
-}) {
-  const queue = usePlanQueue();
-  const act = b.act;
-  const proposal = act?.proposal;
-  if (!act || !b.thread || act.state === "done") return null;
-  if (act.state !== "planned")
-    return (
-      <MapPopover place={place} kind="map-acts" role="group">
-        <ActionControl act={act} thread={b.thread} docPath={docPath} docText={docText} />
-      </MapPopover>
-    );
-  const now = proposal ? stepNow(queue, proposal, act.waits ?? null) : null;
-  if (now?.kind === "next")
-    return (
-      <MapPopover place={place} kind="map-acts" role="group">
-        <span className="map-action-waits" title="Runs when the one before is done">
-          Next
-        </span>
-      </MapPopover>
-    );
-  const skip = () => {
-    if (!proposal) return;
-    void anur.call("thread:skip-option", {
-      thread: proposal.thread,
-      path: docPath,
-      text: docText(),
-      option: proposal.action,
-      skip: true,
-    });
-  };
-  // Can't run yet (a pick to make first): it says why, and can still be skipped.
-  if (now?.kind === "waits")
-    return (
-      <MapPopover place={place} kind="map-acts" role="group">
-        <span className="map-action-waits" title={now.why}>
-          Waits
-        </span>
-        <button
-          type="button"
-          className="map-act"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-          }}
-          onClick={(e) => {
-            e.stopPropagation();
-            skip();
-          }}
-        >
-          Skip
-        </button>
-      </MapPopover>
-    );
-  return (
-    <MapActs
-      place={place}
-      acts={[
-        {
-          label: PURPOSE.build,
-          title: act.what ?? "",
-          primary: true,
-          run: () => {
-            if (proposal) runStep(proposal);
-          },
-        },
-        {
-          label: "Skip",
-          title: "Take it off the plan",
-          run: skip,
-        },
-      ]}
-    />
-  );
-}
-
-const ACTION_STATE: Record<NonNullable<Box["act"]>["state"], string> = {
+const ACTION_STATE: Record<ActionState, string> = {
   planned: "Planned",
   running: "Running",
   needs: "Needs you",
@@ -5049,74 +4795,6 @@ const ACTION_STATE: Record<NonNullable<Box["act"]>["state"], string> = {
   failed: "Failed",
   stopped: "Stopped",
 };
-
-/**
- * An action box's one control (Mock 10). A done action only opens: running it
- * again could send or file things twice, so that's in its thread, asked first.
- */
-function ActionControl({
-  act,
-  thread,
-  docPath,
-  docText,
-}: {
-  act: NonNullable<Box["act"]>;
-  thread: ThreadView;
-  docPath: string;
-  docText: () => string;
-}) {
-  const say = (message: string) => {
-    void anur.call("thread:send", { thread: thread.id, path: docPath, text: docText(), message });
-  };
-  const button = (label: string, run: () => void, primary = false) => (
-    <button
-      type="button"
-      className={`map-action-go${primary ? " primary" : ""}`}
-      onPointerDown={(e) => {
-        e.stopPropagation();
-      }}
-      onClick={(e) => {
-        e.stopPropagation();
-        run();
-      }}
-    >
-      {label}
-    </button>
-  );
-  switch (act.state) {
-    case "running":
-      return button("■ Stop", () => {
-        void anur.call("thread:stop", { thread: thread.id });
-      });
-    case "needs":
-      return act.ask
-        ? button(
-            "Approve",
-            () => {
-              const ask = act.ask;
-              if (ask)
-                void anur.call("thread:permission", { request: ask.request, option: ask.option });
-            },
-            true,
-          )
-        : null;
-    case "failed":
-      return button("↻ Retry", () => {
-        say(
-          "That failed. Go on from the step that failed; don't redo anything that already worked, such as drafts, issues or messages already made.",
-        );
-      });
-    case "stopped":
-      return button("▶ Resume", () => {
-        say(
-          "Carry on from where you stopped; don't redo anything already done, such as drafts, issues or messages already made.",
-        );
-      });
-    default:
-      // Done: no control. Clicking the box opens its thread; running again is there, asked first.
-      return null;
-  }
-}
 
 /** What Use does with a choice, said before it's pressed (the PM review, 2026-11-19). */
 function useSays(b: Box): string {

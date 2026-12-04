@@ -227,7 +227,6 @@ const OPENS_CHAT = [
   "anur:map-section-action",
   "anur:map-ask",
   "anur:open-thread",
-  "anur:run-action",
   "anur:map-new-thread",
 ];
 
