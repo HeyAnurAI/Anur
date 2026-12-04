@@ -259,10 +259,17 @@ export function installBridge(
   const sent = new Map<string, string>();
   for (const v of session.views()) sent.set(v.id, JSON.stringify(v));
   let promptsWere = session.get().prompts;
+  let choicesWere = JSON.stringify(session.newChoices());
   session.subscribe(() => {
     if (was !== ready()) {
       was = ready();
       emit("agents:changed", {});
+    }
+    // Claude Code's own models and mode, once Anur Connect names them.
+    const choices = session.newChoices();
+    if (JSON.stringify(choices) !== choicesWere) {
+      choicesWere = JSON.stringify(choices);
+      emit("agent:options", { agent: "claude-code", options: choices });
     }
     const views = session.views();
     for (const v of views) {

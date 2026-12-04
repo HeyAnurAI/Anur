@@ -4113,6 +4113,25 @@ export function MapView({
                         }}
                       />
                     ) : null}
+                    {(() => {
+                      // A chat working on it with nothing on the map yet, such as a /plan
+                      // still thinking: the same spinner a run shows, opening that chat.
+                      const working = b.run && runMark(b.run) ? null : b.chats?.find((t) => t.busy);
+                      return working ? (
+                        <RunMark
+                          state="running"
+                          title={`${working.title}: working`}
+                          onOpen={() => {
+                            clickedAt.current = Date.now();
+                            window.dispatchEvent(
+                              new CustomEvent("anur:open-thread", {
+                                detail: { thread: working.id },
+                              }),
+                            );
+                          }}
+                        />
+                      ) : null;
+                    })()}
                     {markPick?.id === b.id ? (
                       <div
                         className={`map-mark-pick${markUp ? " up" : ""}`}

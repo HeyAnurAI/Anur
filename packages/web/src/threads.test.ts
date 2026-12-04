@@ -204,3 +204,28 @@ describe("a page closed mid-turn", () => {
     expect(t.items[1]).toMatchObject({ status: "failed" });
   });
 });
+
+describe("the Ask box's menus (32.5)", () => {
+  const agent = {
+    id: "claude-code",
+    name: "Claude Code",
+    state: "ready" as const,
+    install: "https://claude.com/claude-code",
+    mode: "auto" as const,
+    models: [
+      { value: "default", name: "Default (recommended)", description: "Opus 5.5" },
+      { value: "opus", name: "Opus 5.5", description: "Complex tasks" },
+    ],
+  };
+  it("names Claude Code's own models, and falls back to its default for one it dropped", async () => {
+    const { choicesOf } = await import("./session.ts");
+    const [model] = choicesOf({ mode: "default", model: "haiku" }, agent);
+    expect(model?.choices.map((c) => c.name)).toEqual(["Default (recommended)", "Opus 5.5"]);
+    expect(model?.current).toBe("default");
+  });
+  it("keeps the short list for an older Anur Connect that names none", async () => {
+    const { choicesOf } = await import("./session.ts");
+    const [model] = choicesOf({ mode: "default", model: null }, null);
+    expect(model?.choices.map((c) => c.value)).toEqual(["default", "opus", "sonnet", "haiku"]);
+  });
+});

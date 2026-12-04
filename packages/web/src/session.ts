@@ -26,6 +26,7 @@ import { EditorView } from "@codemirror/view";
 import { changesFor, FILE, fitsInBox } from "./agent-changes.ts";
 import { nextBoxes, TITLE_ID, type Kept } from "./box-ids.ts";
 import { connectHelper, readyAgent, type Link } from "./connection.ts";
+import type { AgentInfo } from "@anur/helper/protocol";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
 import { explorePrompt, findOption, optionsItem, viewOf, waitsOnOption } from "./threads.ts";
@@ -78,6 +79,7 @@ export type Shown = {
 };
 
 type Picks = { mode: Mode; model: string | null };
+/** Before Anur Connect names Claude Code's own models, from an older one. */
 const MODEL_CHOICES = [
   { value: "default", name: "Default", description: "The model your Claude Code uses" },
   { value: "opus", name: "Opus", description: "For complex work and everyday tasks" },
@@ -96,15 +98,17 @@ const MODE_CHOICES: { value: Mode; name: string; description: string }[] = [
   },
 ];
 
-function lastPicks(): Picks {
+/** What was picked last in this browser; before any pick, the mode Claude Code starts in by its own settings. */
+function lastPicks(agent: AgentInfo | null): Picks {
+  const own = agent?.mode ?? "default";
   try {
     const kept = JSON.parse(localStorage.getItem(PICKS) ?? "null") as Partial<Picks> | null;
     return {
-      mode: MODES.find((m) => m === kept?.mode) ?? "default",
+      mode: MODES.find((m) => m === kept?.mode) ?? own,
       model: typeof kept?.model === "string" ? kept.model : null,
     };
   } catch {
-    return { mode: "default", model: null };
+    return { mode: own, model: null };
   }
 }
 function keepPicks(picks: Picks) {
@@ -116,13 +120,16 @@ function keepPicks(picks: Picks) {
 }
 
 /** The Ask box's mode and model menus, as the desktop's agent offers them. */
-export function choicesOf(picks: Picks): SessionOption[] {
+export function choicesOf(picks: Picks, agent: AgentInfo | null): SessionOption[] {
+  const models = agent?.models?.length ? agent.models : MODEL_CHOICES;
+  const model = picks.model ?? "default";
   return [
     {
       id: "model",
       name: "Model",
-      current: picks.model ?? "default",
-      choices: MODEL_CHOICES.map((c) => ({ ...c })),
+      // A model it no longer offers: its default, as Claude Code would.
+      current: models.some((m) => m.value === model) ? model : "default",
+      choices: models.map((c) => ({ ...c })),
     },
     { id: "mode", name: "Mode", current: picks.mode, choices: MODE_CHOICES.map((c) => ({ ...c })) },
   ];
@@ -589,7 +596,7 @@ export function createSession(
           : [],
       )
       .slice(-HISTORY_ITEMS);
-    const picks = thread.picks ?? lastPicks();
+    const picks = thread.picks ?? lastPicks(readyAgent(shown.link));
     const turn = { id: crypto.randomUUID(), thread: id, since: Date.now() };
     const sent = helper.send({
       type: "ask",
@@ -630,7 +637,7 @@ export function createSession(
     const why = cantAsk(first.prompt);
     if (why) return why;
     if (!view) start(`# ${UNNAMED}\n`);
-    const picks = picked(options, lastPicks());
+    const picks = picked(options, lastPicks(readyAgent(shown.link)));
     keepPicks(picks);
     const now = new Date().toISOString();
     const thread: Thread = {
@@ -656,7 +663,8 @@ export function createSession(
   }
 
   const views = () => {
-    const choices = (t: Thread) => choicesOf(t.picks ?? lastPicks());
+    const agent = readyAgent(shown.link);
+    const choices = (t: Thread) => choicesOf(t.picks ?? lastPicks(agent), agent);
     return shown.threads.map((t) => {
       const turn = turnOf(t.id) ?? null;
       return viewOf(
@@ -681,7 +689,10 @@ export function createSession(
     view: () => view,
     saveNow,
     views,
-    newChoices: () => choicesOf(lastPicks()),
+    newChoices: () => {
+      const agent = readyAgent(shown.link);
+      return choicesOf(lastPicks(agent), agent);
+    },
 
     byHand() {
       start(`# ${UNNAMED}\n`);
@@ -769,7 +780,10 @@ export function createSession(
     pick(id: string, option: string, value: string) {
       const thread = threadOf(id);
       if (!thread) return;
-      const picks = picked([{ id: option, value }], thread.picks ?? lastPicks());
+      const picks = picked(
+        [{ id: option, value }],
+        thread.picks ?? lastPicks(readyAgent(shown.link)),
+      );
       keepPicks(picks);
       change(id, () => ({ picks }));
     },

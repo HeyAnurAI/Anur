@@ -170,6 +170,12 @@ export const AgentInfo = z.object({
   state: AgentState,
   /** Where to get it, for a person who hasn't. */
   install: z.url(),
+  /** Its own models, by its own names, when ready: the page's model menu. */
+  models: z
+    .array(z.object({ value: z.string(), name: z.string(), description: z.string() }))
+    .optional(),
+  /** The mode it starts in by its own settings: a new chat's, until one is picked. */
+  mode: Mode.optional(),
 });
 export type AgentInfo = z.infer<typeof AgentInfo>;
 

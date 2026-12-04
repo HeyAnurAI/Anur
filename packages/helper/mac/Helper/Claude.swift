@@ -84,6 +84,51 @@ func turnArgs(session: String, resume: Bool, mcpFile: String, mode: String, mode
     + (model.map { ["--model", $0] } ?? [])
 }
 
+/// Claude Code's own models and default mode, as it tells any client that asks: no turn, no tokens.
+func agentChoices(_ command: String, env: [String: String], cwd: URL) -> (models: [[String: Any]], mode: String?)? {
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: command)
+  process.arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+  process.environment = env
+  process.currentDirectoryURL = cwd
+  let input = Pipe(), output = Pipe()
+  process.standardInput = input
+  process.standardOutput = output
+  process.standardError = FileHandle.nullDevice
+  do { try process.run() } catch { return nil }
+  let limit = DispatchWorkItem { if process.isRunning { process.terminate() } }
+  work.asyncAfter(deadline: .now() + 15, execute: limit)
+  defer {
+    limit.cancel()
+    try? input.fileHandleForWriting.close()
+    if process.isRunning { process.terminate() }
+  }
+  let ask = #"{"type":"control_request","request_id":"anur","request":{"subtype":"initialize"}}"#
+  input.fileHandleForWriting.write(Data((ask + "\n").utf8))
+  let reader = output.fileHandleForReading
+  var pending = Data()
+  while true {
+    let data = reader.availableData
+    if data.isEmpty { return nil }
+    pending.append(data)
+    while let nl = pending.firstIndex(of: 0x0A) {
+      let line = pending.subdata(in: pending.startIndex..<nl)
+      pending.removeSubrange(pending.startIndex...nl)
+      guard let said = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+        said["type"] as? String == "control_response",
+        let reply = (said["response"] as? [String: Any])?["response"] as? [String: Any]
+      else { continue }
+      // Its main list, as its own /model shows first; older models stay out.
+      let models = (reply["models"] as? [[String: Any]] ?? []).compactMap { m -> [String: Any]? in
+        guard m["overflow"] as? Bool != true, let value = m["value"] as? String, let name = m["displayName"] as? String else { return nil }
+        return ["value": value, "name": name, "description": m["description"] as? String ?? ""]
+      }
+      let mode = (reply["current_permission_mode"] as? String).flatMap { MODES.contains($0) ? $0 : nil }
+      return (models, mode)
+    }
+  }
+}
+
 /// A step as the page names it: a connector's tool by its own name, a file by its name.
 func stepTitle(_ name: String, _ input: [String: Any]) -> String {
   let str = { (k: String) in (input[k] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? "" }
@@ -164,15 +209,26 @@ final class ClaudeCode {
     work.async {
       let (path, command) = self.whereIs()
       var state = "missing"
+      var choices: (models: [[String: Any]], mode: String?)?
       if let command {
         let env = agentEnv(ProcessInfo.processInfo.environment, path: path)
         if let run = capture(command, ["auth", "status"], env: env, timeout: 15) {
           let read = try? JSONSerialization.jsonObject(with: Data(run.out.utf8)) as? [String: Any]
           state = read?["loggedIn"] as? Bool == true ? "ready" : "signed-out"
         }
+        if state == "ready" {
+          let cwd = self.dir.appendingPathComponent("map")
+          try? FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+          choices = agentChoices(command, env: env, cwd: cwd)
+        }
       }
       var info: [String: Any] = self.shared.agent
       info["state"] = state
+      // The page's model and mode menus: Claude Code's own names, and its own default mode.
+      if let choices {
+        if !choices.models.isEmpty { info["models"] = choices.models }
+        if let mode = choices.mode { info["mode"] = mode }
+      }
       DispatchQueue.main.async { done(info) }
     }
   }

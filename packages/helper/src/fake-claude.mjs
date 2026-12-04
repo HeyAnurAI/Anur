@@ -15,6 +15,26 @@ if (args[0] === "auth") {
   process.exit(0);
 }
 
+// Asked for its models and mode, as Claude Code answers any client: no turn.
+if (args.includes("--input-format")) {
+  out({
+    type: "control_response",
+    response: {
+      subtype: "success",
+      request_id: "anur",
+      response: {
+        current_permission_mode: "auto",
+        models: [
+          { value: "default", displayName: "Default (recommended)", description: "Opus 5.5" },
+          { value: "opus", displayName: "Opus 5.5", description: "Complex tasks" },
+          { value: "claude-opus-4-8", displayName: "Opus 4.8", description: "", overflow: true },
+        ],
+      },
+    },
+  });
+  process.exit(0);
+}
+
 const prompt = readFileSync(0, "utf8");
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("CLAUDE")));
 appendFileSync(
