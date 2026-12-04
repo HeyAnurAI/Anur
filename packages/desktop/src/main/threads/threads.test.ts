@@ -122,6 +122,31 @@ describe("Threads", () => {
     expect(prompt?.type === "prompt" && prompt.spec.resume).toBeNull();
   });
 
+  it("asks a question typed on the map: shown as asked, answered as parts to keep (31.4)", async () => {
+    const { threads: t, sent } = await setup();
+    const r = await t.start(
+      "plan.md",
+      DOC,
+      risks,
+      "Which risk bites first?",
+      undefined,
+      [],
+      undefined,
+      undefined,
+      [],
+      undefined,
+      true,
+    );
+    if (r.kind !== "started") throw new Error(r.reason);
+    const prompt = sent.find((m) => m.type === "prompt");
+    expect(prompt?.type === "prompt" && prompt.text).toContain(
+      "anur_offer_options, `several: true`",
+    );
+    expect(r.thread.title).toBe("Which risk bites first?");
+    const first = r.thread.items.find((i) => i.kind === "message");
+    expect(first?.kind === "message" && first.text).toBe("Which risk bites first?");
+  });
+
   it("follows its doc's new name between turns, never mid-turn", async () => {
     const { threads: t, reply } = await setup();
     const r = await t.start("plan.md", DOC, risks, "Is the host a real risk?");

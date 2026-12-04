@@ -772,6 +772,8 @@ export function Think({
       from?: ThreadView,
       /** Build or Check pressed on a section's box on the map (30.32), when it isn't the one shown. */
       on?: { index: number; path: string[] },
+      /** A question typed on the map (31.4): answered as parts to keep. */
+      asked = false,
     ) => {
       const at = on ?? section;
       if (!docPath || !at) return false;
@@ -818,6 +820,7 @@ export function Think({
         ...(purpose ? { purpose } : {}),
         ...(branch && !purpose ? { branch: { thread: branch.thread, upTo: branch.upTo } } : {}),
         ...(attached.length && !purpose ? { files: attached.map((a) => a.path) } : {}),
+        ...(asked ? { asked: true } : {}),
       });
       setStarting(null);
       if (r.kind === "refused") {
@@ -918,6 +921,19 @@ export function Think({
       window.removeEventListener("anur:map-new-thread", on);
     };
   }, []);
+  // A question typed on the map and asked with ⌘↵ (31.4): a chat on the box it was typed under.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ index: number; path: string[]; question: string }>).detail;
+      const node = tree?.sections[d.index];
+      if (!node || !samePath(node.path, d.path)) return;
+      void start(d.question, undefined, undefined, { index: node.index, path: node.path }, true);
+    };
+    window.addEventListener("anur:map-ask", on);
+    return () => {
+      window.removeEventListener("anur:map-ask", on);
+    };
+  }, [tree, start]);
   // Build or Check pressed on a section's box on the map (30.32): the same as the links here.
   useEffect(() => {
     const on = (e: Event) => {

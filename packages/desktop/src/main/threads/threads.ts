@@ -286,6 +286,19 @@ const WATCH_AFTER_TURN_MS = 10 * 60_000;
 const newThreadId = () => `t${randomBytes(9).toString("hex")}`;
 const newTurnId = () => `u${randomBytes(6).toString("hex")}`;
 
+/**
+ * A question typed on the map (smart map 31.4): its answers come back as
+ * options the person keeps or drops, each kept one a short subsection under
+ * the box it was asked on.
+ */
+export function askPrompt(question: string): string {
+  return [
+    question,
+    "",
+    "The person asked this on the doc's map, as a question under this section. Answer it by offering the answers with anur_offer_options, `several: true` and no heading: each a title of a few words and a line or two of text. The person keeps any of them, each as its own short subsection under this section, and drops the rest. Keep your reply to a sentence or two; the options carry the answer. Don't rename this chat: on the map, its name is the question as asked.",
+  ].join("\n");
+}
+
 export class Threads {
   private readonly live = new Map<string, Live>();
   /** Sends waiting for a thread's running turn to end, by thread. */
@@ -945,6 +958,8 @@ export class Threads {
     files: readonly string[] = [],
     /** Exploring another thread's option: the thread and option, and what the person sees sent. */
     explore?: { thread: string; option: string; shown: string },
+    /** A question typed on the map (smart map 31.4): the person sees it as asked. */
+    asked = false,
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     if (purpose && this.d.features?.().actions === false)
       return { kind: "refused", reason: "Build and check is off in Settings → Core plugins." };
@@ -1024,8 +1039,11 @@ export class Threads {
     const note = message === "-" ? "" : message.trim();
     const shown = purpose
       ? `${purpose === "build" ? "Execute" : "Fact-check"}${note ? `: ${note}` : ""}`
-      : explore?.shown;
+      : asked
+        ? note
+        : explore?.shown;
     if (purpose) message = actionPrompt(purpose, name, note);
+    else if (asked) message = askPrompt(note);
     this.picked.set(thread, agent ?? this.d.defaultAgent());
     // Picks made before the first message: the host sets them as the session opens.
     for (const o of options) this.setOption(thread, o.id, o.value);

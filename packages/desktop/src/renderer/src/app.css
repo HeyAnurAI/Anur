@@ -9236,3 +9236,23 @@ body.resizing-rows * {
     box-shadow: 0 0 0 3px var(--green);
   }
 }
+
+/* Under a new box named as a question: ⌘↵ asks it (31.4). */
+.map-ask-hint {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 3;
+  padding: 1px 6px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--sheet);
+  color: var(--graphite);
+  font: 11px/16px var(--font-ui);
+  white-space: nowrap;
+}
+
+.map-ask-hint kbd {
+  font: inherit;
+  color: var(--ink);
+}

@@ -2470,7 +2470,19 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return { options: choices.get(agent) };
   },
   "thread:start": async (
-    { path: doc, text, section, message, agent, options, purpose, branch, files, fromAction },
+    {
+      path: doc,
+      text,
+      section,
+      message,
+      agent,
+      options,
+      purpose,
+      branch,
+      files,
+      fromAction,
+      asked,
+    },
     { webContentsId },
   ) => {
     const folder = folders.current(webContentsId);
@@ -2487,6 +2499,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
       purpose,
       branch,
       files ?? [],
+      undefined,
+      asked ?? false,
     );
     // A proposed action run from the map: its box points at the Build now.
     if (fromAction && r.kind === "started")
