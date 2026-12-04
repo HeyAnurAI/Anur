@@ -966,8 +966,11 @@ describe("Threads", () => {
     if (!failure) throw new Error("no options");
     expect(await t.skipOption("plan.md", DOC, a.thread.id, failure.id, true)).toBe(true);
     expect((await offer())?.skipped).toEqual([failure.id]);
+    // Who dropped it and when, this person shown as null (31.2).
+    expect((await offer())?.decided?.[failure.id]).toMatchObject({ by: null });
     await t.skipOption("plan.md", DOC, a.thread.id, failure.id, false);
     expect((await offer())?.skipped).toEqual([]);
+    expect((await offer())?.decided?.[failure.id]).toBeUndefined();
   });
 
   it("carries a kept finding to new threads on the section, and never an unkept one", async () => {

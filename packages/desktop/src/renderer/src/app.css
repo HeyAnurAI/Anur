@@ -6211,7 +6211,7 @@ button.file-card-name:hover {
 }
 
 .map-option.not-picked {
-  opacity: 0.55;
+  opacity: 1;
 }
 
 .map-fold,
@@ -7661,8 +7661,9 @@ body.resizing-rows * {
   background: var(--blue-wash);
 }
 
+/* Inside an opened fold, set aside but full blue: the fold already says so (Harshit, 2026-12-03). */
 .map .map-option.textual.not-picked {
-  opacity: 0.55;
+  opacity: 1;
 }
 
 /* A step: blue on a dashed line as an option is, numbered; solid and quiet once run. */
@@ -9168,4 +9169,31 @@ body.resizing-rows * {
 /* An option dropped on the map, in its chat's one line (31.1). */
 .think-offer-name-inline.dropped {
   text-decoration: line-through;
+}
+
+/* A fold's card (31.2): what was set aside, its why, and who and when. */
+.map-peek-fold ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-peek-fold li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.map-peek-fold li:first-child {
+  border-top: 0;
+}
+
+.map-peek-fold .map-peek-why {
+  font-family: var(--font-doc);
+}
+
+.map-peek-fold .quiet {
+  font-size: 12px;
 }

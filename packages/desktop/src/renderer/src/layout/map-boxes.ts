@@ -24,6 +24,18 @@ import { sidesSeen, withNames } from "./map-sides.ts";
 import { actionWaits } from "../regions/action-waits.ts";
 import type { Marks } from "./marks.tsx";
 
+/** Who set an option aside, and when, for its fold's card (31.2): "Dropped by you, 3 Dec". */
+export function foldNote(
+  how: "dropped" | "passed",
+  d: { at: string; by: string | null } | undefined,
+  kept: string | null = null,
+): string {
+  const what = how === "dropped" ? "Dropped" : kept ? `Not picked: “${kept}” kept` : "Not picked";
+  if (!d) return what;
+  const when = new Date(d.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return `${what}, by ${d.by ?? "you"}, ${when}`;
+}
+
 export type Pos = { x: number; y: number };
 export type Box = {
   id: string;
@@ -75,7 +87,12 @@ export type Box = {
   /** For a label naming one of a thread's choices: that choice's heading, shown instead of the thread's title. */
   label?: string;
   /** The chip folding a made choice's other options, and whether it's open. */
-  fold?: { open: boolean; count: number };
+  fold?: {
+    open: boolean;
+    count: number;
+    /** What's folded, for its hover card (31.2): each one's name, why, and who set it aside when. */
+    items?: { title: string; why: string | null; note: string }[];
+  };
   /** The box's second line: what's under it, or what sets it apart. */
   sub?: string;
   /** What happened on a section's box, from its threads (mock 9). */
@@ -544,7 +561,15 @@ export function mapBoxes({
               kind: "option",
               index: s.index,
               thread: t,
-              fold: { open, count: skipped.length },
+              fold: {
+                open,
+                count: skipped.length,
+                items: skipped.map((o) => ({
+                  title: o.title,
+                  why: o.why ?? null,
+                  note: foldNote("dropped", f.decided?.[o.id]),
+                })),
+              },
               sub: open ? "Hide" : "Show",
               heading: label,
               parent: tid,
@@ -579,7 +604,25 @@ export function mapBoxes({
             kind: "option",
             index: s.index,
             thread: t,
-            fold: { open, count: left.length },
+            fold: {
+              open,
+              count: left.length,
+              items: left.map((o) => {
+                const pick = family.find((x) => x.used);
+                const kept = pick?.options.find((p) => p.id === pick.used);
+                return {
+                  title: o.title,
+                  why: o.why ?? null,
+                  note: family.some((x) => x.skipped.includes(o.id))
+                    ? foldNote("dropped", family.find((x) => x.decided?.[o.id])?.decided?.[o.id])
+                    : foldNote(
+                        "passed",
+                        kept ? pick?.decided?.[kept.id] : undefined,
+                        kept?.title ?? null,
+                      ),
+                };
+              }),
+            },
             sub: open ? "Hide" : "Show",
             heading: label,
             parent: tid,
@@ -618,7 +661,15 @@ export function mapBoxes({
             kind: "option",
             index: s.index,
             thread: t,
-            fold: { open: unfoldedNow, count: gone.length },
+            fold: {
+              open: unfoldedNow,
+              count: gone.length,
+              items: gone.map((o) => ({
+                title: o.title,
+                why: o.why ?? null,
+                note: foldNote("dropped", family.find((x) => x.decided?.[o.id])?.decided?.[o.id]),
+              })),
+            },
             sub: unfoldedNow ? "Hide" : "Show",
             heading: label,
             parent: tid,

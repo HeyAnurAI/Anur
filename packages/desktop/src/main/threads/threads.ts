@@ -695,7 +695,13 @@ export class Threads {
     const skipped = new Set<string>();
     // When each option was last used: a choice switched to another option shows the latest.
     const usedAt = new Map<string, number>();
+    /** When and by whom each option was last kept or dropped (31.2). */
+    const decided = new Map<string, { at: string; by: string | null }>();
     lines.forEach((l, n) => {
+      if (l.kind === "option-used" || (l.kind === "option-skipped" && l.skipped))
+        decided.set(l.option, { at: l.at, by: who(l.dev) });
+      if (l.kind === "option-unused" || (l.kind === "option-skipped" && !l.skipped))
+        decided.delete(l.option);
       if (l.kind === "option-used") {
         used.set(l.option, l.how);
         // Added beside the pick isn't the pick: only a use in its place is.
@@ -822,6 +828,12 @@ export class Threads {
                 .sort((a, b) => (usedAt.get(b.id) ?? 0) - (usedAt.get(a.id) ?? 0))[0]?.id ?? null),
           explored: l.options.filter((o) => explored.has(o.id)).map((o) => o.id),
           skipped: l.options.filter((o) => skipped.has(o.id)).map((o) => o.id),
+          decided: Object.fromEntries(
+            l.options.flatMap((o) => {
+              const d = decided.get(o.id);
+              return d ? [[o.id, d] as const] : [];
+            }),
+          ),
           within: l.within ?? null,
           heading: l.heading ?? null,
           several: l.several ?? false,

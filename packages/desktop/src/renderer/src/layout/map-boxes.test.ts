@@ -148,6 +148,22 @@ describe("the doc map's boxes", () => {
     expect(ids(shown.filter((b) => b.notPicked))).toEqual(["o:y", "o:z"]);
   });
 
+  it("tells each folded option's why, and who set it aside when (31.2)", () => {
+    const set = options(["x", "y", "z"], {
+      used: "x",
+      skipped: ["z"],
+      decided: {
+        x: { at: "2026-12-03T10:00:00Z", by: null },
+        z: { at: "2026-12-02T10:00:00Z", by: "Duy" },
+      },
+    });
+    const bs = boxes({ threads: [thread("a", PRICING, [set])] });
+    expect(bs.find((b) => b.fold)?.fold?.items).toEqual([
+      { title: "Option y", why: null, note: "Not picked: “Option x” kept, by you, 3 Dec" },
+      { title: "Option z", why: null, note: "Dropped, by Duy, 2 Dec" },
+    ]);
+  });
+
   it("shows parts not yet added, and folds the skipped ones", () => {
     const parts = thread("a", PRICING, [
       options(["p", "q", "r"], { several: true, added: ["p"], skipped: ["q"] }),

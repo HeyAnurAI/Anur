@@ -2911,10 +2911,14 @@ export function MapView({
                   ? b.fold.open
                     ? "Fold the steps taken off the map"
                     : "Steps taken off the map: open to put one back"
-                  : b.fold.open
-                    ? "Fold the options not picked"
-                    : "The options not picked: open to explore one or switch to it"
+                  : b.fold.items?.length
+                    ? undefined
+                    : b.fold.open
+                      ? "Fold the options not picked"
+                      : "The options not picked: open to explore one or switch to it"
               }
+              // What's folded, and why, on hover (31.2).
+              data-peek={b.kind === "option" && b.fold.items?.length ? b.id : undefined}
               style={{ left: b.x - b.w / 2, top: b.y, width: b.w, transform: "translateY(-50%)" }}
               onPointerDown={(e) => {
                 e.stopPropagation();
@@ -3819,6 +3823,35 @@ export function MapView({
               ) : act.act.what ? (
                 <Markdown text={act.act.what} />
               ) : null}
+            </div>
+          );
+        }
+        // A fold of options set aside (31.2): each one's name, why, and who set it aside when.
+        const folded = peek ? byId.get(peek) : undefined;
+        if (folded?.fold?.items?.length && !drag && !carry && !linking) {
+          const r = host.current?.getBoundingClientRect();
+          const x = peekX(folded, r?.width);
+          const y = Math.max(
+            8,
+            Math.min((folded.y - folded.h / 2) * v.z + v.y, (r?.height ?? 600) - 320 - 60),
+          );
+          return (
+            <div
+              className="map-peek map-peek-fold"
+              style={{ left: x, top: y }}
+              role="note"
+              aria-label={folded.heading}
+            >
+              <div className="map-peek-name">{folded.heading}</div>
+              <ul>
+                {folded.fold.items.map((it) => (
+                  <li key={it.title}>
+                    <strong>{it.title}</strong>
+                    {it.why ? <span className="map-peek-why">{it.why}</span> : null}
+                    <span className="quiet">{it.note}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           );
         }

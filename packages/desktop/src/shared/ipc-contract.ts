@@ -208,6 +208,10 @@ export const ThreadItem = z.discriminatedUnion("kind", [
     added: z.array(z.string()),
     /** Parts the person skipped: folded away, each with Undo. */
     skipped: z.array(z.string()),
+    /** When each option was last kept or dropped, and by whom (null: this person), for the fold's card (31.2). */
+    decided: z
+      .record(z.string(), z.object({ at: z.string(), by: z.string().nullable() }))
+      .optional(),
   }),
   /** An action the agent proposed and didn't run (Mock 10): ▶ Run starts it. */
   z.object({
