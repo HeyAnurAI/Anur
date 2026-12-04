@@ -1,5 +1,5 @@
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
-import { ServiceIcon, servicesUsed } from "../icons/services/index.tsx";
+import { ServiceIcon, servicesUsed, taskService } from "../icons/services/index.tsx";
 import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -1757,8 +1757,11 @@ export function MapView({
 
   // A box: click selects it. A section dragged lands under or beside another; a choice goes anywhere.
   const onBoxDown = (e: React.PointerEvent, b: Box) => {
-    // Control-click is a right-click: its menu, never a drag.
-    if (e.button !== 0 || e.ctrlKey) return;
+    // Control-click is a right-click: its menu, never a drag, of the box or of the map behind it.
+    if (e.button !== 0 || e.ctrlKey) {
+      e.stopPropagation();
+      return;
+    }
     // A click isn't a rest: no card on its way, one from hovering goes, and none
     // opens again until the pointer moves to another box.
     window.clearTimeout(peekTimer.current);
@@ -3213,28 +3216,52 @@ export function MapView({
                   role="toolbar"
                   aria-label="Run on this box"
                 >
-                  {(["build", "check"] as const).map((purpose) => (
+                  {/* A task not done yet: Done sets ✅, ⌘Z takes it back (31.3). */}
+                  {b.marks?.status &&
+                  b.marks.status !== "done" &&
+                  b.marks.status !== "cancelled" ? (
                     <button
-                      key={purpose}
                       type="button"
-                      className={purpose === "build" ? "map-act primary" : "map-act"}
-                      title={purpose === "build" ? EXECUTE_TIP : FACT_TIP}
+                      className="map-act"
+                      title="Mark it done"
                       onPointerDown={(e) => {
-                        e.stopPropagation();
-                      }}
-                      onDoubleClick={(e) => {
                         e.stopPropagation();
                       }}
                       onClick={(e) => {
                         e.stopPropagation();
                         clickedAt.current = Date.now();
                         setToolsOn(null);
-                        runOn(tree.sections[b.index], purpose);
+                        setMark(b.id, { status: "done" });
                       }}
                     >
-                      {PURPOSE[purpose]}
+                      Done
                     </button>
-                  ))}
+                  ) : null}
+                  {/* A task's bar has no Fact-check: there's nothing in it to check (Harshit, 2026-12-03). */}
+                  {(b.marks?.status ? (["build"] as const) : (["build", "check"] as const)).map(
+                    (purpose) => (
+                      <button
+                        key={purpose}
+                        type="button"
+                        className={purpose === "build" ? "map-act primary" : "map-act"}
+                        title={purpose === "build" ? EXECUTE_TIP : FACT_TIP}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          clickedAt.current = Date.now();
+                          setToolsOn(null);
+                          runOn(tree.sections[b.index], purpose);
+                        }}
+                      >
+                        {PURPOSE[purpose]}
+                      </button>
+                    ),
+                  )}
                 </div>
               ) : null}
               <div className="map-box-head">
@@ -3512,6 +3539,17 @@ export function MapView({
                       </button>
                     ) : null}
                     <span className="map-box-name">{markedName(b)}</span>
+                    {/* A task is a box with a status (31.3): the tool its name says it acts in. */}
+                    {b.marks?.status && b.side !== 0
+                      ? (() => {
+                          const tool = taskService(b.heading);
+                          return tool ? (
+                            <span className="map-task-tool" title={tool.name}>
+                              <ServiceIcon service={tool} />
+                            </span>
+                          ) : null;
+                        })()
+                      : null}
                     {b.webLinks ? (
                       <LinkMark
                         links={b.webLinks}

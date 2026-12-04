@@ -9197,3 +9197,18 @@ body.resizing-rows * {
 .map-peek-fold .quiet {
   font-size: 12px;
 }
+
+/* The tool a task box acts in, after its name (31.3). */
+.map-task-tool {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  /* The name's own line box, so the icon sits on its middle, not at the box's foot. */
+  height: 20px;
+  margin-left: 6px;
+}
+
+.map-task-tool .service-icon {
+  width: 13px;
+  height: 13px;
+}

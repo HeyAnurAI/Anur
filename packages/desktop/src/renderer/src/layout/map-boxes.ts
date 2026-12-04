@@ -17,6 +17,7 @@ import type { PreviewView, ThreadItem, ThreadView } from "../../../shared/ipc-co
 
 type ProposedStep = Extract<ThreadItem, { kind: "proposed-action" }>;
 import type { BoxStatus } from "./box-status.ts";
+import { taskService } from "../icons/services/index.tsx";
 import { changeSummary } from "./change-summary.ts";
 import { offsetsOf } from "./map-moves.ts";
 import { lineY } from "./map-lines.ts";
@@ -156,6 +157,8 @@ let labelProbe: HTMLSpanElement | null = null;
  */
 export const OWNER_ROOM = 22 + 8;
 export const STATUS_ROOM = 16 + 8;
+/** Room for a task's tool icon after its name (31.3). */
+const TOOL_ROOM = 13 + 6 + 8 + 6;
 /** A priority flag, left of a heading's name with its owner and status, with the head's 8px gap. */
 export const LOOK_ROOM = 16 + 8;
 /** A box's link mark, right of its name, with the head's 8px gap. */
@@ -835,6 +838,8 @@ export function mapBoxes({
       (m?.owner ? OWNER_ROOM : 0) +
       (m?.priority ? LOOK_ROOM : 0) +
       (m?.status ? STATUS_ROOM : 0) +
+      // A task's tool, after its name (31.3).
+      (m?.status && i.heading && taskService(i.heading) ? TOOL_ROOM : 0) +
       (ran ? STATUS_ROOM : 0);
     markW.set(n.id, extra);
     return { ...n, w: n.w + extra };

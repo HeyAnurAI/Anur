@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { serviceOf, servicesNamed } from "./index.tsx";
+import { serviceOf, servicesNamed, taskService } from "./index.tsx";
 
 describe("the service a step acts in", () => {
   it("reads it from the tool's name, with a mark where one exists", () => {
@@ -30,5 +30,14 @@ describe("the services a planned action names", () => {
   it("names none for work that names no service", () => {
     expect(servicesNamed("Draft the follow-up emails")).toEqual([]);
     expect(servicesNamed("Linearly ramp the retries")).toEqual([]);
+  });
+});
+
+describe("a task box's tool (31.3)", () => {
+  it("is a service it names, else mail or calendar from its verb, else none", () => {
+    expect(taskService("File the Linear issue")?.name).toBe("Linear");
+    expect(taskService("Email Arjun the beta link")?.name).toBe("Gmail");
+    expect(taskService("Invite the team to launch day")?.name).toBe("Google Calendar");
+    expect(taskService("Record the 30-second demo")).toBeNull();
   });
 });
