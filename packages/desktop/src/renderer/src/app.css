@@ -7122,6 +7122,11 @@ body.resizing-rows * {
   min-height: 100%;
 }
 
+/* Under the tabs, less the 40px they take (48 tall, -16 top margin, 8 below), so a short chat doesn't scroll. */
+.right-main > .panel-tabs + .think {
+  min-height: calc(100% - 40px);
+}
+
 /* A thread's reply box stays at the panel's foot as the thread scrolls under it, as the list's does. */
 .think-reply-foot {
   position: sticky;
@@ -7518,6 +7523,11 @@ body.resizing-rows * {
 /* Think's top line stops short of the rail's mark, with the gap its own buttons keep. */
 .right-main .think-head {
   padding-right: 44px;
+}
+
+/* Under the tabs the mark sits on the tabs' line, so the header runs to the panel's edge. */
+.right-main > .panel-tabs + .think .think-head {
+  padding-right: 16px;
 }
 
 .right-main .think-home > .think-section:first-child {
@@ -8748,6 +8758,11 @@ body.resizing-rows * {
 /* Only under the pointer: a selected box (the title, as a map opens) doesn't keep it showing. */
 .map .map-box.selected .map-handle.map-plus {
   opacity: 0;
+}
+
+/* Above a chat's label drawn in toward the box, which would cover the + past the fold. */
+.map .map-box:hover {
+  z-index: 2;
 }
 
 .map .map-box:hover .map-handle.map-plus,
