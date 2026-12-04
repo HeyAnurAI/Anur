@@ -35,6 +35,7 @@ import {
 import {
   choicePress,
   markdownSupport,
+  sentCommand,
   pageUpdates,
   questionName,
   UNNAMED,
@@ -210,6 +211,8 @@ export function createSession(
       return { ok: true, text };
     }
     if (tool.name === "name_thread") {
+      // A command's chat keeps its name: on the map it reads as what was asked, /plan.
+      if (thread.title.startsWith("/")) return { ok: true, text: "Named." };
       change(id, () => ({ title: tool.args.name.replace(/\s+/g, " ").trim() || thread.title }));
       return { ok: true, text: "Named." };
     }
@@ -426,6 +429,7 @@ export function createSession(
     item: Extract<Item, { kind: "person" }>,
     explores: Thread["explores"] = null,
     title = questionName(item.text),
+    plans = false,
   ): string | null {
     const why = cantAsk(item.prompt ?? item.text);
     if (why) return why;
@@ -436,6 +440,7 @@ export function createSession(
       box,
       title,
       explores,
+      ...(plans ? { plans: true } : {}),
       lastAt: new Date().toISOString(),
       items: [],
       session: null,
@@ -495,6 +500,17 @@ export function createSession(
       effects: chatDid({ type: "web-option", ids }),
     });
     markAdded(ids, true);
+    // A task /plan offered is kept as a task: Pending, as on the Mac (31.7).
+    if (thread.plans) {
+      const base = boxes.find((b) => b.id === set.box);
+      const name = found.option.title.replace(/\s+/g, " ").trim();
+      const kept = base && boxes.find((b) => b.path.join("\n") === [...base.path, name].join("\n"));
+      if (kept) {
+        marks = { ...marks, [kept.id]: { ...(marks[kept.id] ?? {}), status: "pending" } };
+        saveSoon();
+        window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: FILE } }));
+      }
+    }
     return null;
   }
 
@@ -554,10 +570,46 @@ export function createSession(
     },
     /** Resolves with why it couldn't be asked, or null once it's under way. */
     ask(message: string): string | null {
+      // A command sent alone runs on the box it's about, as typed on the map (31.12).
+      const run = sentCommand(message);
+      if (run === "deeper" || run === "plan") return this.askFromMap(shown.selected, run);
+      if (run === "build" || run === "check") {
+        window.dispatchEvent(
+          new CustomEvent("anur:map-section-action", {
+            detail: {
+              index: shown.selected,
+              path: shown.tree?.sections[shown.selected]?.path ?? [],
+              purpose: run,
+            },
+          }),
+        );
+        return null;
+      }
       const why = newThread(shown.text === null ? TITLE_ID : selectedId, {
         kind: "person",
         text: message,
       });
+      if (!why) track("thread.started", { purpose: "ask" });
+      return why;
+    },
+    /**
+     * /deeper or /plan on a box (31.5, 31.7): its ideas or its tasks, offered as
+     * options under it to keep or drop; nothing is done.
+     */
+    askFromMap(index: number, kind: "deeper" | "plan"): string | null {
+      const box = boxes[index];
+      const name = box?.path.at(-1) ?? "this box";
+      const prompt =
+        kind === "deeper"
+          ? `/deeper on the map: offer the narrower ideas inside "${name}" with offer_options under that box, each a title of a few words and a line or two of text. The person keeps any of them, each as its own box under it, and drops the rest. Don't change the map yourself. Keep your reply to a sentence or two. Don't rename this chat.`
+          : `/plan on the map: offer the tasks that get "${name}" done with offer_options under that box, in the order they'd be done, the choice named "Tasks". Each task's title starts with a verb and names the tool it's done in when there is one (Gmail, Google Calendar, Figma, Linear, GitHub, Slack, Notion and so on), such as "Email Arjun the beta link"; its text says what it does and what it needs. Plan from what the map says; don't invent people or dates it doesn't name. Three to six tasks. Don't do any of them and don't change the map: the person keeps the tasks they want, each becomes a task, and runs it later. Keep your reply to a sentence or two. Don't rename this chat.`;
+      const why = newThread(
+        box?.id ?? TITLE_ID,
+        { kind: "person", text: `/${kind}`, prompt },
+        null,
+        `/${kind}`,
+        kind === "plan",
+      );
       if (!why) track("thread.started", { purpose: "ask" });
       return why;
     },

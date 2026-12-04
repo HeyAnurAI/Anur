@@ -106,6 +106,7 @@ export function viewOf(
     tokens: null,
     purpose: null,
     explores: at === home ? thread.explores : null,
+    ...(thread.plans ? { plans: true } : {}),
     agent: "claude-code",
   };
 }
