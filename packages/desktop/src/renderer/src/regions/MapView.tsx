@@ -3609,6 +3609,26 @@ export function MapView({
                       </button>
                     ) : null;
                   })()}
+                  {/* A task still ◌: Execute, as `/execute` does, beside Done (Smart Map § Gestures). */}
+                  {b.marks?.status === "pending" ? (
+                    <button
+                      type="button"
+                      className="map-act primary"
+                      title={COMMAND.build.tip}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        clickedAt.current = Date.now();
+                        setToolsOn(null);
+                        noteAction(COMMAND.build.name);
+                        runOn(tree.sections[b.index], "build");
+                      }}
+                    >
+                      {COMMAND.build.name}
+                    </button>
+                  ) : null}
                   {/* A task not done yet: Done sets ✅, ⌘Z takes it back (31.3). */}
                   {b.marks?.status &&
                   b.marks.status !== "done" &&
