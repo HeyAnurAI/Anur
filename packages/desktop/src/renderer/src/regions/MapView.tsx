@@ -538,6 +538,8 @@ export function MapView({
   const picked = useRef<string | null>(null);
   /** The step last clicked, while its section stays selected: Delete or Backspace takes it off the map. */
   const pickedStep = useRef<{ id: string; section: number } | null>(null);
+  /** A faint option clicked: `/` acts on it, not on the box its chat hangs from. */
+  const [optPick, setOptPick] = useState<string | null>(null);
   const [previews, setPreviews] = useState<PreviewView[]>([]);
   const previewed = useMemo(() => new Set(previews.map((p) => p.thread)), [previews]);
   const [view, setView] = useState<View | null>(null);
@@ -848,9 +850,13 @@ export function MapView({
   /** What to run on a box once its new name is in the doc. */
   const runAfter = useRef<{ at: number; run: NameCommand; until: number } | null>(null);
   /** `/` on a picked box: its commands, what's typed after the slash, and the one picked. */
-  const [boxMenu, setBoxMenu] = useState<{ index: number; typed: string; pick: number } | null>(
-    null,
-  );
+  const [boxMenu, setBoxMenu] = useState<{
+    index: number;
+    typed: string;
+    pick: number;
+    /** On a faint option: only Deeper, which explores it in its own chat. */
+    option?: string;
+  } | null>(null);
   /** Where a box's chat offers Execute: a doc Anur can write to, with Execute and Fact-check on. */
   const canRunNamed = features.actions && writable && docPath !== FOLDER_DOC;
   /** Set by Escape so the blur that follows doesn't save the name. */
@@ -1821,6 +1827,7 @@ export function MapView({
 
   // A box: click selects it. A section dragged lands under or beside another; a choice goes anywhere.
   const onBoxDown = (e: React.PointerEvent, b: Box) => {
+    if (e.button === 0) setOptPick(b.kind === "option" && !b.fold && !b.explored ? b.id : null);
     // Control-click is a right-click: its menu, never a drag, of the box or of the map behind it.
     if (e.button !== 0 || e.ctrlKey) {
       e.stopPropagation();
@@ -2524,7 +2531,7 @@ export function MapView({
   const onKey = (e: React.KeyboardEvent) => {
     // The list `/` opened on a box: typing narrows it, arrows pick, Return runs, Escape shuts it.
     if (boxMenu) {
-      const runs = commandsFor(boxMenu.typed);
+      const runs = commandsFor(boxMenu.typed).filter((r) => !boxMenu.option || r === "deeper");
       const at = Math.min(boxMenu.pick, Math.max(runs.length - 1, 0));
       const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
       if (e.key === "Escape") {
@@ -2542,7 +2549,9 @@ export function MapView({
         e.preventDefault();
         setBoxMenu(null);
         const run = runs[at];
-        if (run) {
+        const option = boxMenu.option ? boxes.find((x) => x.id === boxMenu.option) : undefined;
+        if (option && run) mapChoice(option, "explore");
+        else if (run) {
           noteAction(COMMAND[run].name);
           runOn(tree.sections[boxMenu.index], run);
         }
@@ -2558,8 +2567,13 @@ export function MapView({
       if (e.key.length === 1 && e.key !== " " && plain) {
         e.preventDefault();
         const typed = boxMenu.typed + e.key;
-        if (commandsFor(typed).length > 0) {
+        if (commandsFor(typed).some((r) => !boxMenu.option || r === "deeper")) {
           setBoxMenu({ ...boxMenu, typed, pick: 0 });
+          return;
+        }
+        // An option has no name to type into: the list just goes.
+        if (boxMenu.option) {
+          setBoxMenu(null);
           return;
         }
         // No command starts so: it was the name being typed, slash and all.
@@ -2610,6 +2624,11 @@ export function MapView({
       !e.nativeEvent.isComposing
     ) {
       e.preventDefault();
+      // A faint option clicked: `/` offers Deeper on it; other keys don't rename the box behind it.
+      if (optPick) {
+        if (e.key === "/") setBoxMenu({ index: typed.index, typed: "", pick: 0, option: optPick });
+        return;
+      }
       const made = !!freshPath.current && samePath(typed.path, freshPath.current);
       // `/` on a box already there acts on it: its commands, not its name (Harshit, 2026-12-03).
       // On a line just made it starts a command typed into it, as `/execute Email Arjun`.
@@ -2981,7 +3000,10 @@ export function MapView({
       tabIndex={0}
       role="application"
       aria-label="Map of the doc's sections"
-      onPointerDown={onBackgroundDown}
+      onPointerDown={(e) => {
+        setOptPick(null);
+        onBackgroundDown(e);
+      }}
       onContextMenu={(e) => {
         // The map's own menus, never the browser's, on the web as on the Mac.
         e.preventDefault();
@@ -3229,6 +3251,34 @@ export function MapView({
               }}
             >
               {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
+              {/* `/` on this option: Deeper explores it in its own chat, its ideas faint under it. */}
+              {boxMenu?.option === b.id ? (
+                <div className="map-run-offer" role="listbox" aria-label="Commands">
+                  <span className="map-run-offer-typed">/{boxMenu.typed}</span>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected
+                    className="map-run-offer-item on"
+                    tabIndex={-1}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setBoxMenu(null);
+                      mapChoice(b, "explore");
+                      host.current?.focus();
+                    }}
+                  >
+                    <span>{COMMAND.deeper.name}</span>
+                    <span className="map-run-offer-detail">
+                      Narrower ideas inside this one, in its own chat, faint under it
+                    </span>
+                  </button>
+                </div>
+              ) : null}
               <div className="map-box-head">
                 {b.exploring ? (
                   <span className="map-option-spin" role="status" aria-label="Exploring" />
@@ -3723,7 +3773,7 @@ export function MapView({
                     {COMMAND[runNamed].name}
                   </button>
                 ) : null}
-                {boxMenu?.index === b.index && renaming !== b.index ? (
+                {boxMenu?.index === b.index && !boxMenu.option && renaming !== b.index ? (
                   <div
                     // Near the map's foot it opens upward, so none of it is cut off.
                     className={`map-run-offer${(b.y + b.h / 2) * v.z + v.y > (host.current?.clientHeight ?? 800) - 230 ? " up" : ""}`}
