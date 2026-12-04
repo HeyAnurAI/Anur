@@ -246,7 +246,7 @@ const TOOLS = [
   {
     name: "anur_propose_action",
     description:
-      "Propose a piece of work for the person to run later, instead of doing it now: drafting emails, filing issues, writing a spec, anything a Build would do. It shows on the doc's map as a numbered step under its section; Execute on the step, or on the section for all its steps in order, starts a Build on the section that carries out `what`. Use it when the person is still planning, or asked what you could do, not when they asked you to do it now. One call per action.",
+      "Propose a piece of work for the person to run later, instead of doing it now: drafting emails, filing issues, writing a spec, anything a Build would do. It shows on the doc's map as a faint task under this thread's box, with ◌ and its tool's icon, as /plan's tasks do; the person keeps or drops it, and a kept task runs when they run it, carrying out `what`. Propose several in the order they'd be done: the order on the map is the order. Use it when the person is still planning, or asked what you could do, not when they asked you to do it now. One call per action.",
     inputSchema: {
       type: "object",
       properties: {
@@ -259,11 +259,6 @@ const TOOLS = [
           type: "string",
           description:
             "What the Build should do, in a sentence or two, with what it should rely on: the person reads it before running.",
-        },
-        section: {
-          type: "string",
-          description:
-            "The heading of the section the work belongs to, such as the part of the plan it carries out, so it shows under that box on the map. Leave it out only when the work is about this thread's own section.",
         },
         service: {
           type: "string",

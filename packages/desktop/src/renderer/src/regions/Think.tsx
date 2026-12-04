@@ -26,7 +26,6 @@ import { AGENTS, runsThreads, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { sectionsOf } from "../editor/sections.ts";
 import { mergeLanded } from "../layout/landed-notes.ts";
-import { advance, planQueue, plannedOn, runStep, stepNow, usePlanQueue } from "./plan-queue.ts";
 import { toBase64 } from "../editor/images/image-widget.ts";
 import { landedUndo } from "../editor/landed-undo.ts";
 import { AgentMark } from "./AgentMark.tsx";
@@ -39,7 +38,6 @@ import {
   renameSection,
 } from "../editor/section-range.ts";
 import type { EditorView } from "@codemirror/view";
-import { actionWaits } from "./action-waits.ts";
 import { Markdown } from "./Markdown.tsx";
 import { sentWhen } from "./thread-time.ts";
 import { loadOpenThread, saveOpenThread } from "./think-memory.ts";
@@ -855,71 +853,8 @@ export function Think({
   );
 
   /**
-   * Execute on a step a thread proposed: a Build on its section,
-   * with what the proposal said to do, in the mode picked for new threads.
-   */
-  /** Actions started here: a second Run before the first shows as run doesn't start another. */
-  const started = useRef(new Set<string>());
-  const runAction = useCallback(
-    async (
-      from: ThreadView,
-      a: { id: string; what: string; path: readonly string[] | null },
-      /** Execute on a box runs its steps (31.17): the running step's chat opens, as a box's own run does. */
-      show = false,
-    ): Promise<boolean> => {
-      await saveOpenDocs();
-      const target = a.path ?? from.path;
-      const node = tree?.sections.find((x) => target && samePath(target, x.path));
-      if (!docPath || !node) {
-        setError("That action's box is gone.");
-        return false;
-      }
-      const key = `${from.id}:${a.id}`;
-      if (started.current.has(key)) return true;
-      started.current.add(key);
-      setError(null);
-      const r = await anur.call("thread:start", {
-        path: docPath,
-        text: docText(),
-        section: { index: node.index, path: node.path },
-        message: a.what,
-        agent: newAgent,
-        options: newChoices.map((o) => ({ id: o.id, value: o.current })),
-        purpose: "build",
-        fromAction: { thread: from.id, action: a.id },
-      });
-      if (r.kind === "refused") {
-        started.current.delete(key);
-        setError(r.reason);
-        return false;
-      }
-      // A step run from its chat runs beside you: that chat stays open, and the
-      // step opens the Build when you want it.
-      setThreads((ts) => [...ts.filter((t) => t.id !== r.thread.id), r.thread]);
-      if (show) setOpen(r.thread.id);
-      return true;
-    },
-    [tree, docPath, docText, newAgent, newChoices, setThreads],
-  );
-  // A plan run in order: each next action starts once the one before is done.
-  const queue = usePlanQueue();
-  useEffect(() => {
-    if (queue.length === 0) return;
-    const next = advance(queue, threads);
-    if (next.queue !== queue) planQueue.set(next.queue);
-    const step = next.run;
-    if (!step) return;
-    const from = threads.find((t) => t.id === step.thread);
-    const a = from?.items.find((x) => x.kind === "proposed-action" && x.id === step.action);
-    if (!from || a?.kind !== "proposed-action") return;
-    // A refusal (the session limit, a gone section) ends the plan; its reason shows.
-    void runAction(from, a, true).then((ok) => {
-      if (!ok) planQueue.set([]);
-    });
-  }, [queue, threads, runAction]);
-  /**
-   * Execute: a box with tasks under it runs those still ◌, in order (31.8); one
-   * with planned actions runs them; else a Build of the box as before.
+   * Execute: a box with tasks under it runs those still ◌, in order (31.8);
+   * else a Build of the box as before.
    */
   const build = useCallback(
     (on?: { index: number; path: string[] }) => {
@@ -937,9 +872,7 @@ export function Think({
         taskRun.set({ left: tasks.waiting.map((s) => s.path), current: null });
         return;
       }
-      const plan = at ? plannedOn(threads, at.path) : [];
-      if (plan.length > 0) planQueue.set(plan);
-      else void start("-", "build", undefined, on);
+      void start("-", "build", undefined, on);
     },
     [section, threads, start, tree],
   );
@@ -1019,21 +952,6 @@ export function Think({
     };
   }, [tree, start, build]);
 
-  // Execute pressed on a step on the map.
-  useEffect(() => {
-    const onRun = (e: Event) => {
-      const { thread, action } = (e as CustomEvent<{ thread: string; action: string }>).detail;
-      const from = threads.find((t) => t.id === thread);
-      const a = from?.items.find((x) => x.kind === "proposed-action" && x.id === action);
-      if (from && a?.kind === "proposed-action" && !a.run && !actionWaits(threads, from, a.id))
-        void runAction(from, a);
-    };
-    window.addEventListener("anur:run-action", onRun);
-    return () => {
-      window.removeEventListener("anur:run-action", onRun);
-    };
-  }, [threads, runAction]);
-
   /** Dropping files, rows from the files panel, or links on Think adds them as inputs. */
   const dropProps = () =>
     writable && files
@@ -1101,7 +1019,7 @@ export function Think({
   };
   const useOption = (
     t: ThreadView,
-    option: { id: string; title: string; text: string },
+    option: { id: string; title: string; text: string; task?: boolean | undefined },
     how: "replace" | "subsection" | "also",
     heading: string | null = null,
     /** For "also": the option already picked, which moves into its own subsection. */
@@ -1120,7 +1038,7 @@ export function Think({
     }
     window.dispatchEvent(new CustomEvent("anur:option-used"));
     // A task /plan offered (31.7) is kept as a task: its heading carries ◌.
-    if (t.plans) option = { ...option, title: `${option.title.trim()} ◌` };
+    if (t.plans || option.task) option = { ...option, title: `${option.title.trim()} ◌` };
     // A decision with its own name goes under a subsection of that name:
     // into the one already there, nearest first at any depth, else a new one.
     let node = section;
@@ -1482,6 +1400,25 @@ export function Think({
     const inherited = carried(thread, new Set([thread.id])).flatMap((x) =>
       x.kind === "message" ? [x] : [],
     );
+    // Tasks proposed one by one in a turn (31.12) read as one line: "3 tasks on the map".
+    type Offered = Extract<(typeof folded)[number]["item"], { kind: "options" }>;
+    const taskOnly = (x: (typeof folded)[number]["item"]): x is Offered =>
+      x.kind === "options" && x.options.every((o) => o.task);
+    const taskLine = new Map<number, Offered[]>();
+    const taskHidden = new Set<number>();
+    let taskLead: number | null = null;
+    for (const { item, i } of folded) {
+      if (taskOnly(item)) {
+        const into = taskLead === null ? undefined : taskLine.get(taskLead);
+        if (into) {
+          into.push(item);
+          taskHidden.add(i);
+        } else {
+          taskLead = i;
+          taskLine.set(i, [item]);
+        }
+      } else if (item.kind === "message") taskLead = null;
+    }
     const whoBefore = new Set<number>();
     let afterPerson = true;
     for (const { item, i } of folded) {
@@ -1772,6 +1709,35 @@ export function Think({
                   {toolLabel(item.title)}
                   {item.status === "completed" || item.status === "failed" ? "" : "…"}
                 </div>
+              ) : item.kind === "options" && taskHidden.has(i) ? null : item.kind === "options" &&
+                taskLine.has(i) ? (
+                <p key={i} className="think-offers-line quiet" role="group" aria-label="Tasks">
+                  {(() => {
+                    const sets = taskLine.get(i) ?? [];
+                    const all = sets.flatMap((set) => set.options.map((o) => ({ o, set })));
+                    return (
+                      <>
+                        {String(all.length)} {all.length === 1 ? "task" : "tasks"} on the map
+                        {": "}
+                        {all.map(({ o, set }, n) => {
+                          const kept = set.used === o.id || set.added.includes(o.id);
+                          const dropped = !kept && set.skipped.includes(o.id);
+                          return (
+                            <span
+                              key={o.id}
+                              data-option={o.id}
+                              className={`think-offer-name-inline${kept ? " kept" : dropped ? " dropped" : ""}`}
+                            >
+                              {n > 0 ? ", " : ""}
+                              {o.title}
+                              {kept ? " ✓" : ""}
+                            </span>
+                          );
+                        })}
+                      </>
+                    );
+                  })()}
+                </p>
               ) : item.kind === "options" ? (
                 // The options are on the map, faint, with Keep · Drop (31.1): here, one line.
                 <p key={i} className="think-offers-line quiet" role="group" aria-label="Options">
@@ -1984,6 +1950,7 @@ export function Think({
                   role="group"
                   aria-label="Proposed step"
                 >
+                  {/* An older chat's step (31.12): kept to read; new work is proposed as faint tasks on the map. */}
                   <div className="think-offer-head">
                     {item.run ? (
                       <button
@@ -2005,57 +1972,6 @@ export function Think({
                   <div className="think-offer-text">
                     <Markdown text={item.what} />
                   </div>
-                  {writable && !item.run && item.skipped ? (
-                    <div className="think-offer-actions">
-                      <span className="think-action-waits">Skipped</span>
-                      <button
-                        type="button"
-                        className="think-button"
-                        onClick={() => {
-                          skipOption(thread, item.id, false);
-                        }}
-                      >
-                        Undo
-                      </button>
-                    </div>
-                  ) : writable && !item.run ? (
-                    (() => {
-                      const step = { thread: thread.id, action: item.id };
-                      const now = stepNow(queue, step, actionWaits(threads, thread, item.id));
-                      const waits =
-                        now.kind === "next"
-                          ? "Next: runs when the one before is done"
-                          : now.kind === "waits"
-                            ? now.why
-                            : null;
-                      return (
-                        <div className="think-offer-actions">
-                          {waits ? (
-                            <span className="think-action-waits">{waits}</span>
-                          ) : (
-                            <button
-                              type="button"
-                              className="think-button primary"
-                              onClick={() => {
-                                runStep(step);
-                              }}
-                            >
-                              {PURPOSE.build}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="think-button"
-                            onClick={() => {
-                              skipOption(thread, item.id, true);
-                            }}
-                          >
-                            Skip
-                          </button>
-                        </div>
-                      );
-                    })()
-                  ) : null}
                 </div>
               ) : item.kind === "page-gone" ? (
                 // A page this thread took out (30.43), with the way to bring it back.

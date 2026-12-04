@@ -6206,23 +6206,6 @@ button.file-card-name:hover {
   min-width: 0;
 }
 
-.map-action-go {
-  flex: none;
-  margin-left: auto;
-  padding: 2px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--accent-wash);
-  color: var(--accent);
-  font: 600 11.5px var(--font-ui);
-  cursor: pointer;
-}
-
-.map-action-go.primary {
-  background: var(--ink);
-  color: var(--sheet);
-}
-
 /* A proposed action in a thread: a card with ▶ Run. */
 .think-proposed-action {
   margin: 8px 0;
@@ -7781,26 +7764,6 @@ body.resizing-rows * {
   opacity: 1;
 }
 
-/* A step: blue on a dashed line as an option is, numbered; solid and quiet once run. */
-.map .map-option.textual.map-step:not(.planned) {
-  border-bottom-style: solid;
-  border-bottom-color: var(--rule);
-  color: var(--ink);
-}
-
-.map .map-step .map-box-head {
-  gap: 6px;
-}
-
-/* A step taken off the map, shown faded under its "removed" chip, with Put back. */
-.map .map-option.map-step.removed {
-  opacity: 0.55;
-}
-
-.map .map-option.map-step.removed:hover {
-  opacity: 1;
-}
-
 /* A run's one mark (spinner, !, ✓, ×), on its step or its section's box. */
 .map-run {
   display: inline-flex;
@@ -7835,12 +7798,6 @@ body.resizing-rows * {
 .map-run.stopped {
   background: var(--hover);
   color: var(--graphite);
-}
-
-.map-step-status {
-  display: inline-flex;
-  flex: none;
-  align-self: center;
 }
 
 .map-run .map-option-spin {
@@ -8125,23 +8082,6 @@ body.resizing-rows * {
     animation: none;
     transition: none;
   }
-}
-
-/* A planned action that can't run yet (30.26): why, on hover. */
-.map-action-waits {
-  flex: none;
-  margin-left: auto;
-  padding: 2px 8px;
-  border: 1px dashed var(--pencil);
-  border-radius: 6px;
-  color: var(--graphite);
-  font: 600 11.5px var(--font-ui);
-  cursor: help;
-}
-
-.think-action-waits {
-  color: var(--graphite);
-  font: 500 12.5px var(--font-ui);
 }
 
 /*

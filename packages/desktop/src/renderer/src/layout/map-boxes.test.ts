@@ -200,48 +200,7 @@ describe("the doc map's boxes", () => {
     expect(bs.find((b) => b.id === pricing)?.chats?.map((t) => t.id)).toEqual(["a"]);
   });
 
-  it("draws planned work as numbered steps under its section, skipped ones under a chip", () => {
-    const planned = (id: string, skipped = false): Item => ({
-      kind: "proposed-action",
-      id,
-      title: `Do ${id}`,
-      what: id,
-      path: null,
-      run: null,
-      ...(skipped ? { skipped: true } : {}),
-    });
-    const bs = boxes({
-      threads: [thread("a", PRICING, [planned("one"), planned("gone", true), planned("two")])],
-    });
-    const steps = bs.filter((b) => b.kind === "action" && b.act);
-    expect(steps.map((b) => [b.id, b.step, b.parent])).toEqual([
-      ["a:one", 1, pricing],
-      ["a:two", 2, pricing],
-    ]);
-    expect(steps[0]?.act).toMatchObject({
-      state: "planned",
-      proposal: { thread: "a", action: "one" },
-    });
-    const chip = `k:steps:${pricing}`;
-    expect(bs.find((b) => b.id === chip)).toMatchObject({
-      heading: "1 removed",
-      fold: { open: false, count: 1 },
-    });
-    // Opened: the removed step under it, unnumbered, still able to go back.
-    const open = boxes({
-      threads: [thread("a", PRICING, [planned("one"), planned("gone", true), planned("two")])],
-      unfolded: new Set([chip]),
-    });
-    expect(open.find((b) => b.id === "a:gone")).toMatchObject({
-      parent: chip,
-      skipped: true,
-      act: { proposal: { thread: "a", action: "gone" } },
-    });
-    expect(open.find((b) => b.id === "a:gone")?.step).toBeUndefined();
-    expect(open.find((b) => b.id === "a:two")?.step).toBe(2);
-  });
-
-  it("shows a step's run as its state, and a section's own run as one mark", () => {
+  it("draws no numbered steps from older chats, and a section's own run as one mark (31.12)", () => {
     const step: Item = {
       kind: "proposed-action",
       id: "one",
@@ -261,7 +220,7 @@ describe("the doc map's boxes", () => {
       action: { state: "done" as const, detail: "", ask: null },
     };
     const bs = boxes({ threads: [thread("a", PRICING, [step]), ran, own] });
-    expect(bs.find((b) => b.id === "a:one")?.act?.state).toBe("running");
+    expect(bs.some((b) => b.id.startsWith("a:") || b.id.startsWith("k:steps:"))).toBe(false);
     expect(bs.find((b) => b.id === pricing)?.run).toMatchObject({
       state: "done",
       purpose: "build",
