@@ -46,7 +46,7 @@ export type Box = {
   index: number;
   thread?: ThreadView;
   /** An option a thread offered for this section, not picked yet. */
-  option?: { id: string; title: string; text: string };
+  option?: { id: string; title: string; text: string; task?: boolean | undefined };
   /** The person is exploring this option before picking. */
   explored?: boolean;
   /** The agent is working on this option now. */
@@ -475,7 +475,11 @@ export function mapBoxes({
       };
       const firsts = offers.filter((x) => familyOf(x) === x);
       // A choice asked again replaces the earlier ask: by its heading, or the section's own.
-      const keyOf = (x: Offer) => `${x.several ? "s" : "h"}:${(x.heading ?? "").toLowerCase()}`;
+      // Tasks proposed one by one (31.12) add up: each set is its own, never an ask again.
+      const keyOf = (x: Offer) =>
+        x.options.every((o) => o.task)
+          ? `t:${x.options[0]?.id ?? ""}`
+          : `${x.several ? "s" : "h"}:${(x.heading ?? "").toLowerCase()}`;
       const latest = new Map(firsts.map((f) => [keyOf(f), f] as const));
       const exploredIds = new Set(offers.flatMap((x) => x.explored));
       const optionBox = (
@@ -881,7 +885,9 @@ export function mapBoxes({
             textWidth(i.option.title, 0) +
             (i.exploring ? 20 : 0) +
             // A task /plan offers (31.7): ◌ before its name, its tool after.
-            (i.thread?.plans ? STATUS_ROOM + (taskService(i.option.title) ? TOOL_ROOM : 0) : 0),
+            (i.thread?.plans || i.option.task
+              ? STATUS_ROOM + (taskService(i.option.title) ? TOOL_ROOM : 0)
+              : 0),
           h: TEXT_H,
           line: TEXT_LINE,
         };

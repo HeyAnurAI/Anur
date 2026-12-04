@@ -1101,7 +1101,7 @@ export function Think({
   };
   const useOption = (
     t: ThreadView,
-    option: { id: string; title: string; text: string },
+    option: { id: string; title: string; text: string; task?: boolean | undefined },
     how: "replace" | "subsection" | "also",
     heading: string | null = null,
     /** For "also": the option already picked, which moves into its own subsection. */
@@ -1120,7 +1120,7 @@ export function Think({
     }
     window.dispatchEvent(new CustomEvent("anur:option-used"));
     // A task /plan offered (31.7) is kept as a task: its heading carries ◌.
-    if (t.plans) option = { ...option, title: `${option.title.trim()} ◌` };
+    if (t.plans || option.task) option = { ...option, title: `${option.title.trim()} ◌` };
     // A decision with its own name goes under a subsection of that name:
     // into the one already there, nearest first at any depth, else a new one.
     let node = section;
@@ -1482,6 +1482,25 @@ export function Think({
     const inherited = carried(thread, new Set([thread.id])).flatMap((x) =>
       x.kind === "message" ? [x] : [],
     );
+    // Tasks proposed one by one in a turn (31.12) read as one line: "3 tasks on the map".
+    type Offered = Extract<(typeof folded)[number]["item"], { kind: "options" }>;
+    const taskOnly = (x: (typeof folded)[number]["item"]): x is Offered =>
+      x.kind === "options" && x.options.every((o) => o.task);
+    const taskLine = new Map<number, Offered[]>();
+    const taskHidden = new Set<number>();
+    let taskLead: number | null = null;
+    for (const { item, i } of folded) {
+      if (taskOnly(item)) {
+        const into = taskLead === null ? undefined : taskLine.get(taskLead);
+        if (into) {
+          into.push(item);
+          taskHidden.add(i);
+        } else {
+          taskLead = i;
+          taskLine.set(i, [item]);
+        }
+      } else if (item.kind === "message") taskLead = null;
+    }
     const whoBefore = new Set<number>();
     let afterPerson = true;
     for (const { item, i } of folded) {
@@ -1772,6 +1791,35 @@ export function Think({
                   {toolLabel(item.title)}
                   {item.status === "completed" || item.status === "failed" ? "" : "…"}
                 </div>
+              ) : item.kind === "options" && taskHidden.has(i) ? null : item.kind === "options" &&
+                taskLine.has(i) ? (
+                <p key={i} className="think-offers-line quiet" role="group" aria-label="Tasks">
+                  {(() => {
+                    const sets = taskLine.get(i) ?? [];
+                    const all = sets.flatMap((set) => set.options.map((o) => ({ o, set })));
+                    return (
+                      <>
+                        {String(all.length)} {all.length === 1 ? "task" : "tasks"} on the map
+                        {": "}
+                        {all.map(({ o, set }, n) => {
+                          const kept = set.used === o.id || set.added.includes(o.id);
+                          const dropped = !kept && set.skipped.includes(o.id);
+                          return (
+                            <span
+                              key={o.id}
+                              data-option={o.id}
+                              className={`think-offer-name-inline${kept ? " kept" : dropped ? " dropped" : ""}`}
+                            >
+                              {n > 0 ? ", " : ""}
+                              {o.title}
+                              {kept ? " ✓" : ""}
+                            </span>
+                          );
+                        })}
+                      </>
+                    );
+                  })()}
+                </p>
               ) : item.kind === "options" ? (
                 // The options are on the map, faint, with Keep · Drop (31.1): here, one line.
                 <p key={i} className="think-offers-line quiet" role="group" aria-label="Options">

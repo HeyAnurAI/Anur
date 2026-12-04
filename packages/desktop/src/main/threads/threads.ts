@@ -2940,66 +2940,54 @@ export class Threads {
     };
   }
 
-  /** anur_propose_action: a numbered step under its section on the map, for the person to Do. */
+  /**
+   * anur_propose_action (31.12): a task, faint under this chat's box with ◌ and its
+   * tool, as /plan offers them. The person keeps or drops it; a kept one is a task
+   * that runs with Execute. No numbered steps, and no order but the lines'.
+   */
   private async proposeAction(thread: string, args: unknown): Promise<ToolAnswer> {
     const live = this.live.get(thread);
-    if (!live?.turn) return { error: "Actions can only be proposed during a turn." };
+    if (!live?.turn) return { error: "Tasks can only be proposed during a turn." };
     const a = (args ?? {}) as Record<string, unknown>;
     const str = (v: unknown, n: number) =>
       typeof v === "string" && v.trim() ? v.trim().replace(/\s+/g, " ").slice(0, n) : null;
     const title = str(a.title, 80);
     const what = str(a.what, 2000);
-    if (!title || !what) return { error: "Give the action a title and what it should do." };
+    if (!title || !what) return { error: "Give the task a title and what it should do." };
     // A Build or Check does its one job; more work is the person's to plan (30.39).
     const own = await this.linesOf(live.doc, thread);
     const begun = own.find((l) => l.kind === "thread");
     if (begun?.kind === "thread" && begun.purpose)
       return {
-        text: "Nothing was added: a Build or Check doesn't plan more work. Say in your reply what's left, in a line.",
+        text: "Nothing was added: an Execute or Check doesn't plan more work. Say in your reply what's left, in a line.",
       };
-    // The same work already planned, running or done in this doc isn't added again (30.39).
+    // The same work already offered in this doc isn't added again (30.39).
     const views = await this.list(live.rel, live.docText);
     const twin = views
       .flatMap((v) => v.items)
-      .find((x) => x.kind === "proposed-action" && sameWork(x.title, title));
-    if (twin?.kind === "proposed-action")
+      .flatMap((x) =>
+        x.kind === "options"
+          ? x.options.filter((o) => o.task).map((o) => o.title)
+          : x.kind === "proposed-action"
+            ? [x.title]
+            : [],
+      )
+      .find((t) => sameWork(t, title));
+    if (twin)
       return {
-        text: `Nothing was added: "${twin.title}" is already on the map${twin.run ? " and has run" : " as a planned action"}. Don't propose it again.`,
+        text: `Nothing was added: "${twin}" is already on the map. Don't propose it again.`,
       };
-    const service = str(a.service, 60)?.toLowerCase();
-    // A named section, found by its heading; the thread's own otherwise.
-    const heading = str(a.section, 200);
-    let sectionPath: string[] | null = null;
-    if (heading) {
-      // The agent's own copy first: a plan it wrote this turn names sections
-      // that are only a proposed edit until the person uses it.
-      const copy = await readFile(path.join(this.copiesOf(thread), live.rel), "utf8").catch(
-        () => null,
-      );
-      const find = async (text: string) => {
-        const at = await this.d.locate(live.rel, text);
-        const tree = at ? Threads.spans(at) : null;
-        return tree?.find((p) => p.path.at(-1)?.toLowerCase() === heading.toLowerCase()) ?? null;
-      };
-      const found = (copy !== null ? await find(copy) : null) ?? (await find(live.docText));
-      if (!found)
-        return {
-          error: `No section is headed "${heading}". Name one that exists, or leave section out.`,
-        };
-      sectionPath = [...found.path];
-    }
     await this.append(live.doc, thread, {
-      kind: "action-proposed",
+      kind: "options",
       turn: live.turn,
-      action: `a${randomBytes(5).toString("hex")}`,
-      title,
-      what,
-      path: sectionPath,
-      ...(service ? { service } : {}),
+      options: [{ id: `o${randomBytes(5).toString("hex")}`, title, text: what, task: true }],
+      within: null,
+      heading: null,
+      several: true,
     });
     await this.refresh(live.rel, live.docText, thread);
     return {
-      text: "On the map as a numbered step under its section, with Execute. Nothing has run; say so if you mention it.",
+      text: "On the map as a faint task under this chat's box, to keep or drop; a kept task runs when the person runs it. Nothing has run; say so if you mention it.",
     };
   }
 

@@ -3404,13 +3404,13 @@ export function MapView({
                   <span className="map-option-spin" role="status" aria-label="Exploring" />
                 ) : null}
                 {/* A task /plan offers (31.7): faint, with ◌ and its tool, as it will be once kept. */}
-                {b.kind === "option" && b.thread?.plans ? (
+                {b.kind === "option" && (b.thread?.plans || b.option.task) ? (
                   <span className="map-mark status" aria-label="To do">
                     <StatusIcon status="pending" />
                   </span>
                 ) : null}
                 <span className="map-box-name">{b.option.title}</span>
-                {b.kind === "option" && b.thread?.plans
+                {b.kind === "option" && (b.thread?.plans || b.option.task)
                   ? (() => {
                       const tool = taskService(b.option.title);
                       return tool ? (

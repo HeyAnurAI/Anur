@@ -909,7 +909,7 @@ describe("Threads", () => {
     expect(d).toMatchObject({ claim: "No deploys for this launch.", scope: "doc" });
   });
 
-  it("adds no action a Build proposes, nor one already on the map (30.39)", async () => {
+  it("adds a proposed task faint, but none a Build proposes, nor one already on the map (30.39, 31.12)", async () => {
     const { threads: t } = await setup();
     const tool = (
       t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
@@ -932,10 +932,16 @@ describe("Threads", () => {
       what: "Check the prices.",
     })) as { text?: string };
     expect(more.text).toMatch(/doesn't plan more work/);
-    const actions = (await t.list("plan.md", DOC)).flatMap((v) =>
-      v.items.flatMap((i) => (i.kind === "proposed-action" ? [i.title] : [])),
+    // A proposed piece of work is a faint task now, kept or dropped as /plan's are (31.12).
+    const tasks = (await t.list("plan.md", DOC)).flatMap((v) =>
+      v.items.flatMap((i) =>
+        i.kind === "options" ? i.options.filter((o) => o.task).map((o) => o.title) : [],
+      ),
     );
-    expect(actions).toEqual(["Draft the Roadmap page"]);
+    expect(tasks).toEqual(["Draft the Roadmap page"]);
+    expect(
+      (await t.list("plan.md", DOC)).some((v) => v.items.some((i) => i.kind === "proposed-action")),
+    ).toBe(false);
   });
 
   it("calls a build that ends on a choice done, not waiting on the person (30.33)", async () => {
