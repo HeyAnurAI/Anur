@@ -7824,6 +7824,24 @@ body.resizing-rows * {
   cursor: pointer;
 }
 
+/* A merge conflict from a sync, on the boxes it's in: a click offers what to keep. */
+.map-mark.conflict {
+  /* On the box's top edge, as a badge: it takes no room from the name. */
+  position: absolute;
+  top: -11px;
+  left: -6px;
+  z-index: 2;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--amber-wash);
+  color: var(--amber);
+  font: 600 11.5px/16px var(--font-ui);
+}
+
+.map-mark.conflict:hover {
+  filter: brightness(0.96);
+}
+
 .map-owner {
   display: inline-grid;
   width: 22px;

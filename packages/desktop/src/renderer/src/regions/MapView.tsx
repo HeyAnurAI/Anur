@@ -17,6 +17,9 @@ import {
   type PersonIcon,
   type SectionNode,
   type SectionTree,
+  conflictsIn,
+  resolution,
+  type Conflict,
 } from "@anur/core";
 import type {
   InkStroke,
@@ -498,6 +501,19 @@ export function MapView({
     // Room for it below the box, clear of the zoom and Fit bar.
     setMarkUp(box.bottom + 6 + pick.getBoundingClientRect().height > view.bottom - 64);
   }, [markPick]);
+  /** The box whose conflict's choices are open, by ID. */
+  const [clashAt, setClashAt] = useState<string | null>(null);
+  useEffect(() => {
+    if (!clashAt) return;
+    const away = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest(".map-clash-pick, .map-mark.conflict"))
+        setClashAt(null);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+    };
+  }, [clashAt]);
   // A click anywhere else closes a mark's picker.
   useEffect(() => {
     if (!markPick) return;
@@ -2583,6 +2599,41 @@ export function MapView({
       ? `Runs its planned step: “${first.heading}”`
       : `Runs its ${String(steps.length)} planned steps, from “${first.heading}”`;
   };
+  /** Merge conflicts in the doc, from a sync: each shown on the boxes whose own text it's in. */
+  const clashes = useMemo(() => conflictsIn(docText()), [tree, docText]);
+  const clashOf = (index: number): Conflict[] => {
+    const s = tree.sections[index];
+    if (!s) return [];
+    return clashes.filter((c) => c.from < s.ownRange.to && c.to > s.ownRange.from);
+  };
+  /** One side of a box's first conflict, or both, written on the page as one step for ⌘Z. */
+  const keepClash = (index: number, keep: "ours" | "theirs" | "both") => {
+    const c = clashOf(index)[0];
+    const v = page();
+    setClashAt(null);
+    if (!c || !v) return;
+    v.dispatch({
+      changes: { from: c.from, to: c.to, insert: resolution(c, keep) },
+      userEvent: "input.resolve",
+    });
+  };
+  // The conflict bar's Show it, while the map shows: its box is picked with its choices open.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const at = (e as CustomEvent<{ from: number }>).detail.from;
+      const s = tree.sections
+        .filter((x) => x.ownRange.from <= at && at < Math.max(x.ownRange.to, x.ownRange.from + 1))
+        .at(-1);
+      if (!s) return;
+      onSelect(s.index);
+      setClashAt(idOf(s.index));
+    };
+    window.addEventListener("anur:conflict-shown", on);
+    return () => {
+      window.removeEventListener("anur:conflict-shown", on);
+    };
+  }, [tree, idOf, onSelect]);
+
   const onKey = (e: React.KeyboardEvent) => {
     // The list `/` opened on a box: typing narrows it, arrows pick, Return runs, Escape shuts it.
     if (boxMenu) {
@@ -3819,6 +3870,68 @@ export function MapView({
                 ) : null}
                 {renaming === b.index ? null : (
                   <>
+                    {b.kind === "section" && clashOf(b.index).length ? (
+                      <button
+                        type="button"
+                        className="map-mark conflict"
+                        title="Changed by you and a teammate: pick what to keep"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setClashAt(clashAt === b.id ? null : b.id);
+                        }}
+                      >
+                        Conflict
+                      </button>
+                    ) : null}
+                    {clashAt === b.id && b.kind === "section" ? (
+                      <div
+                        className="map-mark-pick map-clash-pick"
+                        role="menu"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                      >
+                        {(
+                          [
+                            ["ours", "Keep yours"],
+                            ["theirs", "Keep theirs"],
+                            ["both", "Keep both"],
+                          ] as const
+                        ).map(([keep, label]) => (
+                          <button
+                            key={keep}
+                            type="button"
+                            role="menuitem"
+                            disabled={!writable}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              keepClash(b.index, keep);
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                        <hr className="map-mark-line" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const c = clashOf(b.index)[0];
+                            setClashAt(null);
+                            if (c)
+                              window.dispatchEvent(
+                                new CustomEvent("anur:page-at", { detail: { at: c.from } }),
+                              );
+                          }}
+                        >
+                          Show on the page
+                        </button>
+                      </div>
+                    ) : null}
                     {marks !== null && b.side !== 0 ? (
                       b.marks?.owner ? (
                         <button
