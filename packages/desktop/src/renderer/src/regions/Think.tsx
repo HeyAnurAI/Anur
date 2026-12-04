@@ -50,6 +50,7 @@ import { linkedFromLabel } from "./linked-from.ts";
 import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
 import { PanelView } from "./PanelView.tsx";
+import { stepTasks, taskRun, tasksUnder, useTaskRun } from "../layout/task-run.ts";
 import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
 import { type ThreadState, GroupedThreads, PURPOSE, ThreadList } from "./ThreadList.tsx";
@@ -908,16 +909,48 @@ export function Think({
       if (!ok) planQueue.set([]);
     });
   }, [queue, threads, runAction]);
-  /** Execute: a section with planned actions runs them in order; else a Build as before. */
+  /**
+   * Execute: a box with tasks under it runs those still ◌, in order (31.8); one
+   * with planned actions runs them; else a Build of the box as before.
+   */
   const build = useCallback(
     (on?: { index: number; path: string[] }) => {
       const at = on ?? section;
+      const tasks = at && tree ? tasksUnder(tree.sections, at.path) : null;
+      if (at && tasks && tasks.all.length > 0) {
+        if (tasks.waiting.length === 0) {
+          window.dispatchEvent(
+            new CustomEvent("anur:map-note", {
+              detail: `Nothing left to run under “${at.path.at(-1) ?? ""}”: its tasks are done or under way.`,
+            }),
+          );
+          return;
+        }
+        taskRun.set({ left: tasks.waiting.map((s) => s.path), current: null });
+        return;
+      }
       const plan = at ? plannedOn(threads, at.path) : [];
       if (plan.length > 0) planQueue.set(plan);
       else void start("-", "build", undefined, on);
     },
-    [section, threads, start],
+    [section, threads, start, tree],
   );
+  // A box's tasks run in order (31.8): the next starts once the one before ends well.
+  const tasksNow = useTaskRun();
+  useEffect(() => {
+    if (!tasksNow) return;
+    const step = stepTasks(tasksNow, threads, new Date().toISOString());
+    if (step.run === tasksNow) return;
+    taskRun.set(step.run);
+    const path = step.start;
+    if (!path) return;
+    const node = tree?.sections.find((x) => samePath(x.path, path));
+    if (!node) {
+      taskRun.set(null);
+      return;
+    }
+    void start("-", "build", undefined, { index: node.index, path: node.path });
+  }, [tasksNow, threads, tree, start]);
 
   // Start a new thread pressed in a section's card on the map (30.37): the map selected it; its box to type in is ready.
   useEffect(() => {

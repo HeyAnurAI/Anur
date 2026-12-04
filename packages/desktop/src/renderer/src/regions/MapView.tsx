@@ -449,6 +449,16 @@ export function MapView({
       return next;
     });
   }, []);
+  // A line for the map's note from the panel, as "Nothing left to run" (31.8).
+  useEffect(() => {
+    const on = (e: Event) => {
+      setNote((e as CustomEvent<string>).detail);
+    };
+    window.addEventListener("anur:map-note", on);
+    return () => {
+      window.removeEventListener("anur:map-note", on);
+    };
+  }, []);
   // A map step done, undone or redone, here or from the page: drawn at once (map-history keeps it).
   useEffect(() => {
     const on = (e: Event) => {
@@ -2601,6 +2611,18 @@ export function MapView({
   }, [selected]);
   /** What Execute on a box will run, said before it runs: its planned steps, or a Build of it. */
   const executeSays = (b: Box) => {
+    // Tasks under it (31.8): those still ◌ run, in order; none left runs nothing.
+    const tasks = boxes.filter(
+      (x) => x.kind === "section" && x.parent === b.id && !!x.marks?.status,
+    );
+    if (tasks.length > 0) {
+      const waiting = tasks.filter((x) => x.marks?.status === "pending");
+      const first = waiting[0];
+      if (!first) return "Nothing left to run: its tasks are done or under way";
+      return waiting.length === 1
+        ? `Runs its task still to do: “${first.heading}”`
+        : `Runs its ${String(waiting.length)} tasks still to do, in order, from “${first.heading}”`;
+    }
     const steps = boxes
       .filter(
         (x) => x.kind === "action" && x.index === b.index && x.act?.state === "planned" && x.step,
