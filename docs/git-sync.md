@@ -1,0 +1,24 @@
+# Git sync
+
+How the Git plugin (`plugins/git`) keeps a space in step with its GitHub repo, so teammates editing the same maps see each other's work.
+
+## Sync
+
+A sync commits what changed, fetches, merges `origin/<branch>` and pushes. It runs on the plugin's timer, when Anur opens and quits, and from Sync now.
+
+## Merging Markdown by section
+
+Git merges line by line, so two people adding to neighbouring sections clash when their new lines land at the same line of the file, though they touched different sections (Team Mindmap, 2026-12-03: Harshit added `#### Harshit` after `#### Duy` while Duy added children under it).
+
+So the plugin gives every repo it syncs Anur's own merge for Markdown, as git's merge driver (`plugins/git/src/merge.ts`, `driver.ts`):
+
+- It's set in the repo's own git settings, never in its files: `merge.anur.driver` in `.git/config` and `*.md merge=anur` in `.git/info/attributes`. Someone pulling with plain git, Obsidian Git or GitHub's website gets git's own merge.
+- Git runs it as `<Anur> <the plugin's file> anur-merge %O %A %B` with `ELECTRON_RUN_AS_NODE=1`. With Anur or the plugin file gone, the command falls back to `git merge-file`, so a merge never fails for it.
+- Each version is split at its headings (outside code and front matter). A section is matched across the three by its heading line, or by its path where that heading line appears more than once. Sections only one side changed take that side; new sections from both are kept, each after the section it followed; a section both changed goes through `git merge-file`, so a conflict is left only where two people changed the same lines of the same section. A section one side removed and the other changed is kept, as a conflict.
+- It returns to git's own merge for the whole file when it can't be sure: a version it can't split, both sides moving sections differently, or a result whose sections don't land once each under a parent one side gave them.
+
+Checked on 8,850 random two-sided edits of the vault's real docs (adds, edits, deletes, moves): no line either side added was ever lost; where git also merged cleanly, the result was git's own text in all but 10 (two headings added at the same place, kept in the other order); it merged cleanly in 8,503 where git did in 5,135.
+
+## History
+
+- 2026-12-04: Markdown merges by section, Harshit's call after three people's edits to the Team Mindmap clashed in sections none of them shared.
