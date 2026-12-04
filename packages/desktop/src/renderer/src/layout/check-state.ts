@@ -20,6 +20,8 @@ export type CheckState = {
   problems: { claim: Claim; fixed: boolean }[];
   /** How many are still open: the mark shows while any are. */
   open: number;
+  /** Claims it found no source for: said quietly on hover, never a mark. */
+  unsourced: number;
   /** The check's corrected text: none, waiting to be used, in the doc, or taken back. */
   fix: "none" | "waiting" | "applied" | "undone";
 };
@@ -64,6 +66,7 @@ export function checkState(thread: ThreadView, sectionText: string | null): Chec
     claims: check.claims,
     problems,
     open: problems.filter((p) => !p.fixed).length,
+    unsourced: check.claims.filter((c) => c.verdict === "unsupported").length,
     fix,
   };
 }

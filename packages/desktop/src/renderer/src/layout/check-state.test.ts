@@ -56,6 +56,8 @@ describe("where a box's last check stands (31.9)", () => {
   it("never counts what holds or what only lacks a source", () => {
     const s = checkState(thread([check(false)]), BEFORE);
     expect(s?.problems.map((p) => p.claim.verdict)).toEqual(["wrong"]);
+    // A claim with no source is said quietly instead.
+    expect(s?.unsourced).toBe(1);
   });
 
   it("is nothing for a chat with no check", () => {

@@ -4706,8 +4706,10 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
     e.stopPropagation();
     window.dispatchEvent(new CustomEvent("anur:open-thread", { detail: { thread: t.id } }));
   };
-  // A check's problems, and how many are settled since (31.9).
-  const found = run.purpose === "check" ? (checkState(t, null)?.problems.length ?? 0) : 0;
+  // A check's problems, how many are settled since, and claims it found no source for (31.9).
+  const checked = run.purpose === "check" ? checkState(t, null) : null;
+  const found = checked?.problems.length ?? 0;
+  const unsourced = run.state === "done" ? (checked?.unsourced ?? 0) : 0;
   const said =
     run.purpose === "check" && run.state === "done"
       ? run.issues > 0
@@ -4759,6 +4761,11 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
           </button>
         ) : null}
       </p>
+      {unsourced > 0 ? (
+        <p className="map-peek-use quiet">
+          {unsourced === 1 ? "1 claim has no source" : `${String(unsourced)} claims have no source`}
+        </p>
+      ) : null}
       {waits ? (
         <div className="map-peek-waits">
           <b>{waits.label}</b>
