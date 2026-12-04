@@ -50,6 +50,7 @@ import { linkedFromLabel } from "./linked-from.ts";
 import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
 import { PanelView } from "./PanelView.tsx";
+import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
 import { type ThreadState, GroupedThreads, PURPOSE, ThreadList } from "./ThreadList.tsx";
 import {
@@ -782,6 +783,8 @@ export function Think({
       const at = on ?? section;
       if (!docPath || !at) return false;
       setError(null);
+      // A name typed just before is in the file before the run writes its status there.
+      await saveOpenDocs();
       // An action runs in the mode the person picked, as any thread does:
       // Anur adds no approval Claude Code wouldn't ask for.
       const choices = from?.options ?? newChoices;
@@ -853,6 +856,7 @@ export function Think({
       from: ThreadView,
       a: { id: string; what: string; path: readonly string[] | null },
     ): Promise<boolean> => {
+      await saveOpenDocs();
       const target = a.path ?? from.path;
       const node = tree?.sections.find((x) => target && samePath(target, x.path));
       if (!docPath || !node) {

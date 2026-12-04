@@ -154,6 +154,19 @@ export const SCENARIOS: readonly Scenario[] = [
         !(await s.file()).includes("New section"),
         "⌘Z after a command leaves no empty box",
       );
+      // A task written with /execute keeps its name as its run starts (found 2026-12-04:
+      // the run's status, written to the file, took the unsaved name back to "New section").
+      await s.select("Pricing");
+      await s.keys("Tab");
+      await s.typeText("/execute Write a one-line note on pricing risk");
+      await s.keys("Enter");
+      await s.idle();
+      const task = await s.file();
+      check(
+        "task-keeps-name",
+        task.includes("Write a one-line note on pricing risk") && !task.includes("New section"),
+        "A task written with /execute keeps its name once it runs",
+      );
     },
   },
   {
