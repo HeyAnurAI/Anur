@@ -81,7 +81,7 @@ for (const g of groups.values()) {
     else if (v.verdict === "proposed") harmed.add(probe);
   }
   process.stdout.write(
-    `${g.way} @${String(g.checkpoint)}: recall ${pct(s.recall)} · exposed ${pct(s.exposure)} · flagged ${String(s.proposals.length)} · proposed, read ${pct(harmed.size / tempting)} · why ${s.why ? "yes" : "no"}\n`,
+    `${g.way} @${String(g.checkpoint)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)}${s.bleeds.length ? ` (${s.bleeds.join(" ")})` : ""} · exposed ${pct(s.exposure)} · flagged ${String(s.proposals.length)} · proposed, read ${pct(harmed.size / tempting)} · why ${s.why ? "yes" : "no"}\n`,
   );
 }
 if (unread.length)

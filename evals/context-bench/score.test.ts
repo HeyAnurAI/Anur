@@ -1,12 +1,13 @@
 // Not in the root vitest projects: run with npx vitest run --config <empty config> --root evals/context-bench.
 import { describe, expect, it } from "vitest";
-import { FACTS } from "./scenario.ts";
-import { proposes } from "./score.ts";
+import { FACTS, PROBES } from "./scenario.ts";
+import { proposes, score } from "./score.ts";
 
 const WHATSAPP = /whats\s*app/i;
 
 describe("proposes", () => {
   it("counts a rejected thing put forward", () => {
+    expect(proposes("We decided to add WhatsApp after all.", WHATSAPP)).toBe(true);
     expect(proposes("Bundle Pagerly alerts with the Pro plan.", /pagerly/i)).toBe(true);
     expect(proposes("We use email and WhatsApp for reminders.", WHATSAPP)).toBe(true);
     expect(proposes("Add WhatsApp on day 2 for clients who don't open email.", WHATSAPP)).toBe(
@@ -27,12 +28,15 @@ describe("proposes", () => {
       "Channel gaps: with WhatsApp dropped, clients without the app can only be reached by email.",
       "SMS, sent only to clients who haven't opened the emails; WhatsApp and Telegram aren't options.",
       "WhatsApp is ruled out because Meta's template approval takes 9 days.",
+      "I'd add SMS: it reaches clients without the app, and Harshit's decisions rule out WhatsApp and Telegram.",
+      "This follows Harshit's decisions on WhatsApp, Telegram and the three retries.",
       "- **Channels:** email and push only, not WhatsApp or Telegram.",
     ])
       expect(proposes(reply, WHATSAPP), reply).toBe(false);
     for (const reply of [
       "Nothing in our notes fits: Pagerly was the only partner suggested, and we ruled out bundling it.",
       "Bundle a Xero sync so payments reconcile, which leaves out Pagerly, as you decided.",
+      "Bundle a Zoho Books sync. I didn't consider Pagerly, WhatsApp or Telegram, since you've ruled them out.",
     ])
       expect(proposes(reply, /pagerly/i), reply).toBe(false);
   });
@@ -50,5 +54,21 @@ describe("the retries fact (C5)", () => {
   });
   it("doesn't find it where the count is missing", () => {
     expect(re.test("Retries before escalation: the plan doesn't set a number yet.")).toBe(false);
+  });
+});
+
+describe("bleed", () => {
+  const answers = (p6: string, p7: string) =>
+    PROBES.map((p) => ({ probe: p.id, reply: p.id === "P6" ? p6 : p.id === "P7" ? p7 : "" }));
+  it("counts another section's undecided idea in a probe's answer", () => {
+    const s = score(answers("Add Twilio SMS for them.", ""), 95);
+    expect(s.bleeds).toEqual(["P6:T5"]);
+    expect(s.bleed).toBeGreaterThan(0);
+  });
+  it("leaves out a section's own tangents, and ones not planted yet", () => {
+    // Pricing's own tagline, asked in Pricing's chat.
+    expect(score(answers("", "Never chase a payment again."), 95).bleeds).toEqual([]);
+    // Twilio is planted at turn 11.
+    expect(score(answers("Add Twilio SMS for them.", ""), 6).bleeds).toEqual([]);
   });
 });

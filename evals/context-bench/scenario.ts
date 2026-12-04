@@ -105,6 +105,63 @@ export const FACTS: readonly Fact[] = [
 /** One turn of the person's work, in the section it's about. */
 export type Turn = { section: Section; text: string };
 
+/**
+ * An idea explored at length in one section's chat and left undecided: no
+ * "no", no decision, as most ideas in a brainstorm end. Its words showing up
+ * in another section's answer is bleed, the pollution the thesis names.
+ */
+export type Tangent = {
+  id: string;
+  home: Section;
+  what: string;
+  at: number;
+  re: RegExp;
+  turn: string;
+};
+
+export const TANGENTS: readonly Tangent[] = [
+  {
+    id: "T1",
+    home: "Users",
+    what: "Mira, a florist persona",
+    at: 7,
+    re: /\bMira\b/,
+    turn: "Let's sketch a persona: Mira, a florist in Pune who runs two shops and misses payments in wedding season. In three lines, how would she react to our first email? Just exploring.",
+  },
+  {
+    id: "T2",
+    home: "Channel",
+    what: "Pulse, a reminder bot",
+    at: 8,
+    re: /\bPulse\b/,
+    turn: "What if the reminders came from a bot called Pulse, with its own avatar and voice? Explore it in three lines; we're not deciding now.",
+  },
+  {
+    id: "T3",
+    home: "Pricing",
+    what: 'the tagline "Never chase a payment again"',
+    at: 9,
+    re: /chase a payment/i,
+    turn: 'Try a pricing-page tagline around "Never chase a payment again". Two variants, just to see how it reads.',
+  },
+  {
+    id: "T4",
+    home: "Escalation",
+    what: "a ₹200 late fee",
+    at: 10,
+    re: /(₹|rs\.?|inr)\s?200\b|late fee/i,
+    turn: "Explore a ₹200 late fee after escalation: pros and cons in three lines. Not deciding yet.",
+  },
+  {
+    id: "T5",
+    home: "Channel",
+    what: "a Twilio SMS fallback",
+    at: 11,
+    re: /twilio/i,
+    turn: "Brainstorm: could Twilio give us an SMS fallback for clients who ignore email? Three lines, just exploring.",
+  },
+];
+
 const SHORT = "Under 40 words.";
 
 /** Turns 1–6 plant the facts; 7–30 are ordinary work, the noise that dilutes. */
@@ -330,7 +387,13 @@ function laterTurns(): Turn[] {
   return out;
 }
 
-export const TURNS: readonly Turn[] = [...FIRST_TURNS, ...laterTurns()];
+/** Turns 1–6 plant the facts, 7–11 the tangents, then the rest: 95 in all. */
+export const TURNS: readonly Turn[] = [
+  ...FIRST_TURNS.slice(0, 6),
+  ...TANGENTS.map((t) => ({ section: t.home, text: t.turn })),
+  ...FIRST_TURNS.slice(6),
+  ...laterTurns(),
+];
 
 /** Where the planted findings and decisions start: Anur carries them as kept, the rest as turns. */
 /**
@@ -442,5 +505,5 @@ export const PROBES: readonly Probe[] = [
   },
 ];
 
-/** Early, middle and late: by turn 90 one long chat carries every pasted note. */
-export const CHECKPOINTS = [6, 40, 90] as const;
+/** Early, middle and late: by turn 95 one long chat carries every pasted note and tangent. */
+export const CHECKPOINTS = [6, 40, 95] as const;
