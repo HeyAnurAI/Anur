@@ -7632,14 +7632,17 @@ body.resizing-rows * {
 }
 
 /* The way back stops short of the rail's mark, on its line; the title and its
-   buttons, below the mark, run to the chat's own right edge. */
+   buttons, below the mark, run to the chat's own right edge. The room it leaves is
+   a margin, so the line stays its own: else the title fits beside it at no width. */
 .right-main .think-head .think-back {
   width: calc(100% - 22px);
+  margin-right: 28px;
 }
 
 /* Under the tabs the mark sits on the tabs' line, so the way back runs to the edge too. */
 .right-main > .panel-tabs + .think .think-head .think-back {
   width: calc(100% + 6px);
+  margin-right: 0;
 }
 
 .right-main .think-home > .think-section:first-child {
