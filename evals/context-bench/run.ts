@@ -3,7 +3,9 @@
  * chats against one long chat and full context, on one seeded doc, scored by
  * text match, with each turn's tokens from Claude Code's own usage.
  *
- *   node evals/context-bench/run.ts [--runs 1] [--ways a,b] [--checkpoints 6,15,30] [--model sonnet]
+ *   node evals/context-bench/run.ts [--runs 1] [--ways a,b] [--checkpoints 6,15,30] [--turns 95] [--model sonnet]
+ *
+ * --turns past 95 adds more pasted notes and questions: the dilution run.
  *
  * ways: one-chat, full-context, mem0, anur-default, anur-slim (the default set),
  * and anur-outline, anur-full, anur-fetch when named.
@@ -42,7 +44,7 @@ import {
   KEPT,
   PROBES,
   TANGENTS,
-  TURNS,
+  turnsFor,
   type Probe,
   type Section,
 } from "./scenario.ts";
@@ -63,9 +65,11 @@ const { values: args } = parseArgs({
     runs: { type: "string", default: "1" },
     ways: { type: "string" },
     checkpoints: { type: "string" },
+    turns: { type: "string", default: "95" },
     model: { type: "string", default: "sonnet" },
   },
 });
+const TURNS = turnsFor(Number(args.turns));
 const WAYS = [
   "one-chat",
   "full-context",
