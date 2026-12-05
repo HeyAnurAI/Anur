@@ -376,19 +376,52 @@ describe("decisions", () => {
           until: null,
         },
         { claim: "Splitwise Pro is £2.99.", source: "competitors.txt", section: "Pricing" },
+        {
+          claim: "Prices shown monthly.",
+          source: null,
+          section: "Pricing",
+          by: "person",
+          who: "Sam",
+        },
       ],
     });
     expect(b.markdown).toContain("## Decided on this section");
+    expect(b.markdown).toContain("- Decided by Sam: Prices shown monthly. [on Pricing]");
     expect(b.markdown).toContain(
       "- Decided by Sam (3 Nov): Three retries, not infinite. Instead of: retry until it succeeds. [on Checkout]",
     );
     expect(b.markdown).toContain("Kept Sam's decision");
-    // A decision from another section may be about that section alone (2026-12-05 harm test).
-    expect(b.markdown).toContain("decisions about different sections' own things don't conflict");
+    // Another section's own decision is listed apart (2026-12-05 harm test).
+    expect(b.markdown).toContain("## Decided in other sections of this doc");
     expect(b.markdown).toContain(
       "- Splitwise Pro is £2.99. (source: competitors.txt) [on Pricing]",
     );
     expect(b.markdown).toContain("anur_note_decision");
+  });
+});
+
+describe("decisions from other sections", () => {
+  it("lists them apart, as not conflicting, with how to follow them when none is this section's", () => {
+    const text = "# Plan\n\n## Escalation\n\nSteps.\n\n## Channel\n\nEmail.\n";
+    const b = buildBundle({
+      text,
+      tree: buildSectionTree(text, { fileName: "Plan.md" }),
+      index: 1,
+      docPath: "Plan.md",
+      findings: [
+        {
+          claim: "Channel emails send at 10am.",
+          source: null,
+          section: "Channel",
+          by: "person",
+          who: "Sam",
+        },
+      ],
+    });
+    expect(b.markdown).not.toContain("## Decided on this section");
+    expect(b.markdown).toContain("## Decided in other sections of this doc");
+    expect(b.markdown).toContain("doesn't conflict with what's decided here");
+    expect(b.markdown).toContain("Kept Sam's decision");
   });
 });
 
