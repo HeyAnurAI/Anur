@@ -59,6 +59,7 @@ import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import {
   finishCommand,
+  pillStays,
   takeCommand,
   commandsFor,
   typingCommand,
@@ -877,6 +878,10 @@ export function MapView({
   /** Escape closed that list: it stays closed until the slash word is gone. */
   const runOfferOff = useRef(false);
   const nameBox = useRef<HTMLInputElement>(null);
+  /** The name as it stood before the last edit, so the pill knows if its command was still in it. */
+  const nameBefore = useRef("");
+  /** Bumped when a command leaves the name for the pill, so the pill shows even if the command was already set. */
+  const [, setPillDrawn] = useState(0);
   /** What to run on a box once its new name is in the doc. */
   const runAfter = useRef<{ at: number; run: NameCommand; until: number } | null>(null);
   /** `/` on a picked box: its commands, what's typed after the slash, and the one picked. */
@@ -2483,6 +2488,7 @@ export function MapView({
     const rest = finishCommand(el.value, at, run);
     // On a line just made, the command alone is shown as typed, not as a pill (31.5).
     el.value = rest === "" && freshIndex === renaming ? commandWord(run) : rest;
+    nameBefore.current = el.value;
     setRunNamed(run);
     closeOffer();
   };
@@ -3595,16 +3601,20 @@ export function MapView({
                     onInput={(e) => {
                       // A command typed in full becomes the pill beside the name.
                       if (!canRunNamed || b.index === 0) return;
+                      const before = nameBefore.current;
                       const took = takeCommand(e.currentTarget.value);
                       if (!took.run) {
-                        setRunNamed(null);
+                        nameBefore.current = e.currentTarget.value;
+                        if (!pillStays(before)) setRunNamed(null);
                         offerRun(e.currentTarget, b.index);
                         return;
                       }
                       // A line just made holding only the command keeps it as typed, caret at its end (31.5).
                       if (!onlyCommand(b.index, e.currentTarget.value))
                         e.currentTarget.value = took.name;
+                      nameBefore.current = e.currentTarget.value;
                       setRunNamed(took.run);
+                      setPillDrawn((n) => n + 1);
                       closeOffer();
                     }}
                     // The caret moved into or out of a slash word.

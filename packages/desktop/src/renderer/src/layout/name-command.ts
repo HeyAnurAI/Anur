@@ -51,6 +51,17 @@ export function typingCommand(
   return offers.length > 0 ? { from, to, offers } : null;
 }
 
+/**
+ * Whether the pill stays after an edit to a name that holds no command now. Once a
+ * command is a pill it has left the name, so typing on after `/execute ` keeps it
+ * (Harshit, 2026-12-04: `/execute Email the pre-read` lost Execute at its second letter).
+ * It goes only when the command was still written in the name before this edit, as on
+ * a line just made, and the edit took it out; Backspace at the end or a click takes a pill off.
+ */
+export function pillStays(before: string): boolean {
+  return takeCommand(before).run === null;
+}
+
 /** The name once a command is picked in the list: what was typed of it leaves the name. */
 export function finishCommand(
   typed: string,
