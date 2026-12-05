@@ -70,6 +70,15 @@ describe("anur_search_sections", () => {
     );
   });
 
+  it("asks for every hit to be read when there are several, as a later one may update an earlier", async () => {
+    expect(sectionHitsText("retry timing", await searchSections(folder(), "retry timing"))).toMatch(
+      /^4 sections with every word of "retry timing": read every one that could hold the answer/,
+    );
+    expect(sectionHitsText("pager", await searchSections(folder(), "pager"))).toMatch(
+      /^1 section with every word of "pager" \(read it with anur_read_section\):/,
+    );
+  });
+
   it("answers with doc and heading path, then each line", async () => {
     const text = sectionHitsText("pager", await searchSections(folder(), "pager"));
     expect(text).toContain("- notes/Ops.md > Ops > Pager\n  3: ## Pager");

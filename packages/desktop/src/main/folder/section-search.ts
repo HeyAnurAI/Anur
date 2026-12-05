@@ -73,7 +73,7 @@ export function sectionHitsText(
   if (found.hits.length === 0)
     return `No section has every word of "${query}".${found.skipped ? ` ${String(found.skipped)} docs still in iCloud weren't searched.` : ""}`;
   const out = [
-    `${found.more ? `The first ${String(found.hits.length)}` : String(found.hits.length)} section${found.hits.length === 1 ? "" : "s"} with every word of "${query}" (read one with anur_read_section):`,
+    `${found.more ? `The first ${String(found.hits.length)}` : String(found.hits.length)} section${found.hits.length === 1 ? "" : "s"} with every word of "${query}"${found.hits.length > 1 ? ": read every one that could hold the answer with anur_read_section, since a later one may update an earlier one" : " (read it with anur_read_section)"}:`,
   ];
   for (const h of found.hits) {
     out.push(`- ${h.doc} > ${h.path.join(" > ")}`);
