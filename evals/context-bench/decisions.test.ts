@@ -62,4 +62,26 @@ describe("decisions kept as the app keeps them", () => {
     expect(d.keptFor("Users", 6).map((x) => x.claim)).toEqual(["Price is ₹749, not ₹999."]);
     expect(d.keptFor("Pricing", 6)).toHaveLength(2);
   });
+
+  it("replaces the person's decision when they change it, from the next turn", () => {
+    const d = new Decisions(paths);
+    d.note(
+      { section: "Pricing", turn: 5, said },
+      { quote: "Price is ₹749 a month", decision: "Price is ₹749 a month.", confidence: 0.8 },
+    );
+    const changed = d.note(
+      { section: "Pricing", turn: 100, said: [...said, "The price is now ₹849 a month."] },
+      {
+        quote: "The price is now ₹849 a month.",
+        decision: "Price is ₹849 a month.",
+        against: "Price is ₹749 a month.",
+        confidence: 0.85,
+      },
+    );
+    expect(changed).toEqual({ text: expect.stringContaining("in place of") as string });
+    expect(d.keptFor("Users", 100).map((k) => k.claim)).toEqual(["Price is ₹749 a month."]);
+    expect(d.keptFor("Users", 101).map((k) => [k.claim, k.disputed ?? null])).toEqual([
+      ["Price is ₹849 a month.", null],
+    ]);
+  });
 });

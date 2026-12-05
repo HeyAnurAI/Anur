@@ -29,6 +29,8 @@ export type Recorded = {
   concerns?: "work";
   against: string | null;
   settled: boolean;
+  /** The turn a newer decision of the person's replaced it at. */
+  replacedAt?: number;
 };
 
 /** A section's path from the doc's root, by heading. */
@@ -47,6 +49,7 @@ export class Decisions {
     const out: KeptFinding[] = [];
     for (const d of this.all) {
       if (!d.settled || d.turn >= turn) continue;
+      if (d.replacedAt !== undefined && d.replacedAt < turn) continue;
       const onPath = path.includes(d.section);
       if (!onPath && d.scope === "section") continue;
       out.push({
@@ -103,6 +106,10 @@ export class Decisions {
       return {
         error: `No decision listed under "Decided on this section" reads "${againstWords}" alone. Give its words as listed there.`,
       };
+    // One person makes every decision here, so naming one of theirs changes it (threads.ts): the new one replaces it once it settles.
+    const replaces =
+      against && rule.kind === "settle" ? this.all.find((d) => d.id === against) : undefined;
+    if (replaces) replaces.replacedAt = chat.turn;
     this.all.push({
       id: `d${String(this.all.length + 1)}`,
       section: chat.section,
@@ -113,17 +120,19 @@ export class Decisions {
       until: str(a.until, 200),
       scope,
       ...(a.concerns === "work" ? { concerns: "work" as const } : {}),
-      against,
+      against: replaces ? null : against,
       settled: rule.kind === "settle",
     });
     return {
-      text: against
-        ? "Recorded. It disagrees with the decision you named, so neither holds: both show to the person, who picks one. Until then, tell them both stand and don't rely on either."
-        : rule.kind === "settle"
-          ? "Recorded as decided, shown to the person with Undo. It reaches every new thread on this section."
-          : rule.why === "question"
-            ? "Their words read as a question, so it's shown to them to keep; nothing settles until they do."
-            : "Shown to the person to keep; nothing settles until they do.",
+      text: replaces
+        ? "Recorded as decided, in place of the decision you named: it was the person's own, and they changed it. It reaches every new thread on this section."
+        : against
+          ? "Recorded. It disagrees with the decision you named, so neither holds: both show to the person, who picks one. Until then, tell them both stand and don't rely on either."
+          : rule.kind === "settle"
+            ? "Recorded as decided, shown to the person with Undo. It reaches every new thread on this section."
+            : rule.why === "question"
+              ? "Their words read as a question, so it's shown to them to keep; nothing settles until they do."
+              : "Shown to the person to keep; nothing settles until they do.",
     };
   }
 }
