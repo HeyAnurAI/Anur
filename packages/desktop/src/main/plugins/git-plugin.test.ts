@@ -268,6 +268,28 @@ describe("the Git plugin", () => {
     expect(git(origin, "show", "main:plan.md")).toBe("# Plan\n\nHalf-ty");
   }, 60_000);
 
+  // "Synced 2h ago" while it checked each minute read as if it had stopped pulling (found 2026-12-04).
+  it("on When you pause, a check that finds nothing to take or send counts as synced", async () => {
+    const origin = temp("anur-git-origin-");
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    const sam = temp("anur-git-sam-");
+    writeFileSync(path.join(sam, "plan.md"), "# Plan\n");
+    const a = open(sam, "Sam");
+    await settle();
+    git(sam, "remote", "add", "origin", origin);
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    const priya = path.join(temp("anur-git-priya-"), "plan");
+    execFileSync("git", ["clone", "-q", origin, priya]);
+    const b = open(priya, "Priya", { syncMinutes: "auto" });
+    await settle();
+    expect(b.statuses.at(-1)?.text).toBe("Ready to sync");
+    await b.tick();
+    expect(b.statuses.at(-1)?.text).toBe("Synced just now");
+    expect(b.statuses.at(-1)?.lines?.find((l) => l.label === "Last synced")?.value).toBe(
+      "just now",
+    );
+  }, 60_000);
+
   it("puts back a branch a cut-off commit left as a stale lock, and says when a commit fails", async () => {
     const origin = temp("anur-git-lock-origin-");
     git(origin, "init", "-q", "--bare", "-b", "main");
