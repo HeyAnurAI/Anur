@@ -95,6 +95,7 @@ import {
 import {
   DecisionScope,
   decisionNamed,
+  sectionBody,
   next,
   runStart,
   type EarlierStep,
@@ -1016,6 +1017,7 @@ export class Threads {
       ...(purpose ? { purpose } : {}),
       ...(explore ? { explores: { thread: explore.thread, option: explore.option } } : {}),
       ...(plan ? { plans: true } : {}),
+      ...(asked ? { asks: true } : {}),
       ...(cwd ? { cwd } : {}),
     });
     if (files.length) await this.addTo(at, rel, section, thread, files, []);
@@ -1053,7 +1055,17 @@ export class Threads {
     const note = message === "-" ? "" : message.trim();
     // Context (run pipeline): what the run is asked and shown as.
     const kind = purpose ?? (plan ? "plan" : asked ? "ask" : null);
-    const start = kind ? runStart({ kind, box: name, note, host: "doc", earlier }) : null;
+    const box = at.tree.sections[index];
+    const start = kind
+      ? runStart({
+          kind,
+          box: name,
+          note,
+          host: "doc",
+          earlier,
+          ...(box ? { sectionText: sectionBody(text, box) } : {}),
+        })
+      : null;
     const shown = start?.shown ?? explore?.shown;
     if (start) message = start.prompt;
     this.picked.set(thread, agent ?? this.d.defaultAgent());
@@ -3100,8 +3112,6 @@ export class Threads {
         ? "The person may keep this one beside others, so work it through on its own: what it would take and what could go wrong. If it splits into narrower ways to do it, offer those as options: each the person keeps goes in under this one."
         : `Work it through: what it would take, what could go wrong, and what it costs. If it splits into narrower choices, offer those as options${heading ? ` with the heading "${heading}"` : "; each is still the section's whole text"}.`,
       ...(ask?.trim() ? ["", `The person asks about it: ${ask.trim()}`] : []),
-      "",
-      "Don't rename this chat: on the map, its name is what was asked.",
     ].join("\n");
     return this.start(
       rel,
@@ -3758,6 +3768,10 @@ export class Threads {
     const lines = await this.linesOf(live.doc, thread);
     if (lines.some((l) => l.kind === "renamed"))
       return { text: "This thread already has a name; it's kept." };
+    // A run, /plan, /deeper or an option explored is named on the map as asked, as on the web.
+    const begun = lines.find((l) => l.kind === "thread");
+    if (begun?.kind === "thread" && (begun.purpose || begun.plans || begun.asks || begun.explores))
+      return { text: "This chat keeps its name: on the map it reads as asked." };
     await this.append(live.doc, thread, { kind: "renamed", title, by: "agent" });
     await this.refresh(live.rel, live.docText, thread);
     return { text: `Named "${title}".` };

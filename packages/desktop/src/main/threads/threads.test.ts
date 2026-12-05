@@ -784,6 +784,41 @@ describe("Threads", () => {
     });
   });
 
+  // "Don't rename this chat" moved from the prompts into code (33.3).
+  it("keeps an Execute's and a /plan chat's names, as they read on the map", async () => {
+    const { folder, threads: t } = await setup();
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const run = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
+    const plan = await t.start(
+      "plan.md",
+      DOC,
+      risks,
+      "/plan",
+      undefined,
+      [],
+      undefined,
+      undefined,
+      [],
+      undefined,
+      false,
+      true,
+    );
+    const chat = await t.start("plan.md", DOC, risks, "What could go wrong?");
+    for (const r of [run, plan, chat]) if (r.kind !== "started") throw new Error(r.reason);
+    const named = async (r: typeof run) =>
+      r.kind === "started"
+        ? ((await tool(r.thread.id, "anur_name_thread", { title: "Launch risks" })) as {
+            text?: string;
+          })
+        : {};
+    expect((await named(run)).text).toMatch(/keeps its name/);
+    expect((await named(plan)).text).toMatch(/keeps its name/);
+    expect((await named(chat)).text).toBe('Named "Launch risks".');
+  });
+
   it("hands a run's status to the window that has the doc open, never writing the file under it (31.6)", async () => {
     const given: [string, string[], string | null][] = [];
     const {

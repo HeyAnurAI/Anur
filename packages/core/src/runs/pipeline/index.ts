@@ -16,6 +16,7 @@
  * each stage's tests and pipeline.test.ts hold it to its contract.
  */
 export {
+  mayHaveBeenBuilt,
   runStart,
   type EarlierStep,
   type RunKind,

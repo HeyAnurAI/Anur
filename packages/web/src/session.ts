@@ -13,6 +13,7 @@ import {
   readThreadName,
   runReportAnswer,
   runStart,
+  sectionBody,
   stepName,
   type EarlierStep,
   type PersonIcon,
@@ -751,13 +752,18 @@ export function createSession(
       if (!box || box.path.join("\n") !== r.path.join("\n")) return "That box changed: try again.";
       const name = box.path.at(-1) ?? "this box";
       const note = r.message === "-" ? "" : r.message.trim();
-      // Context (run pipeline): what the run is asked and shown as.
+      // Context (run pipeline): what the run is asked and shown as, from the box's own text.
+      const markdown = view?.state.doc.toString() ?? "";
+      const node = buildSectionTree(markdown, { fileName: FILE }).sections.find(
+        (x) => x.path.join("\n") === r.path.join("\n"),
+      );
       const start = runStart({
         kind: r.purpose ?? (r.plan ? "plan" : r.asked ? "ask" : "chat"),
         box: name,
         note: r.purpose || r.plan || r.asked ? note : r.message,
         host: "map",
         earlier: r.earlier ?? [],
+        ...(node ? { sectionText: sectionBody(markdown, node) } : {}),
       });
       const first = { shown: start.shown, prompt: start.prompt };
       const made = newThread(
