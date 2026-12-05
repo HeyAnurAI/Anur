@@ -39,6 +39,8 @@ import { parseTable } from "../table/table-model.ts";
 import { TableWidget } from "../table/table-widget.ts";
 import { DrawingWidget } from "../drawings/drawing-widget.ts";
 import { MermaidWidget } from "../mermaid/mermaid-widget.ts";
+import { NoteEmbedWidget } from "../embeds/note-embed-widget.ts";
+import { MathWidget } from "../math/math-widget.ts";
 
 /**
  * Live preview (task 2.6): the page renders Markdown in place, as Obsidian
@@ -67,6 +69,8 @@ const KEEPS_BLANKS = new Set([
   "Frontmatter",
   "Table",
   "CommentBlock",
+  "MathBlock",
+  "HiddenCommentBlock",
 ]);
 
 /** The lines a cursor or selection touches; their Markdown shows as source. */
@@ -425,6 +429,25 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
               );
               return false;
             }
+            // A note, or one of its sections, alone on its line: its text, as Obsidian shows it.
+            if (
+              !isImagePath(name) &&
+              !/\.[a-z0-9]+$/i.test(name.replace(/\.md$/i, "")) &&
+              line.text.trim() === text(from, to) &&
+              !isActive(from, to)
+            ) {
+              const heading = children(node, "WikiLinkHeading")[0];
+              out.push(
+                Decoration.replace({
+                  widget: new NoteEmbedWidget(
+                    name,
+                    heading ? text(heading.from, heading.to) : null,
+                  ),
+                  block: true,
+                }).range(line.from, line.to),
+              );
+              return false;
+            }
             const alias = children(node, "WikiLinkAlias")[0];
             out.push(
               Decoration.replace({
@@ -479,6 +502,72 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
           }
           out.push(hide.range((second ?? first).to, to));
           return false;
+        }
+        // Obsidian's own syntax (core markdown/obsidian-*.ts): drawn as Obsidian
+        // draws it, its source showing on the line a cursor is on.
+        case "Highlight": {
+          const marks = children(node, "HighlightMark");
+          const [open, close] = [marks[0], marks.at(-1)];
+          if (open && close && open !== close) {
+            out.push(hide.range(open.from, open.to), hide.range(close.from, close.to));
+            if (open.to < close.from) out.push(mark("cm-lp-highlight").range(open.to, close.from));
+          }
+          return;
+        }
+        case "Hashtag":
+          out.push(mark("cm-lp-tag").range(from, to));
+          return false;
+        case "HiddenComment":
+          out.push(
+            isActive(from, to) ? mark("cm-lp-comment").range(from, to) : hide.range(from, to),
+          );
+          return false;
+        case "HiddenCommentBlock":
+          if (!isActive(from, to)) out.push(Decoration.replace({ block: true }).range(from, to));
+          else
+            for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++)
+              out.push(line("cm-lp-comment").range(doc.line(n).from));
+          return false;
+        case "InlineMath":
+        case "MathBlock": {
+          const display = name === "MathBlock";
+          if (isActive(from, to)) {
+            if (display)
+              for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++)
+                out.push(line("cm-lp-math-source").range(doc.line(n).from));
+            return false;
+          }
+          const marks = children(node, "MathMark");
+          const tex = text(marks[0]?.to ?? from, marks.at(-1)?.from ?? to).trim();
+          out.push(
+            Decoration.replace({ widget: new MathWidget(tex, display), block: display }).range(
+              from,
+              to,
+            ),
+          );
+          return false;
+        }
+        case "FootnoteRef": {
+          const label = children(node, "FootnoteLabel")[0];
+          if (label && !isActive(from, to))
+            out.push(
+              Decoration.replace({
+                widget: new TextWidget(text(label.from, label.to), "cm-lp-footnote-ref"),
+              }).range(from, to),
+            );
+          return false;
+        }
+        case "FootnoteDefinition": {
+          out.push(line("cm-lp-footnote-def").range(doc.lineAt(from).from));
+          const m = children(node, "FootnoteDefinitionMark")[0];
+          const label = m ? /\[\^([^\]]+)\]/.exec(text(m.from, m.to))?.[1] : undefined;
+          if (m && label && !isActive(from, to))
+            out.push(
+              Decoration.replace({
+                widget: new TextWidget(`${label}.`, "cm-lp-footnote-label"),
+              }).range(m.from, m.to),
+            );
+          return;
         }
         case "ListMark": {
           const listName = node.parent?.parent?.name;

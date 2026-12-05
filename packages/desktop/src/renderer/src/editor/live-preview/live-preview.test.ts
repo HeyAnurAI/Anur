@@ -12,6 +12,8 @@ import { BaseWidget } from "../bases/base-widget.ts";
 import { ImageWidget, InlineImageWidget } from "../images/image-widget.ts";
 import { TableWidget } from "../table/table-widget.ts";
 import { MermaidWidget } from "../mermaid/mermaid-widget.ts";
+import { MathWidget } from "../math/math-widget.ts";
+import { NoteEmbedWidget } from "../embeds/note-embed-widget.ts";
 import { CalloutLabelWidget, CopyCodeWidget, LanguageChipWidget } from "../chips/chip-widgets.ts";
 import { PropertiesWidget } from "../properties/properties-widget.ts";
 import { BulletWidget, CheckboxWidget, ConflictMarkWidget } from "./widgets.ts";
@@ -320,5 +322,31 @@ describe("an empty pair left by ⌘B", () => {
     state = state.update({ changes: { from: 4, insert: "x" }, selection: { anchor: 5 } }).state;
     state = state.update({ selection: { anchor: 0 } }).state;
     expect(state.doc.toString()).toBe("a **x** b");
+  });
+
+  // Obsidian's own syntax showed as raw text (2026-12-05).
+  it("draws Obsidian's highlights, tags, comments, math and footnotes off the cursor line", () => {
+    const doc = "A ==hi== #tag $x^2$ %%gone%% end[^1].\n\n[^1]: Note.\n\nlast";
+    expect(hidden(doc)).toEqual(["==", "==", "$x^2$", "%%gone%%", "[^1]", "[^1]: "]);
+    expect(widgetOf(doc, MathWidget)?.tex).toBe("x^2");
+    expect(decorations(doc).some((d) => d.cls === "cm-lp-tag" && d.text === "#tag")).toBe(true);
+  });
+
+  it("shows math, comments and footnotes as written on the cursor line", () => {
+    const doc = "A $x^2$ %%c%% end[^1].\n\nlast";
+    expect(hidden(doc, 3)).toEqual([]);
+  });
+
+  it("draws a math block and hides a comment block", () => {
+    const doc = "$$\nx^2\n$$\n\n%%\nsecret\n%%\n\nlast";
+    expect(widgetOf(doc, MathWidget)?.display).toBe(true);
+    expect(hidden(doc)).toContain("%%\nsecret\n%%");
+  });
+
+  it("draws a note embed alone on its line as the note", () => {
+    const doc = "Intro\n\n![[Other Note#Part two]]\n\nlast";
+    const w = widgetOf(doc, NoteEmbedWidget);
+    expect(w?.target).toBe("Other Note");
+    expect(w?.heading).toBe("Part two");
   });
 });

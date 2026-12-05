@@ -22,6 +22,40 @@ const calloutRules: Record<string, Record<string, string>> = Object.fromEntries(
 
 /** Live preview's look, from brand/tokens.css. */
 export const livePreviewTheme = EditorView.theme({
+  // Obsidian's own syntax (obsidian-syntax.ts).
+  ".cm-lp-highlight": {
+    backgroundColor: "var(--amber-wash)",
+    borderRadius: "2px",
+    padding: "0 1px",
+  },
+  ".cm-lp-comment": { color: "var(--ink3)", fontStyle: "italic" },
+  ".cm-lp-math-block": { textAlign: "center", padding: "6px 0", overflowX: "auto" },
+  ".cm-lp-math-source": { fontFamily: "var(--font-mono)", color: "var(--ink2)" },
+  ".cm-lp-footnote-ref": {
+    verticalAlign: "super",
+    fontSize: "0.72em",
+    color: "var(--accent)",
+    padding: "0 1px",
+  },
+  ".cm-lp-footnote-def": { fontSize: "0.9em", color: "var(--ink2)" },
+  ".cm-lp-footnote-label": { color: "var(--ink3)", marginRight: "6px" },
+  ".cm-lp-note-embed": {
+    borderLeft: "3px solid var(--rule)",
+    padding: "6px 14px",
+    margin: "4px 0",
+    backgroundColor: "var(--hover)",
+    borderRadius: "0 6px 6px 0",
+  },
+  ".cm-lp-note-embed-title": {
+    fontSize: "0.85em",
+    color: "var(--ink3)",
+    cursor: "pointer",
+    marginBottom: "4px",
+  },
+  ".cm-lp-note-embed-title:hover": { textDecoration: "underline" },
+  ".cm-lp-note-embed-heading": { fontWeight: "650", marginTop: "4px" },
+  ".cm-lp-note-embed-missing": { color: "var(--ink3)", fontStyle: "italic" },
+  ".cm-lp-note-embed-more": { color: "var(--ink3)" },
   ".cm-lp-link": {
     color: "var(--accent)",
     // A click follows it (2.22).
