@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { commandsFor, finishCommand, takeCommand, typingCommand } from "./name-command.ts";
+import {
+  commandsFor,
+  finishCommand,
+  pillStays,
+  takeCommand,
+  typingCommand,
+} from "./name-command.ts";
 
 describe("a command typed in a box's name", () => {
   it("leaves the name once typed in full, at the end", () => {
@@ -85,5 +91,20 @@ describe("/ on a picked box", () => {
     expect(commandsFor("fact")).toEqual(["check"]);
     expect(commandsFor("EX")).toEqual(["build"]);
     expect(commandsFor("q")).toEqual([]);
+  });
+});
+
+describe("the pill once a command is typed", () => {
+  it("stays while the name is typed after it", () => {
+    // `/execute ` then the task: the command left the name at the first letter.
+    expect(pillStays("E")).toBe(true);
+    expect(pillStays("Email the pre-read")).toBe(true);
+    expect(pillStays("")).toBe(true);
+  });
+
+  it("goes when the command still written in the name is edited away", () => {
+    // A line just made shows `/execute` as typed; deleting into it drops the command.
+    expect(pillStays("/execute")).toBe(false);
+    expect(pillStays("Draft /check")).toBe(false);
   });
 });
