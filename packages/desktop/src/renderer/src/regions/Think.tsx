@@ -59,6 +59,7 @@ import {
   AgentPicker,
   withPicks,
   OptionPicker,
+  pickBeforeSession,
   SignInCard,
 } from "./AgentPicker.tsx";
 import { Working, whoLabel, AgentReply, StepsFold } from "./AgentReply.tsx";
@@ -366,12 +367,20 @@ export function Think({
     void anur.call("agent:options", { agent: newAgent }).then((r) => {
       if (current) setNewChoices(r.options);
     });
+    // Back in Anur, maybe signed in meanwhile: asked again while none could be read.
+    const again = () => {
+      void anur.call("agent:options", { agent: newAgent }).then((r) => {
+        if (current) setNewChoices((now) => (now.length > 0 ? now : r.options));
+      });
+    };
+    window.addEventListener("focus", again);
     // Read again in the background: the first time, or with newer choices.
     const off = anur.on("agent:options", (e) => {
       if (e.agent === newAgent) setNewChoices((now) => withPicks(e.options, now));
     });
     return () => {
       current = false;
+      window.removeEventListener("focus", again);
       off();
     };
   }, [newAgent]);
@@ -1307,7 +1316,7 @@ export function Think({
           onMore={o.id === "model" && (agentsOn ?? []).length <= 1 ? openAgents : null}
           disabled={!writable}
           onChange={(value) => {
-            setNewChoices((all) => all.map((x) => (x.id === o.id ? { ...x, current: value } : x)));
+            pickBeforeSession(newAgent, o.id, value, setNewChoices);
           }}
         />
       ))}
