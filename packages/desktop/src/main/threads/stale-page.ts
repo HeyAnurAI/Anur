@@ -1,9 +1,11 @@
 import path from "node:path";
+import { splitMarks } from "@anur/core";
 
+/** A doc's headings by their words: a mark a run or a person sets (✅, @owner, 🔺) isn't a new heading. */
 const headings = (text: string) =>
   new Set(
     [...text.matchAll(/^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/gm)].map((m) =>
-      (m[1] ?? "").trim().toLowerCase(),
+      splitMarks((m[1] ?? "").trim()).words.toLowerCase(),
     ),
   );
 
