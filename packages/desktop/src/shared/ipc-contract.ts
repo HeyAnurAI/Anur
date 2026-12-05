@@ -989,7 +989,6 @@ export const ipcContract = {
       feed: z.array(MarketPlugin),
       installed: z.array(MarketPlugin),
       on: z.array(z.string()),
-      autoUpdate: z.boolean(),
       error: z.string().nullable(),
       inICloud: z.boolean(),
     }),
@@ -1007,7 +1006,6 @@ export const ipcContract = {
       .object({
         id: z.string().optional(),
         on: z.boolean().optional(),
-        autoUpdate: z.boolean().optional(),
       })
       .strict(),
     response: z.object({ error: z.string().nullable() }),
@@ -1247,7 +1245,7 @@ export const ipcContract = {
   /** Where updates stand, the running version, and whether they install by themselves. */
   "update:status": {
     request: z.object({}).strict(),
-    response: z.object({ state: UpdateState, version: z.string(), auto: z.boolean() }),
+    response: z.object({ state: UpdateState, version: z.string() }),
   },
   /** Check the feed now, as Check for Updates asks. */
   "update:check": {
@@ -1258,11 +1256,6 @@ export const ipcContract = {
   "update:download": {
     request: z.object({}).strict(),
     response: z.object({ ok: z.boolean() }),
-  },
-  /** Turn automatic installs on or off. */
-  "update:set-auto": {
-    request: z.object({ auto: z.boolean() }).strict(),
-    response: z.object({ auto: z.boolean() }),
   },
   /** A step of launch the window reached, for the startup timings in Anur's log. */
   /** Something slow in a window after launch, for Anur's log: a held-up frame, a slow click. */

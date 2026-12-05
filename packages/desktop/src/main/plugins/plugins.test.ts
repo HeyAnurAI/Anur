@@ -67,7 +67,6 @@ function plugins(feed: { feed: string; key: string }) {
     status: (_f, _id, s) => statuses.push(s?.text ?? null),
     notify: (_f, text) => said.push(text),
     filesChanged: () => undefined,
-    autoUpdate: () => true,
     feed: feed.feed,
     key: feed.key,
   });

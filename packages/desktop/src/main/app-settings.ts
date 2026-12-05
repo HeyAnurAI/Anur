@@ -28,16 +28,12 @@ export type AppSettings = {
   autoApply: boolean;
   /** Send usage events (Settings → General → Share usage data); on by default. */
   shareUsage: boolean;
-  /** Download updates and install them on quit by themselves; on by default. */
-  autoUpdate: boolean;
   /** Live agent sessions before idle ones close (13.3); eight by default. */
   sessionLimit: number;
   /** The name others see on this person's threads; null takes git's, else the Mac's. */
   name: string | null;
   /** Plugins switched on, by folder path (group 19). */
   plugins: Record<string, string[]>;
-  /** Downloaded plugins update themselves; on by default, unlike Obsidian. */
-  autoUpdatePlugins: boolean;
 };
 
 const DEFAULTS: AppSettings = {
@@ -46,11 +42,9 @@ const DEFAULTS: AppSettings = {
   agents: [DEFAULT_AGENT],
   autoApply: false,
   shareUsage: true,
-  autoUpdate: true,
   sessionLimit: 8,
   name: null,
   plugins: {},
-  autoUpdatePlugins: true,
 };
 
 /** The limits Settings offers; anything else saved reads as the default. */
@@ -78,11 +72,9 @@ export class AppSettingsStore {
         agents: agentsFrom(raw.agents),
         autoApply: raw.autoApply === true,
         shareUsage: raw.shareUsage !== false,
-        autoUpdate: raw.autoUpdate !== false,
         sessionLimit: sessionLimitOf(raw.sessionLimit),
         name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 80) : null,
         plugins: pluginsFrom(raw.plugins),
-        autoUpdatePlugins: raw.autoUpdatePlugins !== false,
       };
     } catch {
       this.current = { ...DEFAULTS };
