@@ -1,17 +1,20 @@
-import type { SectionNode } from "@anur/core";
+import { next, type EarlierStep, type SectionNode } from "@anur/core";
 import { useSyncExternalStore } from "react";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 
 /**
  * Execute on a box with tasks under it (smart map 31.8): its tasks still ◌ run
- * one after another, top to bottom, each as its own Execute. A task that ends
- * waiting on the person, blocked or failed stops the rest, so none runs past it.
+ * one after another, top to bottom, each as its own Execute. Whether the next
+ * goes on is the run pipeline's Next stage; each gets what the ones before it
+ * made (33.4), through its Context stage.
  */
 export type TaskRun = {
   /** The tasks still to start, by heading path, in the doc's order. */
   left: string[][];
   /** The one running: its path, and when it was started, to find its chat. */
   current: { path: string[]; since: string } | null;
+  /** The tasks that have run, in order, and what each made. */
+  done?: EarlierStep[];
 };
 
 const same = (a: readonly string[] | null | undefined, b: readonly string[]) =>
@@ -47,23 +50,27 @@ export function stepTasks(
   run: TaskRun,
   threads: readonly ThreadView[],
   now: string,
-): { run: TaskRun | null; start: string[] | null } {
+): { run: TaskRun | null; start: string[] | null; earlier: EarlierStep[] } {
+  let done = run.done ?? [];
   if (run.current) {
     const t = runOf(threads, run.current.path, run.current.since);
     // Not started yet, or still working: wait.
-    if (!t || t.busy || !t.action || t.action.state === "running") return { run, start: null };
-    const outcome = t.action.outcome?.kind;
-    const stop =
-      outcome === "needs_you" ||
-      outcome === "blocked" ||
-      t.action.state === "failed" ||
-      t.action.state === "stopped" ||
-      (!outcome && t.action.state === "needs");
-    if (stop) return { run: null, start: null };
+    if (!t || t.busy || !t.action || t.action.state === "running")
+      return { run, start: null, earlier: done };
+    if (!next.goesOn(t.action)) return { run: null, start: null, earlier: done };
+    done = [
+      ...done,
+      {
+        task: run.current.path.at(-1) ?? "",
+        outcome: t.action.outcome?.kind ?? null,
+        note: t.action.outcome?.note ?? t.action.detail,
+        reply: t.lastReply ?? "",
+      },
+    ];
   }
-  const [next, ...left] = run.left;
-  if (!next) return { run: null, start: null };
-  return { run: { left, current: { path: next, since: now } }, start: next };
+  const [step, ...left] = run.left;
+  if (!step) return { run: null, start: null, earlier: done };
+  return { run: { left, current: { path: step, since: now }, done }, start: step, earlier: done };
 }
 
 /** The task run under way, kept apart from the panel, which is drawn anew per box. */

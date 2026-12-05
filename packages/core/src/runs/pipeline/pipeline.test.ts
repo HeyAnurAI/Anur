@@ -39,6 +39,29 @@ const CALLS = [
   "mcp__anur__anur_set_mark",
 ];
 
+describe("Context: a step of a plan", () => {
+  it("builds on what the steps before it made, and adds nothing when there were none", () => {
+    const alone = runStart({ kind: "build", box: "Email Sam", note: "", host: "doc" }).prompt;
+    const after = runStart({
+      kind: "build",
+      box: "Email Sam",
+      note: "",
+      host: "doc",
+      earlier: [
+        {
+          task: "File the bug",
+          outcome: "done",
+          note: "Filed WEB-12",
+          reply: "https://linear.app/x/issue/WEB-12",
+        },
+      ],
+    }).prompt;
+    expect(after.startsWith(alone)).toBe(true);
+    expect(after).toContain("File the bug (done): Filed WEB-12");
+    expect(after).toContain("https://linear.app/x/issue/WEB-12");
+  });
+});
+
 describe("Policy: what goes without asking", () => {
   it.each(CALLS)("never refuses %s, whatever the mode allows", (tool) => {
     expect(NEVER_REFUSED).toContain(policy.decide({ tool, input: {} }).kind);
@@ -81,6 +104,15 @@ describe("Check: what a run's box shows", () => {
 });
 
 describe("Next: what a run leaves behind", () => {
+  it("goes on to a plan's next task only after one that ended well", () => {
+    const report = (kind: "done" | "needs_you" | "blocked") => ({ kind, note: "", send: null });
+    expect(next.goesOn({ state: "done", outcome: report("done") })).toBe(true);
+    expect(next.goesOn({ state: "needs", outcome: report("needs_you") })).toBe(false);
+    expect(next.goesOn({ state: "failed", outcome: report("blocked") })).toBe(false);
+    expect(next.goesOn({ state: "stopped" })).toBe(false);
+    expect(next.goesOn({ state: "needs" })).toBe(false);
+  });
+
   it("sets the box's status from how it ended, and waits for the person", () => {
     expect(next.after("done", "in_progress")).toEqual({ status: "done", then: { kind: "wait" } });
     expect(next.after("nothing", "pending").status).toBe("pending");

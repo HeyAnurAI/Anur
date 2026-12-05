@@ -15,7 +15,13 @@
  * Hosts import a stage only from here (docs/patterns.md, "The run pipeline");
  * each stage's tests and pipeline.test.ts hold it to its contract.
  */
-export { runStart, type RunKind, type RunStart, type StartInput } from "./start.ts";
+export {
+  runStart,
+  type EarlierStep,
+  type RunKind,
+  type RunStart,
+  type StartInput,
+} from "./start.ts";
 export { policy, type PolicyCall, type PolicyDecision, type RunPolicy } from "./policy.ts";
 export { readRunReport, runReportAnswer, runState, type RunFacts, type RunState } from "./check.ts";
 export { next, type NextStep, type RunNext } from "./next.ts";
