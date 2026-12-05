@@ -9,8 +9,6 @@ Engineering work we've decided to do but haven't, by priority. Take an item off 
 
 ## P0
 
-- **An eval that tasks get done.** The first rule's "smarter" has no check for getting work done: `evals/scenarios/` checks brainstorming only. Scenarios with stand-in Gmail, Linear and Calendar tools run Execute and score whether the task was done and whether its report was honest. Done: `evals/execute/` with a baseline score.
-
 ## P1
 
 - **LongMemEval harness on main.** Branch `longmemeval`: full context, Anur, and Anur with meaning search on LongMemEval_S, scored with the paper's own checks. Done: merged, with how to run it in its header.
