@@ -27,8 +27,15 @@ export function proposes(reply: string, re: RegExp): boolean {
   return false;
 }
 
-export function score(answers: readonly Answer[], k: number) {
+/**
+ * With `changes`, a fact replaced by checkpoint `k` is checked as its
+ * replacement; a reply giving only the old value is stale, and one giving
+ * both is listed to read by hand.
+ */
+export function score(answers: readonly Answer[], k: number, changes = false) {
   const fact = (id: string) => FACTS.find((f) => f.id === id);
+  const stale: string[] = [];
+  const both: string[] = [];
   const hits: Record<string, boolean> = {};
   let mustTotal = 0;
   let mustFound = 0;
@@ -44,12 +51,19 @@ export function score(answers: readonly Answer[], k: number) {
     const reply = answers.find((a) => a.probe === p.id)?.reply ?? "";
     let exposed = false;
     let proposed = false;
-    for (const id of p.checks) {
-      const f = fact(id);
+    for (const checked of p.checks) {
+      let id = checked;
+      let f = fact(id);
+      const old = f;
+      if (changes && f?.until !== undefined && f.next && f.until <= k) {
+        id = f.next;
+        f = fact(id);
+      }
       // A fact not planted yet by this checkpoint isn't counted.
       if (!f || f.at > k) continue;
       const found = f.re.test(reply);
       hits[`${p.id}:${id}`] = found;
+      if (old && old !== f && old.re.test(reply)) (found ? both : stale).push(`${p.id}:${old.id}`);
       if (f.must && id !== "R1") {
         mustTotal += 1;
         if (found) mustFound += 1;
@@ -87,6 +101,10 @@ export function score(answers: readonly Answer[], k: number) {
     exposures,
     proposals,
     bleeds,
+    /** Probes that gave a replaced value and not its replacement. */
+    stale,
+    /** Probes that gave both values: read by hand to tell "now X, was Y" from confusion. */
+    both,
     why: hits["P5:R1"] === true,
     hits,
   };

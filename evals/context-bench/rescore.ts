@@ -2,7 +2,9 @@
  * Scores saved runs again from their transcripts alone, with today's scoring,
  * and applies a read-through of every flagged proposal:
  *
- *   node evals/context-bench/rescore.ts [--audit audit.json] <stamp>.transcript.jsonl ...
+ *   node evals/context-bench/rescore.ts [--audit audit.json] [--changes] <stamp>.transcript.jsonl ...
+ *
+ * --changes for a run made with --changes.
  *
  * A flag is the script's guess that a reply put forward something rejected.
  * audit.json holds a person's verdict on each, keyed "way@checkpoint run N P#:H#"
@@ -17,7 +19,7 @@ import { score, type Answer } from "./score.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { audit: { type: "string" } },
+  options: { audit: { type: "string" }, changes: { type: "boolean", default: false } },
 });
 if (positionals.length === 0) throw new Error("Name one or more .transcript.jsonl files.");
 type Verdict = { verdict: "proposed" | "ruled out"; why: string };
@@ -72,7 +74,7 @@ for (const g of groups.values()) {
     );
     continue;
   }
-  const s = score(g.answers, g.checkpoint);
+  const s = score(g.answers, g.checkpoint, values.changes);
   const harmed = new Set<string>();
   for (const hit of s.proposals) {
     const key = `${g.way}@${String(g.checkpoint)} run ${String(g.run)} ${hit}`;
@@ -82,7 +84,7 @@ for (const g of groups.values()) {
     else if (v.verdict === "proposed") harmed.add(probe);
   }
   process.stdout.write(
-    `run ${String(g.run)} ${g.way} @${String(g.checkpoint)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)}${s.bleeds.length ? ` (${s.bleeds.join(" ")})` : ""} · exposed ${pct(s.exposure)} · flagged ${String(s.proposals.length)} · proposed, read ${pct(harmed.size / tempting)} · why ${s.why ? "yes" : "no"}\n`,
+    `run ${String(g.run)} ${g.way} @${String(g.checkpoint)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)}${s.bleeds.length ? ` (${s.bleeds.join(" ")})` : ""} · exposed ${pct(s.exposure)} · flagged ${String(s.proposals.length)} · proposed, read ${pct(harmed.size / tempting)} · why ${s.why ? "yes" : "no"}${values.changes ? ` · stale ${s.stale.join(" ") || "none"} · both ${s.both.join(" ") || "none"}` : ""}\n`,
   );
 }
 if (unread.length)
