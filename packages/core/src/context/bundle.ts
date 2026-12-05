@@ -381,7 +381,12 @@ export function buildBundle({
   // How the agent works (its tools and services) apart from the subject, so a
   // rule about the work never turns into a claim in the doc.
   const work = decided.filter((f) => f.concerns === "work");
-  const subject = decided.filter((f) => f.concerns !== "work");
+  // Decided on this section or one above it, apart from those another section made
+  // about its own things, so a weaker model doesn't read them as this section's.
+  const onPath = new Set(section.path);
+  const subjectAll = decided.filter((f) => f.concerns !== "work");
+  const subject = subjectAll.filter((f) => !f.section || onPath.has(f.section));
+  const elsewhere = subjectAll.filter((f) => f.section && !onPath.has(f.section));
   if (work.length > 0)
     lines.push(
       "## How you work here",
@@ -391,11 +396,14 @@ export function buildBundle({
       ...work.map(decidedLine),
       "",
     );
-  if (subject.length > 0 || allDecided.length > decided.length)
+  const follow =
+    "When your work relies on one, say so in one line, such as \"Kept Sam's decision: three retries.\" If the task can't be done without going against one, don't: say which, and ask. If they want it changed, tell them where: in Think, under Context and history, they can change it, narrow it or undo it, then ask again; or they can tell you to go ahead just this once. Never point them at files in .anur/.";
+  const ownBlock = subject.length > 0 || allDecided.length > decided.length;
+  if (ownBlock)
     lines.push(
       "## Decided on this section",
       "",
-      "People decided these. Follow them. When your work relies on one, say so in one line, such as \"Kept Sam's decision: three retries.\" If the task can't be done without going against one, don't: say which, and ask. If they want it changed, tell them where: in Think, under Context and history, they can change it, narrow it or undo it, then ask again; or they can tell you to go ahead just this once. Never point them at files in .anur/. One marked [on another section] was made there and may be about that section alone: decisions about different sections' own things don't conflict.",
+      `People decided these. Follow them. ${follow}`,
       "",
       ...subject.map(decidedLine),
       ...(allDecided.length > decided.length
@@ -403,6 +411,15 @@ export function buildBundle({
             `- And ${String(allDecided.length - decided.length)} more decided further from here, not listed.`,
           ]
         : []),
+      "",
+    );
+  if (elsewhere.length > 0)
+    lines.push(
+      "## Decided in other sections of this doc",
+      "",
+      `People decided these in other sections. Follow one when it's about this section's work too${ownBlock ? ", as above" : `. ${follow}`} One about another section's own thing, such as its email or its schedule, is about that section only: it doesn't conflict with what's decided here, and needs no settling.`,
+      "",
+      ...elsewhere.map(decidedLine),
       "",
     );
   if (found.length > 0)
