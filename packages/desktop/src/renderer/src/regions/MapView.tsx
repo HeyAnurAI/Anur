@@ -4362,7 +4362,7 @@ export function MapView({
             label={`${name}: its text`}
             name={
               opt?.kind === "edit"
-                ? `Proposed edit to ${tree.sections[opt.index]?.path.at(-1) ?? ""}`
+                ? `${opt.fix ? "Fix" : "Proposed edit"} to ${tree.sections[opt.index]?.path.at(-1) ?? ""}`
                 : opt
                   ? `Option: ${name}`
                   : name
