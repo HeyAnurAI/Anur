@@ -1,0 +1,21 @@
+/**
+ * The run pipeline: what happens when a box runs, the same on the Mac and on
+ * the web map. Each stage is its own module behind its own types; a host
+ * (desktop's threads, the web's session) plugs in only its data and where
+ * things land, and never does a stage's work itself.
+ *
+ *   a box's run ─▶ Context ─▶ Policy ─▶ Agent ─▶ Check ─▶ Next
+ *
+ * - Context (start.ts): what the run is asked, shown as and called.
+ * - Policy (policy.ts): what the agent may do without asking.
+ * - Agent: the person's own Claude Code, run by the host; no module here.
+ * - Check (check.ts): the run's report, read; the box's state, worked out.
+ * - Next (next.ts): what the run leaves behind, and what runs after it.
+ *
+ * Hosts import a stage only from here (docs/patterns.md, "The run pipeline");
+ * each stage's tests and pipeline.test.ts hold it to its contract.
+ */
+export { runStart, type RunKind, type RunStart, type StartInput } from "./start.ts";
+export { policy, type PolicyCall, type PolicyDecision, type RunPolicy } from "./policy.ts";
+export { readRunReport, runReportAnswer, runState, type RunFacts, type RunState } from "./check.ts";
+export { next, type NextStep, type RunNext } from "./next.ts";
