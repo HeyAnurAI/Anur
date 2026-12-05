@@ -36,6 +36,32 @@ describe("anur_search_sections", () => {
     expect(found.skipped).toBe(1);
   });
 
+  it("shows a long section's lines with the most of the words, cut around the match", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "anur-sections-"));
+    const filler =
+      "We talked about the weather and the garden for a while, then the menu, then the guests, then music. ";
+    writeFileSync(
+      path.join(root, "Chats.md"),
+      [
+        "# Chats",
+        "## Dinner",
+        "Korean BBQ dishes for a crowd.",
+        "Korean side dishes: kimchi.",
+        "More Korean ideas.",
+        `${filler}${filler}By the way, I've tried three Korean restaurants in my city.`,
+      ].join("\n\n"),
+    );
+    const found = await searchSections(
+      { path: root, docs: ["Chats.md"], offloaded: [] },
+      "korean restaurant",
+    );
+    const lines = found.hits[0]?.lines.map((l) => l.text) ?? [];
+    // The fourth mention, but the only line with both words: it's shown, ahead of the third.
+    expect(lines).toHaveLength(3);
+    expect(lines).not.toContain("More Korean ideas.");
+    expect(lines[2]).toMatch(/^….*three Korean restaurants in my city\.$/);
+  });
+
   it("leaves out docs still in iCloud, and says so", async () => {
     const found = await searchSections(folder(), "cloud");
     expect(found.hits).toEqual([]);

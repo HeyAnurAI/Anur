@@ -37,14 +37,32 @@ export async function searchSections(
       const lines = text
         .slice(s.ownRange.from, s.ownRange.to)
         .split("\n")
-        .map((t, i) => ({ line: first + i, text: t.trim() }))
-        .filter((l) => words.some((w) => l.text.toLowerCase().includes(w)))
+        .map((t, i) => {
+          const lower = t.trim().toLowerCase();
+          return { line: first + i, text: t.trim(), has: words.filter((w) => lower.includes(w)) };
+        })
+        .filter((l) => l.has.length > 0)
+        // The lines with the most of the words, in reading order: a long section's answer is rarely its first mention.
+        .sort((a, b) => b.has.length - a.has.length || a.line - b.line)
         .slice(0, MAX_LINES)
-        .map((l) => ({ ...l, text: l.text.length > 160 ? `${l.text.slice(0, 160)}…` : l.text }));
+        .sort((a, b) => a.line - b.line)
+        .map((l) => ({ line: l.line, text: around(l.text, l.has) }));
       hits.push({ doc, path: s.path, lines });
     }
   }
   return { hits, more: false, skipped: offloaded.size };
+}
+
+const SHOWN = 160;
+
+/** A long line cut to the part around its first match, so the word asked for shows. */
+export function around(text: string, words: readonly string[]): string {
+  if (text.length <= SHOWN) return text;
+  const lower = text.toLowerCase();
+  const at = Math.min(...words.map((w) => lower.indexOf(w)).filter((i) => i >= 0));
+  const from = at < SHOWN - 40 ? 0 : Math.min(at - 60, text.length - SHOWN);
+  const to = from + SHOWN;
+  return `${from > 0 ? "…" : ""}${text.slice(from, to)}${to < text.length ? "…" : ""}`;
 }
 
 /** The hits as the tool's answer: doc and heading path, then each matching line. */
