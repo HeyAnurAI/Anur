@@ -38,6 +38,14 @@ describe("buildBundle", () => {
     expect(b.markdown).toContain("Anur can't read a chat in the Claude app or on claude.ai");
   });
 
+  // Notes Claude makes in Obsidian come linked and with properties; Anur's should too (2026-12-05).
+  it("asks for linked notes with properties, never a status in them", () => {
+    const b = buildBundle({ text: DOC, tree, index: at("Problem"), docPath: "notes.md" });
+    expect(b.markdown).toContain("[[Note name]]");
+    expect(b.markdown).toContain("A new note starts with properties");
+    expect(b.markdown).toContain("Never put a status, an owner or a priority in properties");
+  });
+
   it("sends, by default, the rest of the doc in full within the budget", () => {
     const b = buildBundle({ text: DOC, tree, index: at("Problem"), docPath: "notes.md" });
     expect(b.parts.map((p) => [p.kind, p.detail])).toEqual([
