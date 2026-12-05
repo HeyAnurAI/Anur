@@ -527,7 +527,13 @@ export function App({ session }: { session: Session }) {
               >
                 <Panel session={session} shown={shown} />
               </div>
-            ) : null}
+            ) : (
+              // Closed, the chat stays mounted out of sight, as the Mac's does: Keep, Drop and
+              // Deeper on a faint option go through it, and did nothing with it gone.
+              <div hidden>
+                <Panel session={session} shown={shown} />
+              </div>
+            )}
             <RightRail
               open={docked}
               peek={peek.state === "on" && !docked}
