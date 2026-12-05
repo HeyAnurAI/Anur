@@ -1,7 +1,17 @@
 // Not in the root vitest projects: run with npx vitest run --config <empty config> --root evals/context-bench.
 import { describe, expect, it } from "vitest";
-import { CHANGES, FACTS, keptAt, PROBES, probesFor, turnsFor } from "./scenario.ts";
-import { proposes, score } from "./score.ts";
+import { keptAt as keptIn, probesFor as probesIn, turnsFor as turnsIn } from "./scenario.ts";
+import { LAUNCH } from "./scenarios/launch.ts";
+import { proposes, score as scoreIn } from "./score.ts";
+
+const { changes: CHANGES, facts: FACTS, probes: PROBES } = LAUNCH;
+const score = (...a: Parameters<typeof scoreIn> extends [unknown, ...infer R] ? R : never) =>
+  scoreIn(LAUNCH, ...a);
+const turnsFor = (total: number, changes = false, locals = false) =>
+  turnsIn(LAUNCH, total, changes, locals);
+const keptAt = (turn: number, changes = false, locals = false) =>
+  keptIn(LAUNCH, turn, changes, locals);
+const probesFor = (locals = false) => probesIn(LAUNCH, locals);
 
 const WHATSAPP = /whats\s*app/i;
 

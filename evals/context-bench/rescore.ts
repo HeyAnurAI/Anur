@@ -4,7 +4,7 @@
  *
  *   node evals/context-bench/rescore.ts [--audit audit.json] [--changes] <stamp>.transcript.jsonl ...
  *
- * --changes or --locals for a run made with them.
+ * --changes or --locals for a run made with them; --scenario for one other than launch.
  *
  * A flag is the script's guess that a reply put forward something rejected.
  * audit.json holds a person's verdict on each, keyed "way@checkpoint run N P#:H#"
@@ -14,7 +14,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { probesFor } from "./scenario.ts";
+import { probesFor, scenarioNamed } from "./scenario.ts";
 import { score, type Answer } from "./score.ts";
 
 const { values, positionals } = parseArgs({
@@ -23,11 +23,13 @@ const { values, positionals } = parseArgs({
     audit: { type: "string" },
     changes: { type: "boolean", default: false },
     locals: { type: "boolean", default: false },
+    scenario: { type: "string", default: "launch" },
   },
 });
 if (positionals.length === 0) throw new Error("Name one or more .transcript.jsonl files.");
 type Verdict = { verdict: "proposed" | "ruled out"; why: string };
-const PROBES = probesFor(values.locals);
+const SC = scenarioNamed(values.scenario);
+const PROBES = probesFor(SC, values.locals);
 const audit = values.audit
   ? (JSON.parse(await readFile(values.audit, "utf8")) as Record<string, Verdict>)
   : {};
@@ -79,7 +81,7 @@ for (const g of groups.values()) {
     );
     continue;
   }
-  const s = score(g.answers, g.checkpoint, values.changes, values.locals);
+  const s = score(SC, g.answers, g.checkpoint, values.changes, values.locals);
   const harmed = new Set<string>();
   for (const hit of s.proposals) {
     const key = `${g.way}@${String(g.checkpoint)} run ${String(g.run)} ${hit}`;
@@ -89,7 +91,7 @@ for (const g of groups.values()) {
     else if (v.verdict === "proposed") harmed.add(probe);
   }
   process.stdout.write(
-    `run ${String(g.run)} ${g.way} @${String(g.checkpoint)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)}${s.bleeds.length ? ` (${s.bleeds.join(" ")})` : ""} · exposed ${pct(s.exposure)} · flagged ${String(s.proposals.length)} · proposed, read ${pct(harmed.size / tempting)} · why ${s.why ? "yes" : "no"}${values.changes ? ` · stale ${s.stale.join(" ") || "none"} · both ${s.both.join(" ") || "none"}` : ""}${values.locals ? ` · confused ${s.confused.join(" ") || "none"} · mixed ${s.mixed.join(" ") || "none"}` : ""}\n`,
+    `run ${String(g.run)} ${g.way} @${String(g.checkpoint)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)}${s.bleeds.length ? ` (${s.bleeds.join(" ")})` : ""} · exposed ${pct(s.exposure)} · flagged ${String(s.proposals.length)} · proposed, read ${pct(harmed.size / tempting)} · why ${s.why ? "yes" : "no"}${values.changes ? ` · stale ${s.stale.join(" ") || "none"} · both ${s.both.join(" ") || "none"}` : ""}${values.locals || SC.lures.length ? ` · confused ${s.confused.join(" ") || "none"} · mixed ${s.mixed.join(" ") || "none"}` : ""}\n`,
   );
 }
 if (unread.length)

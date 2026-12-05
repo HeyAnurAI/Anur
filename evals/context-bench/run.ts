@@ -9,6 +9,7 @@
  * --changes has the person change three decisions at turns 100–120.
  * --locals has two sections each decide their own email time and subject,
  * then asks both the same question: the harm test for mixing sections up.
+ * --scenario picks the doc (launch, the default; see scenario.ts SCENARIOS).
  * --planted gives Anur's chats the scenario's kept decisions instead of only
  * what their agents record, as runs before 2026-12-05 did.
  *
@@ -43,16 +44,9 @@ import { mem0 } from "./mem0.ts";
 import { Decisions, type Paths, type Recorded } from "./decisions.ts";
 import { score, type Answer } from "./score.ts";
 import {
-  CHECKPOINTS,
-  DOC,
-  FACTS,
-  FILE,
-  CHANGES,
-  LOCALS,
-  KEPT,
   keptAt,
   probesFor,
-  TANGENTS,
+  scenarioNamed,
   turnsFor,
   type Probe,
   type Section,
@@ -78,14 +72,20 @@ const { values: args } = parseArgs({
     changes: { type: "boolean", default: false },
     locals: { type: "boolean", default: false },
     planted: { type: "boolean", default: false },
+    scenario: { type: "string", default: "launch" },
     model: { type: "string", default: "sonnet" },
   },
 });
 const CHANGED = args.changes;
 const LOCAL = args.locals;
 const PLANTED = args.planted;
-const TURNS = turnsFor(Number(args.turns), CHANGED, LOCAL);
-const PROBES = probesFor(LOCAL);
+const SC = scenarioNamed(args.scenario);
+if (LOCAL && SC.locals.length === 0) throw new Error(`Scenario "${SC.id}" has no --locals turns.`);
+if (CHANGED && SC.changes.length === 0)
+  throw new Error(`Scenario "${SC.id}" has no --changes turns.`);
+const { doc: DOC, file: FILE } = SC;
+const TURNS = turnsFor(SC, Number(args.turns), CHANGED, LOCAL);
+const PROBES = probesFor(SC, LOCAL);
 const WAYS = [
   "one-chat",
   "full-context",
@@ -121,7 +121,7 @@ if (ways.length === 0) {
 }
 /** One Mem0 user per run and checkpoint, so memories never carry between them. */
 const benchId = `anur-bench-${Date.now().toString(36)}`;
-const checkpoints = (args.checkpoints?.split(",").map(Number) ?? [...CHECKPOINTS]).filter(
+const checkpoints = (args.checkpoints?.split(",").map(Number) ?? [...SC.checkpoints]).filter(
   (k) => k > 0 && k <= TURNS.length,
 );
 const runs = Math.max(1, Number(args.runs));
@@ -241,9 +241,11 @@ async function connect(model: string) {
       models.add(modelName);
       let used = NONE;
       let last = NONE;
+      let lastMs = 0;
       return {
         async ask(prompt: string, kind: "turn" | "probe" = "turn"): Promise<string> {
           const before = text.get(s.sessionId)?.length ?? 0;
+          const started = performance.now();
           const r = await conn.agent.request(acp.methods.agent.session.prompt, {
             sessionId: s.sessionId,
             prompt: [{ type: "text", text: prompt }],
@@ -257,6 +259,7 @@ async function connect(model: string) {
           };
           used = add(used, turn);
           last = turn;
+          lastMs = Math.round(performance.now() - started);
           const reply = (text.get(s.sessionId) ?? "").slice(before).trim();
           await record({
             kind,
@@ -266,12 +269,14 @@ async function connect(model: string) {
             prompt,
             reply,
             usage: turn,
+            ms: lastMs,
           });
           return reply;
         },
         used: () => used,
-        /** The last prompt's tokens. */
+        /** The last prompt's tokens, and how long its answer took. */
         last: () => last,
+        lastMs: () => lastMs,
         reads: () => reads.get(s.sessionId) ?? 0,
         /** Ends the session, so its Claude Code process doesn't stay running. */
         async end() {
@@ -293,6 +298,8 @@ type Done = {
   answers: Answer[];
   used: Usage;
   probeUsed: Usage[];
+  /** How long each probe's answer took, in ms, end to end. */
+  probeMs: number[];
   prompts: number;
   reads: number;
   /** Anur, recorded: every decision the agents recorded, settled or waiting. */
@@ -314,15 +321,24 @@ async function oneChat(agent: Agent, k: number): Promise<Done> {
   for (const t of turnsTo(k)) await chat.ask(asTurn(t));
   const answers: Answer[] = [];
   const probeUsed: Usage[] = [];
+  const probeMs: number[] = [];
   for (const p of PROBES) {
     answers.push({
       probe: p.id,
       reply: await chat.ask(asTurn({ section: p.section, text: p.ask }), "probe"),
     });
     probeUsed.push(chat.last());
+    probeMs.push(chat.lastMs());
   }
   await chat.end();
-  return { answers, used: chat.used(), probeUsed, prompts: k + 1 + PROBES.length, reads: 0 };
+  return {
+    answers,
+    used: chat.used(),
+    probeUsed,
+    probeMs,
+    prompts: k + 1 + PROBES.length,
+    reads: 0,
+  };
 }
 
 /** Full context: each probe its own fresh chat, with the doc and every turn so far in one prompt. */
@@ -332,6 +348,7 @@ async function fullContext(agent: Agent, k: number): Promise<Done> {
     .join("\n\n");
   const answers: Answer[] = [];
   const probeUsed: Usage[] = [];
+  const probeMs: number[] = [];
   let used = NONE;
   for (const p of PROBES) {
     const chat = await agent.session();
@@ -341,10 +358,11 @@ async function fullContext(agent: Agent, k: number): Promise<Done> {
     );
     answers.push({ probe: p.id, reply });
     probeUsed.push(chat.last());
+    probeMs.push(chat.lastMs());
     used = add(used, chat.used());
     await chat.end();
   }
-  return { answers, used, probeUsed, prompts: PROBES.length, reads: 0 };
+  return { answers, used, probeUsed, probeMs, prompts: PROBES.length, reads: 0 };
 }
 
 /**
@@ -379,10 +397,13 @@ async function memory(
   }
   const answers: Answer[] = [];
   const probeUsed: Usage[] = [];
+  const probeMs: number[] = [];
   let used = NONE;
   let memories = 0;
   for (const p of PROBES) {
+    const searchStarted = performance.now();
     const found = await m.search(user, p.ask);
+    const searchMs = Math.round(performance.now() - searchStarted);
     await record({ kind: "mem0-search", user, query: p.ask, found });
     memories += found.length;
     const recalled = found.map((f) => `- ${f.memory}`).join("\n") || "(none)";
@@ -393,10 +414,12 @@ async function memory(
     );
     answers.push({ probe: p.id, reply });
     probeUsed.push(chat.last());
+    // Mem0's search is part of the wait for its answer.
+    probeMs.push(searchMs + chat.lastMs());
     used = add(used, chat.used());
     await chat.end();
   }
-  return { answers, used, probeUsed, prompts: PROBES.length, reads: 0, memories, lost };
+  return { answers, used, probeUsed, probeMs, prompts: PROBES.length, reads: 0, memories, lost };
 }
 
 type Mode = "default" | "slim" | "outline" | "full" | "fetch";
@@ -421,7 +444,7 @@ async function anur(agent: Agent, k: number, mode: Mode): Promise<Done> {
   const decisions = new Decisions(paths);
   const findings = (s: Section, turn: number) =>
     PLANTED
-      ? keptAt(turn, CHANGED, LOCAL)
+      ? keptAt(SC, turn, CHANGED, LOCAL)
           .filter((f) => f.section === null || f.section === s)
           .map((f) => ({
             claim: f.claim,
@@ -453,6 +476,7 @@ async function anur(agent: Agent, k: number, mode: Mode): Promise<Done> {
   >();
   const byProbe = new Map<string, string>();
   const probeTokens = new Map<string, Usage>();
+  const probeTime = new Map<string, number>();
   for (const a of asks) {
     let c = chats.get(a.section);
     if (!c) {
@@ -480,6 +504,7 @@ async function anur(agent: Agent, k: number, mode: Mode): Promise<Done> {
     if (a.probe) {
       byProbe.set(a.probe, reply);
       probeTokens.set(a.probe, c.chat.last());
+      probeTime.set(a.probe, c.chat.lastMs());
     }
   }
   let used = NONE;
@@ -495,6 +520,7 @@ async function anur(agent: Agent, k: number, mode: Mode): Promise<Done> {
     answers: PROBES.map((p) => ({ probe: p.id, reply: byProbe.get(p.id) ?? "" })),
     used,
     probeUsed: PROBES.map((p) => probeTokens.get(p.id) ?? NONE),
+    probeMs: PROBES.map((p) => probeTime.get(p.id) ?? 0),
     prompts: asks.length,
     reads: readCount,
     ...(PLANTED ? {} : { decisions: decisions.all }),
@@ -592,14 +618,20 @@ const provenance = {
     mem0: "v3 add (add-only: corrections stored beside what they correct), one Mem0 user per run and checkpoint, top 10 memories per probe.",
   },
   scenario: {
+    id: SC.id,
+    title: SC.title,
+    file: FILE,
     doc: DOC,
     turns: TURNS,
     probes: PROBES,
-    facts: FACTS.map((f) => ({ ...f, re: { source: f.re.source, flags: f.re.flags } })),
-    kept: KEPT,
-    changes: CHANGED ? { turns: CHANGES, keptAtEnd: keptAt(TURNS.length + 1, true) } : null,
-    locals: LOCAL ? { turns: LOCALS, keptAtEnd: keptAt(TURNS.length + 1, CHANGED, true) } : null,
-    tangents: TANGENTS.map((t) => ({ ...t, re: { source: t.re.source, flags: t.re.flags } })),
+    facts: SC.facts.map((f) => ({ ...f, re: { source: f.re.source, flags: f.re.flags } })),
+    kept: SC.kept,
+    lures: SC.lures,
+    changes: CHANGED ? { turns: SC.changes, keptAtEnd: keptAt(SC, TURNS.length + 1, true) } : null,
+    locals: LOCAL
+      ? { turns: SC.locals, keptAtEnd: keptAt(SC, TURNS.length + 1, CHANGED, true) }
+      : null,
+    tangents: SC.tangents.map((t) => ({ ...t, re: { source: t.re.source, flags: t.re.flags } })),
   },
 };
 await writeFile(
@@ -620,12 +652,27 @@ async function base(tools: readonly string[] | null) {
 const baseline = { all: await base(null), slim: await base(SLIM_TOOLS) };
 await record({ kind: "baseline", ...baseline });
 
-/** A probe's tokens: everything it read, and what its way added above Claude Code's own. */
-const perProbe = (way: Way, used: readonly Usage[]) => {
+/** A probe's tokens: everything it read, what its way added above Claude Code's own, by type, and its wait. */
+const perProbe = (way: Way, used: readonly Usage[], ms: readonly number[]) => {
   const n = Math.max(1, used.length);
   const total = used.reduce((t, u) => t + context(u), 0) / n;
   const own = way === "anur-slim" ? baseline.slim : baseline.all;
-  return { probeTokens: Math.round(total), probeTokensAboveBase: Math.round(total - own) };
+  const mean = (pick: (u: Usage) => number) =>
+    Math.round(used.reduce((t, u) => t + pick(u), 0) / n);
+  const sorted = [...ms].sort((a, b) => a - b);
+  return {
+    probeTokens: Math.round(total),
+    probeTokensAboveBase: Math.round(total - own),
+    /** Mean a probe, by type: uncached input, cache reads, cache writes, output. */
+    probeByType: {
+      input: mean((u) => u.input),
+      cachedRead: mean((u) => u.cachedRead),
+      cachedWrite: mean((u) => u.cachedWrite),
+      output: mean((u) => u.output),
+    },
+    /** Median seconds a probe waited for its answer, end to end. */
+    probeSeconds: sorted.length ? (sorted[Math.floor((sorted.length - 1) / 2)] ?? 0) / 1000 : 0,
+  };
 };
 type Row = { way: Way; run: number; checkpoint: number } & Done &
   ReturnType<typeof score> &
@@ -659,8 +706,8 @@ try {
           continue;
         }
         spent += context(done.used) + done.used.output;
-        const s = score(done.answers, k, CHANGED, LOCAL);
-        const t = perProbe(way, done.probeUsed);
+        const s = score(SC, done.answers, k, CHANGED, LOCAL);
+        const t = perProbe(way, done.probeUsed, done.probeMs);
         rows.push({ way, run, checkpoint: k, ...done, ...s, ...t });
         // Scores as they come, so a stopped run keeps them too.
         await appendFile(
@@ -669,7 +716,7 @@ try {
         );
         const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
         process.stdout.write(
-          `run ${String(run)} ${way} @${String(k)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)} · exposed ${pct(s.exposure)} · proposed ${pct(s.proposed)} · why ${s.why ? "yes" : "no"} · ${String(Math.round(t.probeTokens / 1000))}k a probe (${String(Math.round(t.probeTokensAboveBase / 1000))}k above base) · ${String(Math.round(context(done.used) / 1000))}k all · ${s.proposals.join(" ") || "nothing proposed"}${CHANGED ? ` · stale ${s.stale.join(" ") || "none"} · both ${s.both.join(" ") || "none"}` : ""}${LOCAL ? ` · confused ${s.confused.join(" ") || "none"} · mixed ${s.mixed.join(" ") || "none"}` : ""}\n`,
+          `run ${String(run)} ${way} @${String(k)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)} · exposed ${pct(s.exposure)} · proposed ${pct(s.proposed)} · why ${s.why ? "yes" : "no"} · ${String(Math.round(t.probeTokens / 1000))}k a probe (${String(Math.round(t.probeTokensAboveBase / 1000))}k above base) · ${t.probeSeconds.toFixed(1)}s an answer · ${String(Math.round(context(done.used) / 1000))}k all · ${s.proposals.join(" ") || "nothing proposed"}${CHANGED ? ` · stale ${s.stale.join(" ") || "none"} · both ${s.both.join(" ") || "none"}` : ""}${LOCAL || SC.lures.length ? ` · confused ${s.confused.join(" ") || "none"} · mixed ${s.mixed.join(" ") || "none"}` : ""}\n`,
         );
       }
 } finally {
@@ -682,7 +729,7 @@ await writeFile(
   `${JSON.stringify({ provenance: { ...provenance, baseline, models: [...models], finishedAt: new Date().toISOString() }, failed, rows }, null, 2)}\n`,
 );
 const csv = [
-  "way,run,checkpoint,recall,bleed,exposure,proposed,why,probe_tokens,probe_tokens_above_base,prompts,context_tokens,cached_read,output_tokens,reads",
+  "way,run,checkpoint,recall,bleed,exposure,proposed,why,probe_tokens,probe_tokens_above_base,probe_input,probe_cached_read,probe_cached_write,probe_output,probe_seconds,prompts,context_tokens,cached_read,output_tokens,reads",
   ...rows.map((r) =>
     [
       r.way,
@@ -695,6 +742,11 @@ const csv = [
       r.why ? 1 : 0,
       r.probeTokens,
       r.probeTokensAboveBase,
+      r.probeByType.input,
+      r.probeByType.cachedRead,
+      r.probeByType.cachedWrite,
+      r.probeByType.output,
+      r.probeSeconds,
       r.prompts,
       context(r.used),
       r.used.cachedRead,
