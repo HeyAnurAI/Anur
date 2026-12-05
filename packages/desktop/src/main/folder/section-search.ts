@@ -1,5 +1,5 @@
 import path from "node:path";
-import { buildSectionTree } from "@anur/core";
+import { buildSectionTree, type MeaningHit } from "@anur/core";
 import type { FolderState } from "../../shared/ipc-contract.ts";
 import { textOf } from "./search.ts";
 
@@ -94,26 +94,48 @@ export function around(text: string, words: readonly string[]): string {
   return `${from > 0 ? "…" : ""}${text.slice(from, to)}${to < text.length ? "…" : ""}`;
 }
 
-/** The hits as the tool's answer: doc and heading path, then each matching line. */
+/** The hits as the tool's answer: doc and heading path, then each matching line; then any close in meaning. */
 export function sectionHitsText(
   query: string,
   found: { hits: SectionHit[]; more: boolean; skipped: number; partial?: boolean },
+  close: readonly MeaningHit[] = [],
 ): string {
   const iCloud = found.skipped
     ? `${String(found.skipped)} docs still in iCloud weren't searched.`
     : null;
-  if (found.hits.length === 0)
-    return `No section has every word of "${query}".${iCloud ? ` ${iCloud}` : ""}`;
+  const out: string[] = [];
   const n = found.hits.length;
-  const out = [
-    found.partial
-      ? `No section has every word of "${query}". The ${String(n)} with the most of them, each with the words it has: read every one that could hold the answer with anur_read_section, several in one call.`
-      : `${found.more ? `The first ${String(n)}` : String(n)} section${n === 1 ? "" : "s"} with every word of "${query}"${n > 1 ? ": read every one that could hold the answer with anur_read_section, several in one call, since a later one may update an earlier one" : " (read it with anur_read_section)"}:`,
-  ];
-  for (const h of found.hits) {
-    out.push(`- ${h.doc} > ${h.path.join(" > ")}${h.has ? ` (has: ${h.has.join(", ")})` : ""}`);
-    for (const l of h.lines) out.push(`  ${String(l.line)}: ${l.text}`);
+  if (n === 0) out.push(`No section has every word of "${query}".`);
+  else {
+    out.push(
+      found.partial
+        ? `No section has every word of "${query}". The ${String(n)} with the most of them, each with the words it has: read every one that could hold the answer with anur_read_section, several in one call.`
+        : `${found.more ? `The first ${String(n)}` : String(n)} section${n === 1 ? "" : "s"} with every word of "${query}"${n > 1 ? ": read every one that could hold the answer with anur_read_section, several in one call, since a later one may update an earlier one" : " (read it with anur_read_section)"}:`,
+    );
+    for (const h of found.hits) {
+      out.push(`- ${h.doc} > ${h.path.join(" > ")}${h.has ? ` (has: ${h.has.join(", ")})` : ""}`);
+      for (const l of h.lines) out.push(`  ${String(l.line)}: ${l.text}`);
+    }
+  }
+  if (close.length > 0) {
+    out.push(
+      `${String(close.length)} more close in meaning, without those words: read any that could hold the answer with anur_read_section.`,
+    );
+    for (const h of close) {
+      out.push(`- ${h.doc} > ${h.path.join(" > ")}`);
+      const shown = firstLine(h.text);
+      if (shown) out.push(`  ${String(h.line + shown.at)}: ${shown.text}`);
+    }
   }
   if (iCloud) out.push(iCloud);
-  return out.join("\n");
+  return out.join(n === 0 && close.length === 0 ? " " : "\n");
+}
+
+/** A piece's first line that isn't its heading, cut to fit. */
+function firstLine(text: string): { at: number; text: string } | null {
+  const lines = text.split("\n");
+  const at = lines.findIndex((l) => l.trim() && !/^#{1,6}\s/.test(l.trim()));
+  const line = lines[at]?.trim();
+  if (at < 0 || !line) return null;
+  return { at, text: line.length > SHOWN ? `${line.slice(0, SHOWN)}…` : line };
 }
