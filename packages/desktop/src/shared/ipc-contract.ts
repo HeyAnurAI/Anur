@@ -1572,6 +1572,18 @@ export const ipcContract = {
           .optional(),
         /** Asked from the map, as /deeper (smart map 31.5): answered as parts to keep, shown as asked. */
         asked: z.boolean().optional(),
+        /** A task run as one step of a plan (33.4): the steps before it and what they made. */
+        earlier: z
+          .array(
+            z.object({
+              task: z.string().max(300),
+              outcome: z.string().max(40).nullable(),
+              note: z.string().max(500),
+              reply: z.string().max(4000),
+            }),
+          )
+          .max(20)
+          .optional(),
         /** /plan on the map (smart map 31.7): the tasks that get the box done, faint, none run. */
         plan: z.boolean().optional(),
         /** A proposed action this Build runs (Mock 10): the thread that proposed it, and its ID. */

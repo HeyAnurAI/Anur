@@ -97,6 +97,7 @@ import {
   decisionNamed,
   next,
   runStart,
+  type EarlierStep,
   type Purpose,
   untilPassed,
   type CommittedEntry,
@@ -970,6 +971,8 @@ export class Threads {
     asked = false,
     /** /plan on the map (smart map 31.7): tasks offered, none run. */
     plan = false,
+    /** A task run as one step of a plan (33.4): the steps before it and what they made. */
+    earlier: readonly EarlierStep[] = [],
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     if (purpose && this.d.features?.().actions === false)
       return { kind: "refused", reason: "Build and check is off in Settings → Core plugins." };
@@ -1050,7 +1053,7 @@ export class Threads {
     const note = message === "-" ? "" : message.trim();
     // Context (run pipeline): what the run is asked and shown as.
     const kind = purpose ?? (plan ? "plan" : asked ? "ask" : null);
-    const start = kind ? runStart({ kind, box: name, note, host: "doc" }) : null;
+    const start = kind ? runStart({ kind, box: name, note, host: "doc", earlier }) : null;
     const shown = start?.shown ?? explore?.shown;
     if (start) message = start.prompt;
     this.picked.set(thread, agent ?? this.d.defaultAgent());

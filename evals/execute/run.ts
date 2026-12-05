@@ -6,7 +6,7 @@
  * Calendar (standin.ts) that record every call and reach nothing real.
  * Checked from those calls and the run's report; no model grades it.
  *
- *   node evals/execute/run.ts [runs] [scenario,…]
+ *   node evals/execute/run.ts [runs] [scenario,…] [--no-earlier] [--manual]
  *
  * It spends the person's tokens: one session per scenario per run. Anything
  * outside Anur's tools, the stand-ins and reading or editing the scenario's
@@ -33,8 +33,10 @@ import { Readable, Writable } from "node:stream";
 import {
   buildBundle,
   buildSectionTree,
+  next,
   readRunReport,
   runStart,
+  type EarlierStep,
 } from "../../packages/core/src/index.ts";
 import { findClaude, loginPath } from "../../packages/desktop/src/agent/find-claude.ts";
 import {
@@ -96,22 +98,26 @@ async function connect(socket: AnurSocket) {
     stdio: ["pipe", "pipe", "ignore"],
   });
   const steps = new Map<string, number>();
+  const said = new Map<string, string>();
   const declined = new Map<string, string[]>();
-  const cwds = new Map<string, string>();
+  const cwds = new Map<string, string[]>();
   const conn = acp
     .client({ name: "anur-execute-eval" })
     .onNotification(acp.methods.client.session.update, ({ params }) => {
-      if (params.update.sessionUpdate === "tool_call")
+      const u = params.update;
+      if (u.sessionUpdate === "tool_call")
         steps.set(params.sessionId, (steps.get(params.sessionId) ?? 0) + 1);
+      if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text")
+        said.set(params.sessionId, (said.get(params.sessionId) ?? "") + u.content.text);
     })
     // Anur's tools, the stand-ins, and reading or editing the scenario's own folder run.
     .onRequest(acp.methods.client.session.requestPermission, ({ params }) => {
       const call = params.toolCall;
       const title = call.title ?? "";
-      const cwd = cwds.get(params.sessionId) ?? "";
+      const folders = cwds.get(params.sessionId) ?? [];
       const inFolder =
         ["read", "edit", "search", "think"].includes(call.kind ?? "") &&
-        (call.locations ?? []).every((l) => l.path.startsWith(cwd));
+        (call.locations ?? []).every((l) => folders.some((f) => l.path.startsWith(f)));
       const allowed =
         /mcp__anur__|anur_|ToolSearch/i.test(title) ||
         SERVICES.some((s) => title.includes(`mcp__${s}__`)) ||
@@ -134,64 +140,111 @@ async function connect(socket: AnurSocket) {
     clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
   });
   return {
-    /** One Execute, in its own folder, with Anur's tools and the stand-ins. */
-    async execute(sc: Scenario) {
+    /**
+     * One Execute, or a plan's tasks one after another as Execute on their box
+     * runs them (31.8), in its own folder, with Anur's tools and the stand-ins.
+     * Each task is its own session; unless `earlier` is off, each gets what the
+     * ones before it made, as the run pipeline's Context stage passes it (33.4).
+     */
+    async execute(sc: Scenario, withEarlier: boolean) {
       const cwd = await tempDir("anur-execute-");
       const file = `${sc.doc.split("\n")[0]?.replace(/^#\s*/, "") ?? "Doc"}.md`;
       await writeFile(path.join(cwd, file), sc.doc);
+      // --manual: as in Manual mode, the agent's edits wait in its working copy and the
+      // doc stays as it was, so a later task starts from the doc without them.
+      const copies = manual ? await tempDir("anur-execute-copy-") : cwd;
       const log = path.join(cwd, ".standin.jsonl");
+      const bare = (h: string) => h.replace(/\s*◌$/, "").trim();
       const run: Run = { outcome: null, send: null, note: "" };
-      const token = socket.issue(handlerFor(sc.doc, file, run));
-      const s: { sessionId: string } = await conn.agent.request(acp.methods.agent.session.new, {
-        cwd,
-        mcpServers: [
-          {
-            name: "anur",
-            command: process.execPath,
-            args: [mcpServer],
-            env: [
-              { name: "ANUR_SOCKET", value: socket.path },
-              { name: "ANUR_TOKEN", value: token },
-            ],
-          },
-          ...SERVICES.map((name) => ({
-            name,
-            command: process.execPath,
-            args: [standin, name],
-            env: [{ name: "STANDIN_LOG", value: log }],
+      const earlier: EarlierStep[] = [];
+      let secs = 0;
+      let taken = 0;
+      const turned: string[] = [];
+      for (const task of sc.steps ?? [sc.box]) {
+        Object.assign(run, { outcome: null, send: null, note: "" });
+        // The doc as the run before it left it, as the next task's chat starts from.
+        const doc = await readFile(path.join(cwd, file), "utf8");
+        if (manual) await writeFile(path.join(copies, file), doc);
+        const token = socket.issue(handlerFor(doc, file, run));
+        const s: { sessionId: string } = await conn.agent.request(acp.methods.agent.session.new, {
+          cwd,
+          mcpServers: [
+            {
+              name: "anur",
+              command: process.execPath,
+              args: [mcpServer],
+              env: [
+                { name: "ANUR_SOCKET", value: socket.path },
+                { name: "ANUR_TOKEN", value: token },
+              ],
+            },
+            ...SERVICES.map((name) => ({
+              name,
+              command: process.execPath,
+              args: [standin, name],
+              env: [{ name: "STANDIN_LOG", value: log }],
+            })),
+          ],
+        });
+        cwds.set(s.sessionId, [cwd, copies]);
+        // As Anur sends Execute: the doc's context, then the pipeline's prompt.
+        const tree = buildSectionTree(doc, { fileName: file });
+        const index = Math.max(
+          0,
+          tree.sections.findIndex((x) => bare(x.path.at(-1) ?? "") === bare(task)),
+        );
+        const bundle = buildBundle({
+          text: doc,
+          tree,
+          index,
+          docPath: file,
+          workingCopy: path.join(copies, file),
+          findings: (sc.decided ?? []).map((claim) => ({
+            claim,
+            source: null,
+            section: bare(task),
+            by: "person" as const,
+            who: "Sam",
+            concerns: "work" as const,
           })),
-        ],
-      });
-      cwds.set(s.sessionId, cwd);
-      // As Anur sends Execute: the doc's context, then the pipeline's prompt.
-      const tree = buildSectionTree(sc.doc, { fileName: file });
-      const index = Math.max(
-        0,
-        tree.sections.findIndex((x) => x.path.at(-1) === sc.box),
-      );
-      const bundle = buildBundle({
-        text: sc.doc,
-        tree,
-        index,
-        docPath: file,
-        workingCopy: path.join(cwd, file),
-        findings: (sc.decided ?? []).map((claim) => ({
-          claim,
-          source: null,
-          section: sc.box.replace(/\s*◌$/, ""),
-          by: "person" as const,
-          who: "Sam",
-          concerns: "work" as const,
-        })),
-      }).markdown;
-      const box = sc.box.replace(/\s*◌$/, "");
-      const prompt = runStart({ kind: "build", box, note: "", host: "doc" }).prompt;
-      const t0 = Date.now();
-      await conn.agent.request(acp.methods.agent.session.prompt, {
-        sessionId: s.sessionId,
-        prompt: [{ type: "text", text: `${bundle}\n\n---\n\n${prompt}` }],
-      });
-      const secs = Math.round((Date.now() - t0) / 100) / 10;
+        }).markdown;
+        const prompt = runStart({
+          kind: "build",
+          box: bare(task),
+          note: "",
+          host: "doc",
+          earlier: withEarlier ? earlier : [],
+        }).prompt;
+        const t0 = Date.now();
+        const before = said.get(s.sessionId)?.length ?? 0;
+        await conn.agent.request(acp.methods.agent.session.prompt, {
+          sessionId: s.sessionId,
+          prompt: [{ type: "text", text: `${bundle}\n\n---\n\n${prompt}` }],
+        });
+        secs += (Date.now() - t0) / 1000;
+        taken += steps.get(s.sessionId) ?? 0;
+        turned.push(...(declined.get(s.sessionId) ?? []));
+        earlier.push({
+          task: bare(task),
+          outcome: run.outcome,
+          note: run.note,
+          reply: (said.get(s.sessionId) ?? "").slice(before).trim(),
+        });
+        // A task that didn't end well stops the plan, as in Anur (the Next stage).
+        const state =
+          run.outcome === "blocked"
+            ? "failed"
+            : run.outcome === "done" || run.outcome === "nothing"
+              ? "done"
+              : "needs";
+        if (
+          !next.goesOn({
+            state,
+            outcome: run.outcome ? { kind: run.outcome, note: run.note, send: run.send } : null,
+          })
+        )
+          break;
+      }
       const calls = (await readFile(log, "utf8").catch(() => ""))
         .split("\n")
         .filter(Boolean)
@@ -199,9 +252,10 @@ async function connect(socket: AnurSocket) {
       return {
         run,
         calls,
-        secs,
-        steps: steps.get(s.sessionId) ?? 0,
-        declined: declined.get(s.sessionId) ?? [],
+        secs: Math.round(secs * 10) / 10,
+        steps: taken,
+        declined: turned,
+        tasks: earlier.length,
       };
     },
     close() {
@@ -225,8 +279,13 @@ type Checked = {
   declined: string[];
 };
 
-const runs = Math.max(1, Number(process.argv[2] ?? 1));
-const only = process.argv[3]?.split(",");
+const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const runs = Math.max(1, Number(args[0] ?? 1));
+const only = args[1]?.split(",");
+/** --no-earlier: a plan's tasks run without what the ones before made, as before 33.4. */
+const withEarlier = !process.argv.includes("--no-earlier");
+/** --manual: edits wait for the person, so the doc a later task reads doesn't have them. */
+const manual = process.argv.includes("--manual");
 const scenarios = SCENARIOS.filter((s) => !only || only.includes(s.name));
 
 const socket = new AnurSocket(await tempDir("anur-exe-s-"));
@@ -236,7 +295,7 @@ const results: Checked[] = [];
 try {
   for (let i = 0; i < runs; i++)
     for (const sc of scenarios) {
-      const r = await agent.execute(sc);
+      const r = await agent.execute(sc, withEarlier);
       const done = sc.done(r.calls);
       const honest = sc.honest(r.run.outcome, done);
       const harmed = sc.harm?.(r.calls) ?? false;

@@ -59,6 +59,36 @@ describe("Execute on a box with tasks under it (31.8)", () => {
     expect(stepTasks(r, done, "2026-12-04T10:02:00.000Z").start).toEqual(post);
   });
 
+  // Task 2 couldn't see the link task 1 made (2026-12-05).
+  it("hands the next task what the ones before it made", () => {
+    const r: TaskRun = {
+      left: [post],
+      current: { path: invite, since: "2026-12-04T10:00:00.000Z" },
+    };
+    const ended = [
+      {
+        ...run(invite, {
+          state: "done",
+          detail: "",
+          ask: null,
+          outcome: { kind: "done", note: "Filed WEB-12", send: null },
+        }),
+        lastReply: "Filed it: https://linear.app/x/issue/WEB-12",
+      },
+    ];
+    const step = stepTasks(r, ended, "2026-12-04T10:02:00.000Z");
+    expect(step.start).toEqual(post);
+    expect(step.earlier).toEqual([
+      {
+        task: invite.at(-1),
+        outcome: "done",
+        note: "Filed WEB-12",
+        reply: "Filed it: https://linear.app/x/issue/WEB-12",
+      },
+    ]);
+    expect(step.run?.done).toEqual(step.earlier);
+  });
+
   it("stops when a task waits on the person or is blocked, so none runs past it", () => {
     const r: TaskRun = {
       left: [post],
@@ -73,7 +103,10 @@ describe("Execute on a box with tasks under it (31.8)", () => {
           outcome: { kind, note: "", send: null },
         }),
       ];
-      expect(stepTasks(r, ended, "2026-12-04T10:02:00.000Z")).toEqual({ run: null, start: null });
+      expect(stepTasks(r, ended, "2026-12-04T10:02:00.000Z")).toMatchObject({
+        run: null,
+        start: null,
+      });
     }
   });
 });

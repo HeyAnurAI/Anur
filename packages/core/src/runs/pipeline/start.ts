@@ -17,6 +17,18 @@ import {
 /** What started the run: Execute, Fact-check, /plan, /deeper, or plain words. */
 export type RunKind = Purpose | "plan" | "ask" | "chat";
 
+/** A step of the same plan that ran before this one: what it was and how it ended. */
+export type EarlierStep = {
+  /** The task's box. */
+  task: string;
+  /** How it ended, as its run reported it; null when it didn't say. */
+  outcome: string | null;
+  /** Its report's line on what it did. */
+  note: string;
+  /** Its last reply, where links, names and numbers it made are. */
+  reply: string;
+};
+
 export type StartInput = {
   kind: RunKind;
   /** The box's name, its heading's last part. */
@@ -24,6 +36,8 @@ export type StartInput = {
   /** What the person typed with it, "" for nothing. */
   note: string;
   host: RunHost;
+  /** For a task run as one step of a plan (31.8): the steps before it, in order. */
+  earlier?: readonly EarlierStep[];
 };
 
 export type RunStart = {
@@ -35,12 +49,32 @@ export type RunStart = {
   title: string | null;
 };
 
-export function runStart({ kind, box, note, host }: StartInput): RunStart {
+/** How much of an earlier step's reply goes along: enough for its links and names. */
+const REPLY_MAX = 800;
+
+/**
+ * What the steps before this one made, so it builds on them instead of
+ * redoing them or asking for what one of them just made (33.4).
+ */
+function earlierPart(earlier: readonly EarlierStep[]): string {
+  if (earlier.length === 0) return "";
+  const steps = earlier.map((e) => {
+    const reply = e.reply.trim().slice(0, REPLY_MAX);
+    return [
+      `- ${e.task}${e.outcome ? ` (${e.outcome})` : ""}: ${e.note.trim() || "no report"}`,
+      ...(reply ? [`  It said: ${reply.replace(/\n+/g, " ")}`] : []),
+    ].join("\n");
+  });
+  return `\n\nThis task is one step of a plan, and the steps before it have run. Use what they made, such as links, names and numbers, rather than making it again or asking for it:\n${steps.join("\n")}`;
+}
+
+export function runStart({ kind, box, note, host, earlier = [] }: StartInput): RunStart {
   switch (kind) {
     case "build":
     case "check":
       return {
-        prompt: actionPrompt(kind, box, note, host),
+        prompt:
+          actionPrompt(kind, box, note, host) + (kind === "build" ? earlierPart(earlier) : ""),
         shown: `${kind === "build" ? "Execute" : "Fact-check"}${note ? `: ${note}` : ""}`,
         title: actionTitle(kind, box),
       };

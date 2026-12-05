@@ -14,6 +14,7 @@ import {
   runReportAnswer,
   runStart,
   stepName,
+  type EarlierStep,
   type PersonIcon,
   type Purpose,
   type SectionStatus,
@@ -203,6 +204,8 @@ export type StartRequest = {
   asked?: boolean | undefined;
   plan?: boolean | undefined;
   options?: readonly { id: string; value: string }[] | undefined;
+  /** A task run as one step of a plan (33.4): the steps before it and what they made. */
+  earlier?: readonly EarlierStep[] | undefined;
 };
 
 /**
@@ -754,6 +757,7 @@ export function createSession(
         box: name,
         note: r.purpose || r.plan || r.asked ? note : r.message,
         host: "map",
+        earlier: r.earlier ?? [],
       });
       const first = { shown: start.shown, prompt: start.prompt };
       const made = newThread(

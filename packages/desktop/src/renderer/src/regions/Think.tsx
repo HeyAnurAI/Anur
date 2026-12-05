@@ -12,7 +12,13 @@ import {
   useState,
 } from "react";
 import { choicePress } from "../layout/map-acts.ts";
-import { FOLDER_DOC, samePath, type SectionNode, type SectionTree } from "@anur/core";
+import {
+  FOLDER_DOC,
+  samePath,
+  type EarlierStep,
+  type SectionNode,
+  type SectionTree,
+} from "@anur/core";
 import { RecentThreads, ScopeChip, type ScopeChoice } from "./ThinkScope.tsx";
 import type {
   AgentSignIn,
@@ -808,6 +814,8 @@ export function Think({
       asked = false,
       /** /plan (31.7): its tasks offered, none run. */
       plan = false,
+      /** A task run as one step of a plan (33.4): the steps before it and what they made. */
+      earlier: readonly EarlierStep[] = [],
     ) => {
       const at = on ?? section;
       if (!docPath || !at) return false;
@@ -858,6 +866,7 @@ export function Think({
         ...(attached.length && !purpose ? { files: attached.map((a) => a.path) } : {}),
         ...(asked ? { asked: true } : {}),
         ...(plan ? { plan: true } : {}),
+        ...(earlier.length ? { earlier: [...earlier] } : {}),
       });
       setStarting(null);
       if (r.kind === "refused") {
@@ -913,7 +922,15 @@ export function Think({
       taskRun.set(null);
       return;
     }
-    void start("-", "build", undefined, { index: node.index, path: node.path });
+    void start(
+      "-",
+      "build",
+      undefined,
+      { index: node.index, path: node.path },
+      false,
+      false,
+      step.earlier,
+    );
   }, [tasksNow, threads, tree, start]);
 
   // Start a new thread pressed in a section's card on the map (30.37): the map selected it; its box to type in is ready.
