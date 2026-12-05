@@ -62,6 +62,30 @@ describe("anur_search_sections", () => {
     expect(lines[2]).toMatch(/^….*three Korean restaurants in my city\.$/);
   });
 
+  it("shows the sections with most of the words when none has them all", async () => {
+    const found = await searchSections(folder(), "retry timing doubles nowhere");
+    expect(found.partial).toBe(true);
+    expect(found.hits.map((h) => [h.path.at(-1), h.has])).toEqual([
+      ["Limits", ["retry", "timing", "doubles"]],
+      ["Retry timing", ["retry", "timing"]],
+      ["Pricing", ["retry", "timing"]],
+      ["Pager", ["retry", "timing"]],
+    ]);
+    const text = sectionHitsText("retry timing doubles nowhere", found);
+    expect(text).toMatch(
+      /^No section has every word of "retry timing doubles nowhere"\. The 4 with the most/,
+    );
+    expect(text).toContain(
+      "- Plan.md > Plan > Retry timing > Limits (has: retry, timing, doubles)",
+    );
+  });
+
+  it("finds nothing past a one-word search that misses", async () => {
+    const found = await searchSections(folder(), "nowhere");
+    expect(found.hits).toEqual([]);
+    expect(found.partial).toBeUndefined();
+  });
+
   it("leaves out docs still in iCloud, and says so", async () => {
     const found = await searchSections(folder(), "cloud");
     expect(found.hits).toEqual([]);

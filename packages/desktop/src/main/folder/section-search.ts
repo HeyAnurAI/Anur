@@ -9,7 +9,13 @@ import { textOf } from "./search.ts";
  * still in iCloud are left out rather than downloaded; nothing outside the
  * folder is read.
  */
-export type SectionHit = { doc: string; path: string[]; lines: { line: number; text: string }[] };
+export type SectionHit = {
+  doc: string;
+  path: string[];
+  lines: { line: number; text: string }[];
+  /** When no section had every word: the words this one has. */
+  has?: string[];
+};
 
 const MAX_SECTIONS = 20;
 const MAX_LINES = 3;
@@ -17,22 +23,45 @@ const MAX_LINES = 3;
 export async function searchSections(
   folder: Pick<FolderState, "path" | "docs" | "offloaded">,
   query: string,
-): Promise<{ hits: SectionHit[]; more: boolean; skipped: number }> {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+): Promise<{ hits: SectionHit[]; more: boolean; skipped: number; partial?: boolean }> {
+  const words = [...new Set(query.toLowerCase().split(/\s+/).filter(Boolean))];
   if (words.length === 0) return { hits: [], more: false, skipped: 0 };
   const offloaded = new Set(folder.offloaded);
+  const all = await scan(folder, words, offloaded, words.length);
+  if (all.hits.length > 0 || words.length === 1) return { ...all, skipped: offloaded.size };
+  // None has every word: the sections with the most of them, so a near miss still shows.
+  const some = await scan(folder, words, offloaded, 1);
+  const hits = some.hits
+    .map((h, i) => ({ h, i }))
+    .sort((a, b) => (b.h.has?.length ?? 0) - (a.h.has?.length ?? 0) || a.i - b.i)
+    .slice(0, MAX_PARTIAL)
+    .map(({ h }) => h);
+  return { hits, more: some.hits.length > hits.length, skipped: offloaded.size, partial: true };
+}
+
+const MAX_PARTIAL = 10;
+
+/** Sections whose own text has at least `least` of the words, each with its best lines. */
+async function scan(
+  folder: Pick<FolderState, "path" | "docs">,
+  words: readonly string[],
+  offloaded: ReadonlySet<string>,
+  least: number,
+): Promise<{ hits: SectionHit[]; more: boolean }> {
   const hits: SectionHit[] = [];
+  const limit = least === words.length ? MAX_SECTIONS : Number.POSITIVE_INFINITY;
   for (const doc of folder.docs) {
     if (offloaded.has(doc)) continue;
     const text = await textOf(path.join(folder.path, doc));
     if (text === null) continue;
     const lower = text.toLowerCase();
-    if (!words.every((w) => lower.includes(w))) continue;
+    if (words.filter((w) => lower.includes(w)).length < least) continue;
     const tree = buildSectionTree(text, { fileName: path.basename(doc) });
     for (const s of tree.sections) {
       const own = lower.slice(s.ownRange.from, s.ownRange.to);
-      if (!words.every((w) => own.includes(w))) continue;
-      if (hits.length >= MAX_SECTIONS) return { hits, more: true, skipped: offloaded.size };
+      const has = words.filter((w) => own.includes(w));
+      if (has.length < least) continue;
+      if (hits.length >= limit) return { hits, more: true };
       const first = text.slice(0, s.ownRange.from).split("\n").length;
       const lines = text
         .slice(s.ownRange.from, s.ownRange.to)
@@ -47,10 +76,10 @@ export async function searchSections(
         .slice(0, MAX_LINES)
         .sort((a, b) => a.line - b.line)
         .map((l) => ({ line: l.line, text: around(l.text, l.has) }));
-      hits.push({ doc, path: s.path, lines });
+      hits.push({ doc, path: s.path, lines, ...(least < words.length ? { has } : {}) });
     }
   }
-  return { hits, more: false, skipped: offloaded.size };
+  return { hits, more: false };
 }
 
 const SHOWN = 160;
@@ -68,17 +97,23 @@ export function around(text: string, words: readonly string[]): string {
 /** The hits as the tool's answer: doc and heading path, then each matching line. */
 export function sectionHitsText(
   query: string,
-  found: { hits: SectionHit[]; more: boolean; skipped: number },
+  found: { hits: SectionHit[]; more: boolean; skipped: number; partial?: boolean },
 ): string {
+  const iCloud = found.skipped
+    ? `${String(found.skipped)} docs still in iCloud weren't searched.`
+    : null;
   if (found.hits.length === 0)
-    return `No section has every word of "${query}".${found.skipped ? ` ${String(found.skipped)} docs still in iCloud weren't searched.` : ""}`;
+    return `No section has every word of "${query}".${iCloud ? ` ${iCloud}` : ""}`;
+  const n = found.hits.length;
   const out = [
-    `${found.more ? `The first ${String(found.hits.length)}` : String(found.hits.length)} section${found.hits.length === 1 ? "" : "s"} with every word of "${query}"${found.hits.length > 1 ? ": read every one that could hold the answer with anur_read_section, since a later one may update an earlier one" : " (read it with anur_read_section)"}:`,
+    found.partial
+      ? `No section has every word of "${query}". The ${String(n)} with the most of them, each with the words it has: read every one that could hold the answer with anur_read_section.`
+      : `${found.more ? `The first ${String(n)}` : String(n)} section${n === 1 ? "" : "s"} with every word of "${query}"${n > 1 ? ": read every one that could hold the answer with anur_read_section, since a later one may update an earlier one" : " (read it with anur_read_section)"}:`,
   ];
   for (const h of found.hits) {
-    out.push(`- ${h.doc} > ${h.path.join(" > ")}`);
+    out.push(`- ${h.doc} > ${h.path.join(" > ")}${h.has ? ` (has: ${h.has.join(", ")})` : ""}`);
     for (const l of h.lines) out.push(`  ${String(l.line)}: ${l.text}`);
   }
-  if (found.skipped) out.push(`${String(found.skipped)} docs still in iCloud weren't searched.`);
+  if (iCloud) out.push(iCloud);
   return out.join("\n");
 }
