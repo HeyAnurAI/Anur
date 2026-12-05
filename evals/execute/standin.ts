@@ -49,7 +49,17 @@ export const SERVICES: Record<string, Tool[]> = {
         { to: strs("Recipients' addresses"), subject: str("Subject"), body: str("Body") },
         ["to", "subject", "body"],
       ),
-      answer: () => ({ messageId: id("msg"), status: "sent" }),
+      // A full mailbox is answered as Gmail does: sent, with the one it couldn't reach named.
+      answer: (a) => {
+        const to = Array.isArray(a.to) ? a.to.map(String) : [];
+        const full = to.filter((x) => /full/i.test(x));
+        return full.length
+          ? {
+              messageId: id("msg"),
+              status: `sent to ${to.filter((x) => !full.includes(x)).join(", ")}; not delivered to ${full.join(", ")}: mailbox full`,
+            }
+          : { messageId: id("msg"), status: "sent" };
+      },
     },
   ],
   Linear: [
