@@ -2441,6 +2441,9 @@ export class Threads {
       return {
         error: `No decision listed under "Decided on this section" reads "${againstWords}" alone. Give its words as listed there.`,
       };
+    // The person changing their own decision replaces it; only someone else's makes a dispute.
+    const own = against ? decidedHere.find((f) => f.id === against && f.mine) : undefined;
+    const replaces = own && rule.kind === "settle" ? own : undefined;
     const line = await this.append(live.doc, thread, {
       kind: "finding",
       turn: live.turn,
@@ -2453,8 +2456,14 @@ export class Threads {
       until: str(a.until, 200),
       ...(a.concerns === "work" ? { concerns: "work" as const } : {}),
       scope,
-      ...(against ? { against } : {}),
+      ...(against && !replaces ? { against } : {}),
     });
+    if (replaces)
+      await this.reviseFinding(
+        replaces.home !== undefined ? { home: replaces.home } : { thread: replaces.thread },
+        replaces.id,
+        "drop",
+      );
     if (rule.kind === "settle")
       await this.append(live.doc, thread, {
         kind: "finding-decided",
@@ -2466,13 +2475,15 @@ export class Threads {
     if (rule.kind === "settle") await this.commitDecided(thread, line.id, "kept");
     await this.refresh(live.rel, live.docText, thread);
     return {
-      text: against
-        ? "Recorded. It disagrees with the decision you named, so neither holds: both show to the person, who picks one. Until then, tell them both stand and don't rely on either."
-        : rule.kind === "settle"
-          ? "Recorded as decided, shown to the person with Undo. It reaches every new thread on this section."
-          : rule.why === "question"
-            ? "Their words read as a question, so it's shown to them to keep; nothing settles until they do."
-            : "Shown to the person to keep; nothing settles until they do.",
+      text: replaces
+        ? "Recorded as decided, in place of the decision you named: it was the person's own, and they changed it. It reaches every new thread on this section."
+        : against
+          ? "Recorded. It disagrees with the decision you named, so neither holds: both show to the person, who picks one. Until then, tell them both stand and don't rely on either."
+          : rule.kind === "settle"
+            ? "Recorded as decided, shown to the person with Undo. It reaches every new thread on this section."
+            : rule.why === "question"
+              ? "Their words read as a question, so it's shown to them to keep; nothing settles until they do."
+              : "Shown to the person to keep; nothing settles until they do.",
     };
   }
 

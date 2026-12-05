@@ -1463,6 +1463,42 @@ describe("Threads", () => {
     );
   });
 
+  it("replaces the person's own decision when they change it, rather than disputing it", async () => {
+    const { threads: t, sent, reply } = await setup();
+    const tool = (
+      t as unknown as {
+        tool: (th: string, n: string, args: unknown) => Promise<{ error?: string; text?: string }>;
+      }
+    ).tool.bind(t);
+    const a = await t.start("plan.md", DOC, risks, "Three retries, not infinite.");
+    if (a.kind !== "started") throw new Error(a.reason);
+    await tool(a.thread.id, "anur_note_decision", {
+      quote: "Three retries, not infinite.",
+      decision: "Three retries, not infinite.",
+      confidence: 0.9,
+    });
+    await reply(a.thread.id, "Noted.");
+    const b = await t.start("plan.md", DOC, risks, "We now retry 5 times, not 3.");
+    if (b.kind !== "started") throw new Error(b.reason);
+    const noted = await tool(b.thread.id, "anur_note_decision", {
+      quote: "We now retry 5 times, not 3.",
+      decision: "Five retries.",
+      against: "Three retries, not infinite.",
+      confidence: 0.9,
+    });
+    expect(noted.text).toContain("in place of the decision you named");
+    await reply(b.thread.id, "Five it is.");
+    const listed = await t.listFindings("plan.md", DOC, risks.index, risks.path);
+    expect(listed.map((f) => [f.claim, f.disputed ?? null])).toEqual([["Five retries.", null]]);
+    const c = await t.start("plan.md", DOC, risks, "Plan the retries.");
+    if (c.kind !== "started") throw new Error(c.reason);
+    const asked = sent.filter((m) => m.type === "prompt").at(-1);
+    const text = asked?.type === "prompt" ? asked.text : "";
+    expect(text).toContain("Five retries.");
+    expect(text).not.toContain("Three retries, not infinite.");
+    expect(text).not.toContain("neither holds");
+  });
+
   it("marks a pair only while both are kept", () => {
     const f = (id: string, against: string | null) => ({
       id,
