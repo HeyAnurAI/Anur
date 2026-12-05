@@ -291,5 +291,28 @@ export {
   withCreatedProperties,
   type CreatedProperties,
 } from "./markdown/created-properties.ts";
-export * from "./runs/runs.ts";
-export * from "./runs/agent-tools.ts";
+// A run's stages go through the pipeline only (runs/pipeline/index.ts); the
+// prompts, report reading and state it is built from aren't exported on their own.
+export {
+  COULD_NOT,
+  isServiceStep,
+  OUTCOMES,
+  REPORT_RUN,
+  stepName,
+  type Purpose,
+  type RunHost,
+  type RunOutcome,
+} from "./runs/runs.ts";
+export {
+  OfferedOption,
+  OfferedOptions,
+  OPTIONS_MAX,
+  readOptions,
+  readThreadName,
+  REPORT_RUN_DESCRIPTION,
+  ReportRunInput,
+  SHARED_TOOLS,
+  TITLE_MAX,
+  toolSchema,
+} from "./runs/agent-tools.ts";
+export * from "./runs/pipeline/index.ts";

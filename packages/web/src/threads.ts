@@ -1,5 +1,5 @@
 /** The web's threads as the desktop's side chat and map read them (32.3). */
-import { COULD_NOT, isServiceStep, outcomeState, stepName } from "@anur/core";
+import { runState } from "@anur/core";
 import type { Kept } from "./box-ids.ts";
 import type { Item, Options, Thread } from "./saved.ts";
 import type { SessionOption, ThreadView } from "./shared.ts";
@@ -25,43 +25,28 @@ type Action = NonNullable<ThreadView["action"]>;
 
 /**
  * An Execute or a Fact-check as its box shows it (Mock 10), as on the Mac:
- * running, waiting on the person, or how it ended, from its report when it made one.
+ * its facts from the saved thread, its state from the run pipeline's Check stage.
  */
 export function actionOf(thread: Thread, busy: boolean, asking: boolean): Action {
-  const steps = thread.items.filter((i): i is Extract<Item, { kind: "tool" }> => i.kind === "tool");
-  const services = steps.filter((t) => isServiceStep(t.title) && t.status === "completed").length;
-  const did = services ? `${String(services)} in services` : "";
-  if (busy) {
-    const step = steps.at(-1);
-    return {
-      state: asking ? "needs" : "running",
-      detail: asking
-        ? "Needs you"
-        : step && !/^(completed|failed)$/.test(step.status)
-          ? stepName(step.title)
-          : "Working…",
-      ask: null,
-    };
-  }
   const { outcome, ended } = thread;
-  if (outcome && outcome.turn === ended?.turn) {
-    const { turn: _turn, ...said } = outcome;
-    return { ...outcomeState(said, did), ask: null, outcome: said };
-  }
-  if (ended?.how === "stopped")
-    return { state: "stopped", detail: `At step ${String(steps.length)}`, ask: null };
-  if (ended?.how === "error") {
-    const error = thread.items.findLast((i) => i.kind === "error");
-    return {
-      state: "failed",
-      detail: (error?.kind === "error" ? error.text : "").slice(0, 40) || "It failed",
-      ask: null,
-    };
-  }
+  const error = thread.items.findLast((i) => i.kind === "error");
   const last = thread.items.findLast((i) => i.kind === "message" && i.role === "agent");
-  if (last?.kind === "message" && COULD_NOT.test(last.text))
-    return { state: "needs", detail: "Didn't finish", ask: null };
-  return { state: "done", detail: did || `${String(steps.length)} steps`, ask: null };
+  const reported = outcome && outcome.turn === ended?.turn ? outcome : null;
+  return runState({
+    planWaiting: null,
+    asking,
+    busy,
+    steps: thread.items.filter((i): i is Extract<Item, { kind: "tool" }> => i.kind === "tool"),
+    made: 0,
+    outcome: reported ? { kind: reported.kind, note: reported.note, send: reported.send } : null,
+    ended:
+      ended?.how === "stopped"
+        ? { how: "stopped" }
+        : ended?.how === "error"
+          ? { how: "error", why: error?.kind === "error" ? error.text : "" }
+          : null,
+    lastReply: last?.kind === "message" ? last.text : null,
+  });
 }
 
 export function viewOf(

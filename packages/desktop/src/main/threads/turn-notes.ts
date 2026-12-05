@@ -3,10 +3,10 @@
  */
 import {
   COULD_NOT,
-  isServiceStep,
-  outcomeState,
+  runState,
   stepName,
   type RunOutcome,
+  type RunState,
   type ThreadLine,
 } from "@anur/core";
 import type { ThreadItem } from "../../shared/ipc-contract.ts";
@@ -18,55 +18,34 @@ export function linksIn(text: string): string[] {
 }
 
 /**
- * A Build or Check as its map box shows it (Mock 10): running, waiting on the
- * person, or how its last turn ended, with a few words on what it did.
+ * A Build or Check as its map box shows it (Mock 10): its facts from this
+ * thread's lines and items, and its state from the run pipeline's Check stage.
  */
 export function actionOf(
   lines: readonly ThreadLine[],
   busy: boolean,
   ask: { request: string; option: string } | undefined,
   items: readonly ThreadItem[],
-): {
-  state: "running" | "needs" | "done" | "failed" | "stopped";
-  detail: string;
-  ask: { request: string; option: string } | null;
-  outcome?: RunOutcome | null;
-} {
-  const tools = items.filter((i): i is Extract<ThreadItem, { kind: "tool" }> => i.kind === "tool");
-  const made = items.filter((i) => i.kind === "created" && !i.undone).length;
-  const services = tools.filter((t) => isServiceStep(t.title) && t.status === "completed").length;
-  const did = [
-    made ? `${String(made)} doc${made === 1 ? "" : "s"}` : "",
-    services ? `${String(services)} in services` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  if (ask) return { state: "needs", detail: "Plan waiting", ask };
-  if (busy) {
-    const step = tools.at(-1);
-    return {
-      state: "running",
-      detail: step && !/^(completed|failed)$/.test(step.status) ? stepName(step.title) : "Working…",
-      ask: null,
-    };
-  }
-  // How the run ended, as its agent reported it (31.6, 31.16): that, not a guess.
-  const outcome = outcomeOf(lines);
-  if (outcome) return { ...outcomeState(outcome, did), ask: null, outcome };
+): RunState {
   const end = [...lines].reverse().find((l) => l.kind === "turn" && l.event === "end");
   const reason = (end as { stopReason?: unknown } | undefined)?.stopReason;
   const why = typeof reason === "string" ? reason : "";
-  if (why === "cancelled")
-    return { state: "stopped", detail: `At step ${String(tools.length)}`, ask: null };
-  if (why.startsWith("error:"))
-    return { state: "failed", detail: why.slice(6).trim().slice(0, 40) || "It failed", ask: null };
-  // A choice it ends on is no warning (30.33): its options already hang off it on the
-  // map, and one picked while exploring them lives in another thread, so "!" would stay.
-  // It ended saying it couldn't do the work: a ✓ would claim what isn't there.
   const last = [...items].reverse().find((i) => i.kind === "message" && i.role === "agent");
-  if (last?.kind === "message" && COULD_NOT.test(last.text))
-    return { state: "needs", detail: "Didn't finish", ask: null };
-  return { state: "done", detail: did || `${String(tools.length)} steps`, ask: null };
+  return runState({
+    planWaiting: ask ?? null,
+    asking: false,
+    busy,
+    steps: items.filter((i): i is Extract<ThreadItem, { kind: "tool" }> => i.kind === "tool"),
+    made: items.filter((i) => i.kind === "created" && !i.undone).length,
+    outcome: outcomeOf(lines),
+    ended:
+      why === "cancelled"
+        ? { how: "stopped" }
+        : why.startsWith("error:")
+          ? { how: "error", why: why.slice(6).trim() }
+          : null,
+    lastReply: last?.kind === "message" ? last.text : null,
+  });
 }
 
 export type { RunOutcome };

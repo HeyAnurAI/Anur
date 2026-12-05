@@ -53,6 +53,19 @@ renderer  Think.tsx ──IPC──▶ main  threads/threads.ts   one per folder
 - Each live session is a Claude Code process holding hundreds of MB. One idle 15 minutes closes, even under the limit of 8, and resumes on its thread's next message (`sessionsToClose` in `agent/host.ts`; `ANUR_SESSION_IDLE_MS` changes the spell).
 - The adapter can end a session without telling the host, as when its Claude Code process dies while the session sits unused (the spare for the next thread sits longest). The next prompt is then answered "Resource not found" (ACP's -32002). The host drops the session and sends the same message again: resumed if Claude Code saved the session, and if not, main rebuilds the thread in a new one, as for any lost session (`prompt` in `agent/host.ts`). A thread never shows that answer.
 
+## The run pipeline
+
+What happens when a box runs (Execute, Fact-check, /plan, /deeper, a chat) is one pipeline in `core/src/runs/pipeline/`, the same on the Mac and on the web:
+
+```
+a box's run ─▶ Context ─▶ Policy ─▶ Agent ─▶ Check ─▶ Next
+               start.ts   policy.ts  host     check.ts  next.ts
+```
+
+- **Context** (`runStart`): what the run is asked, shown as and called. **Policy** (`policy.decide`): what the agent may do without asking; today the mode decides. **Agent**: the person's own Claude Code, run by the host. **Check** (`readRunReport`, `runState`): the run's report, read, and its box's state from the facts the host gathers. **Next** (`next.after`): the box's status after the run, and what runs after it; today, nothing.
+- A host gathers its own facts and says where things land; it never does a stage's work. A change to how runs behave goes into its stage, not into `threads.ts` or `session.ts`.
+- Four things hold it there. Core exports a stage only through `runs/pipeline/index.ts`, and lint stops core's other files importing a stage's own file. `web/src/run-pipeline-parity.test.ts` runs the same runs through both hosts and expects the same box. `runs/pipeline/pipeline.test.ts` holds each stage to its contract and the prompts to a size budget. And when a rule moves from a prompt into code, its wording goes on that test's `ENFORCED_IN_CODE`, so no prompt asks for it again.
+
 ## Reading a freeze in the log
 
 - `[slow]` lines in `main.log` are for after launch. `slow call` is a window's call to main taking 2 s or more. `main held up` is main's own timer running a second or more late. A click that took half a second or more to show is logged with how long it waited before its code could start.

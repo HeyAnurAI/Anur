@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { actionPrompt } from "./actions";
+import { runStart, type Purpose } from "@anur/core";
+
+/** An Execute or Fact-check's prompt, as the run pipeline's Context stage writes it. */
+const actionPrompt = (purpose: Purpose, box: string, note: string) =>
+  runStart({ kind: purpose, box, note, host: "doc" }).prompt;
 
 describe("actionPrompt build", () => {
   it("tells the agent to update an earlier Build's doc before making a new one", () => {

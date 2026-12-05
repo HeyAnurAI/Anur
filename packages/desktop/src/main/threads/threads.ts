@@ -9,7 +9,6 @@ import { sameWork } from "./same-work.ts";
 import { classify } from "./inputs.ts";
 import { LinkIndex } from "../folder/link-index.ts";
 import { editsLand } from "../../shared/edits-land.ts";
-import { actionPrompt, actionTitle, type Purpose } from "./actions.ts";
 import { THINKING_TOOLS } from "../../agent/thinking-tools.ts";
 import { pageHome } from "./page-home.ts";
 import { staleFor } from "./stale-page.ts";
@@ -45,9 +44,9 @@ import {
   type SectionId,
   bulletBodyEdit,
   readOptions,
-  readReportRun,
+  readRunReport,
   readThreadName,
-  reportRunAnswer,
+  runReportAnswer,
 } from "@anur/core";
 import type {
   EventPayload,
@@ -92,11 +91,11 @@ import {
   type SystemShape,
 } from "./system-doc.ts";
 import {
-  askPrompt,
   DecisionScope,
   decisionNamed,
-  planPrompt,
-  statusAfterRun,
+  next,
+  runStart,
+  type Purpose,
   untilPassed,
   type CommittedEntry,
 } from "@anur/core";
@@ -302,8 +301,6 @@ const WATCH_AFTER_TURN_MS = 10 * 60_000;
 
 const newThreadId = () => `t${randomBytes(9).toString("hex")}`;
 const newTurnId = () => `u${randomBytes(6).toString("hex")}`;
-
-export { askPrompt, planPrompt } from "@anur/core";
 
 export class Threads {
   private readonly live = new Map<string, Live>();
@@ -1003,7 +1000,7 @@ export class Threads {
       doc: at.doc,
       section,
       title: purpose
-        ? actionTitle(purpose, name)
+        ? (runStart({ kind: purpose, box: name, note: "", host: "doc" }).title ?? name)
         : explore
           ? (explore.shown.split("\n")[0]?.trim().slice(0, 140) ?? "")
           : (message.split("\n")[0]?.trim().slice(0, 140) ?? ""),
@@ -1047,16 +1044,11 @@ export class Threads {
     }
     // An action: Anur writes what it asks for; the person's words ride along.
     const note = message === "-" ? "" : message.trim();
-    const shown = purpose
-      ? `${purpose === "build" ? "Execute" : "Fact-check"}${note ? `: ${note}` : ""}`
-      : plan
-        ? "/plan"
-        : asked
-          ? note
-          : explore?.shown;
-    if (purpose) message = actionPrompt(purpose, name, note);
-    else if (plan) message = planPrompt(name, note === "/plan" ? "" : note);
-    else if (asked) message = askPrompt(note);
+    // Context (run pipeline): what the run is asked and shown as.
+    const kind = purpose ?? (plan ? "plan" : asked ? "ask" : null);
+    const start = kind ? runStart({ kind, box: name, note, host: "doc" }) : null;
+    const shown = start?.shown ?? explore?.shown;
+    if (start) message = start.prompt;
     this.picked.set(thread, agent ?? this.d.defaultAgent());
     // Picks made before the first message: the host sets them as the session opens.
     for (const o of options) this.setOption(thread, o.id, o.value);
@@ -1284,7 +1276,11 @@ export class Threads {
         const note =
           m?.text.replace(/^((Build|Check) this section|Do it|Execute|Fact-check):? ?/, "") ?? "";
         const name = at.tree.sections[index]?.path.at(-1) ?? "";
-        if (m) said[first] = { ...m, text: actionPrompt(purpose, name, note) };
+        if (m)
+          said[first] = {
+            ...m,
+            text: runStart({ kind: purpose, box: name, note, host: "doc" }).prompt,
+          };
       }
       if (said.length > 0) {
         parts.push(
@@ -3232,7 +3228,7 @@ export class Threads {
       if (reported) {
         const before = this.beforeRun.get(thread) ?? null;
         this.beforeRun.delete(thread);
-        await this.setRunStatus(rel, text, begun.section, statusAfterRun(reported.kind, before));
+        await this.setRunStatus(rel, text, begun.section, next.after(reported.kind, before).status);
         return;
       }
       if (phase === "end") {
@@ -3520,7 +3516,7 @@ export class Threads {
   private async reportRunTool(thread: string, args: unknown): Promise<ToolAnswer> {
     const live = this.live.get(thread);
     if (!live?.turn) return { error: "A run can only be reported during a turn." };
-    const run = readReportRun(args);
+    const run = readRunReport(args);
     if ("error" in run) return run;
     const { kind: outcome, note, send } = run;
     await this.append(live.doc, thread, {
@@ -3531,7 +3527,7 @@ export class Threads {
       send,
     });
     await this.refresh(live.rel, live.docText, thread);
-    return { text: reportRunAnswer(run) };
+    return { text: runReportAnswer(run) };
   }
 
   /**

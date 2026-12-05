@@ -10,9 +10,7 @@ import {
   REPORT_RUN_DESCRIPTION,
   ReportRunInput,
   SHARED_TOOLS,
-  actionPrompt,
-  askPrompt,
-  planPrompt,
+  runStart,
   toolSchema,
   type RunHost,
 } from "@anur/core";
@@ -54,12 +52,9 @@ describe("the agent tools the Mac and the web share", () => {
     const takes = new Set(
       schemas.flatMap((s) => [...props(s), ...props(s.properties?.options?.items)]),
     );
-    const prompts = [
-      planPrompt("Launch", "", host),
-      askPrompt("Who first?", host),
-      actionPrompt("build", "Launch", "", host),
-      actionPrompt("check", "Launch", "", host),
-    ].join("\n");
+    const prompts = (["plan", "ask", "build", "check"] as const)
+      .map((kind) => runStart({ kind, box: "Launch", note: "Who first?", host }).prompt)
+      .join("\n");
     const named = [...prompts.matchAll(/`([a-z_]+)(?::[^`]*)?`/g)].map((m) => m[1] ?? "");
     expect(named.filter((n) => !takes.has(n))).toEqual([]);
   });

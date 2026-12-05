@@ -4,18 +4,15 @@
  * reads and drives the threads through the bridge (32.3), as on the Mac.
  */
 import {
-  actionPrompt,
-  actionTitle,
-  askPrompt,
   buildSectionTree,
   defaultIcon,
   marksEdit,
-  planPrompt,
+  next,
   readOptions,
-  readReportRun,
+  readRunReport,
   readThreadName,
-  reportRunAnswer,
-  statusAfterRun,
+  runReportAnswer,
+  runStart,
   stepName,
   type PersonIcon,
   type Purpose,
@@ -385,10 +382,10 @@ export function createSession(
         change(id, () => ({ title: readThreadName(tool.args.name) ?? thread.title }));
         return { ok: true, text: "Named." };
       case "anur_report_run": {
-        const run = readReportRun(tool.args);
+        const run = readRunReport(tool.args);
         if ("error" in run) return { ok: false, text: run.error };
         change(id, () => ({ outcome: { turn, ...run } }));
-        return { ok: true, text: reportRunAnswer(run) };
+        return { ok: true, text: runReportAnswer(run) };
       }
       case "ask_permission": {
         const { tool_name: name, input } = tool.args;
@@ -464,7 +461,7 @@ export function createSession(
       const before = beforeRun.get(id) ?? null;
       beforeRun.delete(id);
       const reported = thread.outcome?.turn === turn.id ? thread.outcome : null;
-      if (reported) setStatus(thread.box, statusAfterRun(reported.kind, before));
+      if (reported) setStatus(thread.box, next.after(reported.kind, before).status);
       else if (how === "error") setStatus(thread.box, "blocked");
       else if (how === "stopped") setStatus(thread.box, before);
     }
@@ -751,22 +748,20 @@ export function createSession(
       if (!box || box.path.join("\n") !== r.path.join("\n")) return "That box changed: try again.";
       const name = box.path.at(-1) ?? "this box";
       const note = r.message === "-" ? "" : r.message.trim();
-      const first = r.purpose
-        ? {
-            shown: `${r.purpose === "build" ? "Execute" : "Fact-check"}${note ? `: ${note}` : ""}`,
-            prompt: actionPrompt(r.purpose, name, note, "map"),
-          }
-        : r.plan
-          ? { shown: "/plan", prompt: planPrompt(name, note === "/plan" ? "" : note, "map") }
-          : r.asked
-            ? { shown: note, prompt: askPrompt(note, "map") }
-            : { shown: r.message, prompt: r.message };
+      // Context (run pipeline): what the run is asked and shown as.
+      const start = runStart({
+        kind: r.purpose ?? (r.plan ? "plan" : r.asked ? "ask" : "chat"),
+        box: name,
+        note: r.purpose || r.plan || r.asked ? note : r.message,
+        host: "map",
+      });
+      const first = { shown: start.shown, prompt: start.prompt };
       const made = newThread(
         box.id,
         first,
         {
           title: r.purpose
-            ? actionTitle(r.purpose, name)
+            ? (start.title ?? name)
             : r.plan
               ? "/plan"
               : r.asked
