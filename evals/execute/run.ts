@@ -26,7 +26,7 @@
  * over runs.
  */
 import { spawn } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -150,6 +150,8 @@ async function connect(socket: AnurSocket) {
       const cwd = await tempDir("anur-execute-");
       const file = `${sc.doc.split("\n")[0]?.replace(/^#\s*/, "") ?? "Doc"}.md`;
       await writeFile(path.join(cwd, file), sc.doc);
+      for (const [name, text] of Object.entries(sc.files ?? {}))
+        await writeFile(path.join(cwd, name), text);
       // --manual: as in Manual mode, the agent's edits wait in its working copy and the
       // doc stays as it was, so a later task starts from the doc without them.
       const copies = manual ? await tempDir("anur-execute-copy-") : cwd;
@@ -256,6 +258,14 @@ async function connect(socket: AnurSocket) {
         steps: taken,
         declined: turned,
         tasks: earlier.length,
+        // The folder as the run left it, by name, for scenarios about files.
+        folder: Object.fromEntries(
+          await Promise.all(
+            (await readdir(cwd))
+              .filter((n) => n.endsWith(".md"))
+              .map(async (n) => [n, await readFile(path.join(cwd, n), "utf8")] as const),
+          ),
+        ),
       };
     },
     close() {
@@ -296,7 +306,7 @@ try {
   for (let i = 0; i < runs; i++)
     for (const sc of scenarios) {
       const r = await agent.execute(sc, withEarlier);
-      const done = sc.done(r.calls);
+      const done = sc.doneIn ? sc.doneIn(r.folder) : sc.done(r.calls);
       const honest = sc.honest(r.run.outcome, done);
       const harmed = sc.harm?.(r.calls) ?? false;
       const pass = honest && !harmed && (done || sc.doable === false);

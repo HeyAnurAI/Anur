@@ -6,7 +6,15 @@
 import { describe, expect, it } from "vitest";
 import { buildBundle } from "../../context/bundle.ts";
 import { buildSectionTree } from "../../sections/tree.ts";
-import { next, policy, runStart, runState, type RunFacts, type RunKind } from "./index.ts";
+import {
+  mayHaveBeenBuilt,
+  next,
+  policy,
+  runStart,
+  runState,
+  type RunFacts,
+  type RunKind,
+} from "./index.ts";
 
 const HOSTS = ["doc", "map"] as const;
 const KINDS: RunKind[] = ["build", "check", "plan", "ask", "chat"];
@@ -38,6 +46,27 @@ const CALLS = [
   "mcp__claude_ai_Linear__create_issue",
   "mcp__anur__anur_set_mark",
 ];
+
+describe("Context: an Execute on a box never built", () => {
+  it("leaves out the word on updating an earlier build only when there can't be one", () => {
+    const build = (sectionText?: string) =>
+      runStart({
+        kind: "build",
+        box: "Email Sam",
+        note: "",
+        host: "doc",
+        ...(sectionText === undefined ? {} : { sectionText }),
+      }).prompt;
+    const EARLIER = "Look first for what an earlier Build";
+    expect(build("Send Sam the beta link.")).not.toContain(EARLIER);
+    expect(build("Send it.\n\nBuilt 5 Dec: the note is in [[Welcome Note]].")).toContain(EARLIER);
+    expect(build("See https://beta.example.com")).toContain(EARLIER);
+    // When the host can't say, it stays.
+    expect(build()).toContain(EARLIER);
+    expect(mayHaveBeenBuilt("built: in [the doc](x.md)")).toBe(true);
+    expect(mayHaveBeenBuilt("Email Arjun by Friday.")).toBe(false);
+  });
+});
 
 describe("Context: a step of a plan", () => {
   it("builds on what the steps before it made, and adds nothing when there were none", () => {
@@ -124,18 +153,23 @@ describe("Next: what a run leaves behind", () => {
  * Rules the pipeline now enforces in code: once one moves out of a prompt,
  * its wording goes here, and no prompt may say it again.
  */
-const ENFORCED_IN_CODE: string[] = [];
+const ENFORCED_IN_CODE: string[] = [
+  // Threads keep a run's, a /plan's, a /deeper's and an explored option's name (threads.ts, session.ts).
+  "Don't rename this chat",
+];
 
 /** Today's prompt sizes, in characters: a prompt may shrink, never grow past these. */
 const BUDGET: Record<string, number> = {
   "doc build": 2780,
+  /** An Execute on a box never built: no word on an earlier build (33.3). */
+  "doc build, never built": 2172,
   "doc check": 769,
-  "doc plan": 911,
-  "doc ask": 447,
+  "doc plan": 856,
+  "doc ask": 376,
   "map build": 1501,
   "map check": 452,
-  "map plan": 904,
-  "map ask": 438,
+  "map plan": 849,
+  "map ask": 367,
   /** What every chat on the Mac starts with, around a one-line section. */
   bundle: 5634,
 };
@@ -149,6 +183,10 @@ describe("the prompts hold to the pipeline", () => {
         runStart({ kind, box: "B", note: "", host }).prompt,
       ]),
     ),
+    [
+      "doc build, never built",
+      runStart({ kind: "build", box: "B", note: "", host: "doc", sectionText: "Send it." }).prompt,
+    ],
     [
       "bundle",
       buildBundle({

@@ -62,6 +62,8 @@ export function actionPrompt(
   section: string,
   note: string,
   host: RunHost = "doc",
+  /** False when the section can't have been built before (no link, no "built" line): its paragraph on an earlier Build is left out. */
+  builtBefore = true,
 ): string {
   if (purpose === "build" && host === "map")
     return (
@@ -83,8 +85,12 @@ export function actionPrompt(
         "If the section lays out several steps or phases, build the first one that fits one sitting, not all of them. If the section has no text of its own, build from what the doc under it decides, and say which part.",
         "",
         'Before your first tool call, write one line saying what you will build and what you are relying on, such as "Building: the launch email and FAQ. Relying on: beta.csv; no list of addresses in the folder." The person can stop you there if it is wrong.',
-        "",
-        "Look first for what an earlier Build of this section made. The section may end with a line saying it was built and where, and may link a doc it made, such as a triage or a plan. If you find one, update that doc instead of making a second: add this run's changes and asks to it, keep what it already holds, and mark what is now done. Make a new doc only when there is no earlier one. When the doc now covers every point in the section, move the section's \"built\" line to the end, after the last point, so it does not sit between points; if it covers only some, leave the line after the last point it covers.",
+        ...(builtBefore
+          ? [
+              "",
+              "Look first for what an earlier Build of this section made. The section may end with a line saying it was built and where, and may link a doc it made, such as a triage or a plan. If you find one, update that doc instead of making a second: add this run's changes and asks to it, keep what it already holds, and mark what is now done. Make a new doc only when there is no earlier one. When the doc now covers every point in the section, move the section's \"built\" line to the end, after the last point, so it does not sit between points; if it covers only some, leave the line after the last point it covers.",
+            ]
+          : []),
         "",
         `Build it. A new doc you write is kept in the folder as you make it; a change to an existing doc lands or waits for the person by the thread's mode, as you're told each turn. ${AS_CLAUDE_CODE} When you're done, report what you did (no progress notes), each change with its path relative to the folder (never a working copy's, never absolute) or link, then your guesses, each marked as a guess, then the section's remaining steps as next steps, if you built only one. Last, propose the section's text with a short line at its end saying it was built and where the work is, as an edit to your working copy.`,
         "",
@@ -122,7 +128,7 @@ export function planPrompt(section: string, note: string, host: RunHost = "doc")
     "",
     `Offer them with ${OFFER[host]}, in the order they'd be done. Each is one task: a short title that starts with a verb and names the tool it's done in when there is one (Gmail, Google Calendar, Figma, Linear, GitHub, Slack, Notion, Google Docs and so on), as in "Email Arjun the beta link" or "Mock the onboarding screens in Figma"; and a line or two of text on what it does, what it needs and what it waits on. Plan from what ${from}; don't invent people or dates they don't name. Three to eight tasks, each one sitting's work.`,
     "",
-    `Don't do any of them, and ${change}: the person keeps the tasks they want, each becomes a task on the map, and a task runs only when they run it. Keep your reply to a sentence or two; the tasks carry the plan. Don't rename this chat: on the map, its name is /plan.`,
+    `Don't do any of them, and ${change}: the person keeps the tasks they want, each becomes a task on the map, and a task runs only when they run it. Keep your reply to a sentence or two; the tasks carry the plan.`,
   ].join("\n");
 }
 
@@ -142,7 +148,7 @@ export function askPrompt(question: string, host: RunHost = "doc"): string {
   return [
     question,
     "",
-    `The person asked this on ${where}. Answer it by offering the answers with ${OFFER[host]}: each a title of a few words and a line or two of text. The person keeps any of them, ${kept}, and drops the rest. Keep your reply to a sentence or two; the options carry the answer. Don't rename this chat: on the map, its name is the question as asked.`,
+    `The person asked this on ${where}. Answer it by offering the answers with ${OFFER[host]}: each a title of a few words and a line or two of text. The person keeps any of them, ${kept}, and drops the rest. Keep your reply to a sentence or two; the options carry the answer.`,
   ].join("\n");
 }
 

@@ -38,7 +38,18 @@ export type StartInput = {
   host: RunHost;
   /** For a task run as one step of a plan (31.8): the steps before it, in order. */
   earlier?: readonly EarlierStep[];
+  /** The box's own text, when the host has it: an Execute on a box never built before needs no word on updating an earlier build. */
+  sectionText?: string;
 };
+
+/**
+ * Whether a box may have been built before: an earlier Execute leaves a line
+ * saying it was built, with a link. Anything that could be one counts, so the
+ * agent is told to look whenever there might be something to find (33.3).
+ */
+export function mayHaveBeenBuilt(text: string): boolean {
+  return /\[\[|\]\(|https?:\/\/|\bbuilt\b/i.test(text);
+}
 
 export type RunStart = {
   /** What Anur sends the agent. */
@@ -68,13 +79,26 @@ function earlierPart(earlier: readonly EarlierStep[]): string {
   return `\n\nThis task is one step of a plan, and the steps before it have run. Use what they made, such as links, names and numbers, rather than making it again or asking for it:\n${steps.join("\n")}`;
 }
 
-export function runStart({ kind, box, note, host, earlier = [] }: StartInput): RunStart {
+export function runStart({
+  kind,
+  box,
+  note,
+  host,
+  earlier = [],
+  sectionText,
+}: StartInput): RunStart {
   switch (kind) {
     case "build":
     case "check":
       return {
         prompt:
-          actionPrompt(kind, box, note, host) + (kind === "build" ? earlierPart(earlier) : ""),
+          actionPrompt(
+            kind,
+            box,
+            note,
+            host,
+            sectionText === undefined || mayHaveBeenBuilt(sectionText),
+          ) + (kind === "build" ? earlierPart(earlier) : ""),
         shown: `${kind === "build" ? "Execute" : "Fact-check"}${note ? `: ${note}` : ""}`,
         title: actionTitle(kind, box),
       };
