@@ -4,8 +4,9 @@
  * and the chat's check card all read, so they never disagree.
  *
  * A wrong claim closes when the check's fix lands (and stays), or when its line
- * is no longer in the box's text: fixed by hand, or by the fix in Auto mode. A
- * missing claim closes when the fix lands. An unsupported one never raises the
+ * is no longer in the box's text: fixed by hand, by the fix in Auto mode, or by
+ * keeping its faint fix. A missing claim closes when the fix lands or its line is
+ * in the text. An unsupported one never raises the
  * mark: there's nothing to fix, only a source to add.
  */
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
@@ -60,7 +61,10 @@ export function checkState(thread: ThreadView, sectionText: string | null): Chec
       claim,
       fixed:
         fix === "applied" ||
-        (claim.verdict === "wrong" && text !== null && !text.includes(norm(claim.claim))),
+        (text !== null &&
+          (claim.verdict === "wrong"
+            ? !text.includes(norm(claim.claim))
+            : text.includes(norm(claim.claim)))),
     }));
   return {
     claims: check.claims,

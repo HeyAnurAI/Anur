@@ -20,7 +20,10 @@ export function CheckCard({
   corrected,
   state,
   onKeep,
+  section = null,
 }: {
+  /** The box it checked, by name, to say where its fix waits. */
+  section?: string | null;
   /** Where it stands now (31.9): which problems are settled, and where its fix is. */
   state: CheckState | null;
   /** Keep what a wrong or missing claim's source says as a finding (16.2). */
@@ -112,17 +115,11 @@ export function CheckCard({
       ) : corrected && state?.fix === "undone" ? (
         <p className="quiet think-check-fix">The fix was taken back.</p>
       ) : corrected && open > 0 ? (
-        <button
-          type="button"
-          className="think-link think-check-fix"
-          onClick={() => {
-            document
-              .querySelector(".think-offer.edit")
-              ?.scrollIntoView({ block: "center", behavior: "smooth" });
-          }}
-        >
-          The fix is waiting below, to use
-        </button>
+        // Faint on the map, one line a change (31.9): kept or dropped there, or all at once below.
+        <p className="quiet think-check-fix">
+          The fix waits on the map{section ? `, under ${section}` : ""}: Keep or Drop each change
+          there, or use it all below.
+        </p>
       ) : null}
     </div>
   );
