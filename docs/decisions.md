@@ -2,6 +2,12 @@
 
 Engineering decisions made while building Anur, newest first, each with why. The product design lives outside this repo; this file keeps what a session working in the code needs to know without it. When a decision changes, edit its entry and say when.
 
+## A person changing their own decision replaces it (2026-12-05)
+
+- **Rule:** when the agent records a decision with `against` naming one the same person made, and the new one settles, the new one is kept and the old one dropped. Only someone else's decision makes a dispute, where neither holds until a person picks (18.4).
+- **Why:** people change their minds ("the price goes up to ₹849; ₹749 is no longer the price"). Held as a dispute, every later thread answered "unsettled: ₹749 or ₹849". On the context benchmark at turn 160, after three such changes, Anur's recall fell to 67% while one long chat kept 100%; with this rule it is 89–100%.
+- A change left waiting (under 0.7 sure) is still held as a dispute until the person keeps one: only a settled change replaces.
+
 ## What counts as a decision (2026-11-19)
 
 Kept short on purpose: every decision reaches every later thread in its reach, so a weak one costs everyone context.
