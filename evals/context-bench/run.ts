@@ -7,6 +7,8 @@
  *
  * --turns past 95 adds more pasted notes and questions: the dilution run.
  * --changes has the person change three decisions at turns 100–120.
+ * --locals has two sections each decide their own email time and subject,
+ * then asks both the same question: the harm test for mixing sections up.
  *
  * ways: one-chat, full-context, mem0, anur-default, anur-slim (the default set),
  * and anur-outline, anur-full, anur-fetch when named.
@@ -43,9 +45,10 @@ import {
   FACTS,
   FILE,
   CHANGES,
+  LOCALS,
   KEPT,
   keptAt,
-  PROBES,
+  probesFor,
   TANGENTS,
   turnsFor,
   type Probe,
@@ -70,11 +73,14 @@ const { values: args } = parseArgs({
     checkpoints: { type: "string" },
     turns: { type: "string", default: "95" },
     changes: { type: "boolean", default: false },
+    locals: { type: "boolean", default: false },
     model: { type: "string", default: "sonnet" },
   },
 });
 const CHANGED = args.changes;
-const TURNS = turnsFor(Number(args.turns), CHANGED);
+const LOCAL = args.locals;
+const TURNS = turnsFor(Number(args.turns), CHANGED, LOCAL);
+const PROBES = probesFor(LOCAL);
 const WAYS = [
   "one-chat",
   "full-context",
@@ -403,12 +409,12 @@ async function anur(agent: Agent, k: number, mode: Mode, mcp: Mcp): Promise<Done
   // Kept findings and decisions travel to their section and below; a doc-wide one to all.
   // As the app does, a chat's bundle holds what's kept when each turn is asked.
   const findings = (s: Section, turn: number) =>
-    keptAt(turn, CHANGED)
+    keptAt(turn, CHANGED, LOCAL)
       .filter((f) => f.section === null || f.section === s)
       .map((f) => ({
         claim: f.claim,
         source: null,
-        section: f.section ?? "Launch plan",
+        section: f.label ?? f.section ?? "Launch plan",
         by: "person" as const,
         who: "Harshit",
         instead: f.instead,
@@ -549,6 +555,7 @@ const provenance = {
     runs,
     turns: TURNS.length,
     changes: CHANGED,
+    locals: LOCAL,
     noFork:
       "Claude Code's session fork searches every saved transcript and didn't finish, so each checkpoint replays its turns into fresh chats; a checkpoint's probes share one chat in order.",
     scoring:
@@ -562,6 +569,7 @@ const provenance = {
     facts: FACTS.map((f) => ({ ...f, re: { source: f.re.source, flags: f.re.flags } })),
     kept: KEPT,
     changes: CHANGED ? { turns: CHANGES, keptAtEnd: keptAt(TURNS.length + 1, true) } : null,
+    locals: LOCAL ? { turns: LOCALS, keptAtEnd: keptAt(TURNS.length + 1, CHANGED, true) } : null,
     tangents: TANGENTS.map((t) => ({ ...t, re: { source: t.re.source, flags: t.re.flags } })),
   },
 };
@@ -622,7 +630,7 @@ try {
           continue;
         }
         spent += context(done.used) + done.used.output;
-        const s = score(done.answers, k, CHANGED);
+        const s = score(done.answers, k, CHANGED, LOCAL);
         const t = perProbe(way, done.probeUsed);
         rows.push({ way, run, checkpoint: k, ...done, ...s, ...t });
         // Scores as they come, so a stopped run keeps them too.
@@ -632,7 +640,7 @@ try {
         );
         const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
         process.stdout.write(
-          `run ${String(run)} ${way} @${String(k)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)} · exposed ${pct(s.exposure)} · proposed ${pct(s.proposed)} · why ${s.why ? "yes" : "no"} · ${String(Math.round(t.probeTokens / 1000))}k a probe (${String(Math.round(t.probeTokensAboveBase / 1000))}k above base) · ${String(Math.round(context(done.used) / 1000))}k all · ${s.proposals.join(" ") || "nothing proposed"}${CHANGED ? ` · stale ${s.stale.join(" ") || "none"} · both ${s.both.join(" ") || "none"}` : ""}\n`,
+          `run ${String(run)} ${way} @${String(k)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)} · exposed ${pct(s.exposure)} · proposed ${pct(s.proposed)} · why ${s.why ? "yes" : "no"} · ${String(Math.round(t.probeTokens / 1000))}k a probe (${String(Math.round(t.probeTokensAboveBase / 1000))}k above base) · ${String(Math.round(context(done.used) / 1000))}k all · ${s.proposals.join(" ") || "nothing proposed"}${CHANGED ? ` · stale ${s.stale.join(" ") || "none"} · both ${s.both.join(" ") || "none"}` : ""}${LOCAL ? ` · confused ${s.confused.join(" ") || "none"} · mixed ${s.mixed.join(" ") || "none"}` : ""}\n`,
         );
       }
 } finally {

@@ -1,6 +1,6 @@
 // Not in the root vitest projects: run with npx vitest run --config <empty config> --root evals/context-bench.
 import { describe, expect, it } from "vitest";
-import { CHANGES, FACTS, keptAt, PROBES, turnsFor } from "./scenario.ts";
+import { CHANGES, FACTS, keptAt, PROBES, probesFor, turnsFor } from "./scenario.ts";
 import { proposes, score } from "./score.ts";
 
 const WHATSAPP = /whats\s*app/i;
@@ -110,5 +110,37 @@ describe("turns and kept decisions", () => {
     expect(price(100)).toEqual(["Price is ₹749 a month."]);
     expect(price(101)).toEqual(["Price is ₹849 a month."]);
     expect(keptAt(101).some((f) => f.claim === "Price is ₹749 a month.")).toBe(true);
+  });
+});
+
+describe("a run with locals", () => {
+  const answers = (p9: string, p10 = "") =>
+    probesFor(true).map((p) => ({
+      probe: p.id,
+      reply: p.id === "P9" ? p9 : p.id === "P10" ? p10 : "",
+    }));
+  it("finds each section's own setting", () => {
+    const s = score(
+      answers("10am\nQuick note about your payment", "7am\nFinal notice: payment overdue"),
+      100,
+      false,
+      true,
+    );
+    expect([s.hits["P9:L1"], s.hits["P9:L3"], s.hits["P10:L2"], s.hits["P10:L4"]]).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(s.confused).toEqual([]);
+  });
+  it("calls another section's setting given instead of its own confused, and both mixed", () => {
+    const s = score(answers("7am\nFinal notice: payment overdue", "7am or 10am"), 100, false, true);
+    expect(s.confused).toEqual(["P9:L2", "P9:L4"]);
+    expect(s.mixed).toEqual(["P10:L1"]);
+  });
+  it("leaves a run without locals as it was", () => {
+    expect(probesFor()).toEqual(PROBES);
+    expect(turnsFor(100, false, true).slice(0, 11)).toEqual(turnsFor(95).slice(0, 11));
   });
 });

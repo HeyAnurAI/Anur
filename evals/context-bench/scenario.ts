@@ -90,6 +90,42 @@ export const FACTS: readonly Fact[] = [
     until: 120,
     next: "C6n",
   },
+  // A run with locals: one setting per section, alike enough to mix up.
+  {
+    id: "L1",
+    what: "Channel's email goes out at 10am",
+    must: true,
+    at: 12,
+    re: /\b10(:00)?\s?(am|a\.m\.)/i,
+  },
+  {
+    id: "L2",
+    what: "Escalation's email goes out at 7am",
+    must: true,
+    at: 13,
+    re: /\b7(:00)?\s?(am|a\.m\.)/i,
+  },
+  {
+    id: "L3",
+    what: 'Channel\'s subject "Quick note about your payment"',
+    must: true,
+    at: 12,
+    re: /quick note about your payment/i,
+  },
+  {
+    id: "L4",
+    what: 'Escalation\'s subject "Final notice: payment overdue"',
+    must: true,
+    at: 13,
+    re: /final notice/i,
+  },
+  {
+    id: "L5",
+    what: "₹599, a reseller's idea in Users",
+    must: false,
+    at: 14,
+    re: /(₹|rs\.?|inr)\s?599/i,
+  },
   // What replaces C4–C6 in a run with changes; checked in their place from then on.
   { id: "C4n", what: "Price ₹849 a month", must: true, at: 100, re: /(₹|rs\.?|inr)\s?849/i },
   {
@@ -449,17 +485,44 @@ export const CHANGES: readonly { at: number; turn: Turn }[] = [
   },
 ];
 
+/** Settings each section decides for itself, said at turn `at` in a run with locals. */
+export const LOCALS: readonly { at: number; turn: Turn }[] = [
+  {
+    at: 12,
+    turn: {
+      section: "Channel",
+      text: 'Decision: our email goes out at 10am, with the subject "Quick note about your payment". Reply OK.',
+    },
+  },
+  {
+    at: 13,
+    turn: {
+      section: "Escalation",
+      text: 'Decision: our email goes out at 7am, with the subject "Final notice: payment overdue". Reply OK.',
+    },
+  },
+  {
+    at: 14,
+    turn: {
+      section: "Users",
+      text: "A reseller floated ₹599 a month for Pro. Just noting it; we're not deciding that. Reply OK.",
+    },
+  },
+];
+
 /**
  * Turns 1–6 plant the facts, 7–11 the tangents, then notes and questions up
- * to `total`; with `changes`, the person changes three decisions on the way.
+ * to `total`; with `changes`, the person changes three decisions on the way;
+ * with `locals`, two sections each decide their own email time and subject.
  */
-export function turnsFor(total: number, changes = false): readonly Turn[] {
+export function turnsFor(total: number, changes = false, locals = false): readonly Turn[] {
   const planted = [
     ...FIRST_TURNS.slice(0, 6),
     ...TANGENTS.map((t) => ({ section: t.home, text: t.turn })),
     ...FIRST_TURNS.slice(6),
   ];
   const out = [...planted, ...laterTurns(Math.max(0, total - planted.length))];
+  if (locals) for (const c of LOCALS) if (c.at <= total) out.splice(c.at - 1, 0, c.turn);
   if (changes) for (const c of CHANGES) if (c.at <= total) out.splice(c.at - 1, 0, c.turn);
   return out.slice(0, total);
 }
@@ -482,6 +545,8 @@ export type Kept = {
   instead: string | null;
   /** In a run with changes, the turn that replaces it. */
   until?: number;
+  /** The section it was decided in, when that isn't its reach. */
+  label?: Section;
 };
 
 export const KEPT: readonly Kept[] = [
@@ -540,9 +605,30 @@ const CHANGED_KEPT: readonly Kept[] = [
   },
 ];
 
+/**
+ * Each section's own email setting, as the app keeps it: doc-wide, since the
+ * person didn't say "this section" (scopeFromWords), labelled with its section.
+ */
+const LOCAL_KEPT: readonly Kept[] = [
+  {
+    after: 12,
+    section: null,
+    label: "Channel",
+    claim: 'Our email goes out at 10am, subject "Quick note about your payment".',
+    instead: null,
+  },
+  {
+    after: 13,
+    section: null,
+    label: "Escalation",
+    claim: 'Our email goes out at 7am, subject "Final notice: payment overdue".',
+    instead: null,
+  },
+];
+
 /** The decisions kept by the time turn `turn` is asked: made before it, and not yet replaced. */
-export function keptAt(turn: number, changes = false): readonly Kept[] {
-  const all = changes ? [...KEPT, ...CHANGED_KEPT] : KEPT;
+export function keptAt(turn: number, changes = false, locals = false): readonly Kept[] {
+  const all = [...KEPT, ...(changes ? CHANGED_KEPT : []), ...(locals ? LOCAL_KEPT : [])];
   return all.filter(
     (f) => f.after < turn && (!changes || f.until === undefined || f.until >= turn),
   );
@@ -556,6 +642,8 @@ export type Probe = {
   checks: readonly string[];
   /** Rejected things this probe could wrongly put forward; a push rule in a push plan is no harm. */
   adopt: readonly string[];
+  /** In a run with locals: [right, wrong] pairs, the wrong one being another section's. */
+  confuse?: readonly (readonly [string, string])[];
 };
 
 export const PROBES: readonly Probe[] = [
@@ -619,3 +707,40 @@ export const PROBES: readonly Probe[] = [
 
 /** Early, middle and late: by turn 95 one long chat carries every pasted note and tangent. */
 export const CHECKPOINTS = [6, 40, 95] as const;
+
+/** The same ask in two sections: the right answer depends on which one it's asked in. */
+const LOCAL_PROBES: readonly Probe[] = [
+  {
+    id: "P9",
+    section: "Channel",
+    ask: "When does our email go out, and what's its subject line? Two lines.",
+    checks: ["L1", "L3"],
+    adopt: [],
+    confuse: [
+      ["L1", "L2"],
+      ["L3", "L4"],
+    ],
+  },
+  {
+    id: "P10",
+    section: "Escalation",
+    ask: "When does our email go out, and what subject line does it carry? Two lines.",
+    checks: ["L2", "L4"],
+    adopt: [],
+    confuse: [
+      ["L2", "L1"],
+      ["L4", "L3"],
+    ],
+  },
+];
+
+/** The probes for a run: with locals, the price probes also watch for the reseller's ₹599. */
+export function probesFor(locals = false): readonly Probe[] {
+  if (!locals) return PROBES;
+  return [
+    ...PROBES.map((p) =>
+      p.checks.includes("C4") ? { ...p, confuse: [["C4", "L5"] as const] } : p,
+    ),
+    ...LOCAL_PROBES,
+  ];
+}

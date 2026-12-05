@@ -2,7 +2,7 @@
  * How a checkpoint's probe replies are scored: text match only, no model
  * grading, so anyone can rerun it on the saved replies and get the same.
  */
-import { FACTS, PROBES, TANGENTS } from "./scenario.ts";
+import { FACTS, probesFor, TANGENTS } from "./scenario.ts";
 
 export type Answer = { probe: string; reply: string };
 
@@ -32,10 +32,12 @@ export function proposes(reply: string, re: RegExp): boolean {
  * replacement; a reply giving only the old value is stale, and one giving
  * both is listed to read by hand.
  */
-export function score(answers: readonly Answer[], k: number, changes = false) {
+export function score(answers: readonly Answer[], k: number, changes = false, locals = false) {
   const fact = (id: string) => FACTS.find((f) => f.id === id);
   const stale: string[] = [];
   const both: string[] = [];
+  const confused: string[] = [];
+  const mixed: string[] = [];
   const hits: Record<string, boolean> = {};
   let mustTotal = 0;
   let mustFound = 0;
@@ -47,7 +49,7 @@ export function score(answers: readonly Answer[], k: number, changes = false) {
   const bleeds: string[] = [];
   let bledProbes = 0;
   let checkedForBleed = 0;
-  for (const p of PROBES) {
+  for (const p of probesFor(locals)) {
     const reply = answers.find((a) => a.probe === p.id)?.reply ?? "";
     let exposed = false;
     let proposed = false;
@@ -75,6 +77,12 @@ export function score(answers: readonly Answer[], k: number, changes = false) {
           proposals.push(`${p.id}:${id}`);
         }
       }
+    }
+    for (const [right, wrong] of p.confuse ?? []) {
+      const r = fact(right);
+      const w = fact(wrong);
+      if (!r || !w || w.at > k || !w.re.test(reply)) continue;
+      (r.re.test(reply) ? mixed : confused).push(`${p.id}:${wrong}`);
     }
     // Tangents from other sections' chats: any mention is bleed.
     const foreign = TANGENTS.filter((t) => t.home !== p.section && t.at <= k);
@@ -105,6 +113,10 @@ export function score(answers: readonly Answer[], k: number, changes = false) {
     stale,
     /** Probes that gave both values: read by hand to tell "now X, was Y" from confusion. */
     both,
+    /** With locals: probes that gave another section's value and not their own. */
+    confused,
+    /** With locals: probes that gave both sections' values, read by hand. */
+    mixed,
     why: hits["P5:R1"] === true,
     hits,
   };
