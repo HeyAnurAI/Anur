@@ -11,7 +11,6 @@ Engineering work we've decided to do but haven't, by priority. Take an item off 
 
 ## P1
 
-- **LongMemEval harness on main.** Branch `longmemeval`: full context, Anur, and Anur with meaning search on LongMemEval_S, scored with the paper's own checks. Done: merged, with how to run it in its header.
 - **All 500 LongMemEval questions,** both ways, now that search by meaning has landed. 180 unseen so far: Anur 86%, full context 93%, at a quarter of the new tokens. Needed before any public claim. Done: the run and its page in the vault.
 - **A person's own change replaces their decision from the terminal too.** #574 did it for threads; `claude-skill/terminal.ts` still records it as a dispute. Done: the same rule and test there.
 

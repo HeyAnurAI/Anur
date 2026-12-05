@@ -10,10 +10,13 @@ export class VectorStore {
   private readonly vectors = new Map<string, Float32Array>();
   private dirty = false;
 
-  private constructor(
-    private readonly dir: string,
-    private readonly model: string,
-  ) {}
+  private readonly dir: string;
+  private readonly model: string;
+
+  private constructor(dir: string, model: string) {
+    this.dir = dir;
+    this.model = model;
+  }
 
   static async open(dir: string, model: string): Promise<VectorStore> {
     const s = new VectorStore(dir, model);

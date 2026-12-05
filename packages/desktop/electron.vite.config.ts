@@ -3,7 +3,6 @@ import { cpSync, existsSync } from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
-// @ts-expect-error: a plain script, also run on its own.
 import { ensureMeaningModel } from "./scripts/meaning-model.mjs";
 
 const root = path.resolve(import.meta.dirname, "..", "..");
@@ -44,7 +43,7 @@ function meaningModel() {
   return {
     name: "anur-meaning-model",
     async buildStart() {
-      await (ensureMeaningModel as () => Promise<string>)();
+      await ensureMeaningModel();
     },
   };
 }

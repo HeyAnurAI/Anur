@@ -29,12 +29,22 @@ export class MeaningIndex {
   private readonly folders = new Map<string, Folder>();
   private working: Promise<void> | null = null;
 
+  private readonly embedder: () => Embedder | null;
+  private readonly storeFor: (folder: string) => Promise<VectorStore>;
+  private readonly model: string;
+  private readonly min: number;
+
   constructor(
-    private readonly embedder: () => Embedder | null,
-    private readonly storeFor: (folder: string) => Promise<VectorStore>,
-    private readonly model: string,
-    private readonly min = MEANING_MIN,
-  ) {}
+    embedder: () => Embedder | null,
+    storeFor: (folder: string) => Promise<VectorStore>,
+    model: string,
+    min = MEANING_MIN,
+  ) {
+    this.embedder = embedder;
+    this.storeFor = storeFor;
+    this.model = model;
+    this.min = min;
+  }
 
   /** The folder's docs (those on this Mac); its pieces get embedded in the background. */
   async folder(folder: string, docs: string[]): Promise<void> {
