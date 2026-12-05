@@ -11,6 +11,10 @@ import {
   defaultIcon,
   marksEdit,
   planPrompt,
+  readOptions,
+  readReportRun,
+  readThreadName,
+  reportRunAnswer,
   statusAfterRun,
   stepName,
   type PersonIcon,
@@ -375,18 +379,14 @@ export function createSession(
         // A command's or a question's chat keeps its name: on the map it reads as asked.
         if (thread.title.startsWith("/") || thread.asked || thread.purpose)
           return { ok: true, text: "Named." };
-        change(id, () => ({ title: tool.args.name.replace(/\s+/g, " ").trim() || thread.title }));
+        change(id, () => ({ title: readThreadName(tool.args.name) ?? thread.title }));
         return { ok: true, text: "Named." };
-      case "anur_report_run":
-        change(id, () => ({
-          outcome: {
-            turn,
-            kind: tool.args.outcome,
-            note: tool.args.note.trim(),
-            send: tool.args.send?.trim() || null,
-          },
-        }));
-        return { ok: true, text: "Reported: the task's status says so." };
+      case "anur_report_run": {
+        const run = readReportRun(tool.args);
+        if ("error" in run) return { ok: false, text: run.error };
+        change(id, () => ({ outcome: { turn, ...run } }));
+        return { ok: true, text: reportRunAnswer(run) };
+      }
       case "ask_permission": {
         const { tool_name: name, input } = tool.args;
         const plan = name === "ExitPlanMode" && typeof input.plan === "string" ? input.plan : null;
@@ -416,9 +416,11 @@ export function createSession(
         return null;
       }
       case "offer_options": {
-        const { options, choice } = tool.args;
-        if (!options.every((o) => o.title.trim() && fitsInBox(o.text)))
-          return { ok: false, text: "Each option needs a title, and text without headings." };
+        const { choice } = tool.args;
+        const options = readOptions(tool.args.options);
+        if ("error" in options) return { ok: false, text: options.error };
+        if (!options.every((o) => fitsInBox(o.text)))
+          return { ok: false, text: "Each option's text goes without headings." };
         // Exploring, they narrow that option.
         const within = thread.explores?.option ?? null;
         say(id, optionsItem(turn, choice?.trim() || null, within, options));
