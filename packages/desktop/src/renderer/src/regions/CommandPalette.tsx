@@ -3,6 +3,7 @@ import type { FolderState, Response } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
 import { inlineRuns, splitMatches } from "../layout/inline-markdown.ts";
 import { findDocs } from "../layout/find-docs.ts";
+import { isViewable } from "../layout/file-tree.ts";
 
 /**
  * 7. Command palette, from the magnifier or ⌘K. Typing searches the folder:
@@ -112,7 +113,9 @@ export function CommandPalette({
 
   const q = query.trim();
   // No cap on either: the list scrolls.
-  const docs = folder ? findDocs(folder.docs, q, recent) : [];
+  // Images, PDFs and other files too, by their name with its extension.
+  const docs = folder ? findDocs([...folder.docs, ...folder.files], q, recent) : [];
+  const withFiles = docs.some((d) => !/\.md$/i.test(d));
   const lines = found?.matches ?? [];
   const exact = folder?.docs.some((d) => name(d).toLowerCase() === name(q).toLowerCase()) ?? false;
   const commands: Item[] = [
@@ -138,7 +141,10 @@ export function CommandPalette({
       q === "" || c.name.startsWith("New doc") || c.name.toLowerCase().includes(q.toLowerCase()),
   );
   const groups = [
-    { title: "Docs", items: docs.map((path): Item => ({ kind: "doc", path })) },
+    {
+      title: withFiles ? "Docs and files" : "Docs",
+      items: docs.map((path): Item => ({ kind: "doc", path })),
+    },
     { title: "In the text", items: lines.map((m): Item => ({ kind: "line", ...m })) },
     { title: q ? "Commands" : null, items: commands },
   ].filter((g) => g.items.length > 0);
@@ -149,7 +155,10 @@ export function CommandPalette({
 
   const run = (it: Item | undefined, newTab: boolean) => {
     if (!it) return;
-    if (it.kind === "doc") onOpen(it.path, newTab);
+    // A doc or an image opens in a tab; any other file in its default app, as from the file list.
+    if (it.kind === "doc" && (/\.md$/i.test(it.path) || isViewable(it.path)))
+      onOpen(it.path, newTab);
+    else if (it.kind === "doc") void anur.call("doc:reveal", { path: it.path, how: "default-app" });
     else if (it.kind === "line") onOpenLine(it.path, it.line, it.column, it.length ?? q.length);
     else if (it.run) it.run();
     else return;
