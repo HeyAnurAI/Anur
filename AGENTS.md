@@ -5,6 +5,7 @@ How people and agents work in this repo. Keep it short; it grows as the build do
 ## Read first
 
 - [`docs/decisions.md`](docs/decisions.md): the engineering decisions made so far, each with why.
+- [`docs/todo.md`](docs/todo.md): work decided but not done, by priority (P0 now, P1 next, P2 later, P3 parked); add to it and take items off as they land.
 - [`docs/patterns.md`](docs/patterns.md): how things are done here: IPC channels, changing the doc, widgets, the agent layer, checking a change in the real app, tests, and gotchas.
 - [`docs/ux.md`](docs/ux.md): how Anur should feel to use; read it before mocking or changing anything a person sees.
 - [`docs/threads.md`](docs/threads.md): how a person moves between threads and what a thread does on its own: you stay where you are, Start a new thread in a section's hover card starts one, Run never moves you; read it before changing the thread panel, how a thread starts, or what a Build does.
