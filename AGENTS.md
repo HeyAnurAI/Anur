@@ -59,6 +59,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 - `packages/core`: sections, IDs, bundles, context and previews. No Electron, no React, no file system; ESLint and its `tsconfig` both reject them.
 - `packages/desktop`: the Electron app and everything that touches the disk or the agent.
   - `src/main`: the thin main process; every IPC request is checked against `src/shared/ipc-contract.ts` and its sender.
+  - `src/main/meaning`: the meaning process, a `utilityProcess` that embeds the docs and answers searches by meaning; the model never runs in main. What's cut, ranked and kept is in core's `meaning/`.
   - `src/preload`: `window.anur.call`, the page's only way out.
   - `src/renderer`: sandboxed, no Node or Electron; ESLint rejects those imports here.
 - `packages/services`: Anur's backend services, shared by the Mac app and the web map: the AWS layer, the guest API and usage events. Each service keeps its model, request and response types beside it; see "Usage events" in `docs/patterns.md`.

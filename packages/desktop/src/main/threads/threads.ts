@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { marksById, writeHeadingMarks } from "../folder/heading-marks.ts";
 import { peopleIn, personKey, setPerson } from "../folder/people.ts";
-import type { MarksPatch, SectionPriority, SectionStatus } from "@anur/core";
+import type { MarksPatch, MeaningHit, SectionPriority, SectionStatus } from "@anur/core";
 import { usedText } from "./used-list.ts";
 import { markedReport, marksFrom, type AgentMark } from "./agent-marks.ts";
 import { SnapshotStore } from "../../vault/snapshot-store.ts";
@@ -47,6 +47,8 @@ import {
   readRunReport,
   readThreadName,
   runReportAnswer,
+  MEANING_MAX,
+  sectionKey,
 } from "@anur/core";
 import type {
   EventPayload,
@@ -175,6 +177,8 @@ export type ThreadDeps = {
   };
   /** The folder as a window shows it: its docs and what's still in iCloud, for section search. */
   folderState?: () => FolderState | null;
+  /** The sections closest in meaning, not those in `skip`; null when search by meaning can't answer now. */
+  meaning?: (query: string, skip: string[], max: number) => Promise<MeaningHit[] | null>;
   /** Whether a doc is open in a window: its page writes it, never main. */
   isOpen?: (rel: string) => boolean;
   /** Write a section's version to History before an edit is used: the page's Apply does the same. */
@@ -4247,7 +4251,10 @@ export class Threads {
   async searchSectionsReport(words: string): Promise<ToolAnswer> {
     const folder = this.d.folderState?.() ?? null;
     if (!folder) return { error: "Anur has no window open on this folder." };
-    return { text: sectionHitsText(words, await searchSections(folder, words)) };
+    const found = await searchSections(folder, words);
+    const skip = found.hits.map((h) => sectionKey(h.doc, h.path));
+    const close = (await this.d.meaning?.(words, skip, MEANING_MAX)) ?? [];
+    return { text: sectionHitsText(words, found, close) };
   }
 
   /** A section's links in and out as text, for `anur_links` in a thread or a terminal. */

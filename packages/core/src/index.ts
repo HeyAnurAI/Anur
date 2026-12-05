@@ -316,3 +316,15 @@ export {
   toolSchema,
 } from "./runs/agent-tools.ts";
 export * from "./runs/pipeline/index.ts";
+export {
+  MEANING_MAX,
+  MEANING_MIN,
+  PIECE_CHARS,
+  dot,
+  meaningPieces,
+  nearestSections,
+  pieceInput,
+  sectionKey,
+  type MeaningHit,
+  type MeaningPiece,
+} from "./meaning/meaning.ts";

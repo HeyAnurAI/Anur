@@ -3,6 +3,8 @@ import { cpSync, existsSync } from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
+// @ts-expect-error: a plain script, also run on its own.
+import { ensureMeaningModel } from "./scripts/meaning-model.mjs";
 
 const root = path.resolve(import.meta.dirname, "..", "..");
 
@@ -37,6 +39,16 @@ function excalidrawFonts() {
   };
 }
 
+/** Search by meaning's model, fetched once and checked by its hashes before main builds. */
+function meaningModel() {
+  return {
+    name: "anur-meaning-model",
+    async buildStart() {
+      await (ensureMeaningModel as () => Promise<string>)();
+    },
+  };
+}
+
 /**
  * What this build was made from, for Anur Dev's status bar: how many commits
  * its branch has, the newest one, and the branch. Null outside git.
@@ -64,9 +76,10 @@ function builtFrom(): { count: number; commit: string; subject: string; branch: 
 // the size and starts faster. Stack traces in the logs show short names.
 export default defineConfig({
   // Main bundles its dependencies, @anur/core's TypeScript source included.
-  // The agent host, the index process and the hook are entries of their own:
-  // the host and the index run in a utilityProcess, and the hook is run by Claude Code with Electron as Node.
+  // The agent host, the index and meaning processes and the hook are entries of their own:
+  // the host, the index and meaning run in a utilityProcess, and the hook is run by Claude Code with Electron as Node.
   main: {
+    plugins: [meaningModel()],
     define: { __ANUR_BUILD__: JSON.stringify(builtFrom()) },
     build: {
       minify: true,
@@ -76,6 +89,7 @@ export default defineConfig({
           index: path.resolve(import.meta.dirname, "src/main/index.ts"),
           "agent-host": path.resolve(import.meta.dirname, "src/agent/host-process.ts"),
           "index-process": path.resolve(import.meta.dirname, "src/main/index-process/entry.ts"),
+          "meaning-process": path.resolve(import.meta.dirname, "src/main/meaning/entry.ts"),
           // anur-system, run by the task hooks in Claude Code with Electron as Node (group 21).
           "system-cli": path.resolve(import.meta.dirname, "../system/src/cli.ts"),
           hook: path.resolve(import.meta.dirname, "src/agent/hook.ts"),

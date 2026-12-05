@@ -2,6 +2,14 @@
 
 Engineering decisions made while building Anur, newest first, each with why. The product design lives outside this repo; this file keeps what a session working in the code needs to know without it. When a decision changes, edit its entry and say when.
 
+## Search by meaning: bge-small, an index per Mac (2026-12-05)
+
+- **Rule:** `anur_search_sections` adds up to five sections close in meaning that its words didn't find, from bge-small-en-v1.5 (q8, 32 MB) run with the ONNX runtime in its own utilityProcess, the meaning process. Each Mac builds its own index from the docs on it, in the app's data (`meaning/`), never in `.anur/` and never synced: it's derived, and two models' vectors don't compare.
+- **Why bge-small:** on LongMemEval it found the answer's session in the top five as often as models up to 18 times its size (98% of 40 questions; Granite r2 93%, bge-base 95%); Qwen3-Embedding-0.6B was a little better on 12 but 13 times slower to index and 585 MB. Harshit: ~76 MB more in the app is fine, quality first. Numbers: the vault's LongMemEval page, "Which model".
+- **Never slower:** the model never runs in main. A search embeds only its query (about 15 ms on a 375-doc folder) and waits at most a second, else the words answer alone; indexing runs on two threads in the background (about 5 minutes for 375 docs the first time, then only what changes).
+- **Never misinformed:** before scoring, a search reads which files changed, and a piece whose text changed is never offered from its old vector; a new piece is found by its words until it's embedded. Hits under 0.55 are left out, and hits are sections to read, never claims: on LongMemEval no cutoff separates the right session from a near one.
+- The model's files are fetched at build from a pinned revision and checked by hash (`scripts/meaning-model.mjs`); the runtime ships only its macOS arm64 library.
+
 ## A person changing their own decision replaces it (2026-12-05)
 
 - **Rule:** when the agent records a decision with `against` naming one the same person made, and the new one settles, the new one is kept and the old one dropped. Only someone else's decision makes a dispute, where neither holds until a person picks (18.4).

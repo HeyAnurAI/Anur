@@ -5,3 +5,5 @@ allowBuilds:
   esbuild: true
   # Windows installers only; Anur builds for macOS first.
   electron-winstaller: false
+  # Its install script only fetches GPU builds; the Mac library ships in the package.
+  onnxruntime-node: false

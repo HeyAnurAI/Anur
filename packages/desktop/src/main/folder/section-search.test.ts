@@ -108,3 +108,26 @@ describe("anur_search_sections", () => {
     expect(text).toContain("- notes/Ops.md > Ops > Pager\n  3: ## Pager");
   });
 });
+
+describe("sections close in meaning", () => {
+  const close = [
+    {
+      doc: "Me.md",
+      path: ["Me", "Education"],
+      line: 3,
+      text: "## Education\n\nI did my BS at UCLA.",
+      score: 0.71,
+    },
+  ];
+
+  it("follow the word hits, each with its first line after the heading, at its own line", async () => {
+    const text = sectionHitsText("pager", await searchSections(folder(), "pager"), close);
+    expect(text).toMatch(/notes\/Ops\.md > Ops > Pager[\s\S]*1 more close in meaning/);
+    expect(text).toContain("- Me.md > Me > Education\n  5: I did my BS at UCLA.");
+  });
+
+  it("show when no section has the words", async () => {
+    const text = sectionHitsText("degree", await searchSections(folder(), "degree"), close);
+    expect(text).toMatch(/^No section has every word of "degree"\.\n1 more close in meaning/);
+  });
+});
