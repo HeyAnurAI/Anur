@@ -76,7 +76,6 @@ function prepare(on: { progress: (percent: number) => void; settingUp: () => voi
 }
 
 export function startUpdates(opts: {
-  auto: boolean;
   tell: (state: UpdateState) => void;
   prepared: (update: Found) => Promise<void>;
   beforeInstall: () => Promise<void>;
@@ -118,7 +117,8 @@ export function startUpdates(opts: {
       reason: reasonOf,
       tell: opts.tell,
     },
-    opts.auto,
+    // Always automatic (2026-12-05): new versions download and install on quit.
+    true,
   );
   flow = started;
   autoUpdater.on("error", (e) => {
@@ -147,10 +147,6 @@ export function checkNow() {
 /** Download the version found, when automatic installs are off. */
 export function download() {
   void flow?.download();
-}
-
-export function setAuto(auto: boolean) {
-  void flow?.setAuto(auto);
 }
 
 export const updateState = (): UpdateState => flow?.state() ?? { kind: "off" };

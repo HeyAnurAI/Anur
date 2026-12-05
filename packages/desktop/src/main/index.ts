@@ -171,7 +171,6 @@ import {
   download,
   restartQuietly,
   restartToUpdate,
-  setAuto,
   startUpdates,
   showForCheck,
   updateState,
@@ -1995,7 +1994,6 @@ const handlers: { [C in Channel]: Handler<C> } = {
       feed,
       installed,
       on: folder ? await plugins.onIn(folder.path) : [],
-      autoUpdate: appSettings.get().autoUpdatePlugins,
       error,
       inICloud: folder ? await inICloud(folder.path) : false,
     };
@@ -2017,8 +2015,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       return { error: e instanceof Error ? e.message : String(e) };
     }
   },
-  "market:set": async ({ id, on, autoUpdate }, { webContentsId }) => {
-    if (autoUpdate !== undefined) await appSettings.set({ autoUpdatePlugins: autoUpdate });
+  "market:set": async ({ id, on }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (id && on !== undefined) {
       if (!folder) return { error: "Open a folder first: plugins are switched on per folder." };
@@ -2832,7 +2829,6 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "update:status": () => ({
     state: updateState(),
     version: app.getVersion(),
-    auto: appSettings.get().autoUpdate,
   }),
   "update:check": () => {
     checkNow();
@@ -2841,11 +2837,6 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "update:download": () => {
     download();
     return { ok: updateState().kind === "downloading" };
-  },
-  "update:set-auto": async ({ auto }) => {
-    await appSettings.set({ autoUpdate: auto });
-    setAuto(auto);
-    return { auto };
   },
   "app:whats-new": async ({ seen }) => {
     const file = whatsNewFile();
@@ -3721,7 +3712,6 @@ void app.whenReady().then(async () => {
         });
       }
     },
-    autoUpdate: () => appSettings.get().autoUpdatePlugins,
   });
   registerIpc();
   heartbeat(sessionWatch);
@@ -3737,7 +3727,6 @@ void app.whenReady().then(async () => {
   if (isRelease) await offerMoveToApplications();
   if (isRelease)
     startUpdates({
-      auto: appSettings.get().autoUpdate,
       tell: (state) => {
         for (const win of windows.values()) send(win, "app:update-state", state);
       },
@@ -3899,7 +3888,6 @@ function watchForQuietRestart() {
     );
     const now = {
       ready: updateState().kind === "ready",
-      auto: appSettings.get().autoUpdate,
       awayMs: awaySince === null ? null : Date.now() - awaySince,
       threadsBusy: [...threads.values()].some((t) => t.busy()),
       windowsQuiet: quiet.every(Boolean),

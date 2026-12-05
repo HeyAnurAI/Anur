@@ -167,9 +167,9 @@ function AgentRows({
   );
 }
 
-/** Where updates stand, with Check now, Download or Restart, and the automatic switch. */
+/** Where updates stand, with Check now, Download or Restart; updates are always automatic. */
 function UpdateRows() {
-  const [s, setS] = useState<{ state: UpdateState; version: string; auto: boolean } | null>(null);
+  const [s, setS] = useState<{ state: UpdateState; version: string } | null>(null);
   useEffect(() => {
     void anur.call("update:status", {}).then(setS);
     return anur.on("app:update-state", (state) => {
@@ -177,8 +177,7 @@ function UpdateRows() {
     });
   }, []);
   if (!s) return null;
-  const { state, version, auto } = s;
-  const off = state.kind === "off";
+  const { state, version } = s;
   const at = (iso: string) =>
     new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const detail =
@@ -210,30 +209,13 @@ function UpdateRows() {
           ? { label: "Restart", run: () => void anur.call("update:restart", {}) }
           : null;
   return (
-    <>
-      <Row title="Updates" detail={detail}>
-        {action ? (
-          <button type="button" className="settings-button" onClick={action.run}>
-            {action.label}
-          </button>
-        ) : null}
-      </Row>
-      <Row
-        title="Install updates automatically"
-        detail="New versions download in the background and install when you quit or restart. Off, Anur only tells you one is available."
-      >
-        <Switch
-          on={auto}
-          label="Install updates automatically"
-          disabled={off}
-          onChange={(on) => {
-            void anur.call("update:set-auto", { auto: on }).then((r) => {
-              setS((old) => (old ? { ...old, auto: r.auto } : old));
-            });
-          }}
-        />
-      </Row>
-    </>
+    <Row title="Updates" detail={detail}>
+      {action ? (
+        <button type="button" className="settings-button" onClick={action.run}>
+          {action.label}
+        </button>
+      ) : null}
+    </Row>
   );
 }
 
@@ -540,20 +522,6 @@ function Market({ folder }: { folder: FolderState | null }) {
               onNote={setNote}
             />
           ))}
-          {data && data.installed.length > 0 ? (
-            <Row
-              title="Update plugins by themselves"
-              detail="New versions install in the background, checked against Anur's signature. On by default."
-            >
-              <Switch
-                on={data.autoUpdate}
-                label="Update plugins by themselves"
-                onChange={(on) => {
-                  void anur.call("market:set", { autoUpdate: on }).then(reload);
-                }}
-              />
-            </Row>
-          ) : null}
         </>
       )}
       {note ? <p className="settings-row-detail">{note}</p> : null}
