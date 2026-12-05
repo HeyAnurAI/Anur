@@ -3,7 +3,12 @@
  * in this file: the page imports it.
  */
 import { z } from "zod";
-import { OUTCOMES } from "../../core/src/runs/runs.ts";
+import {
+  OfferedOptions,
+  REPORT_RUN_DESCRIPTION,
+  ReportRunInput,
+  TITLE_MAX,
+} from "../../core/src/runs/agent-tools.ts";
 
 export const SUBPROTOCOL = "anur-map.1";
 export const DEFAULT_PORT = 4388;
@@ -58,33 +63,12 @@ export const TOOLS = {
       choice: Name.optional().describe(
         'What these choose between, in a few words, such as "Where to stay"; the ones kept go under a box of that name. Leave it out when they are ideas or tasks for the box itself.',
       ),
-      options: z
-        .array(
-          z.object({
-            title: Name.describe("A few words that tell this option apart"),
-            text: Text.describe("The box's text if it's added, in Markdown, without headings"),
-            why: z
-              .string()
-              .max(120)
-              .describe("One short line, under eight words, on what sets it apart"),
-          }),
-        )
-        .min(2)
-        .max(6),
+      options: OfferedOptions,
     }),
   },
   anur_report_run: {
-    description:
-      "Report how this Execute ended, last, once: it sets the task's status on the map. done: everything the box asked for is done. partial: some is done and some is left; say what. needs_you: it waits on the person: something made ready but not sent, because the box asked for a draft or you'd have had to guess who gets it, or something only they can do (a sign-in, a missing file); say exactly what. nothing: there was nothing to do. blocked: it couldn't be done; say why. With needs_you, `send` names what is ready to go out, such as \"the Gmail draft to Arjun\": the person sends it with Send.",
-    input: z.object({
-      outcome: z.enum(OUTCOMES),
-      note: z.string().max(500).describe("One line on what was done, or what's left and why."),
-      send: z
-        .string()
-        .max(300)
-        .optional()
-        .describe("With needs_you: what is ready to go out and waits for the person's Send."),
-    }),
+    description: REPORT_RUN_DESCRIPTION,
+    input: ReportRunInput,
   },
   ask_permission: {
     description:
@@ -98,7 +82,7 @@ export const TOOLS = {
   name_thread: {
     description:
       "Name this thread in two to five words, for its label on the map. Once, in a new thread, along with your first other tool call.",
-    input: z.object({ name: Name }),
+    input: z.object({ name: z.string().min(1).max(TITLE_MAX).describe("Two to five words") }),
   },
 } as const;
 export type ToolName = keyof typeof TOOLS;

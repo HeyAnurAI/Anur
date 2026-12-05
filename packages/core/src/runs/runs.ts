@@ -27,7 +27,7 @@ export const REPORT_RUN = "anur_report_run";
 
 /** How the agent offers what comes back faint: the tool, and what to pass it. */
 const OFFER: Record<RunHost, string> = {
-  doc: "anur_offer_options, `several: true` and no heading",
+  doc: "anur_offer_options with no heading",
   map: "offer_options under that box, with no `choice`",
 };
 

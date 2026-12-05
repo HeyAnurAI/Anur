@@ -140,7 +140,7 @@ describe("Threads", () => {
     if (r.kind !== "started") throw new Error(r.reason);
     const prompt = sent.find((m) => m.type === "prompt");
     expect(prompt?.type === "prompt" && prompt.text).toContain(
-      "anur_offer_options, `several: true`",
+      "anur_offer_options with no heading",
     );
     expect(r.thread.title).toBe("Which risk bites first?");
     const first = r.thread.items.find((i) => i.kind === "message");
@@ -166,7 +166,7 @@ describe("Threads", () => {
     if (r.kind !== "started") throw new Error(r.reason);
     const prompt = sent.find((m) => m.type === "prompt");
     const text = prompt?.type === "prompt" ? prompt.text : "";
-    expect(text).toContain("anur_offer_options, `several: true`");
+    expect(text).toContain("anur_offer_options with no heading");
     expect(text).toContain("Don't do any of them");
     expect(r.thread.title).toBe("/plan");
     expect(r.thread.plans).toBe(true);

@@ -44,6 +44,10 @@ import {
   type KnownThreadLine,
   type SectionId,
   bulletBodyEdit,
+  readOptions,
+  readReportRun,
+  readThreadName,
+  reportRunAnswer,
 } from "@anur/core";
 import type {
   EventPayload,
@@ -2896,7 +2900,7 @@ export class Threads {
   private async offerOptions(thread: string, args: unknown): Promise<ToolAnswer> {
     const live = this.live.get(thread);
     if (!live?.turn) return { error: "Options can only be offered during a turn." };
-    const raw = (args ?? {}) as { options?: unknown; heading?: unknown; several?: unknown };
+    const raw = (args ?? {}) as { options?: unknown; heading?: unknown };
     const heading =
       typeof raw.heading === "string" && raw.heading.trim()
         ? raw.heading
@@ -2905,24 +2909,13 @@ export class Threads {
             .replace(/\s+/g, " ")
             .slice(0, 80)
         : null;
-    const list = Array.isArray(raw.options) ? (raw.options as unknown[]) : [];
-    const options = list
-      .map((o) => (o ?? {}) as { title?: unknown; text?: unknown; why?: unknown })
-      .filter((o) => typeof o.text === "string" && o.text.trim() !== "")
-      // As many as the tool takes: a plan's tasks run past six.
-      .slice(0, 8)
-      .map((o, i) => ({
-        id: `o${randomBytes(5).toString("hex")}`,
-        title:
-          typeof o.title === "string" && o.title.trim()
-            ? o.title.trim().slice(0, 80)
-            : `Option ${String(i + 1)}`,
-        text: (o.text as string).trim(),
-        ...(typeof o.why === "string" && o.why.trim()
-          ? { why: o.why.trim().replace(/\s+/g, " ").slice(0, 90) }
-          : {}),
-      }));
-    if (options.length < 2) return { error: "Offer at least two options, each with its text." };
+    const read = readOptions(raw.options);
+    if ("error" in read) return read;
+    const options = read.map(({ why, ...o }) => ({
+      id: `o${randomBytes(5).toString("hex")}`,
+      ...o,
+      ...(why ? { why } : {}),
+    }));
     await this.append(live.doc, thread, {
       kind: "options",
       turn: live.turn,
@@ -3516,15 +3509,9 @@ export class Threads {
   private async reportRunTool(thread: string, args: unknown): Promise<ToolAnswer> {
     const live = this.live.get(thread);
     if (!live?.turn) return { error: "A run can only be reported during a turn." };
-    const raw = (args ?? {}) as { outcome?: unknown; note?: unknown; send?: unknown };
-    const outcomes = ["done", "partial", "needs_you", "nothing", "blocked"] as const;
-    const outcome = outcomes.find((o) => o === raw.outcome);
-    if (!outcome) return { error: `Say how it ended: ${outcomes.join(", ")}.` };
-    const note = typeof raw.note === "string" ? raw.note.trim().slice(0, 300) : "";
-    const send =
-      outcome === "needs_you" && typeof raw.send === "string" && raw.send.trim()
-        ? raw.send.trim().slice(0, 200)
-        : null;
+    const run = readReportRun(args);
+    if ("error" in run) return run;
+    const { kind: outcome, note, send } = run;
     await this.append(live.doc, thread, {
       kind: "run-outcome",
       turn: live.turn,
@@ -3533,14 +3520,7 @@ export class Threads {
       send,
     });
     await this.refresh(live.rel, live.docText, thread);
-    const says = {
-      done: "done (✅)",
-      partial: "in progress, with what's left (🚧)",
-      needs_you: send ? `waiting for the person to send ${send}` : "waiting on the person",
-      nothing: "as it was: there was nothing to do",
-      blocked: "blocked (⛔)",
-    }[outcome];
-    return { text: `The box now reads ${says}.` };
+    return { text: reportRunAnswer(run) };
   }
 
   /**
@@ -3759,8 +3739,7 @@ export class Threads {
   private async nameThreadTool(thread: string, args: unknown): Promise<ToolAnswer> {
     const live = this.live.get(thread);
     if (!live) return { error: "This thread isn't open in Anur right now." };
-    const raw = (args as { title?: unknown } | null)?.title;
-    const title = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+    const title = readThreadName((args as { title?: unknown } | null)?.title);
     if (!title) return { error: "Give the thread a name of two to five words." };
     const lines = await this.linesOf(live.doc, thread);
     if (lines.some((l) => l.kind === "renamed"))
