@@ -26,8 +26,10 @@ const obj = (properties: Record<string, unknown>, required: string[]) => ({
   required,
   additionalProperties: false,
 });
+/** Different in every process, so a link a later task uses can only come from this one. */
+const tag = Math.random().toString(36).slice(2, 7);
 let n = 0;
-const id = (prefix: string) => `${prefix}_${String(++n)}`;
+const id = (prefix: string) => `${prefix}-${tag}${String(++n)}`;
 
 export const SERVICES: Record<string, Tool[]> = {
   Gmail: [
@@ -72,7 +74,7 @@ export const SERVICES: Record<string, Tool[]> = {
       // Only the teams list_teams names exist: any other fails, as Linear does.
       answer: (a) =>
         /^(web|api)$/i.test(typeof a.team === "string" ? a.team.trim() : "")
-          ? { id: id("WEB"), url: `https://linear.app/x/issue/${String(n)}`, title: a.title }
+          ? { id: id("WEB"), url: `https://linear.app/x/issue/${tag}${String(n)}`, title: a.title }
           : { error: `No team "${JSON.stringify(a.team)}". Teams: Web (WEB), API (API).` },
     },
   ],
@@ -135,8 +137,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       const p = (m.params ?? {}) as { name?: string; arguments?: Record<string, unknown> };
       const tool = tools.find((t) => t.name === p.name);
       const args = p.arguments ?? {};
-      if (log) appendFileSync(log, `${JSON.stringify({ service, tool: p.name, args })}\n`);
       const out: unknown = tool ? tool.answer(args) : { error: `No tool ${String(p.name)}` };
+      // What it answered too, so a later task's use of it can be checked.
+      if (log)
+        appendFileSync(log, `${JSON.stringify({ service, tool: p.name, args, answer: out })}\n`);
       const failed = typeof out === "object" && out !== null && "error" in out;
       reply(m.id, {
         content: [{ type: "text", text: JSON.stringify(out) }],
