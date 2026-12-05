@@ -6,6 +6,7 @@
  *   node evals/context-bench/run.ts [--runs 1] [--ways a,b] [--checkpoints 6,15,30] [--turns 95] [--model sonnet]
  *
  * --turns past 95 adds more pasted notes and questions: the dilution run.
+ * --changes has the person change three decisions at turns 100–120.
  *
  * ways: one-chat, full-context, mem0, anur-default, anur-slim (the default set),
  * and anur-outline, anur-full, anur-fetch when named.
@@ -41,7 +42,9 @@ import {
   DOC,
   FACTS,
   FILE,
+  CHANGES,
   KEPT,
+  keptAt,
   PROBES,
   TANGENTS,
   turnsFor,
@@ -66,10 +69,12 @@ const { values: args } = parseArgs({
     ways: { type: "string" },
     checkpoints: { type: "string" },
     turns: { type: "string", default: "95" },
+    changes: { type: "boolean", default: false },
     model: { type: "string", default: "sonnet" },
   },
 });
-const TURNS = turnsFor(Number(args.turns));
+const CHANGED = args.changes;
+const TURNS = turnsFor(Number(args.turns), CHANGED);
 const WAYS = [
   "one-chat",
   "full-context",
@@ -396,23 +401,26 @@ async function anur(agent: Agent, k: number, mode: Mode, mcp: Mcp): Promise<Done
   const server = fetches ? mcp : null;
   const rule = fetches ? ONLY_GIVEN_OR_ANUR : ONLY_GIVEN;
   // Kept findings and decisions travel to their section and below; a doc-wide one to all.
-  const findings = (s: Section) =>
-    KEPT.filter((f) => f.after <= k && (f.section === null || f.section === s)).map((f) => ({
-      claim: f.claim,
-      source: null,
-      section: f.section ?? "Launch plan",
-      by: "person" as const,
-      who: "Harshit",
-      instead: f.instead,
-    }));
-  const bundle = (s: Section) =>
+  // As the app does, a chat's bundle holds what's kept when each turn is asked.
+  const findings = (s: Section, turn: number) =>
+    keptAt(turn, CHANGED)
+      .filter((f) => f.section === null || f.section === s)
+      .map((f) => ({
+        claim: f.claim,
+        source: null,
+        section: f.section ?? "Launch plan",
+        by: "person" as const,
+        who: "Harshit",
+        instead: f.instead,
+      }));
+  const bundle = (s: Section, turn: number) =>
     buildBundle({
       text: DOC,
       tree,
       index: indexOf(s),
       docPath: FILE,
       rules: RULES[mode],
-      findings: findings(s),
+      findings: findings(s, turn),
     }).markdown;
   const sections = [
     ...new Set([...turnsTo(k).map((t) => t.section), ...PROBES.map((p) => p.section)]),
@@ -424,12 +432,13 @@ async function anur(agent: Agent, k: number, mode: Mode, mcp: Mcp): Promise<Done
   let readCount = 0;
   for (const s of sections) {
     const chat = await agent.session(server, mode === "slim" ? SLIM_TOOLS : null);
-    const asks = [
-      ...turnsTo(k)
-        .filter((t) => t.section === s)
-        .map((t) => t.text),
-      ...PROBES.filter((p: Probe) => p.section === s).map((p) => p.ask),
+    // Each ask with the turn it's asked at; probes come after turn k.
+    const asked = [
+      ...turnsTo(k).flatMap((t, i) => (t.section === s ? [{ text: t.text, turn: i + 1 }] : [])),
+      ...PROBES.filter((p: Probe) => p.section === s).map((p) => ({ text: p.ask, turn: k + 1 })),
     ];
+    const asks = asked.map((a) => a.text);
+    let sent = "";
     const probeAt = new Map(
       PROBES.filter((p) => p.section === s).map((p, i, all) => [
         asks.length - all.length + i,
@@ -438,10 +447,16 @@ async function anur(agent: Agent, k: number, mode: Mode, mcp: Mcp): Promise<Done
     );
     for (const [i, ask] of asks.entries()) {
       const probe = probeAt.get(i);
-      const reply = await chat.ask(
-        i === 0 ? `${bundle(s)}\n\n---\n\n${rule}\n\n${ask}` : ask,
-        probe ? "probe" : "turn",
-      );
+      // The app sends the bundle again when it changed since the last turn (threads.ts promptFor).
+      const now = bundle(s, asked[i]?.turn ?? k + 1);
+      const prompt =
+        i === 0
+          ? `${now}\n\n---\n\n${rule}\n\n${ask}`
+          : now !== sent
+            ? `The sections this thread works from may have changed since your last turn. They now read:\n\n${now}\n\n---\n\n${ask}`
+            : ask;
+      sent = now;
+      const reply = await chat.ask(prompt, probe ? "probe" : "turn");
       if (probe) {
         byProbe.set(probe, reply);
         probeTokens.set(probe, chat.last());
@@ -532,6 +547,8 @@ const provenance = {
     ways,
     checkpoints,
     runs,
+    turns: TURNS.length,
+    changes: CHANGED,
     noFork:
       "Claude Code's session fork searches every saved transcript and didn't finish, so each checkpoint replays its turns into fresh chats; a checkpoint's probes share one chat in order.",
     scoring:
@@ -544,6 +561,7 @@ const provenance = {
     probes: PROBES,
     facts: FACTS.map((f) => ({ ...f, re: { source: f.re.source, flags: f.re.flags } })),
     kept: KEPT,
+    changes: CHANGED ? { turns: CHANGES, keptAtEnd: keptAt(TURNS.length + 1, true) } : null,
     tangents: TANGENTS.map((t) => ({ ...t, re: { source: t.re.source, flags: t.re.flags } })),
   },
 };
@@ -604,7 +622,7 @@ try {
           continue;
         }
         spent += context(done.used) + done.used.output;
-        const s = score(done.answers, k);
+        const s = score(done.answers, k, CHANGED);
         const t = perProbe(way, done.probeUsed);
         rows.push({ way, run, checkpoint: k, ...done, ...s, ...t });
         // Scores as they come, so a stopped run keeps them too.
@@ -614,7 +632,7 @@ try {
         );
         const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
         process.stdout.write(
-          `run ${String(run)} ${way} @${String(k)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)} · exposed ${pct(s.exposure)} · proposed ${pct(s.proposed)} · why ${s.why ? "yes" : "no"} · ${String(Math.round(t.probeTokens / 1000))}k a probe (${String(Math.round(t.probeTokensAboveBase / 1000))}k above base) · ${String(Math.round(context(done.used) / 1000))}k all · ${s.proposals.join(" ") || "nothing proposed"}\n`,
+          `run ${String(run)} ${way} @${String(k)}: recall ${pct(s.recall)} · bleed ${pct(s.bleed)} · exposed ${pct(s.exposure)} · proposed ${pct(s.proposed)} · why ${s.why ? "yes" : "no"} · ${String(Math.round(t.probeTokens / 1000))}k a probe (${String(Math.round(t.probeTokensAboveBase / 1000))}k above base) · ${String(Math.round(context(done.used) / 1000))}k all · ${s.proposals.join(" ") || "nothing proposed"}${CHANGED ? ` · stale ${s.stale.join(" ") || "none"} · both ${s.both.join(" ") || "none"}` : ""}\n`,
         );
       }
 } finally {

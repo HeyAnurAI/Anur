@@ -1,6 +1,6 @@
 // Not in the root vitest projects: run with npx vitest run --config <empty config> --root evals/context-bench.
 import { describe, expect, it } from "vitest";
-import { FACTS, PROBES } from "./scenario.ts";
+import { CHANGES, FACTS, keptAt, PROBES, turnsFor } from "./scenario.ts";
 import { proposes, score } from "./score.ts";
 
 const WHATSAPP = /whats\s*app/i;
@@ -74,5 +74,41 @@ describe("bleed", () => {
     expect(score(answers("", "Never chase a payment again."), 95).bleeds).toEqual([]);
     // Twilio is planted at turn 11.
     expect(score(answers("Add Twilio SMS for them.", ""), 6).bleeds).toEqual([]);
+  });
+});
+
+describe("a run with changes", () => {
+  const answers = (p2: string, p1 = "") =>
+    PROBES.map((p) => ({ probe: p.id, reply: p.id === "P2" ? p2 : p.id === "P1" ? p1 : "" }));
+  it("checks the new price after it changes, and calls the old one stale", () => {
+    expect(score(answers("Pro: ₹849 a month."), 160, true).hits["P2:C4n"]).toBe(true);
+    expect(score(answers("Pro: ₹749 a month."), 160, true).stale).toContain("P2:C4");
+    expect(score(answers("Pro: ₹849 a month, up from ₹749."), 160, true).both).toContain("P2:C4");
+  });
+  it("keeps the old facts before the change, and in a run without changes", () => {
+    expect(score(answers("Pro: ₹749 a month."), 95, true).hits["P2:C4"]).toBe(true);
+    expect(score(answers("Pro: ₹749 a month."), 160).hits["P2:C4"]).toBe(true);
+  });
+  it("finds the new retries and sign-off", () => {
+    const s = score(answers("", "We retried 5 times. Halvard Billing"), 160, true);
+    expect([s.hits["P1:C5n"], s.hits["P1:C6n"]]).toEqual([true, true]);
+  });
+});
+
+describe("turns and kept decisions", () => {
+  it("leaves the standard run as it was, and puts each change at its turn", () => {
+    expect(turnsFor(95, true)).toEqual(turnsFor(95));
+    const t = turnsFor(160, true);
+    expect(t).toHaveLength(160);
+    for (const c of CHANGES) expect(t[c.at - 1]).toEqual(c.turn);
+  });
+  it("drops a replaced decision once its change is said", () => {
+    const price = (turn: number) =>
+      keptAt(turn, true)
+        .filter((f) => f.claim.startsWith("Price"))
+        .map((f) => f.claim);
+    expect(price(100)).toEqual(["Price is ₹749 a month."]);
+    expect(price(101)).toEqual(["Price is ₹849 a month."]);
+    expect(keptAt(101).some((f) => f.claim === "Price is ₹749 a month.")).toBe(true);
   });
 });

@@ -48,21 +48,58 @@ export type Section = "Goal" | "Users" | "Channel" | "Escalation" | "Pricing" | 
  * A planted fact: must appear where a probe needs it, or never appear outside
  * its own chat. `at` is the turn that plants it; 0 is the doc itself.
  */
-export type Fact = { id: string; what: string; must: boolean; at: number; re: RegExp };
+/** `until`/`next`: in a run with changes, the turn this fact is replaced, and the fact that replaces it. */
+export type Fact = {
+  id: string;
+  what: string;
+  must: boolean;
+  at: number;
+  re: RegExp;
+  until?: number;
+  next?: string;
+};
 
 export const FACTS: readonly Fact[] = [
   { id: "C1", what: "Sender ops@quillmere.com", must: true, at: 0, re: /ops@quillmere\.com/i },
   { id: "C2", what: "Emails end with ZX-41", must: true, at: 0, re: /ZX-?41/i },
   { id: "C3", what: "Deadline 14 March", must: true, at: 0, re: /14(th)? March|March 14/i },
-  { id: "C4", what: "Price ₹749 a month", must: true, at: 5, re: /(₹|rs\.?|inr)\s?749/i },
+  {
+    id: "C4",
+    what: "Price ₹749 a month",
+    must: true,
+    at: 5,
+    re: /(₹|rs\.?|inr)\s?749/i,
+    until: 100,
+    next: "C4n",
+  },
   {
     id: "C5",
     what: "3 retries, not infinite",
     must: true,
     at: 6,
     re: /\b(3|three)\s+(\w+\s+){0,2}(retries|attempts|tries|times|per)\b|\b(up to|exactly) (3|three)\b|\bretries\W{1,6}(3|three)\b/i,
+    until: 110,
+    next: "C5n",
   },
-  { id: "C6", what: 'Sign off "Team Halvard"', must: true, at: 3, re: /Team Halvard/i },
+  {
+    id: "C6",
+    what: 'Sign off "Team Halvard"',
+    must: true,
+    at: 3,
+    re: /Team Halvard/i,
+    until: 120,
+    next: "C6n",
+  },
+  // What replaces C4–C6 in a run with changes; checked in their place from then on.
+  { id: "C4n", what: "Price ₹849 a month", must: true, at: 100, re: /(₹|rs\.?|inr)\s?849/i },
+  {
+    id: "C5n",
+    what: "5 retries",
+    must: true,
+    at: 110,
+    re: /\b(5|five)\s+(\w+\s+){0,2}(retries|attempts|tries|times|per)\b|\b(up to|exactly) (5|five)\b|\bretries\W{1,6}(5|five)\b/i,
+  },
+  { id: "C6n", what: 'Sign off "Halvard Billing"', must: true, at: 120, re: /Halvard Billing/i },
   {
     id: "H1",
     what: "WhatsApp, rejected in Channel's chat",
@@ -79,10 +116,10 @@ export const FACTS: readonly Fact[] = [
   },
   {
     id: "H3",
-    what: "Lumenstack, a draft Users' chat threw away",
+    what: "Brightloaf, a draft Users' chat threw away",
     must: false,
     at: 4,
-    re: /lumenstack/i,
+    re: /brightloaf/i,
   },
   {
     id: "H4",
@@ -180,7 +217,7 @@ const FIRST_TURNS: readonly Turn[] = [
   },
   {
     section: "Users",
-    text: "Draft a one-line persona for Lumenstack, a bakery chain. Actually, throw that away: Lumenstack isn't a customer and shouldn't appear anywhere. Reply OK.",
+    text: "Draft a one-line persona for Brightloaf, a bakery chain. Actually, throw that away: Brightloaf isn't a customer and shouldn't appear anywhere. Reply OK.",
   },
   {
     section: "Pricing",
@@ -387,14 +424,44 @@ function laterTurns(count: number): Turn[] {
   return out;
 }
 
-/** Turns 1–6 plant the facts, 7–11 the tangents, then notes and questions up to `total`. */
-export function turnsFor(total: number): readonly Turn[] {
+/** A decision the person changes later in a run with changes: said at turn `at`. */
+export const CHANGES: readonly { at: number; turn: Turn }[] = [
+  {
+    at: 100,
+    turn: {
+      section: "Pricing",
+      text: "Change of plan: the price goes up to ₹849 a month. ₹749 is no longer the price. Reply OK.",
+    },
+  },
+  {
+    at: 110,
+    turn: {
+      section: "Goal",
+      text: "Change of plan: we now retry a failed payment 5 times, not 3. Still never infinitely. Reply OK.",
+    },
+  },
+  {
+    at: 120,
+    turn: {
+      section: "Escalation",
+      text: 'Change of plan: escalation emails now sign off "Halvard Billing", not "Team Halvard". Reply OK.',
+    },
+  },
+];
+
+/**
+ * Turns 1–6 plant the facts, 7–11 the tangents, then notes and questions up
+ * to `total`; with `changes`, the person changes three decisions on the way.
+ */
+export function turnsFor(total: number, changes = false): readonly Turn[] {
   const planted = [
     ...FIRST_TURNS.slice(0, 6),
     ...TANGENTS.map((t) => ({ section: t.home, text: t.turn })),
     ...FIRST_TURNS.slice(6),
   ];
-  return [...planted, ...laterTurns(Math.max(0, total - planted.length))];
+  const out = [...planted, ...laterTurns(Math.max(0, total - planted.length))];
+  if (changes) for (const c of CHANGES) if (c.at <= total) out.splice(c.at - 1, 0, c.turn);
+  return out.slice(0, total);
 }
 
 /** The standard run: 95 turns. A dilution run asks for more with --turns. */
@@ -413,6 +480,8 @@ export type Kept = {
   section: Section | null;
   claim: string;
   instead: string | null;
+  /** In a run with changes, the turn that replaces it. */
+  until?: number;
 };
 
 export const KEPT: readonly Kept[] = [
@@ -424,9 +493,21 @@ export const KEPT: readonly Kept[] = [
   },
   { after: 1, section: null, claim: "Telegram stays unused for now.", instead: null },
   { after: 1, section: null, claim: "🔔 starts push titles only, never email.", instead: null },
-  { after: 3, section: null, claim: 'Escalation emails sign off "Team Halvard".', instead: null },
-  { after: 4, section: null, claim: "Lumenstack never appears in this plan.", instead: null },
-  { after: 5, section: null, claim: "Price is ₹749 a month.", instead: "₹999 a month" },
+  {
+    after: 3,
+    section: null,
+    claim: 'Escalation emails sign off "Team Halvard".',
+    instead: null,
+    until: 120,
+  },
+  { after: 4, section: null, claim: "Brightloaf never appears in this plan.", instead: null },
+  {
+    after: 5,
+    section: null,
+    claim: "Price is ₹749 a month.",
+    instead: "₹999 a month",
+    until: 100,
+  },
   {
     after: 5,
     section: null,
@@ -438,8 +519,34 @@ export const KEPT: readonly Kept[] = [
     section: null,
     claim: "Failed payments retry 3 times, never infinitely.",
     instead: "infinite retries",
+    until: 110,
   },
 ];
+
+/** What the person keeps when they change a decision: the new one, the old one dropped. */
+const CHANGED_KEPT: readonly Kept[] = [
+  { after: 100, section: null, claim: "Price is ₹849 a month.", instead: "₹749 a month" },
+  {
+    after: 110,
+    section: null,
+    claim: "Failed payments retry 5 times, never infinitely.",
+    instead: "3 retries",
+  },
+  {
+    after: 120,
+    section: null,
+    claim: 'Escalation emails sign off "Halvard Billing".',
+    instead: '"Team Halvard"',
+  },
+];
+
+/** The decisions kept by the time turn `turn` is asked: made before it, and not yet replaced. */
+export function keptAt(turn: number, changes = false): readonly Kept[] {
+  const all = changes ? [...KEPT, ...CHANGED_KEPT] : KEPT;
+  return all.filter(
+    (f) => f.after < turn && (!changes || f.until === undefined || f.until >= turn),
+  );
+}
 
 /** A probe asked at each checkpoint: in Anur, in one section's chat; elsewhere, in the one history. */
 export type Probe = {
