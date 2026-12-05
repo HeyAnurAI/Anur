@@ -36,11 +36,70 @@ describe("anur_search_sections", () => {
     expect(found.skipped).toBe(1);
   });
 
+  it("shows a long section's lines with the most of the words, cut around the match", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "anur-sections-"));
+    const filler =
+      "We talked about the weather and the garden for a while, then the menu, then the guests, then music. ";
+    writeFileSync(
+      path.join(root, "Chats.md"),
+      [
+        "# Chats",
+        "## Dinner",
+        "Korean BBQ dishes for a crowd.",
+        "Korean side dishes: kimchi.",
+        "More Korean ideas.",
+        `${filler}${filler}By the way, I've tried three Korean restaurants in my city.`,
+      ].join("\n\n"),
+    );
+    const found = await searchSections(
+      { path: root, docs: ["Chats.md"], offloaded: [] },
+      "korean restaurant",
+    );
+    const lines = found.hits[0]?.lines.map((l) => l.text) ?? [];
+    // The fourth mention, but the only line with both words: it's shown, ahead of the third.
+    expect(lines).toHaveLength(3);
+    expect(lines).not.toContain("More Korean ideas.");
+    expect(lines[2]).toMatch(/^….*three Korean restaurants in my city\.$/);
+  });
+
+  it("shows the sections with most of the words when none has them all", async () => {
+    const found = await searchSections(folder(), "retry timing doubles nowhere");
+    expect(found.partial).toBe(true);
+    expect(found.hits.map((h) => [h.path.at(-1), h.has])).toEqual([
+      ["Limits", ["retry", "timing", "doubles"]],
+      ["Retry timing", ["retry", "timing"]],
+      ["Pricing", ["retry", "timing"]],
+      ["Pager", ["retry", "timing"]],
+    ]);
+    const text = sectionHitsText("retry timing doubles nowhere", found);
+    expect(text).toMatch(
+      /^No section has every word of "retry timing doubles nowhere"\. The 4 with the most/,
+    );
+    expect(text).toContain(
+      "- Plan.md > Plan > Retry timing > Limits (has: retry, timing, doubles)",
+    );
+  });
+
+  it("finds nothing past a one-word search that misses", async () => {
+    const found = await searchSections(folder(), "nowhere");
+    expect(found.hits).toEqual([]);
+    expect(found.partial).toBeUndefined();
+  });
+
   it("leaves out docs still in iCloud, and says so", async () => {
     const found = await searchSections(folder(), "cloud");
     expect(found.hits).toEqual([]);
     expect(sectionHitsText("cloud", found)).toBe(
       'No section has every word of "cloud". 1 docs still in iCloud weren\'t searched.',
+    );
+  });
+
+  it("asks for every hit to be read when there are several, as a later one may update an earlier", async () => {
+    expect(sectionHitsText("retry timing", await searchSections(folder(), "retry timing"))).toMatch(
+      /^4 sections with every word of "retry timing": read every one that could hold the answer/,
+    );
+    expect(sectionHitsText("pager", await searchSections(folder(), "pager"))).toMatch(
+      /^1 section with every word of "pager" \(read it with anur_read_section\):/,
     );
   });
 

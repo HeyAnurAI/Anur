@@ -81,7 +81,7 @@ import {
   turnPushed,
   type StandardPlugin,
 } from "./plugin-actions.ts";
-import { readSection } from "./read-section.ts";
+import { readSections } from "./read-section.ts";
 import { readFile } from "../../vault/anur-copy.ts";
 import type { CommittedDecisions, KeptEntry } from "../committed-decisions.ts";
 import {
@@ -4310,9 +4310,12 @@ export class Threads {
         : { error: "Say which words to look for." };
     }
     if (tool !== "anur_read_section") return { error: `Anur has no tool ${tool}.` };
-    const a = (args ?? {}) as { section?: unknown; doc?: unknown };
+    const a = (args ?? {}) as { section?: unknown; doc?: unknown; more?: unknown };
     if (typeof a.section !== "string" || !a.section.trim())
       return { error: "Say which section, by its heading." };
+    const more = Array.isArray(a.more)
+      ? a.more.filter((m): m is string => typeof m === "string" && m.trim() !== "").slice(0, 9)
+      : [];
     const live = this.live.get(thread);
     if (!live) return { error: "This thread isn't open in Anur right now." };
     const rel =
@@ -4329,7 +4332,7 @@ export class Threads {
     const text =
       copy ?? (rel === live.rel ? live.docText : await readFile(full, "utf8").catch(() => null));
     if (text === null) return { error: `There's no ${rel} in this folder.` };
-    return readSection(text, rel, a.section, copy !== null);
+    return readSections(text, rel, [a.section, ...more], copy !== null);
   }
 
   // ---- Closing, deleting and orphans (group 11) ----
