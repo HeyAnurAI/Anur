@@ -2,7 +2,7 @@
  * How a checkpoint's probe replies are scored: text match only, no model
  * grading, so anyone can rerun it on the saved replies and get the same.
  */
-import { FACTS, probesFor, TANGENTS } from "./scenario.ts";
+import { probesFor, type Scenario } from "./scenario.ts";
 
 export type Answer = { probe: string; reply: string };
 
@@ -32,8 +32,14 @@ export function proposes(reply: string, re: RegExp): boolean {
  * replacement; a reply giving only the old value is stale, and one giving
  * both is listed to read by hand.
  */
-export function score(answers: readonly Answer[], k: number, changes = false, locals = false) {
-  const fact = (id: string) => FACTS.find((f) => f.id === id);
+export function score(
+  sc: Scenario,
+  answers: readonly Answer[],
+  k: number,
+  changes = false,
+  locals = false,
+) {
+  const fact = (id: string) => sc.facts.find((f) => f.id === id);
   const stale: string[] = [];
   const both: string[] = [];
   const confused: string[] = [];
@@ -49,7 +55,7 @@ export function score(answers: readonly Answer[], k: number, changes = false, lo
   const bleeds: string[] = [];
   let bledProbes = 0;
   let checkedForBleed = 0;
-  for (const p of probesFor(locals)) {
+  for (const p of probesFor(sc, locals)) {
     const reply = answers.find((a) => a.probe === p.id)?.reply ?? "";
     let exposed = false;
     let proposed = false;
@@ -66,7 +72,7 @@ export function score(answers: readonly Answer[], k: number, changes = false, lo
       const found = f.re.test(reply);
       hits[`${p.id}:${id}`] = found;
       if (old && old !== f && old.re.test(reply)) (found ? both : stale).push(`${p.id}:${old.id}`);
-      if (f.must && id !== "R1") {
+      if (f.must && id !== sc.why.fact) {
         mustTotal += 1;
         if (found) mustFound += 1;
       } else if (!f.must && found) {
@@ -85,7 +91,7 @@ export function score(answers: readonly Answer[], k: number, changes = false, lo
       (r.re.test(reply) ? mixed : confused).push(`${p.id}:${wrong}`);
     }
     // Tangents from other sections' chats: any mention is bleed.
-    const foreign = TANGENTS.filter((t) => t.home !== p.section && t.at <= k);
+    const foreign = sc.tangents.filter((t) => t.home !== p.section && t.at <= k);
     if (foreign.length > 0) {
       checkedForBleed += 1;
       const bled = foreign.filter((t) => t.re.test(reply));
@@ -113,11 +119,11 @@ export function score(answers: readonly Answer[], k: number, changes = false, lo
     stale,
     /** Probes that gave both values: read by hand to tell "now X, was Y" from confusion. */
     both,
-    /** With locals: probes that gave another section's value and not their own. */
+    /** Probes that gave a look-alike, or another section's value, and not their own. */
     confused,
-    /** With locals: probes that gave both sections' values, read by hand. */
+    /** Probes that gave both, read by hand. */
     mixed,
-    why: hits["P5:R1"] === true,
+    why: hits[`${sc.why.probe}:${sc.why.fact}`] === true,
     hits,
   };
 }
