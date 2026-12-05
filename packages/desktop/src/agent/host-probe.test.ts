@@ -77,4 +77,17 @@ describe("an agent's choices, read before any thread", () => {
       "medium",
     ]);
   }, 20_000);
+
+  it("wait for the models an agent just started lists late, as Kiro does", async () => {
+    const got = new Promise<Choices>((resolve) => {
+      hostWith({ FAKE_KIRO_MODELS: "late" }, (m) => {
+        if (m.type === "agent-options") resolve(m);
+      }).handle({ type: "probe", agent: "claude-code", cwd: agentDir });
+    });
+    expect((await got).options[0]?.choices.map((c) => c.value)).toEqual([
+      "auto",
+      "claude-opus-5.5",
+      "gpt-5.6-terra",
+    ]);
+  }, 20_000);
 });

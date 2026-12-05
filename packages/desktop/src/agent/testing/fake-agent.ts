@@ -17,7 +17,9 @@ import { createInterface } from "node:readline";
  * answered "Resource not found", as the adapter answers. FAKE_SAVED=1 lets a
  * session be loaded again, as one Claude Code saved. FAKE_SIGNED_OUT=1 refuses
  * every new session, as an agent not signed in yet does. FAKE_KIRO_MODELS=1
- * offers Kiro's model menu, its effort only once a model other than auto is set.
+ * offers Kiro's model menu, its effort only once a model other than auto is set;
+ * FAKE_KIRO_MODELS=late answers a new session first with a lone "Auto", the
+ * list following as an update, as Kiro just started does.
  */
 
 type Hook = { command: string; args?: string[] };
@@ -124,9 +126,26 @@ function handle(m: Rpc): void {
           session_id: sessionId,
           source: "startup",
         });
+      const kiroModels = process.env.FAKE_KIRO_MODELS;
+      if (kiroModels === "late") {
+        const lone = kiroOptions("auto");
+        const model = lone.configOptions[0];
+        if (model) model.options = [{ value: "auto", name: "Auto" }];
+        write({ id: m.id, result: { sessionId, ...lone } });
+        setTimeout(() => {
+          write({
+            method: "session/update",
+            params: {
+              sessionId,
+              update: { sessionUpdate: "config_option_update", ...kiroOptions("auto") },
+            },
+          });
+        }, 300);
+        return;
+      }
       write({
         id: m.id,
-        result: { sessionId, ...(process.env.FAKE_KIRO_MODELS === "1" ? kiroOptions("auto") : {}) },
+        result: { sessionId, ...(kiroModels === "1" ? kiroOptions("auto") : {}) },
       });
       return;
     }

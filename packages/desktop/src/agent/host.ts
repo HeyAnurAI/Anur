@@ -106,6 +106,10 @@ export class AgentHost {
   private readonly warmed = new Set<string>();
   /** Each session's mode and model as last reported, to repeat when a spare is taken. */
   private readonly lastOptions = new Map<string, SessionOption[]>();
+  /** Probe sessions waiting for the agent's later word on their choices. */
+  private readonly probeWaits = new Map<string, (raw: unknown) => void>();
+  /** Choices said of a session no thread holds yet, as of a probe's before its answer. */
+  private readonly unclaimed = new Map<string, unknown>();
   /** Spare sessions still opening. */
   private readonly warming = new Set<string>();
   /** Each session's hook log, to match its tool calls against. */
@@ -530,9 +534,24 @@ export class AgentHost {
       answer([]);
       return;
     }
+    let sessionId: string | null = null;
     try {
+      // Kiro, freshly started, answers before it has listed its models: a lone
+      // "Auto", the full list following as an update. Wait for it, a while.
+      let later: (raw: unknown) => void = () => undefined;
+      const update = new Promise<unknown>((resolve) => {
+        later = resolve;
+      });
       const s = await c.conn.agent.request(acp.methods.agent.session.new, { cwd, mcpServers: [] });
+      sessionId = s.sessionId;
+      this.probeWaits.set(s.sessionId, later);
       let options: unknown = s.configOptions ?? null;
+      const early = this.unclaimed.get(s.sessionId);
+      this.unclaimed.delete(s.sessionId);
+      if (provisional(options) && early !== undefined && !provisional(early)) options = early;
+      if (provisional(options))
+        options =
+          (await Promise.race([update, new Promise((r) => setTimeout(r, 8000))])) ?? options;
       // Kiro offers effort only once a model other than auto is set: set the picks, read what follows.
       for (const { id, value } of picks) {
         const res = await c.conn.agent
@@ -551,6 +570,8 @@ export class AgentHost {
     } catch {
       // Signed out, say: the choices come with the next ask, or the thread's first session.
       answer([]);
+    } finally {
+      if (sessionId) this.probeWaits.delete(sessionId);
     }
   }
 
@@ -750,9 +771,26 @@ export class AgentHost {
   }
 
   private onUpdate(agent: AgentId, params: acp.SessionNotification): void {
+    const u = params.update;
+    if (u.sessionUpdate === "config_option_update") {
+      const wait = this.probeWaits.get(params.sessionId);
+      if (wait) wait(u.configOptions);
+      else if (![...this.sessions.values()].some((l) => l.id === params.sessionId)) {
+        this.unclaimed.set(params.sessionId, u.configOptions);
+        // A few at most: spare sessions say theirs too, and are never probed.
+        for (const old of [...this.unclaimed.keys()].slice(0, -8)) this.unclaimed.delete(old);
+      }
+      // A thread's session between turns: its menus still follow (Kiro's models come late).
+      if (!this.running.has(params.sessionId))
+        for (const [thread, live] of this.sessions)
+          if (live.id === params.sessionId && live.agent === agent) {
+            const options = optionsOf(u.configOptions);
+            this.lastOptions.set(thread, options);
+            this.send({ type: "options", thread, options });
+          }
+    }
     const t = this.running.get(params.sessionId);
     if (!t) return;
-    const u = params.update;
     if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text") {
       this.send({ type: "text", ...t, text: u.content.text });
     } else if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") {
@@ -892,6 +930,13 @@ function agentsOwnMode(c: Record<string, unknown>): boolean {
   if (typeof c.value !== "string" || c.value.startsWith(".")) return false;
   const source = (c._meta as { kiro?: { source?: unknown } } | undefined)?.kiro?.source;
   return source === undefined || source === "bundled";
+}
+
+/** A model menu of one choice at most: the agent hasn't listed its models yet. */
+export function provisional(raw: unknown): boolean {
+  if (!Array.isArray(raw)) return false;
+  const model = (raw as Record<string, unknown>[]).find((o) => o.category === "model");
+  return !!model && (!Array.isArray(model.options) || model.options.length <= 1);
 }
 
 export function optionsOf(raw: unknown): SessionOption[] {
