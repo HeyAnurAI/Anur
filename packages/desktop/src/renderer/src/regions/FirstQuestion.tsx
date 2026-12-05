@@ -8,7 +8,14 @@ import type { AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { sendable, STARTERS } from "../layout/first-question.ts";
-import { AgentPicker, OptionPicker, openAgents, SignInCard, withPicks } from "./AgentPicker.tsx";
+import {
+  AgentPicker,
+  OptionPicker,
+  openAgents,
+  pickBeforeSession,
+  SignInCard,
+  withPicks,
+} from "./AgentPicker.tsx";
 import { loadDraft, saveDraft } from "./think-memory.ts";
 
 /** The agent last found, so a new tab's box is there to type in at once. */
@@ -202,9 +209,7 @@ export function FirstQuestion({
                       onMore={o.id === "model" && ready.length <= 1 ? openAgents : null}
                       disabled={busy}
                       onChange={(value) => {
-                        setOptions((all) =>
-                          all.map((x) => (x.id === o.id ? { ...x, current: value } : x)),
-                        );
+                        pickBeforeSession(agent, o.id, value, setOptions);
                       }}
                     />
                   ))}

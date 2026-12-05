@@ -1612,6 +1612,19 @@ export const ipcContract = {
     request: z.object({ agent: AgentIdSchema }).strict(),
     response: z.object({ options: z.array(SessionOption) }),
   },
+  /**
+   * The agent's choices once these picks are set, as a model picked before a
+   * session can bring its own efforts. Read from a throwaway session; not kept.
+   */
+  "agent:options-with": {
+    request: z
+      .object({
+        agent: AgentIdSchema,
+        picks: z.array(z.object({ id: z.string().max(200), value: z.string().max(500) })).max(8),
+      })
+      .strict(),
+    response: z.object({ options: z.array(SessionOption) }),
+  },
   /** Whether the agent is signed in; asking reads it again, and the answer follows as an event. */
   "agent:auth": {
     request: z.object({ agent: AgentIdSchema }).strict(),

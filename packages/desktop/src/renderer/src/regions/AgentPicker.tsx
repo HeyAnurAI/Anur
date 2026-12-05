@@ -73,6 +73,28 @@ export function withPicks(fresh: SessionOption[], now: SessionOption[]): Session
   });
 }
 
+/**
+ * A pick in a menu before any session: kept at once, and for a model, the
+ * choices that model brings read after (Kiro offers effort only once a model
+ * other than auto is set; a GPT one adds "none"). An answer for a model
+ * picked over since is dropped.
+ */
+export function pickBeforeSession(
+  agent: AgentId,
+  id: string,
+  value: string,
+  set: (fn: (now: SessionOption[]) => SessionOption[]) => void,
+): void {
+  set((all) => all.map((x) => (x.id === id ? { ...x, current: value } : x)));
+  if (id !== "model") return;
+  void anur.call("agent:options-with", { agent, picks: [{ id, value }] }).then((r) => {
+    if (r.options.length === 0) return;
+    set((now) =>
+      now.find((x) => x.id === "model")?.current === value ? withPicks(r.options, now) : now,
+    );
+  });
+}
+
 /** One of the agent's own choices for a session, such as its mode or model. */
 export function OptionPicker({
   option,

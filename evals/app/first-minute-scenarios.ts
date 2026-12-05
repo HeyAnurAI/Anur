@@ -189,6 +189,29 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
         "The first question offers the model's effort levels, as Claude Code's own /model does",
         picks,
       );
+      // A model picked before any session brings its own choices (Kiro shows effort only then).
+      const withModel = await s.win.evaluate(async () => {
+        type O = { id: string; current: string; choices: { value: string }[] };
+        const a = (window as unknown as { anur: { call(c: string, x: unknown): Promise<unknown> } })
+          .anur;
+        const now = ((await a.call("agent:options", { agent: "claude-code" })) as { options: O[] })
+          .options;
+        const model = now.find((o) => o.id === "model");
+        const other = model?.choices.find((c) => c.value !== model.current)?.value ?? null;
+        if (!other) return { other, got: null };
+        const r = (await a.call("agent:options-with", {
+          agent: "claude-code",
+          picks: [{ id: "model", value: other }],
+        })) as { options: O[] };
+        return { other, got: r.options.map((o) => [o.id, o.current]) };
+      });
+      check(
+        "question-model-choices",
+        !!withModel.other &&
+          !!withModel.got?.some(([id, cur]) => id === "model" && cur === withModel.other),
+        "A model picked on the first question has its own choices read, with that model set",
+        withModel,
+      );
 
       const box = s.win.locator(".first-question textarea");
       await box.fill(BRIEF);

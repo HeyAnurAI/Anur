@@ -16,7 +16,8 @@ import { createInterface } from "node:readline";
  * when its Claude Code process dies; a prompt to a session it doesn't have is
  * answered "Resource not found", as the adapter answers. FAKE_SAVED=1 lets a
  * session be loaded again, as one Claude Code saved. FAKE_SIGNED_OUT=1 refuses
- * every new session, as an agent not signed in yet does.
+ * every new session, as an agent not signed in yet does. FAKE_KIRO_MODELS=1
+ * offers Kiro's model menu, its effort only once a model other than auto is set.
  */
 
 type Hook = { command: string; args?: string[] };
@@ -68,6 +69,33 @@ function hooksOf(params: Record<string, unknown>) {
   };
 }
 
+/** Kiro's choices with this model set: effort only for a model other than auto, as Kiro 3.5. */
+function kiroOptions(model: string) {
+  const select = (id: string, category: string, current: string, values: string[]) => ({
+    type: "select",
+    id,
+    name: id,
+    category,
+    currentValue: current,
+    options: values.map((value) => ({ value, name: value })),
+  });
+  return {
+    configOptions: [
+      select("model", "model", model, ["auto", "claude-opus-5.5", "gpt-5.6-terra"]),
+      ...(model === "auto"
+        ? []
+        : [
+            select(
+              "effortLevel",
+              "thought_level",
+              "medium",
+              model.startsWith("gpt") ? ["none", "low", "medium"] : ["low", "medium"],
+            ),
+          ]),
+    ],
+  };
+}
+
 function handle(m: Rpc): void {
   const p = m.params ?? {};
   switch (m.method) {
@@ -96,9 +124,15 @@ function handle(m: Rpc): void {
           session_id: sessionId,
           source: "startup",
         });
-      write({ id: m.id, result: { sessionId } });
+      write({
+        id: m.id,
+        result: { sessionId, ...(process.env.FAKE_KIRO_MODELS === "1" ? kiroOptions("auto") : {}) },
+      });
       return;
     }
+    case "session/set_config_option":
+      write({ id: m.id, result: kiroOptions(p.configId === "model" ? String(p.value) : "auto") });
+      return;
     case "session/load": {
       const sessionId = String(p.sessionId);
       if (process.env.FAKE_SAVED !== "1") {

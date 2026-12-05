@@ -59,6 +59,7 @@ import {
   AgentPicker,
   withPicks,
   OptionPicker,
+  pickBeforeSession,
   SignInCard,
 } from "./AgentPicker.tsx";
 import { Working, whoLabel, AgentReply, StepsFold } from "./AgentReply.tsx";
@@ -1315,7 +1316,7 @@ export function Think({
           onMore={o.id === "model" && (agentsOn ?? []).length <= 1 ? openAgents : null}
           disabled={!writable}
           onChange={(value) => {
-            setNewChoices((all) => all.map((x) => (x.id === o.id ? { ...x, current: value } : x)));
+            pickBeforeSession(newAgent, o.id, value, setNewChoices);
           }}
         />
       ))}

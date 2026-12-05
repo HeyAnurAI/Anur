@@ -2482,6 +2482,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
     }
     return { options: choices.get(agent) };
   },
+  "agent:options-with": async ({ agent, picks }, { webContentsId }) => {
+    if (!runsThreads(agent)) return { options: [] };
+    const cwd = folders.current(webContentsId)?.path ?? probeFolder();
+    return { options: await hub.choicesWith(agent, cwd, picks) };
+  },
   "thread:start": async (
     {
       path: doc,

@@ -135,7 +135,7 @@ export class AgentHost {
         void this.connect(m.agent);
         return;
       case "probe":
-        void this.probe(m.agent, m.cwd);
+        void this.probe(m.agent, m.cwd, m.picks ?? [], m.request);
         return;
       case "auth":
         void this.auth(m.agent);
@@ -515,25 +515,42 @@ export class AgentHost {
    * session is opened and closed again at once. No prompt is sent, so no
    * model runs and no tool can be called.
    */
-  private async probe(agent: AgentId, cwd: string): Promise<void> {
-    // None read (not connected, or not signed in yet): said, so the next ask reads again.
-    const none = () => {
-      this.send({ type: "agent-options", agent, options: [] });
+  private async probe(
+    agent: AgentId,
+    cwd: string,
+    picks: { id: string; value: string }[] = [],
+    request?: string,
+  ): Promise<void> {
+    const answer = (options: SessionOption[]) => {
+      this.send({ type: "agent-options", agent, options, ...(request ? { request } : {}) });
     };
+    // None read (not connected, or not signed in yet): said, so the next ask reads again.
     const c = (await this.connect(agent)) ? this.connected(agent) : null;
     if (!c) {
-      none();
+      answer([]);
       return;
     }
     try {
       const s = await c.conn.agent.request(acp.methods.agent.session.new, { cwd, mcpServers: [] });
+      let options: unknown = s.configOptions ?? null;
+      // Kiro offers effort only once a model other than auto is set: set the picks, read what follows.
+      for (const { id, value } of picks) {
+        const res = await c.conn.agent
+          .request(acp.methods.agent.session.setConfigOption, {
+            sessionId: s.sessionId,
+            configId: id,
+            value,
+          })
+          .catch(() => null);
+        if (res) options = res.configOptions;
+      }
       await c.conn.agent
         .request(acp.methods.agent.session.close, { sessionId: s.sessionId })
         .catch(() => undefined);
-      this.send({ type: "agent-options", agent, options: optionsOf(s.configOptions ?? null) });
+      answer(optionsOf(options));
     } catch {
       // Signed out, say: the choices come with the next ask, or the thread's first session.
-      none();
+      answer([]);
     }
   }
 
