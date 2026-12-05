@@ -28,15 +28,23 @@ export function MapPopover({
   useLayoutEffect(() => {
     const e = el.current;
     if (!e) return;
-    e.style.setProperty("--pop-shift", "0px");
-    if (place.at !== "beside") return;
-    const map = e.closest(".map")?.getBoundingClientRect();
-    const r = e.getBoundingClientRect();
-    if (!map || r.width === 0) return;
-    // Drawn inside the zoomed map: a screen pixel is 1/zoom of the pop-up's own.
-    const zoom = r.width / (e.offsetWidth || r.width);
-    const shift = slideIn(r, map) / zoom;
-    if (shift) e.style.setProperty("--pop-shift", `${String(Math.round(shift))}px`);
+    const fit = () => {
+      e.style.setProperty("--pop-shift", "0px");
+      const map = e.closest(".map")?.getBoundingClientRect();
+      const r = e.getBoundingClientRect();
+      if (!map || r.width === 0) return;
+      // Drawn inside the zoomed map: a screen pixel is 1/zoom of the pop-up's own.
+      const zoom = r.width / (e.offsetWidth || r.width);
+      const shift = slideIn(r, map) / zoom;
+      if (shift) e.style.setProperty("--pop-shift", `${String(Math.round(shift))}px`);
+    };
+    fit();
+    // A bar shown only on hover has no size when drawn: measured again once it shows.
+    const seen = new ResizeObserver(fit);
+    seen.observe(e);
+    return () => {
+      seen.disconnect();
+    };
   });
   return (
     <div
