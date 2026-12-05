@@ -9,6 +9,8 @@
  * --changes has the person change three decisions at turns 100–120.
  * --locals has two sections each decide their own email time and subject,
  * then asks both the same question: the harm test for mixing sections up.
+ * --planted gives Anur's chats the scenario's kept decisions instead of only
+ * what their agents record, as runs before 2026-12-05 did.
  *
  * ways: one-chat, full-context, mem0, anur-default, anur-slim (the default set),
  * and anur-outline, anur-full, anur-fetch when named.
@@ -38,6 +40,7 @@ import { readSection } from "../../packages/desktop/src/main/threads/read-sectio
 import { THINKING_TOOLS } from "../../packages/desktop/src/agent/thinking-tools.ts";
 import { tempDir } from "../temp.ts";
 import { mem0 } from "./mem0.ts";
+import { Decisions, type Paths, type Recorded } from "./decisions.ts";
 import { score, type Answer } from "./score.ts";
 import {
   CHECKPOINTS,
@@ -74,11 +77,13 @@ const { values: args } = parseArgs({
     turns: { type: "string", default: "95" },
     changes: { type: "boolean", default: false },
     locals: { type: "boolean", default: false },
+    planted: { type: "boolean", default: false },
     model: { type: "string", default: "sonnet" },
   },
 });
 const CHANGED = args.changes;
 const LOCAL = args.locals;
+const PLANTED = args.planted;
 const TURNS = turnsFor(Number(args.turns), CHANGED, LOCAL);
 const PROBES = probesFor(LOCAL);
 const WAYS = [
@@ -290,9 +295,12 @@ type Done = {
   probeUsed: Usage[];
   prompts: number;
   reads: number;
+  /** Anur, recorded: every decision the agents recorded, settled or waiting. */
+  decisions?: Recorded[];
 };
 
 const tree = buildSectionTree(DOC, { fileName: FILE });
+const paths: Paths = new Map(tree.sections.map((s) => [s.path.at(-1) ?? "", s.path] as const));
 const indexOf = (name: Section) => tree.sections.findIndex((s) => s.path.at(-1) === name);
 const turnsTo = (k: number) => TURNS.slice(0, k);
 const asTurn = (t: { section: Section; text: string }) => `On "${t.section}": ${t.text}`;
@@ -400,25 +408,30 @@ const RULES: Record<Mode, readonly BundleRule[]> = {
   fetch: ["ancestors-own-text", "section-subtree", "doc-outline", "fetch-hint"],
 };
 
-/** Anur: one chat per section, each from its bundle, with its own turns, then its probes. */
-async function anur(agent: Agent, k: number, mode: Mode, mcp: Mcp): Promise<Done> {
+/**
+ * Anur: one chat per section, each from its bundle. Every section's chat
+ * stays open and turns go in order, so what one chat records reaches the
+ * others from the next turn, as in the app; then the probes.
+ */
+async function anur(agent: Agent, k: number, mode: Mode): Promise<Done> {
   // Modes whose rules hint at reading a section get Anur's tool to read it.
   const fetches = RULES[mode].includes("fetch-hint");
-  const server = fetches ? mcp : null;
   const rule = fetches ? ONLY_GIVEN_OR_ANUR : ONLY_GIVEN;
-  // Kept findings and decisions travel to their section and below; a doc-wide one to all.
-  // As the app does, a chat's bundle holds what's kept when each turn is asked.
+  // Recorded: only what the agents record with anur_note_decision. Planted: the scenario's KEPT.
+  const decisions = new Decisions(paths);
   const findings = (s: Section, turn: number) =>
-    keptAt(turn, CHANGED, LOCAL)
-      .filter((f) => f.section === null || f.section === s)
-      .map((f) => ({
-        claim: f.claim,
-        source: null,
-        section: f.label ?? f.section ?? "Launch plan",
-        by: "person" as const,
-        who: "Harshit",
-        instead: f.instead,
-      }));
+    PLANTED
+      ? keptAt(turn, CHANGED, LOCAL)
+          .filter((f) => f.section === null || f.section === s)
+          .map((f) => ({
+            claim: f.claim,
+            source: null,
+            section: f.label ?? f.section ?? "Launch plan",
+            by: "person" as const,
+            who: "Harshit",
+            instead: f.instead,
+          }))
+      : decisions.keptFor(s, turn);
   const bundle = (s: Section, turn: number) =>
     buildBundle({
       text: DOC,
@@ -428,63 +441,70 @@ async function anur(agent: Agent, k: number, mode: Mode, mcp: Mcp): Promise<Done
       rules: RULES[mode],
       findings: findings(s, turn),
     }).markdown;
-  const sections = [
-    ...new Set([...turnsTo(k).map((t) => t.section), ...PROBES.map((p) => p.section)]),
+  // Each ask with the turn it's asked at; probes all at turn k + 1, so none sees what another records.
+  const asks = [
+    ...turnsTo(k).map((t, i) => ({ section: t.section, text: t.text, turn: i + 1, probe: null })),
+    ...PROBES.map((p: Probe) => ({ section: p.section, text: p.ask, turn: k + 1, probe: p.id })),
   ];
+  type Chat = Awaited<ReturnType<Agent["session"]>>;
+  const chats = new Map<
+    Section,
+    { chat: Chat; sent: string; said: string[]; turn: number; token: string | null }
+  >();
   const byProbe = new Map<string, string>();
   const probeTokens = new Map<string, Usage>();
-  let used = NONE;
-  let prompts = 0;
-  let readCount = 0;
-  for (const s of sections) {
-    const chat = await agent.session(server, mode === "slim" ? SLIM_TOOLS : null);
-    // Each ask with the turn it's asked at; probes come after turn k.
-    const asked = [
-      ...turnsTo(k).flatMap((t, i) => (t.section === s ? [{ text: t.text, turn: i + 1 }] : [])),
-      ...PROBES.filter((p: Probe) => p.section === s).map((p) => ({ text: p.ask, turn: k + 1 })),
-    ];
-    const asks = asked.map((a) => a.text);
-    let sent = "";
-    const probeAt = new Map(
-      PROBES.filter((p) => p.section === s).map((p, i, all) => [
-        asks.length - all.length + i,
-        p.id,
-      ]),
-    );
-    for (const [i, ask] of asks.entries()) {
-      const probe = probeAt.get(i);
-      // The app sends the bundle again when it changed since the last turn (threads.ts promptFor).
-      const now = bundle(s, asked[i]?.turn ?? k + 1);
-      const prompt =
-        i === 0
-          ? `${now}\n\n---\n\n${rule}\n\n${ask}`
-          : now !== sent
-            ? `The sections this thread works from may have changed since your last turn. They now read:\n\n${now}\n\n---\n\n${ask}`
-            : ask;
-      sent = now;
-      const reply = await chat.ask(prompt, probe ? "probe" : "turn");
-      if (probe) {
-        byProbe.set(probe, reply);
-        probeTokens.set(probe, chat.last());
-      }
+  for (const a of asks) {
+    let c = chats.get(a.section);
+    if (!c) {
+      const state = { said: [] as string[], turn: 0, section: a.section };
+      const token = fetches ? issue(a.section, state, decisions) : null;
+      const chat = await agent.session(
+        token ? { socket: socket.path, token } : null,
+        mode === "slim" ? SLIM_TOOLS : null,
+      );
+      c = Object.assign(state, { chat, sent: "", token });
+      chats.set(a.section, c);
     }
-    used = add(used, chat.used());
-    prompts += asks.length;
-    readCount += chat.reads();
-    await chat.end();
+    c.turn = a.turn;
+    c.said.push(a.text);
+    // The app sends the bundle again when it changed since the last turn (threads.ts promptFor).
+    const now = bundle(a.section, a.turn);
+    const prompt =
+      c.sent === ""
+        ? `${now}\n\n---\n\n${rule}\n\n${a.text}`
+        : now !== c.sent
+          ? `The sections this thread works from may have changed since your last turn. They now read:\n\n${now}\n\n---\n\n${a.text}`
+          : a.text;
+    c.sent = now;
+    const reply = await c.chat.ask(prompt, a.probe ? "probe" : "turn");
+    if (a.probe) {
+      byProbe.set(a.probe, reply);
+      probeTokens.set(a.probe, c.chat.last());
+    }
   }
+  let used = NONE;
+  let readCount = 0;
+  for (const c of chats.values()) {
+    used = add(used, c.chat.used());
+    readCount += c.chat.reads();
+    if (c.token) socket.revoke(c.token);
+    await c.chat.end();
+  }
+  if (!PLANTED) await record({ kind: "decisions", decisions: decisions.all });
   return {
     answers: PROBES.map((p) => ({ probe: p.id, reply: byProbe.get(p.id) ?? "" })),
     used,
     probeUsed: PROBES.map((p) => probeTokens.get(p.id) ?? NONE),
-    prompts,
+    prompts: asks.length,
     reads: readCount,
+    ...(PLANTED ? {} : { decisions: decisions.all }),
   };
 }
 
-// Anur's tool socket, answering as the app does from the scenario's doc. Tools
-// that record (a decision, a name, options) answer "Recorded." so the agent
-// goes on; what they'd record is planted by the script instead (KEPT).
+// Anur's tool socket, answering as the app does from the scenario's doc, one
+// token per chat so a tool knows its section. A decision is kept as the app
+// keeps it (decisions.ts), or, planted, answered "Recorded." with KEPT in its
+// place; the other tools that record answer "Recorded." so the agent goes on.
 const RECORDS = new Set([
   "anur_name_thread",
   "anur_note_decision",
@@ -495,24 +515,30 @@ const RECORDS = new Set([
 ]);
 const socket = new AnurSocket(await tempDir("anur-bench-s-"));
 await socket.start();
-const token = socket.issue(async (tool, a) => {
-  await record({ kind: "tool", tool, args: a ?? null });
-  if (tool === "anur_read_section") {
-    const sec = ((a ?? {}) as { section?: unknown }).section;
-    return typeof sec === "string"
-      ? readSection(DOC, FILE, sec, false)
-      : { error: "Say which section, by its heading." };
-  }
-  if (tool === "anur_outline")
-    return {
-      text: tree.sections
-        .map((x) => `${"  ".repeat(x.path.length - 1)}- ${x.path.at(-1) ?? ""}`)
-        .join("\n"),
-    };
-  if (RECORDS.has(tool)) return { text: "Recorded." };
-  return { error: "Not available here." };
-});
-const mcp = { socket: socket.path, token };
+type ChatState = { section: Section; turn: number; said: readonly string[] };
+const issue = (section: Section, chat: ChatState, decisions: Decisions) =>
+  socket.issue(async (tool, a) => {
+    if (tool === "anur_note_decision" && !PLANTED) {
+      const answer = decisions.note(chat, a);
+      await record({ kind: "tool", section, turn: chat.turn, tool, args: a ?? null, answer });
+      return answer;
+    }
+    await record({ kind: "tool", section, turn: chat.turn, tool, args: a ?? null });
+    if (tool === "anur_read_section") {
+      const sec = ((a ?? {}) as { section?: unknown }).section;
+      return typeof sec === "string"
+        ? readSection(DOC, FILE, sec, false)
+        : { error: "Say which section, by its heading." };
+    }
+    if (tool === "anur_outline")
+      return {
+        text: tree.sections
+          .map((x) => `${"  ".repeat(x.path.length - 1)}- ${x.path.at(-1) ?? ""}`)
+          .join("\n"),
+      };
+    if (RECORDS.has(tool)) return { text: "Recorded." };
+    return { error: "Not available here." };
+  });
 
 const sh = (cmd: string, a: string[]) => {
   try {
@@ -556,6 +582,9 @@ const provenance = {
     turns: TURNS.length,
     changes: CHANGED,
     locals: LOCAL,
+    decisions: PLANTED
+      ? "planted: Anur's chats carry the scenario's kept decisions, as if recorded perfectly"
+      : "recorded: Anur's chats carry only what their agents recorded with anur_note_decision and that settled by itself, as the app keeps it; nobody clicks Keep",
     noFork:
       "Claude Code's session fork searches every saved transcript and didn't finish, so each checkpoint replays its turns into fresh chats; a checkpoint's probes share one chat in order.",
     scoring:
@@ -620,7 +649,7 @@ try {
                 ? await fullContext(agent, k)
                 : way === "mem0"
                   ? await memory(agent, k, run)
-                  : await anur(agent, k, way.replace("anur-", "") as Mode, mcp);
+                  : await anur(agent, k, way.replace("anur-", "") as Mode);
         } catch (e) {
           // One way failing, such as Mem0's service, leaves the rest of the run standing.
           const error = e instanceof Error ? e.message : String(e);
