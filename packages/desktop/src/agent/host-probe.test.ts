@@ -1,3 +1,5 @@
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { claudeCode, type AgentAdapter } from "./adapters.ts";
@@ -89,5 +91,28 @@ describe("an agent's choices, read before any thread", () => {
       "claude-opus-5.5",
       "gpt-5.6-terra",
     ]);
+  }, 20_000);
+
+  it("leave nothing in the agent's own list of chats, where it deletes them", async () => {
+    const calls = async (deletes: boolean) => {
+      const file = path.join(await mkdtemp(path.join(tmpdir(), "anur-probe-")), "calls");
+      await new Promise<void>((resolve) => {
+        hostWith(
+          { FAKE_KIRO_MODELS: "1", FAKE_CALLS: file, ...(deletes ? { FAKE_DELETES: "1" } : {}) },
+          (m) => {
+            if (m.type === "agent-options") resolve();
+          },
+        ).handle({ type: "probe", agent: "claude-code", cwd: agentDir });
+      });
+      // The answer comes first; the session is put away just after it.
+      for (let i = 0; i < 50; i++) {
+        const text = await readFile(file, "utf8").catch(() => "");
+        if (text.includes(deletes ? "session/delete" : "session/close")) return text;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return readFile(file, "utf8").catch(() => "");
+    };
+    expect(await calls(true)).toMatch(/^session\/close fake-1\nsession\/delete fake-1\n$/);
+    expect(await calls(false)).toBe("session/close fake-1\n");
   }, 20_000);
 });

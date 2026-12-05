@@ -52,6 +52,8 @@ type Connected = {
   launch: Launch;
   /** The sign-ins its adapter offered at initialize: arguments to its own command. */
   signIns: { id: string; name: string; description: string | null; args: string[] }[];
+  /** Whether the agent deletes a session on request: Kiro keeps every one it opened otherwise. */
+  deletes: boolean;
 };
 
 type ConnectionState =
@@ -302,7 +304,8 @@ export class AgentHost {
       agent: launch.version ?? init.agentInfo?.version ?? "unknown",
       adapter: adapter.adapterVersion,
     };
-    this.agents.set(agent, { kind: "connected", conn, child, versions, launch, signIns });
+    const deletes = !!init.agentCapabilities?.sessionCapabilities?.delete;
+    this.agents.set(agent, { kind: "connected", conn, child, versions, launch, signIns, deletes });
     this.send({ type: "status", id: agent, connected: true, reason: null, agent: versions });
     return true;
   }
@@ -334,9 +337,22 @@ export class AgentHost {
     const live = this.sessions.get(thread);
     this.warmed.delete(thread);
     const c = live ? this.connected(live.agent) : null;
-    if (live && c)
+    // Never used: nothing in it to keep, so it leaves the agent's own list of chats too.
+    if (live && c) await this.discard(c, live.id);
+  }
+
+  /**
+   * Close a session no message was ever sent in, and delete it where the
+   * agent can: Kiro saves each one it opens, and would list them as empty
+   * "New Session" chats in its own history.
+   */
+  private async discard(c: Connected, sessionId: string): Promise<void> {
+    await c.conn.agent
+      .request(acp.methods.agent.session.close, { sessionId })
+      .catch(() => undefined);
+    if (c.deletes)
       await c.conn.agent
-        .request(acp.methods.agent.session.close, { sessionId: live.id })
+        .request(acp.methods.agent.session.delete, { sessionId })
         .catch(() => undefined);
   }
 
@@ -563,15 +579,15 @@ export class AgentHost {
           .catch(() => null);
         if (res) options = res.configOptions;
       }
-      await c.conn.agent
-        .request(acp.methods.agent.session.close, { sessionId: s.sessionId })
-        .catch(() => undefined);
       answer(optionsOf(options));
     } catch {
       // Signed out, say: the choices come with the next ask, or the thread's first session.
       answer([]);
     } finally {
-      if (sessionId) this.probeWaits.delete(sessionId);
+      if (sessionId) {
+        this.probeWaits.delete(sessionId);
+        await this.discard(c, sessionId);
+      }
     }
   }
 

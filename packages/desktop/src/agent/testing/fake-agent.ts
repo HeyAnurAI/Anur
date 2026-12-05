@@ -19,7 +19,9 @@ import { createInterface } from "node:readline";
  * every new session, as an agent not signed in yet does. FAKE_KIRO_MODELS=1
  * offers Kiro's model menu, its effort only once a model other than auto is set;
  * FAKE_KIRO_MODELS=late answers a new session first with a lone "Auto", the
- * list following as an update, as Kiro just started does.
+ * list following as an update, as Kiro just started does. FAKE_DELETES=1
+ * says it deletes sessions, as Kiro does; FAKE_CALLS names a file each
+ * session/close and session/delete is written to, one line each.
  */
 
 type Hook = { command: string; args?: string[] };
@@ -100,13 +102,18 @@ function kiroOptions(model: string) {
 
 function handle(m: Rpc): void {
   const p = m.params ?? {};
+  if ((m.method === "session/close" || m.method === "session/delete") && process.env.FAKE_CALLS)
+    writeFileSync(process.env.FAKE_CALLS, `${m.method} ${String(p.sessionId)}\n`, { flag: "a" });
   switch (m.method) {
     case "initialize":
       write({
         id: m.id,
         result: {
           protocolVersion: 1,
-          agentCapabilities: { loadSession: false },
+          agentCapabilities: {
+            loadSession: false,
+            ...(process.env.FAKE_DELETES === "1" ? { sessionCapabilities: { delete: {} } } : {}),
+          },
           agentInfo: { name: "fake-agent", version: "0.0.0" },
           authMethods: [],
         },
