@@ -153,7 +153,7 @@ export const TOOLS = [
         decision: {
           type: "string",
           description:
-            'The decision as a statement of at most 7 words, one idea, standing on its own and in no one\'s voice: "Three retries, not infinite.", "Task lists stay in this doc.", "Drafts allowed, never sent." Never "I", "we", "you", "don\'t" or two ideas joined by a semicolon.',
+            'The decision as a statement of at most 7 words, one idea, standing on its own and in no one\'s voice: "Three retries, not infinite.", "Task lists stay in this doc.", "Drafts allowed, never sent." Name what it\'s about, so it reads right in another section: "Escalation emails send at 7am.", not "Email sends at 7am." Never "I", "we", "you", "our", "don\'t" or two ideas joined by a semicolon.',
         },
         instead: {
           type: "string",

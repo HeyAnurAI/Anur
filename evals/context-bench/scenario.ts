@@ -607,21 +607,36 @@ const CHANGED_KEPT: readonly Kept[] = [
 
 /**
  * Each section's own email setting, as the app keeps it: doc-wide, since the
- * person didn't say "this section" (scopeFromWords), labelled with its section.
+ * person didn't say "this section" (scopeFromWords), labelled with its section,
+ * worded one idea each and naming what it's about, as the note tool asks.
  */
 const LOCAL_KEPT: readonly Kept[] = [
   {
     after: 12,
     section: null,
     label: "Channel",
-    claim: 'Our email goes out at 10am, subject "Quick note about your payment".',
+    claim: "Channel emails send at 10am.",
+    instead: null,
+  },
+  {
+    after: 12,
+    section: null,
+    label: "Channel",
+    claim: 'Channel email subject: "Quick note about your payment".',
     instead: null,
   },
   {
     after: 13,
     section: null,
     label: "Escalation",
-    claim: 'Our email goes out at 7am, subject "Final notice: payment overdue".',
+    claim: "Escalation emails send at 7am.",
+    instead: null,
+  },
+  {
+    after: 13,
+    section: null,
+    label: "Escalation",
+    claim: 'Escalation email subject: "Final notice: payment overdue".',
     instead: null,
   },
 ];

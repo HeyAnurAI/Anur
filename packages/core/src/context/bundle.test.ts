@@ -383,6 +383,8 @@ describe("decisions", () => {
       "- Decided by Sam (3 Nov): Three retries, not infinite. Instead of: retry until it succeeds. [on Checkout]",
     );
     expect(b.markdown).toContain("Kept Sam's decision");
+    // A decision from another section may be about that section alone (2026-12-05 harm test).
+    expect(b.markdown).toContain("decisions about different sections' own things don't conflict");
     expect(b.markdown).toContain(
       "- Splitwise Pro is £2.99. (source: competitors.txt) [on Pricing]",
     );
