@@ -26,7 +26,24 @@ describe("Context: how a run starts", () => {
   });
 });
 
+// AGENTS.md, the first rule: "never less able". Policy may ask the person; it never refuses.
+const NEVER_REFUSED = ["mode", "ask"];
+const CALLS = [
+  "Read",
+  "Write",
+  "Edit",
+  "Bash",
+  "WebFetch",
+  "mcp__claude_ai_Gmail__send_email",
+  "mcp__claude_ai_Linear__create_issue",
+  "mcp__anur__anur_set_mark",
+];
+
 describe("Policy: what goes without asking", () => {
+  it.each(CALLS)("never refuses %s, whatever the mode allows", (tool) => {
+    expect(NEVER_REFUSED).toContain(policy.decide({ tool, input: {} }).kind);
+  });
+
   it("leaves every call to the person's mode, as today", () => {
     expect(policy.decide({ tool: "mcp__claude_ai_Gmail__send_email", input: {} })).toEqual({
       kind: "mode",
