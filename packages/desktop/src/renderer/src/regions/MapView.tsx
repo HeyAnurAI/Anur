@@ -51,6 +51,7 @@ import { popPlace, type PopPlace } from "../layout/map-popover.ts";
 import { MapPopover } from "./MapPopover.tsx";
 import { waitsOn } from "../layout/run-waits.ts";
 import { checkState } from "../layout/check-state.ts";
+import { sourceLabel } from "../layout/check-fixes.ts";
 import { cardPlace } from "../layout/card-place.ts";
 import { MapCard } from "./MapCard.tsx";
 import { KINDS, kindOf } from "../layout/map-kinds.ts";
@@ -3194,7 +3195,9 @@ export function MapView({
               tabIndex={-1}
               className={
                 (b.kind === "edit"
-                  ? "map-option edit"
+                  ? b.fix
+                    ? "map-option edit fix"
+                    : "map-option edit"
                   : b.notPicked
                     ? "map-option not-picked"
                     : b.exploring
@@ -3263,7 +3266,20 @@ export function MapView({
                     <StatusIcon status="pending" />
                   </span>
                 ) : null}
-                <span className="map-box-name">{b.option.title}</span>
+                {b.fix ? (
+                  // A check's fix (31.9): the words it replaces struck, then the new ones, then its source.
+                  <>
+                    <span className="map-box-name">
+                      {b.fix.was ? <s className="map-fix-was">{b.fix.was}</s> : null}
+                      {b.fix.now}
+                    </span>
+                    {b.fix.source ? (
+                      <span className="map-fix-source">{sourceLabel(b.fix.source)}</span>
+                    ) : null}
+                  </>
+                ) : (
+                  <span className="map-box-name">{b.option.title}</span>
+                )}
                 {b.kind === "option" && (b.thread?.plans || b.option.task)
                   ? (() => {
                       const tool = taskService(b.option.title);
@@ -3274,7 +3290,7 @@ export function MapView({
                       ) : null;
                     })()
                   : null}
-                {b.kind === "edit" && writable && b.thread ? (
+                {b.kind === "edit" && !b.fix && writable && b.thread ? (
                   <button
                     type="button"
                     className="map-use"
@@ -3297,6 +3313,40 @@ export function MapView({
                 ) : null}
               </div>
               {b.sub && !b.textual ? <div className="map-box-sub">{b.sub}</div> : null}
+              {/* Keep · Drop on a check's fix (31.9): that one change used, or set aside. */}
+              {b.fix && writable && b.thread
+                ? (() => {
+                    const fix = b.fix;
+                    const thread = b.thread.id;
+                    const path = tree.sections[b.index]?.path;
+                    const send = (name: "anur:use-hunk" | "anur:drop-hunk") => {
+                      if (path)
+                        window.dispatchEvent(
+                          new CustomEvent(name, { detail: { thread, path, hunk: fix.hunk } }),
+                        );
+                    };
+                    return (
+                      <MapActs
+                        place={placeOf(b, 60, actsWidth(["Keep", "Drop"]))}
+                        acts={[
+                          {
+                            label: "Keep",
+                            primary: true,
+                            run: () => {
+                              send("anur:use-hunk");
+                            },
+                          },
+                          {
+                            label: "Drop",
+                            run: () => {
+                              send("anur:drop-hunk");
+                            },
+                          },
+                        ]}
+                      />
+                    );
+                  })()
+                : null}
               {/* Keep · Drop on the choice itself (31.1): the one gesture for anything faint. */}
               {(() => {
                 const acts = b.kind === "option" && writable && b.thread ? choiceActs(b) : null;
@@ -4819,6 +4869,10 @@ const ACTION_STATE: Record<ActionState, string> = {
 /** What Use does with a choice, said before it's pressed (the PM review, 2026-11-19). */
 function useSays(b: Box): string {
   const section = b.thread?.path?.at(-1) ?? "this section";
+  if (b.kind === "edit" && b.fix)
+    return b.fix.was
+      ? `Keep puts this in § ${section} in place of the struck words; Drop leaves them.`
+      : `Keep adds this to § ${section}; Drop leaves it out.`;
   if (b.kind === "edit") return `Use changes § ${section}'s text to this.`;
   const set = b.thread?.items.find(
     (x) => x.kind === "options" && x.options.some((o) => o.id === b.option?.id),

@@ -7803,6 +7803,40 @@ body.resizing-rows * {
   font-style: normal;
 }
 
+/*
+ * A check's fix (31.9): upright, as it changes text that's there, on a line in
+ * the amber of the "!" it clears; the words it replaces struck, its source after.
+ */
+.map .map-option.textual.fix {
+  border-bottom-color: var(--amber);
+  color: var(--ink);
+  font-style: normal;
+}
+
+.map .map-option.textual.fix .map-box-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map .map-option.textual.fix:hover,
+.map .map-option.textual.fix.selected {
+  background: var(--accent-wash);
+}
+
+.map-fix-was {
+  margin-right: 5px;
+  color: var(--slate);
+  text-decoration-thickness: 1px;
+}
+
+.map-fix-source {
+  flex: none;
+  margin-left: 8px;
+  color: var(--slate);
+  font-size: 11px;
+  font-weight: 400;
+}
+
 .map .map-option.textual.task:hover,
 .map .map-option.textual.task.selected {
   background: var(--accent-wash);

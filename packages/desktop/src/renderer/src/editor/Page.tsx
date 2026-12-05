@@ -54,6 +54,7 @@ import {
 } from "./page-marks.ts";
 import { markPicked, type Marks, ownerMenu, PRIORITIES, statusMenu } from "../layout/marks.tsx";
 import { knownPeople } from "../layout/people.ts";
+import { fixHunks, withFixes } from "../layout/check-fixes.ts";
 import { marksEdit, type MarksPatch } from "@anur/core";
 import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { editorFilter } from "./editor-filter.ts";
@@ -325,6 +326,8 @@ export function Page({
       auto = false,
       /** Part of Use all (9.4): no word of its own; Use all says it once. */
       quiet = false,
+      /** What stays proposed for the section after: the rest of a check's fixes (31.9). */
+      leave: PreviewPart | null = null,
     ): Promise<boolean> => {
       const conflict = () => {
         if (quiet) return;
@@ -368,7 +371,7 @@ export function Page({
         return false;
       }
       const before = editor.state.field(previewState).previews.find((p) => p.thread === thread);
-      const remaining = withPart(thread, sectionKey(part.path), null);
+      const remaining = withPart(thread, sectionKey(part.path), leave);
       editor.dispatch({
         changes: changeWithin(s2.subtreeRange.from, now, again.text) ?? [],
         userEvent: "apply",
@@ -481,6 +484,25 @@ export function Page({
       const at = partOf(e);
       if (at) void savePreview(at.thread, withPart(at.thread, sectionKey(at.part.path), null));
     };
+    /** One of a check's fixes kept on the map (31.9): that change used, the others still waiting. */
+    const fixOf = (e: Event) => {
+      const at = partOf(e);
+      const { hunk } = (e as CustomEvent<{ hunk: number }>).detail;
+      if (!at) return null;
+      const others = fixHunks(at.part)
+        .map((_, i) => i)
+        .filter((i) => i !== hunk);
+      return { ...at, hunk, rest: withFixes(at.part, others) };
+    };
+    const onUseHunk = (e: Event) => {
+      const at = fixOf(e);
+      const one = at ? withFixes(at.part, [at.hunk]) : null;
+      if (at && one) void applyPreviewPart(at.thread, one, false, false, false, at.rest);
+    };
+    const onDropHunk = (e: Event) => {
+      const at = fixOf(e);
+      if (at) void savePreview(at.thread, withPart(at.thread, sectionKey(at.part.path), at.rest));
+    };
     // Restore from History (5.3): one version back into its section only, as one change ⌘Z undoes.
     const onRestore = (e: Event) => {
       const {
@@ -551,6 +573,8 @@ export function Page({
     window.addEventListener("anur:restore-section", onRestore);
     window.addEventListener("anur:use-preview", onUsePreview);
     window.addEventListener("anur:drop-preview", onDropPreview);
+    window.addEventListener("anur:use-hunk", onUseHunk);
+    window.addEventListener("anur:drop-hunk", onDropHunk);
     // ⌘Z or ⇧⌘Z on an Apply: its proposal open again, or used again.
     const onChatStep = (e: Event) => {
       const { act, done } = (e as CustomEvent<ChatStepEvent>).detail;
@@ -939,6 +963,8 @@ export function Page({
       window.removeEventListener("anur:restore-section", onRestore);
       window.removeEventListener("anur:use-all", onUseAll);
       window.removeEventListener("anur:drop-preview", onDropPreview);
+      window.removeEventListener("anur:use-hunk", onUseHunk);
+      window.removeEventListener("anur:drop-hunk", onDropHunk);
       window.removeEventListener("anur:chat-step", onChatStep);
       offPreviews();
       offReplace();

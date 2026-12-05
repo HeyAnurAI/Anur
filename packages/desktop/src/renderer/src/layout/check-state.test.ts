@@ -64,3 +64,15 @@ describe("where a box's last check stands (31.9)", () => {
     expect(checkState(thread([]), BEFORE)).toBeNull();
   });
 });
+
+describe("a missing claim (31.9)", () => {
+  it("closes once its line is in the box's text, as when its faint fix is kept", () => {
+    const missing = {
+      ...check(true),
+      claims: [claim("Obsidian Sync costs $5 billed monthly", "missing")],
+    };
+    expect(checkState(thread([missing]), BEFORE)?.open).toBe(1);
+    const kept = `${BEFORE}- Obsidian Sync costs $5 billed monthly.\n`;
+    expect(checkState(thread([missing]), kept)?.open).toBe(0);
+  });
+});

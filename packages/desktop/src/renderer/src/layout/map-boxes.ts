@@ -17,6 +17,7 @@ import type { PreviewView, ThreadView } from "../../../shared/ipc-contract.ts";
 
 import type { BoxStatus } from "./box-status.ts";
 import { checkState } from "./check-state.ts";
+import { checkFixes, sourceLabel, type CheckFix } from "./check-fixes.ts";
 import { taskService } from "../icons/services/index.tsx";
 import { changeSummary } from "./change-summary.ts";
 import { offsetsOf } from "./map-moves.ts";
@@ -44,6 +45,8 @@ export type Box = {
   link?: { doc: string | null; heading: string | null; written: string };
   index: number;
   thread?: ThreadView;
+  /** One of a check's fixes, waiting (31.9): the change it makes and its source. */
+  fix?: CheckFix;
   /** An option a thread offered for this section, not picked yet. */
   option?: { id: string; title: string; text: string; task?: boolean | undefined };
   /** The person is exploring this option before picking. */
@@ -194,6 +197,9 @@ export const TEXT_H = 26;
 /** Where a text heading's line meets it, down from its centre: its underline, as `lineY` has it. */
 const TEXT_LINE = lineY({ x: 0, y: 0, w: 0, h: TEXT_H, textual: true });
 /** A text heading's width: its name at 13px medium, and its links badge. */
+/** A check fix's widest (31.9): a long correction ends in "…", its whole text on hover. */
+const FIX_MAX = 380;
+
 export const textWidth = (heading: string, links: number) => {
   const badge = links > 0 ? 52 : 0;
   if (typeof document === "undefined") return Math.round(heading.length * 7.2 + 8 + badge);
@@ -655,6 +661,26 @@ export function mapBoxes({
       );
       // Under its thread when the thread is on this section; else under the section it edits.
       const under = samePath(t.path, s.path) ? `t:${t.id}` : id;
+      // A check's fix waits as one faint line per change, each kept or dropped (31.9).
+      const claims = t.purpose === "check" ? checkState(t, null)?.claims : undefined;
+      if (claims) {
+        for (const fix of checkFixes(part, claims)) {
+          const fid = `${eid}:${id}:h${String(fix.hunk)}`;
+          const title = fix.now || fix.was;
+          nodes.push({ id: fid, parent: under, ...boxSize(title, "") });
+          info.set(fid, {
+            id: fid,
+            kind: "edit",
+            index: s.index,
+            thread: t,
+            fix,
+            option: { id: eid, title, text: fix.now },
+            heading: "Fix",
+            parent: under,
+          });
+        }
+        continue;
+      }
       nodes.push({
         id: `${eid}:${id}`,
         parent: under,
@@ -815,6 +841,23 @@ export function mapBoxes({
       const n = marksRoom(raw);
       const i = info.get(n.id);
       // An option is text on a dashed line too: its reason shows on hover.
+      // A check's fix is text on a dashed line too: the old words struck, then the new, then its source.
+      if (i?.kind === "edit" && i.fix) {
+        i.textual = true;
+        const f = i.fix;
+        return {
+          ...n,
+          // As wide as its words, within a box's widest: past that its text ends in "…".
+          w: Math.min(
+            FIX_MAX,
+            textWidth(f.was, 0) +
+              (f.now ? textWidth(f.now, 0) : 0) +
+              (f.source ? textWidth(sourceLabel(f.source), 0) * 0.85 : 0),
+          ),
+          h: TEXT_H,
+          line: TEXT_LINE,
+        };
+      }
       if (i?.kind === "option" && i.option && !i.fold) {
         i.textual = true;
         // Being explored: a spinner before its name takes room too.

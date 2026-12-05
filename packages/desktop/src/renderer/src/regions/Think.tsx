@@ -1836,6 +1836,7 @@ export function Think({
                   key={i}
                   claims={item.claims}
                   corrected={item.corrected}
+                  section={thread.path?.at(-1) ?? null}
                   state={(() => {
                     // Where it stands now, against the box's text (31.9): what the map's mark says too.
                     const node = tree.sections.find(
