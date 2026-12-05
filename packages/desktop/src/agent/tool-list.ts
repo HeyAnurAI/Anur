@@ -179,7 +179,7 @@ export const TOOLS = [
         against: {
           type: "string",
           description:
-            "When this goes against a decision already kept (listed under Decided, or in CLAUDE.md), that decision's words as listed. Neither then wins: both show to the person until someone picks one.",
+            "When this goes against a decision already kept (listed under Decided, or in CLAUDE.md), that decision's words as listed. When the person is changing their own decision, the new one replaces it; when it was someone else's, neither wins: both show to the person until someone picks one.",
         },
         scope: {
           type: "string",
