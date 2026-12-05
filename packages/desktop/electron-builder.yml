@@ -59,6 +59,11 @@ mac:
             - markdown
           public.mime-type:
             - text/markdown
+# Anur links (Copy Anur link): their page at spaces.heyanur.ai hands them to the app as anur://open.
+protocols:
+  - name: Anur link
+    schemes:
+      - anur
 publish:
   provider: generic
   url: https://apps.heyanur.ai/

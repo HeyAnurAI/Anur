@@ -27,7 +27,7 @@ import { readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { FORMAT_VERSION, PreviewPart, docsBefore } from "@anur/core";
+import { FORMAT_VERSION, PreviewPart, docsBefore, readAnurLink } from "@anur/core";
 import { runsThreads, type AgentId } from "../shared/agents.ts";
 import type { SessionOption } from "../agent/protocol.ts";
 import {
@@ -176,6 +176,7 @@ import {
   showForCheck,
   updateState,
 } from "./updater.ts";
+import { findLinked, linkTo } from "./folder/anur-links.ts";
 import { folderFor } from "./open-file.ts";
 import { anurHomeOf, docsIn } from "./folder/carry-doc.ts";
 import { offerMoveToApplications } from "./move-to-applications.ts";
@@ -2332,6 +2333,12 @@ const handlers: { [C in Channel]: Handler<C> } = {
       await systemClipboard.write([new ClipboardItem({ "text/plain": text, "text/html": html })]);
     return { ok: true };
   },
+  "link:copy": async ({ path: rel, heading }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder) return { ok: false };
+    await systemClipboard.writeText(await linkTo(folder.path, rel, heading));
+    return { ok: true };
+  },
   "doc:reveal": async ({ path: doc, how }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder || ![...folder.docs, ...folder.files, ...folder.folders].includes(doc))
@@ -3262,7 +3269,7 @@ const whenLoaded = (win: BrowserWindow) =>
     : Promise.resolve();
 
 /** A Markdown file opened from Finder: open the folder it belongs to, then the doc. */
-async function openMarkdownFile(chosen: string) {
+async function openMarkdownFile(chosen: string, section: string | null = null) {
   const file = await realpath(chosen).catch(() => chosen);
   // A folder handed over by macOS opens as the folder, in a window of its own
   // unless one already has it.
@@ -3318,7 +3325,67 @@ async function openMarkdownFile(chosen: string) {
   if (target.isMinimized()) target.restore();
   target.focus();
   const rel = path.relative(root, file).split(path.sep).join("/");
-  await openDocIn(target, rel, null);
+  await openDocIn(target, rel, section);
+}
+
+/**
+ * An Anur link clicked anywhere: the doc opens in the copy of its space on
+ * this Mac, wherever that is. With none open or recent, the person can clone
+ * it from GitHub or point at the folder.
+ */
+async function openAnurLink(url: string): Promise<void> {
+  const link = readAnurLink(url);
+  if (!link) return;
+  const open = [...windows.keys()].flatMap((id) => folders.current(id)?.path ?? []);
+  const recent = await readRecent(app.getPath("userData")).catch(() => []);
+  const go = async (at: { home: string; file: string | null }) =>
+    openMarkdownFile(at.file ?? at.home, at.file ? link.heading : null);
+  const here = await findLinked(link, [...open, ...recent]);
+  if (here) return go(here);
+  const win = focusedOrNew();
+  await whenLoaded(win);
+  const doc = (link.file.split("/").pop() ?? link.file).replace(/\.md$/i, "");
+  const repoName = link.repo?.split("/").pop() ?? null;
+  const buttons = [...(link.repo ? ["Open from GitHub"] : []), "Choose Folder…", "Cancel"];
+  const { response } = await dialog.showMessageBox(win, {
+    message: `${repoName ?? "The folder this link is in"} isn't open on this Mac`,
+    detail: `The link is to ${doc} in it.`,
+    buttons,
+    defaultId: 0,
+    cancelId: buttons.length - 1,
+  });
+  const picked = buttons[response];
+  let folder: string | null = null;
+  if (picked === "Open from GitHub" && link.repo) {
+    const base = await dialog.showOpenDialog(win, {
+      title: `Choose where to put ${repoName ?? link.repo}`,
+      buttonLabel: "Clone here",
+      defaultPath: path.join(homedir(), "Anur"),
+      properties: ["openDirectory", "createDirectory"],
+    });
+    const at = base.canceled ? undefined : base.filePaths[0];
+    if (!at) return;
+    const r = await plugins.openFrom("git", link.repo, at);
+    if ("error" in r) {
+      await dialog.showMessageBox(win, { message: "Anur couldn't clone it", detail: r.error });
+      return;
+    }
+    folder = r.folder;
+    await plugins.setOn(folder, "git", true).catch(() => undefined);
+  } else if (picked === "Choose Folder…") {
+    const chosen = await dialog.showOpenDialog(win, {
+      title: `Choose the folder ${doc} is in`,
+      properties: ["openDirectory"],
+    });
+    folder = chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+  }
+  if (!folder) return;
+  const there = await findLinked(link, [folder]);
+  if (there) return go(there);
+  await dialog.showMessageBox(win, {
+    message: `${doc} isn't in that folder`,
+    detail: "Choose the copy of the folder the link was made in.",
+  });
 }
 
 /** Open `rel` on the window's page; a file made a moment ago is listed first, so it opens. */
@@ -3440,6 +3507,13 @@ async function refreshDockMenu(): Promise<void> {
 /** Files macOS asked Anur to open before it was ready, as when a double-click launched it. */
 const filesToOpen: string[] = [];
 let readyForFiles = false;
+/** Anur links clicked before Anur was ready, as when one launched it. */
+const linksToOpen: string[] = [];
+app.on("open-url", (event, url) => {
+  event.preventDefault();
+  if (readyForFiles) void openAnurLink(url);
+  else linksToOpen.push(url);
+});
 app.on("open-file", (event, file) => {
   event.preventDefault();
   if (readyForFiles) void openMarkdownFile(file);
@@ -3705,6 +3779,7 @@ void app.whenReady().then(async () => {
   const reopen = reopenAll[0];
   readyForFiles = true;
   for (const file of filesToOpen.splice(0)) await openMarkdownFile(file);
+  for (const url of linksToOpen.splice(0)) void openAnurLink(url);
   // ANUR_CHECK_OPEN_FILE stands in for a double-click in Finder.
   if (process.env.ANUR_CHECK_OPEN_FILE) void openMarkdownFile(process.env.ANUR_CHECK_OPEN_FILE);
   if (reopen) {

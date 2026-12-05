@@ -945,6 +945,7 @@ export function App() {
           { id: "copy-path", label: "Copy Path" },
           { id: "copy-full-path", label: "Copy Full Path" },
           { id: "copy-doc-link", label: "Copy Link to Doc" },
+          { id: "copy-anur-link", label: "Copy Anur Link" },
           ...(folder.docs.includes(selected)
             ? [
                 {
@@ -987,6 +988,8 @@ export function App() {
           void anur.call("clipboard:write", { text: `${folder.path}/${selected}` });
         } else if (id === "copy-doc-link") {
           void anur.call("clipboard:write", { text: wikiLinkTo(folder.docs, selected, null) });
+        } else if (id === "copy-anur-link") {
+          void anur.call("link:copy", { path: selected, heading: null });
         } else if (id === "bookmark") {
           bookmarks.toggle(folder.path, { path: selected, box: null });
         } else if (id === "source") setSource((s) => !s);
