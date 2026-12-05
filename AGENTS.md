@@ -6,7 +6,7 @@ How people and agents work in this repo. Keep it short; it grows as the build do
 
 - [`docs/decisions.md`](docs/decisions.md): the engineering decisions made so far, each with why.
 - [`docs/todo.md`](docs/todo.md): work decided but not done, by priority (P0 now, P1 next, P2 later, P3 parked); add to it and take items off as they land.
-- [`docs/patterns.md`](docs/patterns.md): how things are done here: IPC channels, changing the doc, widgets, the agent layer, checking a change in the real app, tests, and gotchas.
+- [`docs/patterns.md`](docs/patterns.md): how things are done here: IPC channels, changing the doc, widgets, the agent layer, the run pipeline, checking a change in the real app, tests, and gotchas.
 - [`docs/ux.md`](docs/ux.md): how Anur should feel to use; read it before mocking or changing anything a person sees.
 - [`docs/threads.md`](docs/threads.md): how a person moves between threads and what a thread does on its own: you stay where you are, Start a new thread in a section's hover card starts one, Run never moves you; read it before changing the thread panel, how a thread starts, or what a Build does.
 - [`docs/thread-context.md`](docs/thread-context.md): what a thread's agent sees and must never see (`.anur/`, other threads' working copies), and how the hook holds it; read it before changing the bundle, the hook, working copies or MCP tools.
@@ -59,6 +59,7 @@ How people and agents work in this repo. Keep it short; it grows as the build do
 - While a doc is open, only its editor writes the file. Agents propose; a person applies.
 - Every line Anur writes in `.anur/` has its own ID, and every file that changes often has one writer.
 - A thread runs the person's own agent at full power. Anur blocks only where other threads live, and redirects doc edits to a working copy.
+- What a run does (its prompt, what may go out unasked, its report, its box's state, what runs next) lives in its stage in `packages/core/src/runs/pipeline/`, never in a host's `threads.ts` or `session.ts`; see "The run pipeline" in `docs/patterns.md`. A rule moved from a prompt into code goes on `ENFORCED_IN_CODE` in `pipeline.test.ts`.
 
 ## Plugins
 
