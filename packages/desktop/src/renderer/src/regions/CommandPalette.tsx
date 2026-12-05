@@ -114,7 +114,7 @@ export function CommandPalette({
   // No cap on either: the list scrolls.
   const docs = folder ? findDocs(folder.docs, q, recent) : [];
   const lines = found?.matches ?? [];
-  const exact = folder?.docs.some((d) => name(d).toLowerCase() === q.toLowerCase()) ?? false;
+  const exact = folder?.docs.some((d) => name(d).toLowerCase() === name(q).toLowerCase()) ?? false;
   const commands: Item[] = [
     {
       kind: "command" as const,
