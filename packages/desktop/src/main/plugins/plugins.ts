@@ -32,7 +32,6 @@ export type PluginsDeps = {
   status: (folder: string, plugin: string, s: PluginStatus | null) => void;
   notify: (folder: string, text: string, tone: "info" | "warn") => void;
   filesChanged: (folder: string) => void;
-  autoUpdate: () => boolean;
   feed?: string;
   /** The key the feed must be signed with; Anur's own unless a test brings one. */
   key?: string;
@@ -232,7 +231,6 @@ export class Plugins {
 
   /** Newer versions from the feed, installed and restarted wherever they run. */
   async update(): Promise<string[]> {
-    if (!this.d.autoUpdate()) return [];
     const newer = await this.store.updatesFrom(await this.feed(true));
     for (const p of newer) {
       await this.store.install(p, this.d.feed);
