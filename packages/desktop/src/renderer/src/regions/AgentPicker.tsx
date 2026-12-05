@@ -5,6 +5,7 @@ import type { AgentSignIn, SessionOption, ThreadView } from "../../../shared/ipc
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
+import { keepPick, keptFor } from "./agent-picks-pref.ts";
 
 /** The agent that ran an item's turn; the thread's own when the turn didn't say. */
 export const turnAgent = (t: ThreadView, item: ThreadView["items"][number]): AgentId =>
@@ -86,11 +87,14 @@ export function pickBeforeSession(
   set: (fn: (now: SessionOption[]) => SessionOption[]) => void,
 ): void {
   set((all) => all.map((x) => (x.id === id ? { ...x, current: value } : x)));
+  keepPick(agent, id, value);
   if (id !== "model") return;
   void anur.call("agent:options-with", { agent, picks: [{ id, value }] }).then((r) => {
     if (r.options.length === 0) return;
     set((now) =>
-      now.find((x) => x.id === "model")?.current === value ? withPicks(r.options, now) : now,
+      now.find((x) => x.id === "model")?.current === value
+        ? withPicks(keptFor(r.options, agent), now)
+        : now,
     );
   });
 }

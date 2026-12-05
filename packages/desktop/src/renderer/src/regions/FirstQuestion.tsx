@@ -16,6 +16,7 @@ import {
   SignInCard,
   withPicks,
 } from "./AgentPicker.tsx";
+import { keptFor } from "./agent-picks-pref.ts";
 import { loadDraft, saveDraft } from "./think-memory.ts";
 
 /** The agent last found, so a new tab's box is there to type in at once. */
@@ -84,7 +85,7 @@ export function FirstQuestion({
     setOptions([]);
     setAuth(null);
     void anur.call("agent:options", { agent }).then((r) => {
-      if (current) setOptions(r.options);
+      if (current) setOptions(keptFor(r.options, agent));
     });
     const readAuth = () => {
       void anur.call("agent:auth", { agent }).then((e) => {
@@ -92,14 +93,14 @@ export function FirstQuestion({
       });
       // Its choices too, if none could be read before it was signed in.
       void anur.call("agent:options", { agent }).then((r) => {
-        if (current) setOptions((now) => (now.length > 0 ? now : r.options));
+        if (current) setOptions((now) => (now.length > 0 ? now : keptFor(r.options, agent)));
       });
     };
     readAuth();
     // Signed in meanwhile, in a terminal: asking reads it again, and the event says.
     window.addEventListener("focus", readAuth);
     const offOptions = anur.on("agent:options", (e) => {
-      if (e.agent === agent) setOptions((now) => withPicks(e.options, now));
+      if (e.agent === agent) setOptions((now) => withPicks(keptFor(e.options, agent), now));
     });
     const offAuth = anur.on("agent:auth", (e) => {
       if (e.agent === agent) setAuth(e);

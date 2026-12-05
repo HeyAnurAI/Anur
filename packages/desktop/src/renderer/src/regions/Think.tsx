@@ -62,6 +62,7 @@ import {
   pickBeforeSession,
   SignInCard,
 } from "./AgentPicker.tsx";
+import { keepPick, keptFor } from "./agent-picks-pref.ts";
 import { Working, whoLabel, AgentReply, StepsFold } from "./AgentReply.tsx";
 import { useThreads } from "./useThreads.ts";
 import { useDevMode } from "./dev-mode-pref.ts";
@@ -365,18 +366,19 @@ export function Think({
     let current = true;
     setNewChoices([]);
     void anur.call("agent:options", { agent: newAgent }).then((r) => {
-      if (current) setNewChoices(r.options);
+      if (current) setNewChoices(keptFor(r.options, newAgent));
     });
     // Back in Anur, maybe signed in meanwhile: asked again while none could be read.
     const again = () => {
       void anur.call("agent:options", { agent: newAgent }).then((r) => {
-        if (current) setNewChoices((now) => (now.length > 0 ? now : r.options));
+        if (current) setNewChoices((now) => (now.length > 0 ? now : keptFor(r.options, newAgent)));
       });
     };
     window.addEventListener("focus", again);
     // Read again in the background: the first time, or with newer choices.
     const off = anur.on("agent:options", (e) => {
-      if (e.agent === newAgent) setNewChoices((now) => withPicks(e.options, now));
+      if (e.agent === newAgent)
+        setNewChoices((now) => withPicks(keptFor(e.options, newAgent), now));
     });
     return () => {
       current = false;
@@ -2163,6 +2165,7 @@ export function Think({
                       option={o}
                       disabled={thread.busy}
                       onChange={(value) => {
+                        keepPick(thread.agent, o.id, value);
                         if (isDraft) {
                           setDraft((d) =>
                             d
