@@ -213,6 +213,27 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
         withModel,
       );
 
+      // A new map starts in Auto before anything is picked, and a pick is kept for the next one.
+      const modeSelect = s.win.locator('.first-question-picks select[aria-label="Mode"]');
+      const startsIn = await modeSelect.inputValue();
+      await modeSelect.selectOption("plan");
+      const keptMode = await s.win.evaluate(
+        () =>
+          (
+            JSON.parse(localStorage.getItem("anur.agentPicks") ?? "{}") as Record<
+              string,
+              Record<string, string>
+            >
+          )["claude-code"]?.mode ?? null,
+      );
+      await modeSelect.selectOption("auto");
+      check(
+        "question-mode-kept",
+        startsIn === "auto" && keptMode === "plan",
+        "A new map starts in Auto until a mode is picked, and keeps the last mode picked for the next",
+        { startsIn, keptMode },
+      );
+
       const box = s.win.locator(".first-question textarea");
       await box.fill(BRIEF);
       await box.press("Enter");

@@ -19,6 +19,8 @@ interface Locator {
   fill(text: string): Promise<void>;
   press(key: string): Promise<void>;
   boundingBox(): Promise<{ x: number; y: number; width: number; height: number } | null>;
+  inputValue(): Promise<string>;
+  selectOption(value: string): Promise<string[]>;
 }
 interface Page {
   locator(selector: string, o?: { hasText?: string | RegExp }): Locator;

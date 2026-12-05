@@ -102,9 +102,12 @@ const MODE_CHOICES: { value: Mode; name: string; description: string }[] = [
   },
 ];
 
-/** What was picked last in this browser; before any pick, the mode Claude Code starts in by its own settings. */
-function lastPicks(agent: AgentInfo | null): Picks {
-  const own = agent?.mode ?? "default";
+/**
+ * What was picked last in this browser; before any mode was picked, Auto,
+ * as on the desktop (Harshit, 2026-12-05).
+ */
+function lastPicks(): Picks {
+  const own: Mode = "auto";
   try {
     const kept = JSON.parse(localStorage.getItem(PICKS) ?? "null") as Partial<Picks> | null;
     return {
@@ -120,7 +123,7 @@ function keepPicks(picks: Picks) {
   try {
     localStorage.setItem(PICKS, JSON.stringify(picks));
   } catch {
-    // The next chat starts in Manual: a nicety lost, nothing more.
+    // The next chat starts in Auto: a nicety lost, nothing more.
   }
 }
 
@@ -622,7 +625,7 @@ export function createSession(
           : [],
       )
       .slice(-HISTORY_ITEMS);
-    const picks = thread.picks ?? lastPicks(readyAgent(shown.link));
+    const picks = thread.picks ?? lastPicks();
     const turn = { id: crypto.randomUUID(), thread: id, since: Date.now() };
     const sent = helper.send({
       type: "ask",
@@ -664,7 +667,7 @@ export function createSession(
     const why = cantAsk(first.prompt);
     if (why) return why;
     if (!view) start(`# ${UNNAMED}\n`);
-    const picks = picked(options, lastPicks(readyAgent(shown.link)));
+    const picks = picked(options, lastPicks());
     keepPicks(picks);
     const now = new Date().toISOString();
     const thread: Thread = {
@@ -691,7 +694,7 @@ export function createSession(
 
   const views = () => {
     const agent = readyAgent(shown.link);
-    const choices = (t: Thread) => choicesOf(t.picks ?? lastPicks(agent), agent);
+    const choices = (t: Thread) => choicesOf(t.picks ?? lastPicks(), agent);
     return shown.threads.map((t) => {
       const turn = turnOf(t.id) ?? null;
       return viewOf(
@@ -718,7 +721,7 @@ export function createSession(
     views,
     newChoices: () => {
       const agent = readyAgent(shown.link);
-      return choicesOf(lastPicks(agent), agent);
+      return choicesOf(lastPicks(), agent);
     },
 
     byHand() {
@@ -807,10 +810,7 @@ export function createSession(
     pick(id: string, option: string, value: string) {
       const thread = threadOf(id);
       if (!thread) return;
-      const picks = picked(
-        [{ id: option, value }],
-        thread.picks ?? lastPicks(readyAgent(shown.link)),
-      );
+      const picks = picked([{ id: option, value }], thread.picks ?? lastPicks());
       keepPicks(picks);
       change(id, () => ({ picks }));
     },
