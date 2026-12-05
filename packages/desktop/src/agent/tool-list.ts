@@ -141,7 +141,7 @@ export const TOOLS = [
   {
     name: "anur_note_decision",
     description:
-      "Record a decision the person made that should outlast this task: a choice about the work, or a correction of what you did or proposed. Give their exact words from this thread as the quote; Anur refuses words they didn't type. When you're sure it's lasting and it isn't a question, it settles with an Undo for the person; otherwise they're asked to keep it. Kept decisions reach every new thread on this doc. Don't record one-off instructions for this task, your own choices or assumptions, or which option or edit they picked: the doc holds that.",
+      "Record a decision the person made that should outlast this task: a choice about the work, a correction of what you did or proposed, a value they set or correct (a price, date or count: \"the launch is May 3, not April 28\"), or something they rule out (\"leave Acme out of this\"). Two decisions in one message are two calls. Give their exact words from this thread as the quote; Anur refuses words they didn't type. When you're sure it's lasting and it isn't a question, it settles with an Undo for the person; otherwise they're asked to keep it. Kept decisions reach every new thread on this doc. Don't record one-off instructions for this task, your own choices or assumptions, or which option or edit they picked: the doc holds that.",
     inputSchema: {
       type: "object",
       properties: {
