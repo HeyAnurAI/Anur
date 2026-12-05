@@ -181,6 +181,7 @@ import { anurHomeOf, docsIn } from "./folder/carry-doc.ts";
 import { offerMoveToApplications } from "./move-to-applications.ts";
 import { AgentHub, hookEntry, hostEntry } from "./threads/hub.ts";
 import { IndexProcess, indexEntry } from "./index-process/client.ts";
+import { MeaningProcess, meaningEntry } from "./meaning/client.ts";
 import type { FolderRead } from "./index-process/protocol.ts";
 import { loadRead, saveRead } from "./system-saved.ts";
 import { TaskHooks } from "./claude-plugin/task-hooks.ts";
@@ -357,6 +358,20 @@ const systemChanged = (changed: string) => {
   systemNotify(changed);
 };
 const indexProcess = new IndexProcess(indexEntry(here), systemChanged);
+/** Search by meaning: the model and its files ship beside the app, not in its bundle. */
+const meaningFiles = app.isPackaged
+  ? path.join(process.resourcesPath, "meaning")
+  : path.join(app.getAppPath(), "build", "meaning");
+const meaning = new MeaningProcess(
+  meaningEntry(here),
+  {
+    model: path.join(meaningFiles, "model"),
+    onnx: app.isPackaged
+      ? path.join(meaningFiles, "node_modules", "onnxruntime-node")
+      : path.join(app.getAppPath(), "node_modules", "onnxruntime-node"),
+  },
+  path.join(app.getPath("userData"), "meaning"),
+);
 /** New task reports in a folder reach its windows (group 21). */
 const reportWatch = new ReportWatch((changed) => {
   for (const win of windows.values())
@@ -1015,6 +1030,7 @@ function threadsFor(folder: FolderState): Threads | null {
       folderState: () =>
         [...windows.keys()].map((id) => folders.current(id)).find((f) => f?.path === folder.path) ??
         null,
+      meaning: (query, skip, max) => meaning.nearest(folder.path, query, skip, max),
       trash: (full) => shell.trashItem(full),
       filesChanged: () => {
         for (const [id, win] of windows) {
@@ -1176,6 +1192,15 @@ function openReport(win: BrowserWindow) {
 
 function send<E extends EventName>(win: BrowserWindow, event: E, payload: EventPayload<E>) {
   if (!win.isDestroyed()) win.webContents.send(event, payload);
+  if (event === "folder:changed") {
+    const f = payload as EventPayload<"folder:changed">;
+    // Docs still in iCloud wait until they're on this Mac, as word search does.
+    if (f)
+      meaning.folder(
+        f.path,
+        f.docs.filter((d) => !f.offloaded.includes(d)),
+      );
+  }
   usage?.fromEvent(event, payload);
 }
 
@@ -3815,6 +3840,7 @@ app.on("will-quit", (event) => {
     docWatcher.stopAll();
     hub.stop();
     indexProcess.stop();
+    meaning.stop();
     reportWatch.stop();
     anurSocket.close();
     await Promise.all([...threads.values()].map((t) => t.close()));
