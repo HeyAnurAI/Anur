@@ -47,3 +47,20 @@ export function readSection(
     ].join("\n"),
   };
 }
+
+/** Several sections in one answer, each as readSection gives it; one that can't be read says why in its place. */
+export function readSections(
+  text: string,
+  rel: string,
+  wanted: readonly string[],
+  fromCopy: boolean,
+): ToolAnswer {
+  const answers = [...new Set(wanted)].map((w) => readSection(text, rel, w, fromCopy));
+  const [only] = answers;
+  if (answers.length === 1 && only) return only;
+  if (answers.every((a) => "error" in a))
+    return { error: answers.map((a) => ("error" in a ? a.error : "")).join("\n") };
+  return {
+    text: answers.map((a) => ("text" in a ? a.text : `Not read: ${a.error}`)).join("\n\n---\n\n"),
+  };
+}

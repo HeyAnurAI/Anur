@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { AnurSocket } from "./anur-socket.ts";
 import { readSection } from "./threads.ts";
+import { readSections } from "./read-section.ts";
 
 const DOC = `# Notifications
 
@@ -39,6 +40,25 @@ describe("readSection", () => {
       error:
         'There\'s no section "Budget" in n.md. Its sections: Retry timing; Retry timing > Pay day; Channel.',
     });
+  });
+});
+
+describe("readSections", () => {
+  it("reads several sections in one answer, and says in place which it couldn't", () => {
+    const r = readSections(DOC, "n.md", ["Channel", "Budget", "Pay day", "Channel"], false);
+    const text = "text" in r ? r.text : "";
+    expect(text.split("\n\n---\n\n").map((p) => p.split("\n")[0])).toEqual([
+      "Notifications > Channel (in n.md)",
+      'Not read: There\'s no section "Budget" in n.md. Its sections: Retry timing; Retry timing > Pay day; Channel.',
+      "Notifications > Retry timing > Pay day (in n.md)",
+    ]);
+  });
+
+  it("answers one section as readSection does, and an error when none can be read", () => {
+    expect(readSections(DOC, "n.md", ["Channel"], false)).toEqual(
+      readSection(DOC, "n.md", "Channel", false),
+    );
+    expect("error" in readSections(DOC, "n.md", ["Budget", "Plan"], false)).toBe(true);
   });
 });
 

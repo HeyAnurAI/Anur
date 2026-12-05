@@ -78,7 +78,7 @@ export const TOOLS = [
   {
     name: "anur_read_section",
     description:
-      "Read one section of a doc in the opened folder, by its heading. Returns the section's own text, from its heading to its first subheading, with its subsections' headings listed. While this thread has a working copy of the doc, it reads the working copy, so your own edits show. Use it to read a section outside the ones this thread was given, such as a sibling's full text.",
+      "Read a section of a doc in the opened folder, by its heading, or several in one call with more. Returns each section's own text, from its heading to its first subheading, with its subsections' headings listed. While this thread has a working copy of the doc, it reads the working copy, so your own edits show. Use it to read a section outside the ones this thread was given, such as a sibling's full text, or every search hit that could hold the answer.",
     inputSchema: {
       type: "object",
       properties: {
@@ -86,6 +86,12 @@ export const TOOLS = [
           type: "string",
           description:
             'The section\'s heading, such as "Retry timing", or its path from the doc\'s title, such as "Notifications > Retry timing".',
+        },
+        more: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 9,
+          description: "Other sections of the same doc to read in this call, by heading or path.",
         },
         doc: {
           type: "string",

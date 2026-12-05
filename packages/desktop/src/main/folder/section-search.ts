@@ -107,8 +107,8 @@ export function sectionHitsText(
   const n = found.hits.length;
   const out = [
     found.partial
-      ? `No section has every word of "${query}". The ${String(n)} with the most of them, each with the words it has: read every one that could hold the answer with anur_read_section.`
-      : `${found.more ? `The first ${String(n)}` : String(n)} section${n === 1 ? "" : "s"} with every word of "${query}"${n > 1 ? ": read every one that could hold the answer with anur_read_section, since a later one may update an earlier one" : " (read it with anur_read_section)"}:`,
+      ? `No section has every word of "${query}". The ${String(n)} with the most of them, each with the words it has: read every one that could hold the answer with anur_read_section, several in one call.`
+      : `${found.more ? `The first ${String(n)}` : String(n)} section${n === 1 ? "" : "s"} with every word of "${query}"${n > 1 ? ": read every one that could hold the answer with anur_read_section, several in one call, since a later one may update an earlier one" : " (read it with anur_read_section)"}:`,
   ];
   for (const h of found.hits) {
     out.push(`- ${h.doc} > ${h.path.join(" > ")}${h.has ? ` (has: ${h.has.join(", ")})` : ""}`);
