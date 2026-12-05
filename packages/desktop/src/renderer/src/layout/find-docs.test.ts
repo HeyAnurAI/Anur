@@ -43,4 +43,13 @@ describe("findDocs", () => {
       "Interview Prep/Companies/Assort Health/Round 7.md",
     );
   });
+
+  it("finds files by their name with its extension, beside docs", () => {
+    const all = [...DOCS, "Launch/diagram.png", "Launch/Diagram notes.md", "Pitch.pdf"];
+    expect(findDocs(all, "diagram.png")).toEqual(["Launch/diagram.png"]);
+    expect(findDocs(all, "pitch")).toContain("Pitch.pdf");
+    expect(findDocs(all, "diagram")).toEqual(
+      expect.arrayContaining(["Launch/diagram.png", "Launch/Diagram notes.md"]),
+    );
+  });
 });
