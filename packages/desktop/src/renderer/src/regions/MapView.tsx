@@ -2412,7 +2412,7 @@ export function MapView({
   };
 
   /** Where a thing's hover card sits: beside it, kept inside the map. */
-  const cardAt = (b: Box) => {
+  const cardAt = (b: Box, h: number) => {
     const r = host.current?.getBoundingClientRect();
     // On screen: the box, and every other box the card shouldn't cover (layout/card-place.ts).
     const onScreen = (x: Box) => ({
@@ -2428,7 +2428,7 @@ export function MapView({
       width: r?.width ?? 1200,
       height: r?.height ?? 800,
       w: PEEK_W,
-      h: 260,
+      h,
     });
   };
   /** Where a pop-up on this thing opens, by the one rule (layout/map-popover.ts). */
@@ -4307,7 +4307,7 @@ export function MapView({
         if (folded?.fold?.items?.length && !drag && !carry && !linking) {
           return (
             <MapCard
-              at={cardAt(folded)}
+              place={(h) => cardAt(folded, h)}
               name={folded.heading}
               label={folded.heading}
               kind="map-peek-fold"
@@ -4358,7 +4358,7 @@ export function MapView({
             : undefined;
         return (
           <MapCard
-            at={cardAt(b)}
+            place={(h) => cardAt(b, h)}
             label={`${name}: its text`}
             name={
               opt?.kind === "edit"
