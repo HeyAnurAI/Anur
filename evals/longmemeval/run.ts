@@ -3,13 +3,21 @@
  * answered two ways, scored with the benchmark's own answer check.
  *
  *   node evals/longmemeval/run.ts --data <longmemeval_s_cleaned.json> [--per-type 5]
- *     [--ids a,b] [--exclude used.txt] [--ways full-context,anur,anur-meaning] [--model haiku] [--judge sonnet] [--jobs 3]
+ *     [--ids a,b] [--exclude used.txt] [--ways full-context,anur,anur-meaning]
+ *     [--model haiku] [--judge sonnet] [--jobs 3]
+ *
+ * The data: longmemeval_s_cleaned.json from
+ * https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned. A sample is
+ * fixed: lowest SHA-1 of its ID first, within its kind. --exclude leaves out
+ * questions used before, so a new sample is unseen.
  *
  * full-context: the paper's full-history prompt, every session in it.
  * anur: the history as one Anur doc, a section per session (data.ts docOf);
  * the question asked in a thread on its Questions section, which gets the
  * doc's outline and Anur's tools to search and read sections, as the app
  * answers them (section-search.ts, read-section.ts).
+ * anur-meaning: the same, with the app's search by meaning (meaning/), whose
+ * vectors are kept in results/meaning-store by question.
  * Both get the app's thinking-chat tool list, so Claude Code's own tools cost
  * the same either way. It runs the person's own Claude Code: every run spends
  * their tokens. BENCH_MAX_TOKENS stops it past that many.
@@ -40,7 +48,11 @@ import {
   type Instance,
 } from "./data.ts";
 import { checkPrompt, isYes } from "./judge.ts";
-import { MODEL_ID, loadEmbedder, type Embedder } from "../../packages/desktop/src/main/meaning/embedder.ts";
+import {
+  MODEL_ID,
+  loadEmbedder,
+  type Embedder,
+} from "../../packages/desktop/src/main/meaning/embedder.ts";
 import { ensureMeaningModel } from "../../packages/desktop/scripts/meaning-model.mjs";
 import { MeaningIndex } from "../../packages/desktop/src/main/meaning/meaning-index.ts";
 import { VectorStore } from "../../packages/desktop/src/main/meaning/store.ts";
@@ -100,10 +112,7 @@ const picked = args.ids
       if (!q) throw new Error(`No question ${id}.`);
       return q;
     })
-  : sample(
-      await excluding(all, args.exclude),
-      Number(args["per-type"]),
-    );
+  : sample(await excluding(all, args.exclude), Number(args["per-type"]));
 /** The questions not named in `file`, so a new sample is of questions never used before. */
 async function excluding(qs: Instance[], file: string | undefined): Promise<Instance[]> {
   if (!file) return qs;

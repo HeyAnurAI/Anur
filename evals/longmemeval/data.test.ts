@@ -1,3 +1,4 @@
+// Not in the root vitest projects: run with npx vitest run --config <empty config> --root evals/longmemeval.
 import { describe, expect, it } from "vitest";
 import { buildSectionTree } from "../../packages/core/src/index.ts";
 import { ASK_SECTION, docOf, fullHistoryPrompt, kindOf, sample, type Instance } from "./data.ts";

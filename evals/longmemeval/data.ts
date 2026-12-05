@@ -133,5 +133,3 @@ export function fullHistoryPrompt(q: Instance): string {
     .join("");
   return `I will give you several history chats between you and a user. Please answer the question based on the relevant chat history.\n\n\nHistory Chats:\n\n${history}\n\nCurrent Date: ${q.question_date}\nQuestion: ${q.question}\nAnswer:`;
 }
-
-
