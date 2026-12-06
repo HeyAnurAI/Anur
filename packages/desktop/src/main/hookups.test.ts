@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { appRunBy } from "../agent/hookup-owner.ts";
 import { kiroGuarded, kiroHookFile, kiroHookFiles } from "../agent/kiro-hook.ts";
 import { KiroInstall } from "./agents/kiro-install.ts";
 import { TaskHooks } from "./claude-plugin/task-hooks.ts";
@@ -219,5 +220,13 @@ describe("Anur in the person's agents, with a dev build beside the released app"
       "ELECTRON_RUN_AS_NODE=1 exec '/app/Anur' '/app/hook.js' --kiro",
       "",
     ]);
+  });
+
+  it("writes Anur Connect's guard with its own runtime, and reads whose it is (34.9)", () => {
+    const host = "/Applications/Anur Connect.app/Contents/Resources/anur-agent-host";
+    const { body } = kiroHookFiles("/data/kiro", host, "/c/hook.js", { BUN_BE_BUN: "1" });
+    expect(body.split("\n")[3]).toBe(`BUN_BE_BUN=1 exec '${host}' '/c/hook.js' --kiro`);
+    expect(appRunBy(body)).toBe(host);
+    expect(appRunBy(kiroHookFiles("/d", "/app/Anur", "/h.js").body)).toBe("/app/Anur");
   });
 });

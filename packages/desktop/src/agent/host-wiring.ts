@@ -52,7 +52,9 @@ export function wiredHost(
           const found = await findKiro(pathEnv);
           return { kiro: found, version: found ? await kiroVersion(found) : null, path: pathEnv };
         },
-        hookInstalled: () => kiroGuarded(kiroFolder, at.appExec ?? at.node, hook, at.release),
+        // The guard runs the hook as this host does: Electron's way in the app, Bun's in Connect.
+        hookInstalled: () =>
+          kiroGuarded(kiroFolder, at.appExec ?? at.node, hook, at.release, at.nodeEnv),
       }),
     },
   });
