@@ -889,7 +889,11 @@ export function Think({
    * else a Build of the box as before.
    */
   const build = useCallback(
-    (on?: { index: number; path: string[] }) => {
+    (
+      on?: { index: number; path: string[] },
+      /** What the person added for this Execute (31.20); a box's tasks run without it. */
+      note?: string,
+    ) => {
       const at = on ?? section;
       const tasks = at && tree ? tasksUnder(tree.sections, at.path) : null;
       if (at && tasks && tasks.all.length > 0) {
@@ -904,7 +908,7 @@ export function Think({
         taskRun.set({ left: tasks.waiting.map((s) => s.path), current: null });
         return;
       }
-      void start("-", "build", undefined, on);
+      void start(note?.trim() || "-", "build", undefined, on);
     },
     [section, threads, start, tree],
   );
@@ -978,13 +982,20 @@ export function Think({
   // Build or Check pressed on a section's box on the map (30.32): the same as the links here.
   useEffect(() => {
     const on = (e: Event) => {
-      const d = (e as CustomEvent<{ index: number; path: string[]; purpose: "build" | "check" }>)
-        .detail;
+      const d = (
+        e as CustomEvent<{
+          index: number;
+          path: string[];
+          purpose: "build" | "check";
+          /** What the person added from the map's `/` list (31.20). */
+          note?: string;
+        }>
+      ).detail;
       const node = tree?.sections[d.index];
       if (!node || !samePath(node.path, d.path)) return;
       const at = { index: node.index, path: node.path };
-      if (d.purpose === "build") build(at);
-      else void start("-", d.purpose, undefined, at);
+      if (d.purpose === "build") build(at, d.note);
+      else void start(d.note || "-", d.purpose, undefined, at);
     };
     window.addEventListener("anur:map-section-action", on);
     return () => {

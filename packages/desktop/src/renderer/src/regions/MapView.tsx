@@ -913,6 +913,10 @@ export function MapView({
     /** On a faint option: only Deeper, which explores it in its own chat. */
     option?: string;
   } | null>(null);
+  /** A command's note being written (31.20): ⇥ on it in the `/` list, or a space after its name. */
+  const [noting, setNoting] = useState<{ index: number; run: NameCommand; text: string } | null>(
+    null,
+  );
   /** Where a box's chat offers Execute: a doc Anur can write to, with Execute and Fact-check on. */
   const canRunNamed = features.actions && writable && docPath !== FOLDER_DOC;
   /** Set by Escape so the blur that follows doesn't save the name. */
@@ -2564,15 +2568,26 @@ export function MapView({
     closeOffer();
   };
   /** Execute or Fact-check on a section's box, as its chat's own does. */
-  const runOn = (s: SectionNode | undefined, run: NameCommand) => {
+  const runOn = (
+    s: SectionNode | undefined,
+    run: NameCommand,
+    /** What the person added for this run (31.20): the agent reads it as theirs. */
+    note = "",
+  ) => {
     if (!s) return;
+    const adds = note.trim();
     // After this render, so the chat panel has the section under the name just typed.
     window.setTimeout(() => {
       // /plan (31.7): its tasks, faint under it with their tools, to keep as tasks.
       if (run === "plan") {
         window.dispatchEvent(
           new CustomEvent("anur:map-ask", {
-            detail: { index: s.index, path: s.path, question: "/plan", plan: true },
+            detail: {
+              index: s.index,
+              path: s.path,
+              question: adds ? `/plan\n${adds}` : "/plan",
+              plan: true,
+            },
           }),
         );
         return;
@@ -2586,7 +2601,7 @@ export function MapView({
               index: s.index,
               path: s.path,
               // Its first line names it on the map, as typed; the second says what it asks.
-              question: `/deeper\nWhat are the narrower ideas inside “${name}”?`,
+              question: `/deeper\nWhat are the narrower ideas inside “${name}”?${adds ? ` ${adds}` : ""}`,
             },
           }),
         );
@@ -2594,7 +2609,7 @@ export function MapView({
       }
       window.dispatchEvent(
         new CustomEvent("anur:map-section-action", {
-          detail: { index: s.index, path: s.path, purpose: run },
+          detail: { index: s.index, path: s.path, purpose: run, ...(adds ? { note: adds } : {}) },
         }),
       );
     }, 0);
@@ -2624,9 +2639,10 @@ export function MapView({
     if (Date.now() < run.until) runOn(tree.sections[run.at], run.run);
   }, [tree]);
 
-  // The list `/` opened goes when another box is picked.
+  // The list `/` opened, or a command's note, goes when another box is picked.
   useEffect(() => {
     setBoxMenu((m) => (m && m.index !== selected ? null : m));
+    setNoting((n) => (n && n.index !== selected ? null : n));
   }, [selected]);
   /** What Execute on a box will run, said before it runs: its planned steps, or a Build of it. */
   const executeSays = (b: Box) => {
@@ -2694,6 +2710,19 @@ export function MapView({
         e.preventDefault();
         const step = e.key === "ArrowDown" ? 1 : -1;
         setBoxMenu({ ...boxMenu, pick: (at + step + runs.length) % Math.max(runs.length, 1) });
+        return;
+      }
+      // Tab or →, or a space once one command is left: its note, before it runs (31.20). Not on an option.
+      if (
+        !boxMenu.option &&
+        runs[at] &&
+        ((e.key === "Tab" && !e.shiftKey) ||
+          (e.key === "ArrowRight" && plain) ||
+          (e.key === " " && plain && runs.length === 1))
+      ) {
+        e.preventDefault();
+        setBoxMenu(null);
+        setNoting({ index: boxMenu.index, run: runs[at], text: "" });
         return;
       }
       if (e.key === "Enter" || e.key === "Tab") {
@@ -3933,12 +3962,67 @@ export function MapView({
                           }}
                         >
                           <span>{COMMAND[run].name}</span>
+                          {/* The highlighted one only: Tab or → adds a note before it runs (31.20). */}
+                          {on ? <span className="map-run-offer-key">tab to add a note</span> : null}
                           <span className="map-run-offer-detail">
                             {run === "build" ? executeSays(b) : COMMAND[run].tip}
                           </span>
                         </button>
                       );
                     })}
+                  </MapPopover>
+                ) : null}
+                {noting?.index === b.index ? (
+                  <MapPopover
+                    place={placeOf(b, 260)}
+                    kind="map-run-offer map-run-note"
+                    role="dialog"
+                    label={`${COMMAND[noting.run].name}: add a note`}
+                  >
+                    <span className="map-run-note-head">
+                      {COMMAND[noting.run].name}
+                      <span>on {b.heading}</span>
+                    </span>
+                    <textarea
+                      className="map-run-note-field"
+                      autoFocus
+                      rows={2}
+                      value={noting.text}
+                      placeholder="What it should keep to"
+                      aria-label={`A note for ${COMMAND[noting.run].name}, optional`}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                      }}
+                      onChange={(e) => {
+                        setNoting({ ...noting, text: e.target.value });
+                      }}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          const { run, text } = noting;
+                          setNoting(null);
+                          noteAction(COMMAND[run].name);
+                          runOn(tree.sections[b.index], run, text);
+                          host.current?.focus();
+                        } else if (e.key === "Escape") {
+                          // Back to the list, on the same command.
+                          e.preventDefault();
+                          const all = runsFor("", { index: b.index });
+                          setNoting(null);
+                          setBoxMenu({
+                            index: b.index,
+                            typed: "",
+                            pick: Math.max(0, all.indexOf(noting.run)),
+                          });
+                          host.current?.focus();
+                        }
+                      }}
+                    />
+                    <span className="map-run-note-foot">
+                      <span>Optional</span>
+                      <span>↩ {COMMAND[noting.run].name.toLowerCase()}</span>
+                    </span>
                   </MapPopover>
                 ) : null}
                 {renaming === b.index && runOffer.length > 0 ? (

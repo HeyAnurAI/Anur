@@ -102,12 +102,15 @@ export function runStart({
         shown: `${kind === "build" ? "Execute" : "Fact-check"}${note ? `: ${note}` : ""}`,
         title: actionTitle(kind, box),
       };
-    case "plan":
+    case "plan": {
+      // A note the person added to /plan (31.20), after the command itself.
+      const adds = note.replace(/^\/plan\b\s*/, "").trim();
       return {
-        prompt: planPrompt(box, note === "/plan" ? "" : note, host),
-        shown: "/plan",
+        prompt: planPrompt(box, adds, host),
+        shown: adds ? `/plan\n${adds}` : "/plan",
         title: null,
       };
+    }
     case "ask":
       return { prompt: askPrompt(note, host), shown: note, title: null };
     case "chat":

@@ -19,7 +19,7 @@ export function MapPopover({
   kind: string;
   /** Room between the thing and a pop-up beside it, past what sits there (a box's +). */
   gap?: number;
-  role: "group" | "toolbar" | "listbox";
+  role: "group" | "toolbar" | "listbox" | "dialog";
   label?: string;
   children: ReactNode;
 }) {
