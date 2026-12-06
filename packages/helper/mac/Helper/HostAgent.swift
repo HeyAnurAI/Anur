@@ -234,7 +234,10 @@ final class HostAgent {
         case "turn-end":
           finish((m["stopReason"] as? String) == "cancelled" || running.stopped ? .stopped : .done)
         case "error":
-          let message = m["message"] as? String ?? "The agent stopped with an error."
+          let said = m["message"] as? String ?? "The agent stopped with an error."
+          let message = said == "sign-in-required"
+            ? "\(agent == "kiro" ? "Kiro" : "Claude Code") isn't signed in. Sign in once in your terminal, then send your message again."
+            : said
           finish(running.stopped ? .stopped : message == "resume-failed" ? .noSession : .error(message))
         default: break
         }
