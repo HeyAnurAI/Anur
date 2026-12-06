@@ -298,11 +298,35 @@ export function App() {
   // download, a file added) mustn't close and reopen the doc being read.
   const folderNow = useRef(folder);
   folderNow.current = folder;
+  const docNow = useRef(doc);
+  docNow.current = doc;
+  /**
+   * The open doc, renamed (a new map named by its agent, or a rename in the files panel):
+   * it stays on screen under its new name, never closed and opened again.
+   */
+  const renamedNow = useRef<{ from: string; to: string } | null>(null);
+  /** Each open doc's map, by the path it was first shown at, so a rename keeps its framing. */
+  const mapKeys = useRef(new Map<string, string>());
+  const mapKeyOf = (path: string) => mapKeys.current.get(path) ?? path;
   const openedIn = folder?.path ?? null;
 
   // Open the picked doc; an offloaded one downloads from iCloud first.
   useEffect(() => {
     const folder = folderNow.current;
+    const renamed = renamedNow.current;
+    renamedNow.current = null;
+    const was = docNow.current;
+    if (selected && renamed?.to === selected && was?.path === renamed.from) {
+      // The same doc under its new name: shown as it is, then read again quietly.
+      setDoc({ ...was, path: selected });
+      let current = true;
+      void anur.call("doc:open", { path: selected }).then((r) => {
+        if (current && r.kind === "doc") setDoc(r);
+      });
+      return () => {
+        current = false;
+      };
+    }
     setDoc(null);
     setSections(null);
     setDocError(null);
@@ -668,6 +692,12 @@ export function App() {
             }
             done.push({ from, to });
             docs.push(...r.docs);
+            // The doc open now, moved: it stays on screen under its new name.
+            const open = r.docs.find((m) => m.from === docNow.current?.path);
+            if (open) {
+              renamedNow.current = open;
+              mapKeys.current.set(open.to, mapKeyOf(open.from));
+            }
             setTabs((t) => renamePaths(t, r.docs));
             bookmarks.change(folder.path, (list) => movedDocs(list, r.docs));
             setFolder(r.folder);
@@ -2140,7 +2170,7 @@ export function App() {
             sections ? (
             <MapView
               // A fresh map for each doc: its own framing, positions and history.
-              key={doc.path}
+              key={mapKeyOf(doc.path)}
               docPath={doc.path}
               tree={sections}
               docText={docText}
