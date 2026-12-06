@@ -809,6 +809,47 @@ describe("Threads", () => {
     });
   });
 
+  it("names a new chat from its first message beside the reply, with a bare ask", async () => {
+    const { folder, threads: t, sent, tell } = await setup({ namesChats: true });
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "Is the host a real risk for launch?");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const asked = async () => {
+      for (let n = 0; n < 50; n++) {
+        const m = sent.find((x) => x.type === "prompt" && x.spec.thread.startsWith("ask-"));
+        if (m?.type === "prompt") return m;
+        await new Promise((res) => setTimeout(res, 20));
+      }
+      throw new Error("no name was asked for");
+    };
+    const ask = await asked();
+    expect(ask.text).toContain("Is the host a real risk for launch?");
+    expect(ask.spec.tools).toEqual([]);
+    expect(ask.spec.mcp).toBeNull();
+    // Not awaited: tell waits for background work, the naming among it, until the turn ends.
+    void tell(ask.spec.thread, {
+      type: "text",
+      thread: ask.spec.thread,
+      turn: ask.turn,
+      text: '"Host risk at launch."',
+    });
+    await tell(ask.spec.thread, {
+      type: "turn-end",
+      thread: ask.spec.thread,
+      turn: ask.turn,
+      stopReason: "end_turn",
+      usage: null,
+    });
+    for (let n = 0; n < 50; n++) {
+      const view = (await t.list("plan.md", DOC)).find((x) => x.id === r.thread.id);
+      if (view?.title === "Host risk at launch") return;
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    expect((await t.list("plan.md", DOC)).find((x) => x.id === r.thread.id)?.title).toBe(
+      "Host risk at launch",
+    );
+  });
+
   // "Don't rename this chat" moved from the prompts into code (33.3).
   it("keeps an Execute's and a /plan chat's names, as they read on the map", async () => {
     const { folder, threads: t } = await setup();

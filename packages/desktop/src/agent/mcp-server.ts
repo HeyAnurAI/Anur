@@ -32,7 +32,7 @@ type Rpc = { jsonrpc: "2.0"; id?: number | string | null; method?: string; param
  * whole extra round trip (2026-12-04). The rest load when asked for.
  */
 const UP_FRONT = new Set([
-  "anur_name_thread",
+  "anur_search_sections",
   "anur_offer_options",
   "anur_note_decision",
   "anur_propose_finding",

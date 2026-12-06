@@ -156,12 +156,12 @@ describe("Anur's tool socket", () => {
       .filter((t) => t._meta?.["anthropic/alwaysLoad"] === true)
       .map((t) => t.name);
     expect(upFront).toEqual([
+      "anur_search_sections",
       "anur_read_section",
       "anur_propose_finding",
       "anur_note_decision",
       "anur_offer_options",
       "anur_propose_action",
-      "anur_name_thread",
     ]);
     expect(byId.get(3)).toEqual({ content: [{ type: "text", text: "section Risks" }] });
   });

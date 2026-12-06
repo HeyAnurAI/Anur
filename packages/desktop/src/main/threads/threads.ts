@@ -219,6 +219,8 @@ export type ThreadDeps = {
   statusToPage?: (rel: string, section: string[], status: SectionStatus | null) => boolean;
   /** The agent new threads run on, from settings. */
   defaultAgent: () => AgentId;
+  /** Name a new chat from its first message, beside the reply (the app; tests leave it off). */
+  namesChats?: boolean;
   /** Anur's MCP tools: the socket they reach Anur over, and the server program the agent runs (3.12). */
   mcp?: { socket: AnurSocket; script: string } | null;
   /** A session reported its agent's choices: the defaults for the next new thread. */
@@ -1237,6 +1239,7 @@ export class Threads {
     live.sent = true;
     this.d.hub.send({ type: "prompt", spec, turn, text: prompt });
     this.later(this.refresh(rel, text, thread));
+    if (this.d.namesChats) this.later(this.nameFromFirst(thread, live, message));
     return { kind: "sent" };
   }
 
@@ -1433,10 +1436,12 @@ export class Threads {
    * fresh session that may use no tools (each permission ask is refused),
    * closed once it answers. Resolves with the answer's text.
    */
-  async askOnce(text: string, timeoutMs = 180_000): Promise<string> {
+  async askOnce(text: string, timeoutMs = 180_000, bare = false): Promise<string> {
     const thread = `ask-${randomBytes(6).toString("hex")}`;
     const turn = randomBytes(6).toString("hex");
-    const spec = await this.spec(thread, this.d.defaultAgent(), null);
+    const full = await this.spec(thread, this.d.defaultAgent(), null);
+    // Bare: none of the agent's tools nor Anur's, so it answers from the prompt alone.
+    const spec = bare ? { ...full, tools: [], mcp: null } : full;
     return new Promise((resolve, reject) => {
       let out = "";
       const finish = () => {
@@ -3813,6 +3818,26 @@ export class Threads {
     if (!live) return { error: "This thread isn't open in Anur right now." };
     const title = readThreadName((args as { title?: unknown } | null)?.title);
     if (!title) return { error: "Give the thread a name of two to five words." };
+    return this.nameThread(thread, live, title);
+  }
+
+  /**
+   * A new chat named from the person's first message, beside its reply: the
+   * agent naming it cost every first reply a round trip, ~1.7 s (2026-12-06).
+   */
+  private async nameFromFirst(thread: string, live: Live, message: string): Promise<void> {
+    const lines = await this.linesOf(live.doc, thread);
+    if (lines.some((l) => l.kind === "renamed" || (l.kind === "turn" && l.event === "end"))) return;
+    const reply = await this.askOnce(
+      `Name this chat in two to five words for what it is about, such as "Pricing per flat". Answer with the name only.\n\nThe person's first message:\n${message.slice(0, 2000)}`,
+      60_000,
+      true,
+    ).catch(() => null);
+    const title = readThreadName(reply?.split("\n")[0]?.replace(/^["'*\s]+|["'*.\s]+$/g, ""));
+    if (title) await this.nameThread(thread, live, title);
+  }
+
+  private async nameThread(thread: string, live: Live, title: string): Promise<ToolAnswer> {
     const lines = await this.linesOf(live.doc, thread);
     if (lines.some((l) => l.kind === "renamed"))
       return { text: "This thread already has a name; it's kept." };
