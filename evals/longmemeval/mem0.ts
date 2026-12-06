@@ -62,12 +62,16 @@ export async function ingest(
   let saving = Promise.resolve();
   const save = () => (saving = saving.then(() => writeFile(file, JSON.stringify(done))));
   let next = 0;
+  // Mem0's monthly limit refuses every add after it: stop at once, store nothing more.
+  const stop: { why: string | null } = { why: null };
   const one = async (q: Instance) => {
     const entry = (done[q.question_id] ??= {
       user: `longmemeval_${q.question_id}_${RUN}`,
       done: [],
       failed: 0,
     });
+    // Pairs refused before are tried again.
+    entry.failed = 0;
     const seen = new Set(entry.done);
     const sessions = q.haystack_sessions
       .map((turns, i) => ({ turns, date: q.haystack_dates[i] ?? "" }))
@@ -75,6 +79,7 @@ export async function ingest(
     for (const [s, session] of sessions.entries())
       for (const [p, messages] of pairs(session.turns).entries()) {
         const key = `s${String(s)}_p${String(p)}`;
+        if (stop.why) return;
         if (seen.has(key)) continue;
         if (messages.some((x) => !x.content.trim())) {
           entry.done.push(key);
@@ -83,7 +88,11 @@ export async function ingest(
         try {
           await m.addMessages(entry.user, messages, unixOf(session.date) ?? undefined);
           entry.done.push(key);
-        } catch {
+        } catch (e) {
+          if (/\b429\b|limit reached/i.test(String(e))) {
+            stop.why ??= String(e);
+            return;
+          }
           entry.failed++;
         }
         // After every pair: a stopped run never stores one twice.
@@ -100,6 +109,7 @@ export async function ingest(
     }),
   );
   await saving;
+  if (stop.why) throw new Error(`Mem0 refused to store more: ${stop.why.slice(0, 300)}`);
   return done;
 }
 

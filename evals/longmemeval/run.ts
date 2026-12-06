@@ -174,8 +174,12 @@ async function ask(q: Instance, way: Way): Promise<Omit<Result, "label" | "check
     }
   }
   if (way === "mem0" || way === "mem0-published") {
-    const user = stored[q.question_id]?.user;
-    if (!user) throw new Error(`${q.question_id} isn't stored in Mem0.`);
+    const entry = stored[q.question_id];
+    if (!entry) throw new Error(`${q.question_id} isn't stored in Mem0.`);
+    // Answering from part of a history would score Mem0 on what it never got.
+    if (entry.failed > 0)
+      throw new Error(`${q.question_id}: ${String(entry.failed)} pairs weren't stored in Mem0.`);
+    const user = entry.user;
     // One search a question, shared by both prompts.
     let found = retrieved.get(q.question_id);
     if (!found) {
