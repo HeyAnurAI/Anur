@@ -33,6 +33,26 @@ describe("Context: how a run starts", () => {
       "/plan",
     );
   });
+
+  it("carries a note added to a command into its prompt and its chat (31.20)", () => {
+    const plan = runStart({
+      kind: "plan",
+      box: "Launch week",
+      note: "/plan\nOnly the paid channels",
+      host: "map",
+    });
+    expect(plan.prompt).toContain("The person adds: Only the paid channels");
+    expect(plan.prompt).not.toContain("adds: /plan");
+    expect(plan.shown).toBe("/plan\nOnly the paid channels");
+    const build = runStart({
+      kind: "build",
+      box: "Launch week",
+      note: "Only LinkedIn",
+      host: "map",
+    });
+    expect(build.shown).toBe("Execute: Only LinkedIn");
+    expect(build.prompt).toContain("Only LinkedIn");
+  });
 });
 
 // AGENTS.md, the first rule: "never less able". Policy may ask the person; it never refuses.
