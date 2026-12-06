@@ -29,6 +29,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { FORMAT_VERSION, PreviewPart, docsBefore, readAnurLink } from "@anur/core";
 import { runsThreads, type AgentId } from "../shared/agents.ts";
+import { TEMPLATE_FOLDER, TEMPLATES_MAX } from "../shared/templates.ts";
 import type { SessionOption } from "../agent/protocol.ts";
 import {
   BrowserWindow,
@@ -2107,10 +2108,24 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder) return { matches: [], truncated: false, skipped: 0 };
     return searchFolder(folder, query);
   },
-  "doc:create": async ({ path: requested }, { webContentsId }) => {
+  "templates:read": async (_request, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder) return { docs: [] };
+    const paths = folder.docs
+      .filter((d) => d.startsWith(TEMPLATE_FOLDER) && d.toLowerCase().endsWith(".md"))
+      .slice(0, TEMPLATES_MAX);
+    const docs = await Promise.all(
+      paths.map(async (p) => {
+        const text = await readFile(path.join(folder.path, p), "utf8").catch(() => null);
+        return text === null ? null : { path: p, text: text.slice(0, 20_000) };
+      }),
+    );
+    return { docs: docs.filter((d) => d !== null) };
+  },
+  "doc:create": async ({ path: requested, body }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder) return { kind: "failed", reason: "No folder is open." };
-    const made = await createDoc(folder, requested, await createdBy(folder.path));
+    const made = await createDoc(folder, requested, await createdBy(folder.path), body);
     if (made.kind === "failed") return made;
     const madeText = await readFile(path.join(folder.path, made.path), "utf8").catch(() => null);
     if (madeText !== null) threadsFor(folder)?.ownWrite(made.path, madeText);

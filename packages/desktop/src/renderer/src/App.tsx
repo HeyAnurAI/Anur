@@ -103,7 +103,15 @@ import {
 import { TabBar } from "./regions/TabBar.tsx";
 import { Tour } from "./regions/Tour.tsx";
 import { type Asked, FirstQuestion } from "./regions/FirstQuestion.tsx";
-import { mapName, UNNAMED } from "./layout/first-question.ts";
+import {
+  type MapTemplate,
+  mapName,
+  TEMPLATE_FOLDER,
+  teamTemplate,
+  templateBody,
+  UNNAMED,
+  withTemplate,
+} from "./layout/first-question.ts";
 import { welcomeDone, welcomeWaits } from "./layout/welcome.ts";
 import { loadDraft, saveDraft, saveOpenThread } from "./regions/think-memory.ts";
 import { TOUR, TOUR_NEEDS_MAP } from "./layout/tour.ts";
@@ -842,6 +850,27 @@ export function App() {
   );
   /** The first question's map, until its thread starts. */
   const [askFirst, setAskFirst] = useState<(Asked & { path: string }) | null>(null);
+  /** The team's own templates, from docs in `templates/` (35.1), read again as they change. */
+  const [teamTemplates, setTeamTemplates] = useState<MapTemplate[]>([]);
+  const templateDocs = (folder?.docs ?? [])
+    .filter((d) => d.startsWith(TEMPLATE_FOLDER) && d.toLowerCase().endsWith(".md"))
+    .join("\n");
+  useEffect(() => {
+    if (!templateDocs) {
+      setTeamTemplates([]);
+      return;
+    }
+    let current = true;
+    void anur.call("templates:read", {}).then((r) => {
+      if (!current) return;
+      setTeamTemplates(
+        r.docs.map((d) => teamTemplate(d.path, d.text)).filter((t): t is MapTemplate => t !== null),
+      );
+    });
+    return () => {
+      current = false;
+    };
+  }, [templateDocs]);
   /** A new tab, as + and ⌘T make one. */
   const addTabNow = useRef<() => void>(() => undefined);
   /** The section panel's switch, which a blank tab has its own of. */
@@ -851,6 +880,8 @@ export function App() {
       if (!folder) return "No folder is open.";
       const r = await anur.call("doc:create", {
         path: newDocPath(folder.docs, null, UNNAMED),
+        // A template's boxes, as the map's first sections (35.1).
+        ...(asked.template ? { body: templateBody(asked.template) } : {}),
       });
       if (r.kind !== "created") return r.reason;
       setFolder(r.folder);
@@ -1525,14 +1556,14 @@ export function App() {
     if (!askFirst || !sections || doc?.path !== askFirst.path) return;
     const root = sections.sections[0];
     if (!root) return;
-    const { path, question, agent, options } = askFirst;
+    const { path, question, agent, options, template } = askFirst;
     setAskFirst(null);
     void anur
       .call("thread:start", {
         path,
         text: docText(),
         section: { index: root.index, path: root.path },
-        message: question,
+        message: withTemplate(question, template),
         agent,
         options: options.map((o) => ({ id: o.id, value: o.current })),
       })
@@ -2139,6 +2170,7 @@ export function App() {
               key={blankKey}
               draftKey={`blank:${blankKey}`}
               first={welcome}
+              teamTemplates={teamTemplates}
               onByHand={mapByHand}
               onAsk={askQuestion}
             />

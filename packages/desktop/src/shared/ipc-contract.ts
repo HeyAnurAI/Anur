@@ -1102,9 +1102,21 @@ export const ipcContract = {
       skipped: z.int(),
     }),
   },
-  /** Make a new doc at a Markdown path in the folder, with its title as its first line (2.26). */
+  /** The team's template docs (35.1): each `templates/*.md` in the folder, read, never opened. */
+  "templates:read": {
+    request: z.object({}).strict(),
+    response: z.object({
+      docs: z.array(z.object({ path: z.string(), text: z.string() })),
+    }),
+  },
+  /**
+   * Make a new doc at a Markdown path in the folder, with its title as its first line (2.26),
+   * and the sections a template starts it with under it (35.1).
+   */
   "doc:create": {
-    request: z.object({ path: z.string().max(1024) }).strict(),
+    request: z
+      .object({ path: z.string().max(1024), body: z.string().max(20_000).optional() })
+      .strict(),
     response: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("created"), path: z.string(), folder: FolderState }),
       z.object({ kind: z.literal("failed"), reason: z.string() }),

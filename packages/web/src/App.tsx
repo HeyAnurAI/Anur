@@ -514,12 +514,13 @@ export function App({ session }: { session: Session }) {
               onByHand={() => {
                 session.byHand();
               }}
-              onAsk={({ question, agent, options }) =>
+              onAsk={({ question, agent, options, template }) =>
                 Promise.resolve(
                   session.ask(
                     question,
                     agent,
                     options.map((o) => ({ id: o.id, value: o.current })),
+                    template,
                   ),
                 )
               }

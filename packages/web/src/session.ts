@@ -37,8 +37,11 @@ import {
   markdownSupport,
   pageUpdates,
   questionName,
+  templateBody,
   UNNAMED,
+  withTemplate,
   type InkStroke,
+  type MapTemplate,
   type SessionOption,
   type ThreadView,
 } from "./shared.ts";
@@ -858,8 +861,16 @@ export function createSession(
       message: string,
       agent: string,
       options?: readonly { id: string; value: string }[],
+      /** The template picked under the box (35.1): the map starts with its boxes. */
+      template: MapTemplate | null = null,
     ): string | null {
-      const made = newThread(TITLE_ID, { shown: message, prompt: message }, { agent }, options);
+      if (template && !view) start(`# ${UNNAMED}\n\n${templateBody(template)}`);
+      const made = newThread(
+        TITLE_ID,
+        { shown: message, prompt: withTemplate(message, template) },
+        { agent },
+        options,
+      );
       if (typeof made === "string") return made;
       track("thread.started", { purpose: "ask" });
       return null;
