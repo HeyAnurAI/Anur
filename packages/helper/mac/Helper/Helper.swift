@@ -199,13 +199,18 @@ final class Helper {
 
   private func status() { onStatus(Status(pages: pageCount, agent: lastAgent)) }
 
-  private func readAgent(_ done: @escaping ([String: Any]) -> Void) {
+  /// The agent chats run on, and every agent Anur supports with it (34.1).
+  private func readAgent(_ done: @escaping ([String: Any], [[String: Any]]) -> Void) {
     agent.info { [weak self] info in
       guard let self else { return }
       let state = info["state"] as? String
       self.lastAgent = state == "ready" ? "\(info["name"] as? String ?? "Agent") connected" : state
       self.status()
-      done(info)
+      let shared = self.shared
+      work.async {
+        let others = otherAgents(shared, running: info["id"] as? String ?? "")
+        DispatchQueue.main.async { done(info, [info] + others) }
+      }
     }
   }
 
@@ -312,8 +317,8 @@ final class Helper {
       switch message {
       case .ask(let a): ask(a)
       case .stop(let turn): mine[turn]?()
-      case .checkAgent: self.readAgent { send(["type": "agent", "agent": $0]) }
-      case .signIn: self.agent.signIn { self.readAgent { send(["type": "agent", "agent": $0]) } }
+      case .checkAgent: self.readAgent { send(["type": "agent", "agent": $0, "agents": $1]) }
+      case .signIn: self.agent.signIn { self.readAgent { send(["type": "agent", "agent": $0, "agents": $1]) } }
       case .toolResult(let call, let ok, let text): waiting[call]?(ok, text)
       }
     }
@@ -325,8 +330,10 @@ final class Helper {
     page.onOpen = { [weak self, weak page] in
       guard let self, let page else { return }
       self.status()
-      self.readAgent { agent in
-        page.send(["type": "ready", "token": self.token, "version": self.shared.protocolVersion, "agent": agent])
+      self.readAgent { agent, agents in
+        var ready: [String: Any] = ["type": "ready", "token": self.token, "version": self.shared.protocolVersion, "agent": agent, "agents": agents]
+        if let app = APP_VERSION { ready["app"] = app }
+        page.send(ready)
       }
     }
   }

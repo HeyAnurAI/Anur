@@ -1,13 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { AgentInfo } from "@anur/helper/protocol";
+import { MIN_CONNECT, type AgentInfo } from "@anur/helper/protocol";
 import { stepFor } from "./Connect.tsx";
-import { codeIn, supported, type Link } from "./connection.ts";
+import { codeIn, linkOf, supported, type Link } from "./connection.ts";
 
-const agent = (state: AgentInfo["state"]): Link => ({
-  kind: "on",
-  agent: { id: "kiro", name: "Kiro", state, install: "https://example.com/kiro" },
-});
+const agent = (state: AgentInfo["state"]): Link => {
+  const kiro = { id: "kiro", name: "Kiro", state, install: "https://example.com/kiro" };
+  return { kind: "on", agent: kiro, agents: [kiro], app: "0.4.2" };
+};
 const none = { download: () => undefined, signIn: () => undefined };
 const words = (link: Link, downloaded = false) => {
   const step = stepFor(link, downloaded, none);
@@ -54,6 +54,10 @@ describe("connecting your agent", () => {
     expect(words({ kind: "away" })?.act).toBe("Open Anur Connect");
     expect(words({ kind: "expired" })?.act).toBe("Open Anur Connect");
     expect(words({ kind: "old" })?.act).toBe("Update Anur Connect");
+    // Below the minimum, it names both versions (34.1).
+    expect(words({ kind: "old", need: "0.5.0", have: "0.4.2" })?.why).toMatch(
+      /needs Anur Connect 0\.5\.0 or newer\.\s+You have 0\.4\.2\./,
+    );
     expect(words({ kind: "blocked" })?.act).toBe("Reload");
     expect(words({ kind: "unsupported" })?.act).toBeNull();
   });
@@ -82,5 +86,49 @@ describe("where the agent can connect from", () => {
     ).toBe(true);
     expect(supported({ platform: "MacIntel", userAgent: safari })).toBe(false);
     expect(supported({ platform: "Win32", userAgent: chrome })).toBe(false);
+  });
+});
+
+describe("what Connect's ready means for the page (34.1)", () => {
+  const claude = {
+    id: "claude-code",
+    name: "Claude Code",
+    state: "ready" as const,
+    install: "https://x",
+  };
+  const kiro = {
+    id: "kiro",
+    name: "Kiro",
+    state: "ready" as const,
+    install: "https://y",
+    version: "3.8.2",
+  };
+  const ready = (over: object) => ({
+    type: "ready" as const,
+    token: "t",
+    version: 3,
+    agent: claude,
+    ...over,
+  });
+
+  it("lists every agent Connect found", () => {
+    expect(linkOf(ready({ agents: [claude, kiro], app: "0.4.2" }))).toEqual({
+      kind: "on",
+      agent: claude,
+      agents: [claude, kiro],
+      app: "0.4.2",
+    });
+  });
+
+  it("reads an older Connect's one agent as the list", () => {
+    expect(linkOf(ready({}))).toMatchObject({ kind: "on", agents: [claude], app: null });
+  });
+
+  it("is too old below the minimum, saying which it needs and has", () => {
+    expect(linkOf(ready({ app: "0.4.1" }))).toEqual({
+      kind: "old",
+      need: MIN_CONNECT,
+      have: "0.4.1",
+    });
   });
 });

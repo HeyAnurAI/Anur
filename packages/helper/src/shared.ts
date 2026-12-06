@@ -3,6 +3,7 @@
  * the protocol have one source: `node scripts/shared.ts` writes it as JSON.
  */
 import { z } from "zod";
+import { KIRO_MIN } from "../../desktop/src/shared/agents.ts";
 import { CODE_MS, DEFAULT_PORT, PROTOCOL_VERSION, SUBPROTOCOL, TOOLS } from "./protocol.ts";
 
 export const SYSTEM = `You are working in one thread of Anur's web map, as the person's own Claude Code, with all their tools and connectors. The person is thinking something through on one mind map, and you think it through with them, on the map, and do what they ask, as you would in Claude Code. A thread is one direction on one box: you don't see the other threads' chats, only the map.
@@ -27,6 +28,12 @@ export const AGENT = {
   install: "https://claude.com/product/claude-code",
 };
 
+/** Every agent Anur supports, as Connect looks for them on the Mac (34.1). */
+export const AGENTS = [
+  AGENT,
+  { id: "kiro", name: "Kiro", install: "https://kiro.dev/cli/", min: KIRO_MIN },
+];
+
 export function shared() {
   return {
     subprotocol: SUBPROTOCOL,
@@ -35,6 +42,7 @@ export function shared() {
     codeMs: CODE_MS,
     system: SYSTEM,
     agent: AGENT,
+    agents: AGENTS,
     server: "map",
     tools: Object.entries(TOOLS).map(([name, { description, input }]) => ({
       name,
