@@ -7,7 +7,7 @@ import {
   realpathSync,
 } from "node:fs";
 import path from "node:path";
-import { asClaudeCall, decide, type HookConfig } from "./hook-rules.ts";
+import { asClaudeCall, decide, redirected, type HookConfig } from "./hook-rules.ts";
 
 /**
  * Anur's hook program. Claude Code runs it for SessionStart and before every
@@ -16,8 +16,9 @@ import { asClaudeCall, decide, type HookConfig } from "./hook-rules.ts";
  *
  * It logs every call, so the agent host can check that each completed tool
  * call passed through it (3.2), and refuses what `hook-rules.ts` refuses.
- * When it sends the agent to a doc's working copy, it makes that copy first,
- * from the doc as it is on disk (3.6).
+ * A read or edit of a doc runs on the thread's working copy instead, made
+ * first from the doc as it is on disk (3.6): Claude Code's call is pointed
+ * there, and Kiro, which can't be, is told to use that path.
  */
 
 type HookInput = {
@@ -106,11 +107,14 @@ function main(): void {
     config,
     resolveReal,
   );
+  // Claude Code's call on a doc is pointed at the working copy; anything else decided is refused.
+  const redirect = decision?.copy && !kiro ? decision.copy.to : null;
   log({
     event: "tool",
     toolUse: input.tool_use_id ?? null,
     tool: input.tool_name,
-    refused: decision?.reason ?? null,
+    refused: redirect ? null : (decision?.reason ?? null),
+    ...(redirect ? { redirected: redirect } : {}),
   });
   if (decision?.copy && !existsSync(decision.copy.to)) {
     mkdirSync(path.dirname(decision.copy.to), { recursive: true });
@@ -122,6 +126,18 @@ function main(): void {
     // Kiro blocks a call on exit code 2 and hands stderr to the agent.
     process.stderr.write(`${decision.reason}\n`);
     process.exit(2);
+  }
+  if (redirect) {
+    // No decision of its own: the person's mode decides, on the working copy's path.
+    process.stdout.write(
+      JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          updatedInput: redirected(input.tool_input ?? {}, redirect),
+        },
+      }),
+    );
+    return;
   }
   if (decision) {
     process.stdout.write(

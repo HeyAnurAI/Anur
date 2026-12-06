@@ -43,22 +43,31 @@ const notify = (sessionId: string, update: object) => {
   write({ method: "session/update", params: { sessionId, update } });
 };
 
-/** Run a command hook as Claude Code does: the event as JSON on stdin; a deny on stdout refuses. */
-function runHook(hook: Hook, input: object): string | null {
+/** What a hook said: a refusal, or the tool's input rewritten, as Claude Code reads its answer. */
+type HookSaid = { refused: string | null; input: Record<string, unknown> | null };
+
+/** Run a command hook as Claude Code does: the event as JSON on stdin; a deny refuses, updatedInput rewrites. */
+function runHook(hook: Hook, input: object): HookSaid {
   const r = spawnSync(hook.command, hook.args ?? [], {
     input: JSON.stringify(input),
     encoding: "utf8",
   });
-  if (r.status === 2) return "the hook failed";
+  if (r.status === 2) return { refused: "the hook failed", input: null };
   try {
     const out = JSON.parse(r.stdout || "{}") as {
-      hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
+      hookSpecificOutput?: {
+        permissionDecision?: string;
+        permissionDecisionReason?: string;
+        updatedInput?: Record<string, unknown>;
+      };
     };
-    return out.hookSpecificOutput?.permissionDecision === "deny"
-      ? (out.hookSpecificOutput.permissionDecisionReason ?? "denied")
-      : null;
+    const o = out.hookSpecificOutput;
+    return {
+      refused: o?.permissionDecision === "deny" ? (o.permissionDecisionReason ?? "denied") : null,
+      input: o?.updatedInput ?? null,
+    };
   } catch {
-    return null;
+    return { refused: null, input: null };
   }
 }
 
@@ -187,17 +196,19 @@ function handle(m: Rpc): void {
       let said = "I had nothing to edit.";
       if (copy) {
         const toolUse = `toolu_fake_${String(++n)}`;
-        const refused = s.pre
-          .map((hook) =>
-            runHook(hook, {
-              hook_event_name: "PreToolUse",
-              session_id: sessionId,
-              tool_name: "Edit",
-              tool_input: { file_path: copy },
-              tool_use_id: toolUse,
-            }),
-          )
-          .find((r) => r !== null);
+        const answers = s.pre.map((hook) =>
+          runHook(hook, {
+            hook_event_name: "PreToolUse",
+            session_id: sessionId,
+            tool_name: "Edit",
+            tool_input: { file_path: copy },
+            tool_use_id: toolUse,
+          }),
+        );
+        const refused = answers.find((x) => x.refused !== null)?.refused ?? null;
+        // A path rewritten by the hook is where the edit runs, as in Claude Code.
+        const rewritten = answers.find((x) => x.input !== null)?.input?.file_path;
+        const target = typeof rewritten === "string" ? rewritten : copy;
         notify(sessionId, {
           sessionUpdate: "tool_call",
           toolCallId: toolUse,
@@ -213,7 +224,7 @@ function handle(m: Rpc): void {
           });
           said = `Refused: ${refused}`;
         } else {
-          writeFileSync(copy, readFileSync(copy, "utf8").replace(from, to));
+          writeFileSync(target, readFileSync(target, "utf8").replace(from, to));
           notify(sessionId, {
             sessionUpdate: "tool_call_update",
             toolCallId: toolUse,
