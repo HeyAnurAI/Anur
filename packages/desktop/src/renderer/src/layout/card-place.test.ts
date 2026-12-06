@@ -42,6 +42,19 @@ describe("where a box's hover card opens", () => {
     expect(p.y).toBe(500 - 12 - 240);
   });
 
+  it("clears the box's own Execute · Done bar, beside it on the same empty side", () => {
+    // A leaf task on the left: its bar opens 30px past its left end, where the card would go.
+    const bar = r(500 - 30 - 150, 300, 150, 34);
+    const p = cardPlace({ ...map, box: r(500, 300), side: -1, others: [r(700, 300), bar] });
+    const card = r(p.x, p.y, map.w, map.h);
+    expect(
+      card.right <= bar.left ||
+        card.left >= bar.right ||
+        card.top >= bar.bottom ||
+        card.bottom <= bar.top,
+    ).toBe(true);
+  });
+
   it("covers the fewest boxes when every place covers some", () => {
     const crowd = [r(200, 300), r(60, 360), r(60, 200), r(60, 120)];
     const p = cardPlace({ ...map, box: r(60, 300), side: -1, others: crowd });

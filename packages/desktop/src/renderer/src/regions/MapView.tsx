@@ -52,7 +52,7 @@ import { MapPopover } from "./MapPopover.tsx";
 import { waitsOn } from "../layout/run-waits.ts";
 import { checkState } from "../layout/check-state.ts";
 import { sourceLabel } from "../layout/check-fixes.ts";
-import { cardPlace } from "../layout/card-place.ts";
+import { cardPlace, type Rect } from "../layout/card-place.ts";
 import { MapCard } from "./MapCard.tsx";
 import { KINDS, kindOf } from "../layout/map-kinds.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
@@ -692,6 +692,8 @@ export function MapView({
   /** The box under the pointer, after a moment: its section's text shows beside it. */
   /** What the pointer rests on: a section, "s:<index>", or an option, "o:<id>". */
   const [peek, setPeek] = useState<string | null>(null);
+  /** The pop-ups last seen on the box whose card is open, on screen. */
+  const ownPops = useRef<{ key: string | null; rects: Rect[] }>({ key: null, rects: [] });
   const peekTimer = useRef(0);
   const peekWant = useRef<string | null>(null);
   const peekClose = useRef(0);
@@ -2426,10 +2428,30 @@ export function MapView({
       right: (x.x + x.w / 2) * v.z + v.x,
       bottom: (x.y + x.h / 2) * v.z + v.y,
     });
+    // And the box's own pop-ups (Execute · Done, Keep · Drop): they take the same empty
+    // side the card would, so the card clears them as it clears a box. They show only
+    // while the box is hovered, so what was seen is kept for this card, and the card
+    // doesn't jump back over them once the pointer moves onto it.
+    const seen = r
+      ? [
+          ...(host.current?.querySelectorAll<HTMLElement>(
+            `[data-peek="${CSS.escape(peek ?? "")}"] > .map-pop`,
+          ) ?? []),
+        ]
+          .map((el) => el.getBoundingClientRect())
+          .filter((p) => p.width > 0)
+          .map((p) => ({
+            left: p.left - r.left,
+            top: p.top - r.top,
+            right: p.right - r.left,
+            bottom: p.bottom - r.top,
+          }))
+      : [];
+    if (seen.length || ownPops.current.key !== peek) ownPops.current = { key: peek, rects: seen };
     return cardPlace({
       box: onScreen(b),
       side: b.side === -1 ? -1 : b.side === 0 ? 0 : 1,
-      others: boxes.filter((x) => x.id !== b.id).map(onScreen),
+      others: [...boxes.filter((x) => x.id !== b.id).map(onScreen), ...ownPops.current.rects],
       width: r?.width ?? 1200,
       height: r?.height ?? 800,
       w: PEEK_W,
