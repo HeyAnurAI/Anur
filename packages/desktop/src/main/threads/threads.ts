@@ -104,6 +104,7 @@ import {
   untilPassed,
   type CommittedEntry,
 } from "@anur/core";
+import { withNoteLinks } from "./note-links.ts";
 import { type Located, indexIn, reachOf, appliesTo, goneFrom, canonIn } from "./scope.ts";
 import { type KeptFinding, markDisputes } from "./findings.ts";
 import {
@@ -1567,9 +1568,10 @@ export class Threads {
    * onto that doc as it is now, with the thread's preview, and becomes the
    * thread's new preview of it.
    */
-  private async mergeCopies(thread: string, live: Live): Promise<void> {
+  private async mergeCopies(thread: string, live: Live, linked = false): Promise<void> {
     const dir = this.copiesOf(thread);
     const files = await listFiles(dir);
+    const madeBefore = new Set(live.created?.keys() ?? []);
     for (const rel of files) {
       const copy = await readFile(path.join(dir, rel), "utf8").catch(() => null);
       if (copy === null || !rel.toLowerCase().endsWith(".md")) continue;
@@ -1638,6 +1640,27 @@ export class Threads {
       // them itself, as the only writer of an open doc's file; here, the rest.
       if (this.editsLand(thread) && !this.d.isOpen?.(rel)) await this.applyToFile(rel, thread);
     }
+    // Notes made this turn are linked from the thread's section by Anur (33.8), as part of
+    // its edit of the doc, which lands or waits by the mode as any edit does.
+    const madeNow = [...(live.created?.keys() ?? [])].filter((r) => !madeBefore.has(r));
+    if (!linked && madeNow.length > 0 && (await this.linkNotes(thread, live, madeNow)))
+      await this.mergeCopies(thread, live, true);
+  }
+
+  /** The thread's working copy of its doc, with links to `notes` in its section; true when it changed. */
+  private async linkNotes(thread: string, live: Live, notes: readonly string[]): Promise<boolean> {
+    const file = path.join(this.copiesOf(thread), live.rel);
+    const text = (await readFile(file, "utf8").catch(() => null)) ?? live.copyStart ?? live.docText;
+    const begun = (await this.linesOf(live.doc, thread)).find((l) => l.kind === "thread");
+    if (begun?.kind !== "thread") return false;
+    const at = await this.d.locate(live.rel, text);
+    const section = at ? at.tree.sections[indexIn(at, begun.section)] : undefined;
+    if (!section || section.index === 0) return false;
+    const next = withNoteLinks(text, section, notes);
+    if (next === text) return false;
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, next);
+    return true;
   }
 
   /**
