@@ -1,6 +1,8 @@
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import {
   DecisionScope,
@@ -115,13 +117,21 @@ export function personSaid(transcript: string | null): { id: string; text: strin
               c.type === "text" && typeof c.text === "string" ? [c.text] : [],
             )
           : [];
-    for (const t of texts)
-      if (
+    const id = typeof o.uuid === "string" ? o.uuid : `line-${String(i)}`;
+    for (const t of texts) {
+      // A slash command's own words, such as "/anur keep it at three": what follows the command is theirs.
+      const args =
+        /^\s*<command-(?:message|name)>[\s\S]*?<command-args>([\s\S]*?)<\/command-args>/.exec(
+          t,
+        )?.[1];
+      if (args?.trim()) out.push({ id, text: args.trim() });
+      else if (
         t.trim() &&
         !/^\s*<(command-|local-command|system-reminder)/.test(t) &&
         !t.startsWith("Caveat:")
       )
-        out.push({ id: typeof o.uuid === "string" ? o.uuid : `line-${String(i)}`, text: t });
+        out.push({ id, text: t });
+    }
   });
   return out;
 }
@@ -154,7 +164,47 @@ async function latestTranscript(cwd: string): Promise<string | null> {
     const s = await stat(path.join(dir, n)).catch(() => null);
     if (s && (!best || s.mtimeMs > best.at)) best = { file: path.join(dir, n), at: s.mtimeMs };
   }
-  return best ? readFile(best.file, "utf8").catch(() => null) : null;
+  return best ? conversationIn(best.file).catch(() => null) : null;
+}
+
+/**
+ * A transcript's conversation, read a line at a time: the person's and the
+ * agent's own text, without tool calls and their results. A long session's
+ * file runs past what fits in one string (838 MB, 2026-12-06), and its
+ * words are a small part of it.
+ */
+export async function conversationIn(file: string): Promise<string> {
+  const kept: string[] = [];
+  const lines = createInterface({ input: createReadStream(file, "utf8"), crlfDelay: Infinity });
+  for await (const line of lines) {
+    if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) continue;
+    let o: Record<string, unknown>;
+    try {
+      o = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const m = o.message as { role?: unknown; content?: unknown } | undefined;
+    if (!m || (m.role !== "user" && m.role !== "assistant")) continue;
+    const content =
+      typeof m.content === "string"
+        ? m.content
+        : Array.isArray(m.content)
+          ? (m.content as { type?: unknown; text?: unknown }[]).filter(
+              (c) => c.type === "text" && typeof c.text === "string",
+            )
+          : [];
+    if (typeof content !== "string" && content.length === 0) continue;
+    kept.push(
+      JSON.stringify({
+        type: o.type,
+        uuid: o.uuid,
+        isMeta: o.isMeta,
+        message: { role: m.role, content },
+      }),
+    );
+  }
+  return kept.join("\n");
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
