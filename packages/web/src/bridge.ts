@@ -2,6 +2,7 @@
  * The web's `window.anur`: the map and the components it shares ask this
  * instead of the desktop's main process.
  */
+import { agentRows, defaultAgentOf } from "./agents-list.ts";
 import { FILE } from "./agent-changes.ts";
 import type { AnurBridge } from "./shared.ts";
 import { readyAgent } from "./connection.ts";
@@ -76,6 +77,7 @@ export function installBridge(
       asked?: boolean;
       plan?: boolean;
       options?: { id: string; value: string }[];
+      agent?: string;
     }) => {
       const made = session.startThread({ ...r, ...r.section });
       return typeof made === "string"
@@ -129,7 +131,10 @@ export function installBridge(
       session.pick(thread, id, value);
       return {};
     },
-    "thread:agent": () => ({}),
+    "thread:agent": ({ thread, agent }: { thread: string; agent: string }) => {
+      session.threadAgent(thread, agent);
+      return {};
+    },
     "thread:permission": ({ request, option }: { request: string; option: string | null }) => {
       session.answer(request, option);
       return {};
@@ -157,27 +162,16 @@ export function installBridge(
     // The agent's edits land, or wait as options: nothing previews.
     "preview:list": () => ({ previews: [] }),
     "features:get": () => ({ links: false, history: false, actions: true }),
-    "agents:list": () => ({
-      agents: [
-        {
-          id: "claude-code",
-          name: readyAgent(session.get().link)?.name ?? "Your agent",
-          on: ready(),
-          ready: ready(),
-          version: null,
-          fix: null,
-          soon: false,
-        },
-      ],
-    }),
+    // The agents Anur Connect can run on this Mac, each switched on or off there (34.5).
+    "agents:list": () => ({ agents: agentRows(session.get().link) }),
     "settings:get": () => ({
       commitAnur: null,
-      defaultAgent: "claude-code",
+      defaultAgent: defaultAgentOf(session.get().link),
       autoApply: true,
       name: "",
     }),
     "agent:status": () => ({ id: "claude-code", connected: null, reason: null, agent: null }),
-    "agent:options": () => ({ options: session.newChoices() }),
+    "agent:options": ({ agent }: { agent: string }) => ({ options: session.newChoices(agent) }),
     "agent:auth": () => ({
       agent: "claude-code",
       auth: { state: "authenticated", account: null, methods: [] },

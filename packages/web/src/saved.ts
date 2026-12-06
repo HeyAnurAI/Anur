@@ -39,6 +39,8 @@ export type Thread = {
   outcome?: Outcome | null;
   ended?: { turn: string; how: "done" | "stopped" | "error" } | null;
   session: string | null;
+  /** The agent it runs on, as Anur Connect names it (34.5); Connect's default when left out. */
+  agent?: string;
   /** The map as this thread's agent last saw it. */
   seen: string | null;
 };

@@ -1,6 +1,13 @@
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { wiredHost } from "./host-wiring.ts";
+import {
+  installKiroHook,
+  kiroDir,
+  kiroHookInstalled,
+  kiroHookLeft,
+  removeKiroHook,
+} from "./kiro-hook.ts";
 import type { ToHost, ToMain } from "./protocol.ts";
 
 /**
@@ -13,16 +20,36 @@ import type { ToHost, ToMain } from "./protocol.ts";
  */
 
 const dir = process.env.ANUR_HOST_DIR ?? import.meta.dirname;
+const userData = process.env.ANUR_USER_DATA ?? path.join(dir, "..");
+// Compiled as one executable (Bun), it runs the adapter and the hook as Bun does.
+const nodeEnv: Record<string, string> = process.versions.bun ? { BUN_BE_BUN: "1" } : {};
+const hook = path.join(dir, "hook.js");
+
+/**
+ * Kiro's guard while Kiro is on in Connect (34.5): Anur for Mac's, when it guards
+ * Kiro already and still works; else Connect's own, through this runtime. Off,
+ * only Connect's own is taken out.
+ */
+async function kiroGuard(on: boolean): Promise<void> {
+  const kiro = kiroDir(userData);
+  const mine = await kiroHookInstalled(kiro, process.execPath, hook, nodeEnv);
+  if (!on) {
+    if (mine) await removeKiroHook();
+    return;
+  }
+  if (mine || (await kiroHookLeft(kiro, process.execPath, false))) return;
+  await installKiroHook(kiro, process.execPath, hook, nodeEnv);
+}
+
 const host = wiredHost(
   (m: ToMain) => {
     process.stdout.write(`${JSON.stringify(m)}\n`);
   },
   {
     dir,
-    // Compiled as one executable (Bun), it runs the adapter and the hook as Bun does.
     node: process.execPath,
-    nodeEnv: process.versions.bun ? { BUN_BE_BUN: "1" } : {},
-    userData: process.env.ANUR_USER_DATA ?? path.join(dir, ".."),
+    nodeEnv,
+    userData,
     ...(process.env.ANUR_APP_EXEC ? { appExec: process.env.ANUR_APP_EXEC } : {}),
     release: process.env.ANUR_RELEASE === "1",
   },
@@ -31,7 +58,14 @@ const host = wiredHost(
 createInterface({ input: process.stdin }).on("line", (line) => {
   if (!line.trim()) return;
   try {
-    host.handle(JSON.parse(line) as ToHost);
+    const m = JSON.parse(line) as ToHost | { type: "kiro-guard"; on: boolean };
+    if (m.type === "kiro-guard") {
+      void kiroGuard(m.on).catch((e: unknown) => {
+        process.stderr.write(`Anur couldn't set Kiro's guard: ${String(e)}\n`);
+      });
+      return;
+    }
+    host.handle(m);
   } catch (e) {
     process.stderr.write(`Anur's agent host couldn't read a message: ${String(e)}\n`);
   }

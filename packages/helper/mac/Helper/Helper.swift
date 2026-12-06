@@ -21,6 +21,8 @@ struct Ask {
   let mode: String
   let model: String?
   let effort: String?
+  /// The agent the chat runs on (34.5); nil from an older page.
+  let agent: String?
 }
 
 private func isUUID(_ v: Any?) -> Bool { (v as? String).flatMap { UUID(uuidString: $0) } != nil }
@@ -59,7 +61,9 @@ enum ToHelper {
         let mode = j["mode"] as? String, MODES.contains(mode),
         j["model"] is NSNull || (j["model"] as? String).map({ $0.range(of: "^[A-Za-z0-9.\\[\\]-]{1,60}$", options: .regularExpression) != nil }) == true,
         // Left out by a page from before effort; null for the person's own.
-        j["effort"] == nil || j["effort"] is NSNull || (j["effort"] as? String).map({ $0.range(of: "^[a-z]{1,20}$", options: .regularExpression) != nil }) == true
+        j["effort"] == nil || j["effort"] is NSNull || (j["effort"] as? String).map({ $0.range(of: "^[a-z]{1,20}$", options: .regularExpression) != nil }) == true,
+        // Left out by a page from before agents (34.5).
+        j["agent"] == nil || (j["agent"] as? String).map({ $0.range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil }) == true
       else { return nil }
       let history = said.compactMap { h -> (String, String)? in
         guard let who = h["who"] as? String, who == "person" || who == "agent", let t = text(h["text"], max: 20_000) else { return nil }
@@ -69,7 +73,7 @@ enum ToHelper {
       return .ask(Ask(
         turn: j["turn"] as! String, message: message, map: map, changed: changed, selected: selected,
         about: about, session: j["session"] as? String, history: history.map { (who: $0.0, text: $0.1) },
-        mode: mode, model: j["model"] as? String, effort: j["effort"] as? String))
+        mode: mode, model: j["model"] as? String, effort: j["effort"] as? String, agent: j["agent"] as? String))
     case "stop":
       return isUUID(j["turn"]) ? .stop(j["turn"] as! String) : nil
     case "check-agent":
@@ -167,6 +171,8 @@ final class Helper {
     agent = ClaudeCode(dir: dir, model: model, shared: shared)
     host = HostAgent(dir: dir, shared: shared)
     switches = AgentSwitches(dir, first: shared.agent["id"] ?? "claude-code")
+    // Kiro's guard back in place if Kiro was left on (34.5).
+    if switches.on.contains("kiro") { host.guardKiro(true) }
     pairing = Pairing(token: token, origin: origin, subprotocol: shared.subprotocol, codeMs: shared.codeMs)
     sessions = OwnSessions(dir)
     tools = try ToolServer()
@@ -226,8 +232,8 @@ final class Helper {
 
   private func status() { onStatus(Status(pages: pageCount, agent: lastAgent)) }
 
-  /// The agents Connect can run chats on now: Claude Code, until 34.5 brings Kiro.
-  private var runnable: [String] { [shared.agent["id"] ?? "claude-code"] }
+  /// The agents Connect can run chats on, through the Mac app's agent host (34.11, 34.5).
+  private let runnable = ["claude-code", "kiro"]
 
   /// The agents as the page lists them: every one, and the one new chats start on.
   private func agentMessage(_ agent: [String: Any], _ agents: [[String: Any]]) -> [String: Any] {
@@ -327,8 +333,10 @@ final class Helper {
       }
       func attempt(_ resume: String?, _ then: @escaping (TurnEnd) -> Void) {
         // Through the Mac app's agent host (34.11): the agent names its session, kept as Connect's own.
+        // The chat's own agent when it's on; else the one new chats start on (34.5).
+        let runOn = a.agent.flatMap { self.switches.on.contains($0) ? $0 : nil } ?? self.switches.start
         host.turn(
-          agent: shared.agent["id"] ?? "claude-code", thread: resume ?? UUID().uuidString.lowercased(),
+          agent: runOn, thread: resume ?? UUID().uuidString.lowercased(),
           prompt: promptFor(a, fresh: resume == nil), resume: resume, mode: a.mode, model: a.model ?? agent.model, effort: a.effort,
           mcpURL: "http://127.0.0.1:\(tools.port)/mcp", token: token, running: handle, ask: run,
           onSession: { session, resumed in
@@ -370,6 +378,8 @@ final class Helper {
       case .setAgent(let id, let on):
         // Only an agent Connect can run chats on is switched; the others wait for it (34.5).
         if self.runnable.contains(id) { self.switches.set(id, on) }
+        // Kiro runs a chat only with Anur's guard in its hooks: kept while it's on.
+        if id == "kiro" { self.host.guardKiro(self.switches.on.contains("kiro")) }
         self.readAgent { send(self.agentMessage($0, $1)) }
       case .setDefault(let id):
         if self.runnable.contains(id) { self.switches.setDefault(id) }
