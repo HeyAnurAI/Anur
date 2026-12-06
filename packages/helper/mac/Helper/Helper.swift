@@ -36,7 +36,7 @@ private func boxPath(_ v: Any?) -> [String]?? {
 }
 
 enum ToHelper {
-  case ask(Ask), stop(String), checkAgent, signIn, toolResult(call: String, ok: Bool, text: String)
+  case ask(Ask), stop(String), checkAgent, signIn, update, toolResult(call: String, ok: Bool, text: String)
 
   /// The page's message, checked as the TypeScript protocol says; nil if it's not one.
   static func read(_ raw: String) -> ToHelper? {
@@ -71,6 +71,8 @@ enum ToHelper {
       return .checkAgent
     case "sign-in":
       return .signIn
+    case "update":
+      return .update
     case "tool-result":
       guard isUUID(j["call"]), let ok = j["ok"] as? Bool, let t = text(j["text"], max: MAP_MAX + 2_000) else { return nil }
       return .toolResult(call: j["call"] as! String, ok: ok, text: t)
@@ -132,6 +134,10 @@ final class Helper {
   /// Turns running, each by the token its agent holds.
   private var running: [String: (session: String?, run: (String, [String: Any], @escaping (Bool, String) -> Void) -> Void, stop: () -> Void)] = [:]
   var onStatus: (Status) -> Void = { _ in }
+  /// Updates Anur Connect now, telling each step (34.2); nil where it can't, as run from the repo.
+  var update: ((@escaping (UpdatePhase, String?) -> Void) -> Void)?
+  /// Whether `update` can replace this app, as the page's ready says.
+  var canUpdate: () -> Bool = { false }
 
   init(shared: Shared, origin: String, dir: URL, model: String?) throws {
     self.shared = shared
@@ -319,6 +325,13 @@ final class Helper {
       case .stop(let turn): mine[turn]?()
       case .checkAgent: self.readAgent { send(["type": "agent", "agent": $0, "agents": $1]) }
       case .signIn: self.agent.signIn { self.readAgent { send(["type": "agent", "agent": $0, "agents": $1]) } }
+      case .update:
+        let tell: (UpdatePhase, String?) -> Void = { phase, version in
+          var m: [String: Any] = ["type": "update", "phase": phase.rawValue]
+          if let version { m["version"] = version }
+          send(m)
+        }
+        if let update = self.update { update(tell) } else { tell(.unsupported, nil) }
       case .toolResult(let call, let ok, let text): waiting[call]?(ok, text)
       }
     }
@@ -333,6 +346,7 @@ final class Helper {
       self.readAgent { agent, agents in
         var ready: [String: Any] = ["type": "ready", "token": self.token, "version": self.shared.protocolVersion, "agent": agent, "agents": agents]
         if let app = APP_VERSION { ready["app"] = app }
+        ready["updates"] = self.canUpdate()
         page.send(ready)
       }
     }

@@ -142,6 +142,8 @@ export const ToHelper = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("stop"), turn: z.uuid() }),
   z.object({ type: z.literal("check-agent") }),
+  /** Update Anur Connect now (34.2): it answers with `update` messages, each step as it goes. */
+  z.object({ type: z.literal("update") }),
   /** The agent's own sign-in, which opens the browser by itself. */
   z.object({ type: z.literal("sign-in") }),
   z.object({
@@ -196,6 +198,25 @@ export const ToPage = z.discriminatedUnion("type", [
     agents: z.array(AgentInfo).max(8).optional(),
     /** Anur Connect's own version, as `MIN_CONNECT` names one; missing from an older Connect. */
     app: z.string().max(40).optional(),
+    /** Whether it can update itself when the page asks (34.2): not from the disk image or a dev build. */
+    updates: z.boolean().optional(),
+  }),
+  /**
+   * How an update the page asked for stands (34.2). After `restarting` the
+   * socket closes, and the new Connect pairs again by itself.
+   */
+  z.object({
+    type: z.literal("update"),
+    phase: z.enum([
+      "checking",
+      "downloading",
+      "waiting",
+      "restarting",
+      "latest",
+      "failed",
+      "unsupported",
+    ]),
+    version: z.string().max(40).optional(),
   }),
   z.object({
     type: z.literal("agent"),

@@ -14,6 +14,8 @@ export type UsageEvents = {
   "helper.connected": { ok: boolean; state: string };
   /** Web: the Anur Connect download was clicked. */
   "helper.download_clicked": Record<string, never>;
+  /** Web: Update Anur Connect was clicked, for it to update itself (34.2). */
+  "helper.update_clicked": Record<string, never>;
   "doc.opened": { source: "new" | "file" | "saved"; sections: SectionCount };
   /** Desktop: the doc shows as its page or its map, or the system map opened. */
   "view.shown": { view: "page" | "map" | "system" };
@@ -43,6 +45,7 @@ export const USAGE_EVENT_NAMES = [
   "agent.connected",
   "helper.connected",
   "helper.download_clicked",
+  "helper.update_clicked",
   "doc.opened",
   "view.shown",
   "map.edited",

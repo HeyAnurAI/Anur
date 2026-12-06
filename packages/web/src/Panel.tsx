@@ -9,8 +9,13 @@ import type { Session, Shown } from "./session.ts";
 import { Think } from "./shared-ui.ts";
 
 export function Panel({ session, shown }: { session: Session; shown: Shown }) {
-  const connect = useConnect(shown.link, () => {
-    session.signIn();
+  const connect = useConnect(shown.link, {
+    signIn: () => {
+      session.signIn();
+    },
+    update: () => {
+      session.updateConnect();
+    },
   });
   const docText = useCallback(() => session.get().text ?? "", [session]);
   const page = useCallback(() => session.view(), [session]);
