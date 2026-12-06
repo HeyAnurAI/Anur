@@ -225,6 +225,15 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect((none.got[0] as { agents: object[] }).agents[1]).not.toHaveProperty("version");
   });
 
+  it("says it can't update itself when run from the repo, rather than leave the page waiting (34.2)", async () => {
+    const page = await (await setup("done")).paired();
+    expect(page.got[0]).toMatchObject({ type: "ready", updates: false });
+    page.socket.send(JSON.stringify({ type: "update" }));
+    await vi.waitFor(() => {
+      expect(page.got.at(-1)).toEqual({ type: "update", phase: "unsupported" });
+    });
+  });
+
   it("names Claude Code's own models and default mode, its older models left out", async () => {
     const { ready, open } = await setup("done");
     const page = await open(`code.${/pair=([0-9a-f]+)/.exec(ready.link)?.[1] ?? ""}`);

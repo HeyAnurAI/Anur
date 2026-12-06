@@ -473,7 +473,7 @@ export function createSession(
   }
 
   function heard(message: ToPage) {
-    if (message.type === "ready" || message.type === "agent") return;
+    if (message.type === "ready" || message.type === "agent" || message.type === "update") return;
     const turn = shown.turns.find((t) => t.id === message.turn);
     if (!turn) {
       if (message.type === "tool")
@@ -887,6 +887,10 @@ export function createSession(
     },
     signIn() {
       helper.send({ type: "sign-in" });
+    },
+    /** Anur Connect updates itself, as the page asked (34.2). */
+    updateConnect() {
+      helper.send({ type: "update" });
     },
     checkAgent() {
       if (shown.link.kind === "on") helper.send({ type: "check-agent" });

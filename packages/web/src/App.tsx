@@ -40,6 +40,8 @@ function status(link: Link): string {
       return "Link expired";
     case "old":
       return "Anur Connect needs an update";
+    case "updating":
+      return "Updating Anur Connect…";
     case "unsupported":
     case "none":
       return "Not connected";
@@ -393,8 +395,13 @@ export function App({ session }: { session: Session }) {
   }, []);
   const peek = usePeek(".web-chat-float");
   const floating = !docked && peek.state !== "off";
-  const connect = useConnect(link, () => {
-    session.signIn();
+  const connect = useConnect(link, {
+    signIn: () => {
+      session.signIn();
+    },
+    update: () => {
+      session.updateConnect();
+    },
   });
   // Execute, Check, /deeper or /plan on a box, or a chat's label: the chat opens on it, as on the Mac.
   useEffect(() => {

@@ -26,7 +26,7 @@ const local = () =>
 export function stepFor(
   link: Link,
   downloaded: boolean,
-  on: { download: () => void; signIn: () => void },
+  on: { download: () => void; signIn: () => void; update: () => void },
 ): Step | null {
   const open = { label: "Open Anur Connect", href: OPEN_URL };
   const downloadIt = (
@@ -103,19 +103,68 @@ export function stepFor(
         ),
         act: open,
       };
-    case "old":
-      return {
-        why:
-          link.need && link.have ? (
+    case "old": {
+      const need =
+        link.need && link.have ? (
+          <>
+            This page needs Anur Connect {link.need} or newer.
+            <br />
+            You have {link.have}.
+          </>
+        ) : (
+          "Anur Connect needs an update to work with this page."
+        );
+      const download = { label: "Update Anur Connect", href: DOWNLOAD_URL, run: on.download };
+      // It updates itself when asked (34.2); the disk image stays as the way that always works.
+      if (link.updates && !link.failed)
+        return {
+          why: need,
+          act: { label: "Update Anur Connect", run: on.update },
+          under: (
             <>
-              This page needs Anur Connect {link.need} or newer.
-              <br />
-              You have {link.have}.
+              Or{" "}
+              <a className="web-quiet-link" href={DOWNLOAD_URL} onClick={on.download}>
+                download it
+              </a>
             </>
-          ) : (
-            "Anur Connect needs an update to work with this page."
           ),
-        act: { label: "Update Anur Connect", href: DOWNLOAD_URL },
+        };
+      const failed =
+        link.failed === "latest"
+          ? "No newer Anur Connect is out yet."
+          : link.failed === "unsupported"
+            ? "This copy can't update itself."
+            : link.failed === "failed"
+              ? "It couldn't update itself."
+              : null;
+      return {
+        why: failed ? (
+          <>
+            {need}
+            <br />
+            {failed}
+          </>
+        ) : (
+          need
+        ),
+        act: download,
+      };
+    }
+    case "updating":
+      return {
+        why: (
+          <>
+            <strong>Updating Anur Connect{link.version ? ` to ${link.version}` : ""}</strong>
+            <br />
+            {link.phase === "checking"
+              ? "Looking for the newest one."
+              : link.phase === "downloading"
+                ? "Downloading it."
+                : link.phase === "waiting"
+                  ? "It goes in once the chat running now finishes."
+                  : "It restarts, and this page reconnects by itself."}
+          </>
+        ),
       };
     case "unsupported":
       return {
@@ -171,14 +220,18 @@ export function stepFor(
 }
 
 /** What Download was clicked for stays across states, as the page waits for the helper. */
-export function useConnect(link: Link, signIn: () => void) {
+export function useConnect(link: Link, acts: { signIn: () => void; update: () => void }) {
   const [downloaded, setDownloaded] = useState(false);
   return stepFor(link, downloaded, {
     download: () => {
       setDownloaded(true);
       track("helper.download_clicked", {});
     },
-    signIn,
+    signIn: acts.signIn,
+    update: () => {
+      track("helper.update_clicked", {});
+      acts.update();
+    },
   });
 }
 

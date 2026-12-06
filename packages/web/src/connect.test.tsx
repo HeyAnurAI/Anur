@@ -8,7 +8,7 @@ const agent = (state: AgentInfo["state"]): Link => {
   const kiro = { id: "kiro", name: "Kiro", state, install: "https://example.com/kiro" };
   return { kind: "on", agent: kiro, agents: [kiro], app: "0.4.2" };
 };
-const none = { download: () => undefined, signIn: () => undefined };
+const none = { download: () => undefined, signIn: () => undefined, update: () => undefined };
 const words = (link: Link, downloaded = false) => {
   const step = stepFor(link, downloaded, none);
   if (!step) return null;
@@ -129,6 +129,45 @@ describe("what Connect's ready means for the page (34.1)", () => {
       kind: "old",
       need: MIN_CONNECT,
       have: "0.4.1",
+      updates: false,
     });
+    expect(linkOf(ready({ app: "0.4.1", updates: true }))).toMatchObject({ updates: true });
+  });
+});
+
+describe("updating Anur Connect from the page (34.2)", () => {
+  const old = { kind: "old" as const, need: "0.5.0", have: "0.4.2" };
+  const run = (link: Link) => stepFor(link, false, none);
+
+  it("asks Connect to update itself when it can, the download kept as the other way", () => {
+    const step = run({ ...old, updates: true });
+    expect(step?.act).toMatchObject({ label: "Update Anur Connect" });
+    expect(step?.act?.href).toBeUndefined();
+    expect(renderToStaticMarkup(<>{step?.under}</>)).toContain("download it");
+  });
+
+  it("downloads instead from a Connect that can't, or when the update didn't go through", () => {
+    expect(run(old)?.act?.href).toBe("https://apps.heyanur.ai/apps/Anur-Connect.dmg");
+    for (const [failed, says] of [
+      ["latest", /No newer Anur Connect is out yet/],
+      ["unsupported", /can.{1,6}t update itself/],
+      ["failed", /couldn.{1,6}t update itself/],
+    ] as const) {
+      expect(words({ ...old, updates: true, failed })?.why).toMatch(says);
+      expect(run({ ...old, updates: true, failed })?.act?.href).toBeTruthy();
+    }
+  });
+
+  it("says each step while it updates, and has nothing to click", () => {
+    for (const [phase, says] of [
+      ["checking", /Looking for the newest one/],
+      ["downloading", /Downloading it/],
+      ["waiting", /once the chat running now finishes/],
+      ["restarting", /reconnects by itself/],
+    ] as const) {
+      const step = run({ kind: "updating", phase, version: "0.5.0" });
+      expect(words({ kind: "updating", phase, version: "0.5.0" })?.why).toMatch(says);
+      expect(step?.act).toBeUndefined();
+    }
   });
 });
