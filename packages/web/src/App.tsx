@@ -207,14 +207,10 @@ function TheMap({
           // The canvas's right-click: the ⋯ menu's tools.
           void window.anur
             .call("menu:popup", {
-              items: [
-                { id: "legend", label: "Show Legend", checked: edits.mapLegend() },
-                { id: "pen", label: "Draw on the Map" },
-              ],
+              items: mapTools(),
             })
             .then(({ id }) => {
-              if (id === "legend" || id === "pen")
-                window.dispatchEvent(new CustomEvent("anur:map-tool", { detail: { tool: id } }));
+              if (mapTools().some((t) => t.id === id)) mapTool(id as MapToolId);
             });
         }}
       />
@@ -252,10 +248,20 @@ const RAIL = 48;
 const chatWidth = (w: number) =>
   Math.round(Math.min(edits.PANEL.right.max, Math.max(edits.PANEL.right.min, w)));
 
-/** The map's less used tools, as the Mac app's ⋯ has them, and whether usage data is shared. */
+/** The map's less used tools, as the Mac app's ⋯ has them: one list for the ⋯ and the right-click. */
+type MapToolId = "legend" | "keys" | "pen";
+const mapTools = (): { id: MapToolId; label: string; checked?: boolean }[] => [
+  { id: "legend", label: "Show Legend", checked: edits.mapLegend() },
+  { id: "keys", label: "Show Shortcuts", checked: edits.loadMapKeys(window.localStorage) },
+  { id: "pen", label: "Draw on the Map" },
+];
+const mapTool = (tool: MapToolId) => {
+  window.dispatchEvent(new CustomEvent("anur:map-tool", { detail: { tool } }));
+};
+
+/** The map's less used tools, and whether usage data is shared. */
 function MoreMenu({ onReport }: { onReport: () => void }) {
   const [open, setOpen] = useState(false);
-  const [legend, setLegend] = useState(edits.mapLegend);
   const [sharing, setSharing] = useState(shareUsage);
   useEffect(() => {
     if (!open) return;
@@ -272,11 +278,6 @@ function MoreMenu({ onReport }: { onReport: () => void }) {
       document.removeEventListener("keydown", key);
     };
   }, [open]);
-  const tool = (name: "legend" | "pen") => {
-    setOpen(false);
-    window.dispatchEvent(new CustomEvent("anur:map-tool", { detail: { tool: name } }));
-    if (name === "legend") setLegend((on) => !on);
-  };
   return (
     <div className="web-more">
       <button
@@ -294,27 +295,21 @@ function MoreMenu({ onReport }: { onReport: () => void }) {
       </button>
       {open ? (
         <div className="web-more-menu" role="menu">
-          <button
-            type="button"
-            role="menuitemcheckbox"
-            aria-checked={legend}
-            onClick={() => {
-              tool("legend");
-            }}
-          >
-            <span className="web-more-check">{legend ? "✓" : ""}</span>
-            Show Legend
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              tool("pen");
-            }}
-          >
-            <span className="web-more-check" />
-            Draw on the Map
-          </button>
+          {mapTools().map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role={t.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+              aria-checked={t.checked}
+              onClick={() => {
+                setOpen(false);
+                mapTool(t.id);
+              }}
+            >
+              <span className="web-more-check">{t.checked ? "✓" : ""}</span>
+              {t.label}
+            </button>
+          ))}
           <button
             type="button"
             role="menuitem"
