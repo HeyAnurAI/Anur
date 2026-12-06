@@ -49,12 +49,16 @@ function unescapeXml(s: string): string {
 }
 
 /** A PDF's text, page by page, through pdf.js in a worker. */
-async function pdfText(bytes: Uint8Array): Promise<string> {
+/** How far a file's reading is: pages done of pages, for a PDF; of is 0 until known. */
+export type Progress = (done: number, of: number) => void;
+
+async function pdfText(bytes: Uint8Array, progress?: Progress): Promise<string> {
   const pdfjs = await import("pdfjs-dist");
   const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
   const task = pdfjs.getDocument({ data: bytes });
   const doc = await task.promise;
+  progress?.(0, doc.numPages);
   const pages: string[] = [];
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i);
@@ -65,6 +69,7 @@ async function pdfText(bytes: Uint8Array): Promise<string> {
         .join("")
         .trim(),
     );
+    progress?.(i, doc.numPages);
     if (pages.join("\n\n").length > NOTES_MAX) break;
   }
   await task.destroy();
@@ -72,7 +77,7 @@ async function pdfText(bytes: Uint8Array): Promise<string> {
 }
 
 /** A file's text, cut to the most a question carries; null for a type the box doesn't take. */
-export async function readNotes(file: File): Promise<Notes | null> {
+export async function readNotes(file: File, progress?: Progress): Promise<Notes | null> {
   const ext = extOf(file.name);
   if (!takesNotes(file.name)) return null;
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -80,7 +85,7 @@ export async function readNotes(file: File): Promise<Notes | null> {
     ext === ".docx"
       ? docxText(bytes)
       : ext === ".pdf"
-        ? await pdfText(bytes)
+        ? await pdfText(bytes, progress)
         : new TextDecoder().decode(bytes).replace(/\r\n?/g, "\n").trim();
   return {
     name: file.name,
@@ -116,4 +121,10 @@ export function withNotes(
   const said = [question.trim(), ...files].filter(Boolean).join("\n\n");
   if (!notes.length && !attached && !looksLikeNotes(question)) return said;
   return `${said}\n\nThese are notes. Lay them out as a map: the topics as sections, what was decided under each, and open questions as questions. Each action item is a task under a "Next steps" section, with its owner and due date when the notes name them: set them as the task's marks where your tools can, and otherwise write them in the task.`;
+}
+
+/** What a read file's chip says beside its name: how much was read. */
+export function notesSize(n: Notes): string {
+  const words = n.text.split(/\s+/).filter(Boolean).length;
+  return `${words.toLocaleString("en-US")} ${words === 1 ? "word" : "words"}${n.cut ? ", the start" : ""}`;
 }

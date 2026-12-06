@@ -8,7 +8,7 @@ import type { AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { type MapTemplate, sendable, TEMPLATES } from "../layout/first-question.ts";
-import { type Notes, readNotes, takesNotes } from "../layout/notes-file.ts";
+import { type Notes, notesSize, readNotes, takesNotes } from "../layout/notes-file.ts";
 import {
   AgentPicker,
   OptionPicker,
@@ -90,6 +90,11 @@ export function FirstQuestion({
   /** Files the agent reads itself, by path (Mac): ones the page can't, and drags from the files panel. */
   const [paths, setPaths] = useState<string[]>([]);
   const [over, setOver] = useState(false);
+  /** Files being read now, shown at once with how far each has got (pages, for a PDF). */
+  const [reading, setReading] = useState<{ id: number; name: string; done: number; of: number }[]>(
+    [],
+  );
+  const readId = useRef(0);
   const addPaths = (more: readonly string[]) => {
     if (more.length) setPaths((now) => [...now, ...more.filter((p) => !now.includes(p))]);
   };
@@ -103,9 +108,15 @@ export function FirstQuestion({
         else setError("Drop notes as .txt, .md, .csv, .docx or .pdf.");
         continue;
       }
-      void withinTime(readNotes(f), READ_MS)
+      const id = ++readId.current;
+      setReading((now) => [...now, { id, name: f.name, done: 0, of: 0 }]);
+      const progress = (done: number, of: number) => {
+        setReading((now) => now.map((r) => (r.id === id ? { ...r, done, of } : r)));
+      };
+      void withinTime(readNotes(f, progress), READ_MS)
         .catch(() => null)
         .then((n) => {
+          setReading((now) => now.filter((r) => r.id !== id));
           if (n && n.text.trim()) {
             setNotes((now) => [...now.filter((m) => m.name !== n.name), n]);
           } else if (at) addPaths([at]);
@@ -114,7 +125,8 @@ export function FirstQuestion({
     }
     return true;
   };
-  const canSend = notes.length > 0 || paths.length > 0 || sendable(text, templates);
+  const canSend =
+    reading.length === 0 && (notes.length > 0 || paths.length > 0 || sendable(text, templates));
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -264,8 +276,28 @@ export function FirstQuestion({
                 }
               }}
             >
-              {notes.length + paths.length > 0 ? (
+              {notes.length + paths.length + reading.length > 0 ? (
                 <ul className="think-attachments" aria-label="Notes">
+                  {reading.map((r) => (
+                    <li key={`reading-${String(r.id)}`}>
+                      <span className="think-chip notes-reading" role="status">
+                        <span className="notes-name">{r.name}</span>
+                        <span className="notes-detail">
+                          {r.of > 1
+                            ? `Reading page ${String(Math.min(r.done + 1, r.of))} of ${String(r.of)}`
+                            : "Reading…"}
+                        </span>
+                        <span
+                          className={`notes-bar${r.of > 0 ? "" : " busy"}`}
+                          style={
+                            r.of > 0
+                              ? { width: `${String(Math.max(8, (100 * r.done) / r.of))}%` }
+                              : undefined
+                          }
+                        />
+                      </span>
+                    </li>
+                  ))}
                   {paths.map((p) => (
                     <li key={p}>
                       <span className="think-chip" title={p}>
@@ -289,7 +321,8 @@ export function FirstQuestion({
                         className="think-chip"
                         title={n.cut ? "Long: the start is sent" : n.name}
                       >
-                        {n.name}
+                        <span className="notes-name">{n.name}</span>
+                        <span className="notes-detail">{notesSize(n)}</span>
                         <button
                           type="button"
                           aria-label={`Remove ${n.name}`}

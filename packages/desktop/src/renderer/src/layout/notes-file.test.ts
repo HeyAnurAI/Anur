@@ -2,6 +2,7 @@ import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import {
   docxText,
+  notesSize,
   looksLikeNotes,
   NOTES_MAX,
   readNotes,
@@ -77,5 +78,13 @@ describe("notes dropped on the first question (35.2)", () => {
     ]);
     expect(sent.length).toBeLessThan(NOTES_MAX + 1000);
     expect(sent.match(/\[cut here/g)).toHaveLength(1);
+  });
+
+  it("says how much of a read file came in, beside its name", () => {
+    expect(notesSize({ name: "a.md", text: "Close the month in three days", cut: false })).toBe(
+      "6 words",
+    );
+    expect(notesSize({ name: "a.md", text: "one", cut: true })).toBe("1 word, the start");
+    expect(notesSize({ name: "a.md", text: "w ".repeat(1240), cut: false })).toBe("1,240 words");
   });
 });
