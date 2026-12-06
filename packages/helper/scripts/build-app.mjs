@@ -5,8 +5,9 @@
  *   node scripts/build-app.mjs [--map-url https://…] [--identity "Developer ID Application: …"]
  *     [--version 0.2.0]
  *
- * One Swift program, for Apple silicon and Intel, with src/shared.ts bundled as
- * shared.json. The disk image has Anur's own drag-to-Applications layout.
+ * One Swift program for Apple silicon, as Anur for Mac is, with src/shared.ts
+ * bundled as shared.json and the Mac app's agent host beside it (34.11). The
+ * disk image has Anur's own drag-to-Applications layout.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -14,6 +15,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { shared } from "../src/shared.ts";
+import { HOST, buildHost } from "./build-host.mjs";
 
 const { values: o } = parseArgs({
   options: {
@@ -40,7 +42,7 @@ const resources = path.join(contents, "Resources");
 mkdirSync(path.join(contents, "MacOS"), { recursive: true });
 mkdirSync(resources, { recursive: true });
 
-step("The app, for Apple silicon and Intel");
+step("The app, for Apple silicon");
 const mac = path.join(pkg, "mac");
 const sources = [
   path.join(mac, "main.swift"),
@@ -48,13 +50,16 @@ const sources = [
   path.join(mac, "Updater.swift"),
   ...readdirSync(path.join(mac, "Helper")).map((f) => path.join(mac, "Helper", f)),
 ];
-const builds = ["arm64", "x86_64"].map((arch) => {
+const builds = ["arm64"].map((arch) => {
   const out = path.join(work, `AnurConnect-${arch}`);
   run("xcrun", ["swiftc", "-O", "-target", `${arch}-apple-macos13.0`, "-o", out, ...sources]);
   return out;
 });
 run("lipo", ["-create", "-output", path.join(contents, "MacOS", "AnurConnect"), ...builds]);
 writeFileSync(path.join(resources, "shared.json"), JSON.stringify(shared()));
+
+step("The agent host");
+buildHost(path.join(resources, HOST.dir));
 writeFileSync(
   path.join(contents, "Info.plist"),
   readFileSync(path.join(mac, "Info.plist"), "utf8")
@@ -86,6 +91,18 @@ const sign = (target) =>
     identity,
     target,
   ]);
+// The host first, with the two exceptions Bun needs under the hardened runtime.
+run("codesign", [
+  "--force",
+  "--timestamp" + (identity === "-" ? "=none" : ""),
+  "--options",
+  "runtime",
+  "--entitlements",
+  path.join(mac, "host.entitlements"),
+  "--sign",
+  identity,
+  path.join(resources, HOST.dir, HOST.file),
+]);
 sign(app);
 run("codesign", ["--verify", "--deep", "--strict", app]);
 
