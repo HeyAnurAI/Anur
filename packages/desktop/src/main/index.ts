@@ -945,6 +945,7 @@ function threadsFor(folder: FolderState): Threads | null {
         }
       },
       defaultAgent: () => appSettings.get().defaultAgent,
+      namesChats: true,
       rememberOptions: rememberChoices,
       knownOptions: (agent) => choices.get(agent),
       mcp: { socket: anurSocket, script: path.join(here, "mcp-server.js") },
