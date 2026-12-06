@@ -9,7 +9,7 @@
  * - Context (start.ts): what the run is asked, shown as and called.
  * - Policy (policy.ts): what the agent may do without asking.
  * - Agent: the person's own Claude Code, run by the host; no module here.
- * - Check (check.ts): the run's report, read; the box's state, worked out.
+ * - Check (check.ts): the run's report and the findings its reply ends with, read; the box's state, worked out.
  * - Next (next.ts): what the run leaves behind, and what runs after it.
  *
  * Hosts import a stage only from here (docs/patterns.md, "The run pipeline");
@@ -24,5 +24,13 @@ export {
   type StartInput,
 } from "./start.ts";
 export { policy, type PolicyCall, type PolicyDecision, type RunPolicy } from "./policy.ts";
-export { readRunReport, runReportAnswer, runState, type RunFacts, type RunState } from "./check.ts";
+export {
+  findingsInReply,
+  readRunReport,
+  runReportAnswer,
+  runState,
+  type ReplyFinding,
+  type RunFacts,
+  type RunState,
+} from "./check.ts";
 export { next, type NextStep, type RunNext } from "./next.ts";
