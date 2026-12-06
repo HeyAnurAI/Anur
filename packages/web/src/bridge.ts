@@ -2,6 +2,7 @@
  * The web's `window.anur`: the map and the components it shares ask this
  * instead of the desktop's main process.
  */
+import { isAgentId } from "../../desktop/src/shared/agents.ts";
 import { agentRows, defaultAgentOf } from "./agents-list.ts";
 import { FILE } from "./agent-changes.ts";
 import type { AnurBridge } from "./shared.ts";
@@ -171,7 +172,18 @@ export function installBridge(
       name: "",
     }),
     "agent:status": () => ({ id: "claude-code", connected: null, reason: null, agent: null }),
-    "agent:options": ({ agent }: { agent: string }) => ({ options: session.newChoices(agent) }),
+    // Each agent's own choices, read once through Anur Connect, as the Mac app reads them (34.5).
+    "agent:options": ({ agent }: { agent: string }) => {
+      session.readChoices(agent);
+      return { options: session.newChoices(agent) };
+    },
+    "agent:options-with": async ({
+      agent,
+      picks,
+    }: {
+      agent: string;
+      picks: { id: string; value: string }[];
+    }) => ({ options: await session.choicesWith(agent, picks) }),
     "agent:auth": () => ({
       agent: "claude-code",
       auth: { state: "authenticated", account: null, methods: [] },
@@ -253,17 +265,28 @@ export function installBridge(
   const sent = new Map<string, string>();
   for (const v of session.views()) sent.set(v.id, JSON.stringify(v));
   let promptsWere = session.get().prompts;
-  let choicesWere = JSON.stringify(session.newChoices());
+  const choicesWere = new Map<string, string>();
+  let rowsWere = JSON.stringify(agentRows(session.get().link));
   session.subscribe(() => {
-    if (was !== ready()) {
+    // The agents and which are on, as Connect says: the chat's agent menu follows (34.5).
+    const rows = JSON.stringify(agentRows(session.get().link));
+    if (was !== ready() || rows !== rowsWere) {
       was = ready();
+      rowsWere = rows;
       emit("agents:changed", {});
     }
-    // Claude Code's own models and mode, once Anur Connect names them.
-    const choices = session.newChoices();
-    if (JSON.stringify(choices) !== choicesWere) {
-      choicesWere = JSON.stringify(choices);
-      emit("agent:options", { agent: "claude-code", options: choices });
+    // Each agent's own choices once Anur Connect reads them; from an older one, Claude Code's.
+    const link = session.get().link;
+    const agents = link.kind === "on" ? link.agents.map((a) => a.id) : ["claude-code"];
+    // Read as soon as Connect can: a chat that asked while connecting asked too early.
+    if (link.kind === "on" && link.probes)
+      for (const row of agentRows(link)) if (row.ready) session.readChoices(row.id);
+    for (const agent of agents) {
+      const options = session.newChoices(agent);
+      const now = JSON.stringify(options);
+      if (choicesWere.get(agent) === now) continue;
+      choicesWere.set(agent, now);
+      if (isAgentId(agent)) emit("agent:options", { agent, options });
     }
     const views = session.views();
     for (const v of views) {

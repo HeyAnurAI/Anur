@@ -79,6 +79,8 @@ export type Shown = {
   saveFailed: boolean;
   /** Counts each new map, so its view starts fresh. */
   map: number;
+  /** Each agent's own choices for a new chat, as Anur Connect read them (34.5). */
+  agentOptions: Readonly<Record<string, readonly SessionOption[]>>;
 };
 
 type Picks = { mode: Mode; model: string | null; effort?: string | null };
@@ -260,6 +262,7 @@ export function createSession(
     prompts: [],
     saveFailed: false,
     map: 0,
+    agentOptions: {},
   };
   const listeners = new Set<() => void>();
   const show = (next: Partial<Shown>) => {
@@ -476,8 +479,47 @@ export function createSession(
     saveNow();
   }
 
+  /** Agents whose choices were asked for, once each, as the Mac app probes once (34.5). */
+  const probed = new Set<string>();
+  /** Probes of an agent's choices waiting on Anur Connect, by request (34.5). */
+  const probing = new Map<string, (options: SessionOption[]) => void>();
+  /** An agent's own choices with `picks` set first, as Anur Connect reads them; none from an older one. */
+  function probe(
+    agent: string,
+    picks: readonly { id: string; value: string }[] = [],
+  ): Promise<SessionOption[]> {
+    const link = shown.link;
+    if (link.kind !== "on" || !link.probes) return Promise.resolve([]);
+    const request = crypto.randomUUID();
+    return new Promise((resolve) => {
+      probing.set(request, resolve);
+      const sent = helper.send({
+        type: "probe",
+        agent,
+        request,
+        ...(picks.length ? { picks: [...picks] } : {}),
+      });
+      if (!sent) {
+        probing.delete(request);
+        resolve([]);
+      }
+    });
+  }
+
   function heard(message: ToPage) {
+    if (message.type === "options") {
+      const options = message.options as SessionOption[];
+      const asked = message.request ? probing.get(message.request) : undefined;
+      if (message.request) probing.delete(message.request);
+      asked?.(options);
+      return;
+    }
     if (message.type === "ready" || message.type === "agent" || message.type === "update") return;
+    if (message.type === "session-options") {
+      const turn = shown.turns.find((t) => t.id === message.turn);
+      if (turn) change(turn.thread, () => ({ sessionOptions: message.options }));
+      return;
+    }
     const turn = shown.turns.find((t) => t.id === message.turn);
     if (!turn) {
       if (message.type === "tool")
@@ -647,6 +689,10 @@ export function createSession(
       effort: picks.effort ?? null,
       // The chat's own agent, once there's a choice of them (34.5).
       ...(thread.agent ? { agent: thread.agent } : {}),
+      // The agent's own choices picked, as the Mac app sends them, to a Connect that reads them.
+      ...(shown.link.kind === "on" && shown.link.probes && thread.chosen?.length
+        ? { options: thread.chosen }
+        : {}),
     });
     if (!sent) return "Your Mac's helper didn't answer.";
     show({ turns: [...shown.turns, turn] });
@@ -701,7 +747,18 @@ export function createSession(
 
   const views = () => {
     const agent = readyAgent(shown.link);
-    const choices = (t: Thread) => choicesOf(t.picks ?? lastPicks(), agent);
+    const link = shown.link;
+    // A chat's own session's choices, as the Mac app shows a thread's; before its session
+    // answers, its agent's; from an older Connect, Claude Code's as it named them (34.5).
+    const choices = (t: Thread) => {
+      if (link.kind !== "on" || !link.probes) return choicesOf(t.picks ?? lastPicks(), agent);
+      const base =
+        t.sessionOptions ?? shown.agentOptions[t.agent ?? link.start ?? link.agent.id] ?? [];
+      return base.map((o) => {
+        const picked = t.chosen?.find((c) => c.id === o.id)?.value;
+        return picked && o.choices.some((c) => c.value === picked) ? { ...o, current: picked } : o;
+      });
+    };
     return shown.threads.map((t) => {
       const turn = turnOf(t.id) ?? null;
       return viewOf(
@@ -727,13 +784,34 @@ export function createSession(
     saveNow,
     views,
     /** A new chat's choices on this agent, as Connect found it; the chat's own one when not named. */
+    /**
+     * A new chat's choices on this agent: its own, as Anur Connect read them, as the
+     * Mac app's are (34.5); from an older Connect, Claude Code's as it named them.
+     */
     newChoices: (id?: string) => {
       const link = shown.link;
       const agent =
         (id && link.kind === "on" ? link.agents.find((a) => a.id === id) : null) ??
         readyAgent(link);
+      if (link.kind === "on" && link.probes)
+        return [...(shown.agentOptions[id ?? link.agent.id] ?? [])];
       return choicesOf(lastPicks(), agent);
     },
+    /** Read an agent's own choices once, kept for new chats; the bridge tells the chat when they come. */
+    readChoices(agent: string) {
+      if (probed.has(agent)) return;
+      probed.add(agent);
+      void probe(agent).then((options) => {
+        if (options.length === 0) {
+          probed.delete(agent);
+          return;
+        }
+        show({ agentOptions: { ...shown.agentOptions, [agent]: options } });
+      });
+    },
+    /** An agent's own choices with these picked, as the Mac app reads them when a model changes. */
+    choicesWith: (agent: string, picks: readonly { id: string; value: string }[]) =>
+      probe(agent, picks),
     /** The agent a chat runs on from its next turn (34.5). */
     threadAgent(id: string, agent: string) {
       change(id, () => ({ agent }));
@@ -795,6 +873,9 @@ export function createSession(
           ...(r.plan ? { plans: true } : {}),
           ...(r.asked ? { asked: true } : {}),
           ...(r.agent ? { agent: r.agent } : {}),
+          ...(r.options?.length
+            ? { chosen: r.options.map((o) => ({ id: o.id, value: o.value })) }
+            : {}),
         },
         r.options,
       );
@@ -832,7 +913,12 @@ export function createSession(
       if (!thread) return;
       const picks = picked([{ id: option, value }], thread.picks ?? lastPicks());
       keepPicks(picks);
-      change(id, () => ({ picks }));
+      // The agent's own choice by its ID too, as the Mac app keeps a chat's (34.5).
+      const chosen = [
+        ...(thread.chosen ?? []).filter((c) => c.id !== option),
+        { id: option, value },
+      ];
+      change(id, () => ({ picks, chosen }));
     },
 
     /** Kept on the map: the side chat wrote its text; the set shows it kept, or not (⌘Z). */

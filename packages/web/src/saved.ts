@@ -1,4 +1,5 @@
 /** The one map, kept in this browser's IndexedDB. */
+import type { SessionOption } from "../../desktop/src/shared/ipc-contract.ts";
 import type { PersonIcon, Purpose, RunOutcome, SectionStatus } from "@anur/core";
 import type { Mode } from "@anur/helper/protocol";
 import type { InkStroke, ThreadItem } from "./shared.ts";
@@ -41,6 +42,10 @@ export type Thread = {
   session: string | null;
   /** The agent it runs on, as Anur Connect names it (34.5); Connect's default when left out. */
   agent?: string;
+  /** The agent's own choices picked for it, by ID, as the Mac app keeps them (34.5). */
+  chosen?: { id: string; value: string }[];
+  /** Its session's own choices as they last stood, as Anur Connect reported them (34.5). */
+  sessionOptions?: SessionOption[];
   /** The map as this thread's agent last saw it. */
   seen: string | null;
 };

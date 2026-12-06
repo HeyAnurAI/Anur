@@ -82,6 +82,7 @@ describe("chats on any agent Connect runs (34.5)", () => {
     start,
     newer: null,
     updates: false,
+    probes: true,
   });
 
   it("offers the agents Connect runs, on as Connect keeps them", () => {
