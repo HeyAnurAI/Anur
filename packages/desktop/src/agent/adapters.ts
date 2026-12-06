@@ -43,7 +43,12 @@ export interface AgentAdapter {
   /** How to start the agent's ACP adapter, or why it can't start. */
   launch(): Promise<Launch | { fail: string }>;
   /** The session's `_meta`: Anur's guard in the agent's own settings, and the tools it may use. */
-  sessionMeta(guard: Guard, tools?: readonly string[] | null): Record<string, unknown>;
+  sessionMeta(
+    guard: Guard,
+    tools?: readonly string[] | null,
+    /** What a session adds, as Anur Connect's does (34.11): a system prompt to append, tools that never ask. */
+    more?: { system?: string | null; allow?: readonly string[] | null },
+  ): Record<string, unknown>;
   /** The hook's form: Claude Code's, or Kiro's (its tool names, one global hook, exit 2). */
   hookFlavor?: "claude" | "kiro";
   /** Extra `clientCapabilities._meta` for initialize, such as Kiro's switch for its hooks. */
@@ -141,10 +146,12 @@ export function claudeCode(opts: {
         version: found.version,
       };
     },
-    sessionMeta(guard, tools) {
+    sessionMeta(guard, tools, more) {
       // A command hook is the only kind that crosses ACP (spike, 2026-11-17).
       const hook = { type: "command", ...guard.hook, timeout: 10 };
       return {
+        // Appended to Claude Code's own system prompt, not in place of it.
+        ...(more?.system ? { systemPrompt: { append: more.system } } : {}),
         claudeCode: {
           options: {
             ...(tools ? { tools: [...tools] } : {}),
@@ -154,6 +161,7 @@ export function claudeCode(opts: {
                 PreToolUse: [{ matcher: "*", hooks: [hook] }],
               },
               permissions: {
+                ...(more?.allow?.length ? { allow: [...more.allow] } : {}),
                 // "//abs/path" is the absolute-path form of a permission rule.
                 deny: [...new Set([guard.anurDir, ...(guard.anurDirs ?? [])])].flatMap((d) =>
                   ["Read", "Edit", "Write"].map((t) => `${t}(/${d}/**)`),

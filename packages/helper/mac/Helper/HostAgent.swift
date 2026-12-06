@@ -1,0 +1,224 @@
+// Anur Connect's chats run through the Mac app's own agent host (34.11): one
+// process, a JSON message a line each way, that runs Claude Code (and Kiro, in
+// 34.5) over ACP exactly as the Mac app does. Connect has no ACP code of its
+// own: it says which session to open and what to prompt, and passes on what
+// comes back as the page's messages.
+import Foundation
+
+/// A turn being run, which the page can stop.
+final class Running {
+  /// What stopping does: the host cancels the session's turn.
+  var onStop: (() -> Void)?
+  private(set) var stopped = false
+  func stop() {
+    guard !stopped else { return }
+    stopped = true
+    onStop?()
+  }
+}
+
+/// A run that emails, posts or builds can take a while; one that waits on the person, longer.
+private let TURN_S = 30.0 * 60
+
+final class HostAgent {
+  private let dir: URL
+  private let shared: Shared
+  /// `anur-agent-host`, and Claude Code's ACP adapter and Anur's hook beside it.
+  private let hostDir: URL
+  private var process: Process?
+  private var input: FileHandle?
+  /// What each thread's messages go to, while it has a turn running.
+  private var threads: [String: ([String: Any]) -> Void] = [:]
+  /// Agents connected, and the callers waiting to hear.
+  private var connected: [String: Bool] = [:]
+  private var waiting: [String: [(Bool, String?) -> Void]] = [:]
+
+  init(dir: URL, shared: Shared) {
+    self.dir = dir
+    self.shared = shared
+    // In the app, beside it; run from the repo or a test, where ANUR_HOST says.
+    hostDir = ProcessInfo.processInfo.environment["ANUR_HOST"].map { URL(fileURLWithPath: $0) }
+      ?? Bundle.main.resourceURL!.appendingPathComponent("host")
+  }
+
+  private var executable: URL { hostDir.appendingPathComponent("anur-agent-host") }
+
+  /// The host, started once and again if it ends; false when it can't start.
+  private func started() -> Bool {
+    if let process, process.isRunning { return true }
+    let p = Process()
+    p.executableURL = executable
+    // As Claude Code's own turns always had it: outside any session Connect was started from.
+    var env = agentEnv(ProcessInfo.processInfo.environment, path: loginPath())
+    env["ANUR_HOST_DIR"] = hostDir.path
+    env["ANUR_USER_DATA"] = dir.path
+    p.environment = env
+    let stdin = Pipe(), stdout = Pipe()
+    p.standardInput = stdin
+    p.standardOutput = stdout
+    p.standardError = FileHandle.nullDevice
+    var pending = Data()
+    stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
+      let data = handle.availableData
+      if data.isEmpty { handle.readabilityHandler = nil; return }
+      pending.append(data)
+      while let nl = pending.firstIndex(of: 0x0A) {
+        let line = pending.subdata(in: pending.startIndex..<nl)
+        pending.removeSubrange(pending.startIndex...nl)
+        guard let m = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+        DispatchQueue.main.async { self?.heard(m) }
+      }
+    }
+    p.terminationHandler = { [weak self] _ in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        // Every turn running ends; the next one starts the host again.
+        self.connected = [:]
+        for (_, on) in self.threads { on(["type": "error", "message": "Anur's agent host stopped."]) }
+        self.threads = [:]
+      }
+    }
+    do { try p.run() } catch { return false }
+    process = p
+    input = stdin.fileHandleForWriting
+    return true
+  }
+
+  private func send(_ m: [String: Any]) {
+    input?.write(Data((jsonText(m) + "\n").utf8))
+  }
+
+  private func heard(_ m: [String: Any]) {
+    if m["type"] as? String == "status", let id = m["id"] as? String {
+      let ok = m["connected"] as? Bool == true
+      connected[id] = ok
+      let reason = m["reason"] as? String
+      for done in waiting.removeValue(forKey: id) ?? [] { done(ok, reason) }
+      return
+    }
+    if let thread = m["thread"] as? String { threads[thread]?(m) }
+  }
+
+  /// The agent's adapter started, once; `done` on the main queue.
+  private func connect(_ agent: String, _ done: @escaping (Bool, String?) -> Void) {
+    guard started() else { return done(false, "Anur's agent host couldn't start.") }
+    if connected[agent] == true { return done(true, nil) }
+    waiting[agent, default: []].append(done)
+    if waiting[agent]?.count == 1 { send(["type": "connect", "agent": agent]) }
+  }
+
+  /// What the hook keeps a session to, as the Mac app gives every thread: here, Connect's own folder.
+  private func guardFor(_ thread: String, cwd: URL) throws -> (guard: [String: Any], log: String) {
+    let threads = dir.appendingPathComponent("threads")
+    let anur = cwd.appendingPathComponent(".anur")
+    let copies = anur.appendingPathComponent("copies").appendingPathComponent(thread)
+    try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try FileManager.default.createDirectory(at: threads, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let log = threads.appendingPathComponent("\(thread).log.jsonl").path
+    let config = threads.appendingPathComponent("\(thread).json")
+    let hookConfig: [String: Any] = [
+      "folder": cwd.path, "anurDir": anur.path, "thread": thread, "log": log,
+      "copies": copies.path, "copiesRoot": anur.appendingPathComponent("copies").path,
+    ]
+    try writePrivate(config, Data(jsonText(hookConfig).utf8))
+    let hook: [String: Any] = [
+      "command": "/usr/bin/env",
+      "args": ["BUN_BE_BUN=1", executable.path, hostDir.appendingPathComponent("hook.js").path, config.path],
+    ]
+    return (["hook": hook, "config": config.path, "anurDir": anur.path, "copies": copies.path], log)
+  }
+
+  /// One turn on `thread`: the session resumed when there is one, the map's tools by URL.
+  /// Events and the end arrive on the main queue.
+  func turn(
+    agent: String, thread: String, prompt: String, resume: String?, mode: String, model: String?, effort: String?,
+    mcpURL: String, token: String, running: Running,
+    ask: @escaping (String, [String: Any], @escaping (Bool, String) -> Void) -> Void,
+    onSession: @escaping (String, Bool) -> Void,
+    on: @escaping (TurnEvent) -> Void, end: @escaping (TurnEnd) -> Void
+  ) {
+    var over = false
+    let finish = { [weak self] (result: TurnEnd) in
+      guard !over else { return }
+      over = true
+      self?.threads[thread] = nil
+      end(result)
+    }
+    connect(agent) { [weak self] ok, reason in
+      guard let self else { return }
+      if running.stopped { return finish(.stopped) }
+      guard ok else { return finish(.error(reason ?? "\(agent) couldn't start.")) }
+      let cwd = self.dir.appendingPathComponent("map")
+      let made: (guard: [String: Any], log: String)
+      do { made = try self.guardFor(thread, cwd: cwd) } catch { return finish(.error("Couldn't set up the turn: \(error)")) }
+      // The mode, model and effort picked: set before the prompt, applied as the session opens.
+      self.send(["type": "option", "thread": thread, "id": "mode", "value": mode])
+      if let model { self.send(["type": "option", "thread": thread, "id": "model", "value": model]) }
+      if let effort { self.send(["type": "option", "thread": thread, "id": "effort", "value": effort]) }
+      let turn = UUID().uuidString.lowercased()
+      var tools: [String: (name: String, input: [String: Any])] = [:]
+      /// The newest step not finished: what a permission the agent asks is for.
+      var asking: String?
+      var lastWasStep = true
+      self.threads[thread] = { m in
+        switch m["type"] as? String {
+        case "session":
+          if let session = m["session"] as? String { onSession(session, m["event"] as? String == "resumed") }
+        case "text":
+          if let text = m["text"] as? String, !text.isEmpty {
+            // A new message after a step, as Claude Code's own stream starts one.
+            if lastWasStep { on(.message); lastWasStep = false }
+            on(.text(text))
+          }
+        case "tool":
+          guard let id = m["toolUse"] as? String else { return }
+          let input = m["input"] as? [String: Any] ?? tools[id]?.input ?? [:]
+          let name = (m["name"] as? String) ?? tools[id]?.name ?? (m["title"] as? String ?? "")
+          tools[id] = (name, input)
+          let status = m["status"] as? String ?? "pending"
+          if status == "completed" || status == "failed" { if asking == id { asking = nil } } else { asking = id }
+          let shown = status == "completed" ? "completed" : status == "failed" ? "failed" : "running"
+          on(.step(id: id, title: stepTitle(name, input), status: shown))
+          lastWasStep = true
+        case "permission":
+          // Asked of the person on the page, as Claude Code's permission prompts always were.
+          guard let request = m["request"] as? String, let options = m["options"] as? [[String: Any]] else { return }
+          let call = asking.flatMap { tools[$0] }
+          let plan = m["plan"] as? String
+          let name = plan != nil ? "ExitPlanMode" : call?.name ?? (m["title"] as? String ?? "a tool")
+          var input = call?.input ?? [:]
+          if let plan { input["plan"] = plan }
+          ask(self.shared.permissionTool, ["tool_name": name, "input": input]) { ok, text in
+            let said = (try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]) ?? [:]
+            let allow = ok && said["behavior"] as? String == "allow"
+            let pick = options.first { ($0["kind"] as? String ?? "").hasPrefix(allow ? "allow" : "reject") }
+            self.send(["type": "permission", "request": request, "option": pick?["id"] ?? NSNull()])
+          }
+        case "turn-end":
+          finish((m["stopReason"] as? String) == "cancelled" || running.stopped ? .stopped : .done)
+        case "error":
+          let message = m["message"] as? String ?? "The agent stopped with an error."
+          finish(running.stopped ? .stopped : message == "resume-failed" ? .noSession : .error(message))
+        default: break
+        }
+      }
+      running.onStop = { [weak self] in self?.send(["type": "cancel", "thread": thread]) }
+      // A turn that runs past the limit is stopped, as Claude Code's own were.
+      DispatchQueue.main.asyncAfter(deadline: .now() + TURN_S) {
+        guard !over else { return }
+        running.stop()
+        finish(.error("That took over 30 minutes, so it was stopped."))
+      }
+      let allow = self.shared.toolNames.filter { $0 != self.shared.permissionTool }.map { "mcp__anur__\($0)" }
+      self.send([
+        "type": "prompt", "turn": turn, "text": prompt,
+        "spec": [
+          "thread": thread, "agent": agent, "cwd": cwd.path, "guard": made.guard,
+          "resume": resume ?? NSNull(), "hookLog": made.log,
+          "mcp": ["url": mcpURL, "headers": [["name": "Authorization", "value": "Bearer \(token)"]]],
+          "system": self.shared.system, "allow": allow,
+        ] as [String: Any],
+      ])
+    }
+  }
+}

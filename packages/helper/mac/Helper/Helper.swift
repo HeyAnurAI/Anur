@@ -24,6 +24,10 @@ struct Ask {
 }
 
 private func isUUID(_ v: Any?) -> Bool { (v as? String).flatMap { UUID(uuidString: $0) } != nil }
+/// An agent's session, as the agent named it (34.11): Claude Code's are UUIDs, other agents' needn't be.
+private func isSession(_ v: Any?) -> Bool {
+  (v as? String)?.range(of: "^[A-Za-z0-9._-]{1,128}$", options: .regularExpression) != nil
+}
 private func text(_ v: Any?, min: Int = 0, max: Int) -> String? {
   guard let s = v as? String, s.count >= min, s.count <= max else { return nil }
   return s
@@ -50,7 +54,7 @@ enum ToHelper {
         let changed = j["changed"] as? Bool,
         let selected = boxPath(j["selected"]),
         let about = boxPath(j["about"]),
-        j["session"] is NSNull || isUUID(j["session"]),
+        j["session"] is NSNull || isSession(j["session"]),
         let said = j["history"] as? [[String: Any]], said.count <= 60,
         let mode = j["mode"] as? String, MODES.contains(mode),
         j["model"] is NSNull || (j["model"] as? String).map({ $0.range(of: "^[A-Za-z0-9.\\[\\]-]{1,60}$", options: .regularExpression) != nil }) == true,
@@ -134,6 +138,8 @@ final class Helper {
   let dir: URL
   private let token: String
   private let agent: ClaudeCode
+  /// Where every chat runs: the Mac app's own agent host (34.11).
+  private let host: HostAgent
   private let pairing: Pairing
   private let sessions: OwnSessions
   private var pageListener: PageListener?
@@ -159,6 +165,7 @@ final class Helper {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     token = try keptToken(dir)
     agent = ClaudeCode(dir: dir, model: model, shared: shared)
+    host = HostAgent(dir: dir, shared: shared)
     switches = AgentSwitches(dir, first: shared.agent["id"] ?? "claude-code")
     pairing = Pairing(token: token, origin: origin, subprotocol: shared.subprotocol, codeMs: shared.codeMs)
     sessions = OwnSessions(dir)
@@ -319,12 +326,15 @@ final class Helper {
         send(["type": "done", "turn": a.turn, "stopped": stopped, "error": error ?? NSNull()])
       }
       func attempt(_ resume: String?, _ then: @escaping (TurnEnd) -> Void) {
-        let session = resume ?? UUID().uuidString.lowercased()
-        if resume == nil { sessions.add(session) }
-        send(["type": "session", "turn": a.turn, "session": session, "resumed": resume != nil])
-        agent.turn(
-          prompt: promptFor(a, fresh: resume == nil), session: session, resume: resume != nil, mode: a.mode, model: a.model, effort: a.effort,
-          mcpURL: "http://127.0.0.1:\(tools.port)/mcp", token: token, running: handle,
+        // Through the Mac app's agent host (34.11): the agent names its session, kept as Connect's own.
+        host.turn(
+          agent: shared.agent["id"] ?? "claude-code", thread: resume ?? UUID().uuidString.lowercased(),
+          prompt: promptFor(a, fresh: resume == nil), resume: resume, mode: a.mode, model: a.model ?? agent.model, effort: a.effort,
+          mcpURL: "http://127.0.0.1:\(tools.port)/mcp", token: token, running: handle, ask: run,
+          onSession: { session, resumed in
+            self.sessions.add(session)
+            send(["type": "session", "turn": a.turn, "session": session, "resumed": resumed])
+          },
           on: { event in
             switch event {
             case .text(let t): send(["type": "text", "turn": a.turn, "text": t])

@@ -1,14 +1,13 @@
-// A turn of the person's own Claude Code, as installed and signed in by them,
-// at full power (32.5): their own tools, connectors, settings and skills, the
-// map's tools beside them, and the mode they picked on the page deciding what
-// asks first. What would ask is relayed to the page (32.6).
+// The person's own Claude Code, as installed and signed in by them: where it
+// is, whether it's signed in, its sign-in, and its models and default mode for
+// the page's menus. Its turns run through the Mac app's agent host
+// (HostAgent.swift, 34.11), at full power (32.5), with what would ask relayed
+// to the page (32.6).
 import Foundation
 
 enum TurnEvent { case message, text(String), step(id: String, title: String, status: String) }
 enum TurnEnd { case done, stopped, noSession, error(String) }
 
-/// A run that emails, posts or builds can take a while; one that waits on the person, longer.
-private let TURN_S = 30.0 * 60
 private let SIGN_IN_S = 5.0 * 60
 let work = DispatchQueue(label: "anur.connect.agent", attributes: .concurrent)
 
@@ -69,24 +68,6 @@ func agentEnv(_ env: [String: String], path: String?) -> [String: String] {
 
 /// The modes the page may pick, as Claude Code's `--permission-mode` names them.
 let MODES: Set<String> = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"]
-
-func turnArgs(session: String, resume: Bool, mcpFile: String, mode: String, model: String?, effort: String? = nil, shared: Shared) -> [String] {
-  let mapTools = shared.toolNames.filter { $0 != shared.permissionTool }.map { "mcp__\(shared.server)__\($0)" }
-  var args: [String] = ["-p"] + (resume ? ["--resume", session] : ["--session-id", session])
-  args += [
-    "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-    // The map's own tools never ask: they change only the map, which ⌘Z takes back.
-    "--allowedTools", mapTools.joined(separator: ","),
-    "--permission-mode", MODES.contains(mode) ? mode : "default",
-    "--permission-prompt-tool", "mcp__\(shared.server)__\(shared.permissionTool)",
-    "--mcp-config", mcpFile,
-    "--append-system-prompt", shared.system,
-  ]
-  if mode == "bypassPermissions" { args.append("--allow-dangerously-skip-permissions") }
-  if let model { args += ["--model", model] }
-  if let effort { args += ["--effort", effort] }
-  return args
-}
 
 /// Claude Code's own models and default mode, as it tells any client that asks: no turn, no tokens.
 func agentChoices(_ command: String, env: [String: String], cwd: URL) -> (models: [[String: Any]], mode: String?)? {
@@ -152,52 +133,6 @@ func stepTitle(_ name: String, _ input: [String: Any]) -> String {
   }
 }
 
-enum Line { case event(TurnEvent), events([TurnEvent]), end(String?) }
-
-/// One line of stream-json, as what the page shows or how the turn ended.
-func readLine(_ line: String) -> Line? {
-  guard let j = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any], let type = j["type"] as? String else { return nil }
-  if type == "result" {
-    guard j["is_error"] as? Bool == true else { return .end(nil) }
-    let errors = (j["errors"] as? [String])?.joined(separator: " ") ?? ""
-    let result = j["result"] as? String ?? ""
-    return .end(!errors.isEmpty ? errors : !result.isEmpty ? result : "Claude Code stopped with an error.")
-  }
-  // The agent's own steps, from whole messages; a subagent's stay inside its step.
-  if (type == "assistant" || type == "user"), (j["parent_tool_use_id"] as? String) == nil,
-    let content = (j["message"] as? [String: Any])?["content"] as? [[String: Any]]
-  {
-    let steps: [TurnEvent] = content.compactMap { block in
-      if block["type"] as? String == "tool_use", let id = block["id"] as? String, let name = block["name"] as? String {
-        return .step(id: id, title: stepTitle(name, block["input"] as? [String: Any] ?? [:]), status: "running")
-      }
-      if block["type"] as? String == "tool_result", let id = block["tool_use_id"] as? String {
-        return .step(id: id, title: "", status: block["is_error"] as? Bool == true ? "failed" : "completed")
-      }
-      return nil
-    }
-    return steps.isEmpty ? nil : .events(steps)
-  }
-  guard type == "stream_event", (j["parent_tool_use_id"] as? String) == nil, let event = j["event"] as? [String: Any] else { return nil }
-  if event["type"] as? String == "message_start" { return .event(.message) }
-  if event["type"] as? String == "content_block_delta", let text = (event["delta"] as? [String: Any])?["text"] as? String, !text.isEmpty {
-    return .event(.text(text))
-  }
-  return nil
-}
-
-final class Running {
-  fileprivate var process: Process?
-  fileprivate(set) var stopped = false
-  func stop() {
-    guard !stopped else { return }
-    stopped = true
-    guard let process, process.isRunning else { return }
-    process.terminate()
-    work.asyncAfter(deadline: .now() + 3) { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
-  }
-}
-
 final class ClaudeCode {
   let dir: URL
   let model: String?
@@ -253,117 +188,6 @@ final class ClaudeCode {
         _ = capture(command, ["auth", "login"], env: agentEnv(ProcessInfo.processInfo.environment, path: path), timeout: SIGN_IN_S)
       }
       DispatchQueue.main.async(execute: done)
-    }
-  }
-
-  /// Events and the end arrive on the main queue.
-  func turn(prompt: String, session: String, resume: Bool, mode: String, model: String?, effort: String?, mcpURL: String, token: String, running: Running, on: @escaping (TurnEvent) -> Void, end: @escaping (TurnEnd) -> Void) {
-    work.async {
-      let finish = { (result: TurnEnd) in DispatchQueue.main.async { end(result) } }
-      let (path, found) = self.whereIs()
-      guard let command = found else { finish(.error("Claude Code isn't on this Mac.")); return }
-      let fm = FileManager.default
-      // Its own folder, so Claude Code starts in nobody's project; the person's own settings still load.
-      let cwd = self.dir.appendingPathComponent("map")
-      try? fm.createDirectory(at: cwd, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-      // A file, not an argument: every account on the Mac can read a process's arguments.
-      let mcpFile = self.dir.appendingPathComponent("turn-\(UUID().uuidString.lowercased()).json")
-      let servers = [self.shared.server: ["type": "http", "url": mcpURL, "headers": ["Authorization": "Bearer \(token)"]]]
-      do { try writePrivate(mcpFile, Data(jsonText(["mcpServers": servers]).utf8)) } catch {
-        finish(.error("Couldn't write the turn's settings: \(error)"))
-        return
-      }
-      defer { try? fm.removeItem(at: mcpFile) }
-
-      let process = Process()
-      process.executableURL = URL(fileURLWithPath: command)
-      process.arguments = turnArgs(
-        session: session, resume: resume, mcpFile: mcpFile.path, mode: mode, model: model ?? self.model, effort: effort, shared: self.shared)
-      process.currentDirectoryURL = cwd
-      process.environment = agentEnv(ProcessInfo.processInfo.environment, path: path)
-      let input = Pipe(), output = Pipe(), errors = Pipe()
-      process.standardInput = input
-      process.standardOutput = output
-      process.standardError = errors
-      var said = Data()
-      let saidLock = NSLock()
-      errors.fileHandleForReading.readabilityHandler = { handle in
-        let data = handle.availableData
-        saidLock.lock()
-        said.append(data)
-        if said.count > 4_000 { said = said.suffix(4_000) }
-        saidLock.unlock()
-      }
-      var ended: String?? = nil
-      var pending = Data()
-      let over = DispatchSemaphore(value: 0)
-      let overLock = NSLock()
-      var signalled = false
-      let signalOnce = {
-        overLock.lock()
-        defer { overLock.unlock() }
-        if !signalled { signalled = true; over.signal() }
-      }
-      output.fileHandleForReading.readabilityHandler = { handle in
-        let data = handle.availableData
-        if data.isEmpty {
-          handle.readabilityHandler = nil
-          signalOnce()
-          return
-        }
-        pending.append(data)
-        while let nl = pending.firstIndex(of: 0x0A) {
-          let line = String(decoding: pending[pending.startIndex..<nl], as: UTF8.self)
-          pending.removeSubrange(pending.startIndex...nl)
-          switch readLine(line) {
-          case .event(let e)?: DispatchQueue.main.async { on(e) }
-          case .events(let es)?: DispatchQueue.main.async { es.forEach(on) }
-          case .end(let error)?: ended = .some(error)
-          case nil: break
-          }
-        }
-      }
-      // Stopped, it doesn't wait for whatever else still holds the pipes.
-      process.terminationHandler = { _ in if running.stopped { signalOnce() } }
-      let started: Bool = DispatchQueue.main.sync {
-        if running.stopped { return false }
-        do { try process.run() } catch { return false }
-        running.process = process
-        return true
-      }
-      guard started else {
-        errors.fileHandleForReading.readabilityHandler = nil
-        output.fileHandleForReading.readabilityHandler = nil
-        finish(running.stopped ? .stopped : .error("Claude Code couldn't start."))
-        return
-      }
-      var timedOut = false
-      let limit = DispatchWorkItem {
-        timedOut = true
-        DispatchQueue.main.async { running.stop() }
-      }
-      work.asyncAfter(deadline: .now() + TURN_S, execute: limit)
-      work.async {
-        input.fileHandleForWriting.write(Data(prompt.utf8))
-        try? input.fileHandleForWriting.close()
-      }
-      over.wait()
-      process.waitUntilExit()
-      limit.cancel()
-      errors.fileHandleForReading.readabilityHandler = nil
-      saidLock.lock()
-      let stderr = String(decoding: said, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-      saidLock.unlock()
-      if running.stopped && !timedOut { finish(.stopped); return }
-      let error: String?
-      if timedOut { error = "That took over 30 minutes, so it was stopped." }
-      else if let e = ended { error = e }
-      else { error = stderr.isEmpty ? "Claude Code quit (\(process.terminationStatus))." : stderr }
-      if resume, "\(error ?? "") \(stderr)".range(of: "no conversation found", options: .caseInsensitive) != nil {
-        finish(.noSession)
-      } else {
-        finish(error.map { .error($0) } ?? .done)
-      }
     }
   }
 }

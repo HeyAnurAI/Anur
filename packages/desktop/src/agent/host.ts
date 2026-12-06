@@ -451,7 +451,10 @@ export class AgentHost {
     }
     const adapter = this.env.adapters[spec.agent];
     if (!adapter) throw new Error(`${AGENTS[spec.agent].name} can't run threads yet.`);
-    const meta = adapter.sessionMeta(spec.guard, spec.tools ?? null);
+    const meta = adapter.sessionMeta(spec.guard, spec.tools ?? null, {
+      system: spec.system ?? null,
+      allow: spec.allow ?? null,
+    });
     const { conn } = c;
     if (spec.mcp && "url" in spec.mcp && !c.httpMcp)
       throw new Error(`${AGENTS[spec.agent].name} can't reach Anur's tools by URL.`);
