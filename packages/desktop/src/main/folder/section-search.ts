@@ -95,14 +95,35 @@ async function scan(
 }
 
 const SHOWN = 160;
+/** A long line shows whole sentences from the match's own, up to this many characters. */
+const SENTENCES = 400;
+const END = /[.!?]["')\]]*(?=\s|$)/g;
 
-/** A long line cut to the part around its first match, so the word asked for shows. */
+/**
+ * A long line cut to whole sentences, from the one with the first match on:
+ * a fact is often the sentence after the word asked for ("a necklace like
+ * my sister's… which was $75" was cut before the price, 2026-12-05).
+ */
 export function around(text: string, words: readonly string[]): string {
   if (text.length <= SHOWN) return text;
   const lower = text.toLowerCase();
   const at = Math.min(...words.map((w) => lower.indexOf(w)).filter((i) => i >= 0));
-  const from = at < SHOWN - 40 ? 0 : Math.min(at - 60, text.length - SHOWN);
-  const to = from + SHOWN;
+  // The match's sentence starts after the last sentence end before it, past the space.
+  const end = [...text.slice(0, at).matchAll(END)].at(-1);
+  const after = end ? end.index + end[0].length : 0;
+  const from = after + (text.length - after - text.slice(after).trimStart().length);
+  if (at - from > SENTENCES - 60) {
+    // One long sentence: the part around the match, as before.
+    const f = Math.min(at - 60, text.length - SENTENCES);
+    return `…${text.slice(f, f + SENTENCES)}${f + SENTENCES < text.length ? "…" : ""}`;
+  }
+  let to = Math.min(text.length, from + SENTENCES);
+  if (to < text.length) {
+    const ends = [...text.slice(from, to).matchAll(END)]
+      .map((m) => from + m.index + m[0].length)
+      .filter((e) => e > at);
+    to = ends.at(-1) ?? to;
+  }
   return `${from > 0 ? "…" : ""}${text.slice(from, to)}${to < text.length ? "…" : ""}`;
 }
 
