@@ -14,6 +14,7 @@ import {
   type SectionTree,
   dueLabel,
 } from "@anur/core";
+import { workingOnMap } from "./working.ts";
 import type { PreviewView, ThreadView } from "../../../shared/ipc-contract.ts";
 
 import type { BoxStatus } from "./box-status.ts";
@@ -344,7 +345,8 @@ export function mapBoxes({
       !!t.branchedFrom?.thread && onSection.has(t.branchedFrom.thread);
     // Any chat at work on it spins the box, a Check or Execute too: its mark shows only
     // once it waits on the person. An explore spins on its option instead.
-    if (here.some((t) => t.busy && !t.explores && !offChat(t))) workingOn.add(id);
+    // Working until its result lands, never until its closing reply ends (working.ts).
+    if (here.some((t) => workingOnMap(t) && !t.explores && !offChat(t))) workingOn.add(id);
     for (const t of [...here].sort((a, b) => depth(a) - depth(b))) {
       const tid = `t:${t.id}`;
       if (t.purpose && t.action) {
@@ -361,7 +363,7 @@ export function mapBoxes({
           : id;
       // A thread is a label on the line to its choices; one with none is counted on its section below.
       // Working: a spinner before its name takes room too.
-      const spins = t.busy && parent !== id && !t.explores;
+      const spins = workingOnMap(t) && parent !== id && !t.explores;
       nodes.push({ id: tid, parent, w: labelWidth(t.title) + (spins ? SPIN_ROOM : 0), h: 36 });
       info.set(tid, {
         id: tid,
