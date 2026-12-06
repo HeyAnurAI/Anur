@@ -73,6 +73,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 - Every line Anur writes in `.anur/` has its own ID, and every file that changes often has one writer.
 - A thread runs the person's own agent at full power. Anur blocks only where other threads live, and redirects doc edits to a working copy.
 - What a run does (its prompt, what may go out unasked, its report, its box's state, what runs next) lives in its stage in `packages/core/src/runs/pipeline/`, never in a host's `threads.ts` or `session.ts`; see "The run pipeline" in `docs/patterns.md`. A rule moved from a prompt into code goes on `ENFORCED_IN_CODE` in `pipeline.test.ts`.
+- When the agent gets something wrong, fix the cause in code before adding words to its prompt: what its tools return (a search that misses or matches wrongly), what it's given (context it lacks), or a rule the pipeline can enforce. A prompt line only nudges, can stop working when the model changes, and costs tokens on every turn. Add one only for a judgement the model has to make with nothing missing, and say in the PR which kind of fix it is.
 
 ## Plugins
 
