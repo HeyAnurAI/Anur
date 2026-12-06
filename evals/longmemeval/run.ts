@@ -48,7 +48,7 @@ import {
   type Instance,
 } from "./data.ts";
 import { checkPrompt, isYes } from "./judge.ts";
-import { ingest, memoriesFor, paperPrompt, publishedPrompt, visible } from "./mem0.ts";
+import { RUN, ingest, memoriesFor, paperPrompt, publishedPrompt, visible } from "./mem0.ts";
 import {
   MODEL_ID,
   loadEmbedder,
@@ -174,8 +174,12 @@ async function ask(q: Instance, way: Way): Promise<Omit<Result, "label" | "check
     }
   }
   if (way === "mem0" || way === "mem0-published") {
-    const user = stored[q.question_id]?.user;
-    if (!user) throw new Error(`${q.question_id} isn't stored in Mem0.`);
+    const entry = stored[q.question_id];
+    if (!entry) throw new Error(`${q.question_id} isn't stored in Mem0.`);
+    // Answering from part of a history would score Mem0 on what it never got.
+    if (entry.failed > 0)
+      throw new Error(`${q.question_id}: ${String(entry.failed)} pairs weren't stored in Mem0.`);
+    const user = entry.user;
     // One search a question, shared by both prompts.
     let found = retrieved.get(q.question_id);
     if (!found) {
@@ -345,7 +349,7 @@ async function untilNoLimit<T>(f: () => Promise<T>, text: (x: T) => string): Pro
 const stored = ways.some((w) => w.startsWith("mem0"))
   ? await ingest(
       picked,
-      path.join(dir, "mem0-stored.json"),
+      path.join(dir, RUN === "anur1" ? "mem0-stored.json" : `mem0-stored-${RUN}.json`),
       Number(process.env.MEM0_JOBS ?? 10),
       (l) => process.stdout.write(`${l}\n`),
     )
