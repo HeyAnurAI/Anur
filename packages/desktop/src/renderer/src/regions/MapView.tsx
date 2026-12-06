@@ -31,6 +31,7 @@ import type { SectionStatus } from "@anur/core";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { addedInDoc } from "../layout/added-in-doc.ts";
+import { marksInText } from "../layout/text-marks.ts";
 import {
   STATUSES,
   StatusIcon,
@@ -474,13 +475,26 @@ export function MapView({
     };
   }, [docPath, applyMark]);
   // A mark an agent (anur_set_mark) or the page set: read the doc's marks again.
-  useEffect(() => {
-    const reread = (path: string) => {
+  const reread = useCallback(
+    (path: string) => {
       if (path !== docPath) return;
       void anur.call("map:read", { path: docPath, text: textNow.current() }).then((r) => {
         if (r.marks) setMarks(marksOf(r.marks));
       });
-    };
+    },
+    [docPath],
+  );
+  // And when the marks in the doc's text change: one written to the file from the
+  // terminal is told before the page has the new text, so the read that tells it
+  // finds the old marks; this one, once the text arrives, finds the new.
+  const textMarks = marksInText(tree);
+  const marksRead = useRef(textMarks);
+  useEffect(() => {
+    if (marksRead.current === textMarks) return;
+    marksRead.current = textMarks;
+    reread(docPath);
+  }, [textMarks, docPath, reread]);
+  useEffect(() => {
     const onPage = (e: Event) => {
       reread((e as CustomEvent<{ path: string }>).detail.path);
     };
@@ -492,7 +506,7 @@ export function MapView({
       window.removeEventListener("anur:marks-changed", onPage);
       off();
     };
-  }, [docPath]);
+  }, [reread]);
   /** The status picker's highlighted row (0 is No status), moved by ↑↓; null: the box's own. */
   const [statusAt, setStatusAt] = useState<number | null>(null);
   useEffect(() => {
