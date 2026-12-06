@@ -36,6 +36,9 @@ export const AGENTS: Record<AgentId, { name: string; listed: Listed; why: string
   },
 };
 
+/** Kiro CLI's minimum: hooks in ~/.kiro/hooks/ run in V3, from 3.0 (spike, 2026-11-19). */
+export const KIRO_MIN = "3.0.0";
+
 /** Whether Anur runs threads on this agent in this release. */
 export const runsThreads = (id: AgentId) => AGENTS[id].listed === "available";
 

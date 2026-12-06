@@ -1,8 +1,11 @@
 import { THREAD_SESSION_ENV } from "@anur/system";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { AgentId } from "../shared/agents.ts";
+import { KIRO_MIN, type AgentId } from "../shared/agents.ts";
+import { atLeast } from "../shared/version.ts";
 
+/** Re-exported for the Mac app's callers; Anur Connect reads them from `shared/`. */
+export { atLeast, KIRO_MIN };
 /**
  * Each agent Anur can drive, behind one interface. The host speaks ACP to
  * every agent the same way; an adapter says only how to start that agent's
@@ -51,21 +54,6 @@ export interface AgentAdapter {
   toolTitle?(title: string, input: unknown): string;
   /** Tell the hook which thread a session is, once the agent has named the session. */
   bindSession?(sessionId: string, guard: Guard): Promise<void>;
-}
-
-/** Kiro CLI's minimum: hooks in ~/.kiro/hooks/ run in V3, from 3.0 (spike, 2026-11-19). */
-export const KIRO_MIN = "3.0.0";
-
-/** Whether version `a` is at least `b`, both x.y.z. */
-export function atLeast(a: string, b: string): boolean {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < 3; i++) {
-    const x = pa[i] ?? 0;
-    const y = pb[i] ?? 0;
-    if (x !== y) return x > y;
-  }
-  return true;
 }
 
 /**

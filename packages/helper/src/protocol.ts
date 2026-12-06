@@ -14,6 +14,12 @@ export const SUBPROTOCOL = "anur-map.1";
 export const DEFAULT_PORT = 4388;
 /** Raised when the page needs something an older helper doesn't send. */
 export const PROTOCOL_VERSION = 3;
+
+/**
+ * The oldest Anur Connect this page works with, by the app's own version. A
+ * page that needs something newer raises it here, and says which (34.1).
+ */
+export const MIN_CONNECT = "0.4.2";
 /** How long the helper's link pairs a page. */
 export const CODE_MS = 10 * 60 * 1000;
 /** How a pairing code and a paired token travel: as a subprotocol, never in the address. */
@@ -148,7 +154,8 @@ export const ToHelper = z.discriminatedUnion("type", [
 export type ToHelper = z.infer<typeof ToHelper>;
 export type Ask = Extract<ToHelper, { type: "ask" }>;
 
-export const AgentState = z.enum(["ready", "missing", "signed-out"]);
+/** `old`: installed, but older than Anur can run (34.1). */
+export const AgentState = z.enum(["ready", "missing", "signed-out", "old"]);
 export type AgentState = z.infer<typeof AgentState>;
 
 /** The agent the helper runs: the page names it only from this. */
@@ -156,6 +163,8 @@ export const AgentInfo = z.object({
   id: z.string(),
   name: z.string(),
   state: AgentState,
+  /** Its version, when it's installed. */
+  version: z.string().max(40).optional(),
   /** Where to get it, for a person who hasn't. */
   install: z.url(),
   /** Its own models, by its own names, when ready: the page's model menu. */
@@ -181,9 +190,18 @@ export const ToPage = z.discriminatedUnion("type", [
     token: z.string(),
     /** Missing from a first helper, which the page asks to be updated. */
     version: z.number().optional(),
+    /** The agent chats run on; every agent page reads this one. */
     agent: z.union([AgentInfo, AgentState]),
+    /** Every agent Anur supports, found on this Mac or not (34.1); missing from an older Connect. */
+    agents: z.array(AgentInfo).max(8).optional(),
+    /** Anur Connect's own version, as `MIN_CONNECT` names one; missing from an older Connect. */
+    app: z.string().max(40).optional(),
   }),
-  z.object({ type: z.literal("agent"), agent: z.union([AgentInfo, AgentState]) }),
+  z.object({
+    type: z.literal("agent"),
+    agent: z.union([AgentInfo, AgentState]),
+    agents: z.array(AgentInfo).max(8).optional(),
+  }),
   z.object({
     type: z.literal("session"),
     turn: z.string(),

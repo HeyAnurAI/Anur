@@ -10,10 +10,10 @@ enum TurnEnd { case done, stopped, noSession, error(String) }
 /// A run that emails, posts or builds can take a while; one that waits on the person, longer.
 private let TURN_S = 30.0 * 60
 private let SIGN_IN_S = 5.0 * 60
-private let work = DispatchQueue(label: "anur.connect.agent", attributes: .concurrent)
+let work = DispatchQueue(label: "anur.connect.agent", attributes: .concurrent)
 
 /// Runs a program to its end, off the main queue; nil when it couldn't start.
-private func capture(_ file: String, _ args: [String], env: [String: String]? = nil, timeout: Double) -> (status: Int32, out: String)? {
+func capture(_ file: String, _ args: [String], env: [String: String]? = nil, timeout: Double) -> (status: Int32, out: String)? {
   let process = Process()
   process.executableURL = URL(fileURLWithPath: file)
   process.arguments = args
@@ -233,6 +233,9 @@ final class ClaudeCode {
       }
       var info: [String: Any] = self.shared.agent
       info["state"] = state
+      if let command, let v = capture(command, ["--version"], env: agentEnv(ProcessInfo.processInfo.environment, path: path), timeout: 10), let version = semver(v.out) {
+        info["version"] = version
+      }
       // The page's model and mode menus: Claude Code's own names, and its own default mode.
       if let choices {
         if !choices.models.isEmpty { info["models"] = choices.models }

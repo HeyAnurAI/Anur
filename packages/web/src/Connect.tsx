@@ -105,7 +105,16 @@ export function stepFor(
       };
     case "old":
       return {
-        why: "Anur Connect needs an update to work with this page.",
+        why:
+          link.need && link.have ? (
+            <>
+              This page needs Anur Connect {link.need} or newer.
+              <br />
+              You have {link.have}.
+            </>
+          ) : (
+            "Anur Connect needs an update to work with this page."
+          ),
         act: { label: "Update Anur Connect", href: DOWNLOAD_URL },
       };
     case "unsupported":

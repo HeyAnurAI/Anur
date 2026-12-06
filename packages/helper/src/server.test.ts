@@ -49,6 +49,15 @@ beforeAll(() => {
     `#!${process.execPath}\nimport(${JSON.stringify(path.join(pkg, "src", "fake-claude.mjs"))});\n`,
   );
   chmodSync(path.join(build, "claude"), 0o755);
+  // Kiro's CLI, at a version Anur runs and at one too old (34.1).
+  const kiros: [string, string][] = [
+    ["kiro-cli", "3.8.2"],
+    ["kiro-cli-old", "2.9.0"],
+  ];
+  for (const [name, version] of kiros) {
+    writeFileSync(path.join(build, name), `#!/bin/sh\necho "kiro-cli ${version}"\n`);
+    chmodSync(path.join(build, name), 0o755);
+  }
   // A stand-in for the login shell too: the helper starts $SHELL before every
   // agent step, and the person's own takes as long as their dotfiles do.
   writeFileSync(path.join(build, "shell"), `#!/bin/sh\nexec /bin/sh -c "$2"\n`);
@@ -83,16 +92,17 @@ async function setup(mode: string, env: Record<string, string> = {}) {
   const child: ChildProcess = spawn(binary, ["--serve", "--json"], {
     env: {
       ...process.env,
-      ...env,
       SHELL: path.join(build, "shell"),
       ANUR_SHARED: path.join(build, "shared.json"),
       ANUR_CLAUDE: path.join(build, "claude"),
+      ANUR_KIRO_CLI: path.join(build, "kiro-cli"),
       ANUR_FAKE: dir,
       ANUR_FAKE_MODE: mode,
       ANUR_MAP_DIR: path.join(dir, "data"),
       ANUR_MAP_PORT: "0",
       ANUR_MAP_OPEN: "0",
       ANUR_MAP_URL: origin,
+      ...env,
     },
     stdio: ["pipe", "pipe", "inherit"],
   });
@@ -193,6 +203,26 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       });
     });
     expect(await open(code)).toBeNull();
+  });
+
+  it("lists every agent Anur supports, each with its version, found or not (34.1)", async () => {
+    const one = await (await setup("done")).paired();
+    expect(one.got[0]).toMatchObject({
+      agent: { id: "claude-code", state: "ready", version: "2.1.337" },
+      agents: [
+        { id: "claude-code", state: "ready", version: "2.1.337" },
+        { id: "kiro", name: "Kiro", state: "ready", version: "3.8.2" },
+      ],
+    });
+    const old = await (
+      await setup("done", { ANUR_KIRO_CLI: path.join(build, "kiro-cli-old") })
+    ).paired();
+    expect(old.got[0]).toMatchObject({
+      agents: [{}, { id: "kiro", state: "old", version: "2.9.0" }],
+    });
+    const none = await (await setup("done", { ANUR_KIRO_CLI: path.join(build, "none") })).paired();
+    expect(none.got[0]).toMatchObject({ agents: [{}, { id: "kiro", state: "missing" }] });
+    expect((none.got[0] as { agents: object[] }).agents[1]).not.toHaveProperty("version");
   });
 
   it("names Claude Code's own models and default mode, its older models left out", async () => {

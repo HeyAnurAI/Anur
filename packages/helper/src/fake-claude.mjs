@@ -9,6 +9,11 @@ const args = process.argv.slice(2);
 const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 const event = (e) => out({ type: "stream_event", event: e });
 
+if (args[0] === "--version") {
+  out("2.1.337 (Claude Code)");
+  process.exit(0);
+}
+
 if (args[0] === "auth") {
   if (args[1] === "login") writeFileSync(path.join(dir, "signed-in"), "");
   else out({ loggedIn: mode !== "signed-out" || existsSync(path.join(dir, "signed-in")) });

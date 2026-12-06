@@ -2,6 +2,7 @@
 import {
   codeProtocol,
   DEFAULT_PORT,
+  MIN_CONNECT,
   PROTOCOL_VERSION,
   SUBPROTOCOL,
   ToPage,
@@ -10,6 +11,7 @@ import {
   type AgentInfo,
   type ToHelper,
 } from "@anur/helper/protocol";
+import { atLeast } from "../../desktop/src/shared/version.ts";
 
 const KEY = "anur-map.paired";
 const AGAIN_MS = 3_000;
@@ -25,13 +27,27 @@ export type Link =
   | { kind: "blocked" }
   /** The helper's link was older than it lasts. */
   | { kind: "expired" }
-  /** A helper too old for this page. */
-  | { kind: "old" }
+  /** A helper too old for this page: the version it needs and the one it has, when Connect says (34.1). */
+  | { kind: "old"; need?: string; have?: string }
   /** A browser or computer the agent can't connect from. */
   | { kind: "unsupported" }
-  | { kind: "on"; agent: AgentInfo };
+  /**
+   * Connected: the agent chats run on, every agent Anur supports as Connect
+   * found them (just `agent` from an older Connect), and Connect's version.
+   */
+  | { kind: "on"; agent: AgentInfo; agents: AgentInfo[]; app: string | null };
 
 type Paired = { port: number; token: string };
+
+/** What Connect's ready means for the page: too old for it, or connected with its agents (34.1). */
+export function linkOf(ready: Extract<ToPage, { type: "ready" }>): Link {
+  // A first helper sends its agent as a word, and no version.
+  if ((ready.version ?? 1) < PROTOCOL_VERSION || typeof ready.agent === "string")
+    return { kind: "old" };
+  const app = ready.app ?? null;
+  if (app && !atLeast(app, MIN_CONNECT)) return { kind: "old", need: MIN_CONNECT, have: app };
+  return { kind: "on", agent: ready.agent, agents: ready.agents ?? [ready.agent], app };
+}
 type Code = { code: string; port: number; until: number | null };
 
 function paired(): Paired | null {
@@ -115,6 +131,8 @@ export function connectHelper(on: {
     const ws = new WebSocket(`ws://127.0.0.1:${String(to.port)}`, [SUBPROTOCOL, to.protocol]);
     socket = ws;
     let opened = false;
+    /** Connect's version, as its ready said: kept for the agent updates after it. */
+    let app: string | null = null;
     ws.onmessage = (event) => {
       if (socket !== ws) return;
       let raw: unknown;
@@ -133,12 +151,16 @@ export function connectHelper(on: {
       if (message.type === "ready") {
         opened = true;
         localStorage.setItem(KEY, JSON.stringify({ port: to.port, token: message.token }));
-        // A first helper sends its agent as a word, and no version.
-        if ((message.version ?? 1) < PROTOCOL_VERSION || typeof message.agent === "string")
-          on.link({ kind: "old" });
-        else on.link({ kind: "on", agent: message.agent });
+        app = message.app ?? null;
+        on.link(linkOf(message));
       } else if (message.type === "agent") {
-        if (typeof message.agent !== "string") on.link({ kind: "on", agent: message.agent });
+        if (typeof message.agent !== "string")
+          on.link({
+            kind: "on",
+            agent: message.agent,
+            agents: message.agents ?? [message.agent],
+            app,
+          });
       } else on.message(message);
     };
     ws.onclose = () => {
