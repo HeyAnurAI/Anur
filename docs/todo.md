@@ -3,11 +3,16 @@
 Engineering work we've decided to do but haven't, by priority. Take an item off when it lands, with its PR; add one with why it matters and what done looks like. Decisions themselves go in [`decisions.md`](decisions.md).
 
 - **P0**: now; it blocks other work.
+- **P0.5**: right after P0.
 - **P1**: next.
 - **P2**: later; worth doing, nothing waits on it.
 - **P3**: parked until something changes.
 
 ## P0
+
+## P0.5
+
+- **Anur's read-only tools work with the app closed.** Claude Code in a terminal gets Anur's tools through `/anur`, but all except recording a decision answer "Anur isn't open" unless the app has that folder in its front window. The first rule says Anur is never worse than the agent alone, and the LongMemEval harness already runs search and reads with no app. Search (words and meaning), outline, read section, links and kept decisions read the Markdown and this Mac's index directly; without the meaning process, the tool brings the index up to date itself or says meaning search needs Anur and answers by words. Tools that touch what a person sees (marks on an open doc, previews, opening a doc) still need the app, which alone writes an open doc. Done: those tools answer with Anur quit, with a test for each.
 
 ## P1
 
