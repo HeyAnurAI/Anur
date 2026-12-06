@@ -488,3 +488,91 @@ a.settings-button {
     flex-direction: column;
   }
 }
+
+/* The agents on this Mac, off the header's status (34.3). */
+.web-agents {
+  position: relative;
+  flex: none;
+}
+
+.web-status.opens {
+  cursor: pointer;
+}
+
+.web-status.opens:hover,
+.web-status.opens[aria-expanded="true"] {
+  background: var(--hover);
+}
+
+.web-agents-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  /* Above the right rail (31) and the floating chat (30), as the ⋯ menu. */
+  z-index: 40;
+  width: 320px;
+  padding: 6px 0;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+}
+
+.web-agents-head {
+  padding: 6px 14px 4px;
+  font-weight: 600;
+}
+
+.web-agent {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+}
+
+.web-agent.off .web-agent-mark,
+.web-agent.off .web-agent-name {
+  opacity: 0.5;
+}
+
+.web-agent-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.web-agent-sub {
+  color: var(--slate);
+  font-size: 12px;
+}
+
+.web-agents-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.web-agents-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 14px 4px;
+  border-top: 1px solid var(--rule);
+  color: var(--slate);
+  font-size: 12px;
+}
+
+.web-agents-foot .web-agents-line {
+  padding: 0;
+  border-top: 0;
+}
+
+.web-also {
+  margin-top: 10px;
+}

@@ -8,6 +8,8 @@ import { helperCommand } from "./helper-command.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
 
 export const DOWNLOAD_URL = "https://apps.heyanur.ai/apps/Anur-Connect.dmg";
+/** Anur for Mac, offered in one line where it helps (34.7). */
+export const MAC_APP_URL = "https://apps.heyanur.ai/apps/Anur.dmg";
 /** Opens Anur Connect; Chrome asks first, and a Mac without it does nothing. */
 export const OPEN_URL = "anur-connect://open";
 
@@ -15,6 +17,8 @@ type Step = {
   why: ReactNode;
   act?: { label: string; href?: string; run?: () => void };
   under?: ReactNode;
+  /** One quieter line below, as the Mac app's offer (34.7). */
+  also?: ReactNode;
   steps?: string[];
 };
 
@@ -26,8 +30,17 @@ const local = () =>
 export function stepFor(
   link: Link,
   downloaded: boolean,
-  on: { download: () => void; signIn: () => void; update: () => void },
+  on: { download: () => void; signIn: () => void; update: () => void; macApp?: () => void },
 ): Step | null {
+  // Anur for Mac, for someone who'd rather have their own folders and every agent (34.7).
+  const macApp = (
+    <>
+      Want your own folders and every agent, without Chrome?{" "}
+      <a className="web-quiet-link" href={MAC_APP_URL} onClick={on.macApp}>
+        Get Anur for Mac
+      </a>
+    </>
+  );
   const open = { label: "Open Anur Connect", href: OPEN_URL };
   const downloadIt = (
     <>
@@ -181,6 +194,7 @@ export function stepFor(
         why: "Open Anur Connect to use your agent here.",
         act: open,
         under: local() ? <code>{helperCommand(location.origin)}</code> : downloadIt,
+        also: macApp,
       };
     case "none":
       if (downloaded)
@@ -215,6 +229,7 @@ export function stepFor(
             </a>
           </>
         ),
+        also: macApp,
       };
   }
 }
@@ -231,6 +246,9 @@ export function useConnect(link: Link, acts: { signIn: () => void; update: () =>
     update: () => {
       track("helper.update_clicked", {});
       acts.update();
+    },
+    macApp: () => {
+      track("web.mac_app_clicked", { where: "step" });
     },
   });
 }
@@ -270,6 +288,7 @@ export function ConnectScreen({ step, byHand }: { step: Step; byHand: () => void
           </button>
         </div>
         {step.under ? <p className="web-under">{step.under}</p> : null}
+        {step.also ? <p className="web-under web-also">{step.also}</p> : null}
       </div>
     </div>
   );
@@ -282,6 +301,7 @@ export function ConnectPanel({ step }: { step: Step }) {
       <p>{step.why}</p>
       {step.act ? <Act act={step.act} className="settings-button primary" /> : null}
       {step.under ? <p className="web-under">{step.under}</p> : null}
+      {step.also ? <p className="web-under web-also">{step.also}</p> : null}
     </div>
   );
 }

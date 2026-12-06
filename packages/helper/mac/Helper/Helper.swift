@@ -36,7 +36,8 @@ private func boxPath(_ v: Any?) -> [String]?? {
 }
 
 enum ToHelper {
-  case ask(Ask), stop(String), checkAgent, signIn, update, toolResult(call: String, ok: Bool, text: String)
+  case ask(Ask), stop(String), checkAgent, signIn, update, setAgent(String, Bool), setDefault(String)
+  case toolResult(call: String, ok: Bool, text: String)
 
   /// The page's message, checked as the TypeScript protocol says; nil if it's not one.
   static func read(_ raw: String) -> ToHelper? {
@@ -73,6 +74,15 @@ enum ToHelper {
       return .signIn
     case "update":
       return .update
+    case "set-agent":
+      guard let id = j["id"] as? String, id.range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil,
+        let on = j["on"] as? Bool
+      else { return nil }
+      return .setAgent(id, on)
+    case "set-default":
+      guard let id = j["id"] as? String, id.range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil
+      else { return nil }
+      return .setDefault(id)
     case "tool-result":
       guard isUUID(j["call"]), let ok = j["ok"] as? Bool, let t = text(j["text"], max: MAP_MAX + 2_000) else { return nil }
       return .toolResult(call: j["call"] as! String, ok: ok, text: t)
@@ -138,6 +148,9 @@ final class Helper {
   var update: ((@escaping (UpdatePhase, String?) -> Void) -> Void)?
   /// Whether `update` can replace this app, as the page's ready says.
   var canUpdate: () -> Bool = { false }
+  /// A newer Anur Connect its updater has seen, for the agents list (34.3).
+  var newer: () -> String? = { nil }
+  private let switches: AgentSwitches
 
   init(shared: Shared, origin: String, dir: URL, model: String?) throws {
     self.shared = shared
@@ -146,6 +159,7 @@ final class Helper {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     token = try keptToken(dir)
     agent = ClaudeCode(dir: dir, model: model, shared: shared)
+    switches = AgentSwitches(dir, first: shared.agent["id"] ?? "claude-code")
     pairing = Pairing(token: token, origin: origin, subprotocol: shared.subprotocol, codeMs: shared.codeMs)
     sessions = OwnSessions(dir)
     tools = try ToolServer()
@@ -205,6 +219,14 @@ final class Helper {
 
   private func status() { onStatus(Status(pages: pageCount, agent: lastAgent)) }
 
+  /// The agents Connect can run chats on now: Claude Code, until 34.5 brings Kiro.
+  private var runnable: [String] { [shared.agent["id"] ?? "claude-code"] }
+
+  /// The agents as the page lists them: every one, and the one new chats start on.
+  private func agentMessage(_ agent: [String: Any], _ agents: [[String: Any]]) -> [String: Any] {
+    ["type": "agent", "agent": agent, "agents": agents, "default": switches.start]
+  }
+
   /// The agent chats run on, and every agent Anur supports with it (34.1).
   private func readAgent(_ done: @escaping ([String: Any], [[String: Any]]) -> Void) {
     agent.info { [weak self] info in
@@ -215,7 +237,17 @@ final class Helper {
       let shared = self.shared
       work.async {
         let others = otherAgents(shared, running: info["id"] as? String ?? "")
-        DispatchQueue.main.async { done(info, [info] + others) }
+        DispatchQueue.main.async {
+          // Which Connect can run chats on now, and which are switched on (34.3).
+          let all = ([info] + others).map { a -> [String: Any] in
+            var a = a
+            let id = a["id"] as? String ?? ""
+            a["runs"] = self.runnable.contains(id)
+            a["on"] = self.runnable.contains(id) && self.switches.on.contains(id)
+            return a
+          }
+          done(info, all)
+        }
       }
     }
   }
@@ -323,8 +355,15 @@ final class Helper {
       switch message {
       case .ask(let a): ask(a)
       case .stop(let turn): mine[turn]?()
-      case .checkAgent: self.readAgent { send(["type": "agent", "agent": $0, "agents": $1]) }
-      case .signIn: self.agent.signIn { self.readAgent { send(["type": "agent", "agent": $0, "agents": $1]) } }
+      case .checkAgent: self.readAgent { send(self.agentMessage($0, $1)) }
+      case .signIn: self.agent.signIn { self.readAgent { send(self.agentMessage($0, $1)) } }
+      case .setAgent(let id, let on):
+        // Only an agent Connect can run chats on is switched; the others wait for it (34.5).
+        if self.runnable.contains(id) { self.switches.set(id, on) }
+        self.readAgent { send(self.agentMessage($0, $1)) }
+      case .setDefault(let id):
+        if self.runnable.contains(id) { self.switches.setDefault(id) }
+        self.readAgent { send(self.agentMessage($0, $1)) }
       case .update:
         let tell: (UpdatePhase, String?) -> Void = { phase, version in
           var m: [String: Any] = ["type": "update", "phase": phase.rawValue]
@@ -344,9 +383,13 @@ final class Helper {
       guard let self, let page else { return }
       self.status()
       self.readAgent { agent, agents in
-        var ready: [String: Any] = ["type": "ready", "token": self.token, "version": self.shared.protocolVersion, "agent": agent, "agents": agents]
+        var ready = self.agentMessage(agent, agents)
+        ready["type"] = "ready"
+        ready["token"] = self.token
+        ready["version"] = self.shared.protocolVersion
         if let app = APP_VERSION { ready["app"] = app }
         ready["updates"] = self.canUpdate()
+        if let newer = self.newer() { ready["newer"] = newer }
         page.send(ready)
       }
     }
