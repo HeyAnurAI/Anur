@@ -120,7 +120,13 @@ export function FirstQuestion({
           if (n && n.text.trim()) {
             setNotes((now) => [...now.filter((m) => m.name !== n.name), n]);
           } else if (at) addPaths([at]);
-          else setError(`Anur couldn't read text from ${f.name}.`);
+          else
+            setError(
+              n
+                ? // Read, and empty: a PDF of scanned or printed pages is pictures, with no text.
+                  `${f.name} is pictures of pages, with no text to read here. Paste its text, or open it in Anur for Mac, where the agent reads it.`
+                : `Anur couldn't read ${f.name}.`,
+            );
         });
     }
     return true;
