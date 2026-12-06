@@ -3,6 +3,7 @@ import { ServiceIcon, servicesUsed, taskService } from "../icons/services/index.
 import { docHtml, docTitle, mapPicture, printable, shareableMarkdown } from "./map-share.ts";
 import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
 import { DuePicker } from "./DuePicker.tsx";
+import { workingOnMap } from "../layout/working.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { StylePanel } from "./StylePanel.tsx";
@@ -3489,7 +3490,7 @@ export function MapView({
             <button
               key={b.id}
               type="button"
-              className={`map-thread${b.thread.busy ? " busy" : ""}`}
+              className={`map-thread${workingOnMap(b.thread) ? " busy" : ""}`}
               style={{
                 left: b.x - b.w / 2 - b.side * LABEL_TOWARD_BOX,
                 top: b.y - b.h / 2,
