@@ -12,6 +12,7 @@ import {
   withoutHeading,
   type MapNode,
   type SectionTree,
+  dueLabel,
 } from "@anur/core";
 import type { PreviewView, ThreadView } from "../../../shared/ipc-contract.ts";
 
@@ -48,7 +49,12 @@ export type Box = {
   /** One of a check's fixes, waiting (31.9): the change it makes and its source. */
   fix?: CheckFix;
   /** An option a thread offered for this section, not picked yet. */
-  option?: { id: string; title: string; text: string; task?: boolean | undefined };
+  option?: {
+    id: string;
+    title: string;
+    text: string;
+    task?: boolean | undefined;
+  };
   /** The person is exploring this option before picking. */
   explored?: boolean;
   /** The agent is working on this option now. */
@@ -154,6 +160,8 @@ const SPIN_ROOM = 14 + 6;
 const TOOL_ROOM = 13 + 6 + 8 + 6;
 /** A priority flag, left of a heading's name with its owner and status, with the head's 8px gap. */
 export const LOOK_ROOM = 16 + 8;
+/** A due date after a heading's name (35.4): its label at the chip's 10.5px, its padding and the gap. */
+export const dueRoom = (label: string) => Math.ceil(label.length * 6.4) + 10 + 8;
 /** A box's link mark, right of its name, with the head's 8px gap. */
 export const LINK_ROOM = 16 + 8;
 /** A section box's name as drawn: measured in the app's font, else about 7.4px a letter. */
@@ -819,7 +827,10 @@ export function mapBoxes({
     const linked = !!i?.webLinks;
     // A chat on it working, as /plan or /deeper does: a spinner, for the whole run.
     const working = workingOn.has(n.id);
-    if (!i || ((!m || (!m.status && !m.owner && !m.priority)) && !ran && !linked && !working))
+    if (
+      !i ||
+      ((!m || (!m.status && !m.owner && !m.priority && !m.due)) && !ran && !linked && !working)
+    )
       return n;
     if (m) i.marks = m;
     if (working) i.working = true;
@@ -827,6 +838,7 @@ export function mapBoxes({
       (linked ? LINK_ROOM : 0) +
       (m?.owner ? OWNER_ROOM : 0) +
       (m?.priority ? LOOK_ROOM : 0) +
+      (m?.due ? dueRoom(dueLabel(m.due)) : 0) +
       (m?.status ? STATUS_ROOM : 0) +
       // A task's tool, after its name (31.3).
       (m?.status && i.heading && taskService(i.heading) ? TOOL_ROOM : 0) +

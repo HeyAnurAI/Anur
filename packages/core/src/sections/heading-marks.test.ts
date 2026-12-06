@@ -63,4 +63,20 @@ describe("marks at the end of a heading", () => {
     text = apply(text, marksEdit(text, sec(text, 1), { status: "blocked" }));
     expect(text).toBe("Title\n=====\n\nNext ⛔\n----\n");
   });
+
+  it("reads and writes a due date as the Obsidian Tasks plugin does (35.4)", () => {
+    expect(splitMarks("Launch email ◌ @sam 📅 2027-04-14")).toEqual({
+      words: "Launch email",
+      end: 12,
+      marks: { status: "pending", owner: "sam", due: "2027-04-14" },
+    });
+    expect(splitMarks("Ship by 📅 soon").marks).toEqual({});
+    let text = "# Plan\n\n## Launch email @sam\n";
+    text = apply(text, marksEdit(text, sec(text, 1), { due: "2027-04-14" }));
+    expect(text).toBe("# Plan\n\n## Launch email @sam 📅 2027-04-14\n");
+    text = apply(text, marksEdit(text, sec(text, 1), { priority: "high", due: "2027-04-21" }));
+    expect(text).toBe("# Plan\n\n## Launch email @sam ⏫ 📅 2027-04-21\n");
+    text = apply(text, marksEdit(text, sec(text, 1), { due: null }));
+    expect(text).toBe("# Plan\n\n## Launch email @sam ⏫\n");
+  });
 });

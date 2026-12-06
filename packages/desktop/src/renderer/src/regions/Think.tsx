@@ -1059,7 +1059,12 @@ export function Think({
   };
   const useOption = (
     t: ThreadView,
-    option: { id: string; title: string; text: string; task?: boolean | undefined },
+    option: {
+      id: string;
+      title: string;
+      text: string;
+      task?: boolean | undefined;
+    },
     how: "replace" | "subsection" | "also",
     heading: string | null = null,
     /** For "also": the option already picked, which moves into its own subsection. */

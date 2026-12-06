@@ -117,6 +117,15 @@ export function OwnerPicker({
           } else if (e.key === "Escape") {
             e.preventDefault();
             onClose();
+          } else if (
+            (e.metaKey || e.ctrlKey) &&
+            !e.shiftKey &&
+            e.key.toLowerCase() === "a" &&
+            !e.currentTarget.value
+          ) {
+            // ⌘A again closes it, as ⌘A opened it; with a name typed, it selects the name.
+            e.preventDefault();
+            onClose();
           }
         }}
       />

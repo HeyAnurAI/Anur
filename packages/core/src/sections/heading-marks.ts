@@ -38,6 +38,10 @@ const SIGN_PRIORITY = Object.fromEntries(
 ) as Record<string, SectionPriority>;
 const SIGNS = [...Object.keys(SIGN_STATUS), ...Object.keys(SIGN_PRIORITY)];
 
+/** A due date at the end, as the Obsidian Tasks plugin writes one: `📅 2027-04-14` (35.4). */
+const DUE_AT_END = /(^|\s)📅\uFE0F?\s*(\d{4}-\d{2}-\d{2})$/u;
+export const DUE_SIGN = "📅";
+
 /** `@handle` at the end; a name with spaces is written with `_` (handles never have one). */
 const OWNER_AT_END = /(^|\s)@([\p{L}\p{N}][\p{L}\p{N}._-]*)$/u;
 
@@ -58,6 +62,12 @@ export function splitMarks(words: string): { words: string; end: number; marks: 
       else if (priority && !marks.priority) marks.priority = priority;
       else break;
       rest = bare.slice(0, -sign.length).replace(/\s+$/, "");
+      continue;
+    }
+    const due = DUE_AT_END.exec(rest);
+    if (due?.[2] && !marks.due) {
+      marks.due = due[2];
+      rest = rest.slice(0, due.index).replace(/\s+$/, "");
       continue;
     }
     const owner = OWNER_AT_END.exec(rest);
@@ -81,6 +91,7 @@ export function marksText(marks: SectionMarks): string {
     marks.status ? STATUS_SIGN[marks.status] : undefined,
     marks.owner ? `@${marks.owner.trim().replace(/\s+/g, "_")}` : undefined,
     marks.priority ? PRIORITY_SIGN[marks.priority] : undefined,
+    marks.due ? `${DUE_SIGN} ${marks.due}` : undefined,
   ]
     .filter(Boolean)
     .join(" ");
@@ -144,10 +155,12 @@ export function marksEdit(text: string, s: SectionNode, patch: MarksPatch): Text
   const status = pick("status");
   const owner = pick("owner");
   const priority = pick("priority");
+  const due = pick("due");
   const next: SectionMarks = {
     ...(status ? { status } : {}),
     ...(owner ? { owner } : {}),
     ...(priority ? { priority } : {}),
+    ...(due ? { due } : {}),
   };
   const written = marksText(next);
   const insert = written ? ` ${written}` : "";

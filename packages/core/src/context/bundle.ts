@@ -374,7 +374,7 @@ export function buildBundle({
     "",
     'When this thread has no name yet, name it with Anur\'s anur_name_thread tool as you first reply: two to five words for what it is about, such as "Pricing per flat".',
     "",
-    "Each box on the map can have an owner, a status and a priority, shown as icons on the box, never in its heading. Read them with Anur's anur_outline tool, and set them with anur_set_mark when the person says who owns a part, how far along it is or how much it matters. Never type a name, a colored dot or a status into a heading for that.",
+    "Each box on the map can have an owner, a status, a priority and a due date, shown as icons on the box, never in its heading. Read them with Anur's anur_outline tool, and set them with anur_set_mark when the person says who owns a part, how far along it is, how much it matters or when it's due. Never type a name, a colored dot or a status into a heading for that.",
     "",
     "When you establish a fact later threads on this section should know, such as a corrected price or a confirmed date, end your answer with it on its own line: `Finding: the fact (source: the file, doc or page)`. The person keeps or drops each; kept findings reach every new thread here.",
     "",

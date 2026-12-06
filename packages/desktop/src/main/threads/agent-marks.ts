@@ -1,4 +1,5 @@
 import {
+  DueDate,
   SECTION_PRIORITIES,
   SECTION_STATUSES,
   type SectionPriority,
@@ -18,6 +19,8 @@ export type AgentMark = {
   status?: SectionStatus | null;
   owner?: string | null;
   priority?: SectionPriority | null;
+  /** When it's due, `YYYY-MM-DD` (35.4). */
+  due?: string | null;
 };
 
 /**
@@ -31,7 +34,9 @@ export function marksFrom(args: Record<string, unknown>): AgentMark[] | { error:
       ? [args]
       : [];
   if (rows.length === 0)
-    return { error: "Give the marks: one row a section, with its status, owner or priority." };
+    return {
+      error: "Give the marks: one row a section, with its status, owner, priority or due date.",
+    };
   const out: AgentMark[] = [];
   for (const row of rows) {
     const r = (row ?? {}) as Record<string, unknown>;
@@ -49,13 +54,27 @@ export function marksFrom(args: Record<string, unknown>): AgentMark[] | { error:
         : SECTION_PRIORITIES.find((x) => x === r.priority);
     if (r.priority !== undefined && priority === undefined)
       return { error: `Priority is one of none, ${SECTION_PRIORITIES.join(", ")}.` };
-    if (status === undefined && r.owner === undefined && priority === undefined)
-      return { error: `Say a status, an owner or a priority for "${section}".` };
+    const due =
+      r.due === null || r.due === "none" || r.due === ""
+        ? null
+        : DueDate.safeParse(r.due).success
+          ? (r.due as string)
+          : undefined;
+    if (r.due !== undefined && due === undefined)
+      return { error: `A due date is written YYYY-MM-DD, such as 2027-04-14, or none.` };
+    if (
+      status === undefined &&
+      r.owner === undefined &&
+      priority === undefined &&
+      due === undefined
+    )
+      return { error: `Say a status, an owner, a priority or a due date for "${section}".` };
     out.push({
       section,
       ...(status !== undefined ? { status } : {}),
       ...(r.owner !== undefined ? { owner: str(r.owner) } : {}),
       ...(priority !== undefined ? { priority } : {}),
+      ...(due !== undefined ? { due } : {}),
     });
   }
   return out;

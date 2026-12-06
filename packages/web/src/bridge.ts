@@ -67,10 +67,14 @@ export function installBridge(
       section: string;
       status?: Parameters<Session["store"]["mark"]>[1]["status"];
       owner?: string | null;
+      priority?: Parameters<Session["store"]["mark"]>[1]["priority"];
+      due?: string | null;
     }) => {
       session.store.mark(r.section, {
         ...(r.status !== undefined ? { status: r.status } : {}),
         ...(r.owner !== undefined ? { owner: r.owner } : {}),
+        ...(r.priority !== undefined ? { priority: r.priority } : {}),
+        ...(r.due !== undefined ? { due: r.due } : {}),
       });
       return { ok: true };
     },

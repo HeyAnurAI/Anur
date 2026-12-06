@@ -2,6 +2,7 @@ import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
 import { ServiceIcon, servicesUsed, taskService } from "../icons/services/index.tsx";
 import { docHtml, docTitle, mapPicture, printable, shareableMarkdown } from "./map-share.ts";
 import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
+import { DuePicker } from "./DuePicker.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { StylePanel } from "./StylePanel.tsx";
@@ -19,6 +20,7 @@ import {
   type SectionNode,
   type SectionTree,
   conflictsIn,
+  dueLabel,
   resolution,
   type Conflict,
 } from "@anur/core";
@@ -40,6 +42,7 @@ import {
   ownerOf,
   personKey,
   markPicked,
+  DueMark,
   PriorityMark,
   PRIORITIES,
   isProgress,
@@ -161,7 +164,7 @@ type MarkPatch = { [K in MarkKey]?: Marks[K] | null };
 /** What a mark change says in the map's note, as Undo would name it. */
 const markSays = (patch: MarkPatch) => {
   const [k, v] = Object.entries(patch)[0] ?? ["status", null];
-  const name = { status: "Status", owner: "Owner", priority: "Priority" }[k as MarkKey];
+  const name = { status: "Status", owner: "Owner", priority: "Priority", due: "Due" }[k as MarkKey];
   return `${name}: ${typeof v === "string" ? v.replace(/[-_]/g, " ") : "none"}`;
 };
 
@@ -352,7 +355,7 @@ export function MapView({
   const [people, setPeople] = useState<Person[]>([]);
   /** A mark's picker, open beside a box: status or owner. */
   const [markPick, setMarkPick] = useState<{
-    kind: "status" | "owner" | "priority";
+    kind: "status" | "owner" | "priority" | "due";
     id: string;
   } | null>(null);
   /** Folds of made choices the person opened, to see the options passed over. */
@@ -2325,7 +2328,11 @@ export function MapView({
         ? [
             { id: "pick-status", label: "Status…", key: "CmdOrCtrl+S" },
             { id: "pick-owner", label: "Owner…", key: "CmdOrCtrl+A" },
-            { id: "pick-priority", label: "Priority…" },
+            { id: "pick-priority", label: "Priority…", key: "CmdOrCtrl+Shift+P" },
+            // Only a task takes a date: a box with a status (decided 2026-12-06).
+            ...(now.status
+              ? [{ id: "pick-due", label: "Due Date…", key: "CmdOrCtrl+Shift+D" }]
+              : []),
             { separator: true as const },
           ]
         : []),
@@ -2352,14 +2359,19 @@ export function MapView({
       const set = markPicked(picked);
       if (set && id) setMark(id, set);
       else if (
-        (picked === "pick-status" || picked === "pick-owner" || picked === "pick-priority") &&
+        (picked === "pick-status" ||
+          picked === "pick-owner" ||
+          picked === "pick-priority" ||
+          picked === "pick-due") &&
         id
       ) {
-        setMarkPick({
-          kind:
-            picked === "pick-status" ? "status" : picked === "pick-owner" ? "owner" : "priority",
-          id,
-        });
+        const kinds = {
+          "pick-status": "status",
+          "pick-owner": "owner",
+          "pick-priority": "priority",
+          "pick-due": "due",
+        } as const;
+        setMarkPick({ kind: kinds[picked], id });
         // Its keys work at once.
         host.current?.focus();
       } else if (picked === "cut" || picked === "copy") copyBox(b.index, picked === "cut");
@@ -2804,9 +2816,23 @@ export function MapView({
     const selId = idOf(selected);
     if (markable && !selId.startsWith("new:")) {
       // ⌘S: the Status list, its keys working at once; ⌘A: the Owner list (S or A alone type the name).
-      if (mod && (key === "s" || key === "a") && !e.shiftKey) {
+      // ⌘⇧P: the Priority list; ⌘⇧D: the Due date picker, on a task only (35.4).
+      const pick =
+        mod && !e.shiftKey && (key === "s" || key === "a")
+          ? key === "s"
+            ? "status"
+            : "owner"
+          : mod && e.shiftKey && (key === "p" || (key === "d" && marks[selId]?.status))
+            ? key === "p"
+              ? "priority"
+              : "due"
+            : null;
+      if (pick) {
         e.preventDefault();
-        setMarkPick({ kind: key === "s" ? "status" : "owner", id: selId });
+        // The same key again closes it, as it opened it.
+        setMarkPick((open) =>
+          open?.kind === pick && open.id === selId ? null : { kind: pick, id: selId },
+        );
         return;
       }
       // ⌘.: Done, or back to no status, as in Linear.
@@ -4067,6 +4093,23 @@ export function MapView({
                       </button>
                     ) : null}
                     <span className="map-box-name">{markedName(b)}</span>
+                    {/* When it's due (35.4): its date after its name, red once past. */}
+                    {marks !== null && b.side !== 0 && b.marks?.due ? (
+                      <button
+                        type="button"
+                        className="map-mark due"
+                        aria-label={`Due ${dueLabel(b.marks.due)}`}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMarkPick({ kind: "due", id: b.id });
+                        }}
+                      >
+                        <DueMark due={b.marks.due} />
+                      </button>
+                    ) : null}
                     {/* A chat on it is working (/plan, /deeper, Ask): here from start to end. */}
                     {b.working ? (
                       <span className="map-option-spin" role="status" aria-label="Working" />
@@ -4163,6 +4206,14 @@ export function MapView({
                               </>
                             ) : null}
                           </>
+                        ) : markPick.kind === "due" ? (
+                          <DuePicker
+                            due={b.marks?.due ?? null}
+                            onPick={(day) => {
+                              setMark(b.id, { due: day });
+                              setMarkPick(null);
+                            }}
+                          />
                         ) : markPick.kind === "priority" ? (
                           <>
                             {PRIORITIES.map((p) => (
@@ -4763,6 +4814,8 @@ const KEYS: readonly (readonly [string, string, "marks"?])[] = [
   ["Enter", "add below"],
   ["⌘S", "status", "marks"],
   ["⌘A", "owner", "marks"],
+  ["⌘⇧P", "priority", "marks"],
+  ["⌘⇧D", "due", "marks"],
   ["⌘-click", "chats"],
   ["/", "commands"],
 ];

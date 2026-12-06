@@ -1,6 +1,6 @@
 import { type EditorState, type Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
-import { headingParts, splitMarks, type SectionTree } from "@anur/core";
+import { dueLabel, headingParts, overdue, splitMarks, type SectionTree } from "@anur/core";
 import {
   ICON_LOOK,
   type Marks,
@@ -47,7 +47,8 @@ class MarksWidget extends WidgetType {
       other.line === this.line &&
       other.marks.status === this.marks.status &&
       other.marks.owner === this.marks.owner &&
-      other.marks.priority === this.marks.priority
+      other.marks.priority === this.marks.priority &&
+      other.marks.due === this.marks.due
     );
   }
   toDOM() {
@@ -89,6 +90,14 @@ class MarksWidget extends WidgetType {
       const label = PRIORITIES.find((x) => x.id === priority)?.label ?? priority;
       button("priority", `${label} priority`).append(flag);
     }
+    // When it's due (35.4), after the others; set on the map, so here it only shows.
+    if (this.marks.due) {
+      const chip = document.createElement("span");
+      chip.className = `map-due${overdue(this.marks.due) ? " late" : ""}`;
+      chip.textContent = dueLabel(this.marks.due);
+      chip.setAttribute("aria-label", `Due ${dueLabel(this.marks.due)}`);
+      box.append(chip);
+    }
     return box;
   }
   override ignoreEvent() {
@@ -109,7 +118,7 @@ function decorate(state: EditorState, all: readonly PageMark[]): DecorationSet {
     if (m.line > state.doc.length) continue;
     const ln = state.doc.lineAt(m.line);
     if (ln.from !== m.line) continue;
-    const has = Boolean(m.marks.status ?? m.marks.owner ?? m.marks.priority);
+    const has = Boolean(m.marks.status ?? m.marks.owner ?? m.marks.priority ?? m.marks.due);
     // A heading an edit just took out, its marks not read again yet: its places can
     // point past it, and a decoration there would throw and lose the edit (found
     // 2026-12-04: ⌘Z on a task kept from /plan did nothing).

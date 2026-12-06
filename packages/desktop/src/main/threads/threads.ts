@@ -3229,6 +3229,7 @@ export class Threads {
           m?.status,
           m?.owner ? `owner: ${ownerName(m.owner)}` : null,
           m?.priority ? `priority: ${m.priority}` : null,
+          m?.due ? `due: ${m.due}` : null,
         ]
           .filter(Boolean)
           .join(", ");
@@ -3322,8 +3323,8 @@ export class Threads {
   }
 
   /**
-   * anur_set_mark, and the marks a new map arrives with: sections' status, owner
-   * or priority; null clears one. Each section's heading path, or null when
+   * anur_set_mark, and the marks a new map arrives with: sections' status, owner,
+   * priority or due date (a task's only); null clears one. Each section's heading path, or null when
    * there's none or it's the title.
    */
   async marksOf(
@@ -3334,6 +3335,7 @@ export class Threads {
       status?: SectionStatus | null;
       owner?: string | null;
       priority?: SectionPriority | null;
+      due?: string | null;
     }[],
   ): Promise<(string[] | null)[]> {
     const at = await this.d.locate(rel, text);
@@ -3346,6 +3348,13 @@ export class Threads {
       const index = Threads.findSection(at, section);
       const id = at.ids[index];
       if (index <= 0 || !id) {
+        out.push(null);
+        continue;
+      }
+      // A due date goes only on a task: a box with a status, now or in this same mark.
+      const status =
+        mark.status === undefined ? at.tree.sections[index]?.marks?.status : mark.status;
+      if (mark.due && !status) {
         out.push(null);
         continue;
       }

@@ -4,6 +4,7 @@ import {
   IconMark,
   PRIORITIES,
   PriorityMark,
+  quickDays,
   STATUSES,
   StatusIcon,
   personKey,
@@ -16,7 +17,7 @@ type Patch = { [K in keyof Marks]?: Marks[K] | null };
 
 /**
  * The right-hand panel's Style tab on the map, as Living Map's Design panel:
- * a person, a status and a priority for the picked box, or for every
+ * a person, a status, a priority and a due date for the picked box, or for every
  * box picked together. A choice already on all of them shows pressed, and a
  * click on it takes it off. Person is the box's owner: the people the owner
  * picker lists, and Add someone by name with an icon, as there. A right-click
@@ -170,6 +171,36 @@ export function StylePanel({
           ),
         )}
       </div>
+      {/* Only tasks take a date: shown when every picked box has a status (decided 2026-12-06). */}
+      {marks.every((m) => m.status) ? (
+        <>
+          <h3>Due</h3>
+          <div className="style-row" role="group" aria-label="Due">
+            {quickDays().map((q) => (
+              <button
+                key={q.label}
+                type="button"
+                className="style-choice labelled"
+                aria-pressed={shared("due") === q.day}
+                onClick={() => {
+                  onSet({ due: shared("due") === q.day ? null : q.day });
+                }}
+              >
+                {q.label}
+              </button>
+            ))}
+            <input
+              type="date"
+              className="style-date"
+              aria-label="Due date"
+              value={shared("due") ?? ""}
+              onChange={(e) => {
+                onSet({ due: e.target.value || null });
+              }}
+            />
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

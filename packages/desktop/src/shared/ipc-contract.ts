@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PersonIcon, PreviewPart, SectionPriority, SectionStatus } from "@anur/core";
+import { DueDate, PersonIcon, PreviewPart, SectionPriority, SectionStatus } from "@anur/core";
 import { USAGE_EVENT_NAMES } from "@anur/services/usage-events";
 import { AGENT_IDS } from "./agents.ts";
 
@@ -1484,7 +1484,7 @@ export const ipcContract = {
     response: z.object({
       ids: z.array(z.string()),
       positions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
-      /** Each section's marks (status, owner, priority), by section ID. */
+      /** Each section's marks (status, owner, priority, due date), by section ID. */
       marks: z
         .record(
           z.string(),
@@ -1492,6 +1492,7 @@ export const ipcContract = {
             status: SectionStatus.optional(),
             owner: z.string().optional(),
             priority: SectionPriority.optional(),
+            due: DueDate.optional(),
           }),
         )
         .optional(),
@@ -1507,6 +1508,8 @@ export const ipcContract = {
         status: SectionStatus.nullable().optional(),
         owner: z.string().min(1).max(80).nullable().optional(),
         priority: SectionPriority.nullable().optional(),
+        /** When it's due (35.4), `YYYY-MM-DD`. */
+        due: DueDate.nullable().optional(),
       })
       .strict(),
     response: z.object({ ok: z.boolean() }),

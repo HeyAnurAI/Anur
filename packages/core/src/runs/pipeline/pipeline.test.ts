@@ -192,9 +192,10 @@ const BUDGET: Record<string, number> = {
    * right to 8 in 9), then 5747 for "how to write comes from this doc… never from other notes"
    * (told only to read the folder, an email took other notes' rules: 4 of 9 right, now 7 of 9),
    * then 5840 for "Anur links each note you make from this section itself" (33.8: the agent
-   * stopped spending two turns on it; head-to-head's email went from ~26 s to 21.8 s).
+   * stopped spending two turns on it; head-to-head's email went from ~26 s to 21.8 s),
+   * then 5867 for a box's due date, a mark the agent sets as it sets the others (35.4).
    */
-  bundle: 5840,
+  bundle: 5867,
 };
 
 describe("the prompts hold to the pipeline", () => {

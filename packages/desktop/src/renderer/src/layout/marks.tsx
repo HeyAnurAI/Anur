@@ -4,6 +4,8 @@
  */
 import {
   defaultIcon,
+  dueLabel,
+  overdue,
   type PersonIcon,
   type SectionMarks,
   type SectionPriority,
@@ -19,6 +21,42 @@ export const PRIORITIES: readonly { id: SectionPriority; label: string }[] = [
   { id: "medium", label: "Medium" },
   { id: "low", label: "Low" },
 ];
+
+/** When a box is due (35.4): "Apr 14" after its name, red once the day has passed. */
+export function DueMark({ due }: { due: string }) {
+  const late = overdue(due);
+  return (
+    <span
+      className={`map-due${late ? " late" : ""}`}
+      role="img"
+      aria-label={`Due ${dueLabel(due)}${late ? ", past due" : ""}`}
+    >
+      {dueLabel(due)}
+    </span>
+  );
+}
+
+/** A date as a due date is kept: `YYYY-MM-DD` on this Mac's calendar. */
+export function dayOf(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${String(d.getFullYear())}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** The days a due date is most often set to, from today: today, Friday, a week on. */
+export function quickDays(today: Date = new Date()): { label: string; day: string }[] {
+  const plus = (n: number) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() + n);
+    return dayOf(d);
+  };
+  const toFriday = (5 - today.getDay() + 7) % 7 || 7;
+  return [
+    { label: "Today", day: plus(0) },
+    { label: "Tomorrow", day: plus(1) },
+    { label: "Friday", day: plus(toFriday) },
+    { label: "Next week", day: plus(7) },
+  ];
+}
 
 /** A box's priority, a flag in its colour right of its name, as Living Map draws a flag. */
 export function PriorityMark({ priority }: { priority: SectionPriority }) {
