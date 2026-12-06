@@ -70,7 +70,7 @@ async function meaningIndexFor(folder: string, id: string): Promise<MeaningIndex
   const e = await embedder;
   const index = new MeaningIndex(
     () => e,
-    () => VectorStore.open(path.join(dir, "meaning-store", id), MODEL_ID),
+    () => VectorStore.open(path.join(dir, "meaning-store", ...(M ? ["m"] : []), id), MODEL_ID),
     MODEL_ID,
   );
   await index.folder(folder, [DOC_FILE]);
@@ -103,6 +103,8 @@ const { values: args } = parseArgs({
   },
 });
 if (!args.data) throw new Error("Give --data, the path to longmemeval_s_cleaned.json.");
+/** LongMemEval_M (~500 chats a question): its file's name says so; its ids are S's, so its caches are apart. */
+const M = /longmemeval_m/i.test(path.basename(args.data));
 const WAYS = ["full-context", "anur", "anur-meaning", "mem0", "mem0-published"] as const;
 type Way = (typeof WAYS)[number];
 const ways = args.ways.split(",").filter((w): w is Way => (WAYS as readonly string[]).includes(w));
@@ -429,8 +431,7 @@ await writeFile(
   JSON.stringify(
     {
       provenance: {
-        benchmark:
-          "LongMemEval_S (cleaned), https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned",
+        benchmark: `LongMemEval_${M ? "M" : "S"} (cleaned), https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned`,
         commit: COMMIT,
         dirty: DIRTY,
         claudeCode: sh("claude", ["--version"]),
