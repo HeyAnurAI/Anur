@@ -183,7 +183,8 @@ describe("The app works end to end", () => {
     );
   });
 
-  it("turns an edit of the doc itself into a refusal that names the working copy", async () => {
+  // A refusal cost the agent a turn to try again at the working copy (found 2026-12-05).
+  it("points an edit of the doc itself at the working copy, on the first try", async () => {
     const { folder, threads: t } = await loop({
       from: "Two people.",
       to: "Ten people.",
@@ -192,9 +193,11 @@ describe("The app works end to end", () => {
     const r = await t.start("plan.md", DOC, { index: 2, path: ["Plan", "Budget"] }, "Edit it.");
     if (r.kind !== "started") throw new Error(r.reason);
     const done = await settled(t, DOC);
-    const said = done.items.at(-1);
-    expect(said?.kind === "message" && said.text).toMatch(/Your working copy of plan\.md is at /);
+    expect(done.items.at(-1)).toMatchObject({ kind: "message", role: "agent", text: "Done." });
+    // The doc is untouched; the edit waits as the thread's preview.
     expect(await readFile(path.join(folder, "plan.md"), "utf8")).toBe(DOC);
+    const [preview] = await t.listPreviews("plan.md", DOC);
+    expect(preview?.parts.map((p) => p.path.at(-1))).toEqual(["Budget"]);
   });
 
   it("carries on in the same session when the agent ended it unseen and had saved it", async () => {
