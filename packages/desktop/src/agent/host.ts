@@ -54,6 +54,8 @@ type Connected = {
   signIns: { id: string; name: string; description: string | null; args: string[] }[];
   /** Whether the agent deletes a session on request: Kiro keeps every one it opened otherwise. */
   deletes: boolean;
+  /** Whether the agent reaches an MCP server by URL (34.10). */
+  httpMcp: boolean;
 };
 
 type ConnectionState =
@@ -305,7 +307,17 @@ export class AgentHost {
       adapter: adapter.adapterVersion,
     };
     const deletes = !!init.agentCapabilities?.sessionCapabilities?.delete;
-    this.agents.set(agent, { kind: "connected", conn, child, versions, launch, signIns, deletes });
+    const httpMcp = !!init.agentCapabilities?.mcpCapabilities?.http;
+    this.agents.set(agent, {
+      kind: "connected",
+      conn,
+      child,
+      versions,
+      launch,
+      signIns,
+      deletes,
+      httpMcp,
+    });
     this.send({ type: "status", id: agent, connected: true, reason: null, agent: versions });
     return true;
   }
@@ -441,6 +453,8 @@ export class AgentHost {
     if (!adapter) throw new Error(`${AGENTS[spec.agent].name} can't run threads yet.`);
     const meta = adapter.sessionMeta(spec.guard, spec.tools ?? null);
     const { conn } = c;
+    if (spec.mcp && "url" in spec.mcp && !c.httpMcp)
+      throw new Error(`${AGENTS[spec.agent].name} can't reach Anur's tools by URL.`);
     if (spec.resume) {
       let loaded: unknown;
       try {
@@ -918,10 +932,12 @@ export class AgentHost {
 class ResumeFailed extends Error {}
 
 /** Anur's own MCP server for the session, when it has one. */
-const mcpOf = (spec: SessionSpec): acp.McpServer[] =>
-  spec.mcp
-    ? [{ name: "anur", command: spec.mcp.command, args: spec.mcp.args, env: spec.mcp.env }]
-    : [];
+export const mcpOf = (spec: SessionSpec): acp.McpServer[] =>
+  !spec.mcp
+    ? []
+    : "url" in spec.mcp
+      ? [{ type: "http", name: "anur", url: spec.mcp.url, headers: spec.mcp.headers }]
+      : [{ name: "anur", command: spec.mcp.command, args: spec.mcp.args, env: spec.mcp.env }];
 class SignInRequired extends Error {}
 
 /** ACP's "auth required": the agent isn't signed in. */
