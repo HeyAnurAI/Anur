@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { around, searchSections, sectionHitsText } from "./section-search.ts";
+import { around, searchSections, sectionHitsText, WHOLE_MAX } from "./section-search.ts";
 
 function folder() {
   const root = mkdtempSync(path.join(tmpdir(), "anur-sections-"));
@@ -122,18 +122,45 @@ describe("anur_search_sections", () => {
     );
   });
 
-  it("asks for every hit to be read when there are several, as a later one may update an earlier", async () => {
-    expect(sectionHitsText("retry timing", await searchSections(folder(), "retry timing"))).toMatch(
-      /^4 sections with every word of "retry timing": read every one that could hold the answer/,
+  /** A folder whose sections are long, so their hits come as lines unless asked whole. */
+  function long(n: number) {
+    const root = mkdtempSync(path.join(tmpdir(), "anur-sections-"));
+    const filler = "Then we talked about something else for a long while. ".repeat(60);
+    const parts = Array.from(
+      { length: n },
+      (_, i) => `## Week ${String(i + 1)}\n\n${filler}\n\nRan ${String(i + 5)} km by the river.`,
     );
-    expect(sectionHitsText("pager", await searchSections(folder(), "pager"))).toMatch(
-      /^1 section with every word of "pager" \(read it with anur_read_section\):/,
+    writeFileSync(path.join(root, "Runs.md"), `# Runs\n\n${parts.join("\n\n")}\n`);
+    return { path: root, docs: ["Runs.md"], offloaded: [] };
+  }
+
+  it("gives short hits in full, so nothing is left to read", async () => {
+    const text = sectionHitsText("pager", await searchSections(folder(), "pager"));
+    expect(text).toContain(
+      '1 section with every word of "pager", in full:\n- notes/Ops.md > Ops > Pager\n\n## Pager\n\nRetry the page after timing out.\n',
     );
+    expect(text).not.toContain("anur_read_section");
   });
 
-  it("answers with doc and heading path, then each line", async () => {
-    const text = sectionHitsText("pager", await searchSections(folder(), "pager"));
-    expect(text).toContain("- notes/Ops.md > Ops > Pager\n  3: ## Pager");
+  it("gives long hits by their lines, asking for every one to be read", async () => {
+    const text = sectionHitsText("river", await searchSections(long(4), "river"));
+    expect(text).toMatch(
+      /^4 sections with every word of "river": read every one that could hold the answer/,
+    );
+    expect(text).toContain("- Runs.md > Runs > Week 2\n  ");
+    expect(text).not.toContain("Then we talked");
+  });
+
+  it("gives long hits whole when asked, up to the cap, the rest by their lines", async () => {
+    const few = sectionHitsText("river", await searchSections(long(4), "river"), [], true);
+    expect(few).toMatch(/^4 sections with every word of "river", each in full:/);
+    expect(few).toContain("Ran 8 km by the river.");
+    const many = sectionHitsText("river", await searchSections(long(20), "river"), [], true);
+    expect(many).toMatch(
+      /^20 sections with every word of "river", the first \d+ in full and the rest by their matching lines/,
+    );
+    expect(many.length).toBeLessThan(WHOLE_MAX + 5000);
+    expect(many).toMatch(/- Runs\.md > Runs > Week 20\n {2}\d+: Ran 24 km by the river\./);
   });
 });
 

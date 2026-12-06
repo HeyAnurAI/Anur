@@ -15,6 +15,8 @@ export type SectionHit = {
   lines: { line: number; text: string }[];
   /** When no section had every word: the words this one has. */
   has?: string[];
+  /** The section's own text, from its heading to its first subheading. */
+  body: string;
 };
 
 const MAX_SECTIONS = 20;
@@ -88,7 +90,8 @@ async function scan(
         .slice(0, MAX_LINES)
         .sort((a, b) => a.line - b.line)
         .map((l) => ({ line: l.line, text: around(l.text, l.has) }));
-      hits.push({ doc, path: s.path, lines, ...(least < words.length ? { has } : {}) });
+      const body = text.slice(s.ownRange.from, s.ownRange.to).trimEnd();
+      hits.push({ doc, path: s.path, lines, body, ...(least < words.length ? { has } : {}) });
     }
   }
   return { hits, more: false };
@@ -127,19 +130,50 @@ export function around(text: string, words: readonly string[]): string {
   return `${from > 0 ? "…" : ""}${text.slice(from, to)}${to < text.length ? "…" : ""}`;
 }
 
-/** The hits as the tool's answer: doc and heading path, then each matching line; then any close in meaning. */
+/** Hits this short in all come whole, so nothing is left to read. */
+export const WHOLE_SMALL = 6000;
+/** With whole asked for: whole hits up to this many characters, the rest as lines. */
+export const WHOLE_MAX = 60_000;
+
+/** How many hits, in order, come whole: all when short or asked for, up to the cap. */
+function wholeCount(hits: readonly SectionHit[], whole: boolean): number {
+  const total = hits.reduce((n, h) => n + h.body.length, 0);
+  if (!whole && total > WHOLE_SMALL) return 0;
+  let used = 0;
+  let n = 0;
+  for (const h of hits) {
+    if (used + h.body.length > WHOLE_MAX && n > 0) break;
+    used += h.body.length;
+    n++;
+  }
+  return n;
+}
+
+/** The hits as the tool's answer: doc and heading path, then each matching line or the whole text; then any close in meaning. */
 export function sectionHitsText(
   query: string,
   found: { hits: SectionHit[]; more: boolean; skipped: number; partial?: boolean },
   close: readonly MeaningHit[] = [],
+  whole = false,
 ): string {
   const iCloud = found.skipped
     ? `${String(found.skipped)} docs still in iCloud weren't searched.`
     : null;
   const out: string[] = [];
   const n = found.hits.length;
+  const full = wholeCount(found.hits, whole);
   if (n === 0) out.push(`No section has every word of "${query}".`);
-  else {
+  else if (full > 0) {
+    const rest = n - full;
+    out.push(
+      `${found.partial ? `No section has every word of "${query}". The ${String(n)} with the most of them` : `${found.more ? `The first ${String(n)}` : String(n)} section${n === 1 ? "" : "s"} with every word of "${query}"`}, ${rest > 0 ? `the first ${String(full)} in full and the rest by their matching lines (read those with anur_read_section)` : n === 1 ? "in full" : "each in full"}:`,
+    );
+    found.hits.forEach((h, i) => {
+      out.push(`- ${h.doc} > ${h.path.join(" > ")}${h.has ? ` (has: ${h.has.join(", ")})` : ""}`);
+      if (i < full) out.push("", h.body, "");
+      else for (const l of h.lines) out.push(`  ${String(l.line)}: ${l.text}`);
+    });
+  } else {
     out.push(
       found.partial
         ? `No section has every word of "${query}". The ${String(n)} with the most of them, each with the words it has: read every one that could hold the answer with anur_read_section, several in one call.`

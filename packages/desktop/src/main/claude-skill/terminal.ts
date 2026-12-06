@@ -42,7 +42,7 @@ export type TerminalDeps = {
   /** A section's links in and out (8.4); the title's when no section is named. */
   links: (folder: string, rel: string, text: string, section: string | null) => Promise<ToolAnswer>;
   /** anur_search_sections: sections across the folder with every word. */
-  search: (words: string) => Promise<ToolAnswer>;
+  search: (words: string, whole: boolean) => Promise<ToolAnswer>;
   propose: (
     folder: string,
     rel: string,
@@ -281,7 +281,9 @@ export function terminalHandler(d: TerminalDeps) {
 
     if (tool === "anur_search_sections") {
       const words = str(args.words);
-      return words ? d.search(words) : { error: "Say which words to look for." };
+      return words
+        ? d.search(words, args.whole === true)
+        : { error: "Say which words to look for." };
     }
 
     if (

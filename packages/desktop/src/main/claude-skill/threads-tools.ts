@@ -43,7 +43,7 @@ export function threadsTools(
     bundle: async (_f, rel, text, section) =>
       (await at()?.threads.bundleOf(rel, text, section)) ?? null,
     threads: async (_f, rel, text) => (await at()?.threads.threadsOf(rel, text)) ?? null,
-    search: async (words) => at()?.threads.searchSectionsReport(words) ?? none,
+    search: async (words, whole) => at()?.threads.searchSectionsReport(words, whole) ?? none,
     links: async (_f, rel, text, section) => at()?.threads.linksReport(rel, text, section) ?? none,
     propose: async (_f, rel, text, section, body, summary) =>
       (await at()?.threads.proposeFromTerminal(rel, text, section, body, summary)) ?? null,

@@ -4308,13 +4308,13 @@ export class Threads {
     return notesNearest(rel, folder.docs, (d) => folder.times[d]?.[0] ?? 0);
   }
 
-  async searchSectionsReport(words: string): Promise<ToolAnswer> {
+  async searchSectionsReport(words: string, whole = false): Promise<ToolAnswer> {
     const folder = this.d.folderState?.() ?? null;
     if (!folder) return { error: "Anur has no window open on this folder." };
     const found = await searchSections(folder, words);
     const skip = found.hits.map((h) => sectionKey(h.doc, h.path));
     const close = (await this.d.meaning?.(words, skip, MEANING_MAX)) ?? [];
-    return { text: sectionHitsText(words, found, close) };
+    return { text: sectionHitsText(words, found, close, whole) };
   }
 
   /** A section's links in and out as text, for `anur_links` in a thread or a terminal. */
@@ -4370,9 +4370,9 @@ export class Threads {
     if (tool === "anur_propose_finding") return this.proposeFindingTool(thread, args);
     if (tool === "anur_note_decision") return this.noteDecisionTool(thread, args);
     if (tool === "anur_search_sections") {
-      const words = (args as { words?: unknown } | null)?.words;
-      return typeof words === "string" && words.trim()
-        ? this.searchSectionsReport(words.trim())
+      const a = (args ?? {}) as { words?: unknown; whole?: unknown };
+      return typeof a.words === "string" && a.words.trim()
+        ? this.searchSectionsReport(a.words.trim(), a.whole === true)
         : { error: "Say which words to look for." };
     }
     if (tool !== "anur_read_section") return { error: `Anur has no tool ${tool}.` };

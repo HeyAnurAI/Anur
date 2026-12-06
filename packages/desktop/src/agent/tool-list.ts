@@ -61,7 +61,7 @@ export const TOOLS = [
   {
     name: "anur_search_sections",
     description:
-      "Find sections across the folder open in Anur by their words: every section whose own text has all the words, as doc and heading path, with its matching lines. Case is ignored. Read one in full with anur_read_section.",
+      "Find sections across the folder open in Anur by their words: every section whose own text has all the words, as doc and heading path, with its matching lines, or each in full when they're short or whole is set. Case is ignored. Read one in full with anur_read_section.",
     inputSchema: {
       type: "object",
       properties: {
@@ -69,6 +69,11 @@ export const TOOLS = [
           type: "string",
           description:
             'The words to look for, such as "retry timing"; a section matches when it has every one.',
+        },
+        whole: {
+          type: "boolean",
+          description:
+            "True for every hit's whole text in this one answer, up to about 15k tokens: for a count, a total, a list or the latest value, so no hit goes unread.",
         },
       },
       required: ["words"],
@@ -406,7 +411,7 @@ export const TERMINAL_TOOLS = [
   {
     name: "anur_search_sections",
     description:
-      "Find sections across the folder open in Anur by their words: every section whose own text has all the words, as doc and heading path, with its matching lines. Case is ignored. Read one in full with anur_read_section.",
+      "Find sections across the folder open in Anur by their words: every section whose own text has all the words, as doc and heading path, with its matching lines, or each in full when they're short or whole is set. Case is ignored. Read one in full with anur_read_section.",
     inputSchema: {
       type: "object",
       properties: {
@@ -414,6 +419,11 @@ export const TERMINAL_TOOLS = [
           type: "string",
           description:
             'The words to look for, such as "retry timing"; a section matches when it has every one.',
+        },
+        whole: {
+          type: "boolean",
+          description:
+            "True for every hit's whole text in this one answer, up to about 15k tokens: for a count, a total, a list or the latest value, so no hit goes unread.",
         },
       },
       required: ["words"],

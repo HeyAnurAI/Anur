@@ -25,6 +25,7 @@ a thread's agent
 
 - The bundle (`packages/core/src/context/bundle.ts`, `BUNDLE_RULES`): the own text of every section above, its own section in full, and the rest of the doc in full. Past `FULL_TEXT_BUDGET`, the rest falls back to an outline, with `anur_read_section` to fetch more.
 - The folder's other notes by name (`notesNearest`): those beside the doc first, then the most recently changed, up to `NOTES_CAP` (50), then a count. Names only; `anur_search_sections` and `anur_read_section` find and read them.
+- `anur_search_sections` gives hits in full when they're short (`WHOLE_SMALL`, 6,000 characters in all), or with `whole` up to `WHOLE_MAX` (60,000), the rest by their matching lines. Why: on LongMemEval, search showed every chat holding the answer on 69 of 72 misses; the agent read too few of them.
 - Kept decisions and findings carried nearest first, capped (see "What counts as a decision" in `docs/decisions.md`).
 - Inputs the person added, and the sections the section links to.
 - Never another thread's chat. Decided text is the doc, so it isn't pollution; discussion is.

@@ -136,7 +136,13 @@ async function ask(q: Question, way: Way) {
   const tools: { tool: string; args: unknown; answer: string }[] = [];
   // As threads.ts answers these tools.
   const answer = async (tool: string, a: unknown) => {
-    const x = (a ?? {}) as { words?: unknown; section?: unknown; doc?: unknown; more?: unknown };
+    const x = (a ?? {}) as {
+      words?: unknown;
+      whole?: unknown;
+      section?: unknown;
+      doc?: unknown;
+      more?: unknown;
+    };
     if (tool === "anur_search_sections") {
       if (typeof x.words !== "string" || !x.words.trim())
         return { error: "Say which words to look for." };
@@ -144,7 +150,7 @@ async function ask(q: Question, way: Way) {
       const found = await searchSections({ path: folder, docs, offloaded: [] }, words);
       const skip = new Set(found.hits.map((h) => sectionKey(h.doc, h.path)));
       const close = (await meaning.search(folder, words, skip, MEANING_MAX)) ?? [];
-      return { text: sectionHitsText(words, found, close) };
+      return { text: sectionHitsText(words, found, close, x.whole === true) };
     }
     if (tool === "anur_read_section") {
       if (typeof x.section !== "string" || !x.section.trim())

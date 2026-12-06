@@ -221,7 +221,7 @@ async function ask(q: Instance, way: Way): Promise<Omit<Result, "label" | "check
   // anur-meaning: the app's own meaning index over the doc, as the meaning process keeps it.
   const meaning = way === "anur-meaning" ? await meaningIndexFor(folder, q.question_id) : null;
   const answerTool = async (tool: string, a: unknown) => {
-    const x = (a ?? {}) as { words?: unknown; section?: unknown; more?: unknown };
+    const x = (a ?? {}) as { words?: unknown; whole?: unknown; section?: unknown; more?: unknown };
     if (tool === "anur_search_sections") {
       if (typeof x.words !== "string" || !x.words.trim())
         return { error: "Say which words to look for." };
@@ -236,7 +236,7 @@ async function ask(q: Instance, way: Way): Promise<Omit<Result, "label" | "check
             MEANING_MAX,
           )) ?? [])
         : [];
-      return { text: sectionHitsText(words, found, close) };
+      return { text: sectionHitsText(words, found, close, x.whole === true) };
     }
     if (tool === "anur_read_section")
       return typeof x.section === "string"
