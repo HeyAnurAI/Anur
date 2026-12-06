@@ -8,6 +8,7 @@ import type { AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { type MapTemplate, sendable, TEMPLATES } from "../layout/first-question.ts";
+import { type Notes, notesSize, readNotes, takesNotes } from "../layout/notes-file.ts";
 import {
   AgentPicker,
   OptionPicker,
@@ -20,6 +21,22 @@ import { keptFor } from "./agent-picks-pref.ts";
 import { TemplateChips } from "./TemplateChips.tsx";
 import { loadDraft, saveDraft } from "./think-memory.ts";
 
+/** Rows dragged from the files panel carry their full paths as this type. */
+const PANEL_PATHS = "application/x-anur-files";
+/** How long a file may take to read before the agent is given it to read instead. */
+const READ_MS = 15_000;
+
+function withinTime<T>(p: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, no) =>
+      setTimeout(() => {
+        no(new Error("took too long"));
+      }, ms),
+    ),
+  ]);
+}
+
 /** The agent last found, so a new tab's box is there to type in at once. */
 let found: AgentId | null | undefined;
 /** The agents on and ready, last found: the agent menu, as a side chat's. */
@@ -31,6 +48,10 @@ export type Asked = {
   options: SessionOption[];
   /** The template picked under the box (35.1), whose boxes the new map starts with. */
   template: MapTemplate | null;
+  /** Files of notes dropped or pasted on the box (35.2), read as text. */
+  notes: Notes[];
+  /** Files the agent reads itself, by full path (Mac): as a chat's attachments. */
+  files: string[];
 };
 
 export function FirstQuestion({
@@ -64,6 +85,54 @@ export function FirstQuestion({
   /** The template picked, kept while the box still holds its opening line. */
   const [chosen, setChosen] = useState<MapTemplate | null>(null);
   const template = chosen && text.startsWith(chosen.begins) ? chosen : null;
+  /** Notes dropped or pasted on the box (35.2), and whether a drag is over it. */
+  const [notes, setNotes] = useState<Notes[]>([]);
+  /** Files the agent reads itself, by path (Mac): ones the page can't, and drags from the files panel. */
+  const [paths, setPaths] = useState<string[]>([]);
+  const [over, setOver] = useState(false);
+  /** Files being read now, shown at once with how far each has got (pages, for a PDF). */
+  const [reading, setReading] = useState<{ id: number; name: string; done: number; of: number }[]>(
+    [],
+  );
+  const readId = useRef(0);
+  const addPaths = (more: readonly string[]) => {
+    if (more.length) setPaths((now) => [...now, ...more.filter((p) => !now.includes(p))]);
+  };
+  const takeFiles = (files: readonly File[]) => {
+    if (!files.length) return false;
+    for (const f of files) {
+      const at = anur.pathOf(f);
+      if (!takesNotes(f.name)) {
+        // The agent reads what the page can't, as a chat's attachment (Mac); the web has no path.
+        if (at) addPaths([at]);
+        else setError("Drop notes as .txt, .md, .csv, .docx or .pdf.");
+        continue;
+      }
+      const id = ++readId.current;
+      setReading((now) => [...now, { id, name: f.name, done: 0, of: 0 }]);
+      const progress = (done: number, of: number) => {
+        setReading((now) => now.map((r) => (r.id === id ? { ...r, done, of } : r)));
+      };
+      void withinTime(readNotes(f, progress), READ_MS)
+        .catch(() => null)
+        .then((n) => {
+          setReading((now) => now.filter((r) => r.id !== id));
+          if (n && n.text.trim()) {
+            setNotes((now) => [...now.filter((m) => m.name !== n.name), n]);
+          } else if (at) addPaths([at]);
+          else
+            setError(
+              n
+                ? // Read, and empty: a PDF of scanned or printed pages is pictures, with no text.
+                  `${f.name} is pictures of pages, with no text to read here. Paste its text, or open it in Anur for Mac, where the agent reads it.`
+                : `Anur couldn't read ${f.name}.`,
+            );
+        });
+    }
+    return true;
+  };
+  const canSend =
+    reading.length === 0 && (notes.length > 0 || paths.length > 0 || sendable(text, templates));
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -132,11 +201,11 @@ export function FirstQuestion({
   }, [draftKey, text]);
   const send = () => {
     const question = text.trim();
-    if (!sendable(text, templates) || !agent || busy) return;
+    if (!canSend || !agent || busy) return;
     setBusy(true);
     setError(null);
     saveDraft(window.localStorage, draftKey, "");
-    void onAsk({ question, agent, options, template }).then((problem) => {
+    void onAsk({ question, agent, options, template, notes, files: paths }).then((problem) => {
       if (problem === null) return;
       saveDraft(window.localStorage, draftKey, text);
       setBusy(false);
@@ -181,17 +250,114 @@ export function FirstQuestion({
           </>
         ) : (
           <>
-            <div className="first-question-box">
+            <div
+              className={`first-question-box${over ? " dropping" : ""}`}
+              onDragOver={(e) => {
+                const t = e.dataTransfer.types;
+                if (!t.includes("Files") && !t.includes(PANEL_PATHS)) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+                setOver(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+              }}
+              onDrop={(e) => {
+                setOver(false);
+                const dt = e.dataTransfer;
+                if (takeFiles([...dt.files])) {
+                  e.preventDefault();
+                  return;
+                }
+                // Rows dragged from the files panel: their full paths, for the agent to read.
+                if (dt.types.includes(PANEL_PATHS)) {
+                  e.preventDefault();
+                  try {
+                    const listed: unknown = JSON.parse(dt.getData(PANEL_PATHS));
+                    if (Array.isArray(listed))
+                      addPaths(listed.filter((p): p is string => typeof p === "string"));
+                  } catch {
+                    // Not a list of paths.
+                  }
+                }
+              }}
+            >
+              {notes.length + paths.length + reading.length > 0 ? (
+                <ul className="think-attachments" aria-label="Notes">
+                  {reading.map((r) => (
+                    <li key={`reading-${String(r.id)}`}>
+                      <span className="think-chip notes-reading" role="status">
+                        <span className="notes-name">{r.name}</span>
+                        <span className="notes-detail">
+                          {r.of > 1
+                            ? `Reading page ${String(Math.min(r.done + 1, r.of))} of ${String(r.of)}`
+                            : "Reading…"}
+                        </span>
+                        <span
+                          className={`notes-bar${r.of > 0 ? "" : " busy"}`}
+                          style={
+                            r.of > 0
+                              ? { width: `${String(Math.max(8, (100 * r.done) / r.of))}%` }
+                              : undefined
+                          }
+                        />
+                      </span>
+                    </li>
+                  ))}
+                  {paths.map((p) => (
+                    <li key={p}>
+                      <span className="think-chip" title={p}>
+                        {p.split("/").at(-1)}
+                        <button
+                          type="button"
+                          aria-label={`Remove ${p.split("/").at(-1) ?? p}`}
+                          disabled={busy}
+                          onClick={() => {
+                            setPaths((now) => now.filter((m) => m !== p));
+                          }}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                  {notes.map((n) => (
+                    <li key={n.name}>
+                      <span
+                        className="think-chip"
+                        title={n.cut ? "Long: the start is sent" : n.name}
+                      >
+                        <span className="notes-name">{n.name}</span>
+                        <span className="notes-detail">{notesSize(n)}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${n.name}`}
+                          disabled={busy}
+                          onClick={() => {
+                            setNotes((now) => now.filter((m) => m.name !== n.name));
+                          }}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               <textarea
                 ref={box}
                 autoFocus
                 rows={2}
                 aria-label="What's on your mind"
-                placeholder="An idea, a plan, a problem, or everything in your head…"
+                placeholder="An idea, a plan, a problem, or notes to paste or drop here…"
                 value={text}
                 readOnly={busy}
                 onChange={(e) => {
                   setText(e.target.value);
+                }}
+                onPaste={(e) => {
+                  // A file copied in Finder comes as notes; text pastes as text.
+                  if (takeFiles([...e.clipboardData.files])) e.preventDefault();
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -231,10 +397,10 @@ export function FirstQuestion({
                 </span>
                 <button
                   type="button"
-                  className={`think-send${sendable(text, templates) && !busy ? " ready" : ""}`}
+                  className={`think-send${canSend && !busy ? " ready" : ""}`}
                   aria-label="Map it"
                   title="Map it (Enter)"
-                  disabled={busy || !sendable(text, templates)}
+                  disabled={busy || !canSend}
                   onClick={send}
                 >
                   ↑

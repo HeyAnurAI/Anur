@@ -39,9 +39,11 @@ import {
   questionName,
   templateBody,
   UNNAMED,
+  withNotes,
   withTemplate,
   type InkStroke,
   type MapTemplate,
+  type Notes,
   type SessionOption,
   type ThreadView,
 } from "./shared.ts";
@@ -863,11 +865,15 @@ export function createSession(
       options?: readonly { id: string; value: string }[],
       /** The template picked under the box (35.1): the map starts with its boxes. */
       template: MapTemplate | null = null,
+      /** Files of notes dropped on the box (35.2), read as text. */
+      notes: readonly Notes[] = [],
     ): string | null {
       if (template && !view) start(`# ${UNNAMED}\n\n${templateBody(template)}`);
+      // The chat shows what was typed and the files by name; the agent gets their text.
+      const shown = [message, ...notes.map((n) => `📎 ${n.name}`)].filter(Boolean).join("\n");
       const made = newThread(
         TITLE_ID,
-        { shown: message, prompt: withTemplate(message, template) },
+        { shown, prompt: withTemplate(withNotes(message, notes), template) },
         { agent },
         options,
       );

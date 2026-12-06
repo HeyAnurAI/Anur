@@ -7377,6 +7377,67 @@ body.resizing-rows * {
   box-shadow: 0 0 0 3px var(--accent-wash);
 }
 
+/* Notes being read (35.2): the chip at once, how far it has got, and a bar under it. */
+.first-question-box .think-chip {
+  position: relative;
+  overflow: hidden;
+}
+
+.notes-name {
+  overflow: hidden;
+  max-width: 220px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-detail {
+  color: var(--slate);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.notes-reading {
+  padding-right: 8px;
+}
+
+.notes-bar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--blue);
+  transition: width 0.2s ease;
+}
+
+.notes-bar.busy {
+  width: 30%;
+  animation: notes-busy 1.1s ease-in-out infinite;
+}
+
+@keyframes notes-busy {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notes-bar.busy {
+    width: 100%;
+    opacity: 0.4;
+    animation: none;
+  }
+}
+
+/* Notes dragged over the box (35.2). */
+.first-question-box.dropping {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px var(--blue-wash);
+}
+
 .first-question-box textarea {
   display: block;
   width: 100%;
