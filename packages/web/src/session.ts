@@ -892,6 +892,14 @@ export function createSession(
     updateConnect() {
       helper.send({ type: "update" });
     },
+    /** An agent switched on or off for chats, kept by Connect (34.3). */
+    setAgent(id: string, on: boolean) {
+      helper.send({ type: "set-agent", id, on });
+    },
+    /** The agent new chats start on (34.3). */
+    setDefault(id: string) {
+      helper.send({ type: "set-default", id });
+    },
     checkAgent() {
       if (shown.link.kind === "on") helper.send({ type: "check-agent" });
     },

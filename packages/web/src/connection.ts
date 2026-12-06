@@ -53,7 +53,16 @@ export type Link =
    * Connected: the agent chats run on, every agent Anur supports as Connect
    * found them (just `agent` from an older Connect), and Connect's version.
    */
-  | { kind: "on"; agent: AgentInfo; agents: AgentInfo[]; app: string | null };
+  | {
+      kind: "on";
+      agent: AgentInfo;
+      agents: AgentInfo[];
+      app: string | null;
+      /** The agent new chats start on, and a newer Connect its updater has seen (34.3). */
+      start: string | null;
+      newer: string | null;
+      updates: boolean;
+    };
 
 type Paired = { port: number; token: string };
 
@@ -65,7 +74,15 @@ export function linkOf(ready: Extract<ToPage, { type: "ready" }>): Link {
   const app = ready.app ?? null;
   if (app && !atLeast(app, MIN_CONNECT))
     return { kind: "old", need: MIN_CONNECT, have: app, updates: ready.updates === true };
-  return { kind: "on", agent: ready.agent, agents: ready.agents ?? [ready.agent], app };
+  return {
+    kind: "on",
+    agent: ready.agent,
+    agents: ready.agents ?? [ready.agent],
+    app,
+    start: ready.default ?? null,
+    newer: ready.newer ?? null,
+    updates: ready.updates === true,
+  };
 }
 type Code = { code: string; port: number; until: number | null };
 
@@ -153,10 +170,10 @@ export function connectHelper(on: {
     const ws = new WebSocket(`ws://127.0.0.1:${String(to.port)}`, [SUBPROTOCOL, to.protocol]);
     socket = ws;
     let opened = false;
-    /** Connect's version, as its ready said: kept for the agent updates after it. */
-    let app: string | null = null;
     /** The link while it was still too old, for an update that doesn't go through. */
     let wasOld: Link | null = null;
+    /** The link as Connect last said, for agent changes after its ready. */
+    let last: Link | null = null;
     ws.onmessage = (event) => {
       if (socket !== ws) return;
       let raw: unknown;
@@ -175,19 +192,21 @@ export function connectHelper(on: {
       if (message.type === "ready") {
         opened = true;
         localStorage.setItem(KEY, JSON.stringify({ port: to.port, token: message.token }));
-        app = message.app ?? null;
         restarting = false;
         const link = linkOf(message);
         wasOld = link.kind === "old" ? link : null;
+        last = link;
         on.link(link);
       } else if (message.type === "agent") {
-        if (typeof message.agent !== "string")
-          on.link({
-            kind: "on",
+        if (typeof message.agent !== "string" && last?.kind === "on") {
+          last = {
+            ...last,
             agent: message.agent,
             agents: message.agents ?? [message.agent],
-            app,
-          });
+            start: message.default ?? last.start,
+          };
+          on.link(last);
+        }
       } else if (message.type === "update") {
         const { phase, version } = message;
         if (phase === "latest" || phase === "failed" || phase === "unsupported")

@@ -104,6 +104,8 @@ final class Updater {
 
   /// The version downloaded and waiting to go in, once there is one.
   private var waiting: String?
+  /// A newer version the feed named, once a check has seen one: the page's agents list says it's ready (34.3).
+  private(set) var available: String?
 
   private func check(tell: @escaping (UpdatePhase, String?) -> Void, wait: Double) {
     tell(.checking, nil)
@@ -115,7 +117,10 @@ final class Updater {
       guard isNewer(release.version, than: self.current) else {
         return DispatchQueue.main.async { tell(.latest, self.current) }
       }
-      DispatchQueue.main.async { tell(.downloading, release.version) }
+      DispatchQueue.main.async {
+        self.available = release.version
+        tell(.downloading, release.version)
+      }
       self.download(url, version: release.version, tell: tell, wait: wait)
     }.resume()
   }

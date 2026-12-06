@@ -110,6 +110,7 @@ final class Connect: NSObject, NSApplicationDelegate {
           updater.start()
           // The page can ask for it now, and is told each step (34.2).
           helper.canUpdate = { updater.canUpdate }
+          helper.newer = { updater.available }
           helper.update = { tell in updater.updateNow(tell) }
         case .failure(let error):
           self.state.title = "Couldn't start: \(error)"

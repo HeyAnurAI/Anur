@@ -225,6 +225,42 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect((none.got[0] as { agents: object[] }).agents[1]).not.toHaveProperty("version");
   });
 
+  it("keeps which agents are on, only ones it can run, never turning off the last (34.3)", async () => {
+    const { paired, dir } = await setup("done");
+    const page = await paired();
+    expect(page.got[0]).toMatchObject({
+      default: "claude-code",
+      agents: [
+        { id: "claude-code", runs: true, on: true },
+        { id: "kiro", runs: false, on: false },
+      ],
+    });
+    const after = async (m: object) => {
+      const n = page.got.length;
+      page.socket.send(JSON.stringify(m));
+      await vi.waitFor(() => {
+        expect(page.got.length).toBeGreaterThan(n);
+      });
+      return page.got.at(-1) as {
+        type: string;
+        agents: { id: string; on: boolean }[];
+        default: string;
+      };
+    };
+    // Kiro can't run chats from Connect yet: its switch doesn't take.
+    expect((await after({ type: "set-agent", id: "kiro", on: true })).agents[1]?.on).toBe(false);
+    expect((await after({ type: "set-default", id: "kiro" })).default).toBe("claude-code");
+    // The last one on stays on.
+    expect((await after({ type: "set-agent", id: "claude-code", on: false })).agents[0]?.on).toBe(
+      true,
+    );
+    // Kept by Connect, on this Mac.
+    expect(JSON.parse(readFileSync(path.join(dir, "data", "agents.json"), "utf8"))).toEqual({
+      on: ["claude-code"],
+      default: "claude-code",
+    });
+  });
+
   it("says it can't update itself when run from the repo, rather than leave the page waiting (34.2)", async () => {
     const page = await (await setup("done")).paired();
     expect(page.got[0]).toMatchObject({ type: "ready", updates: false });

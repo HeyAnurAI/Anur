@@ -7,6 +7,7 @@ import { useFeatures } from "../features.ts";
 import { FEATURES } from "../../../shared/features.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { CloseIcon } from "./Icons.tsx";
+import { Switch } from "./Switch.tsx";
 import { type ThemePref, applyTheme, loadTheme, saveTheme } from "./theme-pref.ts";
 import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font-pref.ts";
 import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
@@ -39,32 +40,6 @@ type MainSettings = {
   shareUsage: boolean;
   name: string;
 };
-
-function Switch({
-  on,
-  label,
-  disabled,
-  onChange,
-}: {
-  on: boolean;
-  label: string;
-  disabled?: boolean;
-  onChange?: (on: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      className="switch"
-      disabled={disabled}
-      onClick={() => onChange?.(!on)}
-    >
-      <span className="switch-knob" />
-    </button>
-  );
-}
 
 function Row({
   title,

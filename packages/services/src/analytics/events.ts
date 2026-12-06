@@ -16,6 +16,8 @@ export type UsageEvents = {
   "helper.download_clicked": Record<string, never>;
   /** Web: Update Anur Connect was clicked, for it to update itself (34.2). */
   "helper.update_clicked": Record<string, never>;
+  /** Web: Get Anur for Mac was clicked, on a step or in the agents list (34.7). */
+  "web.mac_app_clicked": { where: "step" | "agents" };
   "doc.opened": { source: "new" | "file" | "saved"; sections: SectionCount };
   /** Desktop: the doc shows as its page or its map, or the system map opened. */
   "view.shown": { view: "page" | "map" | "system" };
@@ -46,6 +48,7 @@ export const USAGE_EVENT_NAMES = [
   "helper.connected",
   "helper.download_clicked",
   "helper.update_clicked",
+  "web.mac_app_clicked",
   "doc.opened",
   "view.shown",
   "map.edited",
