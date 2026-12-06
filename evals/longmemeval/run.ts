@@ -48,6 +48,7 @@ import {
   type Instance,
 } from "./data.ts";
 import { checkPrompt, isYes } from "./judge.ts";
+import { ingest, memoriesFor, paperPrompt, publishedPrompt, visible } from "./mem0.ts";
 import {
   MODEL_ID,
   loadEmbedder,
@@ -102,7 +103,7 @@ const { values: args } = parseArgs({
   },
 });
 if (!args.data) throw new Error("Give --data, the path to longmemeval_s_cleaned.json.");
-const WAYS = ["full-context", "anur", "anur-meaning"] as const;
+const WAYS = ["full-context", "anur", "anur-meaning", "mem0", "mem0-published"] as const;
 type Way = (typeof WAYS)[number];
 const ways = args.ways.split(",").filter((w): w is Way => (WAYS as readonly string[]).includes(w));
 const all = await load(args.data);
@@ -164,6 +165,34 @@ async function ask(q: Instance, way: Way): Promise<Omit<Result, "label" | "check
         kind: kindOf(q),
         way,
         hypothesis: r.reply,
+        usage: chat.used(),
+        ms: r.ms,
+        calls: chat.calls(),
+      };
+    } finally {
+      await chat.end();
+    }
+  }
+  if (way === "mem0" || way === "mem0-published") {
+    const user = stored[q.question_id]?.user;
+    if (!user) throw new Error(`${q.question_id} isn't stored in Mem0.`);
+    // One search a question, shared by both prompts.
+    let found = retrieved.get(q.question_id);
+    if (!found) {
+      found = memoriesFor(user, q.question);
+      retrieved.set(q.question_id, found);
+    }
+    const memories = await found;
+    const chat = await agent.session(null, THINKING_TOOLS);
+    try {
+      const r = await chat.ask(
+        way === "mem0" ? paperPrompt(q, memories.text) : publishedPrompt(q, memories.text),
+      );
+      return {
+        id: q.question_id,
+        kind: kindOf(q),
+        way,
+        hypothesis: way === "mem0" ? r.reply : visible(r.reply),
         usage: chat.used(),
         ms: r.ms,
         calls: chat.calls(),
@@ -311,6 +340,17 @@ async function untilNoLimit<T>(f: () => Promise<T>, text: (x: T) => string): Pro
     await new Promise((r) => setTimeout(r, WAIT_MS));
   }
 }
+
+// Mem0's ways: every history stored first, as Mem0's runner does, then searched once a question.
+const stored = ways.some((w) => w.startsWith("mem0"))
+  ? await ingest(
+      picked,
+      path.join(dir, "mem0-stored.json"),
+      Number(process.env.MEM0_JOBS ?? 10),
+      (l) => process.stdout.write(`${l}\n`),
+    )
+  : {};
+const retrieved = new Map<string, Promise<{ text: string; n: number }>>();
 
 const results: Result[] = [];
 const failed: { id: string; way: Way; error: string }[] = [];
