@@ -316,6 +316,38 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect(turns()).toHaveLength(1);
   });
 
+  it("keeps a file the page couldn't read beside the chat, and tells the agent where (35.7)", async () => {
+    const { paired, turns, dir } = await setup("done");
+    const page = await paired();
+    expect(page.got[0]).toMatchObject({ type: "ready", files: true });
+    const bytes = Buffer.from("%PDF-1.4 a scanned page, as pictures");
+    page.socket.send(
+      JSON.stringify({
+        ...ask(),
+        files: [{ name: "Pegasus.pdf", data: bytes.toString("base64") }],
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    const said = turns()[0]?.prompt ?? "";
+    const kept = /- (\/\S+Pegasus\.pdf)/.exec(said)?.[1];
+    expect(said).toContain("They attached these files, saved on this Mac");
+    expect(kept?.startsWith(path.join(dir, "data", "map", "files"))).toBe(true);
+    expect(kept && readFileSync(kept).equals(bytes)).toBe(true);
+    // A name that would leave its folder is no file at all: the message is refused.
+    page.socket.send(
+      JSON.stringify({
+        ...ask(),
+        files: [{ name: "../escape.pdf", data: bytes.toString("base64") }],
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(page.socket.readyState).toBeGreaterThan(1);
+    }, 10_000);
+    expect(existsSync(path.join(dir, "data", "map", "escape.pdf"))).toBe(false);
+  });
+
   it("reads an agent's own choices as the Mac app does, with picks set first (34.5)", async () => {
     const page = await (await setup("done")).paired();
     expect(page.got[0]).toMatchObject({ type: "ready", probes: true });

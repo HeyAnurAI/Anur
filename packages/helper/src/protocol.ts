@@ -105,6 +105,24 @@ export type ToolCall = z.infer<typeof ToolCall>;
 
 const MAP_MAX = 500_000;
 
+/**
+ * A file the page couldn't read itself, such as a scanned PDF or an image
+ * (35.7): its bytes, base64, for Connect to keep beside the chat and hand the
+ * agent by path, as the Mac app hands it one. Up to 15 MB each, five a turn.
+ */
+export const FILE_DATA_MAX = 20_000_000;
+export const Attached = z.object({
+  name: z
+    .string()
+    .min(1)
+    .max(200)
+    // No folder in it: Connect refuses one, and the NUL byte too.
+    .regex(/^[^/\\:]+$/),
+  data: z.string().max(FILE_DATA_MAX),
+});
+/** The most a page's message may be: a map and a turn's files (35.7). */
+export const MESSAGE_MAX = 40_000_000;
+
 /** Claude Code's permission modes, as its `--permission-mode` names them; Manual is "default". */
 export const MODES = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"] as const;
 export const Mode = z.enum(MODES);
@@ -166,6 +184,8 @@ export const ToHelper = z.discriminatedUnion("type", [
       .optional(),
     /** The agent's own choices picked, by ID (34.5); mode, model and effort stand in when left out. */
     options: z.array(Pick).max(20).optional(),
+    /** Files for the agent to read itself (35.7), to a Connect that says it takes them. */
+    files: z.array(Attached).max(5).optional(),
   }),
   z.object({ type: z.literal("stop"), turn: z.uuid() }),
   z.object({ type: z.literal("check-agent") }),
@@ -256,6 +276,8 @@ export const ToPage = z.discriminatedUnion("type", [
     newer: z.string().max(40).optional(),
     /** It reads an agent's own choices when the page asks (34.5); an older Connect refuses `probe`. */
     probes: z.boolean().optional(),
+    /** It keeps files a turn brings for its agent to read (35.7); an older Connect drops them. */
+    files: z.boolean().optional(),
   }),
   /** A chat's session, its own choices as they stand, as the Mac app shows a thread's (34.5). */
   z.object({

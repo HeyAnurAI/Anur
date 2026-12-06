@@ -7,6 +7,8 @@ private let TOOL_S = 30.0
 /// Threads answering at once: each is a Claude Code of hundreds of MB.
 private let AT_ONCE = 4
 private let MAP_MAX = 500_000
+/// The most a page's message may be: a map and a turn's files (35.7), as the protocol says.
+private let MESSAGE_MAX = 40_000_000
 private let HISTORY_MAX = 30_000
 
 struct Ask {
@@ -25,6 +27,8 @@ struct Ask {
   let agent: String?
   /// The agent's own choices picked, by their IDs; empty from an older page, which sends mode, model and effort.
   let options: [[String: String]]
+  /// Files the page couldn't read itself (35.7), for the agent to read by path; empty from an older page.
+  let files: [(name: String, data: Data)]
 }
 
 /// Choices as the page sends them, `[{id, value}]`; nil when they aren't that.
@@ -80,7 +84,9 @@ enum ToHelper {
         // Left out by a page from before agents (34.5).
         j["agent"] == nil || (j["agent"] as? String).map({ $0.range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil }) == true,
         // The agent's own choices picked, as the Mac app sends them; left out by an older page.
-        let options = picksOf(j["options"] ?? [])
+        let options = picksOf(j["options"] ?? []),
+        // Files for the agent to read (35.7); left out by an older page.
+        let files = attachedOf(j["files"] ?? [])
       else { return nil }
       let history = said.compactMap { h -> (String, String)? in
         guard let who = h["who"] as? String, who == "person" || who == "agent", let t = text(h["text"], max: 20_000) else { return nil }
@@ -91,7 +97,7 @@ enum ToHelper {
         turn: j["turn"] as! String, message: message, map: map, changed: changed, selected: selected,
         about: about, session: j["session"] as? String, history: history.map { (who: $0.0, text: $0.1) },
         mode: mode, model: j["model"] as? String, effort: j["effort"] as? String, agent: j["agent"] as? String,
-        options: options))
+        options: options, files: files))
     case "stop":
       return isUUID(j["turn"]) ? .stop(j["turn"] as! String) : nil
     case "check-agent":
@@ -133,7 +139,7 @@ private func legacyPicks(_ a: Ask) -> [[String: String]] {
 }
 
 /// One turn's prompt: the map when it's news, what's selected, and what was typed.
-func promptFor(_ ask: Ask, fresh: Bool) -> String {
+func promptFor(_ ask: Ask, fresh: Bool, attached: [String] = []) -> String {
   var parts: [String] = []
   if fresh && !ask.history.isEmpty {
     let said = ask.history.map { "\($0.who == "person" ? "They said" : "You said"): \($0.text)" }.joined(separator: "\n\n")
@@ -147,6 +153,10 @@ func promptFor(_ ask: Ask, fresh: Bool) -> String {
   if ask.history.isEmpty { parts.append("This is a new thread. Name it with name_thread, whatever else you do.") }
   if let about = ask.about { parts.append("This thread is on the box: \(jsonText(about))") }
   if let selected = ask.selected { parts.append("Selected box: \(jsonText(selected))") }
+  if !attached.isEmpty {
+    let list = attached.map { "- \($0)" }.joined(separator: "\n")
+    parts.append("They attached these files, saved on this Mac for you to read with your own tools:\n\(list)")
+  }
   parts.append("They say:\n\(ask.message)")
   return parts.joined(separator: "\n\n")
 }
@@ -178,6 +188,8 @@ final class Helper {
   private let host: HostAgent
   private let pairing: Pairing
   private let sessions: OwnSessions
+  /// Files web chats bring for their agent (35.7).
+  private let turnFiles: TurnFiles
   private var pageListener: PageListener?
   private let tools: ToolServer
   private(set) var port = 0
@@ -207,6 +219,8 @@ final class Helper {
     if switches.on.contains("kiro") { host.guardKiro(true) }
     pairing = Pairing(token: token, origin: origin, subprotocol: shared.subprotocol, codeMs: shared.codeMs)
     sessions = OwnSessions(dir)
+    turnFiles = TurnFiles(dir: dir)
+    turnFiles.clearOld()
     tools = try ToolServer()
   }
 
@@ -227,7 +241,7 @@ final class Helper {
 
   private func listen(_ wanted: Int, retry: Bool, taken: @escaping () -> Void, _ done: @escaping (Result<Int, Error>) -> Void) {
     do {
-      let listener = try PageListener(port: wanted, subprotocol: shared.subprotocol, maxBytes: 2_000_000) { [weak self] origin, host, protocols in
+      let listener = try PageListener(port: wanted, subprotocol: shared.subprotocol, maxBytes: MESSAGE_MAX) { [weak self] origin, host, protocols in
         self?.pairing.allows(origin: origin, host: host, protocols: protocols) ?? false
       }
       listener.onPage = { [weak self] page in self?.serve(page) }
@@ -330,6 +344,8 @@ final class Helper {
         refuse("Four threads are answering. Try again when one is done.")
         return
       }
+      // Files the page couldn't read (35.7), kept beside the chat for its agent.
+      let attached = turnFiles.keep(a.files, turn: a.turn)
       let handle = Running()
       var calls: [String: (Bool, String) -> Void] = [:]
       let stop = {
@@ -376,7 +392,7 @@ final class Helper {
         if let model = agent.model, !picks.contains(where: { $0["id"] == "model" }) { picks.append(["id": "model", "value": model]) }
         host.turn(
           agent: runOn, thread: resume ?? UUID().uuidString.lowercased(),
-          prompt: promptFor(a, fresh: resume == nil), resume: resume, options: picks,
+          prompt: promptFor(a, fresh: resume == nil, attached: attached), resume: resume, options: picks,
           mcpURL: "http://127.0.0.1:\(tools.port)/mcp", token: token, running: handle, ask: run,
           onSession: { session, resumed in
             self.sessions.add(session)
@@ -456,6 +472,8 @@ final class Helper {
         ready["updates"] = self.canUpdate()
         // It reads an agent's own choices when the page asks (34.5).
         ready["probes"] = true
+        // It keeps files a turn brings, for its agent to read (35.7).
+        ready["files"] = true
         if let newer = self.newer() { ready["newer"] = newer }
         page.send(ready)
       }

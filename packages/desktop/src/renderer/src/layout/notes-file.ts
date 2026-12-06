@@ -128,3 +128,19 @@ export function notesSize(n: Notes): string {
   const words = n.text.split(/\s+/).filter(Boolean).length;
   return `${words.toLocaleString("en-US")} ${words === 1 ? "word" : "words"}${n.cut ? ", the start" : ""}`;
 }
+
+/** A file for the agent to read itself, as the page sends it to Anur Connect (35.7). */
+export type Upload = { name: string; data: string };
+
+/** The most of a file the web map sends Anur Connect: 15 MB, as its protocol takes. */
+export const UPLOAD_MAX = 15_000_000;
+
+/** A file's bytes as base64, for Connect; null when it's too big to send. */
+export async function uploadOf(file: File): Promise<Upload | null> {
+  if (file.size > UPLOAD_MAX) return null;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { name: file.name.replace(/[/\\:]/g, "-").slice(0, 200), data: btoa(bin) };
+}

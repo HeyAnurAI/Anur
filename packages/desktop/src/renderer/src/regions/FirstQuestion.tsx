@@ -8,7 +8,15 @@ import type { AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { type MapTemplate, sendable, TEMPLATES } from "../layout/first-question.ts";
-import { type Notes, notesSize, readNotes, takesNotes } from "../layout/notes-file.ts";
+import {
+  type Notes,
+  notesSize,
+  readNotes,
+  takesNotes,
+  type Upload,
+  UPLOAD_MAX,
+  uploadOf,
+} from "../layout/notes-file.ts";
 import {
   AgentPicker,
   OptionPicker,
@@ -52,6 +60,8 @@ export type Asked = {
   notes: Notes[];
   /** Files the agent reads itself, by full path (Mac): as a chat's attachments. */
   files: string[];
+  /** Files the agent reads itself, sent to Anur Connect (web, 35.7): what the page can't read. */
+  uploads: Upload[];
 };
 
 export function FirstQuestion({
@@ -60,6 +70,7 @@ export function FirstQuestion({
   draftKey,
   first,
   teamTemplates = [],
+  takesUploads = false,
 }: {
   /** Map it myself: this tab becomes the empty map, ready for its name. */
   onByHand: () => void;
@@ -69,6 +80,8 @@ export function FirstQuestion({
   first: boolean;
   /** The team's own templates, from docs in `templates/` (35.1), after the built-in ones. */
   teamTemplates?: readonly MapTemplate[];
+  /** Anur Connect keeps files for the agent (web, 35.7), so what the page can't read goes to it. */
+  takesUploads?: boolean;
   /** Resolves with what went wrong, or null once the map is made. */
   onAsk: (asked: Asked) => Promise<string | null>;
 }) {
@@ -95,6 +108,22 @@ export function FirstQuestion({
     [],
   );
   const readId = useRef(0);
+  /** Files for the agent to read itself, on the web (35.7). */
+  const [uploads, setUploads] = useState<Upload[]>([]);
+  /** A file the page can't read, sent to Connect for the agent; or why it can't be. */
+  const upload = (f: File, why: string) => {
+    if (!takesUploads) {
+      setError(why);
+      return;
+    }
+    if (f.size > UPLOAD_MAX) {
+      setError(`${f.name} is over 15 MB. Send a smaller copy, or open it in Anur for Mac.`);
+      return;
+    }
+    void uploadOf(f).then((u) => {
+      if (u) setUploads((now) => [...now.filter((x) => x.name !== u.name), u]);
+    });
+  };
   const addPaths = (more: readonly string[]) => {
     if (more.length) setPaths((now) => [...now, ...more.filter((p) => !now.includes(p))]);
   };
@@ -105,7 +134,7 @@ export function FirstQuestion({
       if (!takesNotes(f.name)) {
         // The agent reads what the page can't, as a chat's attachment (Mac); the web has no path.
         if (at) addPaths([at]);
-        else setError("Drop notes as .txt, .md, .csv, .docx or .pdf.");
+        else upload(f, "Drop notes as .txt, .md, .csv, .docx or .pdf.");
         continue;
       }
       const id = ++readId.current;
@@ -120,11 +149,12 @@ export function FirstQuestion({
           if (n && n.text.trim()) {
             setNotes((now) => [...now.filter((m) => m.name !== n.name), n]);
           } else if (at) addPaths([at]);
+          // Read and empty, a PDF of page pictures, or unreadable: the agent reads it (35.7).
           else
-            setError(
+            upload(
+              f,
               n
-                ? // Read, and empty: a PDF of scanned or printed pages is pictures, with no text.
-                  `${f.name} is pictures of pages, with no text to read here. Paste its text, or open it in Anur for Mac, where the agent reads it.`
+                ? `${f.name} is pictures of pages, with no text to read here. Update Anur Connect to send it to your agent, or paste its text.`
                 : `Anur couldn't read ${f.name}.`,
             );
         });
@@ -132,7 +162,8 @@ export function FirstQuestion({
     return true;
   };
   const canSend =
-    reading.length === 0 && (notes.length > 0 || paths.length > 0 || sendable(text, templates));
+    reading.length === 0 &&
+    (notes.length > 0 || paths.length > 0 || uploads.length > 0 || sendable(text, templates));
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -205,12 +236,14 @@ export function FirstQuestion({
     setBusy(true);
     setError(null);
     saveDraft(window.localStorage, draftKey, "");
-    void onAsk({ question, agent, options, template, notes, files: paths }).then((problem) => {
-      if (problem === null) return;
-      saveDraft(window.localStorage, draftKey, text);
-      setBusy(false);
-      setError(problem);
-    });
+    void onAsk({ question, agent, options, template, notes, files: paths, uploads }).then(
+      (problem) => {
+        if (problem === null) return;
+        saveDraft(window.localStorage, draftKey, text);
+        setBusy(false);
+        setError(problem);
+      },
+    );
   };
   const byHand = (
     <button type="button" className="first-question-hand" onClick={onByHand}>
@@ -282,8 +315,26 @@ export function FirstQuestion({
                 }
               }}
             >
-              {notes.length + paths.length + reading.length > 0 ? (
+              {notes.length + paths.length + uploads.length + reading.length > 0 ? (
                 <ul className="think-attachments" aria-label="Notes">
+                  {uploads.map((u) => (
+                    <li key={`up-${u.name}`}>
+                      <span className="think-chip" title={u.name}>
+                        <span className="notes-name">{u.name}</span>
+                        <span className="notes-detail">for your agent</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${u.name}`}
+                          disabled={busy}
+                          onClick={() => {
+                            setUploads((now) => now.filter((m) => m.name !== u.name));
+                          }}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    </li>
+                  ))}
                   {reading.map((r) => (
                     <li key={`reading-${String(r.id)}`}>
                       <span className="think-chip notes-reading" role="status">
