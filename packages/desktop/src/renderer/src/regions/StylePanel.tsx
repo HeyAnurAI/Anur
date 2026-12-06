@@ -171,31 +171,36 @@ export function StylePanel({
           ),
         )}
       </div>
-      <h3>Due</h3>
-      <div className="style-row" role="group" aria-label="Due">
-        {quickDays().map((q) => (
-          <button
-            key={q.label}
-            type="button"
-            className="style-choice labelled"
-            aria-pressed={shared("due") === q.day}
-            onClick={() => {
-              onSet({ due: shared("due") === q.day ? null : q.day });
-            }}
-          >
-            {q.label}
-          </button>
-        ))}
-        <input
-          type="date"
-          className="style-date"
-          aria-label="Due date"
-          value={shared("due") ?? ""}
-          onChange={(e) => {
-            onSet({ due: e.target.value || null });
-          }}
-        />
-      </div>
+      {/* Only tasks take a date: shown when every picked box has a status (decided 2026-12-06). */}
+      {marks.every((m) => m.status) ? (
+        <>
+          <h3>Due</h3>
+          <div className="style-row" role="group" aria-label="Due">
+            {quickDays().map((q) => (
+              <button
+                key={q.label}
+                type="button"
+                className="style-choice labelled"
+                aria-pressed={shared("due") === q.day}
+                onClick={() => {
+                  onSet({ due: shared("due") === q.day ? null : q.day });
+                }}
+              >
+                {q.label}
+              </button>
+            ))}
+            <input
+              type="date"
+              className="style-date"
+              aria-label="Due date"
+              value={shared("due") ?? ""}
+              onChange={(e) => {
+                onSet({ due: e.target.value || null });
+              }}
+            />
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

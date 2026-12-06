@@ -2329,7 +2329,8 @@ export function MapView({
             { id: "pick-status", label: "Status…", key: "CmdOrCtrl+S" },
             { id: "pick-owner", label: "Owner…", key: "CmdOrCtrl+A" },
             { id: "pick-priority", label: "Priority…" },
-            { id: "pick-due", label: "Due Date…" },
+            // Only a task takes a date: a box with a status (decided 2026-12-06).
+            ...(now.status ? [{ id: "pick-due", label: "Due Date…" }] : []),
             { separator: true as const },
           ]
         : []),

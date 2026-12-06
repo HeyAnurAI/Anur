@@ -54,7 +54,7 @@ const marksArg = (section: object, description: string) => ({
       due: {
         type: "string",
         description:
-          "When it's due, as YYYY-MM-DD, shown as a date on its box; none clears it. Only a date the person tells you to set: never propose or work out one yourself.",
+          "When a task is due, as YYYY-MM-DD, shown as a date on its box; none clears it. Only on a task (a box with a status), and only a date the person tells you to set: never propose or work out one yourself.",
       },
     },
     required: ["section"],
