@@ -543,11 +543,17 @@ export class AgentHost {
     // Kiro connects MCP servers after the session opens: Anur's tools must be there first.
     if (later && spec.mcp) await this.mcpReady(sessionId, "anur");
     let current = optionsOf(options);
+    let raw = options;
     for (const [id, value] of this.chosen.get(spec.thread) ?? []) {
+      // Only a choice this agent offers: a chat moved from Claude Code to Kiro keeps none of Claude's.
+      if (!offers(raw, id, value)) continue;
       const res = await conn.agent
         .request(acp.methods.agent.session.setConfigOption, { sessionId, configId: id, value })
         .catch(() => null);
-      if (res) current = optionsOf(res.configOptions);
+      if (res) {
+        raw = res.configOptions;
+        current = optionsOf(raw);
+      }
     }
     this.lastOptions.set(spec.thread, current);
     this.send({ type: "options", thread: spec.thread, options: current });
@@ -593,6 +599,7 @@ export class AgentHost {
           (await Promise.race([update, new Promise((r) => setTimeout(r, 8000))])) ?? options;
       // Kiro offers effort only once a model other than auto is set: set the picks, read what follows.
       for (const { id, value } of picks) {
+        if (!offers(options, id, value)) continue;
         const res = await c.conn.agent
           .request(acp.methods.agent.session.setConfigOption, {
             sessionId: s.sessionId,
@@ -978,6 +985,17 @@ export function provisional(raw: unknown): boolean {
   if (!Array.isArray(raw)) return false;
   const model = (raw as Record<string, unknown>[]).find((o) => o.category === "model");
   return !!model && (!Array.isArray(model.options) || model.options.length <= 1);
+}
+
+/**
+ * Whether the agent's session offers `value` for its choice `id`. One it doesn't
+ * name, or a model list not yet filled in (Kiro's lone "Auto"), is left to the agent.
+ */
+export function offers(raw: unknown, id: string, value: string): boolean {
+  if (!Array.isArray(raw)) return true;
+  const o = (raw as Record<string, unknown>[]).find((x) => x.id === id);
+  if (!o || !Array.isArray(o.options) || o.options.length <= 1) return true;
+  return (o.options as Record<string, unknown>[]).some((c) => c.value === value);
 }
 
 export function optionsOf(raw: unknown): SessionOption[] {

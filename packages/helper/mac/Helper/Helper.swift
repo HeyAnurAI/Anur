@@ -366,10 +366,11 @@ final class Helper {
       func attempt(_ resume: String?, _ then: @escaping (TurnEnd) -> Void) {
         // Through the Mac app's agent host (34.11): the agent names its session, kept as Connect's own.
         // The agent's own choices picked; ANUR_MAP_MODEL's model where none is (a run from the repo).
-        var picks = a.options.isEmpty ? legacyPicks(a) : a.options
-        if let model = agent.model, !picks.contains(where: { $0["id"] == "model" }) { picks.append(["id": "model", "value": model]) }
         // The chat's own agent when it's on; else the one new chats start on (34.5).
         let runOn = a.agent.flatMap { self.switches.on.contains($0) ? $0 : nil } ?? self.switches.start
+        // An older page's mode and model are Claude Code's names, for Claude Code alone.
+        var picks = !a.options.isEmpty ? a.options : runOn == "claude-code" ? legacyPicks(a) : []
+        if let model = agent.model, !picks.contains(where: { $0["id"] == "model" }) { picks.append(["id": "model", "value": model]) }
         host.turn(
           agent: runOn, thread: resume ?? UUID().uuidString.lowercased(),
           prompt: promptFor(a, fresh: resume == nil), resume: resume, options: picks,

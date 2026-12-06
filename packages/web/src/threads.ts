@@ -1,6 +1,6 @@
 /** The web's threads as the desktop's side chat and map read them (32.3). */
 import { runState } from "@anur/core";
-import { isAgentId } from "../../desktop/src/shared/agents.ts";
+import { type AgentId, isAgentId } from "../../desktop/src/shared/agents.ts";
 import type { Kept } from "./box-ids.ts";
 import type { Item, Options, Thread } from "./saved.ts";
 import type { SessionOption, ThreadView } from "./shared.ts";
@@ -81,6 +81,11 @@ export function viewOf(
     action: purpose ? actionOf(thread, turn !== null, asking) : null,
     // The agent it runs on, as the Mac app's chat names it; Claude Code until it's another (34.5).
     agent: thread.agent && isAgentId(thread.agent) ? thread.agent : "claude-code",
+    turnAgents: Object.fromEntries(
+      Object.entries(thread.turnAgents ?? {}).filter((e): e is [string, AgentId] =>
+        isAgentId(e[1]),
+      ),
+    ),
   };
 }
 

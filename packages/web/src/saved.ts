@@ -42,6 +42,8 @@ export type Thread = {
   session: string | null;
   /** The agent it runs on, as Anur Connect names it (34.5); Connect's default when left out. */
   agent?: string;
+  /** The agent each turn ran on, by turn, so a chat moved to another agent shows who said what. */
+  turnAgents?: Record<string, string>;
   /** The agent's own choices picked for it, by ID, as the Mac app keeps them (34.5). */
   chosen?: { id: string; value: string }[];
   /** Its session's own choices as they last stood, as Anur Connect reported them (34.5). */

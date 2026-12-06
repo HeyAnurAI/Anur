@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { optionsOf } from "./host.ts";
+import { offers, optionsOf } from "./host.ts";
 
 describe("an agent's session choices", () => {
   it("lists the agent's own modes, not the person's custom agents or hidden entries", () => {
@@ -67,5 +67,22 @@ describe("an agent's effort", () => {
     ]);
     expect(options.map((o) => o.id)).toEqual(["model", "effort"]);
     expect(options[1]?.choices.map((c) => c.name)).toEqual(["Default effort", "Low", "Max"]);
+  });
+
+  it("sets only a choice the agent offers, so Claude Code's model never reaches Kiro", () => {
+    const kiro = [
+      {
+        type: "select",
+        id: "model",
+        category: "model",
+        currentValue: "auto",
+        options: [{ value: "auto" }, { value: "claude-sonnet-4.5" }],
+      },
+    ];
+    expect(offers(kiro, "model", "sonnet")).toBe(false);
+    expect(offers(kiro, "model", "claude-sonnet-4.5")).toBe(true);
+    // One it doesn't name, or Kiro's lone "Auto" before its models are listed, is left to the agent.
+    expect(offers(kiro, "effort", "high")).toBe(true);
+    expect(offers([{ ...kiro[0], options: [{ value: "auto" }] }], "model", "x")).toBe(true);
   });
 });

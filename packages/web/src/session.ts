@@ -699,6 +699,7 @@ export function createSession(
     change(id, (t) => ({
       seen: text,
       outcome: null,
+      turnAgents: { ...t.turnAgents, [turn.id]: runsOn(t) },
       ...(prompt !== shownText ? { sent: { ...(t.sent ?? {}), [turn.id]: prompt } } : {}),
     }));
     say(id, { kind: "message", turn: turn.id, role: "person", text: shownText });
@@ -709,6 +710,12 @@ export function createSession(
     }
     saveNow();
     return null;
+  }
+
+  /** The agent a chat's next turn runs on: its own, else the one new chats start on. */
+  function runsOn(t: Thread): string {
+    const link = shown.link;
+    return t.agent ?? (link.kind === "on" ? (link.start ?? link.agent.id) : "claude-code");
   }
 
   function newThread(
@@ -753,7 +760,9 @@ export function createSession(
     const choices = (t: Thread) => {
       if (link.kind !== "on" || !link.probes) return choicesOf(t.picks ?? lastPicks(), agent);
       const base =
-        t.sessionOptions ?? shown.agentOptions[t.agent ?? link.start ?? link.agent.id] ?? [];
+        (t.sessionOptions?.length ? t.sessionOptions : null) ??
+        shown.agentOptions[t.agent ?? link.start ?? link.agent.id] ??
+        [];
       return base.map((o) => {
         const picked = t.chosen?.find((c) => c.id === o.id)?.value;
         return picked && o.choices.some((c) => c.value === picked) ? { ...o, current: picked } : o;
@@ -814,7 +823,21 @@ export function createSession(
       probe(agent, picks),
     /** The agent a chat runs on from its next turn (34.5). */
     threadAgent(id: string, agent: string) {
-      change(id, () => ({ agent }));
+      // Its earlier turns keep the agent they ran on.
+      change(id, (t) => {
+        const was = runsOn(t);
+        const turns = t.items.flatMap((i) => ("turn" in i && i.turn ? [i.turn] : []));
+        if (agent === was) return { agent };
+        // Another agent's session, menus and picks aren't this one's: its next turn starts
+        // its own session, with the chat so far, and its menus are its own.
+        return {
+          agent,
+          session: null,
+          sessionOptions: [],
+          chosen: [],
+          turnAgents: Object.fromEntries(turns.map((n) => [n, t.turnAgents?.[n] ?? was])),
+        };
+      });
     },
 
     byHand() {
