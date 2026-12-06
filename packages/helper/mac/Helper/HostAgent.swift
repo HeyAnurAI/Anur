@@ -29,6 +29,8 @@ final class HostAgent {
   private var input: FileHandle?
   /// What each thread's messages go to, while it has a turn running.
   private var threads: [String: ([String: Any]) -> Void] = [:]
+  /// Probes of an agent's choices waiting on their answer, by request (34.5).
+  private var probes: [String: ([[String: Any]]) -> Void] = [:]
   /// Agents connected, and the callers waiting to hear.
   private var connected: [String: Bool] = [:]
   private var waiting: [String: [(Bool, String?) -> Void]] = [:]
@@ -96,7 +98,31 @@ final class HostAgent {
       for done in waiting.removeValue(forKey: id) ?? [] { done(ok, reason) }
       return
     }
+    if m["type"] as? String == "agent-options", let request = m["request"] as? String {
+      probes.removeValue(forKey: request)?(m["options"] as? [[String: Any]] ?? [])
+      return
+    }
     if let thread = m["thread"] as? String { threads[thread]?(m) }
+  }
+
+  /// An agent's own choices for a new session, its mode, model and effort among them, with
+  /// `picks` set first, as the Mac app reads them (34.5): from a session the host opens
+  /// and closes, in Connect's own folder. `done` on the main queue; empty when it can't.
+  func choices(_ agent: String, picks: [[String: String]], _ done: @escaping ([[String: Any]]) -> Void) {
+    connect(agent) { [weak self] ok, _ in
+      guard let self, ok else { return done([]) }
+      let request = UUID().uuidString.lowercased()
+      self.probes[request] = done
+      let cwd = self.dir.appendingPathComponent("map")
+      try? FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+      var m: [String: Any] = ["type": "probe", "agent": agent, "cwd": cwd.path, "request": request]
+      if !picks.isEmpty { m["picks"] = picks }
+      self.send(m)
+      // A probe that never answers leaves the page's menus as they are.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+        self?.probes.removeValue(forKey: request)?([])
+      }
+    }
   }
 
   /// Kiro's guard in its hooks while Kiro is on, as the host keeps it (34.5): left to
@@ -138,7 +164,7 @@ final class HostAgent {
   /// One turn on `thread`: the session resumed when there is one, the map's tools by URL.
   /// Events and the end arrive on the main queue.
   func turn(
-    agent: String, thread: String, prompt: String, resume: String?, mode: String, model: String?, effort: String?,
+    agent: String, thread: String, prompt: String, resume: String?, options: [[String: String]],
     mcpURL: String, token: String, running: Running,
     ask: @escaping (String, [String: Any], @escaping (Bool, String) -> Void) -> Void,
     onSession: @escaping (String, Bool) -> Void,
@@ -158,10 +184,12 @@ final class HostAgent {
       let cwd = self.dir.appendingPathComponent("map")
       let made: (guard: [String: Any], log: String)
       do { made = try self.guardFor(thread, cwd: cwd) } catch { return finish(.error("Couldn't set up the turn: \(error)")) }
-      // The mode, model and effort picked: set before the prompt, applied as the session opens.
-      self.send(["type": "option", "thread": thread, "id": "mode", "value": mode])
-      if let model { self.send(["type": "option", "thread": thread, "id": "model", "value": model]) }
-      if let effort { self.send(["type": "option", "thread": thread, "id": "effort", "value": effort]) }
+      // The agent's own choices picked, by their IDs, as the Mac app sends them: set before
+      // the prompt, applied as the session opens.
+      for pick in options {
+        guard let id = pick["id"], let value = pick["value"] else { continue }
+        self.send(["type": "option", "thread": thread, "id": id, "value": value])
+      }
       let turn = UUID().uuidString.lowercased()
       var tools: [String: (name: String, input: [String: Any])] = [:]
       /// The newest step not finished: what a permission the agent asks is for.
@@ -201,6 +229,8 @@ final class HostAgent {
             let pick = options.first { ($0["kind"] as? String ?? "").hasPrefix(allow ? "allow" : "reject") }
             self.send(["type": "permission", "request": request, "option": pick?["id"] ?? NSNull()])
           }
+        case "options":
+          if let options = m["options"] as? [[String: Any]] { on(.options(options)) }
         case "turn-end":
           finish((m["stopReason"] as? String) == "cancelled" || running.stopped ? .stopped : .done)
         case "error":

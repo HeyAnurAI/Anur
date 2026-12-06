@@ -114,6 +114,22 @@ export const Effort = z.string().regex(/^[a-z]{1,20}$/);
 /** The permission tool's name as Claude Code is given it. */
 export const PERMISSION_TOOL = "mcp__map__ask_permission";
 
+/** One of an agent's own choices picked, by its ID, as the Mac app sends them (34.5). */
+const Pick = z.object({
+  id: z.string().regex(/^[A-Za-z0-9._-]{1,60}$/),
+  value: z.string().max(200),
+});
+
+/** An agent's own choice for a session, as the agent host reads it (34.5). */
+export const SessionChoice = z.object({
+  id: z.string(),
+  name: z.string(),
+  current: z.string(),
+  choices: z
+    .array(z.object({ value: z.string(), name: z.string(), description: z.string().nullable() }))
+    .max(100),
+});
+
 export const ToHelper = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("ask"),
@@ -148,6 +164,8 @@ export const ToHelper = z.discriminatedUnion("type", [
       .string()
       .regex(/^[a-z0-9-]{1,40}$/)
       .optional(),
+    /** The agent's own choices picked, by ID (34.5); mode, model and effort stand in when left out. */
+    options: z.array(Pick).max(20).optional(),
   }),
   z.object({ type: z.literal("stop"), turn: z.uuid() }),
   z.object({ type: z.literal("check-agent") }),
@@ -158,6 +176,17 @@ export const ToHelper = z.discriminatedUnion("type", [
     type: z.literal("set-agent"),
     id: z.string().regex(/^[a-z0-9-]{1,40}$/),
     on: z.boolean(),
+  }),
+  /**
+   * An agent's own choices for a new session, its mode, model and effort among
+   * them, with `picks` set first (34.5): the agent host reads them as it does for
+   * the Mac app. Connect answers with `options`, the same `request`.
+   */
+  z.object({
+    type: z.literal("probe"),
+    agent: z.string().regex(/^[a-z0-9-]{1,40}$/),
+    picks: z.array(Pick).max(20).optional(),
+    request: z.uuid(),
   }),
   /** The agent new chats start on (34.3); it answers with `agent`. */
   z.object({ type: z.literal("set-default"), id: z.string().regex(/^[a-z0-9-]{1,40}$/) }),
@@ -225,6 +254,21 @@ export const ToPage = z.discriminatedUnion("type", [
     default: z.string().max(40).optional(),
     /** A newer Anur Connect its updater has seen (34.3). */
     newer: z.string().max(40).optional(),
+    /** It reads an agent's own choices when the page asks (34.5); an older Connect refuses `probe`. */
+    probes: z.boolean().optional(),
+  }),
+  /** A chat's session, its own choices as they stand, as the Mac app shows a thread's (34.5). */
+  z.object({
+    type: z.literal("session-options"),
+    turn: z.string(),
+    options: z.array(SessionChoice).max(20),
+  }),
+  /** An agent's own choices, as `probe` asked; empty when it couldn't read them (34.5). */
+  z.object({
+    type: z.literal("options"),
+    agent: z.string(),
+    options: z.array(SessionChoice).max(20),
+    request: z.string().optional(),
   }),
   /**
    * How an update the page asked for stands (34.2). After `restarting` the

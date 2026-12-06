@@ -62,6 +62,8 @@ export type Link =
       start: string | null;
       newer: string | null;
       updates: boolean;
+      /** It reads an agent's own choices when asked (34.5). */
+      probes: boolean;
     };
 
 type Paired = { port: number; token: string };
@@ -82,6 +84,7 @@ export function linkOf(ready: Extract<ToPage, { type: "ready" }>): Link {
     start: ready.default ?? null,
     newer: ready.newer ?? null,
     updates: ready.updates === true,
+    probes: ready.probes === true,
   };
 }
 type Code = { code: string; port: number; until: number | null };

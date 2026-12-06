@@ -23,6 +23,20 @@ struct Ask {
   let effort: String?
   /// The agent the chat runs on (34.5); nil from an older page.
   let agent: String?
+  /// The agent's own choices picked, by their IDs; empty from an older page, which sends mode, model and effort.
+  let options: [[String: String]]
+}
+
+/// Choices as the page sends them, `[{id, value}]`; nil when they aren't that.
+private func picksOf(_ v: Any) -> [[String: String]]? {
+  guard let list = v as? [[String: Any]], list.count <= 20 else { return nil }
+  let picks = list.compactMap { p -> [String: String]? in
+    guard let id = p["id"] as? String, id.range(of: "^[A-Za-z0-9._-]{1,60}$", options: .regularExpression) != nil,
+      let value = p["value"] as? String, value.count <= 200
+    else { return nil }
+    return ["id": id, "value": value]
+  }
+  return picks.count == list.count ? picks : nil
 }
 
 private func isUUID(_ v: Any?) -> Bool { (v as? String).flatMap { UUID(uuidString: $0) } != nil }
@@ -43,6 +57,7 @@ private func boxPath(_ v: Any?) -> [String]?? {
 
 enum ToHelper {
   case ask(Ask), stop(String), checkAgent, signIn, update, setAgent(String, Bool), setDefault(String)
+  case probe(agent: String, picks: [[String: String]], request: String)
   case toolResult(call: String, ok: Bool, text: String)
 
   /// The page's message, checked as the TypeScript protocol says; nil if it's not one.
@@ -63,7 +78,9 @@ enum ToHelper {
         // Left out by a page from before effort; null for the person's own.
         j["effort"] == nil || j["effort"] is NSNull || (j["effort"] as? String).map({ $0.range(of: "^[a-z]{1,20}$", options: .regularExpression) != nil }) == true,
         // Left out by a page from before agents (34.5).
-        j["agent"] == nil || (j["agent"] as? String).map({ $0.range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil }) == true
+        j["agent"] == nil || (j["agent"] as? String).map({ $0.range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil }) == true,
+        // The agent's own choices picked, as the Mac app sends them; left out by an older page.
+        let options = picksOf(j["options"] ?? [])
       else { return nil }
       let history = said.compactMap { h -> (String, String)? in
         guard let who = h["who"] as? String, who == "person" || who == "agent", let t = text(h["text"], max: 20_000) else { return nil }
@@ -73,7 +90,8 @@ enum ToHelper {
       return .ask(Ask(
         turn: j["turn"] as! String, message: message, map: map, changed: changed, selected: selected,
         about: about, session: j["session"] as? String, history: history.map { (who: $0.0, text: $0.1) },
-        mode: mode, model: j["model"] as? String, effort: j["effort"] as? String, agent: j["agent"] as? String))
+        mode: mode, model: j["model"] as? String, effort: j["effort"] as? String, agent: j["agent"] as? String,
+        options: options))
     case "stop":
       return isUUID(j["turn"]) ? .stop(j["turn"] as! String) : nil
     case "check-agent":
@@ -87,6 +105,12 @@ enum ToHelper {
         let on = j["on"] as? Bool
       else { return nil }
       return .setAgent(id, on)
+    case "probe":
+      guard let agent = j["agent"] as? String, agent.range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil,
+        let request = j["request"] as? String, isUUID(request),
+        let picks = picksOf(j["picks"] ?? [])
+      else { return nil }
+      return .probe(agent: agent, picks: picks, request: request)
     case "set-default":
       guard let id = j["id"] as? String, id.range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil
       else { return nil }
@@ -98,6 +122,14 @@ enum ToHelper {
       return nil
     }
   }
+}
+
+/// An older page's mode, model and effort, as the agent's own choices by ID.
+private func legacyPicks(_ a: Ask) -> [[String: String]] {
+  var picks = [["id": "mode", "value": a.mode]]
+  if let model = a.model { picks.append(["id": "model", "value": model]) }
+  if let effort = a.effort { picks.append(["id": "effort", "value": effort]) }
+  return picks
 }
 
 /// One turn's prompt: the map when it's news, what's selected, and what was typed.
@@ -333,11 +365,14 @@ final class Helper {
       }
       func attempt(_ resume: String?, _ then: @escaping (TurnEnd) -> Void) {
         // Through the Mac app's agent host (34.11): the agent names its session, kept as Connect's own.
+        // The agent's own choices picked; ANUR_MAP_MODEL's model where none is (a run from the repo).
+        var picks = a.options.isEmpty ? legacyPicks(a) : a.options
+        if let model = agent.model, !picks.contains(where: { $0["id"] == "model" }) { picks.append(["id": "model", "value": model]) }
         // The chat's own agent when it's on; else the one new chats start on (34.5).
         let runOn = a.agent.flatMap { self.switches.on.contains($0) ? $0 : nil } ?? self.switches.start
         host.turn(
           agent: runOn, thread: resume ?? UUID().uuidString.lowercased(),
-          prompt: promptFor(a, fresh: resume == nil), resume: resume, mode: a.mode, model: a.model ?? agent.model, effort: a.effort,
+          prompt: promptFor(a, fresh: resume == nil), resume: resume, options: picks,
           mcpURL: "http://127.0.0.1:\(tools.port)/mcp", token: token, running: handle, ask: run,
           onSession: { session, resumed in
             self.sessions.add(session)
@@ -349,6 +384,8 @@ final class Helper {
             case .message: send(["type": "message", "turn": a.turn])
             case .step(let id, let title, let status):
               send(["type": "step", "turn": a.turn, "id": id, "title": title, "status": status])
+            case .options(let options):
+              send(["type": "session-options", "turn": a.turn, "options": options])
             }
           }, end: then)
       }
@@ -381,6 +418,10 @@ final class Helper {
         // Kiro runs a chat only with Anur's guard in its hooks: kept while it's on.
         if id == "kiro" { self.host.guardKiro(self.switches.on.contains("kiro")) }
         self.readAgent { send(self.agentMessage($0, $1)) }
+      case .probe(let agent, let picks, let request):
+        self.host.choices(agent, picks: picks) { options in
+          send(["type": "options", "agent": agent, "options": options, "request": request])
+        }
       case .setDefault(let id):
         if self.runnable.contains(id) { self.switches.setDefault(id) }
         self.readAgent { send(self.agentMessage($0, $1)) }
@@ -409,6 +450,8 @@ final class Helper {
         ready["version"] = self.shared.protocolVersion
         if let app = APP_VERSION { ready["app"] = app }
         ready["updates"] = self.canUpdate()
+        // It reads an agent's own choices when the page asks (34.5).
+        ready["probes"] = true
         if let newer = self.newer() { ready["newer"] = newer }
         page.send(ready)
       }

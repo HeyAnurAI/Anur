@@ -170,6 +170,23 @@ const modes = {
   })),
 };
 
+/** Its own choices, as Claude Code's adapter answers a session: mode, model, and effort for a model that has one. */
+const select = (id, current, values, category = id) => ({
+  type: "select",
+  id,
+  name: id,
+  category,
+  currentValue: current,
+  options: values.map((value) => ({ value, name: value })),
+});
+const configOptions = (o = {}) => [
+  select("mode", o.mode ?? "default", ["default", "acceptEdits", "plan", "auto"]),
+  select("model", o.model ?? "default", ["default", "opus", "sonnet"]),
+  ...((o.model ?? "default") === "opus"
+    ? [select("effort", o.effort ?? "high", ["low", "high", "max"], "thought_level")]
+    : []),
+];
+
 createInterface({ input: process.stdin }).on("line", (line) => {
   let m;
   try {
@@ -201,7 +218,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
           session_id: sessionId,
           source: "startup",
         });
-      return write({ id: m.id, result: { sessionId, modes } });
+      return write({ id: m.id, result: { sessionId, modes, configOptions: configOptions() } });
     }
     case "session/load": {
       const sessionId = String(p.sessionId);
@@ -214,13 +231,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       sessions.set(sessionId, s);
       for (const hook of s.start)
         runHook(hook, { hook_event_name: "SessionStart", session_id: sessionId, source: "resume" });
-      return write({ id: m.id, result: { modes } });
+      return write({ id: m.id, result: { modes, configOptions: configOptions() } });
     }
     case "session/set_config_option":
     case "session/set_mode": {
       const s = sessions.get(String(p.sessionId));
       if (s) s.options[p.configId ?? "mode"] = p.value ?? p.modeId;
-      return write({ id: m.id, result: {} });
+      return write({ id: m.id, result: { configOptions: configOptions(s?.options) } });
     }
     case "session/prompt": {
       const sessionId = String(p.sessionId);
