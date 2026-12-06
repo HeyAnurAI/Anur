@@ -491,7 +491,7 @@ export const TERMINAL_TOOLS = [
   {
     name: "anur_propose_preview",
     description:
-      "Propose new text for one section of a doc. Anur shows it in place as a proposed edit, and the person decides; the file never changes from this call.",
+      "Replace one section's own text in a doc. It changes the doc at once, as Anur's own edits do, and the person can undo it in Anur. Use it rather than editing the file, so Anur keeps the section's ID and history.",
     inputSchema: {
       type: "object",
       properties: {

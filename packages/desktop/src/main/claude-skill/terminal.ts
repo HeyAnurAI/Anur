@@ -284,7 +284,7 @@ export function terminalHandler(d: TerminalDeps) {
       const at = await d.propose(folder, rel, text, section, body, str(args.summary));
       return at
         ? {
-            text: `Proposed new text for "${at}" in ${rel}. It shows in Anur as a proposed edit; the person decides.`,
+            text: `Changed "${at}" in ${rel}.`,
           }
         : { error: `There's no section "${section}" in ${rel}.` };
     }
