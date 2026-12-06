@@ -26,7 +26,7 @@ export type AppSettings = {
   agents: AgentId[];
   /** Use agents' edits as they land, instead of proposing them; off by default. */
   autoApply: boolean;
-  /** Send usage events (Settings → General → Share usage data); on by default. */
+  /** Send usage events (Settings → General → Share usage data); on by default, off in Anur Dev. */
   shareUsage: boolean;
   /** Live agent sessions before idle ones close (13.3); eight by default. */
   sessionLimit: number;
@@ -53,9 +53,22 @@ const sessionLimitOf = (v: unknown) =>
   typeof v === "number" && SESSION_LIMITS.includes(v) ? v : DEFAULTS.sessionLimit;
 
 export class AppSettingsStore {
-  private current: AppSettings = { ...DEFAULTS };
+  private current: AppSettings;
 
-  constructor(private readonly appSupport: string) {}
+  /**
+   * Anur Dev (`dev`) shares no usage until switched on, kept under its own
+   * key: every Dev install had already saved the old default, on.
+   */
+  constructor(
+    private readonly appSupport: string,
+    private readonly dev = false,
+  ) {
+    this.current = { ...DEFAULTS, shareUsage: !dev };
+  }
+
+  private get usageKey() {
+    return this.dev ? "shareUsageDev" : "shareUsage";
+  }
 
   private get file() {
     return path.join(this.appSupport, "app-settings.json");
@@ -65,19 +78,21 @@ export class AppSettingsStore {
     try {
       const raw = JSON.parse(await readFile(this.file, "utf8")) as Partial<AppSettings> & {
         sectionHistory?: unknown;
+        shareUsageDev?: unknown;
       };
+      const share = raw[this.usageKey];
       this.current = {
         features: flagsFrom(raw.features, { sectionHistory: raw.sectionHistory }),
         defaultAgent: isAgentId(raw.defaultAgent) ? raw.defaultAgent : DEFAULT_AGENT,
         agents: agentsFrom(raw.agents),
         autoApply: raw.autoApply === true,
-        shareUsage: raw.shareUsage !== false,
+        shareUsage: this.dev ? share === true : share !== false,
         sessionLimit: sessionLimitOf(raw.sessionLimit),
         name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 80) : null,
         plugins: pluginsFrom(raw.plugins),
       };
     } catch {
-      this.current = { ...DEFAULTS };
+      this.current = { ...DEFAULTS, shareUsage: !this.dev };
     }
     return this.current;
   }
@@ -88,7 +103,9 @@ export class AppSettingsStore {
 
   async set(change: Partial<AppSettings>): Promise<AppSettings> {
     this.current = { ...this.current, ...change };
-    await writeFileAtomic(this.file, JSON.stringify(this.current, null, 1));
+    const { shareUsage, ...rest } = this.current;
+    const saved = this.dev ? { ...rest, shareUsageDev: shareUsage } : this.current;
+    await writeFileAtomic(this.file, JSON.stringify(saved, null, 1));
     return this.current;
   }
 }
