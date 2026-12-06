@@ -3638,7 +3638,7 @@ void app.whenReady().then(async () => {
   startupMark("ready", app.getVersion());
   // Checks can set ANUR_CHECK_HOME, so a sample folder can stand in for one in iCloud.
   journal = new Journal(app.getPath("userData"));
-  appSettings = new AppSettingsStore(app.getPath("userData"));
+  appSettings = new AppSettingsStore(app.getPath("userData"), !isRelease);
   choices = new AgentChoices(app.getPath("userData"));
   await choices.load();
   await appSettings.load();
