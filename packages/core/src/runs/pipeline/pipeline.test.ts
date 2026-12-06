@@ -187,11 +187,12 @@ const BUDGET: Record<string, number> = {
   "map plan": 849,
   "map ask": 367,
   /**
-   * What every chat on the Mac starts with, around a one-line section. Raised by 72 for
-   * "the folder's other files are yours to read" (2026-12-05): head-to-head's price check
-   * went from 1 in 3 runs right to every run.
+   * What every chat on the Mac starts with, around a one-line section. 5634, then 5706 for
+   * "look for its source in the folder's files" (head-to-head's price check went from 1 in 3
+   * right to 8 in 9), then 5747 for "how to write comes from this doc… never from other notes"
+   * (told only to read the folder, an email took other notes' rules: 4 of 9 right, now 7 of 9).
    */
-  bundle: 5706,
+  bundle: 5747,
 };
 
 describe("the prompts hold to the pipeline", () => {
