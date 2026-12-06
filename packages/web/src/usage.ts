@@ -13,8 +13,13 @@ declare const __ANUR_WEB_VERSION__: string | undefined;
 
 /** This browser's anonymous Cognito id. */
 const ID_KEY = "anur.usageIdentity";
-/** "off" once the person turns Share Usage Data off in the ⋯ menu; on otherwise. */
+/**
+ * Share Usage Data in the ⋯ menu: the hosted map shares unless this is "off";
+ * a map on localhost (`dev`) shares only once this is "on", so dev runs send few events.
+ */
 const OFF_KEY = "anur.shareUsage";
+
+const isLocal = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 
 function read(key: string): string | null {
   try {
@@ -32,9 +37,9 @@ function write(key: string, value: string | null) {
   }
 }
 
-export const shareUsage = () => read(OFF_KEY) !== "off";
+export const shareUsage = () => (isLocal() ? read(OFF_KEY) === "on" : read(OFF_KEY) !== "off");
 export const setShareUsage = (on: boolean) => {
-  write(OFF_KEY, on ? null : "off");
+  write(OFF_KEY, isLocal() ? (on ? "on" : null) : on ? null : "off");
 };
 
 /** Whoever is signed in to the map, their token renewed if close to expiring: events name them. */
@@ -56,7 +61,7 @@ async function signedInLogin() {
 // Usage events from the web map: localhost sends them as `dev`, the hosted map as `release`.
 export function startWebUsage(): Analytics & { first: boolean; reports: Reports } {
   const first = read(ID_KEY) === null;
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const local = isLocal();
   const aws = createAwsService(
     AWS_CONFIG,
     {
