@@ -18,8 +18,8 @@ import { mem0, type Memory, type Message } from "../context-bench/mem0.ts";
 import type { Instance } from "./data.ts";
 
 const TOP_K = 200;
-/** Fixed, so a rerun finds what an earlier run stored. */
-const RUN = "anur1";
+/** Fixed, so a rerun finds what an earlier run stored; MEM0_RUN starts afresh under new users. */
+export const RUN = process.env.MEM0_RUN ?? "anur1";
 
 let client: ReturnType<typeof mem0> | null = null;
 async function memory() {

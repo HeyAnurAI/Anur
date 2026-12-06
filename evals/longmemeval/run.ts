@@ -48,7 +48,7 @@ import {
   type Instance,
 } from "./data.ts";
 import { checkPrompt, isYes } from "./judge.ts";
-import { ingest, memoriesFor, paperPrompt, publishedPrompt, visible } from "./mem0.ts";
+import { RUN, ingest, memoriesFor, paperPrompt, publishedPrompt, visible } from "./mem0.ts";
 import {
   MODEL_ID,
   loadEmbedder,
@@ -349,7 +349,7 @@ async function untilNoLimit<T>(f: () => Promise<T>, text: (x: T) => string): Pro
 const stored = ways.some((w) => w.startsWith("mem0"))
   ? await ingest(
       picked,
-      path.join(dir, "mem0-stored.json"),
+      path.join(dir, RUN === "anur1" ? "mem0-stored.json" : `mem0-stored-${RUN}.json`),
       Number(process.env.MEM0_JOBS ?? 10),
       (l) => process.stdout.write(`${l}\n`),
     )
