@@ -80,6 +80,20 @@ describe("anur_search_sections", () => {
     );
   });
 
+  it("finds a word where a word starts, never inside another", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "anur-sections-"));
+    writeFileSync(
+      path.join(root, "Calls.md"),
+      "# Calls\n\n## Delta\n\nLesson: offline mode.\n\n## Acme\n\nThey need SSO, and renewals.\n",
+    );
+    const at = (q: string) =>
+      searchSections({ path: root, docs: ["Calls.md"], offloaded: [] }, q).then((f) =>
+        f.hits.map((h) => h.path.at(-1)),
+      );
+    expect(await at("sso")).toEqual(["Acme"]);
+    expect(await at("renewal")).toEqual(["Acme"]);
+  });
+
   it("finds nothing past a one-word search that misses", async () => {
     const found = await searchSections(folder(), "nowhere");
     expect(found.hits).toEqual([]);

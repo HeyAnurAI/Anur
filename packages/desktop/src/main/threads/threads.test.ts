@@ -122,6 +122,31 @@ describe("Threads", () => {
     expect(prompt?.type === "prompt" && prompt.spec.resume).toBeNull();
   });
 
+  it("names the folder's other notes, those beside the doc first, so it knows they exist", async () => {
+    const { threads: t, sent } = await setup({
+      folderState: () => ({
+        name: "f",
+        path: "/f",
+        mode: "writable",
+        reason: null,
+        docs: ["other/old.md", "plan.md", "2026-10.md", "2026-09.md"],
+        folders: [],
+        files: [],
+        times: { "2026-10.md": [9, 0], "2026-09.md": [8, 0], "other/old.md": [99, 0] },
+        truncated: false,
+        cloud: null,
+        gitInCloud: false,
+        offloaded: [],
+        conflicts: [],
+      }),
+    });
+    await t.start("plan.md", DOC, risks, "How many?");
+    const prompt = sent.find((m) => m.type === "prompt");
+    expect(prompt?.type === "prompt" && prompt.text).toContain(
+      "## Other notes in this folder\n\n- 2026-10.md\n- 2026-09.md\n- other/old.md",
+    );
+  });
+
   it("asks /deeper from the map: shown as asked, answered as parts to keep (31.5)", async () => {
     const { threads: t, sent } = await setup();
     const r = await t.start(

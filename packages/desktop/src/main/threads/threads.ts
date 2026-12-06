@@ -27,6 +27,7 @@ import {
   budgetFor,
   applyPart,
   buildBundle,
+  notesNearest,
   embedTargets,
   compareLines,
   merge3,
@@ -1283,6 +1284,7 @@ export class Threads {
       extra: live.pluginLines ?? [],
       linked: live.linked?.linked ?? [],
       broken: live.linked?.broken ?? [],
+      notes: this.notesBeside(rel),
     }).markdown;
     const parts: string[] = [];
     if (rebuildFrom) {
@@ -4295,6 +4297,13 @@ export class Threads {
   }
 
   /** anur_search_sections (12.6), for a thread or a terminal: sections with every word. */
+  /** The folder's other notes, nearest first, for a thread's bundle. */
+  private notesBeside(rel: string): string[] {
+    const folder = this.d.folderState?.() ?? null;
+    if (!folder || isVirtualDoc(rel)) return [];
+    return notesNearest(rel, folder.docs, (d) => folder.times[d]?.[0] ?? 0);
+  }
+
   async searchSectionsReport(words: string): Promise<ToolAnswer> {
     const folder = this.d.folderState?.() ?? null;
     if (!folder) return { error: "Anur has no window open on this folder." };

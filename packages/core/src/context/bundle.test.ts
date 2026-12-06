@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { buildSectionTree } from "../sections/tree.ts";
-import { buildBundle, budgetFor, embedTargets, expandEmbeds, FULL_TEXT_BUDGET } from "./bundle.ts";
+import {
+  buildBundle,
+  budgetFor,
+  embedTargets,
+  expandEmbeds,
+  FULL_TEXT_BUDGET,
+  NOTES_CAP,
+  notesNearest,
+} from "./bundle.ts";
 
 const DOC = `# Failed-payment notifications
 
@@ -486,4 +494,46 @@ it("says options show faint on the map, never as cards (31.11)", () => {
   const md = buildBundle({ text: DOC, tree, index: at("Problem"), docPath: "notes.md" }).markdown;
   expect(md).toContain("faint lines on the map");
   expect(md).not.toMatch(/as cards|the cards/);
+});
+
+describe("the folder's other notes", () => {
+  it("are named, so a thread on one note knows the rest exist", () => {
+    const md = buildBundle({
+      text: DOC,
+      tree,
+      index: at("Problem"),
+      docPath: "notes.md",
+      notes: ["2026-01.md", "2026-02.md"],
+    }).markdown;
+    expect(md).toContain("## Other notes in this folder\n\n- 2026-01.md\n- 2026-02.md");
+  });
+
+  it("stop at the cap, then only a count", () => {
+    const many = Array.from({ length: NOTES_CAP + 7 }, (_, i) => `n${String(i)}.md`);
+    const md = buildBundle({
+      text: DOC,
+      tree,
+      index: at("Problem"),
+      docPath: "notes.md",
+      notes: many,
+    }).markdown;
+    expect(md).toContain(`- n${String(NOTES_CAP - 1)}.md\n- and 7 more`);
+    expect(md).not.toContain(`- n${String(NOTES_CAP)}.md`);
+  });
+
+  it("are left out when there are none", () => {
+    const md = buildBundle({ text: DOC, tree, index: at("Problem"), docPath: "notes.md" }).markdown;
+    expect(md).not.toContain("Other notes in this folder");
+  });
+
+  it("go beside the note first, then the most recently changed", () => {
+    const changed: Record<string, number> = { "a/old.md": 1, "a/new.md": 3, "b/newest.md": 9 };
+    expect(
+      notesNearest(
+        "a/home.md",
+        ["a/home.md", "a/old.md", "b/newest.md", "a/new.md"],
+        (d) => changed[d] ?? 0,
+      ),
+    ).toEqual(["a/new.md", "a/old.md", "b/newest.md"]);
+  });
 });

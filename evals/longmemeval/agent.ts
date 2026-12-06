@@ -75,10 +75,27 @@ export async function connect(model: string, allow: RegExp) {
   let modelName = model;
   return {
     modelName: () => modelName,
-    async session(mcp: Mcp = null, tools: readonly string[] | null = null) {
+    /** `alone`: no MCP server but `mcp`, not even the person's own (their live Anur, connectors). */
+    async session(
+      mcp: Mcp = null,
+      tools: readonly string[] | null = null,
+      at = cwd,
+      alone = false,
+    ) {
       const s = await conn.agent.request(acp.methods.agent.session.new, {
-        cwd,
-        ...(tools ? { _meta: { claudeCode: { options: { tools: [...tools] } } } } : {}),
+        cwd: at,
+        ...(tools || alone
+          ? {
+              _meta: {
+                claudeCode: {
+                  options: {
+                    ...(tools ? { tools: [...tools] } : {}),
+                    ...(alone ? { strictMcpConfig: true } : {}),
+                  },
+                },
+              },
+            }
+          : {}),
         mcpServers: mcp
           ? [
               {
