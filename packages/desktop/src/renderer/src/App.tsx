@@ -972,7 +972,6 @@ export function App() {
       .call("menu:popup", {
         items: [
           { id: "finder", label: "Reveal in Finder" },
-          { id: "default-app", label: "Open in Default App" },
           { separator: true },
           { id: "copy-path", label: "Copy Path" },
           { id: "copy-full-path", label: "Copy Full Path" },
@@ -1010,8 +1009,6 @@ export function App() {
                   label: "Show Shortcuts",
                   checked: loadMapKeys(window.localStorage),
                 },
-                { id: "map:sketch", label: "Sketch on a Copy" },
-                { id: "map:pen", label: "Draw on the Map" },
               ]
             : []),
         ],

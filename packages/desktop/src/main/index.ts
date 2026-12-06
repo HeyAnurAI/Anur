@@ -2341,7 +2341,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
       const file = path.join(app.getPath("temp"), `anur-export-${String(Date.now())}.html`);
       await writeFile(file, html, "utf8");
       await page.loadFile(file);
-      const pdf = await page.webContents.printToPDF({ printBackground: true, pageSize: "A4" });
+      // The page's own sizes: the map's page landscape, the text's portrait.
+      const pdf = await page.webContents.printToPDF({
+        printBackground: true,
+        preferCSSPageSize: true,
+      });
       await writeFile(picked.filePath, pdf);
       await rm(file, { force: true });
       return { kind: "saved", path: picked.filePath };

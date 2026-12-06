@@ -22,6 +22,8 @@ const NOT_THE_MAP = [
   "map-landing",
   "map-box-bar",
   "map-handle",
+  "map-fold",
+  "map-branch-fold",
 ];
 
 /** The map's background as a colour a canvas can paint: the theme's `--canvas`, resolved. */
@@ -60,9 +62,12 @@ export async function mapPicture(host: HTMLElement): Promise<string | null> {
   // The world is a point the boxes hang from, scaled by the view's zoom.
   const zoom = Number(/scale\(([\d.]+)\)/.exec(world.style.transform)?.[1] ?? 1) || 1;
   const w = world.getBoundingClientRect();
-  const boxes = [...world.querySelectorAll<HTMLElement>(".map-box")].map((b) =>
-    b.getBoundingClientRect(),
-  );
+  // Everything drawn on the map, not only its boxes: tasks, questions and lines too.
+  const boxes = [...world.querySelectorAll<HTMLElement>(":scope > :not(svg)")]
+    .filter((el) => !NOT_THE_MAP.some((c) => el.classList.contains(c)))
+    .flatMap((el) => [el, ...el.querySelectorAll<HTMLElement>("*")])
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0);
   const at = boxBounds(boxes, w, zoom);
   if (!at) return null;
   const background = canvasColour(host);
@@ -153,8 +158,10 @@ const esc = (s: string) =>
 export function printable(title: string, markdown: string, picture: string | null): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
 @page { size: A4; margin: 18mm 16mm; }
+@page map { size: A4 landscape; margin: 10mm; }
 body { margin: 0; color: #1c1c1a; font: 11pt/1.6 Charter, "Iowan Old Style", Georgia, serif; }
-.map { display: flex; align-items: center; justify-content: center; height: 250mm; break-after: page; }
+.map { page: map; display: flex; align-items: center; justify-content: center; height: 188mm; break-after: page; }
+.map img { width: 100%; height: 100%; object-fit: contain; }
 .map img { max-width: 100%; max-height: 100%; }
 h1, h2, h3 { line-height: 1.25; break-after: avoid; } h1 { font-size: 20pt; } h2 { font-size: 14pt; margin-top: 18pt; }
 a { color: #2a5bd7; } ul, ol { padding-left: 18pt; } img { max-width: 100%; }
