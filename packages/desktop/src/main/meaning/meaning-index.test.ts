@@ -157,3 +157,35 @@ describe.skipIf(!existsSync(path.join(files.model, "model_quantized.onnx")))("bg
     expect(hits?.map((h) => h.path.at(-1))).not.toContain("Travel");
   }, 30_000);
 });
+
+describe("halting the embedding (P0.5, a search with Anur closed)", () => {
+  it("stops after the batch in hand, keeps what's embedded, and searches at once", async () => {
+    // Many docs, and a model that takes a moment per batch, as the real one does.
+    for (let i = 0; i < 40; i++)
+      await write(`d${String(i)}.md`, `# Doc ${String(i)}\n\nRetry timing ${String(i)}.\n`);
+    let batches = 0;
+    const slow: Embedder = async (texts, query) => {
+      if (!query) batches += 1;
+      await new Promise((r) => setTimeout(r, 20));
+      return words(texts, query);
+    };
+    const index = new MeaningIndex(
+      () => slow,
+      () => VectorStore.open(store, MODEL_ID),
+      MODEL_ID,
+      0.3,
+    );
+    const docs = Array.from({ length: 40 }, (_, i) => `d${String(i)}.md`);
+    await index.folder(dir, docs);
+    await new Promise((r) => setTimeout(r, 50));
+    await index.halt();
+    const done = batches;
+    expect(index.pending()).toBeGreaterThan(0);
+    // Halted, nothing more is embedded, even after a search.
+    expect(await index.search(dir, "retry timing", new Set(), 3)).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(batches).toBe(done);
+    // What was embedded was kept for next time.
+    expect(existsSync(store)).toBe(true);
+  });
+});

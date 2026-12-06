@@ -89,8 +89,10 @@ async function meaningSearch(
       MODEL_ID,
     );
     await index.folder(folder.path, folder.docs);
-    // What isn't embedded by then is still found by its words.
+    // What isn't embedded by then is still found by its words, and the rest waits:
+    // embedding on would hold the query's own embedding up behind it.
     await Promise.race([index.settled(), new Promise((r) => setTimeout(r, waitMs))]);
+    await index.halt();
     return (query, skip, max) => index.search(folder.path, query, new Set(skip), max);
   } catch {
     return null;
@@ -127,7 +129,7 @@ export async function closedApp(
   });
   const searching = tool === "anur_search_sections";
   const meaning = searching
-    ? await meaningSearch(at.meaning ?? null, folder, at.meaningWaitMs ?? 8000)
+    ? await meaningSearch(at.meaning ?? null, folder, at.meaningWaitMs ?? 3000)
     : null;
   const threads = new Threads({
     folder: root,
