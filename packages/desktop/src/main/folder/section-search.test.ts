@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { searchSections, sectionHitsText } from "./section-search.ts";
+import { around, searchSections, sectionHitsText } from "./section-search.ts";
 
 function folder() {
   const root = mkdtempSync(path.join(tmpdir(), "anur-sections-"));
@@ -60,6 +60,20 @@ describe("anur_search_sections", () => {
     expect(lines).toHaveLength(3);
     expect(lines).not.toContain("More Korean ideas.");
     expect(lines[2]).toMatch(/^….*three Korean restaurants in my city\.$/);
+  });
+
+  it("shows a long line's whole sentences from the match on, so the fact after it shows", () => {
+    const line =
+      "We talked about the weather and the garden for a while, then the menu, then music. I'll go with the customized jewelry option. I found a necklace like the one I got for my sister's birthday, which was $75. Then we talked budgets for a long while, and the rest of the evening.";
+    expect(around(line, ["jewelry"])).toBe(
+      "…I'll go with the customized jewelry option. I found a necklace like the one I got for my sister's birthday, which was $75. Then we talked budgets for a long while, and the rest of the evening.",
+    );
+  });
+
+  it("cuts one very long sentence around the match", () => {
+    const shown = around(`${"x ".repeat(300)}jewelry ${"y ".repeat(300)}`, ["jewelry"]);
+    expect(shown).toContain("jewelry");
+    expect(shown.length).toBeLessThan(410);
   });
 
   it("shows the sections with most of the words when none has them all", async () => {
