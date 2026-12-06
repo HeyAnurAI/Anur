@@ -853,9 +853,13 @@ export function createSession(
       show({ selected: index, selectedBox: selectedId });
     },
 
-    /** A new map's first question: its chat on the title, as the Ask box would start one. */
-    ask(message: string, options?: readonly { id: string; value: string }[]): string | null {
-      const made = newThread(TITLE_ID, { shown: message, prompt: message }, {}, options);
+    /** A new map's first question: its chat on the title, on the agent picked in the box. */
+    ask(
+      message: string,
+      agent: string,
+      options?: readonly { id: string; value: string }[],
+    ): string | null {
+      const made = newThread(TITLE_ID, { shown: message, prompt: message }, { agent }, options);
       if (typeof made === "string") return made;
       track("thread.started", { purpose: "ask" });
       return null;
