@@ -8,6 +8,7 @@ import type { AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { type MapTemplate, sendable, TEMPLATES } from "../layout/first-question.ts";
+import { type Notes, readNotes, takesNotes } from "../layout/notes-file.ts";
 import {
   AgentPicker,
   OptionPicker,
@@ -31,6 +32,8 @@ export type Asked = {
   options: SessionOption[];
   /** The template picked under the box (35.1), whose boxes the new map starts with. */
   template: MapTemplate | null;
+  /** Files of notes dropped or pasted on the box (35.2), read as text. */
+  notes: Notes[];
 };
 
 export function FirstQuestion({
@@ -64,6 +67,21 @@ export function FirstQuestion({
   /** The template picked, kept while the box still holds its opening line. */
   const [chosen, setChosen] = useState<MapTemplate | null>(null);
   const template = chosen && text.startsWith(chosen.begins) ? chosen : null;
+  /** Notes dropped or pasted on the box (35.2), and whether a drag is over it. */
+  const [notes, setNotes] = useState<Notes[]>([]);
+  const [over, setOver] = useState(false);
+  const takeFiles = (files: readonly File[]) => {
+    const wanted = files.filter((f) => takesNotes(f.name));
+    if (!wanted.length) return false;
+    void Promise.all(wanted.map((f) => readNotes(f).catch(() => null))).then((read) => {
+      const got = read.filter((n): n is Notes => n !== null && n.text.trim() !== "");
+      if (got.length < wanted.length) setError("Anur couldn't read text from that file.");
+      if (got.length)
+        setNotes((now) => [...now.filter((n) => got.every((g) => g.name !== n.name)), ...got]);
+    });
+    return true;
+  };
+  const canSend = notes.length > 0 || sendable(text, templates);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -132,11 +150,11 @@ export function FirstQuestion({
   }, [draftKey, text]);
   const send = () => {
     const question = text.trim();
-    if (!sendable(text, templates) || !agent || busy) return;
+    if (!canSend || !agent || busy) return;
     setBusy(true);
     setError(null);
     saveDraft(window.localStorage, draftKey, "");
-    void onAsk({ question, agent, options, template }).then((problem) => {
+    void onAsk({ question, agent, options, template, notes }).then((problem) => {
       if (problem === null) return;
       saveDraft(window.localStorage, draftKey, text);
       setBusy(false);
@@ -181,17 +199,59 @@ export function FirstQuestion({
           </>
         ) : (
           <>
-            <div className="first-question-box">
+            <div
+              className={`first-question-box${over ? " dropping" : ""}`}
+              onDragOver={(e) => {
+                if (![...e.dataTransfer.items].some((i) => i.kind === "file")) return;
+                e.preventDefault();
+                setOver(true);
+              }}
+              onDragLeave={() => {
+                setOver(false);
+              }}
+              onDrop={(e) => {
+                setOver(false);
+                if (takeFiles([...e.dataTransfer.files])) e.preventDefault();
+              }}
+            >
+              {notes.length > 0 ? (
+                <ul className="think-attachments" aria-label="Notes">
+                  {notes.map((n) => (
+                    <li key={n.name}>
+                      <span
+                        className="think-chip"
+                        title={n.cut ? "Long: the start is sent" : n.name}
+                      >
+                        {n.name}
+                        <button
+                          type="button"
+                          aria-label={`Remove ${n.name}`}
+                          disabled={busy}
+                          onClick={() => {
+                            setNotes((now) => now.filter((m) => m.name !== n.name));
+                          }}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               <textarea
                 ref={box}
                 autoFocus
                 rows={2}
                 aria-label="What's on your mind"
-                placeholder="An idea, a plan, a problem, or everything in your head…"
+                placeholder="An idea, a plan, a problem, or notes to paste or drop here…"
                 value={text}
                 readOnly={busy}
                 onChange={(e) => {
                   setText(e.target.value);
+                }}
+                onPaste={(e) => {
+                  // A file copied in Finder comes as notes; text pastes as text.
+                  if (takeFiles([...e.clipboardData.files])) e.preventDefault();
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -231,10 +291,10 @@ export function FirstQuestion({
                 </span>
                 <button
                   type="button"
-                  className={`think-send${sendable(text, templates) && !busy ? " ready" : ""}`}
+                  className={`think-send${canSend && !busy ? " ready" : ""}`}
                   aria-label="Map it"
                   title="Map it (Enter)"
-                  disabled={busy || !sendable(text, templates)}
+                  disabled={busy || !canSend}
                   onClick={send}
                 >
                   ↑

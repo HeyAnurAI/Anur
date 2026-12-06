@@ -7377,6 +7377,12 @@ body.resizing-rows * {
   box-shadow: 0 0 0 3px var(--accent-wash);
 }
 
+/* Notes dragged over the box (35.2). */
+.first-question-box.dropping {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px var(--blue-wash);
+}
+
 .first-question-box textarea {
   display: block;
   width: 100%;
