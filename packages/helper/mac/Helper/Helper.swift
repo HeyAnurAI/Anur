@@ -291,6 +291,9 @@ final class Helper {
             a["on"] = self.runnable.contains(id) && self.switches.on.contains(id)
             return a
           }
+          // Every agent chats can run on, as the page's header names them.
+          if let ready = connectedLine(all) { self.lastAgent = ready }
+          self.status()
           done(info, all)
         }
       }
@@ -458,4 +461,13 @@ final class Helper {
       }
     }
   }
+}
+
+/// The menu's line for the agents chats can run on: one or two by name, more as a count.
+func connectedLine(_ agents: [[String: Any]]) -> String? {
+  let names = agents.filter {
+    $0["on"] as? Bool != false && $0["runs"] as? Bool != false && $0["state"] as? String == "ready"
+  }.map { $0["name"] as? String ?? "Agent" }
+  if names.isEmpty { return nil }
+  return names.count > 2 ? "\(names.count) agents connected" : "\(names.joined(separator: " and ")) connected"
 }
