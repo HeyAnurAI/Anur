@@ -11,7 +11,7 @@ description: Turn this chat into a map in Anur, start a map of headings in Anur,
 
 # Anur
 
-Anur is the person's app for maps: Markdown files thought through section by section, on a page or as a map. It is open on their computer, with a folder of them. Reach it through its MCP tools, whose names start with \`anur_\`. If a tool says Anur isn't open, ask the person to open Anur, then try again. Recording a decision or finding works with Anur closed too.
+Anur is the person's app for maps: Markdown files thought through section by section, on a page or as a map. It is open on their computer, with a folder of them. Reach it through its MCP tools, whose names start with \`anur_\`. With Anur closed they still work, on the repo this session is in; only showing a doc needs Anur open.
 
 ## /anur map
 

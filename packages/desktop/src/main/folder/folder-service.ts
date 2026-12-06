@@ -1,15 +1,12 @@
-import { realpath, stat } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { cloudProviderOf, findConflictCopies } from "@anur/core";
 import type { FolderState } from "../../shared/ipc-contract.ts";
 import { openAnurFolder } from "../../vault/anur-folder.ts";
-import { listOffloaded } from "../../vault/icloud.ts";
 import { acquireFolderLock, type LockHolder } from "./folder-lock.ts";
-import { docTimes, listDocs } from "./list-docs.ts";
+import { describeFolder } from "./describe-folder.ts";
 import { rememberFolder } from "./recent.ts";
 import { markSpace, spaceAbove, unmarkSpace } from "./spaces.ts";
-import { inICloud } from "./icloud.ts";
 
 export type OpenOutcome =
   /** `inside`: the folder asked for, from the space it's part of, when that space opened instead. */
@@ -111,31 +108,8 @@ export class FolderService {
   }
 
   /** What the sidebar and banners need to know about a folder, read fresh from disk. */
-  private async describe(folder: string, readOnlyReason: string | null): Promise<FolderState> {
-    const { docs, truncated, folders, files } = await listDocs(folder);
-    const cloud =
-      cloudProviderOf(folder, this.home) ?? ((await inICloud(folder, this.home)) ? "icloud" : null);
-    const gitInCloud =
-      cloud !== null &&
-      (await stat(path.join(folder, ".git")).then(
-        () => true,
-        () => false,
-      ));
-    return {
-      name: path.basename(folder),
-      path: folder,
-      mode: readOnlyReason ? "read-only" : "writable",
-      reason: readOnlyReason,
-      docs,
-      folders,
-      files,
-      times: await docTimes(folder, [...docs, ...files]),
-      truncated,
-      cloud,
-      gitInCloud,
-      offloaded: cloud === "icloud" ? await listOffloaded(folder) : [],
-      conflicts: findConflictCopies(docs, cloud),
-    };
+  private describe(folder: string, readOnlyReason: string | null): Promise<FolderState> {
+    return describeFolder(folder, readOnlyReason, this.home);
   }
 
   /** Read a window's folder again, as after a merge changed its files. */

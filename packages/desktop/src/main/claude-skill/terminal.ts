@@ -12,6 +12,7 @@ import {
 import { aboutFiles, filesFrom, type About } from "@anur/system";
 import type { ToolAnswer } from "../threads/anur-socket.ts";
 import { markedReport, marksFrom, type AgentMark } from "../threads/agent-marks.ts";
+import { readSections } from "../threads/read-section.ts";
 export type { AgentMark };
 import type { CommittedDecisions, KeptEntry } from "../committed-decisions.ts";
 
@@ -69,8 +70,11 @@ export type TerminalDeps = {
       }[];
     },
   ) => Promise<string | null>;
-  /** Show a doc in the front window, at a section if given; a new map opens as its map. */
-  open: (webContentsId: number, rel: string, section: string | null, view?: "map") => void;
+  /**
+   * Show a doc in the front window, at a section if given; a new map opens as its map.
+   * False when nothing can show it, as with Anur closed.
+   */
+  open: (webContentsId: number, rel: string, section: string | null, view?: "map") => boolean;
   /** A section named by heading, as its heading path; null when there's none. */
   sectionPath: (
     folder: string,
@@ -219,9 +223,9 @@ export function terminalHandler(d: TerminalDeps) {
         const r = markedReport(made.path, marks, await d.mark(folder, made.path, text, marks));
         marked = [r.done, r.missing].filter(Boolean).join(" ");
       }
-      d.open(webContentsId, made.path, null, "map");
+      const shown = d.open(webContentsId, made.path, null, "map");
       return {
-        text: `Made ${made.path} in Anur's open folder, and opened it.${summary ? " This chat is kept on its title." : ""}${marked ? ` ${marked}` : ""}`,
+        text: `Made ${made.path} in ${shown ? "Anur's open folder, and opened it" : folder}.${summary ? " This chat is kept on its title." : ""}${marked ? ` ${marked}` : ""}`,
       };
     }
 
@@ -240,7 +244,7 @@ export function terminalHandler(d: TerminalDeps) {
     const given = str(args.doc);
     if (!given) return { error: "Say which doc." };
     const rel = resolveDoc(folder, docs, given);
-    if (!rel) return { error: `There's no ${given} in the folder open in Anur (${folder}).` };
+    if (!rel) return { error: `There's no ${given} in ${folder}.` };
     const text = await readFile(path.join(folder, rel), "utf8").catch(() => null);
     if (text === null) return { error: `${rel} couldn't be read.` };
     const section = str(args.section);
@@ -262,6 +266,13 @@ export function terminalHandler(d: TerminalDeps) {
       return out ? { text: out } : { error: `${rel} couldn't be read as sections.` };
     }
     if (tool === "anur_links") return d.links(folder, rel, text, section);
+    if (tool === "anur_read_section") {
+      if (!section) return { error: "Say which section, by its heading." };
+      const more = Array.isArray(args.more)
+        ? args.more.filter((m): m is string => typeof m === "string" && m.trim() !== "").slice(0, 9)
+        : [];
+      return readSections(text, rel, [section, ...more], false);
+    }
     if (tool === "anur_section_bundle") {
       if (!section) return { error: "Say which section." };
       const out = await d.bundle(folder, rel, text, section);
@@ -277,10 +288,10 @@ export function terminalHandler(d: TerminalDeps) {
           }
         : { error: `There's no section "${section}" in ${rel}.` };
     }
-    if (tool === "anur_open") {
-      d.open(webContentsId, rel, section);
-      return { text: `Opened ${rel} in Anur${section ? `, at "${section}"` : ""}.` };
-    }
+    if (tool === "anur_open")
+      return d.open(webContentsId, rel, section)
+        ? { text: `Opened ${rel} in Anur${section ? `, at "${section}"` : ""}.` }
+        : { error: "Anur is closed, so it can't show the doc. Ask the person to open Anur." };
     return { error: `Anur has no tool ${tool}.` };
   };
 }
@@ -290,10 +301,14 @@ export async function writeTerminalFile(
   file: string,
   socket: string,
   token: string,
+  /** Where the meaning model and this Mac's index are, so search by meaning works with Anur closed. */
+  meaning?: { model: string; onnx: string; store: string },
 ): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   await chmod(path.dirname(file), 0o700);
-  await writeFile(file, JSON.stringify({ socket, token }), { mode: 0o600 });
+  await writeFile(file, JSON.stringify({ socket, token, ...(meaning ? { meaning } : {}) }), {
+    mode: 0o600,
+  });
   await chmod(file, 0o600);
 }
 
@@ -327,7 +342,7 @@ async function decisionTool(
         error: `${given} isn't in the folder open in Anur; leave out doc to record it for this repo.`,
       };
     const rel = resolveDoc(front.folder, front.docs, given);
-    if (!rel) return { error: `There's no ${given} in the folder open in Anur (${front.folder}).` };
+    if (!rel) return { error: `There's no ${given} in ${front.folder}.` };
     const text = await readFile(path.join(front.folder, rel), "utf8").catch(() => null);
     const section = str(args.section);
     const at =

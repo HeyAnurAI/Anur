@@ -28,6 +28,7 @@ const BATCH = 8;
 export class MeaningIndex {
   private readonly folders = new Map<string, Folder>();
   private working: Promise<void> | null = null;
+  private halted = false;
 
   private readonly embedder: () => Embedder | null;
   private readonly storeFor: (folder: string) => Promise<VectorStore>;
@@ -89,6 +90,16 @@ export class MeaningIndex {
     return n;
   }
 
+  /**
+   * Stop embedding after the batch in hand, keeping what's embedded so far:
+   * a search with Anur closed then runs at once instead of behind the rest
+   * (P0.5). What's left is embedded next time, by Anur or another search.
+   */
+  async halt(): Promise<void> {
+    this.halted = true;
+    await this.settled();
+  }
+
   /** Resolves when nothing is left to embed (for tests and measuring). */
   async settled(): Promise<void> {
     while (this.working) await this.working;
@@ -134,6 +145,7 @@ export class MeaningIndex {
   }
 
   private kick(): void {
+    if (this.halted) return;
     this.working ??= this.work().finally(() => {
       this.working = null;
     });
@@ -148,7 +160,7 @@ export class MeaningIndex {
       for (const d of f.docs.values())
         for (const p of d.pieces) if (!f.store.get(p.hash)) todo.set(p.hash, p);
       const list = [...todo.values()];
-      for (let i = 0; i < list.length; i += BATCH) {
+      for (let i = 0; i < list.length && !this.halted; i += BATCH) {
         const batch = list.slice(i, i + BATCH);
         const vs = await embed(batch.map(pieceInput));
         batch.forEach((p, j) => {

@@ -22,7 +22,7 @@ function setup() {
       made.push(name);
       return Promise.resolve({ path: name });
     },
-    open: () => undefined,
+    open: () => true,
   } as unknown as TerminalDeps;
   return { call: terminalHandler(deps), marked, made };
 }
