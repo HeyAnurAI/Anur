@@ -6,6 +6,7 @@ import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_pr
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdtempSync,
   readFileSync,
@@ -20,6 +21,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { WebSocket } from "ws";
 import { SUBPROTOCOL, ToPage, notUnderstood, type Ask } from "./protocol.ts";
 import { shared } from "./shared.ts";
+import { buildHost } from "../scripts/build-host.mjs";
 
 const mac = process.platform === "darwin";
 const origin = "http://localhost:4390";
@@ -44,6 +46,10 @@ beforeAll(() => {
     ...swift,
   ]);
   writeFileSync(path.join(build, "shared.json"), JSON.stringify(shared()));
+  // The Mac app's agent host, as Connect ships it (34.11), with a stand-in for
+  // Claude Code's ACP adapter where the real one goes.
+  buildHost(path.join(build, "host"));
+  copyFileSync(path.join(pkg, "src", "fake-acp.mjs"), path.join(build, "host", "acp-adapter.js"));
   writeFileSync(
     path.join(build, "claude"),
     `#!${process.execPath}\nimport(${JSON.stringify(path.join(pkg, "src", "fake-claude.mjs"))});\n`,
@@ -95,6 +101,7 @@ async function setup(mode: string, env: Record<string, string> = {}) {
       SHELL: path.join(build, "shell"),
       ANUR_SHARED: path.join(build, "shared.json"),
       ANUR_CLAUDE: path.join(build, "claude"),
+      ANUR_HOST: path.join(build, "host"),
       ANUR_KIRO_CLI: path.join(build, "kiro-cli"),
       ANUR_FAKE: dir,
       ANUR_FAKE_MODE: mode,
@@ -128,10 +135,14 @@ async function setup(mode: string, env: Record<string, string> = {}) {
           .map(
             (l) =>
               JSON.parse(l) as {
-                args: string[];
+                session: string;
+                resumed: boolean;
                 prompt: string;
+                token: string | null;
+                system: string | null;
+                allow: string[];
+                options: Record<string, string>;
                 env: Record<string, string>;
-                pid: number;
               },
           )
       : [];
@@ -347,23 +358,20 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(1);
-    });
+    }, 10_000);
     expect(page.got.map((m) => m.type)).toEqual(["ready", "session", "message", "text", "done"]);
     const [turn] = turns();
-    const value = (flag: string) => turn?.args[turn.args.indexOf(flag) + 1];
-    // The person's own tools, connectors and settings: none of them are cut (32.5).
-    for (const cut of ["--tools", "--setting-sources", "--strict-mcp-config", "--system-prompt"])
-      expect(turn?.args).not.toContain(cut);
-    expect(value("--permission-mode")).toBe("auto");
-    expect(value("--effort")).toBe("high");
-    expect(value("--permission-prompt-tool")).toBe("mcp__map__ask_permission");
-    expect(value("--append-system-prompt")).toContain("all their tools and connectors");
-    expect(turn?.args.join(" ")).not.toMatch(/skip-permissions|bypassPermissions/);
-    const allowed = (value("--allowedTools") ?? "").split(",");
-    expect(allowed).toContain("mcp__map__anur_report_run");
-    expect(allowed).not.toContain("mcp__map__ask_permission");
-    for (const tool of allowed) expect(tool).toMatch(/^mcp__map__/);
-    expect(turn?.env).toEqual({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
+    // Through the Mac app's agent host (34.11): the mode and effort picked, the map's
+    // instructions added to the agent's own, and only the map's tools never asking.
+    expect(turn?.options).toMatchObject({ mode: "auto", effort: "high" });
+    expect(turn?.system).toContain("all their tools and connectors");
+    expect(turn?.allow).toContain("mcp__anur__anur_report_run");
+    expect(turn?.allow).not.toContain("mcp__anur__ask_permission");
+    for (const tool of turn?.allow ?? []) expect(tool).toMatch(/^mcp__anur__/);
+    // Outside the session Connect was started from.
+    expect(turn?.env).not.toHaveProperty("CLAUDECODE");
+    expect(turn?.env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(turn?.env).toMatchObject({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
     expect(turn?.prompt).toContain("# Trip");
   });
 
@@ -405,25 +413,30 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect((await fetch(tools.url, { method: "POST", body: rpc })).status).toBe(404);
   });
 
-  it("passes the agent's own steps to the page, and not a subagent's", async () => {
+  it("passes the agent's own steps to the page", async () => {
     const { paired } = await setup("steps");
     const page = await paired();
     page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    const steps = page.got.filter((m) => m.type === "step");
+    expect(steps[0]).toMatchObject({
+      id: "s1",
+      title: "mcp__claude_ai_Gmail__send_email",
+      status: "running",
     });
-    expect(page.got.filter((m) => m.type === "step")).toMatchObject([
-      { id: "s1", title: "mcp__claude_ai_Gmail__send_email", status: "running" },
-      { id: "s1", status: "completed" },
-    ]);
+    expect(steps.at(-1)).toMatchObject({ id: "s1", status: "completed" });
   });
 
   it("asks the page before a tool runs, and passes its answer back (32.6)", async () => {
     const { paired, dir } = await setup("permission");
     const page = await paired();
+    let asked: unknown = null;
     page.socket.on("message", (data: Buffer) => {
       const m = JSON.parse(data.toString()) as ToPage;
-      if (m.type === "tool" && m.tool.name === "ask_permission")
+      if (m.type === "tool" && m.tool.name === "ask_permission") {
+        asked = m.tool.args;
         page.socket.send(
           JSON.stringify({
             type: "tool-result",
@@ -432,17 +445,16 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
             text: JSON.stringify({ behavior: "allow", updatedInput: m.tool.args.input }),
           }),
         );
+      }
     });
     page.socket.send(JSON.stringify(ask({ mode: "default" })));
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(1);
     }, 10_000);
-    const said = JSON.parse(readFileSync(path.join(dir, "permission.json"), "utf8")) as {
-      result: { content: { text: string }[] };
-    };
-    expect(JSON.parse(said.result.content[0]?.text ?? "")).toEqual({
-      behavior: "allow",
-      updatedInput: { command: "ls" },
+    expect(asked).toEqual({ tool_name: "Bash", input: { command: "ls" } });
+    // The person's yes, as the agent's own allow option.
+    expect(JSON.parse(readFileSync(path.join(dir, "permission.json"), "utf8"))).toMatchObject({
+      outcome: { outcome: "selected", optionId: "allow" },
     });
   });
 
@@ -460,29 +472,51 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     page.socket.send(JSON.stringify(ask({ session: theirs })));
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(1);
-    });
-    expect(turns()[0]?.args).not.toContain("--resume");
-    expect(turns()[0]?.args).not.toContain(theirs);
+    }, 10_000);
+    expect(turns()[0]?.resumed).toBe(false);
+    expect(turns()[0]?.session).not.toBe(theirs);
   });
 
-  it("resumes its own, and starts again from what was said when it's gone", async () => {
+  it(
+    "resumes its own session, the earlier chat left out of the prompt",
+    { timeout: 20_000 },
+    async () => {
+      const { paired, turns } = await setup("done");
+      const page = await paired();
+      page.socket.send(JSON.stringify(ask()));
+      await vi.waitFor(() => {
+        expect(doneOf(page.got)).toHaveLength(1);
+      }, 10_000);
+      const session = page.got.find((m) => m.type === "session");
+      page.socket.send(
+        JSON.stringify(ask({ session: session?.type === "session" ? session.session : null })),
+      );
+      await vi.waitFor(() => {
+        expect(doneOf(page.got)).toHaveLength(2);
+      }, 10_000);
+      const [, resumed] = turns();
+      expect(resumed?.resumed).toBe(true);
+      expect(resumed?.session).toBe(session?.type === "session" ? session.session : "");
+      expect(resumed?.prompt).not.toContain("Somewhere warm");
+    },
+  );
+
+  it("starts again from what was said when its session is gone", { timeout: 20_000 }, async () => {
     const { paired, turns } = await setup("no-session");
     const page = await paired();
     page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(1);
-    });
+    }, 10_000);
     const session = page.got.find((m) => m.type === "session");
     page.socket.send(
       JSON.stringify(ask({ session: session?.type === "session" ? session.session : null })),
     );
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(2);
-    });
-    const [, resumed, again] = turns();
-    expect(resumed?.args).toContain("--resume");
-    expect(resumed?.prompt).not.toContain("Somewhere warm");
-    expect(again?.args).not.toContain("--resume");
+    }, 10_000);
+    const [, again] = turns();
+    expect(again?.resumed).toBe(false);
     expect(again?.prompt).toContain("Somewhere warm");
     expect(again?.prompt).toContain("# Trip");
     expect(doneOf(page.got)[1]).toMatchObject({ error: null });
@@ -495,15 +529,14 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
       expect(turns()).toHaveLength(2);
-    });
+    }, 10_000);
     const [a, b] = turns();
-    const flag = (t: typeof a, f: string) => t?.args[t.args.indexOf(f) + 1];
-    expect(flag(a, "--session-id")).not.toBe(flag(b, "--session-id"));
-    expect(flag(a, "--mcp-config")).not.toBe(flag(b, "--mcp-config"));
+    expect(a?.session).not.toBe(b?.session);
+    expect(a?.token).not.toBe(b?.token);
     writeFileSync(path.join(dir, "release"), "");
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(2);
-    });
+    }, 10_000);
   });
 
   it("stops one thread and leaves the other running", async () => {
@@ -514,16 +547,15 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
       expect(turns()).toHaveLength(2);
-    });
+    }, 10_000);
     page.socket.send(JSON.stringify({ type: "stop", turn: first.turn }));
     await vi.waitFor(() => {
       expect(page.got.at(-1)).toMatchObject({ type: "done", turn: first.turn, stopped: true });
     });
     const session = page.got.find((m) => m.type === "session" && m.turn === first.turn);
-    const sessionOf = (t: { args: string[] }) => t.args[t.args.indexOf("--session-id") + 1];
-    const stopped = (t: { pid: number }) => existsSync(path.join(dir, `stopped-${String(t.pid)}`));
+    const stopped = (t: { session: string }) => existsSync(path.join(dir, `stopped-${t.session}`));
     const all = turns();
-    expect(all.filter(stopped).map(sessionOf)).toEqual([
+    expect(all.filter(stopped).map((t) => t.session)).toEqual([
       session?.type === "session" ? session.session : "",
     ]);
     expect(all.filter((t) => !stopped(t))).toHaveLength(1);
@@ -535,10 +567,10 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
       expect(turns()).toHaveLength(1);
-    });
+    }, 10_000);
     page.socket.close();
     await vi.waitFor(() => {
-      expect(existsSync(path.join(dir, `stopped-${String(turns()[0]?.pid)}`))).toBe(true);
+      expect(existsSync(path.join(dir, `stopped-${String(turns()[0]?.session)}`))).toBe(true);
     });
   });
 

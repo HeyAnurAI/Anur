@@ -31,6 +31,10 @@ export type SessionSpec = {
     | null;
   /** The agent's own tools this session may use; left out for all of them. */
   tools?: readonly string[] | null;
+  /** Instructions added to the agent's own system prompt, as Anur Connect gives the map's (34.11). */
+  system?: string | null;
+  /** Tools that never ask the person first, such as the map's own, which ⌘Z takes back (34.11). */
+  allow?: readonly string[] | null;
 };
 
 /** A choice the agent offers for its session, such as its mode or its model (3.5). */

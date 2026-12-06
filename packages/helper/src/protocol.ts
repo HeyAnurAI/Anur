@@ -125,7 +125,11 @@ export const ToHelper = z.discriminatedUnion("type", [
     selected: z.array(z.string().max(300)).max(8).nullable(),
     /** The box the thread is on; null once that box is gone. */
     about: z.array(z.string().max(300)).max(8).nullable(),
-    session: z.uuid().nullable(),
+    /** The agent's own session to resume, as it named it (34.11): Claude Code's are UUIDs, other agents' needn't be. */
+    session: z
+      .string()
+      .regex(/^[A-Za-z0-9._-]{1,128}$/)
+      .nullable(),
     /** What was said so far, for when the session can't be resumed. */
     history: z
       .array(z.object({ who: z.enum(["person", "agent"]), text: z.string().max(20_000) }))
