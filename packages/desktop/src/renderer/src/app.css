@@ -8548,7 +8548,8 @@ body.resizing-rows * {
 
 /* Above a hovered task's Execute · Done (30) and every fold button too, so nothing shows
    through a picker and the pointer on it never reaches the map below (35.4). */
-.map .map-box.links-open {
+.map .map-box.links-open,
+.map .map-box.links-open:hover {
   z-index: 60;
 }
 
