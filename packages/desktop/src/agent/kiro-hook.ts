@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { appRunBy, leftToAnother, unquoted } from "./hookup-owner.ts";
+import { ELECTRON_AS_NODE, appRunBy, envWords, leftToAnother, unquoted } from "./hookup-owner.ts";
 
 /**
  * Anur's hook in Kiro (spike, 2026-11-19): Kiro V3 runs every file in
@@ -20,13 +20,19 @@ export const kiroDir = (userData: string) => path.join(userData, "kiro");
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /** The script Kiro runs, and the hook file naming it. */
-export function kiroHookFiles(dir: string, node: string, hook: string) {
+export function kiroHookFiles(
+  dir: string,
+  node: string,
+  hook: string,
+  /** What `node` needs to run `hook` as Node: Electron's by default. */
+  env: Readonly<Record<string, string>> = ELECTRON_AS_NODE,
+) {
   const script = path.join(dir, "guard.sh");
   const body = [
     "#!/bin/sh",
     "# Anur's guard for Kiro: only Anur's own sessions carry ANUR_KIRO.",
     '[ -n "$ANUR_KIRO" ] || exit 0',
-    `ELECTRON_RUN_AS_NODE=1 exec ${q(node)} ${q(hook)} --kiro`,
+    `${[envWords(env), "exec"].filter(Boolean).join(" ")} ${q(node)} ${q(hook)} --kiro`,
     "",
   ].join("\n");
   const hooks = {
@@ -53,8 +59,13 @@ export function kiroHookFiles(dir: string, node: string, hook: string) {
 }
 
 /** Whether Kiro has Anur's hook, pointing at this app's script as it is now. */
-export async function kiroHookInstalled(dir: string, node: string, hook: string): Promise<boolean> {
-  const want = kiroHookFiles(dir, node, hook);
+export async function kiroHookInstalled(
+  dir: string,
+  node: string,
+  hook: string,
+  env: Readonly<Record<string, string>> = ELECTRON_AS_NODE,
+): Promise<boolean> {
+  const want = kiroHookFiles(dir, node, hook, env);
   const [hooks, body] = await Promise.all([
     readFile(kiroHookFile(), "utf8").catch(() => null),
     readFile(want.script, "utf8").catch(() => null),
@@ -91,12 +102,20 @@ export async function kiroGuarded(
   node: string,
   hook: string,
   release: boolean,
+  env: Readonly<Record<string, string>> = ELECTRON_AS_NODE,
 ): Promise<boolean> {
-  return (await kiroHookInstalled(dir, node, hook)) || (await kiroHookLeft(dir, node, release));
+  return (
+    (await kiroHookInstalled(dir, node, hook, env)) || (await kiroHookLeft(dir, node, release))
+  );
 }
 
-export async function installKiroHook(dir: string, node: string, hook: string): Promise<void> {
-  const want = kiroHookFiles(dir, node, hook);
+export async function installKiroHook(
+  dir: string,
+  node: string,
+  hook: string,
+  env: Readonly<Record<string, string>> = ELECTRON_AS_NODE,
+): Promise<void> {
+  const want = kiroHookFiles(dir, node, hook, env);
   await mkdir(path.join(dir, "sessions"), { recursive: true });
   await writeFile(want.script, want.body);
   await chmod(want.script, 0o755);
