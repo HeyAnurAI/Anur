@@ -94,6 +94,7 @@ export async function ingest(
             return;
           }
           entry.failed++;
+          log(`mem0 couldn't store ${q.question_id} ${key}: ${String(e).slice(0, 300)}`);
         }
         // After every pair: a stopped run never stores one twice.
         await save();
