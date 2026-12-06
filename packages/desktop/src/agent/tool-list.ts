@@ -380,6 +380,30 @@ export const TOOLS = [
 /** The tools an agent in the person's own terminal gets (6.5 to 6.9). */
 export const TERMINAL_TOOLS = [
   {
+    name: "anur_read_section",
+    description:
+      "Read a section of a doc in the folder, by its heading, or several in one call with more. Returns each section's own text, from its heading to its first subheading, with its subsections' headings listed. Use it for every search hit that could hold the answer.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        doc: docArg,
+        section: {
+          type: "string",
+          description:
+            'The section\'s heading, such as "Retry timing", or its path from the doc\'s title, such as "Notifications > Retry timing".',
+        },
+        more: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 9,
+          description: "Other sections of the same doc to read in this call, by heading or path.",
+        },
+      },
+      required: ["doc", "section"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "anur_search_sections",
     description:
       "Find sections across the folder open in Anur by their words: every section whose own text has all the words, as doc and heading path, with its matching lines. Case is ignored. Read one in full with anur_read_section.",

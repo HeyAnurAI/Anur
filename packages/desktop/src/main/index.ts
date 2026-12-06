@@ -79,13 +79,13 @@ import { readExport, type ExportChat } from "./past-chats/claude-export.ts";
 import { listDocs } from "./folder/list-docs.ts";
 import { ClaudeSkill, claudeHome } from "./claude-skill/install.ts";
 import { terminalHandler, writeTerminalFile } from "./claude-skill/terminal.ts";
+import { threadsTools } from "./claude-skill/threads-tools.ts";
 import { findClaude, findKiro, loginPath } from "../agent/find-claude.ts";
 import { SKILL_FILES } from "./claude-skill/skill-files.ts";
 import {
   baseAsMarkdown,
   opensOutside,
   today,
-  withCreatedProperties,
   type CreatedProperties,
   type FeedPlugin,
 } from "@anur/core";
@@ -362,15 +362,18 @@ const indexProcess = new IndexProcess(indexEntry(here), systemChanged);
 const meaningFiles = app.isPackaged
   ? path.join(process.resourcesPath, "meaning")
   : path.join(app.getAppPath(), "build", "meaning");
+/** The model, its runtime and this Mac's index: also read by `/anur` with Anur closed. */
+const meaningAt = {
+  model: path.join(meaningFiles, "model"),
+  onnx: app.isPackaged
+    ? path.join(meaningFiles, "node_modules", "onnxruntime-node")
+    : path.join(app.getAppPath(), "node_modules", "onnxruntime-node"),
+  store: path.join(app.getPath("userData"), "meaning"),
+};
 const meaning = new MeaningProcess(
   meaningEntry(here),
-  {
-    model: path.join(meaningFiles, "model"),
-    onnx: app.isPackaged
-      ? path.join(meaningFiles, "node_modules", "onnxruntime-node")
-      : path.join(app.getAppPath(), "node_modules", "onnxruntime-node"),
-  },
-  path.join(app.getPath("userData"), "meaning"),
+  { model: meaningAt.model, onnx: meaningAt.onnx },
+  meaningAt.store,
 );
 /** New task reports in a folder reach its windows (group 21). */
 const reportWatch = new ReportWatch((changed) => {
@@ -569,10 +572,6 @@ async function startClaudeSkill(): Promise<void> {
     node: process.execPath,
     cli: path.join(here, "system-cli.js"),
   });
-  const t = (webContentsId: number) => {
-    const folder = folders.current(webContentsId);
-    return folder ? threadsFor(folder) : null;
-  };
   const token = anurSocket.issue(
     terminalHandler({
       front: () => {
@@ -581,87 +580,37 @@ async function startClaudeSkill(): Promise<void> {
           ? { folder: f.folder.path, docs: f.folder.docs, webContentsId: f.win.webContents.id }
           : null;
       },
-      outline: async (_f, rel, text) => {
-        const at = front();
-        return at ? ((await t(at.win.webContents.id)?.outlineOf(rel, text)) ?? null) : null;
-      },
-      mark: async (_f, rel, text, marks) => {
-        const at = front();
-        const paths = at
-          ? ((await t(at.win.webContents.id)?.marksOf(rel, text, marks)) ?? null)
-          : null;
-        // The map shows them at once, all together.
-        if (at && paths?.some(Boolean)) {
-          send(at.win, "map:marks-changed", { path: rel });
-          // An owner new to the folder was added by name.
-          if (marks.some((m) => m.owner)) send(at.win, "people:changed", {});
-        }
-        return paths ?? marks.map(() => null);
-      },
-      bundle: async (_f, rel, text, section) => {
-        const at = front();
-        return at ? ((await t(at.win.webContents.id)?.bundleOf(rel, text, section)) ?? null) : null;
-      },
-      threads: async (_f, rel, text) => {
-        const at = front();
-        return at ? ((await t(at.win.webContents.id)?.threadsOf(rel, text)) ?? null) : null;
-      },
-      search: async (words) => {
-        const at = front();
-        const threads = at ? t(at.win.webContents.id) : null;
-        return threads
-          ? threads.searchSectionsReport(words)
-          : { error: "Anur has no folder open." };
-      },
-      links: async (_f, rel, text, section) => {
-        const at = front();
-        const threads = at ? t(at.win.webContents.id) : null;
-        return threads
-          ? threads.linksReport(rel, text, section)
-          : { error: "Anur has no folder open." };
-      },
-      propose: async (_f, rel, text, section, body, summary) => {
-        const at = front();
-        return at
-          ? ((await t(at.win.webContents.id)?.proposeFromTerminal(
-              rel,
-              text,
-              section,
-              body,
-              summary,
-            )) ?? null)
-          : null;
-      },
-      keepChat: async (_f, rel, text, chat) => {
-        const at = front();
-        return at ? ((await t(at.win.webContents.id)?.keepChat(rel, text, chat)) ?? null) : null;
-      },
-      create: async (webContentsId, name, markdown) => {
-        const folder = folders.current(webContentsId);
-        if (!folder) return { error: "Anur has no folder open." };
-        const made = await createDoc(folder, name);
-        if (made.kind === "failed") return { error: made.reason };
-        const text = withCreatedProperties(markdown, await createdBy(folder.path));
-        await writeFileAtomic(path.join(folder.path, made.path), text);
-        threadsFor(folder)?.ownWrite(made.path, text);
-        const now = await folders.refresh(webContentsId);
-        const win = windows.get(webContentsId);
-        if (win && now) send(win, "folder:changed", now);
-        return { path: made.path };
-      },
-      open: (webContentsId, rel, section, view) => {
-        const win = windows.get(webContentsId);
-        if (!win) return;
-        if (win.isMinimized()) win.restore();
-        win.focus();
-        void openDocIn(win, rel, section, view);
-      },
-      sectionPath: async (_f, rel, text, section) => {
-        const at = front();
-        return at
-          ? ((await t(at.win.webContents.id)?.sectionPathOf(rel, text, section)) ?? null)
-          : null;
-      },
+      // The same tools as with Anur closed (claude-skill/threads-tools.ts), on the front window's folder.
+      ...threadsTools(
+        () => {
+          const at = front();
+          const threads = at ? threadsFor(at.folder) : null;
+          return at && threads ? { folder: at.folder, threads } : null;
+        },
+        {
+          createdBy,
+          // The map shows them at once, all together; an owner new to the folder was added by name.
+          marked: (rel, owners) => {
+            const at = front();
+            if (!at) return;
+            send(at.win, "map:marks-changed", { path: rel });
+            if (owners) send(at.win, "people:changed", {});
+          },
+          created: async () => {
+            const at = front();
+            const now = at ? await folders.refresh(at.win.webContents.id) : null;
+            if (at && now) send(at.win, "folder:changed", now);
+          },
+          open: (rel, section, view) => {
+            const win = front()?.win;
+            if (!win) return false;
+            if (win.isMinimized()) win.restore();
+            win.focus();
+            void openDocIn(win, rel, section, view);
+            return true;
+          },
+        },
+      ),
       committed: (base) => storeFor(base, device ?? "terminal"),
       me: () => {
         const at = front();
@@ -671,7 +620,7 @@ async function startClaudeSkill(): Promise<void> {
   );
   try {
     await anurSocket.start();
-    await writeTerminalFile(terminalFile, anurSocket.path, token);
+    await writeTerminalFile(terminalFile, anurSocket.path, token, meaningAt);
     if (isCheck) console.log(`terminal-file: ${terminalFile}`);
   } catch (e) {
     console.error("Anur couldn't open its tools to a terminal:", e);

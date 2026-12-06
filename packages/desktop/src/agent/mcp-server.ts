@@ -65,9 +65,6 @@ const pluginTools = () =>
     .map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }));
 const inTerminal = !process.env.ANUR_TOKEN && terminalFile !== "";
 
-/** The tools that still work with Anur closed (2026-11-19): a decision lands in the repo either way. */
-const OFFLINE = new Set(["anur_note_decision", "anur_propose_finding", "anur_drop_decision"]);
-
 function reach(): { socket: string; token: string } | null {
   if (!inTerminal)
     return { socket: process.env.ANUR_SOCKET ?? "", token: process.env.ANUR_TOKEN ?? "" };
@@ -93,18 +90,20 @@ function call(
   tool: string,
   args: unknown,
 ): Promise<{ text?: string; error?: string; image?: { data: string; mimeType: string } }> {
-  // Anur closed: a decision still lands in the repo, through the same checks (2026-11-19).
-  // Loaded only then: the store's code is heavier than this program's start needs.
+  // Anur closed: from a terminal, every tool works on the session's repo from disk,
+  // through the same code as with Anur open (P0.5). Loaded only then: it is far
+  // heavier than this program's start needs.
   const closed = (): Promise<{ text?: string; error?: string }> =>
-    inTerminal && OFFLINE.has(tool)
+    inTerminal
       ? import("../main/claude-skill/offline.ts")
-          .then((m) =>
-            m.offlineDecision(tool, (args ?? {}) as Record<string, unknown>, {
+          .then(async (m) =>
+            m.closedApp(tool, (args ?? {}) as Record<string, unknown>, {
               cwd: process.cwd(),
               appSupport: path.dirname(path.dirname(terminalFile)),
+              meaning: await m.meaningFromTerminalFile(terminalFile),
             }),
           )
-          .catch((e: unknown) => ({ error: `Couldn't record it: ${String(e)}` }))
+          .catch((e: unknown) => ({ error: `Anur is closed, and this failed: ${String(e)}` }))
       : Promise.resolve({ error: "Anur isn't open. Ask the person to open Anur, then try again." });
   const to = reach();
   if (!to) return closed();
