@@ -54,5 +54,9 @@
     "release": "node scripts/release.mjs",
     "test:browser": "vitest run --config vitest.browser.config.ts"
   },
-  "productName": "Anur"
+  "productName": "Anur",
+  "dependencies": {
+    "html-to-image": "1.11.13",
+    "marked": "16.4.2"
+  }
 }

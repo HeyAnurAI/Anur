@@ -39,7 +39,17 @@ export type UsageEventName = keyof UsageEvents;
 
 export type SectionCount = "1-5" | "6-20" | "21+";
 
-export type MapTool = "fit" | "tidy" | "fold_all" | "expand_all" | "undo" | "redo" | "copy_branch";
+export type MapTool =
+  | "fit"
+  | "tidy"
+  | "fold_all"
+  | "expand_all"
+  | "undo"
+  | "redo"
+  | "copy_branch"
+  | "copy_image"
+  | "export_pdf"
+  | "copy_rich";
 
 export const USAGE_EVENT_NAMES = [
   "app.opened",

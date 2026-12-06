@@ -2313,6 +2313,44 @@ const handlers: { [C in Channel]: Handler<C> } = {
       ? { kind: "copied", paths: copied.paths, folder: now }
       : { kind: "failed", reason: "The folder closed." };
   },
+  "clipboard:write-image": async ({ dataUrl }) => {
+    const png = nativeImage.createFromDataURL(dataUrl).toPNG();
+    if (!png.length) return { ok: false };
+    await systemClipboard.write([
+      new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) }),
+    ]);
+    return { ok: true };
+  },
+  "doc:export-pdf": async ({ name, html }, { webContentsId }) => {
+    const win = BrowserWindow.getAllWindows().find((w) => w.webContents.id === webContentsId);
+    const safe = name.replace(/[\\/:*?"<>|]/g, " ").trim() || "Map";
+    const picked = win
+      ? await dialog.showSaveDialog(win, {
+          title: "Export as PDF",
+          defaultPath: path.join(app.getPath("documents"), `${safe}.pdf`),
+          filters: [{ name: "PDF", extensions: ["pdf"] }],
+        })
+      : { canceled: true, filePath: undefined };
+    if (picked.canceled || !picked.filePath) return { kind: "cancelled" };
+    // A window nobody sees, with no access to Anur, only to print the page it's given.
+    const page = new BrowserWindow({
+      show: false,
+      webPreferences: { sandbox: true, javascript: false, contextIsolation: true },
+    });
+    try {
+      const file = path.join(app.getPath("temp"), `anur-export-${String(Date.now())}.html`);
+      await writeFile(file, html, "utf8");
+      await page.loadFile(file);
+      const pdf = await page.webContents.printToPDF({ printBackground: true, pageSize: "A4" });
+      await writeFile(picked.filePath, pdf);
+      await rm(file, { force: true });
+      return { kind: "saved", path: picked.filePath };
+    } catch (e) {
+      return { kind: "failed", reason: (e as Error).message };
+    } finally {
+      page.destroy();
+    }
+  },
   "clipboard:write": async ({ text, html }) => {
     if (html === undefined) await systemClipboard.writeText(text);
     else

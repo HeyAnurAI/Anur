@@ -873,6 +873,10 @@ export function createSession(
       );
       if (typeof made === "string") return made;
       track("thread.started", { purpose: "ask" });
+      // Its chat opens beside the new map, as the Mac app's does, once the map is there to open it.
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent("anur:open-thread", { detail: { thread: made.id } }));
+      }, 0);
       return null;
     },
 
