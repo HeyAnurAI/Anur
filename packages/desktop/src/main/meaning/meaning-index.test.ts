@@ -3,7 +3,7 @@ import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { sectionKey } from "@anur/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MODEL_ID, loadEmbedder, type Embedder } from "./embedder.ts";
 import { MeaningIndex } from "./meaning-index.ts";
 import { VectorStore } from "./store.ts";
@@ -177,7 +177,11 @@ describe("halting the embedding (P0.5, a search with Anur closed)", () => {
     );
     const docs = Array.from({ length: 40 }, (_, i) => `d${String(i)}.md`);
     await index.folder(dir, docs);
-    await new Promise((r) => setTimeout(r, 50));
+    // Halted once a batch is in, however busy the machine: a fixed wait failed in a full run
+    // (2026-12-06), halting before the first batch, so nothing was embedded or kept.
+    await vi.waitFor(() => {
+      expect(batches).toBeGreaterThan(0);
+    }, 10_000);
     await index.halt();
     const done = batches;
     expect(index.pending()).toBeGreaterThan(0);
