@@ -18,6 +18,17 @@ export type SectionHit = {
 };
 
 const MAX_SECTIONS = 20;
+
+/** A word found where a word starts, so "renew" finds "renewal" but "sso" not "lesson". */
+const startsOf = (words: readonly string[]) =>
+  new Map(
+    words.map((w) => [
+      w,
+      new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "u"),
+    ]),
+  );
+const hasIn = (text: string, words: readonly string[], at: ReadonlyMap<string, RegExp>) =>
+  words.filter((w) => at.get(w)?.test(text));
 const MAX_LINES = 3;
 
 export async function searchSections(
@@ -49,17 +60,18 @@ async function scan(
   least: number,
 ): Promise<{ hits: SectionHit[]; more: boolean }> {
   const hits: SectionHit[] = [];
+  const at = startsOf(words);
   const limit = least === words.length ? MAX_SECTIONS : Number.POSITIVE_INFINITY;
   for (const doc of folder.docs) {
     if (offloaded.has(doc)) continue;
     const text = await textOf(path.join(folder.path, doc));
     if (text === null) continue;
     const lower = text.toLowerCase();
-    if (words.filter((w) => lower.includes(w)).length < least) continue;
+    if (hasIn(lower, words, at).length < least) continue;
     const tree = buildSectionTree(text, { fileName: path.basename(doc) });
     for (const s of tree.sections) {
       const own = lower.slice(s.ownRange.from, s.ownRange.to);
-      const has = words.filter((w) => own.includes(w));
+      const has = hasIn(own, words, at);
       if (has.length < least) continue;
       if (hits.length >= limit) return { hits, more: true };
       const first = text.slice(0, s.ownRange.from).split("\n").length;
@@ -68,7 +80,7 @@ async function scan(
         .split("\n")
         .map((t, i) => {
           const lower = t.trim().toLowerCase();
-          return { line: first + i, text: t.trim(), has: words.filter((w) => lower.includes(w)) };
+          return { line: first + i, text: t.trim(), has: hasIn(lower, words, at) };
         })
         .filter((l) => l.has.length > 0)
         // The lines with the most of the words, in reading order: a long section's answer is rarely its first mention.

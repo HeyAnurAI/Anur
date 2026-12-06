@@ -12,7 +12,7 @@ And Anur is never worse than the person's own agent working in its own app:
 - **Never less able:** the agent keeps every tool, connector and permission it has there; Anur only adds to them. The run pipeline's Policy stage never refuses what the person's mode allows (`runs/pipeline/pipeline.test.ts`).
 - **Never misinformed:** everything Anur tells the agent is what the doc and the person's kept decisions say now. When Anur can't be sure, it leaves it out rather than guess; the agent can always look.
 
-A change that breaks one of these doesn't ship, however much it adds. Before a release that changes what runs do or what the agent is told, run the evals that check them: `evals/scenarios/` (choices come back to keep), `evals/execute/` (tasks get done and are reported honestly), `evals/head-to-head/` (against Claude Code alone) and `evals/context-bench/` (what the agent is told). They spend the person's tokens, so never in CI.
+A change that breaks one of these doesn't ship, however much it adds. Before a release that changes what runs do or what the agent is told, run the evals that check them: `evals/scenarios/` (choices come back to keep), `evals/execute/` (tasks get done and are reported honestly), `evals/head-to-head/` (against Claude Code alone), `evals/across-notes/` (answers spread across a folder's notes, against Claude Code alone) and `evals/context-bench/` (what the agent is told). They spend the person's tokens, so never in CI.
 
 ## Read first
 

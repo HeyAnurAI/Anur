@@ -206,6 +206,8 @@ export {
   embedTargets,
   expandEmbeds,
   buildBundle,
+  NOTES_CAP,
+  notesNearest,
   type Bundle,
   type BundleInput,
   type BundlePart,

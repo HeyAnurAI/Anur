@@ -13,13 +13,34 @@ import { DEEPEST_HEADING, isBullet, type SectionTree } from "../sections/tree.ts
 
 /** One part of the bundle, as the reads line lists it. */
 export type BundlePart = {
-  kind: "ancestor" | "section" | "siblings" | "outline" | "full" | "linked";
+  kind: "ancestor" | "section" | "siblings" | "outline" | "full" | "linked" | "notes";
   /** What the reads line says it is: the section's heading, "Sibling sections" or "The rest of the doc". */
   label: string;
   /** How much of it: "its text", "its outline". */
   detail: string;
   text: string;
 };
+
+/** How many of the folder's other notes a bundle names; a few hundred tokens. */
+export const NOTES_CAP = 50;
+
+/** The folder's notes but `rel`, those beside it first, then the most recently changed. */
+export function notesNearest(
+  rel: string,
+  docs: readonly string[],
+  changed: (doc: string) => number,
+): string[] {
+  const dirOf = (d: string) => d.slice(0, d.lastIndexOf("/") + 1);
+  const here = dirOf(rel);
+  return docs
+    .filter((d) => d !== rel)
+    .sort(
+      (a, b) =>
+        Number(dirOf(b) === here) - Number(dirOf(a) === here) ||
+        changed(b) - changed(a) ||
+        a.localeCompare(b),
+    );
+}
 
 export type Bundle = { markdown: string; parts: BundlePart[] };
 
@@ -96,6 +117,12 @@ export type BundleInput = {
   linked?: readonly { label: string; path: string; text: string; nameOnly?: boolean }[];
   /** Links in this section that go nowhere, as written: "Spec#Plans". */
   broken?: readonly string[];
+  /**
+   * The folder's other notes, by path, nearest first: named so the agent
+   * knows they exist (found 2026-12-05: asked from a home note, a thread
+   * answered "zero books" from it alone). Past NOTES_CAP, only a count.
+   */
+  notes?: readonly string[];
   /**
    * Findings people kept on this section or the sections above it (16.1):
    * claims earlier threads established, each with its source.
@@ -194,6 +221,7 @@ export function buildBundle({
   broken = [],
   findings = [],
   extra = [],
+  notes = [],
 }: BundleInput): Bundle {
   const section = tree.sections[index];
   if (!section) throw new Error(`no section at index ${String(index)}`);
@@ -311,6 +339,17 @@ export function buildBundle({
       used += l.text.length;
     } else leftOut.push(l);
   }
+  const others = notes;
+  if (others.length > 0)
+    parts.push({
+      kind: "notes",
+      label: "Other notes in this folder",
+      detail: "their names",
+      text: [
+        ...others.slice(0, NOTES_CAP).map((n) => `- ${n}`),
+        ...(others.length > NOTES_CAP ? [`- and ${String(others.length - NOTES_CAP)} more`] : []),
+      ].join("\n"),
+    });
 
   const where = formatPath(section.path);
   const lines = [
@@ -365,6 +404,8 @@ export function buildBundle({
       lines.push("## The whole doc, as an outline", "", part.text, "");
     } else if (part.kind === "full") {
       lines.push("## The rest of the doc, in full", "", part.text, "");
+    } else if (part.kind === "notes") {
+      lines.push(`## ${part.label}`, "", part.text, "");
     } else if (part.kind === "linked") {
       lines.push(`## Linked from this section: ${part.label}`, "", part.text || "(empty)", "");
     } else {
