@@ -2329,6 +2329,7 @@ export function MapView({
             { id: "pick-status", label: "Status…", key: "CmdOrCtrl+S" },
             { id: "pick-owner", label: "Owner…", key: "CmdOrCtrl+A" },
             { id: "pick-priority", label: "Priority…" },
+            { id: "pick-due", label: "Due Date…" },
             { separator: true as const },
           ]
         : []),
@@ -2355,14 +2356,19 @@ export function MapView({
       const set = markPicked(picked);
       if (set && id) setMark(id, set);
       else if (
-        (picked === "pick-status" || picked === "pick-owner" || picked === "pick-priority") &&
+        (picked === "pick-status" ||
+          picked === "pick-owner" ||
+          picked === "pick-priority" ||
+          picked === "pick-due") &&
         id
       ) {
-        setMarkPick({
-          kind:
-            picked === "pick-status" ? "status" : picked === "pick-owner" ? "owner" : "priority",
-          id,
-        });
+        const kinds = {
+          "pick-status": "status",
+          "pick-owner": "owner",
+          "pick-priority": "priority",
+          "pick-due": "due",
+        } as const;
+        setMarkPick({ kind: kinds[picked], id });
         // Its keys work at once.
         host.current?.focus();
       } else if (picked === "cut" || picked === "copy") copyBox(b.index, picked === "cut");

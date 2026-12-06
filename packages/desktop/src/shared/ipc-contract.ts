@@ -200,8 +200,6 @@ export const ThreadItem = z.discriminatedUnion("kind", [
         why: z.string().optional(),
         /** A task, not an idea (31.12): kept with ◌. */
         task: z.boolean().optional(),
-        /** A task's due date (35.4): written with it when kept. */
-        due: z.string().optional(),
       }),
     ),
     used: z.string().nullable(),

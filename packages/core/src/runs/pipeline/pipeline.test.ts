@@ -180,13 +180,11 @@ const BUDGET: Record<string, number> = {
   /** An Execute on a box never built: no word on an earlier build (33.3). */
   "doc build, never built": 2172,
   "doc check": 769,
-  /** 856, then 924 for a task's `due` date when the plan names one (35.4). */
-  "doc plan": 924,
+  "doc plan": 856,
   "doc ask": 376,
   "map build": 1501,
   "map check": 452,
-  /** 849, then 917 for a task's `due` date (35.4). */
-  "map plan": 917,
+  "map plan": 849,
   "map ask": 367,
   /**
    * What every chat on the Mac starts with, around a one-line section. 5634, then 5706 for

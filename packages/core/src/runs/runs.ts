@@ -126,7 +126,7 @@ export function planPrompt(section: string, note: string, host: RunHost = "doc")
   return [
     `/plan on ${where}: propose the tasks that get "${section}" done.${note ? ` The person adds: ${note}` : ""}`,
     "",
-    `Offer them with ${OFFER[host]}, in the order they'd be done. Each is one task: a short title that starts with a verb and names the tool it's done in when there is one (Gmail, Google Calendar, Figma, Linear, GitHub, Slack, Notion, Google Docs and so on), as in "Email Arjun the beta link" or "Mock the onboarding screens in Figma"; and a line or two of text on what it does, what it needs and what it waits on. Plan from what ${from}; don't invent people or dates they don't name. Give a task a \`due\` (YYYY-MM-DD) only when they name when it's due. Three to eight tasks, each one sitting's work.`,
+    `Offer them with ${OFFER[host]}, in the order they'd be done. Each is one task: a short title that starts with a verb and names the tool it's done in when there is one (Gmail, Google Calendar, Figma, Linear, GitHub, Slack, Notion, Google Docs and so on), as in "Email Arjun the beta link" or "Mock the onboarding screens in Figma"; and a line or two of text on what it does, what it needs and what it waits on. Plan from what ${from}; don't invent people or dates they don't name. Three to eight tasks, each one sitting's work.`,
     "",
     `Don't do any of them, and ${change}: the person keeps the tasks they want, each becomes a task on the map, and a task runs only when they run it. Keep your reply to a sentence or two; the tasks carry the plan.`,
   ].join("\n");

@@ -54,7 +54,6 @@ export type Box = {
     title: string;
     text: string;
     task?: boolean | undefined;
-    due?: string | undefined;
   };
   /** The person is exploring this option before picking. */
   explored?: boolean;

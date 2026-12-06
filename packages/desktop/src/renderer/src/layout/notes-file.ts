@@ -120,7 +120,7 @@ export function withNotes(
   });
   const said = [question.trim(), ...files].filter(Boolean).join("\n\n");
   if (!notes.length && !attached && !looksLikeNotes(question)) return said;
-  return `${said}\n\nThese are notes. Lay them out as a map: the topics as sections, what was decided under each, and open questions as questions. Each action item is a task under a "Next steps" section, with its owner and due date when the notes name them: set them as the task's marks where your tools can, and otherwise write them in the task.`;
+  return `${said}\n\nThese are notes. Lay them out as a map: the topics as sections, what was decided under each, and open questions as questions. Each action item is a task under a "Next steps" section, with its owner when the notes name one, set as the task's mark where your tools can. A date the notes give goes in the task's text; never set due dates: the person sets those.`;
 }
 
 /** What a read file's chip says beside its name: how much was read. */

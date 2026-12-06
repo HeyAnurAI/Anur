@@ -5,7 +5,7 @@ import type { Mode } from "@anur/helper/protocol";
 import type { InkStroke, ThreadItem } from "./shared.ts";
 import type { Kept } from "./box-ids.ts";
 
-export type Option = { id: string; title: string; text: string; why?: string; due?: string };
+export type Option = { id: string; title: string; text: string; why?: string };
 
 /** One thing in a thread, as the desktop's side chat shows it (32.3): the same shapes, kept here. */
 export type Item = ThreadItem;
