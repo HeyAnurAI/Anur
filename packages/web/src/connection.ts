@@ -64,6 +64,8 @@ export type Link =
       updates: boolean;
       /** It reads an agent's own choices when asked (34.5). */
       probes: boolean;
+      /** It keeps files a turn brings for its agent to read (35.7). */
+      files: boolean;
     };
 
 type Paired = { port: number; token: string };
@@ -85,6 +87,7 @@ export function linkOf(ready: Extract<ToPage, { type: "ready" }>): Link {
     newer: ready.newer ?? null,
     updates: ready.updates === true,
     probes: ready.probes === true,
+    files: ready.files === true,
   };
 }
 type Code = { code: string; port: number; until: number | null };

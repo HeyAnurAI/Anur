@@ -45,6 +45,7 @@ import {
   type InkStroke,
   type MapTemplate,
   type Notes,
+  type Upload,
   type SessionOption,
   type ThreadView,
 } from "./shared.ts";
@@ -659,7 +660,13 @@ export function createSession(
   }
 
   /** The next turn in a thread: `shown` is what the chat shows, `prompt` what the agent is sent. */
-  function send(id: string, shownText: string, prompt: string = shownText): string | null {
+  function send(
+    id: string,
+    shownText: string,
+    prompt: string = shownText,
+    /** Files for the agent to read itself, kept by Connect (35.7): a new map's first turn only. */
+    files: readonly Upload[] = [],
+  ): string | null {
     const thread = threadOf(id);
     const { text, tree, selected } = shown;
     if (!thread || text === null) return "That chat is gone.";
@@ -699,6 +706,7 @@ export function createSession(
       ...(shown.link.kind === "on" && shown.link.probes && thread.chosen?.length
         ? { options: thread.chosen }
         : {}),
+      ...(files.length ? { files: [...files] } : {}),
     });
     if (!sent) return "Your Mac's helper didn't answer.";
     show({ turns: [...shown.turns, turn] });
@@ -726,7 +734,7 @@ export function createSession(
 
   function newThread(
     box: string,
-    first: { shown: string; prompt: string },
+    first: { shown: string; prompt: string; files?: readonly Upload[] },
     over: Partial<Thread>,
     options?: readonly { id: string; value: string }[],
   ): Thread | string {
@@ -750,7 +758,7 @@ export function createSession(
       ...over,
     };
     show({ threads: [...shown.threads, thread] });
-    const failed = send(thread.id, first.shown, first.prompt);
+    const failed = send(thread.id, first.shown, first.prompt, first.files);
     if (failed) {
       show({ threads: shown.threads.filter((t) => t.id !== thread.id) });
       return failed;
@@ -868,13 +876,21 @@ export function createSession(
       template: MapTemplate | null = null,
       /** Files of notes dropped on the box (35.2), read as text. */
       notes: readonly Notes[] = [],
+      /** Files the page couldn't read, for the agent to read through Connect (35.7). */
+      uploads: readonly Upload[] = [],
     ): string | null {
       if (template && !view) start(`# ${UNNAMED}\n\n${templateBody(template)}`);
       // The chat shows what was typed and the files by name; the agent gets their text.
-      const shown = [message, ...notes.map((n) => `📎 ${n.name}`)].filter(Boolean).join("\n");
+      const shown = [message, ...[...notes, ...uploads].map((n) => `📎 ${n.name}`)]
+        .filter(Boolean)
+        .join("\n");
       const made = newThread(
         TITLE_ID,
-        { shown, prompt: withTemplate(withNotes(message, notes), template) },
+        {
+          shown,
+          prompt: withTemplate(withNotes(message, notes, uploads.length), template),
+          files: uploads,
+        },
         { agent },
         options,
       );

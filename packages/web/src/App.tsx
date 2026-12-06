@@ -517,7 +517,9 @@ export function App({ session }: { session: Session }) {
               onByHand={() => {
                 session.byHand();
               }}
-              onAsk={({ question, agent, options, template, notes }) =>
+              // What the page can't read goes to Connect for the agent, once Connect takes files (35.7).
+              takesUploads={link.kind === "on" && link.files}
+              onAsk={({ question, agent, options, template, notes, uploads }) =>
                 Promise.resolve(
                   session.ask(
                     question,
@@ -525,6 +527,7 @@ export function App({ session }: { session: Session }) {
                     options.map((o) => ({ id: o.id, value: o.current })),
                     template,
                     notes,
+                    uploads,
                   ),
                 )
               }

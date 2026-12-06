@@ -15,6 +15,7 @@ const agent = (state: AgentInfo["state"]): Link => {
     newer: null,
     updates: false,
     probes: false,
+    files: false,
   };
 };
 const none = { download: () => undefined, signIn: () => undefined, update: () => undefined };
@@ -130,6 +131,7 @@ describe("what Connect's ready means for the page (34.1)", () => {
       newer: null,
       updates: false,
       probes: false,
+      files: false,
     });
   });
 
