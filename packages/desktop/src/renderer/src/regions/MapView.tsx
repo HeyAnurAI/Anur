@@ -2328,9 +2328,11 @@ export function MapView({
         ? [
             { id: "pick-status", label: "Status…", key: "CmdOrCtrl+S" },
             { id: "pick-owner", label: "Owner…", key: "CmdOrCtrl+A" },
-            { id: "pick-priority", label: "Priority…" },
+            { id: "pick-priority", label: "Priority…", key: "CmdOrCtrl+Shift+P" },
             // Only a task takes a date: a box with a status (decided 2026-12-06).
-            ...(now.status ? [{ id: "pick-due", label: "Due Date…" }] : []),
+            ...(now.status
+              ? [{ id: "pick-due", label: "Due Date…", key: "CmdOrCtrl+Shift+D" }]
+              : []),
             { separator: true as const },
           ]
         : []),
@@ -2817,6 +2819,12 @@ export function MapView({
       if (mod && (key === "s" || key === "a") && !e.shiftKey) {
         e.preventDefault();
         setMarkPick({ kind: key === "s" ? "status" : "owner", id: selId });
+        return;
+      }
+      // ⌘⇧P: the Priority list; ⌘⇧D: the Due date picker, on a task only (35.4).
+      if (mod && e.shiftKey && (key === "p" || (key === "d" && marks[selId]?.status))) {
+        e.preventDefault();
+        setMarkPick({ kind: key === "p" ? "priority" : "due", id: selId });
         return;
       }
       // ⌘.: Done, or back to no status, as in Linear.
@@ -4798,6 +4806,8 @@ const KEYS: readonly (readonly [string, string, "marks"?])[] = [
   ["Enter", "add below"],
   ["⌘S", "status", "marks"],
   ["⌘A", "owner", "marks"],
+  ["⌘⇧P", "priority", "marks"],
+  ["⌘⇧D", "due", "marks"],
   ["⌘-click", "chats"],
   ["/", "commands"],
 ];

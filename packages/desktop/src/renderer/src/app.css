@@ -8105,10 +8105,11 @@ body.resizing-rows * {
 .due-pick {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  width: 224px;
-  padding: 4px;
-  font: 12px var(--font-ui);
+  gap: 8px;
+  box-sizing: border-box;
+  width: 232px;
+  padding: 6px;
+  font: 12.5px var(--font-ui);
 }
 
 .due-quick {
@@ -8117,25 +8118,20 @@ body.resizing-rows * {
   gap: 4px;
 }
 
-.due-quick button,
-.due-month button,
-.due-grid button {
-  padding: 2px 7px;
+/* Scoped under the mark menu, so its rows' padding and hover don't reach these buttons. */
+.map-mark-pick .due-quick button,
+.map-mark-pick .due-month button,
+.map-mark-pick .due-grid button {
+  justify-content: center;
+  padding: 3px 8px;
   border: 1px solid var(--rule);
   border-radius: 5px;
   background: var(--sheet);
   color: var(--ink2);
   font: inherit;
-  cursor: pointer;
 }
 
-.due-quick button:hover,
-.due-month button:hover,
-.due-grid button:hover {
-  background: var(--hover);
-}
-
-.due-month {
+.map-mark-pick .due-month {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -8143,33 +8139,47 @@ body.resizing-rows * {
   font-weight: 600;
 }
 
-.due-month button {
+.map-mark-pick .due-month button {
+  padding: 2px 8px;
   border-color: transparent;
 }
 
-.due-grid {
+.map-mark-pick .due-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
+  grid-template-columns: repeat(7, 28px);
+  justify-content: space-between;
+  row-gap: 2px;
   text-align: center;
 }
 
-.due-weekday {
+.map-mark-pick .due-weekday {
   color: var(--graphite);
   font-size: 10.5px;
+  line-height: 20px;
 }
 
-.due-grid button {
-  padding: 3px 0;
+.map-mark-pick .due-grid button {
+  width: 28px;
+  height: 26px;
+  padding: 0;
   border-color: transparent;
 }
 
-.due-grid button.today {
+.map-mark-pick .due-grid button.today {
   border-color: var(--rule);
 }
 
-.due-quick button.on,
-.due-grid button.on {
+.map-mark-pick .due-quick button:hover,
+.map-mark-pick .due-month button:hover,
+.map-mark-pick .due-grid button:hover {
+  background: var(--hover);
+}
+
+/* The day it's due, picked: dark, and still dark under the pointer. */
+.map-mark-pick .due-quick button.on,
+.map-mark-pick .due-grid button.on,
+.map-mark-pick .due-quick button.on:hover,
+.map-mark-pick .due-grid button.on:hover {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--sheet);
@@ -8532,9 +8542,14 @@ body.resizing-rows * {
 
 /* A box whose list of links is open sits above its neighbours, so the list isn't covered (30.44). */
 /* A box with its links or a mark's picker open sits over its neighbours. */
-.map .map-box.links-open,
 .map .map-box:has(.map-weblink:hover) {
   z-index: 30;
+}
+
+/* Above a hovered task's Execute · Done (30) and every fold button too, so nothing shows
+   through a picker and the pointer on it never reaches the map below (35.4). */
+.map .map-box.links-open {
+  z-index: 60;
 }
 
 /* A box's link: a quiet mark right of its name; hovering it shows each link. */
