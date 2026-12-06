@@ -318,13 +318,15 @@ export function buildBundle({
     "",
     `This thread is about one section of the doc \`${docPath}\`: **${where}**.`,
     parts.some((p) => p.kind === "full")
-      ? "Below is what this thread works from: the text of the sections above it, this section in full, and the rest of the doc in full. Other threads' discussions are never included, on purpose, so this one stays about this section."
-      : "Below is what this thread works from: the text of the sections above it, this section in full, and the rest of the doc as an outline, each section's heading and first line. Any section's full text is one call away with Anur's anur_read_section tool. Other threads' discussions are never included, on purpose, so this one stays about this section.",
+      ? "Below is what this thread works from: the text of the sections above it, this section in full, and the rest of the doc in full. Other threads' chats are left out on purpose."
+      : "Below is what this thread works from: the text of the sections above it, this section in full, and the rest of the doc as an outline, each section's heading and first line. Any section's full text is one call away with Anur's anur_read_section tool. Other threads' chats are left out on purpose.",
     ...(parts.some((p) => p.kind === "linked")
       ? [
           "It also has the text of the sections this section links to in other docs, one link deep, each labelled with its file: what the section points at is part of what it says.",
         ]
       : []),
+    // A starting point, not all there is (found 2026-12-05: a price was left unchecked beside the file that had it).
+    "It's a start, not all there is: the folder's other files are yours to read and search, so check a claim against them.",
     ...(rules.includes("fetch-hint") && !parts.some((p) => p.kind === "full")
       ? [
           "Before you answer, read with anur_read_section any section in the outline whose text could set a rule for your answer, such as a rule on wording, format or channels; the outline shows first lines only.",
