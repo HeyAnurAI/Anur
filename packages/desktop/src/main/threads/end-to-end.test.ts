@@ -124,7 +124,9 @@ async function settled(t: Threads, text: string) {
   throw new Error("the turn never ended");
 }
 
-describe("The app works end to end", () => {
+// Each test starts real agent processes and waits up to 10 s a turn (`settled`), two
+// turns at most: about 2 s alone, but well past vitest's 5 s with the whole suite running.
+describe("The app works end to end", { timeout: 30_000 }, () => {
   it("opens a doc, starts a thread, previews the agent's edit, and applies only that section", async () => {
     const {
       folder,
