@@ -57,6 +57,8 @@
   "productName": "Anur",
   "dependencies": {
     "fflate": "0.8.3",
+    "html-to-image": "1.11.13",
+    "marked": "16.4.2",
     "pdfjs-dist": "6.5.438"
   }
 }

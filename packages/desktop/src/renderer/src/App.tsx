@@ -113,6 +113,7 @@ import {
   withTemplate,
 } from "./layout/first-question.ts";
 import { withNotes } from "./layout/notes-file.ts";
+import { docHtml, docTitle, printable, shareableMarkdown } from "./regions/map-share.ts";
 import { welcomeDone, welcomeWaits } from "./layout/welcome.ts";
 import { loadDraft, saveDraft, saveOpenThread } from "./regions/think-memory.ts";
 import { TOUR, TOUR_NEEDS_MAP } from "./layout/tour.ts";
@@ -1002,12 +1003,21 @@ export function App() {
       .call("menu:popup", {
         items: [
           { id: "finder", label: "Reveal in Finder" },
-          { id: "default-app", label: "Open in Default App" },
           { separator: true },
           { id: "copy-path", label: "Copy Path" },
           { id: "copy-full-path", label: "Copy Full Path" },
           { id: "copy-doc-link", label: "Copy Link to Doc" },
           { id: "copy-anur-link", label: "Copy Anur Link" },
+          // For people without Anur (35.3): the map as a picture, or the page as rich text, and a PDF.
+          ...(centerView === "map"
+            ? [
+                { id: "map:copy-image", label: "Copy Map as Image" },
+                { id: "map:export-pdf", label: "Export Map as PDF…" },
+              ]
+            : [
+                { id: "copy-rich", label: "Copy for Docs or Notion" },
+                { id: "export-pdf", label: "Export as PDF…" },
+              ]),
           ...(folder.docs.includes(selected)
             ? [
                 {
@@ -1030,8 +1040,6 @@ export function App() {
                   label: "Show Shortcuts",
                   checked: loadMapKeys(window.localStorage),
                 },
-                { id: "map:sketch", label: "Sketch on a Copy" },
-                { id: "map:pen", label: "Draw on the Map" },
               ]
             : []),
         ],
@@ -1052,11 +1060,20 @@ export function App() {
           void anur.call("clipboard:write", { text: wikiLinkTo(folder.docs, selected, null) });
         } else if (id === "copy-anur-link") {
           void anur.call("link:copy", { path: selected, heading: null });
+        } else if (id === "copy-rich") {
+          const text = docText();
+          void anur.call("clipboard:write", { text: shareableMarkdown(text), html: docHtml(text) });
+          track("map.tool_used", { tool: "copy_rich" });
+        } else if (id === "export-pdf") {
+          const text = docText();
+          const title = docTitle(text, selected.replace(/\.md$/i, "").split("/").at(-1) ?? "Doc");
+          void anur.call("doc:export-pdf", { name: title, html: printable(title, text, null) });
+          track("map.tool_used", { tool: "export_pdf" });
         } else if (id === "bookmark") {
           bookmarks.toggle(folder.path, { path: selected, box: null });
         } else if (id === "source") setSource((s) => !s);
       });
-  }, [folder, selected, source, centerView]);
+  }, [folder, selected, source, centerView, docText]);
   const listTabs = useCallback(() => {
     void anur
       .call("menu:popup", {

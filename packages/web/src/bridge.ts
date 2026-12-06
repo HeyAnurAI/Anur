@@ -18,6 +18,31 @@ import type { Analytics, UsageEventName } from "@anur/services";
 type Call = (request: never) => unknown;
 declare const __ANUR_WEB_VERSION__: string | undefined;
 
+/** Print a page of HTML from a frame nobody sees; the browser's dialog saves it as a PDF. */
+function printPage(html: string): boolean {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+  // Loaded, pictures and all, before the dialog shows the pages.
+  frame.addEventListener(
+    "load",
+    () => {
+      const w = frame.contentWindow;
+      if (!w) return;
+      w.focus();
+      w.print();
+      // The dialog holds the frame until it's closed; then it goes.
+      setTimeout(() => {
+        frame.remove();
+      }, 1000);
+    },
+    { once: true },
+  );
+  frame.srcdoc = html;
+  document.body.append(frame);
+  return true;
+}
+
 export function installBridge(
   session: Session,
   usage: Pick<Analytics, "track"> & { reports: Reports },
@@ -189,10 +214,28 @@ export function installBridge(
       auth: { state: "authenticated", account: null, methods: [] },
       signIn: null,
     }),
-    "clipboard:write": async ({ text }: { text: string }) => {
-      await navigator.clipboard.writeText(text);
+    "clipboard:write": async ({ text, html }: { text: string; html?: string }) => {
+      // With html, a rich copy too, as the Mac app's: it pastes into Docs or Notion as written.
+      if (html === undefined) await navigator.clipboard.writeText(text);
+      else
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/plain": new Blob([text], { type: "text/plain" }),
+            "text/html": new Blob([html], { type: "text/html" }),
+          }),
+        ]);
       return { ok: true };
     },
+    "clipboard:write-image": async ({ dataUrl }: { dataUrl: string }) => {
+      const png = await (await fetch(dataUrl)).blob();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      return { ok: true };
+    },
+    // The browser's own print, in a frame nobody sees: Save as PDF is in its dialog.
+    "doc:export-pdf": ({ html }: { name: string; html: string }) =>
+      printPage(html)
+        ? { kind: "saved" as const, path: "" }
+        : { kind: "failed" as const, reason: "The browser didn't open its print dialog." },
     "clipboard:read-text": async () => ({
       text: await navigator.clipboard.readText().catch(() => ""),
     }),

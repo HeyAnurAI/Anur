@@ -1336,6 +1336,20 @@ export const ipcContract = {
     response: z.object({ ok: z.boolean() }),
   },
   /** Put text on the clipboard, which works whether or not the window has focus. */
+  /** A picture on the clipboard (35.3): the map as a PNG, as a data URL. */
+  "clipboard:write-image": {
+    request: z.object({ dataUrl: z.string().max(60_000_000) }).strict(),
+    response: z.object({ ok: z.boolean() }),
+  },
+  /** Save a page of HTML as a PDF where the person picks (35.3): the map, then the doc's text. */
+  "doc:export-pdf": {
+    request: z.object({ name: z.string().max(200), html: z.string().max(80_000_000) }).strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("saved"), path: z.string() }),
+      z.object({ kind: z.literal("cancelled") }),
+      z.object({ kind: z.literal("failed"), reason: z.string() }),
+    ]),
+  },
   "clipboard:write": {
     /** With `html`, a rich copy too: a table copied this way pastes as cells in a spreadsheet. */
     request: z

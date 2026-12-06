@@ -1,5 +1,6 @@
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
 import { ServiceIcon, servicesUsed, taskService } from "../icons/services/index.tsx";
+import { docHtml, docTitle, mapPicture, printable, shareableMarkdown } from "./map-share.ts";
 import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -1512,6 +1513,27 @@ export function MapView({
         setMakingDrawing(false);
       });
     } else if (tool === "pen" && writable) setPen((p) => (p === "draw" ? "off" : "draw"));
+    else if (tool === "copy-image" || tool === "export-pdf") void shareMap(tool);
+    else if (tool === "copy-rich") {
+      const text = textNow.current();
+      void anur.call("clipboard:write", { text: shareableMarkdown(text), html: docHtml(text) });
+      track("map.tool_used", { tool: "copy_rich" });
+    }
+  };
+  /** The map to people without Anur (35.3): its picture on the clipboard, or a PDF of it and the doc. */
+  const shareMap = async (how: "copy-image" | "export-pdf") => {
+    const at = host.current;
+    if (!at) return;
+    const picture = await mapPicture(at).catch(() => null);
+    const text = textNow.current();
+    if (how === "copy-image") {
+      if (picture) await anur.call("clipboard:write-image", { dataUrl: picture });
+      track("map.tool_used", { tool: "copy_image" });
+      return;
+    }
+    const title = docTitle(text, "Map");
+    await anur.call("doc:export-pdf", { name: title, html: printable(title, text, picture) });
+    track("map.tool_used", { tool: "export_pdf" });
   };
   useEffect(() => {
     const on = (e: Event) => {
