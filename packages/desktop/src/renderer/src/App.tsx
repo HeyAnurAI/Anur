@@ -112,6 +112,7 @@ import {
   UNNAMED,
   withTemplate,
 } from "./layout/first-question.ts";
+import { withNotes } from "./layout/notes-file.ts";
 import { welcomeDone, welcomeWaits } from "./layout/welcome.ts";
 import { loadDraft, saveDraft, saveOpenThread } from "./regions/think-memory.ts";
 import { TOUR, TOUR_NEEDS_MAP } from "./layout/tour.ts";
@@ -1556,14 +1557,15 @@ export function App() {
     if (!askFirst || !sections || doc?.path !== askFirst.path) return;
     const root = sections.sections[0];
     if (!root) return;
-    const { path, question, agent, options, template } = askFirst;
+    const { path, question, agent, options, template, notes, files } = askFirst;
     setAskFirst(null);
     void anur
       .call("thread:start", {
         path,
         text: docText(),
         section: { index: root.index, path: root.path },
-        message: withTemplate(question, template),
+        message: withTemplate(withNotes(question, notes, files.length), template),
+        ...(files.length ? { files } : {}),
         agent,
         options: options.map((o) => ({ id: o.id, value: o.current })),
       })
@@ -1572,7 +1574,10 @@ export function App() {
           tell(r.reason);
           return;
         }
-        const next = { path, prompt: question, thread: r.thread.id, startedAs: r.thread.title };
+        // A map of dropped notes alone is named by its file until the agent names it.
+        const first = notes[0]?.name ?? files[0]?.split("/").at(-1) ?? "";
+        const said = question || first.replace(/\.[^.]+$/, "");
+        const next = { path, prompt: said, thread: r.thread.id, startedAs: r.thread.title };
         setNaming((all) => [...all, next]);
         window.dispatchEvent(
           new CustomEvent("anur:open-thread", { detail: { thread: r.thread.id } }),

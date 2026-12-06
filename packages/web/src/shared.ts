@@ -17,6 +17,7 @@ export {
   withTemplate,
   type MapTemplate,
 } from "../../desktop/src/renderer/src/layout/first-question.ts";
+export { withNotes, type Notes } from "../../desktop/src/renderer/src/layout/notes-file.ts";
 export type {
   AnurBridge,
   InkStroke,
