@@ -325,8 +325,8 @@ export function buildBundle({
           "It also has the text of the sections this section links to in other docs, one link deep, each labelled with its file: what the section points at is part of what it says.",
         ]
       : []),
-    // A starting point, not all there is (found 2026-12-05: a price was left unchecked beside the file that had it).
-    "It's a start, not all there is: the folder's other files are yours to read and search, so check a claim against them.",
+    // Sources from the folder, rules only from this doc (found 2026-12-05: a price was left unchecked beside the file that had it; told to read the folder, an email took other notes' rules).
+    "When you're asked whether something is right, look for its source in the folder's files. How to write comes from this doc and what it links to, never from other notes.",
     ...(rules.includes("fetch-hint") && !parts.some((p) => p.kind === "full")
       ? [
           "Before you answer, read with anur_read_section any section in the outline whose text could set a rule for your answer, such as a rule on wording, format or channels; the outline shows first lines only.",
