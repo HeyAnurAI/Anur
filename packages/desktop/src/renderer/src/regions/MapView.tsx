@@ -2816,15 +2816,23 @@ export function MapView({
     const selId = idOf(selected);
     if (markable && !selId.startsWith("new:")) {
       // ⌘S: the Status list, its keys working at once; ⌘A: the Owner list (S or A alone type the name).
-      if (mod && (key === "s" || key === "a") && !e.shiftKey) {
-        e.preventDefault();
-        setMarkPick({ kind: key === "s" ? "status" : "owner", id: selId });
-        return;
-      }
       // ⌘⇧P: the Priority list; ⌘⇧D: the Due date picker, on a task only (35.4).
-      if (mod && e.shiftKey && (key === "p" || (key === "d" && marks[selId]?.status))) {
+      const pick =
+        mod && !e.shiftKey && (key === "s" || key === "a")
+          ? key === "s"
+            ? "status"
+            : "owner"
+          : mod && e.shiftKey && (key === "p" || (key === "d" && marks[selId]?.status))
+            ? key === "p"
+              ? "priority"
+              : "due"
+            : null;
+      if (pick) {
         e.preventDefault();
-        setMarkPick({ kind: key === "p" ? "priority" : "due", id: selId });
+        // The same key again closes it, as it opened it.
+        setMarkPick((open) =>
+          open?.kind === pick && open.id === selId ? null : { kind: pick, id: selId },
+        );
         return;
       }
       // ⌘.: Done, or back to no status, as in Linear.
