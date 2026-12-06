@@ -259,13 +259,15 @@ const chatWidth = (w: number) =>
   Math.round(Math.min(edits.PANEL.right.max, Math.max(edits.PANEL.right.min, w)));
 
 /** The map's less used tools, as the Mac app's ⋯ has them: one list for the ⋯ and the right-click. */
-type MapToolId = "legend" | "keys" | "copy-image" | "export-pdf" | "copy-rich";
+type MapToolId = "legend" | "keys" | "copy-image" | "export-pdf" | "export-md" | "copy-rich";
 const mapTools = (): { id: MapToolId; label: string; checked?: boolean }[] => [
   { id: "legend", label: "Show Legend", checked: edits.mapLegend() },
   { id: "keys", label: "Show Shortcuts", checked: edits.loadMapKeys(window.localStorage) },
   // For people without Anur (35.3): the map as a picture or a PDF, the doc as rich text.
   { id: "copy-image", label: "Copy Map as Image" },
   { id: "export-pdf", label: "Export Map as PDF…" },
+  // The map's own file, which the header's Export button used to save.
+  { id: "export-md", label: "Export as Markdown" },
   { id: "copy-rich", label: "Copy for Docs or Notion" },
 ];
 const mapTool = (tool: MapToolId) => {
@@ -388,6 +390,20 @@ export function App({ session }: { session: Session }) {
   useEffect(() => {
     document.title = title ? `${title} · Anur` : "Anur map";
   }, [title]);
+  // Export as Markdown, from the ⋯ menu or the map's right-click: the map's own file.
+  const exportNow = useRef({ text, title });
+  exportNow.current = { text, title };
+  useEffect(() => {
+    const on = (e: Event) => {
+      if ((e as CustomEvent<{ tool: string }>).detail.tool !== "export-md") return;
+      const { text: now, title: name } = exportNow.current;
+      if (now !== null) download(now, name);
+    };
+    window.addEventListener("anur:map-tool", on);
+    return () => {
+      window.removeEventListener("anur:map-tool", on);
+    };
+  }, []);
   const on = readyAgent(link) !== null;
   const [chatW, setChatW] = useState(() => chatWidth(Number(kept(CHAT.width) ?? CHAT_W) || CHAT_W));
   // As on the Mac: the rail's mark docks the chat or puts it away; hovering the rail floats it.
@@ -457,15 +473,6 @@ export function App({ session }: { session: Session }) {
         )}
         {text === null ? null : (
           <>
-            <button
-              type="button"
-              className="settings-button"
-              onClick={() => {
-                download(text, title);
-              }}
-            >
-              Export
-            </button>
             <button
               type="button"
               className="settings-button"
