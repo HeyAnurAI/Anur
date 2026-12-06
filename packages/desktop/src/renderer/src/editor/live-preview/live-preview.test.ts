@@ -237,6 +237,27 @@ describe("live preview", () => {
   });
 });
 
+describe("quotes", () => {
+  const quoteLines = (doc: string, cursor?: number) =>
+    decorations(doc, cursor)
+      .filter((d) => d.cls === "cm-lp-quote")
+      .map((d) => doc.slice(d.from, doc.indexOf("\n", d.from)));
+
+  it("draws a bare > between paragraphs as an empty line of the same quote", () => {
+    const doc = "> First paragraph.\n>\n> Second paragraph.\n";
+    expect(quoteLines(doc)).toEqual(["> First paragraph.", ">", "> Second paragraph."]);
+    expect(hidden(doc)).toEqual(["> ", ">", "> "]);
+    // With the cursor on it the mark still never shows, like every other ">".
+    expect(hidden(doc, doc.indexOf("\n>\n") + 2)).toEqual(["> ", ">", "> "]);
+  });
+
+  it("still shows a lone > as typed until the quote says something", () => {
+    const doc = "text\n\n>";
+    expect(quoteLines(doc)).toEqual([]);
+    expect(hidden(doc)).toEqual([]);
+  });
+});
+
 describe("frontmatter as properties", () => {
   it("reads quoted values and lists", () => {
     expect(parseProperties('a: "x: y"\nb:\n  - "1"\n  - 2')).toEqual([

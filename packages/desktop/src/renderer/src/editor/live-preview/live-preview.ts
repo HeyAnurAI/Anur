@@ -123,6 +123,14 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
   const pending = (from: number, to: number) => {
     out.push(mark("cm-lp-pending").range(from, to));
   };
+  const bareQuote = (line: string) => /^[\s>]*>$/.test(line);
+  /** Whether a quote has any line with words, so its bare ">" lines are part of it. */
+  const quoteSays = (from: number, to: number) => {
+    for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) {
+      if (!bareQuote(doc.line(n).text)) return true;
+    }
+    return false;
+  };
   const children = (node: SyntaxNode, name: string) => {
     const found: SyntaxNode[] = [];
     for (let c = node.firstChild; c; c = c.nextSibling) if (c.name === name) found.push(c);
@@ -267,9 +275,11 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
           const firstLine = doc.lineAt(from);
           const callout = /^\s*>\s?\[!([A-Za-z]+)\][+-]?/.exec(firstLine.text);
           const kind = callout?.[1]?.toLowerCase();
+          const said = quoteSays(from, to);
           for (let n = firstLine.number; n <= doc.lineAt(to).number; n++) {
-            // A lone ">" is still being typed: no quote yet.
-            if (/^\s*>$/.test(doc.line(n).text)) continue;
+            // A lone ">" is still being typed, unless the quote says something:
+            // then it's an empty line of that quote, as in CommonMark.
+            if (!said && bareQuote(doc.line(n).text)) continue;
             const cls = kind
               ? `cm-lp-callout cm-lp-callout-${kind}${n === firstLine.number ? " cm-lp-callout-first" : ""}`
               : "cm-lp-quote";
@@ -288,8 +298,11 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
         // A heading's "#"s, a quote's ">" and a list's marker never show
         // (2.8): the cursor steps over them, and Backspace removes them whole.
         case "QuoteMark":
-          if (to === doc.lineAt(from).to) pending(from, to);
-          else hideWithSpace(from, to);
+          if (to === doc.lineAt(from).to) {
+            const quote = node.parent;
+            if (quote && quoteSays(quote.from, quote.to)) out.push(hide.range(from, to));
+            else pending(from, to);
+          } else hideWithSpace(from, to);
           return;
         case "HeaderMark": {
           const parent = node.parent?.name ?? "";
