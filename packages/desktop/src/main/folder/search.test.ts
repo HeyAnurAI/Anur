@@ -71,6 +71,16 @@ describe("making a new doc", () => {
     expect(readFileSync(path.join(f.path, "Notes", "Launch.md"), "utf8")).toBe("# Launch\n\n");
   });
 
+  it("starts with a template's sections under its title (35.1)", async () => {
+    const f = folder();
+    expect(await createDoc(f, "New map.md", null, "## Goal\n\n## Risks\n")).toMatchObject({
+      kind: "created",
+    });
+    expect(readFileSync(path.join(f.path, "New map.md"), "utf8")).toBe(
+      "# New map\n\n## Goal\n\n## Risks\n",
+    );
+  });
+
   it("never writes over a file, or outside the folder, or in a hidden folder", async () => {
     const f = folder();
     expect(await createDoc(f, "Plan.md")).toMatchObject({ kind: "failed" });

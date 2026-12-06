@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts";
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
-import { sendable, STARTERS } from "../layout/first-question.ts";
+import { type MapTemplate, sendable, TEMPLATES } from "../layout/first-question.ts";
 import {
   AgentPicker,
   OptionPicker,
@@ -17,6 +17,7 @@ import {
   withPicks,
 } from "./AgentPicker.tsx";
 import { keptFor } from "./agent-picks-pref.ts";
+import { TemplateChips } from "./TemplateChips.tsx";
 import { loadDraft, saveDraft } from "./think-memory.ts";
 
 /** The agent last found, so a new tab's box is there to type in at once. */
@@ -24,13 +25,20 @@ let found: AgentId | null | undefined;
 /** The agents on and ready, last found: the agent menu, as a side chat's. */
 let foundReady: AgentId[] = [];
 
-export type Asked = { question: string; agent: AgentId; options: SessionOption[] };
+export type Asked = {
+  question: string;
+  agent: AgentId;
+  options: SessionOption[];
+  /** The template picked under the box (35.1), whose boxes the new map starts with. */
+  template: MapTemplate | null;
+};
 
 export function FirstQuestion({
   onAsk,
   onByHand,
   draftKey,
   first,
+  teamTemplates = [],
 }: {
   /** Map it myself: this tab becomes the empty map, ready for its name. */
   onByHand: () => void;
@@ -38,6 +46,8 @@ export function FirstQuestion({
   draftKey: string;
   /** This person's first time: said then, and not on every tab after. */
   first: boolean;
+  /** The team's own templates, from docs in `templates/` (35.1), after the built-in ones. */
+  teamTemplates?: readonly MapTemplate[];
   /** Resolves with what went wrong, or null once the map is made. */
   onAsk: (asked: Asked) => Promise<string | null>;
 }) {
@@ -50,6 +60,10 @@ export function FirstQuestion({
   const [auth, setAuth] = useState<AgentSignIn | null>(null);
   const [text, setText] = useState(() => loadDraft(window.localStorage, draftKey));
   const [busy, setBusy] = useState(false);
+  const templates = [...TEMPLATES, ...teamTemplates];
+  /** The template picked, kept while the box still holds its opening line. */
+  const [chosen, setChosen] = useState<MapTemplate | null>(null);
+  const template = chosen && text.startsWith(chosen.begins) ? chosen : null;
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -118,11 +132,11 @@ export function FirstQuestion({
   }, [draftKey, text]);
   const send = () => {
     const question = text.trim();
-    if (!sendable(text) || !agent || busy) return;
+    if (!sendable(text, templates) || !agent || busy) return;
     setBusy(true);
     setError(null);
     saveDraft(window.localStorage, draftKey, "");
-    void onAsk({ question, agent, options }).then((problem) => {
+    void onAsk({ question, agent, options, template }).then((problem) => {
       if (problem === null) return;
       saveDraft(window.localStorage, draftKey, text);
       setBusy(false);
@@ -217,34 +231,29 @@ export function FirstQuestion({
                 </span>
                 <button
                   type="button"
-                  className={`think-send${sendable(text) && !busy ? " ready" : ""}`}
+                  className={`think-send${sendable(text, templates) && !busy ? " ready" : ""}`}
                   aria-label="Map it"
                   title="Map it (Enter)"
-                  disabled={busy || !sendable(text)}
+                  disabled={busy || !sendable(text, templates)}
                   onClick={send}
                 >
                   ↑
                 </button>
               </div>
             </div>
-            <div className="first-question-starters">
-              {STARTERS.map(({ label, begins }) => (
-                <button
-                  key={label}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setText(begins);
-                    requestAnimationFrame(() => {
-                      box.current?.focus();
-                      box.current?.setSelectionRange(begins.length, begins.length);
-                    });
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <TemplateChips
+              templates={templates}
+              chosen={template?.id ?? null}
+              disabled={busy}
+              onChoose={(t) => {
+                setChosen(t);
+                setText(t.begins);
+                requestAnimationFrame(() => {
+                  box.current?.focus();
+                  box.current?.setSelectionRange(t.begins.length, t.begins.length);
+                });
+              }}
+            />
             <div className="first-question-actions">{byHand}</div>
             {first && agent === "claude-code" ? (
               <p className="first-question-chat">
