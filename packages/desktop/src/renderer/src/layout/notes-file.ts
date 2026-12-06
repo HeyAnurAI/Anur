@@ -99,7 +99,12 @@ export function looksLikeNotes(text: string): boolean {
  * The question with the notes it brings: the file's text under its name, and
  * how to lay notes out, so action items become tasks with who and when.
  */
-export function withNotes(question: string, notes: readonly Notes[]): string {
+export function withNotes(
+  question: string,
+  notes: readonly Notes[],
+  /** Files attached for the agent to read itself (Mac), which are notes too. */
+  attached = 0,
+): string {
   // Every file together within the most a question carries, the later ones cut first.
   let left = NOTES_MAX;
   const files = notes.map((n) => {
@@ -109,6 +114,6 @@ export function withNotes(question: string, notes: readonly Notes[]): string {
     return `<file name="${n.name.replace(/"/g, "'")}">\n${text}${cut ? "\n[cut here: the rest of the file is longer than Anur sends]" : ""}\n</file>`;
   });
   const said = [question.trim(), ...files].filter(Boolean).join("\n\n");
-  if (!notes.length && !looksLikeNotes(question)) return said;
+  if (!notes.length && !attached && !looksLikeNotes(question)) return said;
   return `${said}\n\nThese are notes. Lay them out as a map: the topics as sections, what was decided under each, and open questions as questions. Each action item is a task under a "Next steps" section, with its owner and due date when the notes name them: set them as the task's marks where your tools can, and otherwise write them in the task.`;
 }

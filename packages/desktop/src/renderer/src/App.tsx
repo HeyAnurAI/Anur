@@ -1557,14 +1557,15 @@ export function App() {
     if (!askFirst || !sections || doc?.path !== askFirst.path) return;
     const root = sections.sections[0];
     if (!root) return;
-    const { path, question, agent, options, template, notes } = askFirst;
+    const { path, question, agent, options, template, notes, files } = askFirst;
     setAskFirst(null);
     void anur
       .call("thread:start", {
         path,
         text: docText(),
         section: { index: root.index, path: root.path },
-        message: withTemplate(withNotes(question, notes), template),
+        message: withTemplate(withNotes(question, notes, files.length), template),
+        ...(files.length ? { files } : {}),
         agent,
         options: options.map((o) => ({ id: o.id, value: o.current })),
       })
@@ -1574,7 +1575,8 @@ export function App() {
           return;
         }
         // A map of dropped notes alone is named by its file until the agent names it.
-        const said = question || (notes[0]?.name.replace(/\.[^.]+$/, "") ?? "");
+        const first = notes[0]?.name ?? files[0]?.split("/").at(-1) ?? "";
+        const said = question || first.replace(/\.[^.]+$/, "");
         const next = { path, prompt: said, thread: r.thread.id, startedAs: r.thread.title };
         setNaming((all) => [...all, next]);
         window.dispatchEvent(

@@ -21,6 +21,22 @@ import { keptFor } from "./agent-picks-pref.ts";
 import { TemplateChips } from "./TemplateChips.tsx";
 import { loadDraft, saveDraft } from "./think-memory.ts";
 
+/** Rows dragged from the files panel carry their full paths as this type. */
+const PANEL_PATHS = "application/x-anur-files";
+/** How long a file may take to read before the agent is given it to read instead. */
+const READ_MS = 15_000;
+
+function withinTime<T>(p: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, no) =>
+      setTimeout(() => {
+        no(new Error("took too long"));
+      }, ms),
+    ),
+  ]);
+}
+
 /** The agent last found, so a new tab's box is there to type in at once. */
 let found: AgentId | null | undefined;
 /** The agents on and ready, last found: the agent menu, as a side chat's. */
@@ -34,6 +50,8 @@ export type Asked = {
   template: MapTemplate | null;
   /** Files of notes dropped or pasted on the box (35.2), read as text. */
   notes: Notes[];
+  /** Files the agent reads itself, by full path (Mac): as a chat's attachments. */
+  files: string[];
 };
 
 export function FirstQuestion({
@@ -69,19 +87,34 @@ export function FirstQuestion({
   const template = chosen && text.startsWith(chosen.begins) ? chosen : null;
   /** Notes dropped or pasted on the box (35.2), and whether a drag is over it. */
   const [notes, setNotes] = useState<Notes[]>([]);
+  /** Files the agent reads itself, by path (Mac): ones the page can't, and drags from the files panel. */
+  const [paths, setPaths] = useState<string[]>([]);
   const [over, setOver] = useState(false);
+  const addPaths = (more: readonly string[]) => {
+    if (more.length) setPaths((now) => [...now, ...more.filter((p) => !now.includes(p))]);
+  };
   const takeFiles = (files: readonly File[]) => {
-    const wanted = files.filter((f) => takesNotes(f.name));
-    if (!wanted.length) return false;
-    void Promise.all(wanted.map((f) => readNotes(f).catch(() => null))).then((read) => {
-      const got = read.filter((n): n is Notes => n !== null && n.text.trim() !== "");
-      if (got.length < wanted.length) setError("Anur couldn't read text from that file.");
-      if (got.length)
-        setNotes((now) => [...now.filter((n) => got.every((g) => g.name !== n.name)), ...got]);
-    });
+    if (!files.length) return false;
+    for (const f of files) {
+      const at = anur.pathOf(f);
+      if (!takesNotes(f.name)) {
+        // The agent reads what the page can't, as a chat's attachment (Mac); the web has no path.
+        if (at) addPaths([at]);
+        else setError("Drop notes as .txt, .md, .csv, .docx or .pdf.");
+        continue;
+      }
+      void withinTime(readNotes(f), READ_MS)
+        .catch(() => null)
+        .then((n) => {
+          if (n && n.text.trim()) {
+            setNotes((now) => [...now.filter((m) => m.name !== n.name), n]);
+          } else if (at) addPaths([at]);
+          else setError(`Anur couldn't read text from ${f.name}.`);
+        });
+    }
     return true;
   };
-  const canSend = notes.length > 0 || sendable(text, templates);
+  const canSend = notes.length > 0 || paths.length > 0 || sendable(text, templates);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -154,7 +187,7 @@ export function FirstQuestion({
     setBusy(true);
     setError(null);
     saveDraft(window.localStorage, draftKey, "");
-    void onAsk({ question, agent, options, template, notes }).then((problem) => {
+    void onAsk({ question, agent, options, template, notes, files: paths }).then((problem) => {
       if (problem === null) return;
       saveDraft(window.localStorage, draftKey, text);
       setBusy(false);
@@ -202,20 +235,54 @@ export function FirstQuestion({
             <div
               className={`first-question-box${over ? " dropping" : ""}`}
               onDragOver={(e) => {
-                if (![...e.dataTransfer.items].some((i) => i.kind === "file")) return;
+                const t = e.dataTransfer.types;
+                if (!t.includes("Files") && !t.includes(PANEL_PATHS)) return;
                 e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
                 setOver(true);
               }}
-              onDragLeave={() => {
-                setOver(false);
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
               }}
               onDrop={(e) => {
                 setOver(false);
-                if (takeFiles([...e.dataTransfer.files])) e.preventDefault();
+                const dt = e.dataTransfer;
+                if (takeFiles([...dt.files])) {
+                  e.preventDefault();
+                  return;
+                }
+                // Rows dragged from the files panel: their full paths, for the agent to read.
+                if (dt.types.includes(PANEL_PATHS)) {
+                  e.preventDefault();
+                  try {
+                    const listed: unknown = JSON.parse(dt.getData(PANEL_PATHS));
+                    if (Array.isArray(listed))
+                      addPaths(listed.filter((p): p is string => typeof p === "string"));
+                  } catch {
+                    // Not a list of paths.
+                  }
+                }
               }}
             >
-              {notes.length > 0 ? (
+              {notes.length + paths.length > 0 ? (
                 <ul className="think-attachments" aria-label="Notes">
+                  {paths.map((p) => (
+                    <li key={p}>
+                      <span className="think-chip" title={p}>
+                        {p.split("/").at(-1)}
+                        <button
+                          type="button"
+                          aria-label={`Remove ${p.split("/").at(-1) ?? p}`}
+                          disabled={busy}
+                          onClick={() => {
+                            setPaths((now) => now.filter((m) => m !== p));
+                          }}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    </li>
+                  ))}
                   {notes.map((n) => (
                     <li key={n.name}>
                       <span
