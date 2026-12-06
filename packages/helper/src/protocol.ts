@@ -144,6 +144,14 @@ export const ToHelper = z.discriminatedUnion("type", [
   z.object({ type: z.literal("check-agent") }),
   /** Update Anur Connect now (34.2): it answers with `update` messages, each step as it goes. */
   z.object({ type: z.literal("update") }),
+  /** An agent switched on or off for chats, kept by Connect (34.3); it answers with `agent`. */
+  z.object({
+    type: z.literal("set-agent"),
+    id: z.string().regex(/^[a-z0-9-]{1,40}$/),
+    on: z.boolean(),
+  }),
+  /** The agent new chats start on (34.3); it answers with `agent`. */
+  z.object({ type: z.literal("set-default"), id: z.string().regex(/^[a-z0-9-]{1,40}$/) }),
   /** The agent's own sign-in, which opens the browser by itself. */
   z.object({ type: z.literal("sign-in") }),
   z.object({
@@ -167,6 +175,10 @@ export const AgentInfo = z.object({
   state: AgentState,
   /** Its version, when it's installed. */
   version: z.string().max(40).optional(),
+  /** Whether Connect can run chats on it now (34.3). */
+  runs: z.boolean().optional(),
+  /** Whether it's switched on for chats, as Connect keeps it (34.3). */
+  on: z.boolean().optional(),
   /** Where to get it, for a person who hasn't. */
   install: z.url(),
   /** Its own models, by its own names, when ready: the page's model menu. */
@@ -200,6 +212,10 @@ export const ToPage = z.discriminatedUnion("type", [
     app: z.string().max(40).optional(),
     /** Whether it can update itself when the page asks (34.2): not from the disk image or a dev build. */
     updates: z.boolean().optional(),
+    /** The agent new chats start on (34.3). */
+    default: z.string().max(40).optional(),
+    /** A newer Anur Connect its updater has seen (34.3). */
+    newer: z.string().max(40).optional(),
   }),
   /**
    * How an update the page asked for stands (34.2). After `restarting` the
@@ -222,6 +238,7 @@ export const ToPage = z.discriminatedUnion("type", [
     type: z.literal("agent"),
     agent: z.union([AgentInfo, AgentState]),
     agents: z.array(AgentInfo).max(8).optional(),
+    default: z.string().max(40).optional(),
   }),
   z.object({
     type: z.literal("session"),

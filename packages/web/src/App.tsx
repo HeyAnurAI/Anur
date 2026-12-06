@@ -3,6 +3,7 @@ import appIcon from "../../../brand/app-icon-1024.png";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FILE } from "./agent-changes.ts";
 import { openLink } from "./bridge.ts";
+import { AgentsMenu } from "./Agents.tsx";
 import { Panel } from "./Panel.tsx";
 import { ConnectScreen, useConnect } from "./Connect.tsx";
 import { readyAgent, type Link } from "./connection.ts";
@@ -421,10 +422,29 @@ export function App({ session }: { session: Session }) {
       <header className="web-bar">
         <img className="web-mark" src={appIcon} alt="" width={24} height={24} />
         <span className="web-name truncate">{title || "Anur"}</span>
-        <span className="web-status" role="status">
-          <i className={on ? "on" : ""} />
-          {status(link)}
-        </span>
+        {link.kind === "on" ? (
+          // Connected: the status opens the agents on this Mac (34.3).
+          <AgentsMenu
+            link={link}
+            label={status(link)}
+            acts={{
+              setAgent: (id, value) => {
+                session.setAgent(id, value);
+              },
+              setDefault: (id) => {
+                session.setDefault(id);
+              },
+              update: () => {
+                session.updateConnect();
+              },
+            }}
+          />
+        ) : (
+          <span className="web-status" role="status">
+            <i className={on ? "on" : ""} />
+            {status(link)}
+          </span>
+        )}
         {text === null ? null : (
           <>
             <button

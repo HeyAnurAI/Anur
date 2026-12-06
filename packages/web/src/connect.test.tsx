@@ -6,7 +6,15 @@ import { codeIn, linkOf, supported, type Link } from "./connection.ts";
 
 const agent = (state: AgentInfo["state"]): Link => {
   const kiro = { id: "kiro", name: "Kiro", state, install: "https://example.com/kiro" };
-  return { kind: "on", agent: kiro, agents: [kiro], app: "0.4.2" };
+  return {
+    kind: "on",
+    agent: kiro,
+    agents: [kiro],
+    app: "0.4.2",
+    start: null,
+    newer: null,
+    updates: false,
+  };
 };
 const none = { download: () => undefined, signIn: () => undefined, update: () => undefined };
 const words = (link: Link, downloaded = false) => {
@@ -117,6 +125,9 @@ describe("what Connect's ready means for the page (34.1)", () => {
       agent: claude,
       agents: [claude, kiro],
       app: "0.4.2",
+      start: null,
+      newer: null,
+      updates: false,
     });
   });
 
