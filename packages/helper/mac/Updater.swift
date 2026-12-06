@@ -12,6 +12,8 @@ let UPDATE_REQUIREMENT =
 let UPDATE_WAIT_S = 60.0
 /// How often a running app asks again, so one left open for days still updates.
 let UPDATE_EVERY_S = 6 * 60 * 60.0
+/// Each download's folder in the temporary folder, removed once it's swapped in or fails.
+let DOWNLOAD_PREFIX = "Anur Connect update "
 
 struct Release: Decodable {
   let version: String
@@ -84,8 +86,18 @@ final class Updater {
 
   /// A minute after launch, then every six hours. An app it can't replace never checks.
   func start() {
+    clearDownloads()
     guard canUpdate else { return }
     DispatchQueue.main.asyncAfter(deadline: .now() + UPDATE_WAIT_S) { self.scheduled() }
+  }
+
+  /// Downloads an earlier version left behind, as one from before they were removed.
+  private func clearDownloads() {
+    let fm = FileManager.default
+    let tmp = fm.temporaryDirectory
+    for name in (try? fm.contentsOfDirectory(atPath: tmp.path)) ?? [] where name.hasPrefix(DOWNLOAD_PREFIX) {
+      try? fm.removeItem(at: tmp.appendingPathComponent(name))
+    }
   }
 
   private func scheduled() {
@@ -127,10 +139,13 @@ final class Updater {
 
   private func download(_ url: URL, version: String, tell: @escaping (UpdatePhase, String?) -> Void, wait: Double) {
     URLSession.shared.downloadTask(with: url) { file, response, _ in
-      let failed = { DispatchQueue.main.async { tell(.failed, version) } }
-      guard let file, (response as? HTTPURLResponse)?.statusCode == 200 else { return failed() }
       let fm = FileManager.default
-      let dir = fm.temporaryDirectory.appendingPathComponent("Anur Connect update \(UUID().uuidString)")
+      let dir = fm.temporaryDirectory.appendingPathComponent("\(DOWNLOAD_PREFIX)\(UUID().uuidString)")
+      let failed = {
+        try? fm.removeItem(at: dir)
+        DispatchQueue.main.async { tell(.failed, version) }
+      }
+      guard let file, (response as? HTTPURLResponse)?.statusCode == 200 else { return failed() }
       let zip = dir.appendingPathComponent("update.zip")
       let app = dir.appendingPathComponent("Anur Connect.app")
       do {
@@ -160,6 +175,8 @@ final class Updater {
       return
     }
     tell(.restarting, version)
+    // The download goes once the swap has moved the new app out of it, or failed.
+    defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent()) }
     do {
       _ = try FileManager.default.replaceItemAt(bundle, withItemAt: app)
       // Opens once this one has quit and let go of its port; the paired page reconnects by itself.

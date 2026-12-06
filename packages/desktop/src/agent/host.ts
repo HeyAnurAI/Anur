@@ -137,6 +137,12 @@ export class AgentHost {
     }, 60_000).unref();
   }
 
+  /** Every agent's process ended, as when Anur Connect quits: none is left running alone. */
+  stopAll(): void {
+    for (const id of this.agents.keys()) this.connected(id)?.child.kill();
+    for (const child of this.signingIn.values()) child.kill();
+  }
+
   handle(m: ToHost): void {
     switch (m.type) {
       case "connect":

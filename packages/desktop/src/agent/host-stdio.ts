@@ -55,7 +55,13 @@ const host = wiredHost(
   },
 );
 
-createInterface({ input: process.stdin }).on("line", (line) => {
+const lines = createInterface({ input: process.stdin });
+// Connect gone (quit, updated, or crashed): its agents go too, and so does this host.
+lines.on("close", () => {
+  host.stopAll();
+  process.exit(0);
+});
+lines.on("line", (line) => {
   if (!line.trim()) return;
   try {
     const m = JSON.parse(line) as ToHost | { type: "kiro-guard"; on: boolean };
