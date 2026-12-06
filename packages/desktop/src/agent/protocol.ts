@@ -20,8 +20,15 @@ export type SessionSpec = {
   resume: string | null;
   /** The hook's log for this thread, read for the thread check (3.2). */
   hookLog: string;
-  /** Anur's MCP server for this session: the agent starts it, with its token (3.12). */
-  mcp: { command: string; args: string[]; env: { name: string; value: string }[] } | null;
+  /**
+   * Anur's MCP server for this session: one the agent starts, with its token
+   * (3.12), or one already listening, by URL, as Anur Connect serves the
+   * map's tools on loopback (34.10).
+   */
+  mcp:
+    | { command: string; args: string[]; env: { name: string; value: string }[] }
+    | { url: string; headers: { name: string; value: string }[] }
+    | null;
   /** The agent's own tools this session may use; left out for all of them. */
   tools?: readonly string[] | null;
 };
