@@ -1714,8 +1714,11 @@ export class Threads {
 
   /**
    * Edits land as they come in a mode that acts without asking; otherwise they're proposals.
+   * An edit from the person's terminal always lands: that agent could write the file
+   * itself, so holding its edit for approval would only add a step (P0.5).
    */
   private editsLand(thread: string): boolean {
+    if (thread === TERMINAL_EDIT) return true;
     return editsLand(
       this.options.get(thread) ??
         this.d.knownOptions?.(this.picked.get(thread) ?? this.d.defaultAgent()),
@@ -3478,8 +3481,9 @@ export class Threads {
   }
 
   /**
-   * anur_propose_preview from a terminal (6.6): the section's own text as
-   * the agent proposes it, shown as a proposed edit; nothing is applied.
+   * anur_propose_preview from a terminal (6.6): the section's new text, used
+   * at once as a thread's edit lands in Auto: into the file, or through an
+   * open page, where ⌘Z takes it back. What clashes stays a proposal.
    */
   async proposeFromTerminal(
     rel: string,

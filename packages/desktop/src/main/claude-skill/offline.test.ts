@@ -140,8 +140,8 @@ describe("Anur's tools with Anur closed (P0.5)", () => {
     expect(readFileSync(path.join(repo, "Retro.md"), "utf8")).toMatch(/Went well/);
   });
 
-  it("proposes an edit for Anur to show", async () => {
-    const { call, text } = closedRepo();
+  it("edits a section at once, as Anur's own edits land", async () => {
+    const { repo, call, text } = closedRepo();
     expect(
       text(
         await call("anur_propose_preview", {
@@ -150,7 +150,11 @@ describe("Anur's tools with Anur closed (P0.5)", () => {
           text: "Ship Monday.",
         }),
       ),
-    ).toMatch(/Proposed new text for "Plan > Launch"/);
+    ).toMatch(/Changed "Plan > Launch"/);
+    const after = readFileSync(path.join(repo, "plan.md"), "utf8");
+    expect(after).toMatch(/## Launch\n\nShip Monday\./);
+    expect(after).not.toMatch(/Ship on Friday/);
+    expect(after).toMatch(/retry storm/);
   });
 
   it("says only showing a doc needs Anur", async () => {

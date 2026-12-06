@@ -43,7 +43,7 @@ While the person works in a doc, these help:
 - \`anur_set_mark\`: set sections' marks, as the map shows them as icons on each box, every section you're marking in one call: status (pending, in_progress, done, blocked, cancelled, or none), owner (a person by name; someone new is added) and priority (one-thing, high, medium, low; or none). Anur writes them at the end of each heading (\`## Risks ✅ @handle 🔺\`): keep them when you change a heading's words.
 - \`anur_section_bundle\`: what a thread on a section starts with: the text above it, the section, and the rest of the doc.
 - \`anur_list_threads\`: how many threads each section has, and whether any is running.
-- \`anur_propose_preview\`: propose new text for a section. It shows in Anur as a proposed edit; the person decides. It never changes the file.
+- \`anur_propose_preview\`: replace a section's text. It changes the doc at once, and the person can undo it in Anur.
 
 ## Decisions and findings
 

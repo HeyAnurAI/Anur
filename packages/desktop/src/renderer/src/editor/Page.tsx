@@ -266,7 +266,7 @@ export function Page({
       );
       if (fresh.length === 0) return;
       const { lands } = await anur.call("thread:lands", {
-        threads: [...new Set(fresh.map((f) => f.thread))].filter((t) => t !== TERMINAL_EDIT),
+        threads: [...new Set(fresh.map((f) => f.thread))],
       });
       if (closed) return;
       for (const { thread, part } of fresh.filter((f) => lands.includes(f.thread))) {
