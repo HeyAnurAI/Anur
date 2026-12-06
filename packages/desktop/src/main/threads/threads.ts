@@ -3229,6 +3229,7 @@ export class Threads {
           m?.status,
           m?.owner ? `owner: ${ownerName(m.owner)}` : null,
           m?.priority ? `priority: ${m.priority}` : null,
+          m?.due ? `due: ${m.due}` : null,
         ]
           .filter(Boolean)
           .join(", ");

@@ -26,6 +26,13 @@ export const OfferedOption = z.object({
     .max(20_000)
     .describe("The text if this option is kept, in Markdown, without a heading"),
   why: z.string().max(WHY_MAX).describe("One short line, under eight words, on what sets it apart"),
+  due: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .describe(
+      "For a task, when it's due as YYYY-MM-DD, only when the person or the notes name a date",
+    ),
 });
 export type OfferedOption = z.infer<typeof OfferedOption>;
 export const OfferedOptions = z.array(OfferedOption).min(2).max(OPTIONS_MAX);
@@ -37,7 +44,7 @@ export const OfferedOptions = z.array(OfferedOption).min(2).max(OPTIONS_MAX);
 export function readOptions(raw: unknown): OfferedOption[] | { error: string } {
   const list = Array.isArray(raw) ? (raw as unknown[]) : [];
   const options = list
-    .map((o) => (o ?? {}) as { title?: unknown; text?: unknown; why?: unknown })
+    .map((o) => (o ?? {}) as { title?: unknown; text?: unknown; why?: unknown; due?: unknown })
     .filter((o) => typeof o.text === "string" && o.text.trim() !== "")
     .slice(0, OPTIONS_MAX)
     .map((o, i) => ({
@@ -47,6 +54,8 @@ export function readOptions(raw: unknown): OfferedOption[] | { error: string } {
           : `Option ${String(i + 1)}`,
       text: (o.text as string).trim(),
       why: typeof o.why === "string" ? oneLine(o.why).slice(0, WHY_MAX) : "",
+      // A task's due date (35.4), kept only as a real date.
+      ...(typeof o.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.due) ? { due: o.due } : {}),
     }));
   return options.length < 2
     ? { error: "Offer at least two options, each with its text." }

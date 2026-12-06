@@ -13,6 +13,7 @@ import {
 } from "react";
 import { choicePress } from "../layout/map-acts.ts";
 import {
+  DUE_SIGN,
   FOLDER_DOC,
   samePath,
   type EarlierStep,
@@ -1059,7 +1060,13 @@ export function Think({
   };
   const useOption = (
     t: ThreadView,
-    option: { id: string; title: string; text: string; task?: boolean | undefined },
+    option: {
+      id: string;
+      title: string;
+      text: string;
+      task?: boolean | undefined;
+      due?: string | undefined;
+    },
     how: "replace" | "subsection" | "also",
     heading: string | null = null,
     /** For "also": the option already picked, which moves into its own subsection. */
@@ -1078,7 +1085,12 @@ export function Think({
     }
     window.dispatchEvent(new CustomEvent("anur:option-used"));
     // A task /plan offered (31.7) is kept as a task: its heading carries ◌.
-    if (t.plans || option.task) option = { ...option, title: `${option.title.trim()} ◌` };
+    // Its due date, when the plan named one, goes in with it as a mark (35.4).
+    if (t.plans || option.task)
+      option = {
+        ...option,
+        title: `${option.title.trim()} ◌${option.due ? ` ${DUE_SIGN} ${option.due}` : ""}`,
+      };
     // A decision with its own name goes under a subsection of that name:
     // into the one already there, nearest first at any depth, else a new one.
     let node = section;

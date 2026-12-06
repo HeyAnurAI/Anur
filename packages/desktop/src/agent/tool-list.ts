@@ -51,6 +51,11 @@ const marksArg = (section: object, description: string) => ({
         description:
           "The section's priority, shown as a flag; none clears it. one-thing is the one that matters most.",
       },
+      due: {
+        type: "string",
+        description:
+          "When the task is due, as YYYY-MM-DD, shown as a date on its box; none clears it. Set it when the person or the plan names a date or a day, worked out from today.",
+      },
     },
     required: ["section"],
     additionalProperties: false,
@@ -334,7 +339,7 @@ export const TOOLS = [
   {
     name: "anur_outline",
     description:
-      "A doc's headings, as a tree, each with its section ID, how many chats it has in Anur, and its owner, status and priority when set: read it to answer who owns what, or before changing marks. This doc unless you name another in the folder.",
+      "A doc's headings, as a tree, each with its section ID, how many chats it has in Anur, and its owner, status, priority and due date when set: read it to answer who owns what, or before changing marks. This doc unless you name another in the folder.",
     inputSchema: {
       type: "object",
       properties: { doc: docArg },
@@ -344,7 +349,7 @@ export const TOOLS = [
   {
     name: "anur_set_mark",
     description:
-      "Set sections' status, owner or priority, as the map shows them as icons on each box: every section you're marking in one call. When the person says who owns a part, set it here as its owner, never as a colored dot or name in the heading. Works on this doc or another doc in the folder, also on boxes you add in this reply and on a doc you're making: their marks are set when your edit lands. Not the doc's title.",
+      "Set sections' status, owner, priority or due date, as the map shows them on each box: every section you're marking in one call. When the person says who owns a part, set it here as its owner, never as a colored dot or name in the heading. Works on this doc or another doc in the folder, also on boxes you add in this reply and on a doc you're making: their marks are set when your edit lands. Not the doc's title.",
     inputSchema: {
       type: "object",
       properties: {
@@ -423,7 +428,7 @@ export const TERMINAL_TOOLS = [
   {
     name: "anur_outline",
     description:
-      "A doc's headings, as a tree, each with its section ID, how many threads it has in Anur, and its status, owner and priority when set.",
+      "A doc's headings, as a tree, each with its section ID, how many threads it has in Anur, and its status, owner, priority and due date when set.",
     inputSchema: {
       type: "object",
       properties: { doc: docArg },
@@ -434,7 +439,7 @@ export const TERMINAL_TOOLS = [
   {
     name: "anur_set_mark",
     description:
-      "Set sections' status, owner or priority, as the map shows them as icons on each box: every section you're marking in one call. anur_outline lists each section's current ones. Not the doc's title.",
+      "Set sections' status, owner, priority or due date, as the map shows them on each box: every section you're marking in one call. anur_outline lists each section's current ones. Not the doc's title.",
     inputSchema: {
       type: "object",
       properties: {

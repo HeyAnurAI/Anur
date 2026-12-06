@@ -18,6 +18,7 @@ import {
   type EarlierStep,
   type PersonIcon,
   type Purpose,
+  type SectionPriority,
   type SectionStatus,
   type SectionTree,
 } from "@anur/core";
@@ -1065,8 +1066,23 @@ export function createSession(
         );
         return { ids: boxes.map((b) => b.id), positions: { ...positions }, marks: fromHeadings };
       },
-      mark(section: string, set: { status?: SectionStatus | null; owner?: string | null }) {
+      mark(
+        section: string,
+        set: {
+          status?: SectionStatus | null;
+          owner?: string | null;
+          priority?: SectionPriority | null;
+          due?: string | null;
+        },
+      ) {
         const m = { ...(marks[section] ?? {}) };
+        // A priority or due date (35.4) the web map sets, as the Mac app's are.
+        for (const k of ["priority", "due"] as const) {
+          const v = set[k];
+          if (v === undefined) continue;
+          if (v) (m as Record<string, string>)[k] = v;
+          else Reflect.deleteProperty(m, k);
+        }
         if (set.status !== undefined) {
           if (set.status) m.status = set.status;
           else delete m.status;

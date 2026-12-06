@@ -133,6 +133,8 @@ export const OptionsLine = LineEnvelope.extend({
         why: z.string().optional(),
         /** A task, not an idea: faint with ◌ and its tool, kept as a task (31.12). */
         task: z.boolean().optional(),
+        /** A task's due date, `YYYY-MM-DD` (35.4): written with it when kept. */
+        due: z.string().optional(),
       }),
     )
     .min(1),

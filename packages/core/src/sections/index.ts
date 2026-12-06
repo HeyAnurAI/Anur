@@ -23,6 +23,7 @@ export {
 export { samePath, withoutHeading } from "./paths.ts";
 export {
   PRIORITY_SIGN,
+  DUE_SIGN,
   STATUS_SIGN,
   headingParts,
   marksEdit,

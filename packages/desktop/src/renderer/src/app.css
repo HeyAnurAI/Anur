@@ -8084,6 +8084,107 @@ body.resizing-rows * {
   cursor: pointer;
 }
 
+/* When a box is due (35.4): its date after its name, red once past. */
+.map-due {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  color: var(--slate);
+  font: 500 10.5px/16px var(--font-ui);
+  white-space: nowrap;
+}
+
+.map-due.late {
+  border-color: color-mix(in srgb, var(--red) 30%, var(--rule));
+  background: var(--red-wash);
+  color: var(--red);
+}
+
+/* Its picker: the days most picked, a month to click a day in, and Remove. */
+.due-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 224px;
+  padding: 4px;
+  font: 12px var(--font-ui);
+}
+
+.due-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.due-quick button,
+.due-month button,
+.due-grid button {
+  padding: 2px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--sheet);
+  color: var(--ink2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.due-quick button:hover,
+.due-month button:hover,
+.due-grid button:hover {
+  background: var(--hover);
+}
+
+.due-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.due-month button {
+  border-color: transparent;
+}
+
+.due-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+}
+
+.due-weekday {
+  color: var(--graphite);
+  font-size: 10.5px;
+}
+
+.due-grid button {
+  padding: 3px 0;
+  border-color: transparent;
+}
+
+.due-grid button.today {
+  border-color: var(--rule);
+}
+
+.due-quick button.on,
+.due-grid button.on {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.style-date {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--sheet);
+  color: var(--ink2);
+  font: 12.5px var(--font-ui);
+}
+
 /* A merge conflict from a sync, on the boxes it's in: a click offers what to keep. */
 .map-mark.conflict {
   /* On the box's top edge, as a badge: it takes no room from the name. */

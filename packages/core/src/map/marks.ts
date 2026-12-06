@@ -26,6 +26,9 @@ export const SECTION_PRIORITIES = ["one-thing", "high", "medium", "low"] as cons
 export const SectionPriority = z.enum(SECTION_PRIORITIES);
 export type SectionPriority = z.infer<typeof SectionPriority>;
 
+/** A due date (35.4), as the Obsidian Tasks plugin writes one: `2027-04-14`. */
+export const DueDate = z.iso.date();
+
 const At = z.iso.datetime({ precision: 3 });
 /** A person by their handle, as `people/` names them. */
 const Handle = z.string().min(1).max(80);
@@ -42,6 +45,7 @@ export const MapMarksFile = z.object({
         status: Entry(SectionStatus).optional(),
         owner: Entry(Handle).optional(),
         priority: Entry(SectionPriority).optional(),
+        due: Entry(DueDate).optional(),
       })
       .strict(),
   ),
@@ -52,10 +56,12 @@ export type SectionMarks = {
   status?: SectionStatus;
   owner?: string;
   priority?: SectionPriority;
+  /** When it's due, as `YYYY-MM-DD` (35.4). */
+  due?: string;
 };
 
 /** Every mark a section can have, in the order they're kept. */
-export const MARK_KEYS = ["status", "owner", "priority"] as const;
+export const MARK_KEYS = ["status", "owner", "priority", "due"] as const;
 export type MarkKey = (typeof MARK_KEYS)[number];
 
 /** Each section's marks across devices' files: for each mark, the newest wins; null clears. */
@@ -86,4 +92,34 @@ export function mergeMarks(files: readonly MapMarksFile[]): Record<string, Secti
     if (Object.keys(m).length) out[id] = m;
   }
   return out;
+}
+
+/** How a due date reads on a box: "Apr 14", with the year when it isn't this one. */
+export function dueLabel(due: string, today: Date = new Date()): string {
+  const [y, m, d] = due.split("-").map(Number);
+  if (!y || !m || !d) return due;
+  const month = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ][m - 1];
+  return y === today.getFullYear()
+    ? `${month ?? ""} ${String(d)}`
+    : `${month ?? ""} ${String(d)}, ${String(y)}`;
+}
+
+/** Whether a due date has passed: before today, on this Mac's calendar. */
+export function overdue(due: string, today: Date = new Date()): boolean {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const t = `${String(today.getFullYear())}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  return due < t;
 }
