@@ -2711,11 +2711,13 @@ export function MapView({
         setBoxMenu({ ...boxMenu, pick: (at + step + runs.length) % Math.max(runs.length, 1) });
         return;
       }
-      // ⇥, or a space once one command is left: its note, before it runs (31.20). Not on an option.
+      // Tab or →, or a space once one command is left: its note, before it runs (31.20). Not on an option.
       if (
         !boxMenu.option &&
         runs[at] &&
-        ((e.key === "Tab" && !e.shiftKey) || (e.key === " " && plain && runs.length === 1))
+        ((e.key === "Tab" && !e.shiftKey) ||
+          (e.key === "ArrowRight" && plain) ||
+          (e.key === " " && plain && runs.length === 1))
       ) {
         e.preventDefault();
         setBoxMenu(null);
@@ -3959,8 +3961,8 @@ export function MapView({
                           }}
                         >
                           <span>{COMMAND[run].name}</span>
-                          {/* The highlighted one only: ⇥ adds a note before it runs (31.20). */}
-                          {on ? <span className="map-run-offer-key">⇥ add a note</span> : null}
+                          {/* The highlighted one only: Tab or → adds a note before it runs (31.20). */}
+                          {on ? <span className="map-run-offer-key">tab to add a note</span> : null}
                           <span className="map-run-offer-detail">
                             {run === "build" ? executeSays(b) : COMMAND[run].tip}
                           </span>
