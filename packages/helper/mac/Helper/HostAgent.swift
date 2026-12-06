@@ -99,6 +99,13 @@ final class HostAgent {
     if let thread = m["thread"] as? String { threads[thread]?(m) }
   }
 
+  /// Kiro's guard in its hooks while Kiro is on, as the host keeps it (34.5): left to
+  /// Anur for Mac when it guards Kiro already, and only Connect's own taken out.
+  func guardKiro(_ on: Bool) {
+    guard started() else { return }
+    send(["type": "kiro-guard", "on": on])
+  }
+
   /// The agent's adapter started, once; `done` on the main queue.
   private func connect(_ agent: String, _ done: @escaping (Bool, String?) -> Void) {
     guard started() else { return done(false, "Anur's agent host couldn't start.") }

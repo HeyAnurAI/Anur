@@ -128,6 +128,8 @@ function keepPicks(picks: Picks) {
 
 /** The Ask box's mode and model menus, as the desktop's agent offers them. */
 export function choicesOf(picks: Picks, agent: AgentInfo | null): SessionOption[] {
+  // An agent other than Claude Code with no models of its own offers none, rather than Claude Code's (34.5).
+  if (agent && agent.id !== "claude-code" && !agent.models?.length) return [];
   const models = agent?.models?.length ? agent.models : MODEL_CHOICES;
   const model = picks.model ?? "default";
   // A model it no longer offers: its default, as Claude Code would.
@@ -207,6 +209,8 @@ export type StartRequest = {
   options?: readonly { id: string; value: string }[] | undefined;
   /** A task run as one step of a plan (33.4): the steps before it and what they made. */
   earlier?: readonly EarlierStep[] | undefined;
+  /** The agent to run it on (34.5); Connect's default when left out. */
+  agent?: string | undefined;
 };
 
 /**
@@ -641,6 +645,8 @@ export function createSession(
       mode: picks.mode,
       model: picks.model,
       effort: picks.effort ?? null,
+      // The chat's own agent, once there's a choice of them (34.5).
+      ...(thread.agent ? { agent: thread.agent } : {}),
     });
     if (!sent) return "Your Mac's helper didn't answer.";
     show({ turns: [...shown.turns, turn] });
@@ -720,9 +726,17 @@ export function createSession(
     view: () => view,
     saveNow,
     views,
-    newChoices: () => {
-      const agent = readyAgent(shown.link);
+    /** A new chat's choices on this agent, as Connect found it; the chat's own one when not named. */
+    newChoices: (id?: string) => {
+      const link = shown.link;
+      const agent =
+        (id && link.kind === "on" ? link.agents.find((a) => a.id === id) : null) ??
+        readyAgent(link);
       return choicesOf(lastPicks(), agent);
+    },
+    /** The agent a chat runs on from its next turn (34.5). */
+    threadAgent(id: string, agent: string) {
+      change(id, () => ({ agent }));
     },
 
     byHand() {
@@ -780,6 +794,7 @@ export function createSession(
           purpose: r.purpose ?? null,
           ...(r.plan ? { plans: true } : {}),
           ...(r.asked ? { asked: true } : {}),
+          ...(r.agent ? { agent: r.agent } : {}),
         },
         r.options,
       );

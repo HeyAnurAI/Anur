@@ -61,7 +61,11 @@ beforeAll(() => {
     ["kiro-cli-old", "2.9.0"],
   ];
   for (const [name, version] of kiros) {
-    writeFileSync(path.join(build, name), `#!/bin/sh\necho "kiro-cli ${version}"\n`);
+    // Started as Kiro's ACP server (34.5), it leaves a mark and ends.
+    writeFileSync(
+      path.join(build, name),
+      `#!/bin/sh\nif [ "$1" = acp ]; then touch "$ANUR_FAKE/kiro-acp"; exit 1; fi\necho "kiro-cli ${version}"\n`,
+    );
     chmodSync(path.join(build, name), 0o755);
   }
   // A stand-in for the login shell too: the helper starts $SHELL before every
@@ -102,6 +106,8 @@ async function setup(mode: string, env: Record<string, string> = {}) {
       ANUR_SHARED: path.join(build, "shared.json"),
       ANUR_CLAUDE: path.join(build, "claude"),
       ANUR_HOST: path.join(build, "host"),
+      // Its own home, so Kiro's guard never lands in the person's ~/.kiro.
+      HOME: path.join(dir, "home"),
       ANUR_KIRO_CLI: path.join(build, "kiro-cli"),
       ANUR_FAKE: dir,
       ANUR_FAKE_MODE: mode,
@@ -236,14 +242,14 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect((none.got[0] as { agents: object[] }).agents[1]).not.toHaveProperty("version");
   });
 
-  it("keeps which agents are on, only ones it can run, never turning off the last (34.3)", async () => {
+  it("keeps which agents are on, Kiro's guard with it, never turning off the last (34.3, 34.5)", async () => {
     const { paired, dir } = await setup("done");
     const page = await paired();
     expect(page.got[0]).toMatchObject({
       default: "claude-code",
       agents: [
         { id: "claude-code", runs: true, on: true },
-        { id: "kiro", runs: false, on: false },
+        { id: "kiro", runs: true, on: false },
       ],
     });
     const after = async (m: object) => {
@@ -258,9 +264,22 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
         default: string;
       };
     };
-    // Kiro can't run chats from Connect yet: its switch doesn't take.
-    expect((await after({ type: "set-agent", id: "kiro", on: true })).agents[1]?.on).toBe(false);
-    expect((await after({ type: "set-default", id: "kiro" })).default).toBe("claude-code");
+    // Kiro on: its guard goes into Kiro's hooks, in this test's own home.
+    expect((await after({ type: "set-agent", id: "kiro", on: true })).agents[1]?.on).toBe(true);
+    const guard = path.join(dir, "home", ".kiro", "hooks", "anur.json");
+    await vi.waitFor(() => {
+      expect(existsSync(guard)).toBe(true);
+    }, 10_000);
+    expect(readFileSync(guard, "utf8")).toContain(path.join(dir, "data", "kiro", "guard.sh"));
+    expect(readFileSync(path.join(dir, "data", "kiro", "guard.sh"), "utf8")).toContain(
+      "BUN_BE_BUN=1 exec",
+    );
+    expect((await after({ type: "set-default", id: "kiro" })).default).toBe("kiro");
+    // Kiro off again: its own guard comes out, and the default goes back to one still on.
+    expect((await after({ type: "set-agent", id: "kiro", on: false })).default).toBe("claude-code");
+    await vi.waitFor(() => {
+      expect(existsSync(guard)).toBe(false);
+    }, 10_000);
     // The last one on stays on.
     expect((await after({ type: "set-agent", id: "claude-code", on: false })).agents[0]?.on).toBe(
       true,
@@ -270,6 +289,31 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       on: ["claude-code"],
       default: "claude-code",
     });
+  });
+
+  it("runs a chat on the agent it names when that one's on, else the default (34.5)", async () => {
+    const { paired, turns, dir } = await setup("done");
+    const page = await paired();
+    // Kiro off: a chat naming it runs on the default, Claude Code.
+    page.socket.send(JSON.stringify({ ...ask(), agent: "kiro" }));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    expect(turns()).toHaveLength(1);
+    expect(existsSync(path.join(dir, "kiro-acp"))).toBe(false);
+    // Kiro on: the chat goes to Kiro's own ACP server.
+    page.socket.send(JSON.stringify({ type: "set-agent", id: "kiro", on: true }));
+    await vi.waitFor(() => {
+      expect(page.got.at(-1)).toMatchObject({
+        type: "agent",
+        agents: [{}, { id: "kiro", on: true }],
+      });
+    });
+    page.socket.send(JSON.stringify({ ...ask(), agent: "kiro" }));
+    await vi.waitFor(() => {
+      expect(existsSync(path.join(dir, "kiro-acp"))).toBe(true);
+    }, 10_000);
+    expect(turns()).toHaveLength(1);
   });
 
   it("says it can't update itself when run from the repo, rather than leave the page waiting (34.2)", async () => {

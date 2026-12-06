@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { AgentInfo } from "@anur/helper/protocol";
-import { agentDetail, canSwitch } from "./agents-list.ts";
+import { agentDetail, agentRows, canSwitch, defaultAgentOf } from "./agents-list.ts";
+import { choicesOf } from "./session.ts";
 import { stepFor } from "./Connect.tsx";
 
 const agent = (over: Partial<AgentInfo>): AgentInfo => ({
@@ -52,5 +53,62 @@ describe("Anur for Mac in one line (34.7)", () => {
       expect(also).toContain("Get Anur for Mac");
       expect(also).toContain("https://apps.heyanur.ai/apps/Anur.dmg");
     }
+  });
+});
+
+describe("chats on any agent Connect runs (34.5)", () => {
+  const claude: AgentInfo = {
+    id: "claude-code",
+    name: "Claude Code",
+    state: "ready",
+    install: "https://x",
+    runs: true,
+    on: true,
+  };
+  const kiro: AgentInfo = {
+    id: "kiro",
+    name: "Kiro",
+    state: "ready",
+    install: "https://y",
+    runs: true,
+    on: false,
+    version: "3.8.2",
+  };
+  const on = (agents: AgentInfo[], start: string | null = null) => ({
+    kind: "on" as const,
+    agent: claude,
+    agents,
+    app: "0.4.2",
+    start,
+    newer: null,
+    updates: false,
+  });
+
+  it("offers the agents Connect runs, on as Connect keeps them", () => {
+    expect(agentRows(on([claude, kiro])).map((r) => [r.id, r.on])).toEqual([
+      ["claude-code", true],
+      ["kiro", false],
+    ]);
+    expect(agentRows(on([claude, { ...kiro, on: true }])).map((r) => r.on)).toEqual([true, true]);
+    // One that isn't ready is never on, whatever its switch says.
+    expect(agentRows(on([claude, { ...kiro, on: true, state: "old" }]))[1]?.on).toBe(false);
+  });
+
+  it("reads an older Connect's one agent as on", () => {
+    const old = { ...claude };
+    delete old.runs;
+    delete old.on;
+    expect(agentRows(on([old]))).toMatchObject([{ id: "claude-code", on: true }]);
+  });
+
+  it("starts a new chat on Connect's default", () => {
+    expect(defaultAgentOf(on([claude, kiro], "kiro"))).toBe("kiro");
+    expect(defaultAgentOf(on([claude]))).toBe("claude-code");
+    expect(defaultAgentOf({ kind: "away" })).toBe("claude-code");
+  });
+
+  it("offers no model menu for an agent without models of its own", () => {
+    expect(choicesOf({ mode: "auto", model: null }, kiro)).toEqual([]);
+    expect(choicesOf({ mode: "auto", model: null }, claude).map((o) => o.id)).toContain("model");
   });
 });

@@ -143,6 +143,11 @@ export const ToHelper = z.discriminatedUnion("type", [
       .nullable(),
     /** The effort picked there, as `--effort` names it; null or left out for the person's own. */
     effort: Effort.nullable().optional(),
+    /** The agent the chat runs on (34.5); Connect's default when left out, or when it's off. */
+    agent: z
+      .string()
+      .regex(/^[a-z0-9-]{1,40}$/)
+      .optional(),
   }),
   z.object({ type: z.literal("stop"), turn: z.uuid() }),
   z.object({ type: z.literal("check-agent") }),
