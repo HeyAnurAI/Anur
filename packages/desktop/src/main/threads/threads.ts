@@ -95,6 +95,7 @@ import {
 import {
   DecisionScope,
   decisionNamed,
+  findingsInReply,
   sectionBody,
   next,
   runStart,
@@ -1463,12 +1464,21 @@ export class Threads {
     this.asking.delete(thread);
     const turn = live.turn;
     if (!turn) return;
-    if (live.text)
+    // Findings the reply ends with become findings to keep (run pipeline, Check), out of its text.
+    const said = findingsInReply(live.text);
+    if (said.text)
       await this.append(live.doc, thread, {
         kind: "message",
         turn,
         role: "agent",
-        text: live.text,
+        text: said.text,
+      });
+    for (const f of said.findings)
+      await this.append(live.doc, thread, {
+        kind: "finding",
+        turn,
+        claim: f.claim,
+        source: f.source,
       });
     await this.append(live.doc, thread, {
       kind: "turn",

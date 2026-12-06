@@ -71,3 +71,27 @@ export function runState(f: RunFacts): RunState {
     return { state: "needs", detail: "Didn't finish", ask: null };
   return { state: "done", detail: did || `${String(f.steps.length)} steps`, ask: null };
 }
+
+/** A fact a run established, as it ended its reply with it. */
+export type ReplyFinding = { claim: string; source: string | null };
+
+const FINDING = /^\s*(?:[-*]\s*)?\**Finding:\**\s*(.+?)\s*(?:\((?:source|from):\s*([^)]+)\)\s*)?$/i;
+
+/**
+ * The findings a reply ends with, one per line as `Finding: … (source: …)`,
+ * and the reply without them (16.1, 33): the agent states a fact where it
+ * answers, instead of spending a turn on a tool for it, and Anur keeps it
+ * for the person to keep or drop.
+ */
+export function findingsInReply(reply: string): { text: string; findings: ReplyFinding[] } {
+  const findings: ReplyFinding[] = [];
+  const kept: string[] = [];
+  for (const line of reply.split("\n")) {
+    const m = FINDING.exec(line);
+    const claim = m?.[1]?.trim();
+    if (m && claim)
+      findings.push({ claim: claim.slice(0, 600), source: m[2]?.trim().slice(0, 300) ?? null });
+    else kept.push(line);
+  }
+  return { text: kept.join("\n").trimEnd(), findings };
+}

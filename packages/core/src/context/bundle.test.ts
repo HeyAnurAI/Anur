@@ -434,7 +434,7 @@ describe("decisions from other sections", () => {
 });
 
 describe("findings (16.1)", () => {
-  it("carries kept findings with their sources, and asks for new ones through the tool", () => {
+  it("carries kept findings with their sources, and asks for new ones at the end of the answer", () => {
     const text = "# Plan\n\n## Pricing\n\nSplitwise is £5.\n";
     const b = buildBundle({
       text,
@@ -449,7 +449,7 @@ describe("findings (16.1)", () => {
     expect(b.markdown).toContain(
       "- Splitwise Pro is £2.99 a month. (source: competitors.txt) [on Pricing]",
     );
-    expect(b.markdown).toContain("anur_propose_finding");
+    expect(b.markdown).toContain("`Finding: the fact (source: the file, doc or page)`");
   });
 });
 

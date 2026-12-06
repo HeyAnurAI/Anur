@@ -1163,6 +1163,28 @@ describe("Threads", () => {
     expect((await offer())?.decided?.[failure.id]).toBeUndefined();
   });
 
+  // A finding cost the agent a turn of its own before it answered (found 2026-12-05).
+  it("keeps the findings a reply ends with as findings, out of the reply's text", async () => {
+    const { threads: t, reply } = await setup();
+    const a = await t.start("plan.md", DOC, risks, "What does the host cost?");
+    if (a.kind !== "started") throw new Error(a.reason);
+    await reply(
+      a.thread.id,
+      "It costs £40 a month, in Frankfurt.\n\nFinding: The host costs £40 a month. (source: invoice.pdf)\nFinding: The host is in Frankfurt.",
+    );
+    const view = (await t.list("plan.md", DOC)).find((x) => x.id === a.thread.id);
+    const items = view?.items ?? [];
+    expect(
+      items.flatMap((i) => (i.kind === "finding" ? [[i.claim, i.source, i.status]] : [])),
+    ).toEqual([
+      ["The host costs £40 a month.", "invoice.pdf", "proposed"],
+      ["The host is in Frankfurt.", null, "proposed"],
+    ]);
+    expect(items.findLast((i) => i.kind === "message")).toMatchObject({
+      text: "It costs £40 a month, in Frankfurt.",
+    });
+  });
+
   it("carries a kept finding to new threads on the section, and never an unkept one", async () => {
     const { threads: t, sent, reply } = await setup();
     const a = await t.start("plan.md", DOC, risks, "What does the host cost?");

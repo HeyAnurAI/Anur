@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { buildBundle } from "../../context/bundle.ts";
 import { buildSectionTree } from "../../sections/tree.ts";
 import {
+  findingsInReply,
   mayHaveBeenBuilt,
   next,
   policy,
@@ -129,6 +130,21 @@ describe("Check: what a run's box shows", () => {
   it("counts what it made and did in services when it ends unreported", () => {
     const steps = [{ title: "mcp__claude_ai_Gmail__send_email", status: "completed" }];
     expect(runState(facts({ steps, made: 2 })).detail).toBe("2 docs · 1 in services");
+  });
+});
+
+describe("Check: the findings a reply ends with", () => {
+  it("reads each Finding line, with its source, and leaves the rest of the reply", () => {
+    const reply =
+      "Two figures are wrong.\n\nFinding: Splitwise Pro is £2.99 a month. (source: competitors.txt)\n- **Finding:** The beta has 27 flats.";
+    expect(findingsInReply(reply)).toEqual({
+      text: "Two figures are wrong.",
+      findings: [
+        { claim: "Splitwise Pro is £2.99 a month.", source: "competitors.txt" },
+        { claim: "The beta has 27 flats.", source: null },
+      ],
+    });
+    expect(findingsInReply("No findings here.").findings).toEqual([]);
   });
 });
 
