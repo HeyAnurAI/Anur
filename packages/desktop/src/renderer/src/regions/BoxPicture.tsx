@@ -55,7 +55,7 @@ export function BoxPicture({
       live = false;
     };
   }, [target, from]);
-  /** Whether the box was picked as this click began. */
+  /** Whether its box was picked as this press began: the press that picks a box doesn't open it. */
   const wasPicked = useRef(false);
   const name = target.split("/").pop() ?? target;
   return (
@@ -65,11 +65,17 @@ export function BoxPicture({
           src={url}
           alt={name}
           draggable={false}
-          onPointerDown={() => {
-            wasPicked.current = picked;
+          // On a picked box, the picture opens full size and the box doesn't start a drag
+          // (which takes the pointer, so the click would never reach the picture). On a box
+          // not picked yet, the press picks it as on any box.
+          onPointerDown={(e) => {
+            wasPicked.current = picked && e.button === 0;
+            if (wasPicked.current) e.stopPropagation();
           }}
-          onClick={() => {
-            if (wasPicked.current) onOpen();
+          onClick={(e) => {
+            if (!wasPicked.current) return;
+            e.stopPropagation();
+            onOpen();
           }}
         />
       ) : (
