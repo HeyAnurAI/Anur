@@ -1,0 +1,11 @@
+{"id":"WjhOd_kvrbi_VhXP","at":"2026-12-04T23:23:24.681Z","dev":"381d58735adb920b802f66a859c1b31e","seq":0,"kind":"doc-mint","doc":"03f4957907b074a3","path":"Launch.md"}
+{"id":"qRcy2uvId9OIyf0y","at":"2026-12-04T23:23:24.694Z","dev":"381d58735adb920b802f66a859c1b31e","seq":1,"kind":"mint","section":"ead03ff3b9f53346","path":["Launch"],"ordinal":0}
+{"id":"o5wShZQnz7ADIi0O","at":"2026-12-04T23:23:24.694Z","dev":"381d58735adb920b802f66a859c1b31e","seq":2,"kind":"mint","section":"adfdb8dfc0a58676","path":["Launch","Pricing"],"ordinal":0}
+{"id":"LSDaBLeRZrHI0Upu","at":"2026-12-04T23:23:24.694Z","dev":"381d58735adb920b802f66a859c1b31e","seq":3,"kind":"mint","section":"6071dee298a303f4","path":["Launch","Audience"],"ordinal":0}
+{"id":"hYXTEP0xTzawL1UQ","at":"2026-12-04T23:23:24.694Z","dev":"381d58735adb920b802f66a859c1b31e","seq":4,"kind":"mint","section":"4d2edb8bc92de6b2","path":["Launch","Competitors"],"ordinal":0}
+{"id":"OSKvDr9Rqg9wyEPl","at":"2026-12-04T23:23:24.694Z","dev":"381d58735adb920b802f66a859c1b31e","seq":5,"kind":"mint","section":"ceefc3ac0dd8c4f3","path":["Launch","Launch day"],"ordinal":0}
+{"id":"mImmUfaV5C4I6_AZ","at":"2026-12-04T23:23:24.694Z","dev":"381d58735adb920b802f66a859c1b31e","seq":6,"kind":"mint","section":"8bb7cb23ebceb258","path":["Launch","Launch day","Write the run sheet"],"ordinal":0}
+{"id":"lKKXAsNk5kXXBAV9","at":"2026-12-04T23:23:24.694Z","dev":"381d58735adb920b802f66a859c1b31e","seq":7,"kind":"mint","section":"1d5c540575d01b32","path":["Launch","Launch day","Mock the screens in Figma"],"ordinal":0}
+{"id":"gjoepWF55pdrAptt","at":"2026-12-04T23:23:24.694Z","dev":"381d58735adb920b802f66a859c1b31e","seq":8,"kind":"mint","section":"4ea1a47432f88d18","path":["Launch","Launch day","Email the alpha testers"],"ordinal":0}
+{"id":"I45MN-SJBaMN3W14","at":"2026-12-04T23:23:24.694Z","dev":"381d58735adb920b802f66a859c1b31e","seq":9,"kind":"mint","section":"da66cb018521d5d8","path":["Launch","Launch day","Book the launch call"],"ordinal":0}
+{"id":"Cf438sKNOE3PKUuE","at":"2026-12-04T23:23:24.694Z","dev":"381d58735adb920b802f66a859c1b31e","seq":10,"kind":"mint","section":"58bb9ef2e76151ad","path":["Launch","Channels"],"ordinal":0}

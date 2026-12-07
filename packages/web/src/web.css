@@ -93,12 +93,6 @@
   width: calc(var(--chat-w, 340px) + 48px);
 }
 
-/* Only its top line stops short of the mark. */
-.web-chat .web-thread-head,
-.web-chat > .web-chat-title {
-  padding-right: 44px;
-}
-
 /* Over the rail too, as the Mac's floating panel is: leaving it is what lets it go. */
 .web-chat-float {
   position: absolute;
@@ -131,77 +125,23 @@
   min-height: 0;
 }
 
+/* Scrolls as the Mac's right panel does: the side chat fills it, its Ask box sticks to the foot. */
 .web-chat {
   flex: none;
   width: var(--chat-w, 340px);
   min-height: 0;
   padding: 16px;
+  overflow-y: auto;
   border-left: 1px solid var(--rule);
   background: var(--sheet);
 }
 
-.web-chat-title {
-  flex: none;
-  font-size: 16px;
-  font-weight: 600;
+.web-chat > .think {
+  min-height: 100%;
 }
 
-.web-chat-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.web-chat-list > * {
-  flex: none;
-}
-
-.web-chat-foot {
-  flex: none;
-}
-
-.web-chip {
-  max-width: 100%;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--accent-wash);
-  font-weight: 600;
-}
-
-.web-changed > span {
-  min-width: 0;
-}
-
-.web-thread-head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-}
-
-.web-thread-head .think-back {
-  flex: none;
-  align-self: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  color: var(--slate);
-  font-size: 16px;
-}
-
-.web-thread-head .think-back:hover {
-  background: var(--hover);
-}
-
-.web-thread-head .web-chat-title {
-  flex: 1;
-  min-width: 0;
-}
-
-.web-thread-on {
-  flex: none;
-  margin: -6px 0 0 34px;
-  font-size: 12px;
+.web-chat > .web-connect {
+  margin-bottom: 12px;
 }
 
 .web-banner {
@@ -547,4 +487,105 @@ a.settings-button {
   .web-waitlist-form {
     flex-direction: column;
   }
+}
+
+/* The agents on this Mac, off the header's status (34.3). */
+.web-agents {
+  position: relative;
+  flex: none;
+}
+
+.web-status.opens {
+  cursor: pointer;
+}
+
+.web-status.opens:hover,
+.web-status.opens[aria-expanded="true"] {
+  background: var(--hover);
+}
+
+.web-agents-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  /* Above the right rail (31) and the floating chat (30), as the ⋯ menu. */
+  z-index: 40;
+  width: 320px;
+  padding: 6px 0;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+}
+
+.web-agents-head {
+  padding: 6px 14px 4px;
+  font-weight: 600;
+}
+
+.web-agent {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+}
+
+.web-agent.off .web-agent-mark,
+.web-agent.off .web-agent-name {
+  opacity: 0.5;
+}
+
+.web-agent-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.web-agent-sub {
+  color: var(--slate);
+  font-size: 12px;
+}
+
+.web-agents-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.web-agents-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 14px 4px;
+  border-top: 1px solid var(--rule);
+  color: var(--slate);
+  font-size: 12px;
+}
+
+.web-agents-foot .web-agents-line {
+  padding: 0;
+  border-top: 0;
+}
+
+.web-also {
+  margin-top: 10px;
+}
+
+/* Under Style, the chat and what connecting needs stay mounted but out of sight, as on the Mac. */
+.panel-tabs.style-on ~ .web-connect {
+  display: none;
+}
+
+/* A tool's key, at the menu's right edge, as the Mac's menus show it. */
+.web-more-key {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--graphite);
+  font: 12px var(--font-ui);
 }

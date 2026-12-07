@@ -40,10 +40,33 @@ describe("where a dragged section lands", () => {
   });
 
   it("reaches a section from a little way off, and no further", () => {
-    expect(landingAt(boxes, "g1", 300 + 50 + 100, 100)?.parent).toBe("risks");
+    // Past Risks' end and below it: beside Risks, after it.
+    expect(landingAt(boxes, "g1", 300 + 50 + 100, 100)).toMatchObject({
+      parent: "t",
+      place: { before: null, after: 3 },
+    });
     expect(landingAt(boxes, "g1", 300 + 50 + 130, 200)).toBeNull();
     // Zoomed out, the same distance on screen is further on the map.
-    expect(landingAt(boxes, "g1", 300 + 50 + 130, 200, 0.5)?.parent).toBe("risks");
+    expect(landingAt(boxes, "g1", 300 + 50 + 130, 200, 0.5)?.parent).toBe("t");
+  });
+
+  it("reorders, never nests, with the pointer past a box's end (dragging a wide box by a narrow one)", () => {
+    // Level with Pricing but past its end: beside it, not under it.
+    expect(landingAt(boxes, "g1", 300 + 50 + 60, 5)).toMatchObject({
+      parent: "t",
+      place: { before: 3, after: null },
+    });
+    // Above Pricing and past its end: between Growth and Pricing.
+    expect(landingAt(boxes, "g1", 300 + 50 + 60, -15)).toMatchObject({
+      parent: "t",
+      place: { before: 2, after: null },
+    });
+    // Onto its middle, it goes under it.
+    expect(landingAt(boxes, "g1", 300, 0)?.parent).toBe("pricing");
+  });
+
+  it("takes nothing near the title but off it", () => {
+    expect(landingAt(boxes, "g1", 0, 50)).toBeNull();
   });
 
   it("goes beside a section when just above or below it", () => {

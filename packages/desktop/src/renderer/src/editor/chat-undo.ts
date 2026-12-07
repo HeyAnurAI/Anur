@@ -13,6 +13,14 @@ export function chatFollows(e: ChatStepEvent): void {
     void (done
       ? anur.call("thread:use-option", { ...at, how: act.how })
       : anur.call("thread:unuse-option", at));
+  } else if (act.type === "step-off") {
+    void anur.call("thread:skip-option", {
+      thread: act.thread,
+      path: act.path,
+      text,
+      option: act.action,
+      skip: done === act.off,
+    });
   } else if (act.type === "landed") {
     void (done
       ? anur.call("thread:auto-used", {

@@ -2,6 +2,7 @@
  * Bookmarks at the files panel's foot, on the map and the page, and the
  * store the right-click menus add to and take out of.
  */
+import { useLeftDivider } from "./left-divider.tsx";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   type Bookmark,
@@ -69,53 +70,58 @@ export function Bookmarks({ folder, docs }: { folder: string; docs: readonly str
       return true;
     }
   });
+  const { height, divider } = useLeftDivider("bookmarks");
   if (shown.length === 0) return null;
   return (
-    <details
-      className="left-bookmarks"
-      aria-label="Bookmarks"
-      open={open}
-      onToggle={(e) => {
-        const now = e.currentTarget.open;
-        setOpen(now);
-        try {
-          window.localStorage.setItem(FOLD, now ? "open" : "closed");
-        } catch {
-          // A remembered fold is a nicety.
-        }
-      }}
-    >
-      <summary className="left-bookmarks-head">Bookmarks</summary>
-      <ul>
-        {shown.map((b) => {
-          const name = bookmarkName(b);
-          return (
-            <li key={`${b.path}#${b.box ? (b.box.id ?? b.box.path.join("\u0000")) : ""}`}>
-              <button
-                type="button"
-                className="tree-row bookmark-row"
-                title={b.box ? `${b.path} › ${b.box.path.join(" › ")}` : b.path}
-                onClick={() => {
-                  window.dispatchEvent(new CustomEvent("anur:open-bookmark", { detail: b }));
-                }}
-              >
-                <span className="truncate">{name}</span>
-              </button>
-              <button
-                type="button"
-                className="bookmark-remove"
-                aria-label={`Remove bookmark ${name}`}
-                title="Remove bookmark"
-                onClick={() => {
-                  bookmarks.toggle(folder, b);
-                }}
-              >
-                ×
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </details>
+    <>
+      {divider}
+      <details
+        className="left-bookmarks"
+        aria-label="Bookmarks"
+        open={open}
+        style={open && height !== null ? { height, maxHeight: "none" } : undefined}
+        onToggle={(e) => {
+          const now = e.currentTarget.open;
+          setOpen(now);
+          try {
+            window.localStorage.setItem(FOLD, now ? "open" : "closed");
+          } catch {
+            // A remembered fold is a nicety.
+          }
+        }}
+      >
+        <summary className="left-bookmarks-head">Bookmarks</summary>
+        <ul>
+          {shown.map((b) => {
+            const name = bookmarkName(b);
+            return (
+              <li key={`${b.path}#${b.box ? (b.box.id ?? b.box.path.join("\u0000")) : ""}`}>
+                <button
+                  type="button"
+                  className="tree-row bookmark-row"
+                  title={b.box ? `${b.path} › ${b.box.path.join(" › ")}` : b.path}
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent("anur:open-bookmark", { detail: b }));
+                  }}
+                >
+                  <span className="truncate">{name}</span>
+                </button>
+                <button
+                  type="button"
+                  className="bookmark-remove"
+                  aria-label={`Remove bookmark ${name}`}
+                  title="Remove bookmark"
+                  onClick={() => {
+                    bookmarks.toggle(folder, b);
+                  }}
+                >
+                  ×
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </details>
+    </>
   );
 }

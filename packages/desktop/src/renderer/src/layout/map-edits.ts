@@ -10,6 +10,7 @@ import {
   bulletInsertEdit,
   bulletRemoveEdit,
   bulletRenameEdit,
+  headingParts,
   bulletShape,
   isBullet,
   type SectionTree,
@@ -111,12 +112,11 @@ export function renameBox(fresh: Fresh, index: number, name: string): string | n
       v.dispatch({ changes: bullet, userEvent: "input.map" });
       return clean;
     }
-    const line = v.state.doc.sliceString(s.headingRange.from, s.headingRange.to);
-    const m = /^(\s{0,3}#{1,6}[ \t]+)(.*?)([ \t]+#+[ \t]*)?$/.exec(line.replace(/\n$/, ""));
-    if (!m) return null;
-    const from = s.headingRange.from + (m[1]?.length ?? 0);
+    // Its words only: its level and the marks after them stay.
+    const parts = headingParts(fresh.text, s);
+    if (!parts) return null;
     v.dispatch({
-      changes: { from, to: from + (m[2]?.length ?? 0), insert: clean },
+      changes: { from: parts.from, to: parts.to, insert: clean },
       userEvent: "input.map",
     });
   }

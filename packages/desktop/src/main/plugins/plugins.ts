@@ -10,6 +10,8 @@ import {
   writeValues,
   type FolderPlugins,
   type Value,
+  onGitHub,
+  pluginsChosen,
 } from "./folder-config.ts";
 import { PluginRuntime, loadModule, runWith } from "./runtime.ts";
 import { inICloud } from "../folder/icloud.ts";
@@ -30,7 +32,6 @@ export type PluginsDeps = {
   status: (folder: string, plugin: string, s: PluginStatus | null) => void;
   notify: (folder: string, text: string, tone: "info" | "warn") => void;
   filesChanged: (folder: string) => void;
-  autoUpdate: () => boolean;
   feed?: string;
   /** The key the feed must be signed with; Anur's own unless a test brings one. */
   key?: string;
@@ -99,6 +100,16 @@ export class Plugins {
   async startFolder(folder: string): Promise<void> {
     this.folders.delete(folder);
     const c = await this.config(folder);
+    // A repo already on GitHub, its plugins never chosen: Git on, so it syncs with teammates.
+    if (!c.on.includes("git") && !(await pluginsChosen(folder)) && (await onGitHub(folder))) {
+      c.on = [...c.on, "git"];
+      await writeEnabled(folder, c.on);
+      this.d.notify(
+        folder,
+        "Git is on: this folder is on GitHub, so it syncs with your teammates. Turn it off in Plugins.",
+        "info",
+      );
+    }
     let have = await this.installed();
     for (const id of c.on) {
       if (!have[id]) {
@@ -220,7 +231,6 @@ export class Plugins {
 
   /** Newer versions from the feed, installed and restarted wherever they run. */
   async update(): Promise<string[]> {
-    if (!this.d.autoUpdate()) return [];
     const newer = await this.store.updatesFrom(await this.feed(true));
     for (const p of newer) {
       await this.store.install(p, this.d.feed);

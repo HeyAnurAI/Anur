@@ -131,6 +131,31 @@ describe("section versions", () => {
     expect((await versionsIn(f)).filter(([, c]) => c === "outside")).toHaveLength(1);
   });
 
+  it("keeps a section's ID when it was added outside Anur and the doc reopens (31.19)", async () => {
+    const f = folder();
+    const saved = new Map<string, string>();
+    const memory = {
+      read: (rel: string) => Promise.resolve(saved.get(rel) ?? null),
+      write: (rel: string, text: string) => {
+        saved.set(rel, text);
+        return Promise.resolve();
+      },
+    };
+    await new SectionVersions(f, "dev1", undefined, memory).opened("Plan.md", DOC);
+    // A section appended in another editor; a chat starts on it, which gives it an ID.
+    const added = `${DOC}\n## Launch week\n\nWhat the team does, day by day.\n`;
+    const first = await new SectionVersions(f, "dev1", undefined, memory).locate("Plan.md", added);
+    const at = (r: typeof first) =>
+      r?.ids[r.tree.sections.findIndex((x) => x.path.at(-1) === "Launch week")];
+    const id = at(first);
+    expect(id).toBeTruthy();
+    // Anur restarts: the text it last saved is still the one without that section.
+    const again = new SectionVersions(f, "dev1", undefined, memory);
+    await again.opened("Plan.md", added);
+    expect(at(await again.locate("Plan.md", added))).toBe(id);
+    expect(await again.orphansOf("Plan.md")).toEqual([]);
+  });
+
   it("store one typing version per editing session, for the sections typed in", async () => {
     const f = folder();
     const v = new SectionVersions(f, "dev1", undefined, null, 30);

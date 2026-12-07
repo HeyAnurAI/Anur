@@ -1,9 +1,12 @@
 import { THREAD_SESSION_ENV } from "@anur/system";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { AgentId } from "../shared/agents.ts";
+import { KIRO_MIN, type AgentId } from "../shared/agents.ts";
+import { atLeast } from "../shared/version.ts";
 import { rulePath } from "./deny-rules.ts";
 
+/** Re-exported for the Mac app's callers; Anur Connect reads them from `shared/`. */
+export { atLeast, KIRO_MIN };
 /**
  * Each agent Anur can drive, behind one interface. The host speaks ACP to
  * every agent the same way; an adapter says only how to start that agent's
@@ -57,8 +60,13 @@ export interface AgentAdapter {
   adapterVersion: string;
   /** How to start the agent's ACP adapter, or why it can't start. */
   launch(): Promise<Launch | { fail: string }>;
-  /** The session's `_meta`: Anur's guard in the agent's own settings. */
-  sessionMeta(guard: Guard): Record<string, unknown>;
+  /** The session's `_meta`: Anur's guard in the agent's own settings, and the tools it may use. */
+  sessionMeta(
+    guard: Guard,
+    tools?: readonly string[] | null,
+    /** What a session adds, as Anur Connect's does (34.11): a system prompt to append, tools that never ask. */
+    more?: { system?: string | null; allow?: readonly string[] | null },
+  ): Record<string, unknown>;
   /** The hook's form: Claude Code's, or Kiro's (its tool names, one global hook, exit 2). */
   hookFlavor?: "claude" | "kiro";
   /** Extra `clientCapabilities._meta` for initialize, such as Kiro's switch for its hooks. */
@@ -69,21 +77,6 @@ export interface AgentAdapter {
   toolTitle?(title: string, input: unknown): string;
   /** Tell the hook which thread a session is, once the agent has named the session. */
   bindSession?(sessionId: string, guard: Guard): Promise<void>;
-}
-
-/** Kiro CLI's minimum: hooks in ~/.kiro/hooks/ run in V3, from 3.0 (spike, 2026-11-19). */
-export const KIRO_MIN = "3.0.0";
-
-/** Whether version `a` is at least `b`, both x.y.z. */
-export function atLeast(a: string, b: string): boolean {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < 3; i++) {
-    const x = pa[i] ?? 0;
-    const y = pb[i] ?? 0;
-    if (x !== y) return x > y;
-  }
-  return true;
 }
 
 /**
@@ -192,18 +185,22 @@ export function claudeCode(opts: {
         version: found.version,
       };
     },
-    sessionMeta(guard) {
+    sessionMeta(guard, tools, more) {
       // A command hook is the only kind that crosses ACP (spike, 2026-11-17).
       const hook = { type: "command", ...guard.hook, timeout: 10 };
       return {
+        // Appended to Claude Code's own system prompt, not in place of it.
+        ...(more?.system ? { systemPrompt: { append: more.system } } : {}),
         claudeCode: {
           options: {
+            ...(tools ? { tools: [...tools] } : {}),
             settings: {
               hooks: {
                 SessionStart: [{ hooks: [hook] }],
                 PreToolUse: [{ matcher: "*", hooks: [hook] }],
               },
               permissions: {
+                ...(more?.allow?.length ? { allow: [...more.allow] } : {}),
                 // "//abs/path" is the absolute-path form of a permission rule.
                 deny: [...new Set([guard.anurDir, ...(guard.anurDirs ?? [])])].flatMap((d) =>
                   ["Read", "Edit", "Write"].map((t) => `${t}(/${ruleDir(d, platform)}/**)`),

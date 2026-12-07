@@ -14,10 +14,14 @@ export type UsageEvents = {
   "helper.connected": { ok: boolean; state: string };
   /** Web: the Anur Connect download was clicked. */
   "helper.download_clicked": Record<string, never>;
+  /** Web: Update Anur Connect was clicked, for it to update itself (34.2). */
+  "helper.update_clicked": Record<string, never>;
+  /** Web: Get Anur for Mac was clicked, on a step or in the agents list (34.7). */
+  "web.mac_app_clicked": { where: "step" | "agents" };
   "doc.opened": { source: "new" | "file" | "saved"; sections: SectionCount };
   /** Desktop: the doc shows as its page or its map, or the system map opened. */
   "view.shown": { view: "page" | "map" | "system" };
-  "map.edited": { action: "add" | "rename" | "move" | "delete" | "paste" };
+  "map.edited": { action: "add" | "rename" | "move" | "delete" | "paste" | "picture" };
   "map.tool_used": { tool: MapTool };
   /** Web: the map was downloaded as Markdown. */
   "map.exported": Record<string, never>;
@@ -35,7 +39,18 @@ export type UsageEventName = keyof UsageEvents;
 
 export type SectionCount = "1-5" | "6-20" | "21+";
 
-export type MapTool = "fit" | "tidy" | "fold_all" | "expand_all" | "undo" | "redo" | "copy_branch";
+export type MapTool =
+  | "fit"
+  | "tidy"
+  | "fold_all"
+  | "expand_all"
+  | "undo"
+  | "redo"
+  | "copy_branch"
+  | "copy_image"
+  | "export_pdf"
+  | "copy_rich"
+  | "present";
 
 export const USAGE_EVENT_NAMES = [
   "app.opened",
@@ -43,6 +58,8 @@ export const USAGE_EVENT_NAMES = [
   "agent.connected",
   "helper.connected",
   "helper.download_clicked",
+  "helper.update_clicked",
+  "web.mac_app_clicked",
   "doc.opened",
   "view.shown",
   "map.edited",

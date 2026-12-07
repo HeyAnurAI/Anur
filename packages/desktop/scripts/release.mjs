@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Release Anur: `pnpm release 0.1.0`, run on a Mac from a clean checkout of
- * origin/main. Builds the universal app, signs it with the Developer ID,
+ * origin/main. Builds the app for Apple silicon, signs it with the Developer ID,
  * notarises and staples the app and the DMG, uploads them and the update
  * feed to S3 behind CloudFront, then tags the commit and makes a GitHub
  * release. Nothing releases unless this runs.
@@ -104,7 +104,9 @@ rmSync(dist, { recursive: true, force: true });
 process.env.APPLE_KEYCHAIN_PROFILE = NOTARY_PROFILE;
 await build({
   projectDir: app,
-  targets: Platform.MAC.createTarget(["dmg", "zip"], Arch.universal),
+  // Apple silicon only: half the size of a universal app. The file names say
+  // arm64, so an Intel Mac's updater finds no file for it and stays where it is.
+  targets: Platform.MAC.createTarget(["dmg", "zip"], Arch.arm64),
   publish: "never",
   config: {
     productName: "Anur",
@@ -115,11 +117,26 @@ await build({
       hardenedRuntime: true,
       gatekeeperAssess: false,
       notarize: true,
+      // Sign code only. @electron/osx-sign signs every non-text file, so Electron's
+      // ~220 locale.pak and other data files each get a signature, and it follows
+      // a framework's symlinked folders (Versions/Current, Resources, …), so each
+      // of them is signed three times: ~700 calls to Apple's timestamp server, a
+      // long wait on a slow connection. Stock Electron ships these files unsigned;
+      // they're data, sealed by their framework's signature. The 14 programs
+      // (Mach-O) are still signed, each at its real path.
+      signIgnore: [
+        "\\.(pak|dat|bin|asar)$",
+        "\\.framework/Versions/Current/",
+        "\\.framework/(Resources|Libraries|Helpers)/",
+        "\\.framework/[^/]+$",
+      ],
     },
     // The DMG is signed too: Gatekeeper rejects an unsigned one on some Macs.
     dmg: {
       title: "Anur ${version}",
       sign: true,
+      // LZFSE: smaller than the default zlib (UDZO); opens on macOS 10.11 and later.
+      format: "ULFO",
       // Finder shows its toolbar and path bar on disk images now, so the icons
       // sit centred in what's left of the 540 × 380 window, not in all of it.
       window: { width: 540, height: 380 },
@@ -150,7 +167,7 @@ run("xcrun", [
 ]);
 run("xcrun", ["stapler", "staple", path.join(dist, dmg)]);
 step("Check what macOS will see");
-const appPath = path.join(dist, "mac-universal", "Anur.app");
+const appPath = path.join(dist, "mac-arm64", "Anur.app");
 run("codesign", ["--verify", "--deep", "--strict", appPath]);
 run("spctl", ["--assess", "--type", "execute", "--verbose", appPath]);
 run("xcrun", ["stapler", "validate", path.join(dist, dmg)]);
@@ -197,11 +214,31 @@ put(zip, zip, "application/zip", forever);
 for (const f of files.filter((f) => f.endsWith(".blockmap")))
   put(f, f, "application/octet-stream", forever);
 put(dmg, dmg, "application/x-apple-diskimage", forever);
+// The stable names are copies made inside S3 from the versioned DMG just uploaded, so
+// the DMG crosses the network once, not four times. REPLACE sets their own headers;
+// without it they'd keep the versioned file's year-long cache.
+const copy = (from, key, type, cache) =>
+  run(
+    "aws",
+    [
+      "s3",
+      "cp",
+      `s3://${BUCKET}/${from}`,
+      `s3://${BUCKET}/${key}`,
+      "--metadata-directive",
+      "REPLACE",
+      "--content-type",
+      type,
+      "--cache-control",
+      cache,
+    ],
+    { env: AWS },
+  );
 // The link to share is mac/Anur.dmg, beside windows/AnurSetup.exe. apps/Anur.dmg and the
 // root Anur.dmg stay for links already sent.
-put(dmg, "mac/Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
-put(dmg, "apps/Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
-put(dmg, "Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
+copy(dmg, "mac/Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
+copy(dmg, "apps/Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
+copy(dmg, "Anur.dmg", "application/x-apple-diskimage", "public, max-age=300");
 // The feed last, so no app hears of a version before its files are there.
 put("latest-mac.yml", "latest-mac.yml", "text/yaml", "public, max-age=60");
 run(

@@ -25,7 +25,7 @@ export const engineering: Plugin = {
   manifest: {
     id: "engineering",
     name: "Engineering",
-    what: "For a folder of code repos: after each task, what the change touched across repos, ranked by risk, with Claude's choices and any decision it goes against.",
+    what: "For a folder of code repos: after each task, what the change touched across repos, ranked by risk, with the agent's choices and any decision it goes against.",
     apiVersion: API_VERSION,
     points: [
       "section-source",

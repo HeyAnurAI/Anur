@@ -39,6 +39,8 @@ import { parseTable } from "../table/table-model.ts";
 import { TableWidget } from "../table/table-widget.ts";
 import { DrawingWidget } from "../drawings/drawing-widget.ts";
 import { MermaidWidget } from "../mermaid/mermaid-widget.ts";
+import { NoteEmbedWidget } from "../embeds/note-embed-widget.ts";
+import { MathWidget } from "../math/math-widget.ts";
 
 /**
  * Live preview (task 2.6): the page renders Markdown in place, as Obsidian
@@ -67,6 +69,8 @@ const KEEPS_BLANKS = new Set([
   "Frontmatter",
   "Table",
   "CommentBlock",
+  "MathBlock",
+  "HiddenCommentBlock",
 ]);
 
 /** The lines a cursor or selection touches; their Markdown shows as source. */
@@ -118,6 +122,14 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
   const started = (to: number) => /[ \t]/.test(text(to, to + 1));
   const pending = (from: number, to: number) => {
     out.push(mark("cm-lp-pending").range(from, to));
+  };
+  const bareQuote = (line: string) => /^[\s>]*>$/.test(line);
+  /** Whether a quote has any line with words, so its bare ">" lines are part of it. */
+  const quoteSays = (from: number, to: number) => {
+    for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) {
+      if (!bareQuote(doc.line(n).text)) return true;
+    }
+    return false;
   };
   const children = (node: SyntaxNode, name: string) => {
     const found: SyntaxNode[] = [];
@@ -263,9 +275,11 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
           const firstLine = doc.lineAt(from);
           const callout = /^\s*>\s?\[!([A-Za-z]+)\][+-]?/.exec(firstLine.text);
           const kind = callout?.[1]?.toLowerCase();
+          const said = quoteSays(from, to);
           for (let n = firstLine.number; n <= doc.lineAt(to).number; n++) {
-            // A lone ">" is still being typed: no quote yet.
-            if (/^\s*>$/.test(doc.line(n).text)) continue;
+            // A lone ">" is still being typed, unless the quote says something:
+            // then it's an empty line of that quote, as in CommonMark.
+            if (!said && bareQuote(doc.line(n).text)) continue;
             const cls = kind
               ? `cm-lp-callout cm-lp-callout-${kind}${n === firstLine.number ? " cm-lp-callout-first" : ""}`
               : "cm-lp-quote";
@@ -284,8 +298,11 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
         // A heading's "#"s, a quote's ">" and a list's marker never show
         // (2.8): the cursor steps over them, and Backspace removes them whole.
         case "QuoteMark":
-          if (to === doc.lineAt(from).to) pending(from, to);
-          else hideWithSpace(from, to);
+          if (to === doc.lineAt(from).to) {
+            const quote = node.parent;
+            if (quote && quoteSays(quote.from, quote.to)) out.push(hide.range(from, to));
+            else pending(from, to);
+          } else hideWithSpace(from, to);
           return;
         case "HeaderMark": {
           const parent = node.parent?.name ?? "";
@@ -425,6 +442,25 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
               );
               return false;
             }
+            // A note, or one of its sections, alone on its line: its text, as Obsidian shows it.
+            if (
+              !isImagePath(name) &&
+              !/\.[a-z0-9]+$/i.test(name.replace(/\.md$/i, "")) &&
+              line.text.trim() === text(from, to) &&
+              !isActive(from, to)
+            ) {
+              const heading = children(node, "WikiLinkHeading")[0];
+              out.push(
+                Decoration.replace({
+                  widget: new NoteEmbedWidget(
+                    name,
+                    heading ? text(heading.from, heading.to) : null,
+                  ),
+                  block: true,
+                }).range(line.from, line.to),
+              );
+              return false;
+            }
             const alias = children(node, "WikiLinkAlias")[0];
             out.push(
               Decoration.replace({
@@ -480,6 +516,72 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
           out.push(hide.range((second ?? first).to, to));
           return false;
         }
+        // Obsidian's own syntax (core markdown/obsidian-*.ts): drawn as Obsidian
+        // draws it, its source showing on the line a cursor is on.
+        case "Highlight": {
+          const marks = children(node, "HighlightMark");
+          const [open, close] = [marks[0], marks.at(-1)];
+          if (open && close && open !== close) {
+            out.push(hide.range(open.from, open.to), hide.range(close.from, close.to));
+            if (open.to < close.from) out.push(mark("cm-lp-highlight").range(open.to, close.from));
+          }
+          return;
+        }
+        case "Hashtag":
+          out.push(mark("cm-lp-tag").range(from, to));
+          return false;
+        case "HiddenComment":
+          out.push(
+            isActive(from, to) ? mark("cm-lp-comment").range(from, to) : hide.range(from, to),
+          );
+          return false;
+        case "HiddenCommentBlock":
+          if (!isActive(from, to)) out.push(Decoration.replace({ block: true }).range(from, to));
+          else
+            for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++)
+              out.push(line("cm-lp-comment").range(doc.line(n).from));
+          return false;
+        case "InlineMath":
+        case "MathBlock": {
+          const display = name === "MathBlock";
+          if (isActive(from, to)) {
+            if (display)
+              for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++)
+                out.push(line("cm-lp-math-source").range(doc.line(n).from));
+            return false;
+          }
+          const marks = children(node, "MathMark");
+          const tex = text(marks[0]?.to ?? from, marks.at(-1)?.from ?? to).trim();
+          out.push(
+            Decoration.replace({ widget: new MathWidget(tex, display), block: display }).range(
+              from,
+              to,
+            ),
+          );
+          return false;
+        }
+        case "FootnoteRef": {
+          const label = children(node, "FootnoteLabel")[0];
+          if (label && !isActive(from, to))
+            out.push(
+              Decoration.replace({
+                widget: new TextWidget(text(label.from, label.to), "cm-lp-footnote-ref"),
+              }).range(from, to),
+            );
+          return false;
+        }
+        case "FootnoteDefinition": {
+          out.push(line("cm-lp-footnote-def").range(doc.lineAt(from).from));
+          const m = children(node, "FootnoteDefinitionMark")[0];
+          const label = m ? /\[\^([^\]]+)\]/.exec(text(m.from, m.to))?.[1] : undefined;
+          if (m && label && !isActive(from, to))
+            out.push(
+              Decoration.replace({
+                widget: new TextWidget(`${label}.`, "cm-lp-footnote-label"),
+              }).range(m.from, m.to),
+            );
+          return;
+        }
         case "ListMark": {
           const listName = node.parent?.parent?.name;
           const taskNode = node.parent ? children(node.parent, "Task")[0] : undefined;
@@ -492,7 +594,13 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
           }
           if (listName === "BulletList" && !task) {
             const space = text(to, to + 1) === " " ? 1 : 0;
-            out.push(Decoration.replace({ widget: new BulletWidget() }).range(from, to + space));
+            // Lists of either kind it sits in, so a bullet under a numbered item is a level down.
+            let depth = 0;
+            for (let n = node.parent; n; n = n.parent)
+              if (n.name === "BulletList" || n.name === "OrderedList") depth++;
+            out.push(
+              Decoration.replace({ widget: new BulletWidget(depth) }).range(from, to + space),
+            );
           } else if (task) out.push(hide.range(from, to + (text(to, to + 1) === " " ? 1 : 0)));
           return;
         }

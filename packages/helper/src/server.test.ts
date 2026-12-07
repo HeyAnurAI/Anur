@@ -6,6 +6,7 @@ import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_pr
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdtempSync,
   readFileSync,
@@ -20,6 +21,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { WebSocket } from "ws";
 import { SUBPROTOCOL, ToPage, notUnderstood, type Ask } from "./protocol.ts";
 import { shared } from "./shared.ts";
+import { buildHost } from "../scripts/build-host.mjs";
 
 const mac = process.platform === "darwin";
 const origin = "http://localhost:4390";
@@ -44,15 +46,39 @@ beforeAll(() => {
     ...swift,
   ]);
   writeFileSync(path.join(build, "shared.json"), JSON.stringify(shared()));
+  // The Mac app's agent host, as Connect ships it (34.11), with a stand-in for
+  // Claude Code's ACP adapter where the real one goes.
+  buildHost(path.join(build, "host"));
+  copyFileSync(path.join(pkg, "src", "fake-acp.mjs"), path.join(build, "host", "acp-adapter.js"));
   writeFileSync(
     path.join(build, "claude"),
     `#!${process.execPath}\nimport(${JSON.stringify(path.join(pkg, "src", "fake-claude.mjs"))});\n`,
   );
   chmodSync(path.join(build, "claude"), 0o755);
+  // Kiro's CLI, at a version Anur runs and at one too old (34.1).
+  const kiros: [string, string][] = [
+    ["kiro-cli", "3.8.2"],
+    ["kiro-cli-old", "2.9.0"],
+  ];
+  for (const [name, version] of kiros) {
+    // Started as Kiro's ACP server (34.5), it leaves a mark and ends.
+    writeFileSync(
+      path.join(build, name),
+      `#!/bin/sh\nif [ "$1" = acp ]; then touch "$ANUR_FAKE/kiro-acp"; exit 1; fi\necho "kiro-cli ${version}"\n`,
+    );
+    chmodSync(path.join(build, name), 0o755);
+  }
   // A stand-in for the login shell too: the helper starts $SHELL before every
   // agent step, and the person's own takes as long as their dotfiles do.
   writeFileSync(path.join(build, "shell"), `#!/bin/sh\nexec /bin/sh -c "$2"\n`);
   chmodSync(path.join(build, "shell"), 0o755);
+  // macOS checks a new executable on its first run, and on a slow network that
+  // takes about a round trip each. Run both once here so the first pairing
+  // doesn't miss its wait.
+  execFileSync(path.join(build, "shell"), ["-ilc", "true"]);
+  execFileSync(path.join(build, "claude"), ["auth", "status"], {
+    env: { ...process.env, ANUR_FAKE: build },
+  });
 }, 300_000);
 afterAll(() => {
   if (build) rmSync(build, { recursive: true, force: true });
@@ -76,16 +102,20 @@ async function setup(mode: string, env: Record<string, string> = {}) {
   const child: ChildProcess = spawn(binary, ["--serve", "--json"], {
     env: {
       ...process.env,
-      ...env,
       SHELL: path.join(build, "shell"),
       ANUR_SHARED: path.join(build, "shared.json"),
       ANUR_CLAUDE: path.join(build, "claude"),
+      ANUR_HOST: path.join(build, "host"),
+      // Its own home, so Kiro's guard never lands in the person's ~/.kiro.
+      HOME: path.join(dir, "home"),
+      ANUR_KIRO_CLI: path.join(build, "kiro-cli"),
       ANUR_FAKE: dir,
       ANUR_FAKE_MODE: mode,
       ANUR_MAP_DIR: path.join(dir, "data"),
       ANUR_MAP_PORT: "0",
       ANUR_MAP_OPEN: "0",
       ANUR_MAP_URL: origin,
+      ...env,
     },
     stdio: ["pipe", "pipe", "inherit"],
   });
@@ -111,10 +141,14 @@ async function setup(mode: string, env: Record<string, string> = {}) {
           .map(
             (l) =>
               JSON.parse(l) as {
-                args: string[];
+                session: string;
+                resumed: boolean;
                 prompt: string;
+                token: string | null;
+                system: string | null;
+                allow: string[];
+                options: Record<string, string>;
                 env: Record<string, string>;
-                pid: number;
               },
           )
       : [];
@@ -162,6 +196,9 @@ const ask = (over: Partial<Ask> = {}): Ask => ({
   about: null,
   session: null,
   history: [{ who: "person", text: "Somewhere warm" }],
+  mode: "auto",
+  model: null,
+  effort: "high",
   ...over,
 });
 
@@ -178,11 +215,195 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       expect(page?.got[0]).toMatchObject({
         type: "ready",
         token: token(),
-        version: 2,
+        version: 3,
         agent: { name: "Claude Code", state: "ready" },
       });
     });
     expect(await open(code)).toBeNull();
+  });
+
+  it("lists every agent Anur supports, each with its version, found or not (34.1)", async () => {
+    const one = await (await setup("done")).paired();
+    expect(one.got[0]).toMatchObject({
+      agent: { id: "claude-code", state: "ready", version: "2.1.337" },
+      agents: [
+        { id: "claude-code", state: "ready", version: "2.1.337" },
+        { id: "kiro", name: "Kiro", state: "ready", version: "3.8.2" },
+      ],
+    });
+    const old = await (
+      await setup("done", { ANUR_KIRO_CLI: path.join(build, "kiro-cli-old") })
+    ).paired();
+    expect(old.got[0]).toMatchObject({
+      agents: [{}, { id: "kiro", state: "old", version: "2.9.0" }],
+    });
+    const none = await (await setup("done", { ANUR_KIRO_CLI: path.join(build, "none") })).paired();
+    expect(none.got[0]).toMatchObject({ agents: [{}, { id: "kiro", state: "missing" }] });
+    expect((none.got[0] as { agents: object[] }).agents[1]).not.toHaveProperty("version");
+  });
+
+  it("keeps which agents are on, Kiro's guard with it, never turning off the last (34.3, 34.5)", async () => {
+    const { paired, dir } = await setup("done");
+    const page = await paired();
+    expect(page.got[0]).toMatchObject({
+      default: "claude-code",
+      agents: [
+        { id: "claude-code", runs: true, on: true },
+        { id: "kiro", runs: true, on: false },
+      ],
+    });
+    const after = async (m: object) => {
+      const n = page.got.length;
+      page.socket.send(JSON.stringify(m));
+      await vi.waitFor(() => {
+        expect(page.got.length).toBeGreaterThan(n);
+      });
+      return page.got.at(-1) as {
+        type: string;
+        agents: { id: string; on: boolean }[];
+        default: string;
+      };
+    };
+    // Kiro on: its guard goes into Kiro's hooks, in this test's own home.
+    expect((await after({ type: "set-agent", id: "kiro", on: true })).agents[1]?.on).toBe(true);
+    const guard = path.join(dir, "home", ".kiro", "hooks", "anur.json");
+    await vi.waitFor(() => {
+      expect(existsSync(guard)).toBe(true);
+    }, 10_000);
+    expect(readFileSync(guard, "utf8")).toContain(path.join(dir, "data", "kiro", "guard.sh"));
+    expect(readFileSync(path.join(dir, "data", "kiro", "guard.sh"), "utf8")).toContain(
+      "BUN_BE_BUN=1 exec",
+    );
+    expect((await after({ type: "set-default", id: "kiro" })).default).toBe("kiro");
+    // Kiro off again: its own guard comes out, and the default goes back to one still on.
+    expect((await after({ type: "set-agent", id: "kiro", on: false })).default).toBe("claude-code");
+    await vi.waitFor(() => {
+      expect(existsSync(guard)).toBe(false);
+    }, 10_000);
+    // The last one on stays on.
+    expect((await after({ type: "set-agent", id: "claude-code", on: false })).agents[0]?.on).toBe(
+      true,
+    );
+    // Kept by Connect, on this Mac.
+    expect(JSON.parse(readFileSync(path.join(dir, "data", "agents.json"), "utf8"))).toEqual({
+      on: ["claude-code"],
+      default: "claude-code",
+    });
+  });
+
+  it("runs a chat on the agent it names when that one's on, else the default (34.5)", async () => {
+    const { paired, turns, dir } = await setup("done");
+    const page = await paired();
+    // Kiro off: a chat naming it runs on the default, Claude Code.
+    page.socket.send(JSON.stringify({ ...ask(), agent: "kiro" }));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    expect(turns()).toHaveLength(1);
+    expect(existsSync(path.join(dir, "kiro-acp"))).toBe(false);
+    // Kiro on: the chat goes to Kiro's own ACP server.
+    page.socket.send(JSON.stringify({ type: "set-agent", id: "kiro", on: true }));
+    await vi.waitFor(() => {
+      expect(page.got.at(-1)).toMatchObject({
+        type: "agent",
+        agents: [{}, { id: "kiro", on: true }],
+      });
+    });
+    page.socket.send(JSON.stringify({ ...ask(), agent: "kiro" }));
+    await vi.waitFor(() => {
+      expect(existsSync(path.join(dir, "kiro-acp"))).toBe(true);
+    }, 10_000);
+    expect(turns()).toHaveLength(1);
+  });
+
+  it("keeps a file the page couldn't read beside the chat, and tells the agent where (35.7)", async () => {
+    const { paired, turns, dir } = await setup("done");
+    const page = await paired();
+    expect(page.got[0]).toMatchObject({ type: "ready", files: true });
+    const bytes = Buffer.from("%PDF-1.4 a scanned page, as pictures");
+    page.socket.send(
+      JSON.stringify({
+        ...ask(),
+        files: [{ name: "Pegasus.pdf", data: bytes.toString("base64") }],
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    const said = turns()[0]?.prompt ?? "";
+    const kept = /- (\/\S+Pegasus\.pdf)/.exec(said)?.[1];
+    expect(said).toContain("They attached these files, saved on this Mac");
+    expect(kept?.startsWith(path.join(dir, "data", "map", "files"))).toBe(true);
+    expect(kept && readFileSync(kept).equals(bytes)).toBe(true);
+    // A name that would leave its folder is no file at all: the message is refused.
+    page.socket.send(
+      JSON.stringify({
+        ...ask(),
+        files: [{ name: "../escape.pdf", data: bytes.toString("base64") }],
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(page.socket.readyState).toBeGreaterThan(1);
+    }, 10_000);
+    expect(existsSync(path.join(dir, "data", "map", "escape.pdf"))).toBe(false);
+  });
+
+  it("reads an agent's own choices as the Mac app does, with picks set first (34.5)", async () => {
+    const page = await (await setup("done")).paired();
+    expect(page.got[0]).toMatchObject({ type: "ready", probes: true });
+    const probe = async (picks?: { id: string; value: string }[]) => {
+      const request = randomUUID();
+      page.socket.send(
+        JSON.stringify({
+          type: "probe",
+          agent: "claude-code",
+          request,
+          ...(picks ? { picks } : {}),
+        }),
+      );
+      await vi.waitFor(() => {
+        expect(page.got.some((m) => m.type === "options" && m.request === request)).toBe(true);
+      }, 10_000);
+      const m = page.got.find((x) => x.type === "options" && x.request === request);
+      return m?.type === "options" ? m.options : [];
+    };
+    expect((await probe()).map((o) => o.id)).toEqual(["mode", "model"]);
+    // A model with its own effort levels, picked first: its effort comes with it.
+    const opus = await probe([{ id: "model", value: "opus" }]);
+    expect(opus.map((o) => o.id)).toEqual(["mode", "model", "effort"]);
+    expect(opus.find((o) => o.id === "model")?.current).toBe("opus");
+  });
+
+  it("sets the agent's own choices a chat picked, by their IDs (34.5)", async () => {
+    const { paired, turns } = await setup("done");
+    const page = await paired();
+    page.socket.send(
+      JSON.stringify({
+        ...ask(),
+        options: [
+          { id: "mode", value: "plan" },
+          { id: "model", value: "opus" },
+        ],
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    expect(turns()[0]?.options).toMatchObject({ mode: "plan", model: "opus" });
+    // The chat's session, its own choices as they stand, for the chat's own menus.
+    const told = page.got.filter((m) => m.type === "session-options").at(-1);
+    expect(
+      told?.type === "session-options" ? told.options.find((o) => o.id === "model")?.current : null,
+    ).toBe("opus");
+  });
+
+  it("says it can't update itself when run from the repo, rather than leave the page waiting (34.2)", async () => {
+    const page = await (await setup("done")).paired();
+    expect(page.got[0]).toMatchObject({ type: "ready", updates: false });
+    page.socket.send(JSON.stringify({ type: "update" }));
+    await vi.waitFor(() => {
+      expect(page.got.at(-1)).toEqual({ type: "update", phase: "unsupported" });
+    });
   });
 
   it("pairs Chrome, which sends its subprotocols with spaces", async () => {
@@ -232,7 +453,7 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect(events).toContainEqual({ event: "status", pages: 1, agent: "Claude Code connected" });
   });
 
-  it("runs the agent with the map's tools only, outside the session it came from", async () => {
+  it("runs the agent at full power, in the mode picked, outside the session it came from", async () => {
     const { paired, turns } = await setup("done", {
       CLAUDECODE: "1",
       CLAUDE_CODE_OAUTH_TOKEN: "x",
@@ -241,18 +462,27 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(1);
-    });
-    expect(page.got.map((m) => m.type)).toEqual(["ready", "session", "message", "text", "done"]);
+    }, 10_000);
+    // The session's own choices come too, for the chat's menus (34.5).
+    expect(page.got.map((m) => m.type).filter((t) => t !== "session-options")).toEqual([
+      "ready",
+      "session",
+      "message",
+      "text",
+      "done",
+    ]);
     const [turn] = turns();
-    const value = (flag: string) => turn?.args[turn.args.indexOf(flag) + 1];
-    expect(value("--tools")).toBe("");
-    expect(value("--setting-sources")).toBe("");
-    expect(value("--permission-mode")).toBe("dontAsk");
-    expect(turn?.args).toContain("--strict-mcp-config");
-    expect(turn?.args.join(" ")).not.toMatch(/skip-permissions|bypassPermissions/);
-    for (const tool of (value("--allowedTools") ?? "").split(","))
-      expect(tool).toMatch(/^mcp__map__/);
-    expect(turn?.env).toEqual({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
+    // Through the Mac app's agent host (34.11): the mode and effort picked, the map's
+    // instructions added to the agent's own, and only the map's tools never asking.
+    expect(turn?.options).toMatchObject({ mode: "auto", effort: "high" });
+    expect(turn?.system).toContain("all their tools and connectors");
+    expect(turn?.allow).toContain("mcp__anur__anur_report_run");
+    expect(turn?.allow).not.toContain("mcp__anur__ask_permission");
+    for (const tool of turn?.allow ?? []) expect(tool).toMatch(/^mcp__anur__/);
+    // Outside the session Connect was started from.
+    expect(turn?.env).not.toHaveProperty("CLAUDECODE");
+    expect(turn?.env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(turn?.env).toMatchObject({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
     expect(turn?.prompt).toContain("# Trip");
   });
 
@@ -282,6 +512,8 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       "read_map",
       "change_map",
       "offer_options",
+      "anur_report_run",
+      "ask_permission",
       "name_thread",
     ]);
     expect(tools.said.result).toMatchObject({ isError: false, content: [{ text: "# Trip" }] });
@@ -292,6 +524,58 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect((await fetch(tools.url, { method: "POST", body: rpc })).status).toBe(404);
   });
 
+  it("passes the agent's own steps to the page", async () => {
+    const { paired } = await setup("steps");
+    const page = await paired();
+    page.socket.send(JSON.stringify(ask()));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    const steps = page.got.filter((m) => m.type === "step");
+    expect(steps[0]).toMatchObject({
+      id: "s1",
+      title: "mcp__claude_ai_Gmail__send_email",
+      status: "running",
+    });
+    expect(steps.at(-1)).toMatchObject({ id: "s1", status: "completed" });
+  });
+
+  it("asks the page before a tool runs, and passes its answer back (32.6)", async () => {
+    const { paired, dir } = await setup("permission");
+    const page = await paired();
+    let asked: unknown = null;
+    page.socket.on("message", (data: Buffer) => {
+      const m = JSON.parse(data.toString()) as ToPage;
+      if (m.type === "tool" && m.tool.name === "ask_permission") {
+        asked = m.tool.args;
+        page.socket.send(
+          JSON.stringify({
+            type: "tool-result",
+            call: m.call,
+            ok: true,
+            text: JSON.stringify({ behavior: "allow", updatedInput: m.tool.args.input }),
+          }),
+        );
+      }
+    });
+    page.socket.send(JSON.stringify(ask({ mode: "default" })));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    expect(asked).toEqual({ tool_name: "Bash", input: { command: "ls" } });
+    // The person's yes, as the agent's own allow option.
+    expect(JSON.parse(readFileSync(path.join(dir, "permission.json"), "utf8"))).toMatchObject({
+      outcome: { outcome: "selected", optionId: "allow" },
+    });
+  });
+
+  it("refuses a mode Claude Code doesn't have", async () => {
+    const { paired } = await setup("done");
+    const page = await paired();
+    page.socket.send(JSON.stringify({ ...ask(), mode: "yolo" }));
+    await new Promise((resolve) => page.socket.once("close", resolve));
+  });
+
   it("never resumes a session it didn't make", async () => {
     const { paired, turns } = await setup("done");
     const page = await paired();
@@ -299,29 +583,51 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     page.socket.send(JSON.stringify(ask({ session: theirs })));
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(1);
-    });
-    expect(turns()[0]?.args).not.toContain("--resume");
-    expect(turns()[0]?.args).not.toContain(theirs);
+    }, 10_000);
+    expect(turns()[0]?.resumed).toBe(false);
+    expect(turns()[0]?.session).not.toBe(theirs);
   });
 
-  it("resumes its own, and starts again from what was said when it's gone", async () => {
+  it(
+    "resumes its own session, the earlier chat left out of the prompt",
+    { timeout: 20_000 },
+    async () => {
+      const { paired, turns } = await setup("done");
+      const page = await paired();
+      page.socket.send(JSON.stringify(ask()));
+      await vi.waitFor(() => {
+        expect(doneOf(page.got)).toHaveLength(1);
+      }, 10_000);
+      const session = page.got.find((m) => m.type === "session");
+      page.socket.send(
+        JSON.stringify(ask({ session: session?.type === "session" ? session.session : null })),
+      );
+      await vi.waitFor(() => {
+        expect(doneOf(page.got)).toHaveLength(2);
+      }, 10_000);
+      const [, resumed] = turns();
+      expect(resumed?.resumed).toBe(true);
+      expect(resumed?.session).toBe(session?.type === "session" ? session.session : "");
+      expect(resumed?.prompt).not.toContain("Somewhere warm");
+    },
+  );
+
+  it("starts again from what was said when its session is gone", { timeout: 20_000 }, async () => {
     const { paired, turns } = await setup("no-session");
     const page = await paired();
     page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(1);
-    });
+    }, 10_000);
     const session = page.got.find((m) => m.type === "session");
     page.socket.send(
       JSON.stringify(ask({ session: session?.type === "session" ? session.session : null })),
     );
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(2);
-    });
-    const [, resumed, again] = turns();
-    expect(resumed?.args).toContain("--resume");
-    expect(resumed?.prompt).not.toContain("Somewhere warm");
-    expect(again?.args).not.toContain("--resume");
+    }, 10_000);
+    const [, again] = turns();
+    expect(again?.resumed).toBe(false);
     expect(again?.prompt).toContain("Somewhere warm");
     expect(again?.prompt).toContain("# Trip");
     expect(doneOf(page.got)[1]).toMatchObject({ error: null });
@@ -334,15 +640,14 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
       expect(turns()).toHaveLength(2);
-    });
+    }, 10_000);
     const [a, b] = turns();
-    const flag = (t: typeof a, f: string) => t?.args[t.args.indexOf(f) + 1];
-    expect(flag(a, "--session-id")).not.toBe(flag(b, "--session-id"));
-    expect(flag(a, "--mcp-config")).not.toBe(flag(b, "--mcp-config"));
+    expect(a?.session).not.toBe(b?.session);
+    expect(a?.token).not.toBe(b?.token);
     writeFileSync(path.join(dir, "release"), "");
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(2);
-    });
+    }, 10_000);
   });
 
   it("stops one thread and leaves the other running", async () => {
@@ -353,16 +658,15 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
       expect(turns()).toHaveLength(2);
-    });
+    }, 10_000);
     page.socket.send(JSON.stringify({ type: "stop", turn: first.turn }));
     await vi.waitFor(() => {
       expect(page.got.at(-1)).toMatchObject({ type: "done", turn: first.turn, stopped: true });
     });
     const session = page.got.find((m) => m.type === "session" && m.turn === first.turn);
-    const sessionOf = (t: { args: string[] }) => t.args[t.args.indexOf("--session-id") + 1];
-    const stopped = (t: { pid: number }) => existsSync(path.join(dir, `stopped-${String(t.pid)}`));
+    const stopped = (t: { session: string }) => existsSync(path.join(dir, `stopped-${t.session}`));
     const all = turns();
-    expect(all.filter(stopped).map(sessionOf)).toEqual([
+    expect(all.filter(stopped).map((t) => t.session)).toEqual([
       session?.type === "session" ? session.session : "",
     ]);
     expect(all.filter((t) => !stopped(t))).toHaveLength(1);
@@ -374,10 +678,10 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     page.socket.send(JSON.stringify(ask()));
     await vi.waitFor(() => {
       expect(turns()).toHaveLength(1);
-    });
+    }, 10_000);
     page.socket.close();
     await vi.waitFor(() => {
-      expect(existsSync(path.join(dir, `stopped-${String(turns()[0]?.pid)}`))).toBe(true);
+      expect(existsSync(path.join(dir, `stopped-${String(turns()[0]?.session)}`))).toBe(true);
     });
   });
 

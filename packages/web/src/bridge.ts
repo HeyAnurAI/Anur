@@ -2,6 +2,8 @@
  * The web's `window.anur`: the map and the components it shares ask this
  * instead of the desktop's main process.
  */
+import { isAgentId } from "../../desktop/src/shared/agents.ts";
+import { agentRows, defaultAgentOf } from "./agents-list.ts";
 import { FILE } from "./agent-changes.ts";
 import type { AnurBridge } from "./shared.ts";
 import { readyAgent } from "./connection.ts";
@@ -9,11 +11,37 @@ import { popupMenu } from "./menu.ts";
 import type { MenuEntry } from "../../desktop/src/shared/ipc-contract.ts";
 import type { Reports } from "@anur/services";
 import { recentLog } from "./recent-log.ts";
+import { listenForChatSteps } from "../../desktop/src/renderer/src/editor/chat-undo.ts";
 import type { Session } from "./session.ts";
 import type { Analytics, UsageEventName } from "@anur/services";
 
 type Call = (request: never) => unknown;
 declare const __ANUR_WEB_VERSION__: string | undefined;
+
+/** Print a page of HTML from a frame nobody sees; the browser's dialog saves it as a PDF. */
+function printPage(html: string): boolean {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+  // Loaded, pictures and all, before the dialog shows the pages.
+  frame.addEventListener(
+    "load",
+    () => {
+      const w = frame.contentWindow;
+      if (!w) return;
+      w.focus();
+      w.print();
+      // The dialog holds the frame until it's closed; then it goes.
+      setTimeout(() => {
+        frame.remove();
+      }, 1000);
+    },
+    { once: true },
+  );
+  frame.srcdoc = html;
+  document.body.append(frame);
+  return true;
+}
 
 export function installBridge(
   session: Session,
@@ -21,6 +49,14 @@ export function installBridge(
 ) {
   const none = () => ({ ok: false });
   const failed = { kind: "failed", reason: "The web map can't do that yet." };
+  /** A copied picture's bytes, base64, as the Mac app sends them. */
+  const toBase64 = async (blob: Blob) => {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let out = "";
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(out);
+  };
   const ready = () => {
     const { link } = session.get();
     return readyAgent(link) !== null;
@@ -39,10 +75,16 @@ export function installBridge(
       section: string;
       status?: Parameters<Session["store"]["mark"]>[1]["status"];
       owner?: string | null;
+      priority?: Parameters<Session["store"]["mark"]>[1]["priority"];
+      due?: string | null;
+      color?: Parameters<Session["store"]["mark"]>[1]["color"];
     }) => {
       session.store.mark(r.section, {
         ...(r.status !== undefined ? { status: r.status } : {}),
         ...(r.owner !== undefined ? { owner: r.owner } : {}),
+        ...(r.priority !== undefined ? { priority: r.priority } : {}),
+        ...(r.due !== undefined ? { due: r.due } : {}),
+        ...(r.color !== undefined ? { color: r.color } : {}),
       });
       return { ok: true };
     },
@@ -65,51 +107,175 @@ export function installBridge(
       session.store.draw(r.add, r.erase);
       return { ok: true };
     },
-    "thread:list": () => ({ threads: session.store.threads() }),
+    // The desktop's side chat, served here (32.3): the same requests, the same views.
+    "thread:list": () => ({ threads: session.views() }),
+    "thread:start": (r: {
+      text: string;
+      section: { index: number; path: string[] };
+      message: string;
+      purpose?: "build" | "check";
+      asked?: boolean;
+      plan?: boolean;
+      options?: { id: string; value: string }[];
+      agent?: string;
+    }) => {
+      const made = session.startThread({ ...r, ...r.section });
+      return typeof made === "string"
+        ? { kind: "refused", reason: made }
+        : { kind: "started", thread: made };
+    },
+    "thread:send": ({ thread, message }: { thread: string; message: string }) => {
+      const why = session.reply(thread, message);
+      return why ? { kind: "refused", reason: why } : { kind: "sent" };
+    },
+    "thread:stop": ({ thread }: { thread: string }) => {
+      session.stop(thread);
+      return {};
+    },
+    "thread:close": ({ thread, closed }: { thread: string; closed: boolean }) => {
+      session.close(thread, closed);
+      return { ok: true };
+    },
+    "thread:rename": ({ thread, title }: { thread: string; title: string }) => {
+      session.rename(thread, title);
+      return { ok: true };
+    },
     "thread:delete": ({ thread }: { thread: string }) => {
       session.deleteThread(thread);
       return { kind: "deleted" };
     },
+    "thread:use-option": ({ thread, option }: { thread: string; option: string }) => {
+      session.used(thread, option, true);
+      return { ok: true };
+    },
+    "thread:unuse-option": ({ thread, option }: { thread: string; option: string }) => {
+      session.used(thread, option, false);
+      return { ok: true };
+    },
+    "thread:skip-option": (r: { thread: string; option: string; skip: boolean }) => {
+      session.skipped(r.thread, r.option, r.skip);
+      return { ok: true };
+    },
+    "thread:explore-option": (r: {
+      thread: string;
+      option: string;
+      ask?: string;
+      options?: { id: string; value: string }[];
+    }) => {
+      const made = session.explore(r.thread, r.option, r.ask?.trim() || null, r.options);
+      return typeof made === "string"
+        ? { kind: "refused", reason: made }
+        : { kind: "started", thread: made };
+    },
+    "thread:option": ({ thread, id, value }: { thread: string; id: string; value: string }) => {
+      session.pick(thread, id, value);
+      return {};
+    },
+    "thread:agent": ({ thread, agent }: { thread: string; agent: string }) => {
+      session.threadAgent(thread, agent);
+      return {};
+    },
+    "thread:permission": ({ request, option }: { request: string; option: string | null }) => {
+      session.answer(request, option);
+      return {};
+    },
+    // What the Mac keeps on disk, which the web map has none of: answered as nothing, and hidden.
+    "thread:recent": () => ({ threads: [] }),
+    "thread:session-info": () => ({ text: "" }),
+    "thread:undo-all": () => ({ kind: "failed", reason: "The web map can't do that." }),
+    "thread:undo-created": () => ({ ok: false }),
+    "thread:page-back": () => ({ ok: false }),
+    "thread:auto-undo": () => ({ ok: false }),
+    "thread:auto-used": () => ({ ok: false }),
+    "thread:auto-taken-back": () => ({ ok: false }),
+    "thread:lands": () => ({ lands: [] }),
+    "findings:list": () => ({ findings: [] }),
+    "finding:decide": () => ({ ok: false }),
+    "decision:revise": () => ({ ok: false }),
+    "inputs:list": () => ({ inputs: [] }),
+    "inputs:remove": () => ({ ok: false }),
+    "inputs:pick-files": () => ({ files: [] }),
+    "inputs:paste-image": () => failed,
+    "inputs:picture": () => failed,
+    "links:of": () => ({ out: [], into: [] }),
+    "history:list": () => ({ entries: [] }),
     // The agent's edits land, or wait as options: nothing previews.
     "preview:list": () => ({ previews: [] }),
-    "features:get": () => ({ links: true, history: false, actions: true }),
-    "agents:list": () => ({
-      agents: [
-        {
-          id: "claude-code",
-          name: readyAgent(session.get().link)?.name ?? "Your agent",
-          on: ready(),
-          ready: ready(),
-          version: null,
-          fix: null,
-          install: null,
-          soon: false,
-        },
-      ],
-    }),
+    "features:get": () => ({ links: false, history: false, actions: true }),
+    // The agents Anur Connect can run on this Mac, each switched on or off there (34.5).
+    "agents:list": () => ({ agents: agentRows(session.get().link) }),
     "settings:get": () => ({
       commitAnur: null,
-      defaultAgent: "claude-code",
+      defaultAgent: defaultAgentOf(session.get().link),
       autoApply: true,
       name: "",
     }),
     "agent:status": () => ({ id: "claude-code", connected: null, reason: null, agent: null }),
-    "agent:options": () => ({ options: [] }),
+    // Each agent's own choices, read once through Anur Connect, as the Mac app reads them (34.5).
+    "agent:options": ({ agent }: { agent: string }) => {
+      session.readChoices(agent);
+      return { options: session.newChoices(agent) };
+    },
+    "agent:options-with": async ({
+      agent,
+      picks,
+    }: {
+      agent: string;
+      picks: { id: string; value: string }[];
+    }) => ({ options: await session.choicesWith(agent, picks) }),
     "agent:auth": () => ({
       agent: "claude-code",
       auth: { state: "authenticated", account: null, methods: [] },
       signIn: null,
     }),
-    "clipboard:write": async ({ text }: { text: string }) => {
-      await navigator.clipboard.writeText(text);
+    "clipboard:write": async ({ text, html }: { text: string; html?: string }) => {
+      // With html, a rich copy too, as the Mac app's: it pastes into Docs or Notion as written.
+      if (html === undefined) await navigator.clipboard.writeText(text);
+      else
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/plain": new Blob([text], { type: "text/plain" }),
+            "text/html": new Blob([html], { type: "text/html" }),
+          }),
+        ]);
       return { ok: true };
     },
+    "clipboard:write-image": async ({ dataUrl }: { dataUrl: string }) => {
+      const png = await (await fetch(dataUrl)).blob();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      return { ok: true };
+    },
+    // The browser's own print, in a frame nobody sees: Save as PDF is in its dialog.
+    "doc:export-pdf": ({ html }: { name: string; html: string }) =>
+      printPage(html)
+        ? { kind: "saved" as const, path: "" }
+        : { kind: "failed" as const, reason: "The browser didn't open its print dialog." },
     "clipboard:read-text": async () => ({
       text: await navigator.clipboard.readText().catch(() => ""),
     }),
     "link:open-external": ({ url }: { url: string }) => ({ ok: openLink(url) }),
-    "image:read": () => failed,
-    "image:save": () => failed,
+    // A copied picture (36.4): the first image on the clipboard, when there's no text with it.
+    "clipboard:read-image": async () => {
+      const items = await navigator.clipboard.read().catch(() => []);
+      if (items.some((i) => i.types.includes("text/plain"))) return { kind: "none" as const };
+      for (const i of items) {
+        const type = i.types.find((t) => t.startsWith("image/"));
+        if (!type) continue;
+        const blob = await i.getType(type);
+        return { kind: "image" as const, type, data: await toBase64(blob) };
+      }
+      return { kind: "none" as const };
+    },
+    // Pictures live in this browser with the map (36.4), found by name as Obsidian finds them.
+    "image:read": ({ target }: { target: string }) => {
+      const url = session.store.picture(target);
+      return url ? { kind: "image" as const, path: target, dataUrl: url } : failed;
+    },
+    "image:save": ({ name, type, data }: { name: string; type: string; data: string }) => ({
+      kind: "saved" as const,
+      path: "",
+      name: session.store.keepPicture(name, type, data),
+    }),
     "drawing:read": () => failed,
     "drawing:create": () => failed,
     "menu:popup": ({ items }: { items: MenuEntry[] }) => popupMenu(items),
@@ -117,7 +283,7 @@ export function installBridge(
     "report:prepare": () => ({
       screenshot: null,
       log: recentLog(),
-      threads: JSON.stringify({ threads: session.store.threads() }, null, 1),
+      threads: JSON.stringify({ threads: session.views() }, null, 1),
       about: {
         app: `Anur web ${typeof __ANUR_WEB_VERSION__ === "string" ? __ANUR_WEB_VERSION__ : "local"}`,
         browser: navigator.userAgent,
@@ -164,31 +330,61 @@ export function installBridge(
     pathOf: () => "",
   };
   window.anur = bridge as unknown as AnurBridge;
+  // ⌘Z or ⇧⌘Z on an option kept from a chat: the chat shows it kept or not, as on the Mac.
+  listenForChatSteps();
 
   const emit = (event: string, payload: object) => {
     for (const listen of listeners.get(event) ?? []) listen(payload as never);
   };
-  // The first question looks again when the agent comes or goes, and the map
-  // when what it draws of a thread changes, which isn't every streamed word.
+  // The agent coming or going, each thread that changed as a whole view, and each
+  // permission prompt as it comes: as main tells the Mac's window.
   let was = ready();
-  const drawnOf = () =>
-    JSON.stringify(session.store.threads().map((t) => ({ ...t, lastAt: null, lastReply: null })));
-  let drawn = drawnOf();
-  let threadsWere = session.get().threads;
-  let turnsWere = session.get().turns;
+  const sent = new Map<string, string>();
+  for (const v of session.views()) sent.set(v.id, JSON.stringify(v));
+  let promptsWere = session.get().prompts;
+  const choicesWere = new Map<string, string>();
+  let rowsWere = JSON.stringify(agentRows(session.get().link));
   session.subscribe(() => {
-    if (was !== ready()) {
+    // The agents and which are on, as Connect says: the chat's agent menu follows (34.5).
+    const rows = JSON.stringify(agentRows(session.get().link));
+    if (was !== ready() || rows !== rowsWere) {
       was = ready();
+      rowsWere = rows;
       emit("agents:changed", {});
     }
-    const { threads, turns } = session.get();
-    if (threads === threadsWere && turns === turnsWere) return;
-    threadsWere = threads;
-    turnsWere = turns;
-    const now = drawnOf();
-    if (now === drawn) return;
-    drawn = now;
-    emit("thread:event", { kind: "thread", path: FILE });
+    // Each agent's own choices once Anur Connect reads them; from an older one, Claude Code's.
+    const link = session.get().link;
+    const agents = link.kind === "on" ? link.agents.map((a) => a.id) : ["claude-code"];
+    // Read as soon as Connect can: a chat that asked while connecting asked too early.
+    if (link.kind === "on" && link.probes)
+      for (const row of agentRows(link)) if (row.ready) session.readChoices(row.id);
+    for (const agent of agents) {
+      const options = session.newChoices(agent);
+      const now = JSON.stringify(options);
+      if (choicesWere.get(agent) === now) continue;
+      choicesWere.set(agent, now);
+      if (isAgentId(agent)) emit("agent:options", { agent, options });
+    }
+    const views = session.views();
+    for (const v of views) {
+      const now = JSON.stringify(v);
+      if (sent.get(v.id) === now) continue;
+      sent.set(v.id, now);
+      emit("thread:event", { kind: "thread", path: FILE, thread: v });
+    }
+    for (const id of sent.keys())
+      if (!views.some((v) => v.id === id)) {
+        sent.delete(id);
+        window.dispatchEvent(new CustomEvent("anur:thread-deleted", { detail: { thread: id } }));
+      }
+    const { prompts } = session.get();
+    if (prompts === promptsWere) return;
+    for (const p of prompts)
+      if (!promptsWere.includes(p)) {
+        const { input: _input, turn: _turn, ...event } = p;
+        emit("thread:event", event);
+      }
+    promptsWere = prompts;
   });
 }
 

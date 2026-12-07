@@ -62,6 +62,56 @@ describe("the Claude Code adapter", () => {
       "Read(//c/Users/ana/Vault/.anur/**)",
     );
   });
+
+  it("limits a session to the tools it's given, and leaves them all otherwise", () => {
+    const adapter = claudeCode({
+      node: "/x/node",
+      adapter: "/x/adapter.js",
+      adapterVersion: "0.0.0",
+      nodeEnv: {},
+      locate: () => Promise.resolve({ claude: "/x/claude", version: "2.1.0", path: "/usr/bin" }),
+    });
+    const guard = {
+      hook: { command: "/usr/bin/env", args: [] },
+      config: "/x/c.json",
+      anurDir: "/v/.anur",
+      copies: "/x/copies",
+    };
+    const options = (tools?: readonly string[] | null) =>
+      (adapter.sessionMeta(guard, tools) as { claudeCode: { options: Record<string, unknown> } })
+        .claudeCode.options;
+    expect(options(["Read", "Edit"]).tools).toEqual(["Read", "Edit"]);
+    expect(options(null)).not.toHaveProperty("tools");
+    expect(options()).not.toHaveProperty("tools");
+  });
+
+  it("appends a session's system prompt and lets its own tools run without asking (34.11)", () => {
+    const adapter = claudeCode({
+      node: "/x/node",
+      adapter: "/x/adapter.js",
+      adapterVersion: "0.0.0",
+      nodeEnv: {},
+      locate: () => Promise.resolve({ claude: "/x/claude", version: "2.1.0", path: "/usr/bin" }),
+    });
+    const guard = {
+      hook: { command: "/usr/bin/env", args: [] },
+      config: "/x/c.json",
+      anurDir: "/v/.anur",
+      copies: "/x/copies",
+    };
+    const meta = adapter.sessionMeta(guard, null, {
+      system: "You are working on a map.",
+      allow: ["mcp__map__read_map"],
+    }) as {
+      systemPrompt?: unknown;
+      claudeCode: { options: { settings: { permissions: Record<string, unknown> } } };
+    };
+    expect(meta.systemPrompt).toEqual({ append: "You are working on a map." });
+    expect(meta.claudeCode.options.settings.permissions.allow).toEqual(["mcp__map__read_map"]);
+    const plain = adapter.sessionMeta(guard, null) as typeof meta;
+    expect(plain).not.toHaveProperty("systemPrompt");
+    expect(plain.claudeCode.options.settings.permissions).not.toHaveProperty("allow");
+  });
 });
 
 describe("the Kiro adapter", () => {

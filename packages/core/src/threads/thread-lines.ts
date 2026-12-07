@@ -37,6 +37,10 @@ export const ThreadStartLine = LineEnvelope.extend({
     .object({ thread: ThreadId, option: z.string().min(1) })
     .nullable()
     .optional(),
+  /** A /plan thread (smart map 31.7): the options it offers are tasks, kept with ◌. */
+  plans: z.boolean().optional(),
+  /** Asked from the map, as /deeper (smart map 31.5): named as asked, which the agent never renames. */
+  asks: z.boolean().optional(),
   /**
    * Where its agent runs, as a path from the opened folder: the doc's home,
    * such as a repo (18.15.6); absent for the opened folder itself.
@@ -127,6 +131,8 @@ export const OptionsLine = LineEnvelope.extend({
         text: z.string(),
         /** One line: what sets this option apart, shown on its map box. */
         why: z.string().optional(),
+        /** A task, not an idea: faint with ◌ and its tool, kept as a task (31.12). */
+        task: z.boolean().optional(),
       }),
     )
     .min(1),
@@ -200,6 +206,8 @@ export const AddedInputLine = LineEnvelope.extend({
   hash: SnapshotHash.nullable(),
   /** A link is text from the web: untrusted. */
   trust: z.enum(["trusted", "untrusted"]),
+  /** Kept on the device it was attached on, never in the folder: a past chat (R-D35BYR). */
+  local: z.boolean().optional(),
 });
 
 /** A person removed an input: it no longer reaches new threads (4.4). */
@@ -327,6 +335,19 @@ export const CheckLine = LineEnvelope.extend({
   corrected: z.boolean(),
 });
 
+/**
+ * How an Execute ended, as its agent reported it (smart map 31.6, 31.16): what
+ * the box's status says. `send` names what is ready to go out and waits for the
+ * person's Send, such as "the Gmail draft to Arjun".
+ */
+export const RunOutcomeLine = LineEnvelope.extend({
+  kind: z.literal("run-outcome"),
+  turn: z.string().min(1),
+  outcome: z.enum(["done", "partial", "needs_you", "nothing", "blocked"]),
+  note: z.string(),
+  send: z.string().nullable(),
+});
+
 /** A doc an agent made (15.6): kept in the folder; `undo` restores while the app runs. */
 export const CreatedLine = LineEnvelope.extend({
   kind: z.literal("created"),
@@ -408,6 +429,7 @@ export const KnownThreadLine = z.discriminatedUnion("kind", [
   AutoUndoneLine,
   RenamedLine,
   CheckLine,
+  RunOutcomeLine,
   CreatedLine,
   PageGoneLine,
   PageBackLine,
@@ -439,6 +461,7 @@ const KNOWN_KINDS = new Set([
   "auto-undone",
   "renamed",
   "check",
+  "run-outcome",
   "created",
   "page-gone",
   "page-back",
@@ -451,7 +474,7 @@ const KNOWN_KINDS = new Set([
 /** A kind added by a later version of format 1; kept as written. */
 export const OtherThreadLine = LineEnvelope.extend({ kind: z.string() })
   .loose()
-  .refine((l) => !KNOWN_KINDS.has(l.kind), { message: "a known kind must match its own schema" });
+  .refine((l) => !KNOWN_KINDS.has(l.kind), { error: "a known kind must match its own schema" });
 export type OtherThreadLine = z.infer<typeof OtherThreadLine>;
 
 export const ThreadLine = z.union([KnownThreadLine, OtherThreadLine]);

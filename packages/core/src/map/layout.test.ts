@@ -14,6 +14,33 @@ describe("boxSize", () => {
 });
 
 describe("the mind map", () => {
+  it("keeps plain boxes 8 apart, and a branch with children 20 from its neighbours", () => {
+    // Right side only: one section, so the title's children all sit on one side.
+    const placed = mindLayout([
+      box("t", null),
+      box("s", "t"),
+      box("a", "s"),
+      box("b", "s"),
+      box("c", "s"),
+      box("c1", "c"),
+      box("c2", "c"),
+      box("d", "s"),
+    ]);
+    const edge = (id: string, end: "top" | "bottom") => {
+      const p = placed.get(id);
+      if (!p) throw new Error(id);
+      return end === "top" ? p.y - p.h / 2 : p.y + p.h / 2;
+    };
+    const span = (id: string) => {
+      const kids = ["c1", "c2"].map((k) => placed.get(k));
+      return id === "c" ? Math.min(...kids.map((k) => (k ? k.y - k.h / 2 : 0))) : edge(id, "top");
+    };
+    // a and b: two plain boxes.
+    expect(edge("b", "top") - edge("a", "bottom")).toBe(8);
+    // b and c: c is a branch, so its children's column starts 20 below b.
+    expect(span("c") - edge("b", "bottom")).toBe(20);
+  });
+
   it("puts the title in the middle and splits its sections right and left", () => {
     const placed = mindLayout([
       box("t", null),
@@ -31,6 +58,28 @@ describe("the mind map", () => {
     expect(placed.get("d")?.y ?? 0).toBeLessThan(placed.get("c")?.y ?? 0);
     expect(placed.get("a1")?.x ?? 0).toBeGreaterThan(placed.get("a")?.x ?? 0);
     expect(placed.get("a1")?.y).toBe(placed.get("a")?.y);
+  });
+
+  it("puts one of two sections on each side, even when the first is the smaller (Duy's sprint map)", () => {
+    // Before, the right took sections until it held half the height: a small
+    // first section left room, so the second went right too and the left was empty.
+    const placed = mindLayout([
+      box("t", null),
+      box("a", "t"),
+      ...["a1", "a2"].map((id) => box(id, "a")),
+      box("b", "t"),
+      ...["b1", "b2", "b3"].map((id) => box(id, "b")),
+    ]);
+    expect(["a", "b"].map((id) => placed.get(id)?.side)).toEqual([1, -1]);
+  });
+
+  it("cuts the page where the two sides' heights come closest", () => {
+    // Heights 40, 40, 200: the big one alone on the left, not two right and none left.
+    const placed = mindLayout([box("t", null), box("a", "t"), box("b", "t"), box("c", "t", 200)]);
+    expect(["a", "b", "c"].map((id) => placed.get(id)?.side)).toEqual([1, 1, -1]);
+    // Heights 200, 40, 40: the big one alone on the right.
+    const flipped = mindLayout([box("t", null), box("a", "t", 200), box("b", "t"), box("c", "t")]);
+    expect(["a", "b", "c"].map((id) => flipped.get(id)?.side)).toEqual([1, -1, -1]);
   });
 
   it("keeps a lone section on the right", () => {

@@ -7,12 +7,12 @@ import { useFeatures } from "../features.ts";
 import { FEATURES } from "../../../shared/features.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { CloseIcon } from "./Icons.tsx";
+import { Switch } from "./Switch.tsx";
 import { type ThemePref, applyTheme, loadTheme, saveTheme } from "./theme-pref.ts";
 import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font-pref.ts";
 import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
-import { type MapStyle, loadMapStyle, saveMapStyle } from "./map-style-pref.ts";
 import { loadStyleTab, saveStyleTab } from "./style-tab-pref.ts";
-import { type MapBackground, loadMapBackground, saveMapBackground } from "./map-background-pref.ts";
+import { loadDevMode, saveDevMode } from "./dev-mode-pref.ts";
 import { openConnect } from "./ConnectWindow.tsx";
 
 /**
@@ -39,32 +39,6 @@ type MainSettings = {
   shareUsage: boolean;
   name: string;
 };
-
-function Switch({
-  on,
-  label,
-  disabled,
-  onChange,
-}: {
-  on: boolean;
-  label: string;
-  disabled?: boolean;
-  onChange?: (on: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      className="switch"
-      disabled={disabled}
-      onClick={() => onChange?.(!on)}
-    >
-      <span className="switch-knob" />
-    </button>
-  );
-}
 
 function Row({
   title,
@@ -184,9 +158,9 @@ function AgentRows({
   );
 }
 
-/** Where updates stand, with Check now, Download or Restart, and the automatic switch. */
+/** Where updates stand, with Check now, Download or Restart; updates are always automatic. */
 function UpdateRows() {
-  const [s, setS] = useState<{ state: UpdateState; version: string; auto: boolean } | null>(null);
+  const [s, setS] = useState<{ state: UpdateState; version: string } | null>(null);
   useEffect(() => {
     void anur.call("update:status", {}).then(setS);
     return anur.on("app:update-state", (state) => {
@@ -194,8 +168,7 @@ function UpdateRows() {
     });
   }, []);
   if (!s) return null;
-  const { state, version, auto } = s;
-  const off = state.kind === "off";
+  const { state, version } = s;
   const at = (iso: string) =>
     new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const detail =
@@ -227,30 +200,13 @@ function UpdateRows() {
           ? { label: "Restart", run: () => void anur.call("update:restart", {}) }
           : null;
   return (
-    <>
-      <Row title="Updates" detail={detail}>
-        {action ? (
-          <button type="button" className="settings-button" onClick={action.run}>
-            {action.label}
-          </button>
-        ) : null}
-      </Row>
-      <Row
-        title="Install updates automatically"
-        detail="New versions download in the background and install when you quit or restart. Off, Anur only tells you one is available."
-      >
-        <Switch
-          on={auto}
-          label="Install updates automatically"
-          disabled={off}
-          onChange={(on) => {
-            void anur.call("update:set-auto", { auto: on }).then((r) => {
-              setS((old) => (old ? { ...old, auto: r.auto } : old));
-            });
-          }}
-        />
-      </Row>
-    </>
+    <Row title="Updates" detail={detail}>
+      {action ? (
+        <button type="button" className="settings-button" onClick={action.run}>
+          {action.label}
+        </button>
+      ) : null}
+    </Row>
   );
 }
 
@@ -500,6 +456,7 @@ function Market({ folder }: { folder: FolderState | null }) {
       {tab === "browse" ? (
         <>
           <input
+            autoComplete="off"
             className="settings-input market-search"
             placeholder="Search plugins…"
             value={query}
@@ -557,20 +514,6 @@ function Market({ folder }: { folder: FolderState | null }) {
               onNote={setNote}
             />
           ))}
-          {data && data.installed.length > 0 ? (
-            <Row
-              title="Update plugins by themselves"
-              detail="New versions install in the background, checked against Anur's signature. On by default."
-            >
-              <Switch
-                on={data.autoUpdate}
-                label="Update plugins by themselves"
-                onChange={(on) => {
-                  void anur.call("market:set", { autoUpdate: on }).then(reload);
-                }}
-              />
-            </Row>
-          ) : null}
         </>
       )}
       {note ? <p className="settings-row-detail">{note}</p> : null}
@@ -686,6 +629,7 @@ function InstalledPlugin({
             ) : (
               <Row key={x.key} title={x.label} detail={x.detail ?? ""}>
                 <input
+                  autoComplete="off"
                   className="settings-input"
                   value={String(values[x.key] ?? "")}
                   onChange={(e) => {
@@ -784,11 +728,8 @@ export function Settings({
     });
   };
   const [pageFont, setPageFont] = useState<PageFont>(() => loadPageFont(window.localStorage));
-  const [mapStyle, setMapStyle] = useState<MapStyle>(() => loadMapStyle(window.localStorage));
   const [styleTab, setStyleTab] = useState(() => loadStyleTab(window.localStorage));
-  const [mapBackground, setMapBackground] = useState<MapBackground>(() =>
-    loadMapBackground(window.localStorage),
-  );
+  const [devMode, setDevMode] = useState(() => loadDevMode(window.localStorage));
   const [docView, setDocView] = useState<DocView>(() =>
     loadDocView(window.localStorage, folder?.path ?? null),
   );
@@ -842,6 +783,7 @@ export function Settings({
               detail="Shown on chats you start, to others who open a shared folder. Empty uses git's name, else your Mac account's."
             >
               <input
+                autoComplete="off"
                 key={main?.name ?? ""}
                 className="settings-input"
                 aria-label="Your name"
@@ -905,6 +847,19 @@ export function Settings({
                 }}
               />
             </Row>
+            <Row
+              title="Dev mode"
+              detail="Adds a button at the top of each chat that copies its session info, to paste into your agent when something goes wrong."
+            >
+              <Switch
+                on={devMode}
+                label="Dev mode"
+                onChange={(on) => {
+                  setDevMode(on);
+                  saveDevMode(window.localStorage, on);
+                }}
+              />
+            </Row>
           </>
         );
       case "storage":
@@ -958,52 +913,8 @@ export function Settings({
               </div>
             </Row>
             <Row
-              title="Map style"
-              detail="How the map draws its boxes and lines: clean, or hand-drawn as Excalidraw draws."
-            >
-              <div className="segmented" role="radiogroup" aria-label="Map style">
-                {(["clean", "hand"] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    role="radio"
-                    aria-checked={mapStyle === m}
-                    className="segmented-option"
-                    onClick={() => {
-                      setMapStyle(m);
-                      saveMapStyle(window.localStorage, m);
-                    }}
-                  >
-                    {m === "clean" ? "Clean" : "Hand-drawn"}
-                  </button>
-                ))}
-              </div>
-            </Row>
-            <Row
-              title="Map background"
-              detail="Behind the map's boxes: dots that move with it, or none."
-            >
-              <div className="segmented" role="radiogroup" aria-label="Map background">
-                {(["dots", "none"] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    role="radio"
-                    aria-checked={mapBackground === m}
-                    className="segmented-option"
-                    onClick={() => {
-                      setMapBackground(m);
-                      saveMapBackground(window.localStorage, m);
-                    }}
-                  >
-                    {m === "dots" ? "Dots" : "None"}
-                  </button>
-                ))}
-              </div>
-            </Row>
-            <Row
               title="Style tab"
-              detail="Beside Claude in the panel on the map: a box's person, status and priority, for one box or several picked together."
+              detail="Beside the agent's tab in the panel on the map: a box's person, status and priority, for one box or several picked together."
             >
               <Switch
                 on={styleTab}

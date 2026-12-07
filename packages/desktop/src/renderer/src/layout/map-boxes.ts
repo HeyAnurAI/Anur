@@ -8,29 +8,55 @@ import {
   mindLayout,
   resolveWiki,
   samePath,
+  webLinks,
   withoutHeading,
   type MapNode,
   type SectionTree,
+  dueLabel,
 } from "@anur/core";
+import { workingOnMap } from "./working.ts";
 import type { PreviewView, ThreadView } from "../../../shared/ipc-contract.ts";
+
 import type { BoxStatus } from "./box-status.ts";
+import { checkState } from "./check-state.ts";
+import { checkFixes, sourceLabel, type CheckFix } from "./check-fixes.ts";
+import { taskService } from "../icons/services/index.tsx";
 import { changeSummary } from "./change-summary.ts";
 import { offsetsOf } from "./map-moves.ts";
 import { lineY } from "./map-lines.ts";
 import { sidesSeen, withNames } from "./map-sides.ts";
-import { actionWaits } from "../regions/action-waits.ts";
 import type { Marks } from "./marks.tsx";
+import { PICTURE, PICTURE_ROOM, picturesIn } from "./box-picture.ts";
+
+/** Who set an option aside, and when, for its fold's card (31.2): "Dropped by you, 3 Dec". */
+export function foldNote(
+  how: "dropped" | "passed",
+  d: { at: string; by: string | null } | undefined,
+  kept: string | null = null,
+): string {
+  const what = how === "dropped" ? "Dropped" : kept ? `Not picked: “${kept}” kept` : "Not picked";
+  if (!d) return what;
+  const when = new Date(d.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return `${what}, by ${d.by ?? "you"}, ${when}`;
+}
 
 export type Pos = { x: number; y: number };
 export type Box = {
   id: string;
-  kind: "section" | "thread" | "option" | "edit" | "link" | "action";
+  kind: "section" | "thread" | "option" | "edit" | "link";
   /** A link from this section to another doc's section (8.6). */
   link?: { doc: string | null; heading: string | null; written: string };
   index: number;
   thread?: ThreadView;
+  /** One of a check's fixes, waiting (31.9): the change it makes and its source. */
+  fix?: CheckFix;
   /** An option a thread offered for this section, not picked yet. */
-  option?: { id: string; title: string; text: string };
+  option?: {
+    id: string;
+    title: string;
+    text: string;
+    task?: boolean | undefined;
+  };
   /** The person is exploring this option before picking. */
   explored?: boolean;
   /** The agent is working on this option now. */
@@ -41,24 +67,6 @@ export type Box = {
   several?: boolean;
   /** A part the person skipped, shown when its fold is open. */
   skipped?: boolean;
-  /**
-   * An action (Mock 10): a Build or Check thread, or one a thread proposed
-   * and hasn't run. Its state, a few words, and the thread behind it.
-   */
-  act?: {
-    state: ActionState;
-    tag: "BUILD" | "CHECK";
-    detail: string;
-    ask: { request: string; option: string } | null;
-    /** For a planned one: the thread that proposed it, and its ID. */
-    proposal?: { thread: string; action: string };
-    /** For a planned one: what it will do, shown on hover. */
-    what?: string;
-    /** For a planned one that can't run yet: why (30.26). */
-    waits?: string | null;
-  };
-  /** A step's place in its section's plan, from 1. */
-  step?: number;
   /** A section's latest Execute or Fact-check, shown as one mark on its box. */
   run?: {
     state: ActionState;
@@ -69,20 +77,38 @@ export type Box = {
   };
   /** For a section: threads with nothing drawn off them yet, shown as a 💬 count. */
   chats?: ThreadView[];
+  /**
+   * For a section: a chat on it is working, as /plan or /deeper does. Its spinner
+   * stays in the box from the first word to the last, as the chat's parts arrive.
+   */
+  working?: boolean;
+  /** For a thread's label: it's working and hangs off another chat, so the spinner is its own. */
+  spins?: boolean;
   /** For a label naming one of a thread's choices: that choice's heading, shown instead of the thread's title. */
   label?: string;
   /** The chip folding a made choice's other options, and whether it's open. */
-  fold?: { open: boolean; count: number };
+  fold?: {
+    open: boolean;
+    count: number;
+    /** What's folded, for its hover card (31.2): each one's name, why, and who set it aside when. */
+    items?: { title: string; why: string | null; note: string }[];
+  };
   /** The box's second line: what's under it, or what sets it apart. */
   sub?: string;
   /** What happened on a section's box, from its threads (mock 9). */
   status?: BoxStatus | null;
   /** A section's links to other docs (8.6), shown as one badge with a list. */
   outLinks?: { doc: string | null; heading: string | null; label: string }[];
+  /** Links to outside addresses in a section's own text, shown as one mark with a card on hover. */
+  webLinks?: { label: string; url: string }[];
   /** Moved off the layout by a drag: its lines go back to curves. */
   shifted?: boolean;
   /** A heading below the first level: text on its line, not a box. */
   textual?: boolean;
+  /** The first image its own text embeds (36.4): a thumbnail under its name. */
+  picture?: string;
+  /** Every image its own text embeds, the first among them: the rest show as "+2" on it. */
+  pictures?: string[];
   /** A section with something under it: folded or not, and how many sit right under it. */
   branch?: { folded: boolean; hidden: number };
   /** A heading's status and its owner (map marks). */
@@ -134,8 +160,16 @@ let labelProbe: HTMLSpanElement | null = null;
  */
 export const OWNER_ROOM = 22 + 8;
 export const STATUS_ROOM = 16 + 8;
+/** A spinner before a chat's label while it works, with the gap after it. */
+const SPIN_ROOM = 14 + 6;
+/** Room for a task's tool icon after its name (31.3). */
+const TOOL_ROOM = 13 + 6 + 8 + 6;
 /** A priority flag, left of a heading's name with its owner and status, with the head's 8px gap. */
 export const LOOK_ROOM = 16 + 8;
+/** A due date after a heading's name (35.4): its label at the chip's 10.5px, its padding and the gap. */
+export const dueRoom = (label: string) => Math.ceil(label.length * 6.4) + 10 + 8;
+/** A box's link mark, right of its name, with the head's 8px gap. */
+export const LINK_ROOM = 16 + 8;
 /** A section box's name as drawn: measured in the app's font, else about 7.4px a letter. */
 const nameWidth = (heading: string, title: boolean) => {
   const guess = Math.round(heading.length * (title ? 8.8 : 7.4));
@@ -177,6 +211,9 @@ export const TEXT_H = 26;
 /** Where a text heading's line meets it, down from its centre: its underline, as `lineY` has it. */
 const TEXT_LINE = lineY({ x: 0, y: 0, w: 0, h: TEXT_H, textual: true });
 /** A text heading's width: its name at 13px medium, and its links badge. */
+/** A check fix's widest (31.9): a long correction ends in "…", its whole text on hover. */
+const FIX_MAX = 380;
+
 export const textWidth = (heading: string, links: number) => {
   const badge = links > 0 ? 52 : 0;
   if (typeof document === "undefined") return Math.round(heading.length * 7.2 + 8 + badge);
@@ -194,7 +231,10 @@ export type ActionState = "planned" | "running" | "needs" | "done" | "failed" | 
  * status instead; only a run waiting on the person shows beside it. A finished
  * Fact-check doesn't: what it found is in its chat (Harshit, 2026-11-25).
  */
-export const runMark = (run: Box["run"]) => !!run && run.state === "needs";
+/** A run that wants the person: one waiting on them, or a check with problems still open (31.9). */
+export const runMark = (run: Box["run"]) =>
+  !!run &&
+  (run.state === "needs" || (run.purpose === "check" && run.state === "done" && run.issues > 0));
 
 /** A line of Markdown as plain words, for a box's second line. */
 export const plainLine = (text: string) =>
@@ -273,6 +313,11 @@ export function mapBoxes({
 }: MapInput): Box[] {
   const nodes: MapNode[] = [];
   const info = new Map<string, Omit<Box, "x" | "y" | "w" | "h" | "side">>();
+  /** The sections a chat is working on, spinning in their box. */
+  const workingOn = new Set<string>();
+  let read: string | null = null;
+  /** The doc's text, read once however many sections ask. */
+  const text = () => (read ??= docText());
   for (const s of tree.sections) {
     const id = idOf(s.index);
     const heading = s.path.at(-1) ?? "";
@@ -298,49 +343,20 @@ export function mapBoxes({
       const source = here.find((x) => x.id === from);
       return source ? 1 + depth(source, new Set([...seen, t.id])) : 0;
     };
-    // Steps a thread proposed for this section, numbered, each its own box: Execute
-    // on one runs it, Execute on the section runs them in order.
-    const stepRuns = new Set<string>();
-    let step = 0;
-    // Numbered in the order they were proposed: the oldest thread's first.
-    const byAge = [...threads].sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
-    for (const t of byAge)
-      for (const it of t.items) {
-        if (it.kind !== "proposed-action") continue;
-        const on = it.path ?? t.path;
-        if (!on || !samePath(on, s.path)) continue;
-        if (it.run) stepRuns.add(it.run);
-        if (it.skipped) continue;
-        step += 1;
-        const ran = it.run ? threads.find((x) => x.id === it.run) : undefined;
-        const aid = `a:${it.id}`;
-        nodes.push({ id: aid, parent: id, w: 150, h: TEXT_H });
-        info.set(aid, {
-          id: aid,
-          kind: "action",
-          index: s.index,
-          thread: ran ?? t,
-          step,
-          heading: it.title,
-          parent: id,
-          act: {
-            // Run but its thread not loaded yet: under way.
-            state: ran?.action?.state ?? (it.run ? "running" : "planned"),
-            tag: "BUILD",
-            detail: ran?.action?.detail ?? it.what,
-            ask: ran?.action?.ask ?? null,
-            proposal: { thread: t.id, action: it.id },
-            what: it.what,
-            waits: it.run ? null : actionWaits(threads, t, it.id),
-          },
-        });
-      }
     // The section's own Execute and Fact-check: the latest shows as one mark on its box.
     let run: ThreadView | undefined;
+    /** A chat hung off another chat on this section: its label, not the box, says it's working. */
+    const offChat = (t: ThreadView) =>
+      !!t.branchedFrom?.thread && onSection.has(t.branchedFrom.thread);
+    // Any chat at work on it spins the box, a Check or Execute too: its mark shows only
+    // once it waits on the person. An explore spins on its option instead.
+    // Working until its result lands, never until its closing reply ends (working.ts).
+    if (here.some((t) => workingOnMap(t) && !t.explores && !offChat(t))) workingOn.add(id);
     for (const t of [...here].sort((a, b) => depth(a) - depth(b))) {
       const tid = `t:${t.id}`;
       if (t.purpose && t.action) {
-        if (!stepRuns.has(t.id)) run = t;
+        // The newest run is the box's mark: an older check must not speak for a newer one (31.9).
+        if (!run || (t.startedAt ?? "") >= (run.startedAt ?? "")) run = t;
         continue;
       }
       const from = t.branchedFrom?.thread;
@@ -351,7 +367,9 @@ export function mapBoxes({
           ? `t:${from}`
           : id;
       // A thread is a label on the line to its choices; one with none is counted on its section below.
-      nodes.push({ id: tid, parent, w: labelWidth(t.title), h: 36 });
+      // Working: a spinner before its name takes room too.
+      const spins = workingOnMap(t) && parent !== id && !t.explores;
+      nodes.push({ id: tid, parent, w: labelWidth(t.title) + (spins ? SPIN_ROOM : 0), h: 36 });
       info.set(tid, {
         id: tid,
         kind: "thread",
@@ -359,6 +377,7 @@ export function mapBoxes({
         thread: t,
         heading: t.title,
         parent,
+        ...(spins ? { spins } : {}),
       });
     }
     // Links to other docs' sections (8.6): one badge on the section, with the list on a click.
@@ -383,6 +402,17 @@ export function mapBoxes({
       });
     }
     const own = info.get(id);
+    // Links to outside addresses in its own text: one mark beside its name.
+    const web = webLinks(text().slice(s.headingRange?.to ?? s.ownRange.from, s.ownRange.to)).map(
+      (l) => ({ label: l.label, url: l.url }),
+    );
+    if (own && web.length > 0) own.webLinks = web;
+    // Its picture (36.4): the first image its own text embeds.
+    const pictures = picturesIn(text().slice(s.headingRange?.to ?? s.ownRange.from, s.ownRange.to));
+    if (own && pictures[0]) {
+      own.picture = pictures[0];
+      own.pictures = pictures;
+    }
     if (own && outLinks.length > 0) {
       own.outLinks = outLinks;
       // Room for the badge beside the name.
@@ -393,9 +423,10 @@ export function mapBoxes({
     if (run?.action && run.purpose) {
       const own = info.get(id);
       if (own) {
+        // Still open, against the box's text now: a fix that landed, or a line fixed by hand, closes one (31.9).
         const issues =
-          run.items.findLast((x) => x.kind === "check")?.claims.filter((c) => c.verdict !== "holds")
-            .length ?? 0;
+          checkState(run, text().slice(s.headingRange?.to ?? s.ownRange.from, s.ownRange.to))
+            ?.open ?? 0;
         own.run = { state: run.action.state, purpose: run.purpose, thread: run, issues };
       }
     }
@@ -418,7 +449,11 @@ export function mapBoxes({
       };
       const firsts = offers.filter((x) => familyOf(x) === x);
       // A choice asked again replaces the earlier ask: by its heading, or the section's own.
-      const keyOf = (x: Offer) => `${x.several ? "s" : "h"}:${(x.heading ?? "").toLowerCase()}`;
+      // Tasks proposed one by one (31.12) add up: each set is its own, never an ask again.
+      const keyOf = (x: Offer) =>
+        x.options.every((o) => o.task)
+          ? `t:${x.options[0]?.id ?? ""}`
+          : `${x.several ? "s" : "h"}:${(x.heading ?? "").toLowerCase()}`;
       const latest = new Map(firsts.map((f) => [keyOf(f), f] as const));
       const exploredIds = new Set(offers.flatMap((x) => x.explored));
       const optionBox = (
@@ -478,7 +513,13 @@ export function mapBoxes({
           const did = `d:${t.id}:${f.options[0]?.id ?? f.heading ?? t.id}`;
           const at = isRun ? id : tid;
           const label = f.heading ?? null;
-          nodes.push({ id: did, parent: at, w: labelWidth(label ?? t.title), h: 36 });
+          nodes.push({
+            id: did,
+            parent: at,
+            // A choice's name: the chat's spinner is on its box or its own label.
+            w: labelWidth(label ?? t.title),
+            h: 36,
+          });
           info.set(did, {
             id: did,
             kind: "thread",
@@ -510,7 +551,15 @@ export function mapBoxes({
               kind: "option",
               index: s.index,
               thread: t,
-              fold: { open, count: skipped.length },
+              fold: {
+                open,
+                count: skipped.length,
+                items: skipped.map((o) => ({
+                  title: o.title,
+                  why: o.why ?? null,
+                  note: foldNote("dropped", f.decided?.[o.id]),
+                })),
+              },
               sub: open ? "Hide" : "Show",
               heading: label,
               parent: tid,
@@ -545,7 +594,25 @@ export function mapBoxes({
             kind: "option",
             index: s.index,
             thread: t,
-            fold: { open, count: left.length },
+            fold: {
+              open,
+              count: left.length,
+              items: left.map((o) => {
+                const pick = family.find((x) => x.used);
+                const kept = pick?.options.find((p) => p.id === pick.used);
+                return {
+                  title: o.title,
+                  why: o.why ?? null,
+                  note: family.some((x) => x.skipped.includes(o.id))
+                    ? foldNote("dropped", family.find((x) => x.decided?.[o.id])?.decided?.[o.id])
+                    : foldNote(
+                        "passed",
+                        kept ? pick?.decided?.[kept.id] : undefined,
+                        kept?.title ?? null,
+                      ),
+                };
+              }),
+            },
             sub: open ? "Hide" : "Show",
             heading: label,
             parent: tid,
@@ -567,9 +634,39 @@ export function mapBoxes({
           shown.push(
             ...f.options.filter((o) => exploredIds.has(o.id)).map((o) => ({ o, under: null })),
           );
-        const shownIds = new Set(shown.map((x) => x.o.id));
-        for (const { o, under } of shown)
+        // Dropped while still open (31.1): folded under one chip, with their why, still there to keep.
+        const dropped = new Set(family.flatMap((x) => x.skipped));
+        const open = shown.filter((x) => !dropped.has(x.o.id));
+        const shownIds = new Set(open.map((x) => x.o.id));
+        for (const { o, under } of open)
           optionBox(o, under && shownIds.has(under) ? `o:${under}` : tid);
+        const gone = shown.filter((x) => dropped.has(x.o.id)).map((x) => x.o);
+        if (gone.length > 0) {
+          const fid = `f:${f.options[0]?.id ?? t.id}`;
+          const label = `${String(gone.length)} not picked`;
+          const unfoldedNow = unfolded.has(fid);
+          nodes.push({ id: fid, parent: tid, ...boxSize(label, "") });
+          info.set(fid, {
+            id: fid,
+            kind: "option",
+            index: s.index,
+            thread: t,
+            fold: {
+              open: unfoldedNow,
+              count: gone.length,
+              items: gone.map((o) => ({
+                title: o.title,
+                why: o.why ?? null,
+                note: foldNote("dropped", family.find((x) => x.decided?.[o.id])?.decided?.[o.id]),
+              })),
+            },
+            sub: unfoldedNow ? "Hide" : "Show",
+            heading: label,
+            parent: tid,
+          });
+          if (unfoldedNow)
+            for (const o of gone) optionBox(o, fid, { notPicked: true, skipped: true });
+        }
       }
     }
     // An edit a thread proposed to this section: a dashed box until it's used or set aside.
@@ -585,6 +682,26 @@ export function mapBoxes({
       );
       // Under its thread when the thread is on this section; else under the section it edits.
       const under = samePath(t.path, s.path) ? `t:${t.id}` : id;
+      // A check's fix waits as one faint line per change, each kept or dropped (31.9).
+      const claims = t.purpose === "check" ? checkState(t, null)?.claims : undefined;
+      if (claims) {
+        for (const fix of checkFixes(part, claims)) {
+          const fid = `${eid}:${id}:h${String(fix.hunk)}`;
+          const title = fix.now || fix.was;
+          nodes.push({ id: fid, parent: under, ...boxSize(title, "") });
+          info.set(fid, {
+            id: fid,
+            kind: "edit",
+            index: s.index,
+            thread: t,
+            fix,
+            option: { id: eid, title, text: fix.now },
+            heading: "Fix",
+            parent: under,
+          });
+        }
+        continue;
+      }
       nodes.push({
         id: `${eid}:${id}`,
         parent: under,
@@ -720,13 +837,29 @@ export function mapBoxes({
     const i = info.get(n.id);
     const m = i?.kind === "section" && n.parent !== null ? marks[n.id] : undefined;
     const ran = runMark(i?.run);
-    if (!i || ((!m || (!m.status && !m.owner && !m.priority)) && !ran)) return n;
+    const linked = !!i?.webLinks;
+    // A chat on it working, as /plan or /deeper does: a spinner, for the whole run.
+    const working = workingOn.has(n.id);
+    if (
+      !i ||
+      ((!m || (!m.status && !m.owner && !m.priority && !m.due && !m.color)) &&
+        !ran &&
+        !linked &&
+        !working)
+    )
+      return n;
     if (m) i.marks = m;
+    if (working) i.working = true;
     const extra =
+      (linked ? LINK_ROOM : 0) +
       (m?.owner ? OWNER_ROOM : 0) +
       (m?.priority ? LOOK_ROOM : 0) +
+      (m?.due ? dueRoom(dueLabel(m.due)) : 0) +
       (m?.status ? STATUS_ROOM : 0) +
-      (ran ? STATUS_ROOM : 0);
+      // A task's tool, after its name (31.3).
+      (m?.status && i.heading && taskService(i.heading) ? TOOL_ROOM : 0) +
+      (ran ? STATUS_ROOM : 0) +
+      (working ? SPIN_ROOM : 0);
     markW.set(n.id, extra);
     return { ...n, w: n.w + extra };
   };
@@ -736,12 +869,19 @@ export function mapBoxes({
       const n = marksRoom(raw);
       const i = info.get(n.id);
       // An option is text on a dashed line too: its reason shows on hover.
-      // A step too, numbered, with room for its state's mark.
-      if (i?.kind === "action" && i.step) {
+      // A check's fix is text on a dashed line too: the old words struck, then the new, then its source.
+      if (i?.kind === "edit" && i.fix) {
         i.textual = true;
+        const f = i.fix;
         return {
           ...n,
-          w: textWidth(`${String(i.step)}. ${i.heading}`, 0) + 22,
+          // As wide as its words, within a box's widest: past that its text ends in "…".
+          w: Math.min(
+            FIX_MAX,
+            textWidth(f.was, 0) +
+              (f.now ? textWidth(f.now, 0) : 0) +
+              (f.source ? textWidth(sourceLabel(f.source), 0) * 0.85 : 0),
+          ),
           h: TEXT_H,
           line: TEXT_LINE,
         };
@@ -751,11 +891,27 @@ export function mapBoxes({
         // Being explored: a spinner before its name takes room too.
         return {
           ...n,
-          w: textWidth(i.option.title, 0) + (i.exploring ? 20 : 0),
+          w:
+            textWidth(i.option.title, 0) +
+            (i.exploring ? 20 : 0) +
+            // A task /plan offers (31.7): ◌ before its name, its tool after.
+            (i.thread?.plans || i.option.task
+              ? STATUS_ROOM + (taskService(i.option.title) ? TOOL_ROOM : 0)
+              : 0),
           h: TEXT_H,
           line: TEXT_LINE,
         };
       }
+      // A box with a picture (36.4) is as wide as its thumbnail and tall enough for it,
+      // and stays a box however deep it is.
+      if (i?.picture)
+        return {
+          ...n,
+          w: Math.max(n.w, PICTURE.w + 24),
+          h: n.h + PICTURE_ROOM,
+          // Its lines meet its name, not the middle of its picture.
+          line: -PICTURE_ROOM / 2,
+        };
       const level = i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 : 0;
       if (!i || level < 2) return n;
       i.textual = true;

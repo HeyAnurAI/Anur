@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
+import { revealRow } from "../layout/reveal-row.ts";
 import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { bookmarks } from "./Bookmarks.tsx";
 import { anur } from "../bridge.ts";
@@ -165,7 +166,7 @@ export function FileTree({
     const row = list.current?.querySelector(".tree-row.focused, .tree-row.selected");
     if (!row) return;
     scrollPending.current = false;
-    row.scrollIntoView({ block: "nearest" });
+    revealRow(row);
   });
   useEffect(() => {
     if (collapse > 0) setOpen(new Set());
@@ -372,6 +373,7 @@ export function FileTree({
             { id: "reveal", label: "Reveal in Finder" },
             { id: "copy-path", label: "Copy path" },
             { id: "copy-full-path", label: "Copy full path", enabled: !!root },
+            { id: "copy-anur-link", label: "Copy Anur link" },
             { separator: true },
             { id: "trash", label: "Move to Trash", enabled: editable },
           ];
@@ -381,6 +383,8 @@ export function FileTree({
       else if (id === "rename") setEditing(node.path);
       else if (id === "reveal") void anur.call("doc:reveal", { path: node.path, how: "finder" });
       else if (id === "copy-path") void anur.call("clipboard:write", { text: node.path });
+      else if (id === "copy-anur-link")
+        void anur.call("link:copy", { path: node.path, heading: null });
       else if (id === "copy-full-path" && root)
         void anur.call("clipboard:write", { text: `${root}/${node.path}` });
       else if (id === "trash") trash([node.path]);
@@ -587,6 +591,7 @@ export function FileTree({
         <div className={`${classes} renaming`} style={{ paddingLeft: pad }}>
           {caret}
           <input
+            autoComplete="off"
             className="tree-rename"
             aria-label={`New name for ${n.name}`}
             defaultValue={n.name}

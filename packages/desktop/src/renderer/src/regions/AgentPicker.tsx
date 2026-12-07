@@ -5,6 +5,7 @@ import type { AgentSignIn, SessionOption, ThreadView } from "../../../shared/ipc
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
+import { keepPick, keptFor } from "./agent-picks-pref.ts";
 
 /** The agent that ran an item's turn; the thread's own when the turn didn't say. */
 export const turnAgent = (t: ThreadView, item: ThreadView["items"][number]): AgentId =>
@@ -70,6 +71,31 @@ export function withPicks(fresh: SessionOption[], now: SessionOption[]): Session
   return fresh.map((o) => {
     const picked = now.find((x) => x.id === o.id)?.current;
     return picked && o.choices.some((c) => c.value === picked) ? { ...o, current: picked } : o;
+  });
+}
+
+/**
+ * A pick in a menu before any session: kept at once, and for a model, the
+ * choices that model brings read after (Kiro offers effort only once a model
+ * other than auto is set; a GPT one adds "none"). An answer for a model
+ * picked over since is dropped.
+ */
+export function pickBeforeSession(
+  agent: AgentId,
+  id: string,
+  value: string,
+  set: (fn: (now: SessionOption[]) => SessionOption[]) => void,
+): void {
+  set((all) => all.map((x) => (x.id === id ? { ...x, current: value } : x)));
+  keepPick(agent, id, value);
+  if (id !== "model") return;
+  void anur.call("agent:options-with", { agent, picks: [{ id, value }] }).then((r) => {
+    if (r.options.length === 0) return;
+    set((now) =>
+      now.find((x) => x.id === "model")?.current === value
+        ? withPicks(keptFor(r.options, agent), now)
+        : now,
+    );
   });
 }
 

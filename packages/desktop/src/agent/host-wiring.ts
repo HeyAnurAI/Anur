@@ -1,0 +1,69 @@
+import path from "node:path";
+import adapterPackage from "@agentclientprotocol/claude-agent-acp/package.json" with { type: "json" };
+import { claudeCode, kiro } from "./adapters.ts";
+import {
+  claudeVersion,
+  findClaude,
+  findGitBash,
+  findKiro,
+  kiroVersion,
+  loginPath,
+} from "./find-claude.ts";
+import { kiroDir, kiroGuarded } from "./kiro-hook.ts";
+import { AgentHost } from "./host.ts";
+import type { ToMain } from "./protocol.ts";
+
+/**
+ * The agent host with every agent Anur can drive, for whichever process
+ * carries it: the Mac app's utilityProcess (`host-process.ts`) or Anur
+ * Connect's stdio host (`host-stdio.ts`). One wiring, so the web and the Mac
+ * run agents the same way (34.4).
+ */
+export function wiredHost(
+  send: (m: ToMain) => void,
+  at: {
+    /** Where `acp-adapter.js` and `hook.js` are built. */
+    dir: string;
+    /** The program that runs them as Node, and what it needs in its environment. */
+    node: string;
+    nodeEnv: Record<string, string>;
+    /** The app's data folder: Kiro's guard is kept in it. */
+    userData: string;
+    /** The app the Kiro hook names, when it isn't `node`. */
+    appExec?: string;
+    release: boolean;
+  },
+): AgentHost {
+  const hook = path.join(at.dir, "hook.js");
+  const kiroFolder = kiroDir(at.userData);
+  return new AgentHost(send, {
+    node: at.node,
+    nodeEnv: at.nodeEnv,
+    hook,
+    adapters: {
+      "claude-code": claudeCode({
+        node: at.node,
+        nodeEnv: at.nodeEnv,
+        adapter: path.join(at.dir, "acp-adapter.js"),
+        adapterVersion: adapterPackage.version,
+        locate: async () => {
+          const pathEnv = await loginPath();
+          const claude = await findClaude(pathEnv);
+          return { claude, version: claude ? await claudeVersion(claude) : null, path: pathEnv };
+        },
+        gitBash: findGitBash,
+      }),
+      kiro: kiro({
+        dir: kiroFolder,
+        locate: async () => {
+          const pathEnv = await loginPath();
+          const found = await findKiro(pathEnv);
+          return { kiro: found, version: found ? await kiroVersion(found) : null, path: pathEnv };
+        },
+        // The guard runs the hook as this host does: Electron's way in the app, Bun's in Connect.
+        hookInstalled: () =>
+          kiroGuarded(kiroFolder, at.appExec ?? at.node, hook, at.release, at.nodeEnv),
+      }),
+    },
+  });
+}

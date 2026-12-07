@@ -1,0 +1,297 @@
+/**
+ * Layout checks: the built app, opened on a fixture map with its chats already
+ * made, measured for things a CSS or placement change can quietly break. No
+ * agent runs, nothing is spent, so it runs in a minute on your Mac, never in CI.
+ *
+ *   pnpm check:ui            builds the app first
+ *   node evals/ui/run.ts     on an app already built
+ *
+ * The fixture (fixture/) is a real Anur folder: Launch.md and its .anur, with
+ * /deeper ideas, /plan tasks, a /check and kept tasks in every status. Each
+ * check runs at a wide and a narrow window. A failure names what it measured.
+ */
+import { cp, mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { tempDir } from "../temp.ts";
+
+type Rect = { left: number; top: number; right: number; bottom: number };
+interface Page {
+  evaluate<R, A = unknown>(fn: (a: A) => R | Promise<R>, arg?: A): Promise<R>;
+  mouse: { move(x: number, y: number): Promise<void>; click(x: number, y: number): Promise<void> };
+  keyboard: { press(key: string): Promise<void> };
+  waitForTimeout(ms: number): Promise<void>;
+}
+interface ElectronApp {
+  firstWindow(): Promise<Page>;
+  evaluate<R, A = unknown>(
+    fn: (
+      electron: { BrowserWindow: { getAllWindows(): { setSize(w: number, h: number): void }[] } },
+      a: A,
+    ) => R,
+    arg?: A,
+  ): Promise<R>;
+  close(): Promise<void>;
+}
+interface PW {
+  _electron: {
+    launch(o: {
+      args: string[];
+      cwd: string;
+      env: Record<string, string | undefined>;
+    }): Promise<ElectronApp>;
+  };
+}
+
+const APP_DIR = path.join(import.meta.dirname, "../../packages/desktop");
+const desktop = createRequire(new URL("../../packages/desktop/package.json", import.meta.url));
+const { _electron } = desktop("playwright") as PW;
+
+const results: { size: string; id: string; holds: boolean; says: string; seen?: unknown }[] = [];
+let size = "";
+const check = (id: string, holds: boolean, says: string, seen?: unknown) => {
+  results.push({ size, id, holds, says, ...(holds ? {} : { seen }) });
+  console.log(`  ${holds ? "✓" : "✗"} ${says}${holds ? "" : `  ${JSON.stringify(seen)}`}`);
+};
+const overlaps = (a: Rect, b: Rect) =>
+  a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+const inside = (a: Rect, b: Rect) =>
+  a.left >= b.left - 1 && a.top >= b.top - 1 && a.right <= b.right + 1 && a.bottom <= b.bottom + 1;
+
+const root = await tempDir("anur-ui-check-");
+const space = path.join(root, "space");
+await mkdir(space);
+await cp(path.join(import.meta.dirname, "fixture"), space, { recursive: true });
+const app = await _electron.launch({
+  args: ["."],
+  cwd: APP_DIR,
+  env: {
+    ...process.env,
+    ANUR_CHECK_PROFILE: path.join(root, "profile"),
+    ANUR_OPEN_FOLDER: space,
+    ANUR_CHECK_OPEN_FILE: path.join(space, "Launch.md"),
+    ANUR_SCREENSHOT: path.join(root, "exit.png"),
+    ANUR_SCREENSHOT_PROBE: "new Promise((r) => setTimeout(r, 3600000))",
+  },
+});
+const page = await app.firstWindow();
+await page.waitForTimeout(6000);
+
+/** Every thing drawn on the map, by kind and name, on screen. */
+const drawn = () =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".map-box, .map-option")].map((e) => {
+      const r = e.getBoundingClientRect();
+      return {
+        kind: e.classList.contains("map-option")
+          ? "option"
+          : e.classList.contains("title")
+            ? "title"
+            : "box",
+        name: (e.querySelector(".map-box-name")?.textContent ?? "").trim(),
+        task: e.classList.contains("task"),
+        rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+      };
+    }),
+  );
+const mapRect = () =>
+  page.evaluate(() => {
+    const r = document.querySelector(".map")?.getBoundingClientRect() ?? new DOMRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  });
+const centre = (r: Rect) => ({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
+const away = async () => {
+  await page.keyboard.press("Escape");
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(700);
+};
+
+const SIZES: [number, number][] = [
+  [1440, 900],
+  [1100, 760],
+];
+for (const [w, h] of SIZES) {
+  size = `${String(w)}×${String(h)}`;
+  console.log(`\n${size}`);
+  await app.evaluate(
+    ({ BrowserWindow }, s: [number, number]) =>
+      BrowserWindow.getAllWindows()[0]?.setSize(s[0], s[1]),
+    [w, h] as [number, number],
+  );
+  await page.waitForTimeout(1200);
+  const map = await mapRect();
+  const things = await drawn();
+
+  // Hover cards: always whole on the map and never over their own box. On a dense map a
+  // card may have to cover a neighbour (layout/card-place.ts takes the fewest): counted, not failed.
+  const wrong: Record<string, string> = {};
+  const covers: Record<string, number> = {};
+  for (const b of things.filter((t) => t.kind === "box")) {
+    await away();
+    const c = centre(b.rect);
+    await page.mouse.move(c.x, c.y);
+    await page.waitForTimeout(900);
+    // This box's card, by its title: the one before may still be fading out.
+    const card = await page.evaluate((name) => {
+      const e = [...document.querySelectorAll(".map-peek")].find((p) =>
+        p.textContent.trim().startsWith(name),
+      );
+      if (!e) return null;
+      const r = e.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    }, b.name);
+    if (!card) continue;
+    if (!inside(card, map)) wrong[b.name] = "off the map";
+    else if (overlaps(card, b.rect)) wrong[b.name] = "over its own box";
+    const n = things.filter((t) => t.name !== b.name && overlaps(card, t.rect)).length;
+    if (n) covers[b.name] = n;
+  }
+  check(
+    "cards",
+    Object.keys(wrong).length === 0,
+    "A box's hover card is whole on the map, never over its own box",
+    wrong,
+  );
+  const total = Object.values(covers).reduce((a, n) => a + n, 0);
+  console.log(
+    `    (cards that had to cover a neighbour: ${String(Object.keys(covers).length)}, ${String(total)} things covered in all)`,
+  );
+
+  // Keep · Drop on each faint line: whole, inside the map, over no other line.
+  const bars: Record<string, string> = {};
+  for (const o of things.filter((t) => t.kind === "option")) {
+    await away();
+    const c = centre(o.rect);
+    await page.mouse.move(c.x, c.y);
+    await page.waitForTimeout(500);
+    const bar = await page.evaluate(() => {
+      const e = [...document.querySelectorAll(".map-pop")].find(
+        (p) => /Keep/.test(p.textContent) && p.getBoundingClientRect().width > 0,
+      );
+      if (!e) return null;
+      const r = e.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    });
+    if (!bar) continue;
+    const hit = things.filter(
+      (t) => t.kind === "option" && t.name !== o.name && overlaps(bar, t.rect),
+    );
+    if (!inside(bar, map)) bars[o.name] = "off the map";
+    else if (hit.length) bars[o.name] = `over ${hit.map((t) => t.name).join(", ")}`;
+  }
+  check(
+    "bars",
+    Object.keys(bars).length === 0,
+    "Keep · Drop stays whole, inside the map, over no other line",
+    bars,
+  );
+
+  // The / list on a box: inside the map.
+  await away();
+  const audience = things.find((t) => t.name === "Audience");
+  if (audience) {
+    const c = centre(audience.rect);
+    await page.mouse.click(c.x, c.y);
+    await page.waitForTimeout(300);
+    await page.keyboard.press("/");
+    await page.waitForTimeout(500);
+    const list = await page.evaluate(() => {
+      const e = document.querySelector("[role=listbox]");
+      if (!e) return null;
+      const r = e.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    });
+    check("slash", !!list && inside(list, map), "The / list opens whole, inside the map", {
+      list,
+      map,
+    });
+    await page.keyboard.press("Escape");
+  }
+
+  // A chat's header: its title has room, not squeezed beside the way back. With the
+  // panel's Style tab on and off, as the way back sits differently under the tabs.
+  for (const style of ["on", "off"]) {
+    await away();
+    await page.evaluate((v) => {
+      localStorage.setItem("anur.styleTab", v);
+      window.dispatchEvent(new CustomEvent("anur:style-tab"));
+    }, style);
+    await page.waitForTimeout(500);
+    // A chat, opened from the panel's list of the title's chats: on screen at any size.
+    const title = things.find((t) => t.kind === "title");
+    if (title) {
+      const c = centre(title.rect);
+      await page.mouse.click(c.x, c.y);
+      await page.waitForTimeout(600);
+    }
+    await page.evaluate(() => {
+      const row = [
+        ...document.querySelectorAll<HTMLElement>(".think button, .think [role=button]"),
+      ].find((b) => /\/deeper|\/plan/.test(b.textContent));
+      row?.click();
+    });
+    await page.waitForTimeout(1200);
+    const head = await page.evaluate(() => {
+      const main = document.querySelector(".think-head-main");
+      const think = document.querySelector(".think");
+      if (!main || !think) return null;
+      return {
+        main: main.getBoundingClientRect().width,
+        think: think.getBoundingClientRect().width,
+      };
+    });
+    check(
+      `header-${style}`,
+      !!head && head.main >= head.think * 0.5,
+      `A chat's title takes at least half the panel's width (Style tab ${style})`,
+      head,
+    );
+    // Back to the box's chats, so the next opens afresh.
+    await page.evaluate(() => {
+      [...document.querySelectorAll<HTMLElement>(".think button")]
+        .find((b) => /^Chats on/.test(b.getAttribute("aria-label") ?? ""))
+        ?.click();
+    });
+  }
+
+  // Ideas, tasks to keep and kept tasks look different (Harshit, 2026-12-04).
+  const looks = await page.evaluate(() => {
+    const style = (sel: string) => {
+      const e = document.querySelector(sel);
+      if (!e) return null;
+      const s = getComputedStyle(e);
+      return { color: s.color, italic: s.fontStyle, line: s.borderBottomColor };
+    };
+    return {
+      idea: style(".map-option.textual:not(.task)"),
+      task: style(".map-option.textual.task"),
+      pending: style(".map-box.status-pending"),
+      progress: style(".map-box.status-in_progress"),
+      done: style(".map-box.status-done"),
+      blocked: style(".map-box.status-blocked"),
+    };
+  });
+  check(
+    "kinds",
+    !!looks.idea &&
+      !!looks.task &&
+      looks.idea.color !== looks.task.color &&
+      looks.idea.italic !== looks.task.italic,
+    "An idea and a task to keep differ in colour and slant",
+    looks,
+  );
+  const lines = [looks.pending, looks.progress, looks.done, looks.blocked].map((l) => l?.line);
+  check(
+    "statuses",
+    lines.every(Boolean) && new Set(lines).size === 4,
+    "Kept tasks' lines take four different status colours",
+    lines,
+  );
+}
+
+await app.close();
+const failed = results.filter((r) => !r.holds);
+console.log(
+  `\n${String(results.length - failed.length)} of ${String(results.length)} hold${failed.length ? `; failed: ${failed.map((f) => `${f.id} at ${f.size}`).join(", ")}` : ""}`,
+);
+process.exit(failed.length ? 1 : 0);

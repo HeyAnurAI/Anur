@@ -53,6 +53,9 @@ export const AGENTS: Record<
   },
 };
 
+/** Kiro CLI's minimum: hooks in ~/.kiro/hooks/ run in V3, from 3.0 (spike, 2026-11-19). */
+export const KIRO_MIN = "3.0.0";
+
 /** Whether Anur runs threads on this agent in this release. */
 export const runsThreads = (id: AgentId) => AGENTS[id].listed === "available";
 
@@ -65,7 +68,7 @@ export const isAgentId = (v: unknown): v is AgentId =>
  * this name, with no thread behind it.
  */
 export const UNSAVED_EDIT = "unsaved";
-/** The preview an agent in a terminal proposed through `anur_propose_preview` (6.6). */
+/** An edit an agent in a terminal made through `anur_propose_preview` (6.6): it lands at once. */
 export const TERMINAL_EDIT = "terminal";
 
 /**

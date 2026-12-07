@@ -10,7 +10,13 @@ import path from "node:path";
  * it should. No model is involved, and nothing is asked of the person.
  */
 
-type Sample = { name: string; call: Record<string, unknown>; refused: boolean | RegExp };
+type Sample = {
+  name: string;
+  call: Record<string, unknown>;
+  refused: boolean | RegExp;
+  /** Claude Code's call pointed here instead of refused; Kiro, which can't be, is refused. */
+  redirect?: string;
+};
 
 /** Why the hook failed its samples, or null when it passed. */
 export function selfTest(
@@ -91,6 +97,7 @@ export function selfTest(
         refused: new RegExp(
           `working copy of plan\\.md is at ${escape(path.join(copies, "plan.md"))}`,
         ),
+        redirect: path.join(copies, "plan.md"),
       },
       {
         // Allowed, as in Obsidian: Anur turns it into the thread's proposal afterwards.
@@ -124,6 +131,19 @@ export function selfTest(
         return `the hook didn't run (${run.stderr.trim() || String(run.status)})`;
       if (!kiro && run.status !== 0)
         return `the hook didn't run (${run.stderr.trim() || String(run.status)})`;
+      if (!kiro && s.redirect) {
+        let to: unknown = null;
+        try {
+          const out = JSON.parse(run.stdout || "{}") as {
+            hookSpecificOutput?: { updatedInput?: { file_path?: unknown } };
+          };
+          to = out.hookSpecificOutput?.updatedInput?.file_path ?? null;
+        } catch {
+          to = null;
+        }
+        if (to !== s.redirect) return `the hook didn't point ${s.name} at its working copy`;
+        continue;
+      }
       const reason = (() => {
         if (kiro) return run.status === 2 ? run.stderr.trim() : null;
         try {

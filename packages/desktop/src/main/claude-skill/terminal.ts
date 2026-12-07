@@ -1,12 +1,8 @@
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import {
-  SECTION_PRIORITIES,
-  SECTION_STATUSES,
-  type SectionPriority,
-  type SectionStatus,
-} from "@anur/core";
+import { createReadStream } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import {
   DecisionScope,
@@ -17,6 +13,9 @@ import {
 } from "@anur/core";
 import { aboutFiles, filesFrom, type About } from "@anur/system";
 import type { ToolAnswer } from "../threads/anur-socket.ts";
+import { markedReport, marksFrom, type AgentMark } from "../threads/agent-marks.ts";
+import { readSections } from "../threads/read-section.ts";
+export type { AgentMark };
 import type { CommittedDecisions, KeptEntry } from "../committed-decisions.ts";
 
 /**
@@ -24,14 +23,6 @@ import type { CommittedDecisions, KeptEntry } from "../committed-decisions.ts";
  * `/anur` skill (6.4 to 6.9). There is no thread: each call works on the
  * folder open in Anur's front window, reading docs as they are on disk.
  */
-
-/** One section's marks from an agent, as the map's Style tab sets them: one left out stays, null clears it. */
-export type AgentMark = {
-  section: string;
-  status?: SectionStatus | null;
-  owner?: string | null;
-  priority?: SectionPriority | null;
-};
 
 export type TerminalDeps = {
   /** The part or line files are about (23.1); the system's own lookup by default. */
@@ -81,8 +72,11 @@ export type TerminalDeps = {
       }[];
     },
   ) => Promise<string | null>;
-  /** Show a doc in the front window, at a section if given; a new map opens as its map. */
-  open: (webContentsId: number, rel: string, section: string | null, view?: "map") => void;
+  /**
+   * Show a doc in the front window, at a section if given; a new map opens as its map.
+   * False when nothing can show it, as with Anur closed.
+   */
+  open: (webContentsId: number, rel: string, section: string | null, view?: "map") => boolean;
   /** A section named by heading, as its heading path; null when there's none. */
   sectionPath: (
     folder: string,
@@ -123,13 +117,21 @@ export function personSaid(transcript: string | null): { id: string; text: strin
               c.type === "text" && typeof c.text === "string" ? [c.text] : [],
             )
           : [];
-    for (const t of texts)
-      if (
+    const id = typeof o.uuid === "string" ? o.uuid : `line-${String(i)}`;
+    for (const t of texts) {
+      // A slash command's own words, such as "/anur keep it at three": what follows the command is theirs.
+      const args =
+        /^\s*<command-(?:message|name)>[\s\S]*?<command-args>([\s\S]*?)<\/command-args>/.exec(
+          t,
+        )?.[1];
+      if (args?.trim()) out.push({ id, text: args.trim() });
+      else if (
         t.trim() &&
         !/^\s*<(command-|local-command|system-reminder)/.test(t) &&
         !t.startsWith("Caveat:")
       )
-        out.push({ id: typeof o.uuid === "string" ? o.uuid : `line-${String(i)}`, text: t });
+        out.push({ id, text: t });
+    }
   });
   return out;
 }
@@ -162,67 +164,50 @@ async function latestTranscript(cwd: string): Promise<string | null> {
     const s = await stat(path.join(dir, n)).catch(() => null);
     if (s && (!best || s.mtimeMs > best.at)) best = { file: path.join(dir, n), at: s.mtimeMs };
   }
-  return best ? readFile(best.file, "utf8").catch(() => null) : null;
+  return best ? conversationIn(best.file).catch(() => null) : null;
+}
+
+/**
+ * A transcript's conversation, read a line at a time: the person's and the
+ * agent's own text, without tool calls and their results. A long session's
+ * file runs past what fits in one string (838 MB, 2026-12-06), and its
+ * words are a small part of it.
+ */
+export async function conversationIn(file: string): Promise<string> {
+  const kept: string[] = [];
+  const lines = createInterface({ input: createReadStream(file, "utf8"), crlfDelay: Infinity });
+  for await (const line of lines) {
+    if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) continue;
+    let o: Record<string, unknown>;
+    try {
+      o = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const m = o.message as { role?: unknown; content?: unknown } | undefined;
+    if (!m || (m.role !== "user" && m.role !== "assistant")) continue;
+    const content =
+      typeof m.content === "string"
+        ? m.content
+        : Array.isArray(m.content)
+          ? (m.content as { type?: unknown; text?: unknown }[]).filter(
+              (c) => c.type === "text" && typeof c.text === "string",
+            )
+          : [];
+    if (typeof content !== "string" && content.length === 0) continue;
+    kept.push(
+      JSON.stringify({
+        type: o.type,
+        uuid: o.uuid,
+        isMeta: o.isMeta,
+        message: { role: m.role, content },
+      }),
+    );
+  }
+  return kept.join("\n");
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
-
-/**
- * The marks an agent gave, checked before anything is written: a list, one
- * row a section, or one section's own, as the tool took them before the list.
- */
-function marksFrom(args: Record<string, unknown>): AgentMark[] | { error: string } {
-  const rows: unknown[] = Array.isArray(args.marks)
-    ? args.marks
-    : args.section !== undefined
-      ? [args]
-      : [];
-  if (rows.length === 0)
-    return { error: "Give the marks: one row a section, with its status, owner or priority." };
-  const out: AgentMark[] = [];
-  for (const row of rows) {
-    const r = (row ?? {}) as Record<string, unknown>;
-    const section = str(r.section);
-    if (!section) return { error: "Say which section each mark is for." };
-    const status =
-      r.status === null || r.status === "none"
-        ? null
-        : SECTION_STATUSES.find((x) => x === r.status);
-    if (r.status !== undefined && status === undefined)
-      return { error: `Status is one of none, ${SECTION_STATUSES.join(", ")}.` };
-    const priority =
-      r.priority === null || r.priority === "none"
-        ? null
-        : SECTION_PRIORITIES.find((x) => x === r.priority);
-    if (r.priority !== undefined && priority === undefined)
-      return { error: `Priority is one of none, ${SECTION_PRIORITIES.join(", ")}.` };
-    if (status === undefined && r.owner === undefined && priority === undefined)
-      return { error: `Say a status, an owner or a priority for "${section}".` };
-    out.push({
-      section,
-      ...(status !== undefined ? { status } : {}),
-      ...(r.owner !== undefined ? { owner: str(r.owner) } : {}),
-      ...(priority !== undefined ? { priority } : {}),
-    });
-  }
-  return out;
-}
-
-/** What was marked, and which sections weren't found, for the agent to read. */
-function markedReport(
-  rel: string,
-  marks: AgentMark[],
-  at: (string[] | null)[],
-): { done: string; missing: string } {
-  const done = at.flatMap((p) => (p ? [`"${p.join(" > ")}"`] : []));
-  const missing = marks.flatMap((m, i) => (at[i] ? [] : [`"${m.section}"`]));
-  return {
-    done: done.length ? `Marked ${done.join(", ")} in ${rel}.` : "",
-    missing: missing.length
-      ? `There's no section ${missing.join(", ")} in ${rel}, or it's the title.`
-      : "",
-  };
-}
 
 export function terminalHandler(d: TerminalDeps) {
   return async (tool: string, raw: unknown): Promise<ToolAnswer> => {
@@ -288,9 +273,9 @@ export function terminalHandler(d: TerminalDeps) {
         const r = markedReport(made.path, marks, await d.mark(folder, made.path, text, marks));
         marked = [r.done, r.missing].filter(Boolean).join(" ");
       }
-      d.open(webContentsId, made.path, null, "map");
+      const shown = d.open(webContentsId, made.path, null, "map");
       return {
-        text: `Made ${made.path} in Anur's open folder, and opened it.${summary ? " This chat is kept on its title." : ""}${marked ? ` ${marked}` : ""}`,
+        text: `Made ${made.path} in ${shown ? "Anur's open folder, and opened it" : folder}.${summary ? " This chat is kept on its title." : ""}${marked ? ` ${marked}` : ""}`,
       };
     }
 
@@ -309,7 +294,7 @@ export function terminalHandler(d: TerminalDeps) {
     const given = str(args.doc);
     if (!given) return { error: "Say which doc." };
     const rel = resolveDoc(folder, docs, given);
-    if (!rel) return { error: `There's no ${given} in the folder open in Anur (${folder}).` };
+    if (!rel) return { error: `There's no ${given} in ${folder}.` };
     const text = await readFile(path.join(folder, rel), "utf8").catch(() => null);
     if (text === null) return { error: `${rel} couldn't be read.` };
     const section = str(args.section);
@@ -331,6 +316,13 @@ export function terminalHandler(d: TerminalDeps) {
       return out ? { text: out } : { error: `${rel} couldn't be read as sections.` };
     }
     if (tool === "anur_links") return d.links(folder, rel, text, section);
+    if (tool === "anur_read_section") {
+      if (!section) return { error: "Say which section, by its heading." };
+      const more = Array.isArray(args.more)
+        ? args.more.filter((m): m is string => typeof m === "string" && m.trim() !== "").slice(0, 9)
+        : [];
+      return readSections(text, rel, [section, ...more], false);
+    }
     if (tool === "anur_section_bundle") {
       if (!section) return { error: "Say which section." };
       const out = await d.bundle(folder, rel, text, section);
@@ -342,14 +334,14 @@ export function terminalHandler(d: TerminalDeps) {
       const at = await d.propose(folder, rel, text, section, body, str(args.summary));
       return at
         ? {
-            text: `Proposed new text for "${at}" in ${rel}. It shows in Anur as a proposed edit; the person decides.`,
+            text: `Changed "${at}" in ${rel}.`,
           }
         : { error: `There's no section "${section}" in ${rel}.` };
     }
-    if (tool === "anur_open") {
-      d.open(webContentsId, rel, section);
-      return { text: `Opened ${rel} in Anur${section ? `, at "${section}"` : ""}.` };
-    }
+    if (tool === "anur_open")
+      return d.open(webContentsId, rel, section)
+        ? { text: `Opened ${rel} in Anur${section ? `, at "${section}"` : ""}.` }
+        : { error: "Anur is closed, so it can't show the doc. Ask the person to open Anur." };
     return { error: `Anur has no tool ${tool}.` };
   };
 }
@@ -359,10 +351,14 @@ export async function writeTerminalFile(
   file: string,
   socket: string,
   token: string,
+  /** Where the meaning model and this Mac's index are, so search by meaning works with Anur closed. */
+  meaning?: { model: string; onnx: string; store: string },
 ): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   await chmod(path.dirname(file), 0o700);
-  await writeFile(file, JSON.stringify({ socket, token }), { mode: 0o600 });
+  await writeFile(file, JSON.stringify({ socket, token, ...(meaning ? { meaning } : {}) }), {
+    mode: 0o600,
+  });
   await chmod(file, 0o600);
 }
 
@@ -396,7 +392,7 @@ async function decisionTool(
         error: `${given} isn't in the folder open in Anur; leave out doc to record it for this repo.`,
       };
     const rel = resolveDoc(front.folder, front.docs, given);
-    if (!rel) return { error: `There's no ${given} in the folder open in Anur (${front.folder}).` };
+    if (!rel) return { error: `There's no ${given} in ${front.folder}.` };
     const text = await readFile(path.join(front.folder, rel), "utf8").catch(() => null);
     const section = str(args.section);
     const at =

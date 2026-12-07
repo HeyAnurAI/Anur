@@ -17,7 +17,7 @@ import { FORMAT_VERSION } from "../format.ts";
  *     snapshots/deleted/<device>.jsonl
  *     docs/<doc>/ids/<device>.jsonl
  *     docs/<doc>/layout/<device>.offsets.json
- *     docs/<doc>/marks/<device>.json
+ *     docs/<doc>/marks/<device>.json   (before 2026-12-02 only: marks are in the headings now)
  *     docs/<doc>/threads/<thread>/<device>.jsonl
  *     docs/<doc>/inputs/<device>.jsonl
  *     docs/<doc>/previews/<device>/<preview>.json

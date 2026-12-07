@@ -64,6 +64,14 @@ export class SectionIds {
     }
   }
 
+  /**
+   * The IDs these sections would get, writing nothing: for an older text that is
+   * only matched against, never the doc as it is (31.19).
+   */
+  async peek(doc: DocId, sections: readonly SectionToSave[]): Promise<SectionId[]> {
+    return assignSectionIds(await this.state(doc), doc, sections).ids;
+  }
+
   /** Assign IDs to a doc's sections at save, writing any mint, rename, alias or orphaned lines. */
   async save(doc: DocId, sections: readonly SectionToSave[]): Promise<SectionId[]> {
     const { ids, events } = assignSectionIds(await this.state(doc), doc, sections);

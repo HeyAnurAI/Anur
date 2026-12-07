@@ -13,7 +13,8 @@ describe("the toolbar on a box", () => {
     )?.[1] ?? "";
 
   it("floats on the box's edge, so showing it never grows the box", () => {
-    expect(rule(".map-acts")).toMatch(/position:\s*absolute/);
+    // Every pop-up floats by one rule, MapPopover's (layout/map-popover.ts).
+    expect(rule(".map .map-pop")).toMatch(/position:\s*absolute/);
     expect(rule(".map-acts")).toMatch(/display:\s*none/);
   });
 
@@ -24,12 +25,12 @@ describe("the toolbar on a box", () => {
     expect(css).not.toMatch(/\.map-box[^,{]*\.map-acts/);
   });
 
-  it("floats a clicked section's Execute and Fact-check above it, with room between", () => {
-    const tools = rule(".map-box-tools");
-    expect(tools).toMatch(/position:\s*absolute/);
-    expect(tools).toMatch(/bottom:\s*100%/);
-    expect(tools).toMatch(/margin-bottom:\s*\d+px/);
-    // Shown by a click, never by hover.
-    expect(css).not.toMatch(/:hover[^,{]*\.map-box-tools/);
+  it("floats a task's Execute and Done by it, with room between", () => {
+    // Above, clear of the box, when it can't go beside (MapPopover).
+    expect(rule(".map .map-pop.above")).toMatch(/bottom:\s*calc\(100% \+ \d+px\)/);
+    expect(rule(".map .map-pop.beside")).toMatch(/left:\s*calc\(100% \+ var\(--pop-gap/);
+    // Shown on hover, as a choice's Keep · Drop is, and kept up once clicked.
+    expect(css).toMatch(/\.map-box\.has-tools:hover > \.map-box-tools/);
+    expect(css).toMatch(/\.map-box\.tools-on > \.map-box-tools/);
   });
 });

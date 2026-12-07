@@ -13,11 +13,14 @@ interface Locator {
   last(): Locator;
   nth(n: number): Locator;
   count(): Promise<number>;
-  click(o?: { position?: { x: number; y: number } }): Promise<void>;
+  click(o?: { position?: { x: number; y: number }; modifiers?: "Meta"[] }): Promise<void>;
+  getAttribute(name: string): Promise<string | null>;
   hover(): Promise<void>;
   fill(text: string): Promise<void>;
   press(key: string): Promise<void>;
   boundingBox(): Promise<{ x: number; y: number; width: number; height: number } | null>;
+  inputValue(): Promise<string>;
+  selectOption(value: string): Promise<string[]>;
 }
 interface Page {
   locator(selector: string, o?: { hasText?: string | RegExp }): Locator;
@@ -27,9 +30,10 @@ interface Page {
   evaluate<R, A>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R>;
   keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
   mouse: {
-    move(x: number, y: number): Promise<void>;
-    down(): Promise<void>;
-    up(): Promise<void>;
+    move(x: number, y: number, o?: { steps?: number }): Promise<void>;
+    down(o?: { button?: "left" | "right" }): Promise<void>;
+    up(o?: { button?: "left" | "right" }): Promise<void>;
+    wheel(dx: number, dy: number): Promise<void>;
   };
   on(event: "console", f: (m: { type(): string; text(): string }) => void): void;
   on(event: "pageerror", f: (e: Error) => void): void;
@@ -441,6 +445,26 @@ export class Session {
     return true;
   }
 
+  /** Keys pressed where the focus already is, as in a box being named: no click first (31.5). */
+  async keys(...combos: string[]): Promise<void> {
+    for (const c of combos) await this.win.keyboard.press(c);
+    await this.win.waitForTimeout(1500);
+  }
+
+  /** A command typed on a new line under a box and run with Return, as a person runs one now (31.12). */
+  async command(section: string, word: string): Promise<void> {
+    await this.select(section);
+    await this.keys("Tab");
+    await this.typeText(word);
+    await this.keys("Enter");
+  }
+
+  /** Text typed where the focus is, a key at a time, as a person types it. */
+  async typeText(text: string): Promise<void> {
+    for (const ch of text) await this.win.keyboard.type(ch);
+    await this.win.waitForTimeout(600);
+  }
+
   async key(combo: string): Promise<void> {
     await this.win
       .locator(".map")
@@ -511,23 +535,19 @@ export class Session {
     );
   }
 
-  /** The map's steps, as "1. Draft the email · planned". */
-  steps(): Promise<string[]> {
+  /** The faint tasks on the map, by name: what /plan and a chat's proposed work offer (31.12). */
+  tasks(): Promise<string[]> {
     return this.win.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>(".map-step")].map((p) => {
-        const state =
-          ["planned", "running", "needs", "done", "failed", "stopped"].find((c) =>
-            p.classList.contains(c),
-          ) ?? "";
-        return `${p.querySelector(".map-box-name")?.textContent.trim() ?? ""} · ${state}`;
-      }),
+      [...document.querySelectorAll<HTMLElement>(".map-option")]
+        .filter((e) => e.querySelector(".map-mark.status"))
+        .map((e) => e.querySelector(".map-box-name")?.textContent.trim() ?? ""),
     );
   }
 
-  /** Hover a box or a step and press one of its buttons (Execute, Skip, Fact-check). */
+  /** Hover a box or a faint line and press one of its buttons (Keep, Drop, Execute). */
   async press(box: string | RegExp, button: string, nth = 0): Promise<boolean> {
     await this.win.mouse.move(5, 5);
-    const el = this.win.locator(".map-box, .map-step", { hasText: box }).nth(nth);
+    const el = this.win.locator(".map-box, .map-option", { hasText: box }).nth(nth);
     if ((await el.count()) === 0) return false;
     await el.hover();
     await this.win.waitForTimeout(400);

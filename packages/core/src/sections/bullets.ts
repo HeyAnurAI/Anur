@@ -1,4 +1,5 @@
 import { markdownParser } from "../markdown/index.ts";
+import { headingParts } from "./heading-marks.ts";
 import {
   BULLET_LINE,
   DEEPEST_HEADING,
@@ -221,7 +222,8 @@ export function bulletRenameEdit(text: string, s: SectionNode, name: string): Te
   const spaced = /[ \t]$/.test(text.slice(s.headingRange.from, from));
   return {
     from,
-    to: s.headingRange.to,
+    // Its marks after its name stay.
+    to: headingParts(text, s)?.to ?? s.headingRange.to,
     insert: `${spaced ? "" : " "}${name.replace(/\s+/g, " ").trim()}`,
   };
 }

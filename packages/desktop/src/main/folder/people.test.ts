@@ -20,6 +20,7 @@ describe("one person across their Macs", () => {
     expect(people).toHaveLength(2);
     expect(people.find((p) => p.handle === "harshit-pi")).toEqual({
       handle: "harshit-pi",
+      key: "harshit-pi",
       name: "Harshit K",
       devices: expect.arrayContaining(["mac-a", "mac-b"]) as string[],
       icon: expect.any(String) as string,
@@ -88,5 +89,41 @@ describe("people added by name (owners)", () => {
     await notePerson(folder, "mac-a", "Priyanka", "priyanka-gh");
     await setPerson(folder, "mac-b", "priyanka", null);
     expect((await peopleIn(folder)).map((p) => p.name)).toEqual(["Priyanka"]);
+  });
+  it("shows a name someone edited, keeps their key, and gives way to a name they set later", async () => {
+    const folder = temp("anur-people-renamed-");
+    await notePerson(folder, "mac-a", "Harshit", "harshit-pi", new Date("2026-11-01T00:00:00Z"));
+    await setPerson(folder, "mac-a", "Priyanka", "octopus", new Date("2026-11-02T00:00:00Z"));
+    await setPerson(
+      folder,
+      "mac-b",
+      "harshit-pi",
+      "whale",
+      new Date("2026-11-03T00:00:00Z"),
+      "Harshit K",
+    );
+    await setPerson(
+      folder,
+      "mac-b",
+      "Priyanka",
+      "owl",
+      new Date("2026-11-03T00:00:00Z"),
+      "Priyanka S",
+    );
+    expect((await peopleIn(folder)).map((p) => [p.key, p.name, p.icon])).toEqual([
+      ["harshit-pi", "Harshit K", "whale"],
+      ["Priyanka", "Priyanka S", "owl"],
+    ]);
+    await notePerson(
+      folder,
+      "mac-a",
+      "Harshit Khandelwal",
+      "harshit-pi",
+      new Date("2026-11-04T00:00:00Z"),
+    );
+    expect((await peopleIn(folder)).map((p) => p.name)).toEqual([
+      "Harshit Khandelwal",
+      "Priyanka S",
+    ]);
   });
 });

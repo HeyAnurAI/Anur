@@ -24,6 +24,7 @@ a thread's agent
 ## What a thread is given
 
 - The bundle (`packages/core/src/context/bundle.ts`, `BUNDLE_RULES`): the own text of every section above, its own section in full, and the rest of the doc in full. Past `FULL_TEXT_BUDGET`, the rest falls back to an outline, with `anur_read_section` to fetch more.
+- The folder's other notes by name (`notesNearest`): those beside the doc first, then the most recently changed, up to `NOTES_CAP` (50), then a count. Names only; `anur_search_sections` and `anur_read_section` find and read them.
 - Kept decisions and findings carried nearest first, capped (see "What counts as a decision" in `docs/decisions.md`).
 - Inputs the person added, and the sections the section links to.
 - Never another thread's chat. Decided text is the doc, so it isn't pollution; discussion is.
@@ -68,6 +69,7 @@ The hook reads commands as text, so a determined agent can reach around it. Each
 
 ## History
 
+- 2026-12-05: a thread names the folder's other notes, and section search matches a word only where a word starts. Found by `evals/across-notes/`: asked from a home note, a thread answered "zero books" from it alone; "SSO" matched "lesson".
 - 2026-11-20: agents see the folder's standard plugins and run their actions; Git syncs after a turn that pushed. Found when an agent asked to push a folder to GitHub did it with `gh` and reported `.anur/` left out, while the Git plugin would have committed it.
 - 2026-11-19 (30.14): the shell and MCP arguments can no longer read another thread's working copy. Found when a run's agent searched the app's support folder with `find`; live-tested with `cat "$HOME/…"`, refused.
 - Group 3: the hook, `.anur/` off limits, docs redirected to working copies, other copies refused to file tools.

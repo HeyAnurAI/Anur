@@ -2,8 +2,10 @@
  * Where a link goes (task 2.22). Wiki links find their doc as Obsidian does:
  * by path when they give one, otherwise by name anywhere in the folder, the
  * linking doc's own folder first, then the shortest path. Markdown links are
- * relative to the linking doc. Web and mail links leave the app.
+ * relative to the linking doc. Web, mail, Claude and Obsidian links leave the app.
  */
+
+import { opensOutside } from "./web.ts";
 
 export type LinkTarget =
   | { kind: "doc"; path: string; heading: string | null }
@@ -44,7 +46,7 @@ export function resolveWiki(
 /** A Markdown link's target: a web address, or a path relative to the linking doc. */
 export function resolveHref(docs: readonly string[], from: string, href: string): LinkTarget {
   const raw = href.trim().replace(/^<|>$/g, "");
-  if (/^(https?:|mailto:)/i.test(raw)) return { kind: "web", url: raw };
+  if (opensOutside(raw)) return { kind: "web", url: raw };
   if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return { kind: "missing", name: raw };
   const [pathPart = "", headingPart] = raw.split("#");
   let decoded = pathPart;

@@ -8,15 +8,22 @@ import { toggleTask } from "../commands.ts";
  * into the source so it can be read and, later, edited.
  */
 
-/** A list's "-" drawn as a bullet. */
+/** The bullet at each depth, as Google Docs draws them: ●, ○, ■, then again. */
+export const BULLETS = ["dot", "ring", "square"] as const;
+
+/** A list's "-" drawn as a bullet, its mark set by how deep the list is (1 at the top). */
 export class BulletWidget extends WidgetType {
-  override eq() {
-    return true;
+  constructor(readonly depth = 1) {
+    super();
+  }
+  override eq(other: BulletWidget) {
+    return other.depth === this.depth;
   }
   toDOM() {
     const s = document.createElement("span");
+    // Drawn by its class (style.ts), so every level is the same size.
     s.className = "cm-lp-bullet";
-    s.textContent = "•";
+    s.dataset.mark = BULLETS[(this.depth - 1) % BULLETS.length] ?? "dot";
     return s;
   }
 }

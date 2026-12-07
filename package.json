@@ -3,11 +3,16 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "packageManager": "pnpm@12.21.0",
+  "packageManager": "pnpm@12.23.0",
   "engines": {
     "node": ">=26"
   },
   "scripts": {
+    "dev": "pnpm --filter @anur/desktop dev",
+    "release": "node scripts/release.mjs all",
+    "release:mac": "node scripts/release.mjs mac",
+    "release:web": "node scripts/release.mjs web",
+    "release:connect": "node scripts/release.mjs connect",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p plugins && tsc --noEmit -p packages/core && tsc --noEmit -p packages/system && tsc --noEmit -p packages/services && tsc --noEmit -p packages/desktop && tsc --noEmit -p packages/helper && tsc --noEmit -p packages/web",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -19,25 +24,27 @@
     "map:helper": "node packages/helper/scripts/serve.mjs",
     "prepare": "husky",
     "eval:context": "node evals/context/run.ts",
+    "eval:context-bench": "node evals/context-bench/run.ts",
     "eval:carry": "node evals/carry/start.mjs",
     "eval:app": "node evals/app/run.ts",
+    "check:ui": "pnpm --filter @anur/desktop build && node evals/ui/run.ts",
     "plugins:feed": "node scripts/plugins.mjs feed",
     "plugins:check": "node scripts/plugins.mjs check",
     "plugins:publish": "node scripts/plugins.mjs publish",
     "upgrade:list": "pnpm outdated --recursive || true",
-    "upgrade:latest": "pnpm update --recursive --latest",
+    "upgrade:latest": "pnpm update --recursive --latest '!typescript'",
     "upgrade:test": "pnpm install && pnpm check && pnpm --filter @anur/desktop build"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.8",
     "eslint": "10.15.0",
     "globals": "17.14.0",
     "husky": "9.1.7",
-    "lint-staged": "17.6.1",
+    "lint-staged": "17.6.2",
     "prettier": "3.10.1",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.73.0",
-    "vitest": "5.1.0"
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.1"
   }
 }

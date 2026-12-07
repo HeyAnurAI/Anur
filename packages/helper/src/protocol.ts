@@ -3,11 +3,23 @@
  * in this file: the page imports it.
  */
 import { z } from "zod";
+import {
+  OfferedOptions,
+  REPORT_RUN_DESCRIPTION,
+  ReportRunInput,
+  TITLE_MAX,
+} from "../../core/src/runs/agent-tools.ts";
 
 export const SUBPROTOCOL = "anur-map.1";
 export const DEFAULT_PORT = 4388;
 /** Raised when the page needs something an older helper doesn't send. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
+
+/**
+ * The oldest Anur Connect this page works with, by the app's own version. A
+ * page that needs something newer raises it here, and says which (34.1).
+ */
+export const MIN_CONNECT = "0.4.2";
 /** How long the helper's link pairs a page. */
 export const CODE_MS = 10 * 60 * 1000;
 /** How a pairing code and a paired token travel: as a subprotocol, never in the address. */
@@ -52,29 +64,31 @@ export const TOOLS = {
   },
   offer_options: {
     description:
-      "Offer the person choices. They show as cards in this thread and as dashed boxes on the map, under `box`. The person adds any number of them, explores any, and skips the rest. One call for each choice. Don't also add the options to the map or list them in your reply.",
+      "Offer the person choices. They show faint on the map under this thread's box (under the option it explores, in an explore thread), with one line naming them in the thread; the person keeps or drops each one. One call for each choice. Don't also add the options to the map or list them in your reply.",
     input: z.object({
-      box: BoxPath,
-      choice: Name.describe('What these choose between, in a few words, such as "Where to stay"'),
-      options: z
-        .array(
-          z.object({
-            title: Name.describe("A few words that tell this option apart"),
-            text: Text.describe("The box's text if it's added, in Markdown, without headings"),
-            why: z
-              .string()
-              .max(120)
-              .describe("One short line, under eight words, on what sets it apart"),
-          }),
-        )
-        .min(2)
-        .max(6),
+      choice: Name.optional().describe(
+        'What these choose between, in a few words, such as "Where to stay"; the ones kept go under a box of that name. Leave it out when they are ideas or tasks for the box itself.',
+      ),
+      options: OfferedOptions,
+    }),
+  },
+  anur_report_run: {
+    description: REPORT_RUN_DESCRIPTION,
+    input: ReportRunInput,
+  },
+  ask_permission: {
+    description:
+      "Anur Connect's own: Claude Code asks the person here before a tool runs, in the mode they picked. Never call it yourself.",
+    input: z.object({
+      tool_name: z.string().max(300),
+      input: z.record(z.string(), z.unknown()),
+      tool_use_id: z.string().max(300).optional(),
     }),
   },
   name_thread: {
     description:
       "Name this thread in two to five words, for its label on the map. Once, in a new thread, along with your first other tool call.",
-    input: z.object({ name: Name }),
+    input: z.object({ name: z.string().min(1).max(TITLE_MAX).describe("Two to five words") }),
   },
 } as const;
 export type ToolName = keyof typeof TOOLS;
@@ -84,10 +98,55 @@ export const ToolCall = z.discriminatedUnion("name", [
   z.object({ name: z.literal("change_map"), args: TOOLS.change_map.input }),
   z.object({ name: z.literal("offer_options"), args: TOOLS.offer_options.input }),
   z.object({ name: z.literal("name_thread"), args: TOOLS.name_thread.input }),
+  z.object({ name: z.literal("anur_report_run"), args: TOOLS.anur_report_run.input }),
+  z.object({ name: z.literal("ask_permission"), args: TOOLS.ask_permission.input }),
 ]);
 export type ToolCall = z.infer<typeof ToolCall>;
 
 const MAP_MAX = 500_000;
+
+/**
+ * A file the page couldn't read itself, such as a scanned PDF or an image
+ * (35.7): its bytes, base64, for Connect to keep beside the chat and hand the
+ * agent by path, as the Mac app hands it one. Up to 15 MB each, five a turn.
+ */
+export const FILE_DATA_MAX = 20_000_000;
+export const Attached = z.object({
+  name: z
+    .string()
+    .min(1)
+    .max(200)
+    // No folder in it: Connect refuses one, and the NUL byte too.
+    .regex(/^[^/\\:]+$/),
+  data: z.string().max(FILE_DATA_MAX),
+});
+/** The most a page's message may be: a map and a turn's files (35.7). */
+export const MESSAGE_MAX = 40_000_000;
+
+/** Claude Code's permission modes, as its `--permission-mode` names them; Manual is "default". */
+export const MODES = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"] as const;
+export const Mode = z.enum(MODES);
+export type Mode = z.infer<typeof Mode>;
+/** An effort level, as Claude Code's `--effort` names it: low, medium, high, xhigh, max. */
+export const Effort = z.string().regex(/^[a-z]{1,20}$/);
+/** The permission tool's name as Claude Code is given it. */
+export const PERMISSION_TOOL = "mcp__map__ask_permission";
+
+/** One of an agent's own choices picked, by its ID, as the Mac app sends them (34.5). */
+const Pick = z.object({
+  id: z.string().regex(/^[A-Za-z0-9._-]{1,60}$/),
+  value: z.string().max(200),
+});
+
+/** An agent's own choice for a session, as the agent host reads it (34.5). */
+export const SessionChoice = z.object({
+  id: z.string(),
+  name: z.string(),
+  current: z.string(),
+  choices: z
+    .array(z.object({ value: z.string(), name: z.string(), description: z.string().nullable() }))
+    .max(100),
+});
 
 export const ToHelper = z.discriminatedUnion("type", [
   z.object({
@@ -100,14 +159,57 @@ export const ToHelper = z.discriminatedUnion("type", [
     selected: z.array(z.string().max(300)).max(8).nullable(),
     /** The box the thread is on; null once that box is gone. */
     about: z.array(z.string().max(300)).max(8).nullable(),
-    session: z.uuid().nullable(),
+    /** The agent's own session to resume, as it named it (34.11): Claude Code's are UUIDs, other agents' needn't be. */
+    session: z
+      .string()
+      .regex(/^[A-Za-z0-9._-]{1,128}$/)
+      .nullable(),
     /** What was said so far, for when the session can't be resumed. */
     history: z
       .array(z.object({ who: z.enum(["person", "agent"]), text: z.string().max(20_000) }))
       .max(60),
+    /** The mode picked under the Ask box (32.5): what asks first, as in Claude Code. */
+    mode: Mode,
+    /** The model picked there; null for the person's own default. */
+    model: z
+      .string()
+      .regex(/^[a-z0-9.[\]-]{1,60}$/i)
+      .nullable(),
+    /** The effort picked there, as `--effort` names it; null or left out for the person's own. */
+    effort: Effort.nullable().optional(),
+    /** The agent the chat runs on (34.5); Connect's default when left out, or when it's off. */
+    agent: z
+      .string()
+      .regex(/^[a-z0-9-]{1,40}$/)
+      .optional(),
+    /** The agent's own choices picked, by ID (34.5); mode, model and effort stand in when left out. */
+    options: z.array(Pick).max(20).optional(),
+    /** Files for the agent to read itself (35.7), to a Connect that says it takes them. */
+    files: z.array(Attached).max(5).optional(),
   }),
   z.object({ type: z.literal("stop"), turn: z.uuid() }),
   z.object({ type: z.literal("check-agent") }),
+  /** Update Anur Connect now (34.2): it answers with `update` messages, each step as it goes. */
+  z.object({ type: z.literal("update") }),
+  /** An agent switched on or off for chats, kept by Connect (34.3); it answers with `agent`. */
+  z.object({
+    type: z.literal("set-agent"),
+    id: z.string().regex(/^[a-z0-9-]{1,40}$/),
+    on: z.boolean(),
+  }),
+  /**
+   * An agent's own choices for a new session, its mode, model and effort among
+   * them, with `picks` set first (34.5): the agent host reads them as it does for
+   * the Mac app. Connect answers with `options`, the same `request`.
+   */
+  z.object({
+    type: z.literal("probe"),
+    agent: z.string().regex(/^[a-z0-9-]{1,40}$/),
+    picks: z.array(Pick).max(20).optional(),
+    request: z.uuid(),
+  }),
+  /** The agent new chats start on (34.3); it answers with `agent`. */
+  z.object({ type: z.literal("set-default"), id: z.string().regex(/^[a-z0-9-]{1,40}$/) }),
   /** The agent's own sign-in, which opens the browser by itself. */
   z.object({ type: z.literal("sign-in") }),
   z.object({
@@ -120,7 +222,8 @@ export const ToHelper = z.discriminatedUnion("type", [
 export type ToHelper = z.infer<typeof ToHelper>;
 export type Ask = Extract<ToHelper, { type: "ask" }>;
 
-export const AgentState = z.enum(["ready", "missing", "signed-out"]);
+/** `old`: installed, but older than Anur can run (34.1). */
+export const AgentState = z.enum(["ready", "missing", "signed-out", "old"]);
 export type AgentState = z.infer<typeof AgentState>;
 
 /** The agent the helper runs: the page names it only from this. */
@@ -128,8 +231,28 @@ export const AgentInfo = z.object({
   id: z.string(),
   name: z.string(),
   state: AgentState,
+  /** Its version, when it's installed. */
+  version: z.string().max(40).optional(),
+  /** Whether Connect can run chats on it now (34.3). */
+  runs: z.boolean().optional(),
+  /** Whether it's switched on for chats, as Connect keeps it (34.3). */
+  on: z.boolean().optional(),
   /** Where to get it, for a person who hasn't. */
   install: z.url(),
+  /** Its own models, by its own names, when ready: the page's model menu. */
+  models: z
+    .array(
+      z.object({
+        value: z.string(),
+        name: z.string(),
+        description: z.string(),
+        /** Its effort levels, lowest first; left out for a model with none. */
+        efforts: z.array(z.string()).optional(),
+      }),
+    )
+    .optional(),
+  /** The mode it starts in by its own settings: a new chat's, until one is picked. */
+  mode: Mode.optional(),
 });
 export type AgentInfo = z.infer<typeof AgentInfo>;
 
@@ -139,9 +262,59 @@ export const ToPage = z.discriminatedUnion("type", [
     token: z.string(),
     /** Missing from a first helper, which the page asks to be updated. */
     version: z.number().optional(),
+    /** The agent chats run on; every agent page reads this one. */
     agent: z.union([AgentInfo, AgentState]),
+    /** Every agent Anur supports, found on this Mac or not (34.1); missing from an older Connect. */
+    agents: z.array(AgentInfo).max(8).optional(),
+    /** Anur Connect's own version, as `MIN_CONNECT` names one; missing from an older Connect. */
+    app: z.string().max(40).optional(),
+    /** Whether it can update itself when the page asks (34.2): not from the disk image or a dev build. */
+    updates: z.boolean().optional(),
+    /** The agent new chats start on (34.3). */
+    default: z.string().max(40).optional(),
+    /** A newer Anur Connect its updater has seen (34.3). */
+    newer: z.string().max(40).optional(),
+    /** It reads an agent's own choices when the page asks (34.5); an older Connect refuses `probe`. */
+    probes: z.boolean().optional(),
+    /** It keeps files a turn brings for its agent to read (35.7); an older Connect drops them. */
+    files: z.boolean().optional(),
   }),
-  z.object({ type: z.literal("agent"), agent: z.union([AgentInfo, AgentState]) }),
+  /** A chat's session, its own choices as they stand, as the Mac app shows a thread's (34.5). */
+  z.object({
+    type: z.literal("session-options"),
+    turn: z.string(),
+    options: z.array(SessionChoice).max(20),
+  }),
+  /** An agent's own choices, as `probe` asked; empty when it couldn't read them (34.5). */
+  z.object({
+    type: z.literal("options"),
+    agent: z.string(),
+    options: z.array(SessionChoice).max(20),
+    request: z.string().optional(),
+  }),
+  /**
+   * How an update the page asked for stands (34.2). After `restarting` the
+   * socket closes, and the new Connect pairs again by itself.
+   */
+  z.object({
+    type: z.literal("update"),
+    phase: z.enum([
+      "checking",
+      "downloading",
+      "waiting",
+      "restarting",
+      "latest",
+      "failed",
+      "unsupported",
+    ]),
+    version: z.string().max(40).optional(),
+  }),
+  z.object({
+    type: z.literal("agent"),
+    agent: z.union([AgentInfo, AgentState]),
+    agents: z.array(AgentInfo).max(8).optional(),
+    default: z.string().max(40).optional(),
+  }),
   z.object({
     type: z.literal("session"),
     turn: z.string(),
@@ -152,6 +325,14 @@ export const ToPage = z.discriminatedUnion("type", [
   /** A new message in the same turn: a new paragraph. */
   z.object({ type: z.literal("message"), turn: z.string() }),
   z.object({ type: z.literal("tool"), turn: z.string(), call: z.string(), tool: ToolCall }),
+  /** One of the agent's own steps (32.5): a tool of its own or a connector's, started or ended. */
+  z.object({
+    type: z.literal("step"),
+    turn: z.string(),
+    id: z.string(),
+    title: z.string(),
+    status: z.enum(["running", "completed", "failed"]),
+  }),
   z.object({
     type: z.literal("done"),
     turn: z.string(),

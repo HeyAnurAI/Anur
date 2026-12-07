@@ -9,9 +9,40 @@ const args = process.argv.slice(2);
 const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 const event = (e) => out({ type: "stream_event", event: e });
 
+if (args[0] === "--version") {
+  out("2.1.337 (Claude Code)");
+  process.exit(0);
+}
+
 if (args[0] === "auth") {
   if (args[1] === "login") writeFileSync(path.join(dir, "signed-in"), "");
   else out({ loggedIn: mode !== "signed-out" || existsSync(path.join(dir, "signed-in")) });
+  process.exit(0);
+}
+
+// Asked for its models and mode, as Claude Code answers any client: no turn.
+if (args.includes("--input-format")) {
+  out({
+    type: "control_response",
+    response: {
+      subtype: "success",
+      request_id: "anur",
+      response: {
+        current_permission_mode: "auto",
+        models: [
+          {
+            value: "default",
+            displayName: "Default (recommended)",
+            description: "Opus 5.5",
+            supportsEffort: true,
+            supportedEffortLevels: ["low", "medium", "high"],
+          },
+          { value: "opus", displayName: "Opus 5.5", description: "Complex tasks" },
+          { value: "claude-opus-4-8", displayName: "Opus 4.8", description: "", overflow: true },
+        ],
+      },
+    },
+  });
   process.exit(0);
 }
 
@@ -48,6 +79,36 @@ if (mode === "no-session" && args.includes("--resume")) {
     await post(headers, rpc("tools/call", { name: "change_map", arguments: { changes: "x" } }))
   ).json();
   writeFileSync(path.join(dir, "tools.json"), JSON.stringify({ url, refused, list, said, bad }));
+  answer();
+} else if (mode === "steps") {
+  // A step of its own and a subagent's, which stays inside it.
+  const use = (id, name, input, parent = null) =>
+    out({
+      type: "assistant",
+      parent_tool_use_id: parent,
+      message: { content: [{ type: "tool_use", id, name, input }] },
+    });
+  use("s1", "mcp__claude_ai_Gmail__send_email", { to: "a@b.c" });
+  use("s2", "Bash", { command: "ls", description: "List files" }, "s1");
+  out({
+    type: "user",
+    parent_tool_use_id: null,
+    message: { content: [{ type: "tool_result", tool_use_id: "s1", is_error: false }] },
+  });
+  answer();
+} else if (mode === "permission") {
+  const { url, headers } = JSON.parse(readFileSync(value("--mcp-config"), "utf8")).mcpServers.map;
+  const body = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: {
+      name: "ask_permission",
+      arguments: { tool_name: "Bash", input: { command: "ls" }, tool_use_id: "u1" },
+    },
+  });
+  const said = await (await fetch(url, { method: "POST", headers, body })).json();
+  writeFileSync(path.join(dir, "permission.json"), JSON.stringify(said));
   answer();
 } else if (mode === "gate") {
   const wait = () => (existsSync(path.join(dir, "release")) ? answer() : setTimeout(wait, 50));

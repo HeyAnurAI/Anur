@@ -9,6 +9,7 @@ import {
   oneForm,
   toCopy,
   type HookConfig,
+  redirected,
 } from "./hook-rules.ts";
 
 const folder = "/Users/p/Vault";
@@ -208,6 +209,20 @@ describe("Kiro's tools, read as Claude Code's", () => {
     expect(kiro("load_resource", { uri: path.join(config.folder, ".anur", "x") })?.reason).toBe(
       MESSAGES.anur,
     );
+  });
+
+  it("points a call on a doc at the working copy, keeping the rest of its input", () => {
+    expect(
+      redirected({ file_path: "/f/plan.md", old_string: "a", new_string: "b" }, "/c/plan.md"),
+    ).toEqual({
+      file_path: "/c/plan.md",
+      old_string: "a",
+      new_string: "b",
+    });
+    expect(redirected({ notebook_path: "/f/n.ipynb", new_source: "x" }, "/c/n.ipynb")).toEqual({
+      notebook_path: "/c/n.ipynb",
+      new_source: "x",
+    });
   });
 });
 

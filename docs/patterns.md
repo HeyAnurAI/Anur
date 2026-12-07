@@ -18,7 +18,7 @@ Branded core types (IDs) arrive unbranded over IPC: parse them back with the cor
 - `input.paste` and `input.drop` go through the paste guard, which reshapes multi-line text. Text Anur writes itself, such as an image embed, takes its own `input.…` tag instead.
 - Replacing a section's text (apply, undo, restore) goes through `changeWithin` in `outside.ts`, which dispatches only the span that differs. Replacing the whole section rebuilds every line and the page flashes.
 - A change made outside Anur is tagged `outside` and kept off the undo stack (`Transaction.addToHistory.of(false)`), so ⌘Z never undoes someone else's change.
-- A doc has one undo history, the page's (`editor/map-history.ts`). The map's edits to the Markdown are in it as they land; a change the map makes outside the Markdown (a mark, a box's place) goes in with `changeMap`, as an effect the history knows how to reverse, never as an `anur.call` of its own. Several edits that are one action (a multi-delete, a drag that reorders and moves) run inside `asOneStep`, and ⌘Z takes them back together. Undo and redo use `undoStep` and `redoStep`, never CodeMirror's `undo` and `redo`, or a grouped step comes back half. `map-history.test.ts` fails if `MapView` saves a mark or a place itself. Folding is a view, not a change: it stays out of undo.
+- A doc has one undo history, the page's (`editor/map-history.ts`). The map's edits to the Markdown are in it as they land; a change the map makes outside the Markdown (a mark, a box's place) goes in with `changeMap`, as an effect the history knows how to reverse, never as an `anur.call` of its own. Several edits that are one action (a multi-delete, a drag that reorders and moves) run inside `asOneStep`, and ⌘Z takes them back together. Undo and redo use `undoStep` and `redoStep`, never CodeMirror's `undo` and `redo`, or a grouped step comes back half. `map-history.test.ts` fails if `MapView` saves a mark or a place itself. Folding is a view, not a change: it stays out of undo. A box made only to type into, such as a command alone on a new line, is taken back with `undoStep` when it's used, never deleted: deleted, the first ⌘Z after it brings back an empty box (the app eval's `line-commands`).
 - What a chat did with an edit goes in that edit's history step as `chatDid(act)`: an option used (`asOneStep` around its text and the act), a proposed edit applied, an agent's edit that landed by itself, an option added on the web map. The first doing is the chat's own; when ⌘Z or ⇧⌘Z reaches the step, `anur:chat-step` says it was undone or done again, and the thread follows (`editor/chat-undo.ts`; `thread:unuse-option` writes an `option-unused` line). The chat's own Undo button stays a new edit that ⌘Z can take back.
 
 ## Widgets on the page
@@ -48,8 +48,24 @@ renderer  Think.tsx ──IPC──▶ main  threads/threads.ts   one per folder
 - The host, hook, MCP server and Claude Code's ACP adapter are each their own build entry in `electron.vite.config.ts`, so `out/main` (and the packaged app) carries them. They run with Electron as Node (`ELECTRON_RUN_AS_NODE=1`).
 - The hook's decisions are pure (`hook-rules.ts`, `deny-rules.ts`) and tested without an agent. `hook.ts` only reads stdin, logs and answers.
 - Thread lines, previews and history use core's formats and `JsonlWriter`. One writer per file per process; a second `open` of the same file throws.
+- A tool the agent gets on both the Mac (`agent/tool-list.ts`) and the web (`helper/src/protocol.ts`) takes its inputs, limits, argument reading and answer from `core/src/runs/agent-tools.ts`; only its name and its wording about where things land differ by host. A new shared tool goes there and into `SHARED_TOOLS`; `web/src/agent-tools-parity.test.ts` holds both hosts, and the arguments Anur's prompts name, to it.
 - ACP methods that are only in the SDK's unstable table (such as `auth/status`) are called by name.
 - Each live session is a Claude Code process holding hundreds of MB. One idle 15 minutes closes, even under the limit of 8, and resumes on its thread's next message (`sessionsToClose` in `agent/host.ts`; `ANUR_SESSION_IDLE_MS` changes the spell).
+- The adapter can end a session without telling the host, as when its Claude Code process dies while the session sits unused (the spare for the next thread sits longest). The next prompt is then answered "Resource not found" (ACP's -32002). The host drops the session and sends the same message again: resumed if Claude Code saved the session, and if not, main rebuilds the thread in a new one, as for any lost session (`prompt` in `agent/host.ts`). A thread never shows that answer.
+
+## The run pipeline
+
+What happens when a box runs (Execute, Fact-check, /plan, /deeper, a chat) is one pipeline in `core/src/runs/pipeline/`, the same on the Mac and on the web:
+
+```
+a box's run ─▶ Context ─▶ Policy ─▶ Agent ─▶ Check ─▶ Next
+               start.ts   policy.ts  host     check.ts  next.ts
+```
+
+- **Context** (`runStart`): what the run is asked, shown as and called. **Policy** (`policy.decide`): what the agent may do without asking; today the mode decides. **Agent**: the person's own Claude Code, run by the host. **Check** (`readRunReport`, `runState`): the run's report, read, and its box's state from the facts the host gathers. **Next** (`next.after`, `next.goesOn`): the box's status after the run, and whether a plan's next task runs after it (Execute on a box runs its ◌ tasks in turn; the host's `layout/task-run.ts` picks which). A plan's later task gets what the ones before it made through Context's `earlier`.
+- A host gathers its own facts and says where things land; it never does a stage's work. A change to how runs behave goes into its stage, not into `threads.ts` or `session.ts`.
+- **A box stops spinning when its result lands**, not when the agent's turn ends: the options /plan or /deeper offered, a Check's report, an Execute's reported outcome. The agent's closing reply after that takes 2 to 9 seconds and streams into the chat on its own. One rule decides it for the Mac and the web map, `workingOnMap` in `renderer/src/layout/working.ts`, tested in `working.test.ts`; never spin the map on `thread.busy` again (2026-12-06).
+- Four things hold it there. Core exports a stage only through `runs/pipeline/index.ts`, and lint stops core's other files importing a stage's own file. `web/src/run-pipeline-parity.test.ts` runs the same runs through both hosts and expects the same box. `runs/pipeline/pipeline.test.ts` holds each stage to its contract and the prompts to a size budget. And when a rule moves from a prompt into code, its wording goes on that test's `ENFORCED_IN_CODE`, so no prompt asks for it again.
 
 ## Reading a freeze in the log
 
@@ -84,6 +100,7 @@ ANUR_SCREENSHOT=/tmp/shot.png ANUR_OPEN_FOLDER=/path/to/folder ANUR_SCREENSHOT_C
 | `ANUR_SCREENSHOT_PALETTE=1`, `_DRAG=1` or `=narrow` | Opens the palette, or drags the dividers                                                 |
 | `ANUR_CHECK_PROFILE=<dir>`                          | Shares one profile across runs, to test what is remembered, such as resuming a thread    |
 | `ANUR_CHECK_HOME=<dir>`                             | Stands in for the home folder, to fake an iCloud path                                    |
+| `ANUR_CHECK_ASK=1`                                  | `ANUR_OPEN_FOLDER` inside a space asks first, as a person's open does                    |
 | `ANUR_THEME=light` or `dark`                        | Overrides the system theme                                                               |
 | `ANUR_CLAUDE=<path>`                                | Uses that `claude` instead of the one on the login shell's PATH                          |
 | `CLAUDE_CONFIG_DIR=<empty dir>`                     | Makes Claude Code look signed out, to see the sign-in view                               |
@@ -118,7 +135,7 @@ How the Mac app and the web map count what people do. The backend is HiAnur/Anur
 - Add an event: name and props in `analytics/events.ts` (and `USAGE_EVENT_NAMES`), then fire it. Props are labels, counts and yes/no only: never doc text, section or file names, paths or what a person typed.
 - Fire it from the page with `track()` from `renderer/src/usage.ts`, which goes through `usage:track`: main sends it on the Mac, the web's bridge from the browser. The shared map counts once for both. On the Mac, IPC calls and events main pushes are also read in `main/usage-events.ts`, so a call that already exists needs no `track()`.
 - Anur Dev and localhost send `channel: "dev"`; the released app and hosted map send `release`. Reports read `release` only. Check runs send none unless `ANUR_CHECK_USAGE=1`.
-- On by default, with a switch: Settings → General → Share usage data on the Mac (`shareUsage` in app settings), Share Usage Data in the web map's ⋯ menu (`anur.shareUsage` in localStorage). Off, nothing is queued, and what was queued is dropped. Bug reports are sent either way. The web map's CSP names the two AWS hosts; change it with `aws/config.ts`.
+- On by default, with a switch: Settings → General → Share usage data on the Mac (`shareUsage` in app settings; off by default in Anur Dev, kept as `shareUsageDev`, so dev builds send few metrics: Harshit, 2026-12-06), Share Usage Data in the web map's ⋯ menu (`anur.shareUsage` in localStorage; off by default on localhost, the web map's `dev`). Off, nothing is queued, and what was queued is dropped. Bug reports are sent either way. The web map's CSP names the two AWS hosts; change it with `aws/config.ts`.
 
 ## Signing in to the map on the web
 
@@ -138,6 +155,7 @@ Who gets Anur: approval emails the app's downloads and a link into the map on th
 ## Gotchas found the hard way
 
 - Enter in a numbered list is `insertNewlineContinueNumbering` (`editor/list-numbering.ts`), not Markdown's own command: it also renumbers a later list that picks up where this one ended (a paragraph splits a list in Markdown, so the stock command left those numbers behind and 9 and 10 showed twice). It is one undo step. A later list that starts anywhere else, or at 1, is left alone.
+- Up and Down with the cursor scrolled off screen go through `offscreenArrowKeymap` (`editor/offscreen-arrows.ts`), before the default keymap. CodeMirror still draws the cursor's line but not the lines between it and the screen, and its vertical move skips every undrawn line as if it were padding, landing on the last drawn line (Up from item 10 went to item 4). Off screen, the move is one line in the text, past block lines such as images, then scrolls to the cursor; on screen, CodeMirror's own command runs. Checked with CodeMirror view 6.43.15; drop it if a later version fixes `posAtCoords` for undrawn lines.
 
 - macOS's temp folder is a symlink (`/var` → `/private/var`). The hook resolves real paths, so anything compared with what it sees must be real too (`realpathSync`).
 - A Unix socket path must stay under about 104 bytes. Anur's lives in a fresh folder in the system temp folder, not in app support.
@@ -149,6 +167,14 @@ Who gets Anur: approval emails the app's downloads and a link into the map on th
 - A block widget (an image, a diagram, a preview) must put its vertical space in `padding`, never `margin`: CodeMirror's height map misses the margin below it, so every widget above a line shifts where the editor thinks that line is, and Up and Down land several lines away. A `figure` also carries a browser margin of its own, so set `margin: 0px` (style-mod drops a bare `0`). A widget with a border or background draws it on `::before`, inset by what was the margin. `block-widgets.browser.test.ts` checks every kind.
 
 - A line of text with "-" under it is a heading in Markdown (setext), and the outline reads setext headings, so it becomes a section and a box. Typing "-" or "- " on the line under text puts a blank line in first, so it starts a bullet instead (`editor/bullet-under-text.ts`, in every editor through `markdownEditing`). Found 2026-11-24: Duy typed "- " under his text in a box's card and the text turned into a big heading.
+
+## Layout checks
+
+`pnpm check:ui` builds the app and opens it on `evals/ui/fixture/`, a real Anur folder with its chats already made (ideas, planned tasks, kept tasks in every status, a check), at a wide and a narrow window. It measures what a CSS or placement change can break elsewhere without a test failing: hover cards whole on the map, Keep · Drop and the `/` list inside the map, a chat's title not squeezed (with the Style tab on and off), ideas and tasks told apart, kept tasks' status colours. No agent runs, so it costs nothing and takes a few minutes; it runs on your Mac, not in CI.
+
+- Run it after a change to `app.css`, the map's or the panel's layout, or anything under `layout/` that places things.
+- A layout bug, when fixed, gets a check here in the same PR, measured as a person would see it.
+- The fixture is made by running /deeper, /plan and /check on `Launch.md` in Anur Dev; remake it if the folder format changes, with names and home paths replaced.
 
 ## Git and PRs
 

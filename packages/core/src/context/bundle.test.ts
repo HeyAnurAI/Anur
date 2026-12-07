@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { buildSectionTree } from "../sections/tree.ts";
-import { buildBundle, budgetFor, embedTargets, expandEmbeds, FULL_TEXT_BUDGET } from "./bundle.ts";
+import {
+  buildBundle,
+  budgetFor,
+  embedTargets,
+  expandEmbeds,
+  FULL_TEXT_BUDGET,
+  NOTES_CAP,
+  notesNearest,
+} from "./bundle.ts";
 
 const DOC = `# Failed-payment notifications
 
@@ -32,6 +40,20 @@ const at = (name: string) => tree.sections.findIndex((s) => s.path.at(-1) === na
 const OUTLINE = ["ancestors-own-text", "section-subtree", "doc-outline"] as const;
 
 describe("buildBundle", () => {
+  it("tells the agent the only ways a chat comes in, so it never invents one (R-D35BYR)", () => {
+    const b = buildBundle({ text: DOC, tree, index: at("Problem"), docPath: "notes.md" });
+    expect(b.markdown).toContain("with the paperclip under the chat box");
+    expect(b.markdown).toContain("Anur can't read a chat in the Claude app or on claude.ai");
+  });
+
+  // Notes Claude makes in Obsidian come linked and with properties; Anur's should too (2026-12-05).
+  it("asks for linked notes with properties, never a status in them", () => {
+    const b = buildBundle({ text: DOC, tree, index: at("Problem"), docPath: "notes.md" });
+    expect(b.markdown).toContain("[[Note name]]");
+    expect(b.markdown).toContain("A new note starts with properties");
+    expect(b.markdown).toContain("Never put a status, an owner or a priority in properties");
+  });
+
   it("sends, by default, the rest of the doc in full within the budget", () => {
     const b = buildBundle({ text: DOC, tree, index: at("Problem"), docPath: "notes.md" });
     expect(b.parts.map((p) => [p.kind, p.detail])).toEqual([
@@ -370,13 +392,23 @@ describe("decisions", () => {
           until: null,
         },
         { claim: "Splitwise Pro is £2.99.", source: "competitors.txt", section: "Pricing" },
+        {
+          claim: "Prices shown monthly.",
+          source: null,
+          section: "Pricing",
+          by: "person",
+          who: "Sam",
+        },
       ],
     });
     expect(b.markdown).toContain("## Decided on this section");
+    expect(b.markdown).toContain("- Decided by Sam: Prices shown monthly. [on Pricing]");
     expect(b.markdown).toContain(
       "- Decided by Sam (3 Nov): Three retries, not infinite. Instead of: retry until it succeeds. [on Checkout]",
     );
     expect(b.markdown).toContain("Kept Sam's decision");
+    // Another section's own decision is listed apart (2026-12-05 harm test).
+    expect(b.markdown).toContain("## Decided in other sections of this doc");
     expect(b.markdown).toContain(
       "- Splitwise Pro is £2.99. (source: competitors.txt) [on Pricing]",
     );
@@ -384,8 +416,33 @@ describe("decisions", () => {
   });
 });
 
+describe("decisions from other sections", () => {
+  it("lists them apart, as not conflicting, with how to follow them when none is this section's", () => {
+    const text = "# Plan\n\n## Escalation\n\nSteps.\n\n## Channel\n\nEmail.\n";
+    const b = buildBundle({
+      text,
+      tree: buildSectionTree(text, { fileName: "Plan.md" }),
+      index: 1,
+      docPath: "Plan.md",
+      findings: [
+        {
+          claim: "Channel emails send at 10am.",
+          source: null,
+          section: "Channel",
+          by: "person",
+          who: "Sam",
+        },
+      ],
+    });
+    expect(b.markdown).not.toContain("## Decided on this section");
+    expect(b.markdown).toContain("## Decided in other sections of this doc");
+    expect(b.markdown).toContain("doesn't conflict with what's decided here");
+    expect(b.markdown).toContain("Kept Sam's decision");
+  });
+});
+
 describe("findings (16.1)", () => {
-  it("carries kept findings with their sources, and asks for new ones through the tool", () => {
+  it("carries kept findings with their sources, and asks for new ones at the end of the answer", () => {
     const text = "# Plan\n\n## Pricing\n\nSplitwise is £5.\n";
     const b = buildBundle({
       text,
@@ -400,7 +457,7 @@ describe("findings (16.1)", () => {
     expect(b.markdown).toContain(
       "- Splitwise Pro is £2.99 a month. (source: competitors.txt) [on Pricing]",
     );
-    expect(b.markdown).toContain("anur_propose_finding");
+    expect(b.markdown).toContain("`Finding: the fact (source: the file, doc or page)`");
   });
 });
 
@@ -431,4 +488,52 @@ it("carries at most 30 decisions, nearest first, and counts the rest (18.3)", ()
   expect(b.markdown).toContain("Rule 30.");
   expect(b.markdown).not.toContain("Rule 31.");
   expect(b.markdown).toContain("- And 5 more decided further from here, not listed.");
+});
+
+it("says options show faint on the map, never as cards (31.11)", () => {
+  const md = buildBundle({ text: DOC, tree, index: at("Problem"), docPath: "notes.md" }).markdown;
+  expect(md).toContain("faint lines on the map");
+  expect(md).not.toMatch(/as cards|the cards/);
+});
+
+describe("the folder's other notes", () => {
+  it("are named, so a thread on one note knows the rest exist", () => {
+    const md = buildBundle({
+      text: DOC,
+      tree,
+      index: at("Problem"),
+      docPath: "notes.md",
+      notes: ["2026-01.md", "2026-02.md"],
+    }).markdown;
+    expect(md).toContain("## Other notes in this folder\n\n- 2026-01.md\n- 2026-02.md");
+  });
+
+  it("stop at the cap, then only a count", () => {
+    const many = Array.from({ length: NOTES_CAP + 7 }, (_, i) => `n${String(i)}.md`);
+    const md = buildBundle({
+      text: DOC,
+      tree,
+      index: at("Problem"),
+      docPath: "notes.md",
+      notes: many,
+    }).markdown;
+    expect(md).toContain(`- n${String(NOTES_CAP - 1)}.md\n- and 7 more`);
+    expect(md).not.toContain(`- n${String(NOTES_CAP)}.md`);
+  });
+
+  it("are left out when there are none", () => {
+    const md = buildBundle({ text: DOC, tree, index: at("Problem"), docPath: "notes.md" }).markdown;
+    expect(md).not.toContain("Other notes in this folder");
+  });
+
+  it("go beside the note first, then the most recently changed", () => {
+    const changed: Record<string, number> = { "a/old.md": 1, "a/new.md": 3, "b/newest.md": 9 };
+    expect(
+      notesNearest(
+        "a/home.md",
+        ["a/home.md", "a/old.md", "b/newest.md", "a/new.md"],
+        (d) => changed[d] ?? 0,
+      ),
+    ).toEqual(["a/new.md", "a/old.md", "b/newest.md"]);
+  });
 });

@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { AnurSocket, socketPath } from "./anur-socket.ts";
 import { readSection } from "./threads.ts";
+import { readSections } from "./read-section.ts";
 
 const DOC = `# Notifications
 
@@ -39,6 +40,25 @@ describe("readSection", () => {
       error:
         'There\'s no section "Budget" in n.md. Its sections: Retry timing; Retry timing > Pay day; Channel.',
     });
+  });
+});
+
+describe("readSections", () => {
+  it("reads several sections in one answer, and says in place which it couldn't", () => {
+    const r = readSections(DOC, "n.md", ["Channel", "Budget", "Pay day", "Channel"], false);
+    const text = "text" in r ? r.text : "";
+    expect(text.split("\n\n---\n\n").map((p) => p.split("\n")[0])).toEqual([
+      "Notifications > Channel (in n.md)",
+      'Not read: There\'s no section "Budget" in n.md. Its sections: Retry timing; Retry timing > Pay day; Channel.',
+      "Notifications > Retry timing > Pay day (in n.md)",
+    ]);
+  });
+
+  it("answers one section as readSection does, and an error when none can be read", () => {
+    expect(readSections(DOC, "n.md", ["Channel"], false)).toEqual(
+      readSection(DOC, "n.md", "Channel", false),
+    );
+    expect("error" in readSections(DOC, "n.md", ["Budget", "Plan"], false)).toBe(true);
   });
 });
 
@@ -132,8 +152,23 @@ describe("Anur's tool socket", () => {
       "anur_plugin_action",
       "anur_name_thread",
       "anur_report_check",
+      "anur_report_run",
+      "anur_outline",
+      "anur_set_mark",
       "anur_list_inputs",
       "anur_read_input",
+    ]);
+    // The ones called on most turns load with the prompt, not behind tool search.
+    const upFront = (byId.get(2)?.tools as { name: string; _meta?: Record<string, unknown> }[])
+      .filter((t) => t._meta?.["anthropic/alwaysLoad"] === true)
+      .map((t) => t.name);
+    expect(upFront).toEqual([
+      "anur_search_sections",
+      "anur_read_section",
+      "anur_propose_finding",
+      "anur_note_decision",
+      "anur_offer_options",
+      "anur_propose_action",
     ]);
     expect(byId.get(3)).toEqual({ content: [{ type: "text", text: "section Risks" }] });
   });

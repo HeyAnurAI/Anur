@@ -36,6 +36,30 @@ export function touched(
     .map((b) => b.id);
 }
 
+/**
+ * The sections a Shift-click picks, from the one picked first to the one
+ * clicked, as in Finder: between two sections under one box, those beside
+ * them; else every section the page has between them. Never the title.
+ */
+export function between(boxes: readonly B[], from: string, to: string): string[] {
+  const a = boxes.find((b) => b.id === from);
+  const z = boxes.find((b) => b.id === to);
+  if (!a || !z) return z ? [z.id] : [];
+  const lo = Math.min(a.index, z.index);
+  const hi = Math.max(a.index, z.index);
+  return boxes
+    .filter(
+      (b) =>
+        b.kind === "section" &&
+        b.parent !== null &&
+        b.index >= lo &&
+        b.index <= hi &&
+        (a.parent !== z.parent || b.parent === a.parent),
+    )
+    .sort((x, y) => x.index - y.index)
+    .map((b) => b.id);
+}
+
 /** Every box at or under one of `ids`: each section goes with all under it. */
 export function branches(boxes: readonly B[], ids: Iterable<string>): Set<string> {
   const tops = new Set(ids);

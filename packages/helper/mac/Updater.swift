@@ -12,6 +12,8 @@ let UPDATE_REQUIREMENT =
 let UPDATE_WAIT_S = 60.0
 /// How often a running app asks again, so one left open for days still updates.
 let UPDATE_EVERY_S = 6 * 60 * 60.0
+/// Each download's folder in the temporary folder, removed once it's swapped in or fails.
+let DOWNLOAD_PREFIX = "Anur Connect update "
 
 struct Release: Decodable {
   let version: String
@@ -42,6 +44,24 @@ func signedByAnur(_ url: URL) -> Bool {
   return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
 }
 
+/// How an update asked for by the page stands, as the page shows it (34.2).
+enum UpdatePhase: String {
+  /// Asking which version is out.
+  case checking
+  /// Downloading the newer one and checking Anur's signature on it.
+  case downloading
+  /// Downloaded: waiting for the agent turn running now to finish.
+  case waiting
+  /// Swapping the app in and opening it again; the page reconnects by itself.
+  case restarting
+  /// Nothing newer is out.
+  case latest
+  /// It couldn't: the feed, the download or the signature.
+  case failed
+  /// This app can't replace itself: run from the disk image, or a dev build.
+  case unsupported
+}
+
 final class Updater {
   private let current: String
   private let bundle: URL
@@ -58,33 +78,74 @@ final class Updater {
     feed = URL(string: ProcessInfo.processInfo.environment["ANUR_UPDATE_FEED"] ?? UPDATE_FEED)!
   }
 
-  /// A minute after launch, then every six hours. An app it can't replace (run from the disk image,
-  /// or a dev build) never checks.
-  func start() {
-    guard bundle.pathExtension == "app", signedByAnur(bundle),
-      FileManager.default.isWritableFile(atPath: bundle.deletingLastPathComponent().path)
-    else { return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + UPDATE_WAIT_S) { self.check() }
+  /// Whether this app can replace itself: not run from the disk image, and not a dev build.
+  var canUpdate: Bool {
+    bundle.pathExtension == "app" && signedByAnur(bundle)
+      && FileManager.default.isWritableFile(atPath: bundle.deletingLastPathComponent().path)
   }
 
-  private func check() {
+  /// A minute after launch, then every six hours. An app it can't replace never checks.
+  func start() {
+    clearDownloads()
+    guard canUpdate else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + UPDATE_WAIT_S) { self.scheduled() }
+  }
+
+  /// Downloads an earlier version left behind, as one from before they were removed.
+  private func clearDownloads() {
+    let fm = FileManager.default
+    let tmp = fm.temporaryDirectory
+    for name in (try? fm.contentsOfDirectory(atPath: tmp.path)) ?? [] where name.hasPrefix(DOWNLOAD_PREFIX) {
+      try? fm.removeItem(at: tmp.appendingPathComponent(name))
+    }
+  }
+
+  private func scheduled() {
     guard !found else { return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + UPDATE_EVERY_S) { self.check() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + UPDATE_EVERY_S) { self.scheduled() }
+    check(tell: { _, _ in }, wait: UPDATE_WAIT_S)
+  }
+
+  /// Now, as the page asks (34.2): the same check, download and swap, each step told as it goes.
+  /// A swap already waiting is told again rather than started twice.
+  func updateNow(_ tell: @escaping (UpdatePhase, String?) -> Void) {
+    guard canUpdate else { return tell(.unsupported, nil) }
+    if let waiting { return tell(idle() ? .restarting : .waiting, waiting) }
+    check(tell: tell, wait: 2)
+  }
+
+  /// The version downloaded and waiting to go in, once there is one.
+  private var waiting: String?
+  /// A newer version the feed named, once a check has seen one: the page's agents list says it's ready (34.3).
+  private(set) var available: String?
+
+  private func check(tell: @escaping (UpdatePhase, String?) -> Void, wait: Double) {
+    tell(.checking, nil)
     let request = URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
     URLSession.shared.dataTask(with: request) { data, response, _ in
       guard let data, (response as? HTTPURLResponse)?.statusCode == 200,
-        let release = try? JSONDecoder().decode(Release.self, from: data),
-        isNewer(release.version, than: self.current), let url = URL(string: release.url)
-      else { return }
-      self.download(url, version: release.version)
+        let release = try? JSONDecoder().decode(Release.self, from: data), let url = URL(string: release.url)
+      else { return DispatchQueue.main.async { tell(.failed, nil) } }
+      guard isNewer(release.version, than: self.current) else {
+        return DispatchQueue.main.async { tell(.latest, self.current) }
+      }
+      DispatchQueue.main.async {
+        self.available = release.version
+        tell(.downloading, release.version)
+      }
+      self.download(url, version: release.version, tell: tell, wait: wait)
     }.resume()
   }
 
-  private func download(_ url: URL, version: String) {
+  private func download(_ url: URL, version: String, tell: @escaping (UpdatePhase, String?) -> Void, wait: Double) {
     URLSession.shared.downloadTask(with: url) { file, response, _ in
-      guard let file, (response as? HTTPURLResponse)?.statusCode == 200 else { return }
       let fm = FileManager.default
-      let dir = fm.temporaryDirectory.appendingPathComponent("Anur Connect update \(UUID().uuidString)")
+      let dir = fm.temporaryDirectory.appendingPathComponent("\(DOWNLOAD_PREFIX)\(UUID().uuidString)")
+      let failed = {
+        try? fm.removeItem(at: dir)
+        DispatchQueue.main.async { tell(.failed, version) }
+      }
+      guard let file, (response as? HTTPURLResponse)?.statusCode == 200 else { return failed() }
       let zip = dir.appendingPathComponent("update.zip")
       let app = dir.appendingPathComponent("Anur Connect.app")
       do {
@@ -95,22 +156,27 @@ final class Updater {
         unzip.arguments = ["-x", "-k", zip.path, dir.path]
         try unzip.run()
         unzip.waitUntilExit()
-      } catch { return }
+      } catch { return failed() }
       let got = Bundle(url: app)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-      guard fm.fileExists(atPath: app.path), got == version, signedByAnur(app) else { return }
+      guard fm.fileExists(atPath: app.path), got == version, signedByAnur(app) else { return failed() }
       DispatchQueue.main.async {
         self.found = true
-        self.installWhenIdle(app)
+        self.waiting = version
+        self.installWhenIdle(app, version: version, tell: tell, wait: wait)
       }
     }.resume()
   }
 
   /// Waits for no agent turn to be running, then swaps the app and opens the new one.
-  private func installWhenIdle(_ app: URL) {
+  private func installWhenIdle(_ app: URL, version: String, tell: @escaping (UpdatePhase, String?) -> Void, wait: Double) {
     guard idle() else {
-      DispatchQueue.main.asyncAfter(deadline: .now() + UPDATE_WAIT_S) { self.installWhenIdle(app) }
+      tell(.waiting, version)
+      DispatchQueue.main.asyncAfter(deadline: .now() + wait) { self.installWhenIdle(app, version: version, tell: tell, wait: wait) }
       return
     }
+    tell(.restarting, version)
+    // The download goes once the swap has moved the new app out of it, or failed.
+    defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent()) }
     do {
       _ = try FileManager.default.replaceItemAt(bundle, withItemAt: app)
       // Opens once this one has quit and let go of its port; the paired page reconnects by itself.
@@ -118,7 +184,8 @@ final class Updater {
       reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
       reopen.arguments = ["-c", "sleep 2; /usr/bin/open \"$0\"", bundle.path]
       try reopen.run()
-      NSApp.terminate(nil)
-    } catch {}
+      // A moment for "restarting" to reach the page before the socket closes.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NSApp.terminate(nil) }
+    } catch { tell(.failed, version) }
   }
 }

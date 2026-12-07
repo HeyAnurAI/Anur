@@ -11,7 +11,12 @@ export function findDocs(
   /** Recently opened docs, the latest first. */
   recent: readonly string[] = [],
 ): string[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  // "Plan.md" finds Plan: names are matched without the extension, so the query is too.
+  const words = query
+    .toLowerCase()
+    .replace(/\.md\s*$/, "")
+    .split(/\s+/)
+    .filter(Boolean);
   if (words.length === 0) return [];
   const q = words.join(" ");
   const seen = new Map(recent.map((d, i) => [d, i]));

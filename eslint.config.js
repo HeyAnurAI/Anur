@@ -46,6 +46,12 @@ export default defineConfig(
               group: ["electron/*", "react/*", "react-dom/*"],
               message: "core has no Electron or React; put this in desktop.",
             },
+            {
+              // The run pipeline's stages are reached only through its index (docs/patterns.md).
+              group: ["**/runs/pipeline/*", "!**/runs/pipeline/index.ts"],
+              message:
+                "use the run pipeline through runs/pipeline/index.ts, not a stage's own file.",
+            },
           ],
         },
       ],

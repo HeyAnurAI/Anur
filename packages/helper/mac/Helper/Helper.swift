@@ -7,6 +7,8 @@ private let TOOL_S = 30.0
 /// Threads answering at once: each is a Claude Code of hundreds of MB.
 private let AT_ONCE = 4
 private let MAP_MAX = 500_000
+/// The most a page's message may be: a map and a turn's files (35.7), as the protocol says.
+private let MESSAGE_MAX = 40_000_000
 private let HISTORY_MAX = 30_000
 
 struct Ask {
@@ -18,9 +20,34 @@ struct Ask {
   let about: [String]?
   let session: String?
   let history: [(who: String, text: String)]
+  let mode: String
+  let model: String?
+  let effort: String?
+  /// The agent the chat runs on (34.5); nil from an older page.
+  let agent: String?
+  /// The agent's own choices picked, by their IDs; empty from an older page, which sends mode, model and effort.
+  let options: [[String: String]]
+  /// Files the page couldn't read itself (35.7), for the agent to read by path; empty from an older page.
+  let files: [(name: String, data: Data)]
+}
+
+/// Choices as the page sends them, `[{id, value}]`; nil when they aren't that.
+private func picksOf(_ v: Any) -> [[String: String]]? {
+  guard let list = v as? [[String: Any]], list.count <= 20 else { return nil }
+  let picks = list.compactMap { p -> [String: String]? in
+    guard let id = p["id"] as? String, id.range(of: "^[A-Za-z0-9._-]{1,60}$", options: .regularExpression) != nil,
+      let value = p["value"] as? String, value.count <= 200
+    else { return nil }
+    return ["id": id, "value": value]
+  }
+  return picks.count == list.count ? picks : nil
 }
 
 private func isUUID(_ v: Any?) -> Bool { (v as? String).flatMap { UUID(uuidString: $0) } != nil }
+/// An agent's session, as the agent named it (34.11): Claude Code's are UUIDs, other agents' needn't be.
+private func isSession(_ v: Any?) -> Bool {
+  (v as? String)?.range(of: "^[A-Za-z0-9._-]{1,128}$", options: .regularExpression) != nil
+}
 private func text(_ v: Any?, min: Int = 0, max: Int) -> String? {
   guard let s = v as? String, s.count >= min, s.count <= max else { return nil }
   return s
@@ -33,7 +60,9 @@ private func boxPath(_ v: Any?) -> [String]?? {
 }
 
 enum ToHelper {
-  case ask(Ask), stop(String), checkAgent, signIn, toolResult(call: String, ok: Bool, text: String)
+  case ask(Ask), stop(String), checkAgent, signIn, update, setAgent(String, Bool), setDefault(String)
+  case probe(agent: String, picks: [[String: String]], request: String)
+  case toolResult(call: String, ok: Bool, text: String)
 
   /// The page's message, checked as the TypeScript protocol says; nil if it's not one.
   static func read(_ raw: String) -> ToHelper? {
@@ -46,8 +75,18 @@ enum ToHelper {
         let changed = j["changed"] as? Bool,
         let selected = boxPath(j["selected"]),
         let about = boxPath(j["about"]),
-        j["session"] is NSNull || isUUID(j["session"]),
-        let said = j["history"] as? [[String: Any]], said.count <= 60
+        j["session"] is NSNull || isSession(j["session"]),
+        let said = j["history"] as? [[String: Any]], said.count <= 60,
+        let mode = j["mode"] as? String, MODES.contains(mode),
+        j["model"] is NSNull || (j["model"] as? String).map({ $0.range(of: "^[A-Za-z0-9.\\[\\]-]{1,60}$", options: .regularExpression) != nil }) == true,
+        // Left out by a page from before effort; null for the person's own.
+        j["effort"] == nil || j["effort"] is NSNull || (j["effort"] as? String).map({ $0.range(of: "^[a-z]{1,20}$", options: .regularExpression) != nil }) == true,
+        // Left out by a page from before agents (34.5).
+        j["agent"] == nil || (j["agent"] as? String).map({ $0.range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil }) == true,
+        // The agent's own choices picked, as the Mac app sends them; left out by an older page.
+        let options = picksOf(j["options"] ?? []),
+        // Files for the agent to read (35.7); left out by an older page.
+        let files = attachedOf(j["files"] ?? [])
       else { return nil }
       let history = said.compactMap { h -> (String, String)? in
         guard let who = h["who"] as? String, who == "person" || who == "agent", let t = text(h["text"], max: 20_000) else { return nil }
@@ -56,13 +95,32 @@ enum ToHelper {
       guard history.count == said.count else { return nil }
       return .ask(Ask(
         turn: j["turn"] as! String, message: message, map: map, changed: changed, selected: selected,
-        about: about, session: j["session"] as? String, history: history.map { (who: $0.0, text: $0.1) }))
+        about: about, session: j["session"] as? String, history: history.map { (who: $0.0, text: $0.1) },
+        mode: mode, model: j["model"] as? String, effort: j["effort"] as? String, agent: j["agent"] as? String,
+        options: options, files: files))
     case "stop":
       return isUUID(j["turn"]) ? .stop(j["turn"] as! String) : nil
     case "check-agent":
       return .checkAgent
     case "sign-in":
       return .signIn
+    case "update":
+      return .update
+    case "set-agent":
+      guard let id = j["id"] as? String, id.range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil,
+        let on = j["on"] as? Bool
+      else { return nil }
+      return .setAgent(id, on)
+    case "probe":
+      guard let agent = j["agent"] as? String, agent.range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil,
+        let request = j["request"] as? String, isUUID(request),
+        let picks = picksOf(j["picks"] ?? [])
+      else { return nil }
+      return .probe(agent: agent, picks: picks, request: request)
+    case "set-default":
+      guard let id = j["id"] as? String, id.range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil
+      else { return nil }
+      return .setDefault(id)
     case "tool-result":
       guard isUUID(j["call"]), let ok = j["ok"] as? Bool, let t = text(j["text"], max: MAP_MAX + 2_000) else { return nil }
       return .toolResult(call: j["call"] as! String, ok: ok, text: t)
@@ -72,8 +130,16 @@ enum ToHelper {
   }
 }
 
+/// An older page's mode, model and effort, as the agent's own choices by ID.
+private func legacyPicks(_ a: Ask) -> [[String: String]] {
+  var picks = [["id": "mode", "value": a.mode]]
+  if let model = a.model { picks.append(["id": "model", "value": model]) }
+  if let effort = a.effort { picks.append(["id": "effort", "value": effort]) }
+  return picks
+}
+
 /// One turn's prompt: the map when it's news, what's selected, and what was typed.
-func promptFor(_ ask: Ask, fresh: Bool) -> String {
+func promptFor(_ ask: Ask, fresh: Bool, attached: [String] = []) -> String {
   var parts: [String] = []
   if fresh && !ask.history.isEmpty {
     let said = ask.history.map { "\($0.who == "person" ? "They said" : "You said"): \($0.text)" }.joined(separator: "\n\n")
@@ -87,6 +153,10 @@ func promptFor(_ ask: Ask, fresh: Bool) -> String {
   if ask.history.isEmpty { parts.append("This is a new thread. Name it with name_thread, whatever else you do.") }
   if let about = ask.about { parts.append("This thread is on the box: \(jsonText(about))") }
   if let selected = ask.selected { parts.append("Selected box: \(jsonText(selected))") }
+  if !attached.isEmpty {
+    let list = attached.map { "- \($0)" }.joined(separator: "\n")
+    parts.append("They attached these files, saved on this Mac for you to read with your own tools:\n\(list)")
+  }
   parts.append("They say:\n\(ask.message)")
   return parts.joined(separator: "\n\n")
 }
@@ -114,8 +184,12 @@ final class Helper {
   let dir: URL
   private let token: String
   private let agent: ClaudeCode
+  /// Where every chat runs: the Mac app's own agent host (34.11).
+  private let host: HostAgent
   private let pairing: Pairing
   private let sessions: OwnSessions
+  /// Files web chats bring for their agent (35.7).
+  private let turnFiles: TurnFiles
   private var pageListener: PageListener?
   private let tools: ToolServer
   private(set) var port = 0
@@ -124,6 +198,13 @@ final class Helper {
   /// Turns running, each by the token its agent holds.
   private var running: [String: (session: String?, run: (String, [String: Any], @escaping (Bool, String) -> Void) -> Void, stop: () -> Void)] = [:]
   var onStatus: (Status) -> Void = { _ in }
+  /// Updates Anur Connect now, telling each step (34.2); nil where it can't, as run from the repo.
+  var update: ((@escaping (UpdatePhase, String?) -> Void) -> Void)?
+  /// Whether `update` can replace this app, as the page's ready says.
+  var canUpdate: () -> Bool = { false }
+  /// A newer Anur Connect its updater has seen, for the agents list (34.3).
+  var newer: () -> String? = { nil }
+  private let switches: AgentSwitches
 
   init(shared: Shared, origin: String, dir: URL, model: String?) throws {
     self.shared = shared
@@ -132,8 +213,14 @@ final class Helper {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     token = try keptToken(dir)
     agent = ClaudeCode(dir: dir, model: model, shared: shared)
+    host = HostAgent(dir: dir, shared: shared)
+    switches = AgentSwitches(dir, first: shared.agent["id"] ?? "claude-code")
+    // Kiro's guard back in place if Kiro was left on (34.5).
+    if switches.on.contains("kiro") { host.guardKiro(true) }
     pairing = Pairing(token: token, origin: origin, subprotocol: shared.subprotocol, codeMs: shared.codeMs)
     sessions = OwnSessions(dir)
+    turnFiles = TurnFiles(dir: dir)
+    turnFiles.clearOld()
     tools = try ToolServer()
   }
 
@@ -154,7 +241,7 @@ final class Helper {
 
   private func listen(_ wanted: Int, retry: Bool, taken: @escaping () -> Void, _ done: @escaping (Result<Int, Error>) -> Void) {
     do {
-      let listener = try PageListener(port: wanted, subprotocol: shared.subprotocol, maxBytes: 2_000_000) { [weak self] origin, host, protocols in
+      let listener = try PageListener(port: wanted, subprotocol: shared.subprotocol, maxBytes: MESSAGE_MAX) { [weak self] origin, host, protocols in
         self?.pairing.allows(origin: origin, host: host, protocols: protocols) ?? false
       }
       listener.onPage = { [weak self] page in self?.serve(page) }
@@ -191,13 +278,39 @@ final class Helper {
 
   private func status() { onStatus(Status(pages: pageCount, agent: lastAgent)) }
 
-  private func readAgent(_ done: @escaping ([String: Any]) -> Void) {
+  /// The agents Connect can run chats on, through the Mac app's agent host (34.11, 34.5).
+  private let runnable = ["claude-code", "kiro"]
+
+  /// The agents as the page lists them: every one, and the one new chats start on.
+  private func agentMessage(_ agent: [String: Any], _ agents: [[String: Any]]) -> [String: Any] {
+    ["type": "agent", "agent": agent, "agents": agents, "default": switches.start]
+  }
+
+  /// The agent chats run on, and every agent Anur supports with it (34.1).
+  private func readAgent(_ done: @escaping ([String: Any], [[String: Any]]) -> Void) {
     agent.info { [weak self] info in
       guard let self else { return }
       let state = info["state"] as? String
       self.lastAgent = state == "ready" ? "\(info["name"] as? String ?? "Agent") connected" : state
       self.status()
-      done(info)
+      let shared = self.shared
+      work.async {
+        let others = otherAgents(shared, running: info["id"] as? String ?? "")
+        DispatchQueue.main.async {
+          // Which Connect can run chats on now, and which are switched on (34.3).
+          let all = ([info] + others).map { a -> [String: Any] in
+            var a = a
+            let id = a["id"] as? String ?? ""
+            a["runs"] = self.runnable.contains(id)
+            a["on"] = self.runnable.contains(id) && self.switches.on.contains(id)
+            return a
+          }
+          // Every agent chats can run on, as the page's header names them.
+          if let ready = connectedLine(all) { self.lastAgent = ready }
+          self.status()
+          done(info, all)
+        }
+      }
     }
   }
 
@@ -231,6 +344,8 @@ final class Helper {
         refuse("Four threads are answering. Try again when one is done.")
         return
       }
+      // Files the page couldn't read (35.7), kept beside the chat for its agent.
+      let attached = turnFiles.keep(a.files, turn: a.turn)
       let handle = Running()
       var calls: [String: (Bool, String) -> Void] = [:]
       let stop = {
@@ -239,7 +354,7 @@ final class Helper {
       }
       mine[a.turn] = stop
       let token = randomHex(24)
-      let run = { (name: String, args: [String: Any], said: @escaping (Bool, String) -> Void) in
+      let run = { [shared] (name: String, args: [String: Any], said: @escaping (Bool, String) -> Void) in
         if handle.stopped { said(false, "The turn was stopped."); return }
         let call = UUID().uuidString.lowercased()
         var settled = false
@@ -256,7 +371,8 @@ final class Helper {
         }
         waiting[call] = answer
         calls[call] = answer
-        DispatchQueue.main.asyncAfter(deadline: .now() + TOOL_S, execute: timer)
+        // A permission waits on the person, for as long as the turn may run.
+        if name != shared.permissionTool { DispatchQueue.main.asyncAfter(deadline: .now() + TOOL_S, execute: timer) }
         send(["type": "tool", "turn": a.turn, "call": call, "tool": ["name": name, "args": args]])
       }
       running[token] = (a.session, run, stop)
@@ -267,16 +383,29 @@ final class Helper {
         send(["type": "done", "turn": a.turn, "stopped": stopped, "error": error ?? NSNull()])
       }
       func attempt(_ resume: String?, _ then: @escaping (TurnEnd) -> Void) {
-        let session = resume ?? UUID().uuidString.lowercased()
-        if resume == nil { sessions.add(session) }
-        send(["type": "session", "turn": a.turn, "session": session, "resumed": resume != nil])
-        agent.turn(
-          prompt: promptFor(a, fresh: resume == nil), session: session, resume: resume != nil,
-          mcpURL: "http://127.0.0.1:\(tools.port)/mcp", token: token, running: handle,
+        // Through the Mac app's agent host (34.11): the agent names its session, kept as Connect's own.
+        // The agent's own choices picked; ANUR_MAP_MODEL's model where none is (a run from the repo).
+        // The chat's own agent when it's on; else the one new chats start on (34.5).
+        let runOn = a.agent.flatMap { self.switches.on.contains($0) ? $0 : nil } ?? self.switches.start
+        // An older page's mode and model are Claude Code's names, for Claude Code alone.
+        var picks = !a.options.isEmpty ? a.options : runOn == "claude-code" ? legacyPicks(a) : []
+        if let model = agent.model, !picks.contains(where: { $0["id"] == "model" }) { picks.append(["id": "model", "value": model]) }
+        host.turn(
+          agent: runOn, thread: resume ?? UUID().uuidString.lowercased(),
+          prompt: promptFor(a, fresh: resume == nil, attached: attached), resume: resume, options: picks,
+          mcpURL: "http://127.0.0.1:\(tools.port)/mcp", token: token, running: handle, ask: run,
+          onSession: { session, resumed in
+            self.sessions.add(session)
+            send(["type": "session", "turn": a.turn, "session": session, "resumed": resumed])
+          },
           on: { event in
             switch event {
             case .text(let t): send(["type": "text", "turn": a.turn, "text": t])
             case .message: send(["type": "message", "turn": a.turn])
+            case .step(let id, let title, let status):
+              send(["type": "step", "turn": a.turn, "id": id, "title": title, "status": status])
+            case .options(let options):
+              send(["type": "session-options", "turn": a.turn, "options": options])
             }
           }, end: then)
       }
@@ -301,8 +430,28 @@ final class Helper {
       switch message {
       case .ask(let a): ask(a)
       case .stop(let turn): mine[turn]?()
-      case .checkAgent: self.readAgent { send(["type": "agent", "agent": $0]) }
-      case .signIn: self.agent.signIn { self.readAgent { send(["type": "agent", "agent": $0]) } }
+      case .checkAgent: self.readAgent { send(self.agentMessage($0, $1)) }
+      case .signIn: self.agent.signIn { self.readAgent { send(self.agentMessage($0, $1)) } }
+      case .setAgent(let id, let on):
+        // Only an agent Connect can run chats on is switched; the others wait for it (34.5).
+        if self.runnable.contains(id) { self.switches.set(id, on) }
+        // Kiro runs a chat only with Anur's guard in its hooks: kept while it's on.
+        if id == "kiro" { self.host.guardKiro(self.switches.on.contains("kiro")) }
+        self.readAgent { send(self.agentMessage($0, $1)) }
+      case .probe(let agent, let picks, let request):
+        self.host.choices(agent, picks: picks) { options in
+          send(["type": "options", "agent": agent, "options": options, "request": request])
+        }
+      case .setDefault(let id):
+        if self.runnable.contains(id) { self.switches.setDefault(id) }
+        self.readAgent { send(self.agentMessage($0, $1)) }
+      case .update:
+        let tell: (UpdatePhase, String?) -> Void = { phase, version in
+          var m: [String: Any] = ["type": "update", "phase": phase.rawValue]
+          if let version { m["version"] = version }
+          send(m)
+        }
+        if let update = self.update { update(tell) } else { tell(.unsupported, nil) }
       case .toolResult(let call, let ok, let text): waiting[call]?(ok, text)
       }
     }
@@ -314,9 +463,29 @@ final class Helper {
     page.onOpen = { [weak self, weak page] in
       guard let self, let page else { return }
       self.status()
-      self.readAgent { agent in
-        page.send(["type": "ready", "token": self.token, "version": self.shared.protocolVersion, "agent": agent])
+      self.readAgent { agent, agents in
+        var ready = self.agentMessage(agent, agents)
+        ready["type"] = "ready"
+        ready["token"] = self.token
+        ready["version"] = self.shared.protocolVersion
+        if let app = APP_VERSION { ready["app"] = app }
+        ready["updates"] = self.canUpdate()
+        // It reads an agent's own choices when the page asks (34.5).
+        ready["probes"] = true
+        // It keeps files a turn brings, for its agent to read (35.7).
+        ready["files"] = true
+        if let newer = self.newer() { ready["newer"] = newer }
+        page.send(ready)
       }
     }
   }
+}
+
+/// The menu's line for the agents chats can run on: one or two by name, more as a count.
+func connectedLine(_ agents: [[String: Any]]) -> String? {
+  let names = agents.filter {
+    $0["on"] as? Bool != false && $0["runs"] as? Bool != false && $0["state"] as? String == "ready"
+  }.map { $0["name"] as? String ?? "Agent" }
+  if names.isEmpty { return nil }
+  return names.count > 2 ? "\(names.count) agents connected" : "\(names.joined(separator: " and ")) connected"
 }

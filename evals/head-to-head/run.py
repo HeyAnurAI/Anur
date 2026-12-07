@@ -161,18 +161,35 @@ def run_anur(task: dict, folder: str, use_edit: bool) -> tuple[str, dict]:
     )
     line = next((l for l in out.stdout.splitlines() if l.startswith("probe: ")), "probe: {}")
     r = json.loads(line[len("probe: ") :] or "{}")
-    # Usage from the thread's own record.
+    # Usage and time from the thread's own record: from the message Anur sent to the
+    # turn's end, as Claude Code's own run is timed, not the page's polling, which
+    # waits and rounds (found 2026-12-05: about 3 s added to Anur alone).
     u = {"input": 0, "cacheRead": 0, "cacheWrite": 0, "output": 0}
+    started: dict[str, datetime.datetime] = {}
+    secs = 0.0
     for root, _, names in os.walk(os.path.join(folder, ".anur")):
         if "/threads/" not in root:
             continue
         for n in names:
             for l in open(os.path.join(root, n), encoding="utf-8"):
                 d = json.loads(l)
-                if d.get("kind") == "turn" and d.get("event") == "end" and d.get("usage"):
-                    for k in u:
-                        u[k] += d["usage"].get(k, 0)
-    return str(r.get("reply", "")), {**u, "steps": r.get("steps"), "secs": r.get("secs")}
+                if d.get("kind") != "turn":
+                    continue
+                at = datetime.datetime.fromisoformat(str(d.get("at", "")).replace("Z", "+00:00"))
+                if d.get("event") == "start":
+                    started[str(d.get("turn"))] = at
+                elif d.get("event") == "end":
+                    if str(d.get("turn")) in started:
+                        secs += (at - started[str(d.get("turn"))]).total_seconds()
+                    if d.get("usage"):
+                        for k in u:
+                            u[k] += d["usage"].get(k, 0)
+    return str(r.get("reply", "")), {
+        **u,
+        "steps": r.get("steps"),
+        "secs": round(secs, 1) if secs else r.get("secs"),
+        "pageSecs": r.get("secs"),
+    }
 
 
 def score(name: str, folder: str, reply: str) -> dict:

@@ -2,10 +2,23 @@
 
 How people and agents work in this repo. Keep it short; it grows as the build does.
 
+## The first rule
+
+**People work smarter on the map than with their agent alone.** The map holds what they've decided, what's open and what's done, so every run starts knowing what matters, and the agent's work lands back on the map as choices to keep and tasks with a status. A change should make that thinking or that getting done better.
+
+And Anur is never worse than the person's own agent working in its own app:
+
+- **Never slower:** Anur adds no turn, tool call or wait the agent wouldn't have made on its own.
+- **Never less able:** the agent keeps every tool, connector and permission it has there; Anur only adds to them. The run pipeline's Policy stage never refuses what the person's mode allows (`runs/pipeline/pipeline.test.ts`).
+- **Never misinformed:** everything Anur tells the agent is what the doc and the person's kept decisions say now. When Anur can't be sure, it leaves it out rather than guess; the agent can always look.
+
+A change that breaks one of these doesn't ship, however much it adds. Before a release that changes what runs do or what the agent is told, run the evals that check them: `evals/scenarios/` (choices come back to keep), `evals/execute/` (tasks get done and are reported honestly), `evals/head-to-head/` (against Claude Code alone), `evals/across-notes/` (answers spread across a folder's notes, against Claude Code alone) and `evals/context-bench/` (what the agent is told). They spend the person's tokens, so never in CI.
+
 ## Read first
 
 - [`docs/decisions.md`](docs/decisions.md): the engineering decisions made so far, each with why.
-- [`docs/patterns.md`](docs/patterns.md): how things are done here: IPC channels, changing the doc, widgets, the agent layer, checking a change in the real app, tests, and gotchas.
+- [`docs/todo.md`](docs/todo.md): work decided but not done, by priority (P0 now, P1 next, P2 later, P3 parked); add to it and take items off as they land.
+- [`docs/patterns.md`](docs/patterns.md): how things are done here: IPC channels, changing the doc, widgets, the agent layer, the run pipeline, checking a change in the real app, tests, and gotchas.
 - [`docs/ux.md`](docs/ux.md): how Anur should feel to use; read it before mocking or changing anything a person sees.
 - [`docs/threads.md`](docs/threads.md): how a person moves between threads and what a thread does on its own: you stay where you are, Start a new thread in a section's hover card starts one, Run never moves you; read it before changing the thread panel, how a thread starts, or what a Build does.
 - [`docs/thread-context.md`](docs/thread-context.md): what a thread's agent sees and must never see (`.anur/`, other threads' working copies), and how the hook holds it; read it before changing the bundle, the hook, working copies or MCP tools.
@@ -17,7 +30,7 @@ How people and agents work in this repo. Keep it short; it grows as the build do
 
 ## Source of truth
 
-- The design is in the AnurObsidian vault, `raw/Anur Brainstorming Product/Design/`. Read `- Index Design.md` first, then the page for the part you touch.
+- The design is in the AnurObsidian vault, `engineering/design/`. Read `- Index Design.md` first, then the page for the part you touch.
 - Build in the order of `Design - Build Tasks.md`. A group is done only when its named tests pass in CI and someone who didn't build it has run its demo script.
 - If code and design disagree, fix one of them in the same change; never leave them apart.
 
@@ -26,7 +39,10 @@ How people and agents work in this repo. Keep it short; it grows as the build do
 - `pnpm install` once; Node is pinned in `.nvmrc`.
 - `pnpm check` runs everything CI runs: typecheck, lint, format check and tests.
 - `pnpm test`, `pnpm lint`, `pnpm typecheck` and `pnpm format` run one step each.
-- `pnpm --filter @anur/desktop dev` runs the app with live reload; `build` then `start` runs the built app.
+- `pnpm dev` runs the app with live reload (it's `pnpm --filter @anur/desktop dev`); `build` then `start` in `packages/desktop` runs the built app.
+- `pnpm release` releases the Mac app, then the web map; `pnpm release:mac` releases only the Mac app, and `pnpm release:web` only the web map (it moves `web-live` to `origin/main`). With no version given, the Mac app takes the next patch after the newest `v*` tag and asks first; `pnpm release 0.2.0` names one. Run them from a clean checkout of `origin/main`.
+- `pnpm release:connect` releases Anur Connect, the web map's helper on the Mac, on its own: with no version it takes the next patch after its live update feed's and asks first. `pnpm release` doesn't include it.
+- Upgrades, on a branch: `pnpm upgrade:list` shows what's newer, `pnpm upgrade:latest` updates everything but TypeScript (it stays on 6 until typescript-eslint supports 7), and `pnpm upgrade:test` installs, checks and builds.
 - `pnpm --filter @anur/desktop package` builds an unsigned `Anur.app` in `packages/desktop/dist/mac-arm64/`; signing and notarising come with group 13.
 - This branch, `windows`, is `main` plus the Windows app; nothing here merges into `main`. `docs/releasing.md` says how it takes `main`'s work and how it is released.
 - `pnpm --filter @anur/desktop package:win` builds an unsigned Windows installer, `packages/desktop/dist/Anur-Setup-<version>.exe`, on a Mac or on Windows. It is Anur Dev, installed for one account with no administrator; `pnpm release` makes the Mac app only; Windows has its own, `release:win` (`docs/releasing.md`).
@@ -45,6 +61,7 @@ How people and agents work in this repo. Keep it short; it grows as the build do
 - `packages/core`: sections, IDs, bundles, context and previews. No Electron, no React, no file system; ESLint and its `tsconfig` both reject them.
 - `packages/desktop`: the Electron app and everything that touches the disk or the agent.
   - `src/main`: the thin main process; every IPC request is checked against `src/shared/ipc-contract.ts` and its sender.
+  - `src/main/meaning`: the meaning process, a `utilityProcess` that embeds the docs and answers searches by meaning; the model never runs in main. What's cut, ranked and kept is in core's `meaning/`.
   - `src/preload`: `window.anur.call`, the page's only way out.
   - `src/renderer`: sandboxed, no Node or Electron; ESLint rejects those imports here.
 - `packages/services`: Anur's backend services, shared by the Mac app and the web map: the AWS layer, the guest API and usage events. Each service keeps its model, request and response types beside it; see "Usage events" in `docs/patterns.md`.
@@ -57,6 +74,8 @@ How people and agents work in this repo. Keep it short; it grows as the build do
 - While a doc is open, only its editor writes the file. Agents propose; a person applies.
 - Every line Anur writes in `.anur/` has its own ID, and every file that changes often has one writer.
 - A thread runs the person's own agent at full power. Anur blocks only where other threads live, and redirects doc edits to a working copy.
+- What a run does (its prompt, what may go out unasked, its report, its box's state, what runs next) lives in its stage in `packages/core/src/runs/pipeline/`, never in a host's `threads.ts` or `session.ts`; see "The run pipeline" in `docs/patterns.md`. A rule moved from a prompt into code goes on `ENFORCED_IN_CODE` in `pipeline.test.ts`.
+- When the agent gets something wrong, fix the cause in code before adding words to its prompt: what its tools return (a search that misses or matches wrongly), what it's given (context it lacks), or a rule the pipeline can enforce. A prompt line only nudges, can stop working when the model changes, and costs tokens on every turn. Add one only for a judgement the model has to make with nothing missing, and say in the PR which kind of fix it is.
 
 ## Plugins
 

@@ -125,7 +125,19 @@ export const MESSAGES = {
     `Your own settings deny this (${rule}), and that holds for the working copy of ${rel} too.`,
 } as const;
 
-/** The message that sends the agent to a doc's working copy. */
+/**
+ * A call on a doc, pointed at this thread's working copy of it instead: the
+ * same tool and arguments, only the path changed. Claude Code runs it there
+ * on the first try, under the person's mode as before, so no turn is spent
+ * on a refusal and a retry (the first rule: never slower).
+ */
+export function redirected(input: Record<string, unknown>, copy: string): Record<string, unknown> {
+  return input.notebook_path !== undefined
+    ? { ...input, notebook_path: copy }
+    : { ...input, file_path: copy };
+}
+
+/** The message that sends the agent to a doc's working copy, for agents whose hooks can't redirect (Kiro). */
 export const toCopy = (rel: string, copy: string) =>
   `Anur: in a thread, docs are read and edited in your working copy, never in the folder, so the person can review your edits before they land. Your working copy of ${rel} is at ${copy}. Use that path instead, with the same tool. A new doc written there is added to the folder when your turn ends, so name it by its place in the folder.`;
 

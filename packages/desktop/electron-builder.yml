@@ -10,6 +10,24 @@ files:
   - out/**/*
   - package.json
 asar: true
+# Search by meaning: its model, and the ONNX runtime's JavaScript with its
+# library for this Mac only (the package has every platform's, ~290 MB).
+extraResources:
+  - from: build/meaning/model
+    to: meaning/model
+  - from: node_modules/onnxruntime-node
+    to: meaning/node_modules/onnxruntime-node
+    filter:
+      - package.json
+      - dist/*.js
+      - bin/napi-v6/darwin/arm64/onnxruntime_binding.node
+      - bin/napi-v6/darwin/arm64/libonnxruntime.1.dylib
+  - from: node_modules/onnxruntime-common
+    to: meaning/node_modules/onnxruntime-common
+    filter:
+      - package.json
+      - dist/cjs/*.js
+      - dist/cjs/package.json
 # Electron's fuses: Anur runs its own helpers (the hook, the MCP server, the
 # agent host) as Node through RunAsNode, so that stays on; NODE_OPTIONS and
 # --inspect would let another program run code in Anur or debug it, so off.
@@ -74,6 +92,11 @@ nsis:
   oneClick: true
   perMachine: false
   artifactName: Anur-Setup-${version}.${ext}
+# Anur links (Copy Anur link): their page at spaces.heyanur.ai hands them to the app as anur://open.
+protocols:
+  - name: Anur link
+    schemes:
+      - anur
 publish:
   provider: generic
   url: https://apps.heyanur.ai/

@@ -130,6 +130,38 @@ describe("the chat follows ⌘Z on what it landed", () => {
   });
 });
 
+describe("a step taken off the map", () => {
+  it("is a step of its own that ⌘Z takes back and ⇧⌘Z does again, with no edit", () => {
+    const p = page();
+    p.view.dispatch({
+      effects: chatDid({
+        type: "step-off",
+        thread: "t1",
+        path: "Plan.md",
+        action: "a1",
+        off: true,
+      }),
+    });
+    expect(p.chat).toEqual([]);
+    undoStep(p.view);
+    expect(p.chat).toEqual([{ done: false, type: "step-off" }]);
+    redoStep(p.view);
+    expect(p.chat.at(-1)).toEqual({ done: true, type: "step-off" });
+  });
+
+  it("tells the chat to skip it, or put it back, as the step now stands", async () => {
+    const bridge = await import("../bridge.ts");
+    const { chatFollows } = await import("./chat-undo.ts");
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- a vi.fn, read for its calls
+    const call = vi.mocked(bridge.anur.call);
+    const at = { type: "step-off" as const, thread: "t1", path: "Plan.md", action: "a1" };
+    call.mockClear();
+    chatFollows({ act: { ...at, off: true }, done: false, text: "# Plan\n" });
+    chatFollows({ act: { ...at, off: false }, done: false, text: "# Plan\n" });
+    expect(call.mock.calls.map((c) => (c[1] as { skip: boolean }).skip)).toEqual([false, true]);
+  });
+});
+
 describe("the map's changes go through the history", () => {
   // Any mark or place the map saved itself would be one ⌘Z can't take back.
   it("never saves a mark itself", () => {

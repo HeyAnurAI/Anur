@@ -1,32 +1,113 @@
-import type { PersonIcon } from "@anur/core";
-import { useState, type ReactNode } from "react";
+import { SECTION_COLORS, type PersonIcon } from "@anur/core";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { tintStyle } from "../layout/box-tint.ts";
 import {
   IconMark,
   PRIORITIES,
   PriorityMark,
+  quickDays,
   STATUSES,
   StatusIcon,
   personKey,
   type Marks,
   type Person,
 } from "../layout/marks.tsx";
-import { AddPerson } from "./OwnerPicker.tsx";
+import { AddPerson, EditPerson, personMenu } from "./OwnerPicker.tsx";
+import {
+  MAP_CANVASES,
+  saveMapBackground,
+  saveMapCanvas,
+  useMapBackground,
+  useMapCanvas,
+  type MapCanvas,
+} from "./map-background-pref.ts";
+import { saveMapStyle, useMapStyle } from "./map-style-pref.ts";
 
 type Patch = { [K in keyof Marks]?: Marks[K] | null };
 
+/** Each canvas as its swatch shows it, light and dark: Excalidraw's own colors. */
+const CANVAS_LOOK: Record<MapCanvas, { name: string; color: string }> = {
+  paper: { name: "Paper", color: "light-dark(#faf9f6, #1b1916)" },
+  white: { name: "White", color: "light-dark(#ffffff, #121212)" },
+  gray: { name: "Gray", color: "light-dark(#f8f9fa, #161718)" },
+  blue: { name: "Blue", color: "light-dark(#f5faff, #13171c)" },
+  yellow: { name: "Yellow", color: "light-dark(#fffce8, #181605)" },
+};
+
 /**
- * The right-hand panel's Style tab on the map, as Living Map's Design panel:
- * a person, a status and a priority for the picked box, or for every
- * box picked together. A choice already on all of them shows pressed, and a
- * click on it takes it off. Person is the box's owner: the people the owner
- * picker lists, and Add someone by name with an icon, as there.
+ * The map's own look, under every box's style, and here only (moved from
+ * Settings, 2026-12-06): its canvas color, as Excalidraw offers them, dots that
+ * move with it, on or off, and boxes and lines drawn clean or by hand. Kept on
+ * this computer.
  */
+function MapBackgroundRow() {
+  const bg = useMapBackground();
+  const canvas = useMapCanvas();
+  const drawn = useMapStyle();
+  return (
+    <>
+      <h3>Canvas</h3>
+      <div className="style-row swatches" role="group" aria-label="Canvas">
+        {MAP_CANVASES.map((c) => (
+          <button
+            key={c}
+            type="button"
+            className="style-choice"
+            aria-pressed={canvas === c}
+            aria-label={CANVAS_LOOK[c].name}
+            data-tip={CANVAS_LOOK[c].name}
+            onClick={() => {
+              saveMapCanvas(window.localStorage, c);
+            }}
+          >
+            <span
+              className="style-swatch"
+              data-canvas={c}
+              style={{ "--swatch": CANVAS_LOOK[c].color } as CSSProperties}
+            />
+          </button>
+        ))}
+        <span className="style-divider" aria-hidden="true" />
+        <button
+          type="button"
+          className="style-choice"
+          aria-pressed={bg === "dots"}
+          aria-label="Dots"
+          data-tip="Dots"
+          onClick={() => {
+            saveMapBackground(window.localStorage, bg === "dots" ? "none" : "dots");
+          }}
+        >
+          <span className="style-swatch dots" />
+        </button>
+      </div>
+      <h3>Drawn</h3>
+      <div className="style-row" role="group" aria-label="Drawn">
+        {(["clean", "hand"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            className="style-choice labelled"
+            aria-pressed={drawn === m}
+            onClick={() => {
+              saveMapStyle(window.localStorage, m);
+            }}
+          >
+            {m === "clean" ? "Clean" : "Hand-drawn"}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export function StylePanel({
   names,
   marks,
   people,
   onSet,
   onAdd,
+  onEdit,
 }: {
   /** The picked boxes' names; none when nothing that takes marks is picked. */
   names: readonly string[];
@@ -35,12 +116,18 @@ export function StylePanel({
   people: readonly Person[];
   onSet: (patch: Patch) => void;
   onAdd: (name: string, icon: PersonIcon) => void;
+  /** A new name and icon for the person keyed `key`. */
+  onEdit: (key: string, name: string, icon: PersonIcon) => void;
 }) {
   const [adding, setAdding] = useState(false);
+  /** The person being edited, by key. */
+  const [editing, setEditing] = useState<string | null>(null);
+  const edited = editing === null ? undefined : people.find((p) => personKey(p) === editing);
   if (!names.length)
     return (
       <div className="style-panel">
         <p className="quiet">Pick a box on the map to style it.</p>
+        <MapBackgroundRow />
       </div>
     );
   /** The value every picked box shares for a mark, if they share one. */
@@ -54,6 +141,7 @@ export function StylePanel({
     label: string,
     icon: ReactNode,
     text?: string,
+    onContextMenu?: () => void,
   ) => {
     const on = shared(k) === value;
     return (
@@ -63,10 +151,19 @@ export function StylePanel({
         className={`style-choice${text ? " labelled" : ""}`}
         aria-pressed={on}
         aria-label={label}
-        title={label}
+        // Its name on hover, drawn by app.css: a title shows no tooltip in the Mac app.
+        data-tip={text ? undefined : label}
         onClick={() => {
           onSet({ [k]: on ? null : value });
         }}
+        onContextMenu={
+          onContextMenu
+            ? (e) => {
+                e.preventDefault();
+                onContextMenu();
+              }
+            : undefined
+        }
       >
         {icon}
         {text ? <span>{text}</span> : null}
@@ -81,7 +178,19 @@ export function StylePanel({
       <h3>Person</h3>
       <div className="style-row" role="group" aria-label="Person">
         {people.map((p) =>
-          choice("owner", personKey(p), p.name, <IconMark icon={p.icon} title={p.name} />),
+          choice(
+            "owner",
+            personKey(p),
+            p.name,
+            <IconMark icon={p.icon} title={p.name} />,
+            undefined,
+            () => {
+              personMenu(() => {
+                setAdding(false);
+                setEditing(personKey(p));
+              });
+            },
+          ),
         )}
         <button
           type="button"
@@ -90,6 +199,7 @@ export function StylePanel({
           aria-label="Add someone"
           title="Add someone"
           onClick={() => {
+            setEditing(null);
             setAdding((a) => !a);
           }}
         >
@@ -109,22 +219,85 @@ export function StylePanel({
           }}
         />
       ) : null}
+      {edited ? (
+        <EditPerson
+          key={editing}
+          name={edited.name}
+          icon={edited.icon}
+          taken={new Set(people.map((p) => p.icon))}
+          onSave={(name, icon) => {
+            onEdit(personKey(edited), name, icon);
+            setEditing(null);
+          }}
+          onCancel={() => {
+            setEditing(null);
+          }}
+        />
+      ) : null}
       <h3>Status</h3>
       <div className="style-row" role="group" aria-label="Status">
         {STATUSES.map((st) => choice("status", st.id, st.label, <StatusIcon status={st.id} />))}
       </div>
       <h3>Priority</h3>
       <div className="style-row" role="group" aria-label="Priority">
-        {PRIORITIES.map((p) =>
+        {PRIORITIES.map((p) => choice("priority", p.id, p.label, <PriorityMark priority={p.id} />))}
+      </div>
+      <h3>Color</h3>
+      {/* White, the box's own, first; a color's fill as the box will show it. */}
+      <div className="style-row swatches" role="group" aria-label="Color">
+        <button
+          type="button"
+          className="style-choice"
+          aria-pressed={marks.every((m) => !m.color)}
+          aria-label="White"
+          data-tip="White"
+          onClick={() => {
+            onSet({ color: null });
+          }}
+        >
+          <span className="style-swatch white" />
+        </button>
+        {SECTION_COLORS.map((c) =>
           choice(
-            "priority",
-            p.id,
-            `${p.label} priority`,
-            <PriorityMark priority={p.id} />,
-            p.label,
+            "color",
+            c,
+            `${c.charAt(0).toUpperCase()}${c.slice(1)}`,
+            <span className="style-swatch" style={tintStyle(c) as CSSProperties} />,
           ),
         )}
       </div>
+      {/* Only tasks take a date: shown when every picked box has a status (decided 2026-12-06). */}
+      {marks.every((m) => m.status) ? (
+        <>
+          <h3>Due</h3>
+          <div className="style-row" role="group" aria-label="Due">
+            {quickDays().map((q) => (
+              <button
+                key={q.label}
+                type="button"
+                className="style-choice labelled"
+                aria-pressed={shared("due") === q.day}
+                onClick={() => {
+                  onSet({ due: shared("due") === q.day ? null : q.day });
+                }}
+              >
+                {q.label}
+              </button>
+            ))}
+            <input
+              autoComplete="off"
+              type="date"
+              className="style-date"
+              aria-label="Due date"
+              value={shared("due") ?? ""}
+              onChange={(e) => {
+                onSet({ due: e.target.value || null });
+              }}
+            />
+          </div>
+        </>
+      ) : null}
+      <MapBackgroundRow />
     </div>
   );
 }

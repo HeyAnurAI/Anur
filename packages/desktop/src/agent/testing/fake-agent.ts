@@ -11,6 +11,17 @@ import { createInterface } from "node:readline";
  *
  * FAKE_EDIT_FROM and FAKE_EDIT_TO say which line to change; FAKE_TARGET, if
  * set, is the file it tries to edit instead of the working copy.
+ *
+ * FAKE_ENDS=1 ends each session after its first turn without saying so, as
+ * when its Claude Code process dies; a prompt to a session it doesn't have is
+ * answered "Resource not found", as the adapter answers. FAKE_SAVED=1 lets a
+ * session be loaded again, as one Claude Code saved. FAKE_SIGNED_OUT=1 refuses
+ * every new session, as an agent not signed in yet does. FAKE_KIRO_MODELS=1
+ * offers Kiro's model menu, its effort only once a model other than auto is set;
+ * FAKE_KIRO_MODELS=late answers a new session first with a lone "Auto", the
+ * list following as an update, as Kiro just started does. FAKE_DELETES=1
+ * says it deletes sessions, as Kiro does; FAKE_CALLS names a file each
+ * session/close and session/delete is written to, one line each.
  */
 
 type Hook = { command: string; args?: string[] };
@@ -19,29 +30,44 @@ type Rpc = { id?: number; method?: string; params?: Record<string, unknown> };
 const from = process.env.FAKE_EDIT_FROM ?? "";
 const to = process.env.FAKE_EDIT_TO ?? "";
 const sessions = new Map<string, { start: Hook[]; pre: Hook[] }>();
+/** Sessions FAKE_ENDS has ended once: loaded again, they stay. */
+const ended = new Set<string>();
 let n = 0;
 
 const write = (m: object) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`);
+/** ACP's answer for a session the agent doesn't have. */
+const notFound = (id: number | undefined, sessionId: string) => {
+  write({ id, error: { code: -32002, message: "Resource not found", data: { sessionId } } });
+};
 const notify = (sessionId: string, update: object) => {
   write({ method: "session/update", params: { sessionId, update } });
 };
 
-/** Run a command hook as Claude Code does: the event as JSON on stdin; a deny on stdout refuses. */
-function runHook(hook: Hook, input: object): string | null {
+/** What a hook said: a refusal, or the tool's input rewritten, as Claude Code reads its answer. */
+type HookSaid = { refused: string | null; input: Record<string, unknown> | null };
+
+/** Run a command hook as Claude Code does: the event as JSON on stdin; a deny refuses, updatedInput rewrites. */
+function runHook(hook: Hook, input: object): HookSaid {
   const r = spawnSync(hook.command, hook.args ?? [], {
     input: JSON.stringify(input),
     encoding: "utf8",
   });
-  if (r.status === 2) return "the hook failed";
+  if (r.status === 2) return { refused: "the hook failed", input: null };
   try {
     const out = JSON.parse(r.stdout || "{}") as {
-      hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
+      hookSpecificOutput?: {
+        permissionDecision?: string;
+        permissionDecisionReason?: string;
+        updatedInput?: Record<string, unknown>;
+      };
     };
-    return out.hookSpecificOutput?.permissionDecision === "deny"
-      ? (out.hookSpecificOutput.permissionDecisionReason ?? "denied")
-      : null;
+    const o = out.hookSpecificOutput;
+    return {
+      refused: o?.permissionDecision === "deny" ? (o.permissionDecisionReason ?? "denied") : null,
+      input: o?.updatedInput ?? null,
+    };
   } catch {
-    return null;
+    return { refused: null, input: null };
   }
 }
 
@@ -56,21 +82,57 @@ function hooksOf(params: Record<string, unknown>) {
   };
 }
 
+/** Kiro's choices with this model set: effort only for a model other than auto, as Kiro 3.5. */
+function kiroOptions(model: string) {
+  const select = (id: string, category: string, current: string, values: string[]) => ({
+    type: "select",
+    id,
+    name: id,
+    category,
+    currentValue: current,
+    options: values.map((value) => ({ value, name: value })),
+  });
+  return {
+    configOptions: [
+      select("model", "model", model, ["auto", "claude-opus-5.5", "gpt-5.6-terra"]),
+      ...(model === "auto"
+        ? []
+        : [
+            select(
+              "effortLevel",
+              "thought_level",
+              "medium",
+              model.startsWith("gpt") ? ["none", "low", "medium"] : ["low", "medium"],
+            ),
+          ]),
+    ],
+  };
+}
+
 function handle(m: Rpc): void {
   const p = m.params ?? {};
+  if ((m.method === "session/close" || m.method === "session/delete") && process.env.FAKE_CALLS)
+    writeFileSync(process.env.FAKE_CALLS, `${m.method} ${String(p.sessionId)}\n`, { flag: "a" });
   switch (m.method) {
     case "initialize":
       write({
         id: m.id,
         result: {
           protocolVersion: 1,
-          agentCapabilities: { loadSession: false },
+          agentCapabilities: {
+            loadSession: false,
+            ...(process.env.FAKE_DELETES === "1" ? { sessionCapabilities: { delete: {} } } : {}),
+          },
           agentInfo: { name: "fake-agent", version: "0.0.0" },
           authMethods: [],
         },
       });
       return;
     case "session/new": {
+      if (process.env.FAKE_SIGNED_OUT === "1") {
+        write({ id: m.id, error: { code: -32000, message: "Authentication required." } });
+        return;
+      }
       const sessionId = `fake-${String(++n)}`;
       const h = hooksOf(p);
       sessions.set(sessionId, h);
@@ -80,31 +142,73 @@ function handle(m: Rpc): void {
           session_id: sessionId,
           source: "startup",
         });
-      write({ id: m.id, result: { sessionId } });
+      const kiroModels = process.env.FAKE_KIRO_MODELS;
+      if (kiroModels === "late") {
+        const lone = kiroOptions("auto");
+        const model = lone.configOptions[0];
+        if (model) model.options = [{ value: "auto", name: "Auto" }];
+        write({ id: m.id, result: { sessionId, ...lone } });
+        setTimeout(() => {
+          write({
+            method: "session/update",
+            params: {
+              sessionId,
+              update: { sessionUpdate: "config_option_update", ...kiroOptions("auto") },
+            },
+          });
+        }, 300);
+        return;
+      }
+      write({
+        id: m.id,
+        result: { sessionId, ...(kiroModels === "1" ? kiroOptions("auto") : {}) },
+      });
+      return;
+    }
+    case "session/set_config_option":
+      write({ id: m.id, result: kiroOptions(p.configId === "model" ? String(p.value) : "auto") });
+      return;
+    case "session/load": {
+      const sessionId = String(p.sessionId);
+      if (process.env.FAKE_SAVED !== "1") {
+        notFound(m.id, sessionId);
+        return;
+      }
+      const h = hooksOf(p);
+      sessions.set(sessionId, h);
+      for (const hook of h.start)
+        runHook(hook, { hook_event_name: "SessionStart", session_id: sessionId, source: "resume" });
+      write({ id: m.id, result: {} });
       return;
     }
     case "session/prompt": {
       const sessionId = String(p.sessionId);
       const s = sessions.get(sessionId);
+      if (!s) {
+        notFound(m.id, sessionId);
+        return;
+      }
       const prompt = ((p.prompt as { text?: string }[] | undefined) ?? [])
         .map((c) => c.text ?? "")
         .join("\n");
       // FAKE_TARGET aims the edit elsewhere, as an agent that ignores the bundle might.
       const copy = process.env.FAKE_TARGET ?? /is at `([^`]+)`/.exec(prompt)?.[1];
       let said = "I had nothing to edit.";
-      if (s && copy) {
+      if (copy) {
         const toolUse = `toolu_fake_${String(++n)}`;
-        const refused = s.pre
-          .map((hook) =>
-            runHook(hook, {
-              hook_event_name: "PreToolUse",
-              session_id: sessionId,
-              tool_name: "Edit",
-              tool_input: { file_path: copy },
-              tool_use_id: toolUse,
-            }),
-          )
-          .find((r) => r !== null);
+        const answers = s.pre.map((hook) =>
+          runHook(hook, {
+            hook_event_name: "PreToolUse",
+            session_id: sessionId,
+            tool_name: "Edit",
+            tool_input: { file_path: copy },
+            tool_use_id: toolUse,
+          }),
+        );
+        const refused = answers.find((x) => x.refused !== null)?.refused ?? null;
+        // A path rewritten by the hook is where the edit runs, as in Claude Code.
+        const rewritten = answers.find((x) => x.input !== null)?.input?.file_path;
+        const target = typeof rewritten === "string" ? rewritten : copy;
         notify(sessionId, {
           sessionUpdate: "tool_call",
           toolCallId: toolUse,
@@ -120,7 +224,7 @@ function handle(m: Rpc): void {
           });
           said = `Refused: ${refused}`;
         } else {
-          writeFileSync(copy, readFileSync(copy, "utf8").replace(from, to));
+          writeFileSync(target, readFileSync(target, "utf8").replace(from, to));
           notify(sessionId, {
             sessionUpdate: "tool_call_update",
             toolCallId: toolUse,
@@ -134,6 +238,10 @@ function handle(m: Rpc): void {
         content: { type: "text", text: said },
       });
       write({ id: m.id, result: { stopReason: "end_turn" } });
+      if (process.env.FAKE_ENDS === "1" && !ended.has(sessionId)) {
+        ended.add(sessionId);
+        sessions.delete(sessionId);
+      }
       return;
     }
     default:

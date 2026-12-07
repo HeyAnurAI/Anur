@@ -22,6 +22,7 @@ export const KNOWN = new Set([
   "auto-undone",
   "renamed",
   "check",
+  "run-outcome",
   "created",
   "page-gone",
   "page-back",

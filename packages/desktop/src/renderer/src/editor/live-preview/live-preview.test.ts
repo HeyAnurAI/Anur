@@ -12,9 +12,11 @@ import { BaseWidget } from "../bases/base-widget.ts";
 import { ImageWidget, InlineImageWidget } from "../images/image-widget.ts";
 import { TableWidget } from "../table/table-widget.ts";
 import { MermaidWidget } from "../mermaid/mermaid-widget.ts";
+import { MathWidget } from "../math/math-widget.ts";
+import { NoteEmbedWidget } from "../embeds/note-embed-widget.ts";
 import { CalloutLabelWidget, CopyCodeWidget, LanguageChipWidget } from "../chips/chip-widgets.ts";
 import { PropertiesWidget } from "../properties/properties-widget.ts";
-import { CheckboxWidget, ConflictMarkWidget } from "./widgets.ts";
+import { BulletWidget, CheckboxWidget, ConflictMarkWidget } from "./widgets.ts";
 
 /** A state with the cursor at `cursor` (default: past the end, on no line of interest). */
 function stateOf(doc: string, cursor = doc.length) {
@@ -149,6 +151,16 @@ describe("live preview", () => {
     expect(hidden(doc)).toEqual(["- ", "- ", "[x] ", "- ", "[ ] "]);
   });
 
+  it("draws a nested bullet differently at each level, as Google Docs does", () => {
+    const doc =
+      "- Decision\n  - Why?\n    - Semantic\n      - deeper\n1. Step\n   - under it\n\nend";
+    const depths = decorations(doc)
+      .map((d) => d.widget)
+      .filter((w): w is BulletWidget => w instanceof BulletWidget)
+      .map((w) => w.depth);
+    expect(depths).toEqual([1, 2, 3, 4, 2]);
+  });
+
   it("draws a table as a table, even with the cursor in it", () => {
     const doc = "Intro\n\n| Name | Score |\n| :--- | ---: |\n| **A** | 1 |\n| B \\| C | 2 |\n\nend";
     const table = widgetOf(doc, TableWidget);
@@ -222,6 +234,27 @@ describe("live preview", () => {
     const state = stateOf(doc);
     buildLivePreview(state);
     expect(state.doc.toString()).toBe(doc);
+  });
+});
+
+describe("quotes", () => {
+  const quoteLines = (doc: string, cursor?: number) =>
+    decorations(doc, cursor)
+      .filter((d) => d.cls === "cm-lp-quote")
+      .map((d) => doc.slice(d.from, doc.indexOf("\n", d.from)));
+
+  it("draws a bare > between paragraphs as an empty line of the same quote", () => {
+    const doc = "> First paragraph.\n>\n> Second paragraph.\n";
+    expect(quoteLines(doc)).toEqual(["> First paragraph.", ">", "> Second paragraph."]);
+    expect(hidden(doc)).toEqual(["> ", ">", "> "]);
+    // With the cursor on it the mark still never shows, like every other ">".
+    expect(hidden(doc, doc.indexOf("\n>\n") + 2)).toEqual(["> ", ">", "> "]);
+  });
+
+  it("still shows a lone > as typed until the quote says something", () => {
+    const doc = "text\n\n>";
+    expect(quoteLines(doc)).toEqual([]);
+    expect(hidden(doc)).toEqual([]);
   });
 });
 
@@ -310,5 +343,31 @@ describe("an empty pair left by ⌘B", () => {
     state = state.update({ changes: { from: 4, insert: "x" }, selection: { anchor: 5 } }).state;
     state = state.update({ selection: { anchor: 0 } }).state;
     expect(state.doc.toString()).toBe("a **x** b");
+  });
+
+  // Obsidian's own syntax showed as raw text (2026-12-05).
+  it("draws Obsidian's highlights, tags, comments, math and footnotes off the cursor line", () => {
+    const doc = "A ==hi== #tag $x^2$ %%gone%% end[^1].\n\n[^1]: Note.\n\nlast";
+    expect(hidden(doc)).toEqual(["==", "==", "$x^2$", "%%gone%%", "[^1]", "[^1]: "]);
+    expect(widgetOf(doc, MathWidget)?.tex).toBe("x^2");
+    expect(decorations(doc).some((d) => d.cls === "cm-lp-tag" && d.text === "#tag")).toBe(true);
+  });
+
+  it("shows math, comments and footnotes as written on the cursor line", () => {
+    const doc = "A $x^2$ %%c%% end[^1].\n\nlast";
+    expect(hidden(doc, 3)).toEqual([]);
+  });
+
+  it("draws a math block and hides a comment block", () => {
+    const doc = "$$\nx^2\n$$\n\n%%\nsecret\n%%\n\nlast";
+    expect(widgetOf(doc, MathWidget)?.display).toBe(true);
+    expect(hidden(doc)).toContain("%%\nsecret\n%%");
+  });
+
+  it("draws a note embed alone on its line as the note", () => {
+    const doc = "Intro\n\n![[Other Note#Part two]]\n\nlast";
+    const w = widgetOf(doc, NoteEmbedWidget);
+    expect(w?.target).toBe("Other Note");
+    expect(w?.heading).toBe("Part two");
   });
 });

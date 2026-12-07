@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { PersonIcon, PreviewPart, SectionPriority, SectionStatus } from "@anur/core";
+import {
+  DueDate,
+  PersonIcon,
+  PreviewPart,
+  SectionColor,
+  SectionPriority,
+  SectionStatus,
+} from "@anur/core";
 import { USAGE_EVENT_NAMES } from "@anur/services/usage-events";
 import { AGENT_IDS } from "./agents.ts";
 
@@ -24,6 +31,11 @@ export const AgentRow = z.object({
 });
 export type AgentRow = z.infer<typeof AgentRow>;
 import { INSERT_IDS } from "./insert-items.ts";
+/** A file Anur kept, to attach like one the person picked. */
+const Saved = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("saved"), path: z.string() }),
+  z.object({ kind: z.literal("failed"), reason: z.string() }),
+]);
 
 /**
  * Every message between the renderer and main, with its schema
@@ -192,7 +204,14 @@ export const ThreadItem = z.discriminatedUnion("kind", [
     kind: z.literal("options"),
     turn: z.string(),
     options: z.array(
-      z.object({ id: z.string(), title: z.string(), text: z.string(), why: z.string().optional() }),
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        text: z.string(),
+        why: z.string().optional(),
+        /** A task, not an idea (31.12): kept with ◌. */
+        task: z.boolean().optional(),
+      }),
     ),
     used: z.string().nullable(),
     /** The options the person chose to explore before picking. */
@@ -207,6 +226,10 @@ export const ThreadItem = z.discriminatedUnion("kind", [
     added: z.array(z.string()),
     /** Parts the person skipped: folded away, each with Undo. */
     skipped: z.array(z.string()),
+    /** When each option was last kept or dropped, and by whom (null: this person), for the fold's card (31.2). */
+    decided: z
+      .record(z.string(), z.object({ at: z.string(), by: z.string().nullable() }))
+      .optional(),
   }),
   /** An action the agent proposed and didn't run (Mock 10): ▶ Run starts it. */
   z.object({
@@ -375,6 +398,8 @@ export const ThreadView = z.object({
   purpose: z.enum(["build", "check"]).nullable(),
   /** The option this thread explores: another thread's, which it hangs off on the map. */
   explores: z.object({ thread: z.string(), option: z.string() }).nullable().optional(),
+  /** A /plan thread (31.7): its options are tasks, drawn with ◌ and their tool, kept with ◌. */
+  plans: z.boolean().optional(),
   /**
    * An action's state on the map (Mock 10), for a Build or Check: running,
    * waiting on the person (with the prompt to answer), or how it ended.
@@ -385,6 +410,16 @@ export const ThreadView = z.object({
       detail: z.string(),
       /** The plan or question waiting on the person, and the option that approves it. */
       ask: z.object({ request: z.string(), option: z.string() }).nullable(),
+      /** How its last run ended, as its agent reported it (31.6, 31.16); none before it reports. */
+      outcome: z
+        .object({
+          kind: z.enum(["done", "partial", "needs_you", "nothing", "blocked"]),
+          note: z.string(),
+          /** What is ready to go out and waits for Send. */
+          send: z.string().nullable(),
+        })
+        .nullable()
+        .optional(),
     })
     .nullable()
     .optional(),
@@ -716,6 +751,13 @@ export const ipcContract = {
     response: z.object({}),
   },
   /** Rename a thread, so the person can tell it apart in Think and on the map. */
+  /** Dev mode: a chat's session info as plain text, for pasting into Claude to debug. */
+  "thread:session-info": {
+    request: z
+      .object({ thread: z.string().max(200), path: z.string().max(4096).nullable() })
+      .strict(),
+    response: z.object({ text: z.string() }),
+  },
   "thread:rename": {
     request: z
       .object({
@@ -958,7 +1000,6 @@ export const ipcContract = {
       feed: z.array(MarketPlugin),
       installed: z.array(MarketPlugin),
       on: z.array(z.string()),
-      autoUpdate: z.boolean(),
       error: z.string().nullable(),
       inICloud: z.boolean(),
     }),
@@ -976,7 +1017,6 @@ export const ipcContract = {
       .object({
         id: z.string().optional(),
         on: z.boolean().optional(),
-        autoUpdate: z.boolean().optional(),
       })
       .strict(),
     response: z.object({ error: z.string().nullable() }),
@@ -1030,18 +1070,29 @@ export const ipcContract = {
     request: z.object({ plugin: z.string(), id: z.string() }).strict(),
     response: z.object({ error: z.string().nullable() }),
   },
-  /** Everyone who works in the open folder (people): their handle and the name they go by. */
+  /** Everyone who works in the open folder (people): their handle, the key owner lists store, and the name they go by. */
   "people:list": {
     request: z.object({}).strict(),
     response: z.object({
       people: z.array(
-        z.object({ handle: z.string().nullable(), name: z.string(), icon: PersonIcon }),
+        z.object({
+          handle: z.string().nullable(),
+          key: z.string(),
+          name: z.string(),
+          icon: PersonIcon,
+        }),
       ),
     }),
   },
-  /** Add someone by name, or give a person an icon (owners); `key` is a handle or a name. */
+  /** Add someone by name, or give a person an icon or a new name (owners); `key` is a handle or a name. */
   "people:set": {
-    request: z.object({ key: z.string().min(1).max(80), icon: PersonIcon.nullable() }).strict(),
+    request: z
+      .object({
+        key: z.string().min(1).max(80),
+        icon: PersonIcon.nullable(),
+        name: z.string().trim().min(1).max(80).optional(),
+      })
+      .strict(),
     response: z.object({ ok: z.boolean() }),
   },
   "folder:search": {
@@ -1062,9 +1113,21 @@ export const ipcContract = {
       skipped: z.int(),
     }),
   },
-  /** Make a new doc at a Markdown path in the folder, with its title as its first line (2.26). */
+  /** The team's template docs (35.1): each `templates/*.md` in the folder, read, never opened. */
+  "templates:read": {
+    request: z.object({}).strict(),
+    response: z.object({
+      docs: z.array(z.object({ path: z.string(), text: z.string() })),
+    }),
+  },
+  /**
+   * Make a new doc at a Markdown path in the folder, with its title as its first line (2.26),
+   * and the sections a template starts it with under it (35.1).
+   */
   "doc:create": {
-    request: z.object({ path: z.string().max(1024) }).strict(),
+    request: z
+      .object({ path: z.string().max(1024), body: z.string().max(20_000).optional() })
+      .strict(),
     response: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("created"), path: z.string(), folder: FolderState }),
       z.object({ kind: z.literal("failed"), reason: z.string() }),
@@ -1174,6 +1237,17 @@ export const ipcContract = {
     request: z.object({}).strict(),
     response: z.object({ text: z.string() }),
   },
+  /**
+   * A copied picture, such as a screenshot, as PNG bytes in base64 (36.4); none
+   * when the clipboard holds text or Finder's files, which paste as they always did.
+   */
+  "clipboard:read-image": {
+    request: z.object({}).strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("image"), type: z.string(), data: z.string() }),
+      z.object({ kind: z.literal("none") }),
+    ]),
+  },
   "clipboard:read-files": {
     request: z.object({}).strict(),
     response: z.object({ paths: z.array(z.string()) }),
@@ -1205,7 +1279,7 @@ export const ipcContract = {
   /** Where updates stand, the running version, and whether they install by themselves. */
   "update:status": {
     request: z.object({}).strict(),
-    response: z.object({ state: UpdateState, version: z.string(), auto: z.boolean() }),
+    response: z.object({ state: UpdateState, version: z.string() }),
   },
   /** Check the feed now, as Check for Updates asks. */
   "update:check": {
@@ -1216,11 +1290,6 @@ export const ipcContract = {
   "update:download": {
     request: z.object({}).strict(),
     response: z.object({ ok: z.boolean() }),
-  },
-  /** Turn automatic installs on or off. */
-  "update:set-auto": {
-    request: z.object({ auto: z.boolean() }).strict(),
-    response: z.object({ auto: z.boolean() }),
   },
   /** A step of launch the window reached, for the startup timings in Anur's log. */
   /** Something slow in a window after launch, for Anur's log: a held-up frame, a slow click. */
@@ -1250,6 +1319,18 @@ export const ipcContract = {
     request: z.object({ seen: z.boolean() }).strict(),
     response: z.object({ version: z.string(), notes: z.array(z.string()) }).nullable(),
   },
+  /** Anur Dev only (null in the release): the branch and commit it was built from. */
+  "app:dev-version": {
+    request: z.object({}).strict(),
+    response: z
+      .object({
+        count: z.int().nonnegative(),
+        commit: z.string(),
+        subject: z.string(),
+        branch: z.string(),
+      })
+      .nullable(),
+  },
   /** Whether to show the first-run tour: not yet seen on this Mac. */
   "tour:status": {
     request: z.object({}).strict(),
@@ -1277,6 +1358,20 @@ export const ipcContract = {
     response: z.object({ ok: z.boolean() }),
   },
   /** Put text on the clipboard, which works whether or not the window has focus. */
+  /** A picture on the clipboard (35.3): the map as a PNG, as a data URL. */
+  "clipboard:write-image": {
+    request: z.object({ dataUrl: z.string().max(60_000_000) }).strict(),
+    response: z.object({ ok: z.boolean() }),
+  },
+  /** Save a page of HTML as a PDF where the person picks (35.3): the map, then the doc's text. */
+  "doc:export-pdf": {
+    request: z.object({ name: z.string().max(200), html: z.string().max(80_000_000) }).strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("saved"), path: z.string() }),
+      z.object({ kind: z.literal("cancelled") }),
+      z.object({ kind: z.literal("failed"), reason: z.string() }),
+    ]),
+  },
   "clipboard:write": {
     /** With `html`, a rich copy too: a table copied this way pastes as cells in a spreadsheet. */
     request: z
@@ -1285,6 +1380,11 @@ export const ipcContract = {
     response: z.object({ ok: z.boolean() }),
   },
   /** Show the doc in Finder, or open it in the app the system uses for Markdown. */
+  /** An Anur link to a doc, copied: it opens in each teammate's Anur wherever their copy is. */
+  "link:copy": {
+    request: z.object({ path: z.string(), heading: z.string().max(500).nullable() }).strict(),
+    response: z.object({ ok: z.boolean() }),
+  },
   "doc:reveal": {
     request: z.object({ path: z.string(), how: z.enum(["finder", "default-app"]) }).strict(),
     response: z.object({ ok: z.boolean() }),
@@ -1348,6 +1448,14 @@ export const ipcContract = {
     response: z.object({ ok: z.boolean() }),
   },
   /**
+   * Opens Report a Bug from the page, as Help's menu item does: main takes the
+   * window's screenshot first, then tells the page to open the dialog.
+   */
+  "report:open": {
+    request: z.object({}).strict(),
+    response: z.object({ ok: z.boolean() }),
+  },
+  /**
    * A bug report's parts the page can't gather itself: a screenshot of the
    * window as it is now (the Mac only), Anur's recent log, the doc's threads,
    * and the app and machine. The page adds the doc, its map and its last steps.
@@ -1398,7 +1506,7 @@ export const ipcContract = {
     response: z.object({
       ids: z.array(z.string()),
       positions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
-      /** Each section's marks (status, owner, priority), by section ID. */
+      /** Each section's marks (status, owner, priority, due date, color), by section ID. */
       marks: z
         .record(
           z.string(),
@@ -1406,6 +1514,8 @@ export const ipcContract = {
             status: SectionStatus.optional(),
             owner: z.string().optional(),
             priority: SectionPriority.optional(),
+            due: DueDate.optional(),
+            color: SectionColor.optional(),
           }),
         )
         .optional(),
@@ -1421,6 +1531,10 @@ export const ipcContract = {
         status: SectionStatus.nullable().optional(),
         owner: z.string().min(1).max(80).nullable().optional(),
         priority: SectionPriority.nullable().optional(),
+        /** When it's due (35.4), `YYYY-MM-DD`. */
+        due: DueDate.nullable().optional(),
+        /** Its color on the map (36.3). */
+        color: SectionColor.nullable().optional(),
       })
       .strict(),
     response: z.object({ ok: z.boolean() }),
@@ -1510,6 +1624,22 @@ export const ipcContract = {
           .array(z.object({ id: z.string().max(100), value: z.string().max(200) }))
           .max(10)
           .optional(),
+        /** Asked from the map, as /deeper (smart map 31.5): answered as parts to keep, shown as asked. */
+        asked: z.boolean().optional(),
+        /** A task run as one step of a plan (33.4): the steps before it and what they made. */
+        earlier: z
+          .array(
+            z.object({
+              task: z.string().max(300),
+              outcome: z.string().max(40).nullable(),
+              note: z.string().max(500),
+              reply: z.string().max(4000),
+            }),
+          )
+          .max(20)
+          .optional(),
+        /** /plan on the map (smart map 31.7): the tasks that get the box done, faint, none run. */
+        plan: z.boolean().optional(),
         /** A proposed action this Build runs (Mock 10): the thread that proposed it, and its ID. */
         fromAction: z
           .object({ thread: z.string().max(200), action: z.string().max(200) })
@@ -1544,6 +1674,19 @@ export const ipcContract = {
    */
   "agent:options": {
     request: z.object({ agent: AgentIdSchema }).strict(),
+    response: z.object({ options: z.array(SessionOption) }),
+  },
+  /**
+   * The agent's choices once these picks are set, as a model picked before a
+   * session can bring its own efforts. Read from a throwaway session; not kept.
+   */
+  "agent:options-with": {
+    request: z
+      .object({
+        agent: AgentIdSchema,
+        picks: z.array(z.object({ id: z.string().max(200), value: z.string().max(500) })).max(8),
+      })
+      .strict(),
     response: z.object({ options: z.array(SessionOption) }),
   },
   /** Whether the agent is signed in; asking reads it again, and the answer follows as an event. */
@@ -1618,6 +1761,15 @@ export const ipcContract = {
         path: z.string().max(4096),
         text: z.string(),
         option: z.string().max(100),
+        /** A question about the option, asked in the panel. */
+        ask: z.string().max(20000).optional(),
+        /** As a new thread's: the agent, its mode and model, and files attached. */
+        agent: AgentIdSchema.optional(),
+        options: z
+          .array(z.object({ id: z.string().max(100), value: z.string().max(200) }))
+          .max(10)
+          .optional(),
+        files: z.array(z.string().max(4096)).max(50).optional(),
       })
       .strict(),
     response: z.discriminatedUnion("kind", [
@@ -1643,6 +1795,51 @@ export const ipcContract = {
   "inputs:pick-files": {
     request: z.object({}).strict(),
     response: z.object({ files: z.array(z.string()) }),
+  },
+  /** Past chats on this Mac from the agents switched on, newest first, to attach one. */
+  "pastchats:list": {
+    request: z.object({}).strict(),
+    response: z.object({
+      chats: z.array(
+        z.object({
+          agent: z.enum(["claude-code", "kiro"]),
+          id: z.string(),
+          title: z.string(),
+          folder: z.string().nullable(),
+          at: z.string(),
+        }),
+      ),
+    }),
+  },
+  /** A past chat written out as a Markdown transcript, ready to attach like a file. */
+  "pastchats:take": {
+    request: z
+      .object({ agent: z.enum(["claude-code", "kiro"]), id: z.string().max(4096) })
+      .strict(),
+    response: Saved,
+  },
+  /** A chat pasted from the Claude app or claude.ai, kept as a transcript to attach. */
+  "pastchats:paste": {
+    request: z.object({ text: z.string().min(1).max(20_000_000) }).strict(),
+    response: Saved,
+  },
+  /** Claude's Export data .zip, picked here: its chats, to pick one. */
+  "pastchats:open-export": {
+    request: z.object({}).strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({
+        kind: z.literal("chats"),
+        zip: z.string(),
+        chats: z.array(z.object({ id: z.string(), title: z.string(), at: z.string() })),
+      }),
+      z.object({ kind: z.literal("none") }),
+      z.object({ kind: z.literal("failed"), reason: z.string() }),
+    ]),
+  },
+  /** One chat from that export, kept as a transcript to attach. */
+  "pastchats:take-export": {
+    request: z.object({ zip: z.string().max(4096), id: z.string().max(200) }).strict(),
+    response: Saved,
   },
   /** Keep a copied image pasted into a message as a file, so it can be attached like one. */
   "inputs:paste-image": {
@@ -2085,6 +2282,16 @@ export const ipcEvents = {
   "preview:changed": z.object({ path: z.string() }),
   /** A doc's map marks changed outside the window, as when an agent set a status. */
   "map:marks-changed": z.object({ path: z.string() }),
+  /**
+   * A run set its box's status (31.6) while the doc is open: the page writes it
+   * into the heading, as a status set on the map, so it never clashes with the
+   * page's own unsaved text on disk.
+   */
+  "map:set-status": z.object({
+    path: z.string(),
+    section: z.array(z.string()),
+    status: SectionStatus.nullable(),
+  }),
   /** A thread changed: all of it, or a reply arriving piece by piece. */
   "thread:event": z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("thread"), path: z.string(), thread: ThreadView }),

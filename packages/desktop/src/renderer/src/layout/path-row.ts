@@ -36,7 +36,7 @@ export function folderMenu(
 
 /** The breadcrumb's segments: each folder on the way, then the doc, with the folder each one lists. */
 export function crumbs(docPath: string): { label: string; lists: string }[] {
-  const parts = docPath.replace(/\.md$/i, "").split("/");
+  const parts = docPath.replace(/(\.excalidraw)?(\.md)?$/i, "").split("/");
   return parts.map((label, i) => ({
     label,
     // A folder lists what's inside it; the doc lists what's beside it.
