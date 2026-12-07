@@ -645,6 +645,16 @@ export function MapView({
     y: number;
     landing: Landing | null;
   } | null>(null);
+  /**
+   * No box picked (as a click on empty map or Escape leaves it, as on Miro or Figma): the
+   * picked box's highlight goes, the Style tab shows the map's own settings and a box's
+   * keys wait, while the chat beside it stays on the section it was on. A click on a box,
+   * an arrow key or a section picked from elsewhere picks again.
+   */
+  const [unpicked, setUnpicked] = useState(false);
+  useEffect(() => {
+    setUnpicked(false);
+  }, [selected]);
   /** Sections picked together, by box id, with a box dragged out on empty map: they move and go together. */
   const [group, setGroup] = useState<ReadonlySet<string>>(() => new Set());
   /** The section a run of Shift-clicks counts from: the one picked before the first. */
@@ -1848,6 +1858,8 @@ export function MapView({
       setMarquee(null);
       // A click on empty map lets go of them all; one box in the selection box is picked the usual way.
       const one = hit.length === 1 ? boxes.find((b) => b.id === hit[0]) : undefined;
+      // A plain click on empty map lets go of the picked box too; a selection box picks.
+      setUnpicked(!far || hit.length === 0);
       if (far && one) {
         picked.current = null;
         clickedAt.current = Date.now();
@@ -2020,6 +2032,7 @@ export function MapView({
     });
   };
   const onBoxDown = (e: React.PointerEvent, b: Box) => {
+    setUnpicked(false);
     if (e.button === 0) setOptPick(b.kind === "option" && !b.fold && !b.explored ? b.id : null);
     // A box clicked: the panel shows it, not an option opened there before.
     if (e.button === 0 && b.kind === "section")
@@ -2717,7 +2730,7 @@ export function MapView({
     renaming !== b.index &&
     carry?.id !== b.id;
   /** And kept up once it's clicked, till a click elsewhere or Escape. */
-  const toolsAt = (b: Box) => taskTools(b) && toolsOn === b.id && selected === b.index;
+  const toolsAt = (b: Box) => taskTools(b) && toolsOn === b.id && selected === b.index && !unpicked;
   /** Which commands the list under the box being named offers, from what is typed where the caret is. */
   const offerRun = (el: HTMLInputElement, index: number) => {
     const typing =
@@ -2966,7 +2979,7 @@ export function MapView({
       return;
     }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "i" && !e.shiftKey && !e.altKey) {
-      if (!tree.sections[selected]) return;
+      if (!tree.sections[selected] || unpicked) return;
       e.preventDefault();
       if (peekHeld.current) closeCard();
       else showCard(selected);
@@ -2984,6 +2997,16 @@ export function MapView({
     }
     const mod = e.metaKey || e.ctrlKey;
     const key = e.key.toLowerCase();
+    // No box picked: an arrow picks the last one again, and only the map's own keys
+    // (undo, redo, zoom, find, space to move it) do anything; a box's keys wait.
+    if (unpicked) {
+      if (e.key.startsWith("Arrow") && !mod) {
+        e.preventDefault();
+        setUnpicked(false);
+        return;
+      }
+      if (!(e.key === " " || (mod && ["z", "y", "f", "=", "+", "-", "0"].includes(key)))) return;
+    }
     // Typing on the picked box goes into its name: on after what is there, or,
     // on a box just made and still named as it came, in place of that name.
     const typed = tree.sections[selected];
@@ -3127,6 +3150,12 @@ export function MapView({
     if (e.key === "Escape" && group.size) {
       e.preventDefault();
       setGroup(new Set());
+      return;
+    }
+    // Escape with nothing else to cancel lets go of the picked box, as a click on empty map does.
+    if (e.key === "Escape" && !mod) {
+      e.preventDefault();
+      setUnpicked(true);
       return;
     }
     if ((e.key === "Backspace" || e.key === "Delete") && writable && group.size > 1) {
@@ -3364,7 +3393,7 @@ export function MapView({
       b.kind === "section" &&
       b.side !== 0 &&
       !b.id.startsWith("new:") &&
-      (group.size > 1 ? group.has(b.id) : b.index === selected),
+      (group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked),
   );
 
   return (
@@ -3757,10 +3786,10 @@ export function MapView({
               key={b.id}
               role="button"
               tabIndex={-1}
-              aria-pressed={b.index === selected}
+              aria-pressed={b.index === selected && !unpicked}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${b.picture ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${b.picture ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -4613,7 +4642,7 @@ export function MapView({
                   target={b.picture}
                   more={(b.pictures?.length ?? 1) - 1}
                   from={docPath}
-                  picked={b.index === selected}
+                  picked={b.index === selected && !unpicked}
                   onOpen={() => {
                     setBigPicture({ targets: b.pictures ?? [b.picture ?? ""], at: 0 });
                   }}
