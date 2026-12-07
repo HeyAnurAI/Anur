@@ -662,6 +662,19 @@ export function MapView({
   }, [selected]);
   /** Sections picked together, by box id, with a box dragged out on empty map: they move and go together. */
   const [group, setGroup] = useState<ReadonlySet<string>>(() => new Set());
+  /**
+   * Let go of everything picked, whatever kind of box: a section, a group, a choice or an
+   * edit, a chat's label, and the Execute bar over a task. The one way an empty click and
+   * Escape clear the map, so no kind of box is left looking picked (each kept its own).
+   */
+  const letGo = () => {
+    setUnpicked(true);
+    setGroup(new Set());
+    setOptPick(null);
+    setFocusBox(null);
+    setToolsOn(null);
+    picked.current = null;
+  };
   /** The section a run of Shift-clicks counts from: the one picked before the first. */
   const shiftFrom = useRef<string | null>(null);
   /** That box while it is dragged out, in the map's own units. */
@@ -1893,8 +1906,9 @@ export function MapView({
       setMarquee(null);
       // A click on empty map lets go of them all; one box in the selection box is picked the usual way.
       const one = hit.length === 1 ? boxes.find((b) => b.id === hit[0]) : undefined;
-      // A plain click on empty map lets go of the picked box too; a selection box picks.
-      setUnpicked(!far || hit.length === 0);
+      // A plain click on empty map lets go of every picked box; a selection box picks.
+      if (!far || hit.length === 0) letGo();
+      else setUnpicked(false);
       if (far && one) {
         picked.current = null;
         clickedAt.current = Date.now();
@@ -3050,9 +3064,10 @@ export function MapView({
       setPen("off");
       return;
     }
+    // The bar over a picked box goes with the box: Escape lets go of all, as an empty click does.
     if (e.key === "Escape" && toolsOn) {
       e.preventDefault();
-      setToolsOn(null);
+      letGo();
       return;
     }
     const mod = e.metaKey || e.ctrlKey;
@@ -3215,7 +3230,7 @@ export function MapView({
     // Escape with nothing else to cancel lets go of the picked box, as a click on empty map does.
     if (e.key === "Escape" && !mod) {
       e.preventDefault();
-      setUnpicked(true);
+      letGo();
       return;
     }
     if ((e.key === "Backspace" || e.key === "Delete") && writable && group.size > 1) {
