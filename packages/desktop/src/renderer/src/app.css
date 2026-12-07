@@ -5724,9 +5724,8 @@ button.file-card-name:hover {
   stroke-dasharray: 7 5;
 }
 
-/* A line of text, a task or a proposed one, keeps its underline only, and a chat's
-   label (/plan) stays words on its line, as in the clean style: no box is sketched round them. */
-.map[data-style="hand"] :is(.textual, .map-thread) > .map-sketch {
+/* A chat's label (/plan) stays words on its line, as in the clean style: nothing sketched round it. */
+.map[data-style="hand"] .map-thread > .map-sketch {
   display: none;
 }
 
@@ -7676,6 +7675,181 @@ body.resizing-rows * {
   gap: 5px;
   padding-left: 12px;
   border-left: 1px solid var(--map-line);
+}
+
+/* All templates (36.6): its chip dashed, the rest by job under the box, each card with its first boxes. */
+.first-question-starters .template-all {
+  border-style: dashed;
+}
+
+.first-question-starters .template-all.open {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.template-gallery {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: var(--z-menu);
+  display: grid;
+  grid-template-columns: 188px 1fr;
+  width: min(760px, calc(100vw - 48px));
+  height: 320px;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--sheet);
+  box-shadow: 0 14px 36px var(--shadow);
+  text-align: left;
+  transform: translateX(-50%);
+}
+
+.template-gallery-side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px;
+  overflow-y: auto;
+  border-right: 1px solid var(--rule);
+}
+
+.template-gallery-search {
+  margin-bottom: 6px;
+  padding: 6px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 12.5px var(--font-ui);
+  outline: none;
+}
+
+.template-gallery-search:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+
+.first-question-starters .template-gallery-group {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink2);
+  font: 12.5px var(--font-ui);
+  text-align: left;
+}
+
+.first-question-starters .template-gallery-group.on {
+  background: var(--hover);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.first-question-starters .template-gallery-group.team {
+  margin-bottom: 4px;
+}
+
+.template-gallery-count {
+  color: var(--graphite);
+  font-size: 11.5px;
+}
+
+.template-gallery-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 10px;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.first-question-starters .template-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  color: var(--ink);
+  text-align: left;
+}
+
+.first-question-starters .template-card:hover,
+.first-question-starters .template-card:focus-visible {
+  border-color: var(--ink);
+  background: var(--sheet);
+}
+
+.first-question-starters .template-card[aria-pressed="true"] {
+  border-color: var(--ink);
+}
+
+.template-card-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 12.5px var(--font-ui);
+}
+
+.template-card-use {
+  margin-bottom: 6px;
+  color: var(--slate);
+  font: 11.5px/1.35 var(--font-ui);
+}
+
+.template-card-map {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  padding: 7px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--canvas);
+}
+
+.template-card-map .template-preview-boxes {
+  min-width: 0;
+  gap: 3px;
+  padding-left: 8px;
+}
+
+.template-card-map .template-preview-boxes span {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+}
+
+.template-card-map .template-preview-boxes .template-card-more {
+  border: 0;
+  background: none;
+  color: var(--graphite);
+}
+
+/* A template's first move (36.7): what the agent does before filling its boxes. */
+.template-first {
+  margin: 0 0 6px;
+  color: var(--accent);
+  font: 600 11px/1.35 var(--font-ui);
+}
+
+.template-preview .template-first {
+  margin: -4px 0 10px;
+}
+
+.template-gallery-none {
+  grid-column: 1 / -1;
+  margin: 8px 4px;
+  color: var(--slate);
+  font: 12.5px var(--font-ui);
 }
 
 .first-question-chat,
@@ -10115,6 +10289,17 @@ body.resizing-rows * {
   cursor: zoom-in;
 }
 
+/* A diagram or drawing is shown whole, never cropped; a drawing opens to draw on. */
+.map-box-picture.diagram img,
+.map-box-picture.drawing img {
+  padding: 6px;
+  object-fit: contain;
+}
+
+.map-box.selected .map-box-picture.drawing img {
+  cursor: pointer;
+}
+
 /* A picture dragged over a box: this one takes it. */
 .map-box.drop-picture {
   outline: 2px dashed var(--accent);
@@ -10191,4 +10376,42 @@ body.resizing-rows * {
 
 .map-picture-step.next {
   right: 28px;
+}
+
+/* Hand-drawn, a line of text, a task or a proposed one is underlined by a sketched
+   stroke (MapSketch's underline), not a straight border, so the line out to it runs
+   on into it in one hand. Its colour is the one the border had: a task's status, its
+   branch's color, or the map's line. */
+.map[data-style="hand"] [class].textual:is(.map-box, .map-option) {
+  border-bottom-color: transparent;
+  --sketch: var(--map-line);
+}
+
+.map[data-style="hand"] .map-box.textual.status-pending {
+  --sketch: var(--mark-pending);
+}
+
+.map[data-style="hand"]
+  .map-box.textual:is(.status-quarter, .status-in_progress, .status-three_quarters) {
+  --sketch: var(--mark-progress);
+}
+
+.map[data-style="hand"] .map-box.textual.status-done {
+  --sketch: var(--mark-done);
+}
+
+.map[data-style="hand"] .map-box.textual.status-blocked {
+  --sketch: var(--mark-blocked);
+}
+
+.map[data-style="hand"] .map-box.textual.status-cancelled {
+  --sketch: var(--mark-cancelled);
+}
+
+.map[data-style="hand"] .map-box.textual.tinted {
+  --sketch: var(--tint-line);
+}
+
+.map[data-style="hand"] .map-box.textual.selected {
+  --sketch: var(--accent);
 }

@@ -6,6 +6,9 @@ import { useState, type ReactNode } from "react";
 import { readyAgent, type Link } from "./connection.ts";
 import { helperCommand } from "./helper-command.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
+import type { MapTemplate } from "../../desktop/src/renderer/src/layout/first-question.ts";
+import { ALL_TEMPLATES } from "../../desktop/src/renderer/src/layout/template-catalog.ts";
+import { TemplateChips } from "../../desktop/src/renderer/src/regions/TemplateChips.tsx";
 
 export const DOWNLOAD_URL = "https://apps.heyanur.ai/apps/Anur-Connect.dmg";
 /** Anur for Mac, offered in one line where it helps (34.7). */
@@ -266,7 +269,14 @@ function Act({ act, className }: { act: NonNullable<Step["act"]>; className: str
 }
 
 /** On the first screen, under its question. */
-export function ConnectScreen({ step, byHand }: { step: Step; byHand: () => void }) {
+export function ConnectScreen({
+  step,
+  byHand,
+}: {
+  step: Step;
+  /** Map it myself: empty, or from a template picked here, with no agent. */
+  byHand: (template: MapTemplate | null) => void;
+}) {
   return (
     <div className="map first-question">
       <div className="first-question-in">
@@ -283,10 +293,25 @@ export function ConnectScreen({ step, byHand }: { step: Step; byHand: () => void
         ) : null}
         <div className="first-question-actions">
           {step.act ? <Act act={step.act} className="primary-button" /> : null}
-          <button type="button" className="first-question-hand" onClick={byHand}>
+          <button
+            type="button"
+            className="first-question-hand"
+            onClick={() => {
+              byHand(null);
+            }}
+          >
             Map it myself
           </button>
         </div>
+        {/* With no agent yet, a template starts the map by hand. */}
+        <TemplateChips
+          builtIn={ALL_TEMPLATES}
+          team={[]}
+          chosen={null}
+          disabled={false}
+          moves={false}
+          onChoose={byHand}
+        />
         {step.under ? <p className="web-under">{step.under}</p> : null}
         {step.also ? <p className="web-under web-also">{step.also}</p> : null}
       </div>

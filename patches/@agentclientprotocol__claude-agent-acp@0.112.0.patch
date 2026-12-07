@@ -1,0 +1,16 @@
+diff --git a/dist/sdk-to-acp.js b/dist/sdk-to-acp.js
+index ca3f770c3b7d23dca9fc9752147d198177d5eaf1..bc3e0fcb190b458063d82160830d88d137aa1c04 100644
+--- a/dist/sdk-to-acp.js
++++ b/dist/sdk-to-acp.js
+@@ -586,6 +586,11 @@ export function streamEventToAcpNotifications(message, sessionId, toolUseCache,
+                     return [];
+                 }
+                 if (streamedInput.lastTopLevelComma <= streamedInput.emittedThroughComma) {
++                    // Anur: a Write's or a shell heredoc's text as it's written, a few times a second.
++                    if ((streamedInput.name === "Write" || streamedInput.name === "Bash") && Date.now() - (streamedInput.draftAt ?? 0) >= 400) {
++                        streamedInput.draftAt = Date.now();
++                        return [{ sessionId, update: { sessionUpdate: "tool_call_update", toolCallId: streamedInput.id, _meta: { anur: { partialInput: streamedInput.partialJson, tool: streamedInput.name } } } }];
++                    }
+                     return [];
+                 }
+                 streamedInput.emittedThroughComma = streamedInput.lastTopLevelComma;

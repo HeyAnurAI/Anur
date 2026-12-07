@@ -16,6 +16,7 @@ import {
 import { createPortal } from "react-dom";
 import { StylePanel } from "./StylePanel.tsx";
 import { BoxPicture, PictureFull } from "./BoxPicture.tsx";
+import { newDrawing, openDrawing } from "../editor/drawings/new-drawing.ts";
 import { pictureEmbed } from "../layout/box-picture.ts";
 import { toBase64 } from "../editor/images/image-widget.ts";
 import { tintsOf, tintStyle } from "../layout/box-tint.ts";
@@ -236,6 +237,7 @@ export function MapView({
   boxMenuExtras,
   find = null,
   copyLinks = true,
+  drawings = true,
   show = null,
 }: {
   docPath: string;
@@ -293,6 +295,8 @@ export function MapView({
   } | null;
   /** Whether a box's menu offers Copy link: a wiki link means nothing outside the folder. */
   copyLinks?: boolean;
+  /** Whether a box's menu offers Add sketch: the web keeps no drawing files. */
+  drawings?: boolean;
   /** Asked for from outside, as by a bookmark: this box is brought into view. */
   show?: { index: number; n: number } | null;
 }) {
@@ -658,6 +662,19 @@ export function MapView({
   }, [selected]);
   /** Sections picked together, by box id, with a box dragged out on empty map: they move and go together. */
   const [group, setGroup] = useState<ReadonlySet<string>>(() => new Set());
+  /**
+   * Let go of everything picked, whatever kind of box: a section, a group, a choice or an
+   * edit, a chat's label, and the Execute bar over a task. The one way an empty click and
+   * Escape clear the map, so no kind of box is left looking picked (each kept its own).
+   */
+  const letGo = () => {
+    setUnpicked(true);
+    setGroup(new Set());
+    setOptPick(null);
+    setFocusBox(null);
+    setToolsOn(null);
+    picked.current = null;
+  };
   /** The section a run of Shift-clicks counts from: the one picked before the first. */
   const shiftFrom = useRef<string | null>(null);
   /** That box while it is dragged out, in the map's own units. */
@@ -890,8 +907,32 @@ export function MapView({
     addToSection(at, embeds.join("\n"), "input.image");
     track("map.edited", { action: "picture" });
   };
+  /**
+   * Add sketch on a box: a blank drawing named for it, embedded in its text so it
+   * shows in the box, and opened beside to draw on, as / → Drawing does on the page.
+   */
+  const sketchBox = async (index: number) => {
+    const name = tree.sections[index]?.path.at(-1);
+    if (!writable || index <= 0 || !name) return;
+    const r = await newDrawing(docPath, name);
+    if ("reason" in r) {
+      setNote(r.reason);
+      return;
+    }
+    const at = boxOnPage(index);
+    if (!at) return;
+    noteAction("Add sketch");
+    addToSection(at, r.embed, "input.drawing");
+    track("map.edited", { action: "sketch" });
+    openDrawing(r.path);
+  };
   /** A picture opened full size from its box, over the map. */
-  const [bigPicture, setBigPicture] = useState<{ targets: string[]; at: number } | null>(null);
+  const [bigPicture, setBigPicture] = useState<{
+    targets: string[];
+    at: number;
+    /** A diagram, already drawn: shown as it is. */
+    url?: string;
+  } | null>(null);
   /** The box a picture is dragged over, marked to take it. */
   const [dropOn, setDropOn] = useState<string | null>(null);
   /**
@@ -1865,8 +1906,9 @@ export function MapView({
       setMarquee(null);
       // A click on empty map lets go of them all; one box in the selection box is picked the usual way.
       const one = hit.length === 1 ? boxes.find((b) => b.id === hit[0]) : undefined;
-      // A plain click on empty map lets go of the picked box too; a selection box picks.
-      setUnpicked(!far || hit.length === 0);
+      // A plain click on empty map lets go of every picked box; a selection box picks.
+      if (!far || hit.length === 0) letGo();
+      else setUnpicked(false);
       if (far && one) {
         picked.current = null;
         clickedAt.current = Date.now();
@@ -2525,6 +2567,7 @@ export function MapView({
               key: "Alt+CmdOrCtrl+K",
             },
             ...(b.webLinks ? [{ id: "unlink", label: "Remove link" }] : []),
+            ...(drawings && !title ? [{ id: "sketch", label: "Add sketch" }] : []),
             { id: "under", label: "Add under", key: "Tab" },
             ...(title ? [] : [{ id: "beside", label: "Add beside", key: "Enter" }]),
             { separator: true as const },
@@ -2588,6 +2631,7 @@ export function MapView({
       else if (picked === "describe") showCard(b.index);
       else if (picked === "link") askLink(b.index);
       else if (picked === "unlink") dropLink(b.index);
+      else if (picked === "sketch") void sketchBox(b.index);
       else if (picked === "under" || picked === "beside")
         addFrom(picked === "under" ? "Tab" : "Enter", b.index);
       else if (picked === "copy-link") {
@@ -3020,9 +3064,10 @@ export function MapView({
       setPen("off");
       return;
     }
+    // The bar over a picked box goes with the box: Escape lets go of all, as an empty click does.
     if (e.key === "Escape" && toolsOn) {
       e.preventDefault();
-      setToolsOn(null);
+      letGo();
       return;
     }
     const mod = e.metaKey || e.ctrlKey;
@@ -3033,6 +3078,8 @@ export function MapView({
       if (e.key.startsWith("Arrow") && !mod) {
         e.preventDefault();
         setUnpicked(false);
+        setOptPick(null);
+        setFocusBox(null);
         return;
       }
       if (!(e.key === " " || (mod && ["z", "y", "f", "=", "+", "-", "0"].includes(key)))) return;
@@ -3185,7 +3232,7 @@ export function MapView({
     // Escape with nothing else to cancel lets go of the picked box, as a click on empty map does.
     if (e.key === "Escape" && !mod) {
       e.preventDefault();
-      setUnpicked(true);
+      letGo();
       return;
     }
     if ((e.key === "Backspace" || e.key === "Delete") && writable && group.size > 1) {
@@ -3239,6 +3286,9 @@ export function MapView({
     if (!dir) return;
     const [ux, uy] = dir;
     e.preventDefault();
+    // Arrows move between sections: a choice or label picked before lets go.
+    setOptPick(null);
+    setFocusBox(null);
     const now = byId.get(idOf(selected));
     if (!now) return;
     if (e.shiftKey) {
@@ -3417,13 +3467,16 @@ export function MapView({
       : []),
   ];
 
+  /** A choice, an edit or a chat's label picked: it alone shows as picked, not the section picked before it. */
+  const otherPicked =
+    optPick !== null ||
+    (focusBox !== null && laid.some((b) => b.id === focusBox && b.kind !== "section"));
+  /** Whether a section box shows as picked: one map, one thing picked at a time. */
+  const shownPicked = (b: Box) =>
+    group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked && !otherPicked;
   /** The boxes the Style tab styles: those picked together, else the picked one; never the title. */
   const styled = laid.filter(
-    (b) =>
-      b.kind === "section" &&
-      b.side !== 0 &&
-      !b.id.startsWith("new:") &&
-      (group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked),
+    (b) => b.kind === "section" && b.side !== 0 && !b.id.startsWith("new:") && shownPicked(b),
   );
 
   return (
@@ -3606,7 +3659,15 @@ export function MapView({
                 onItemMenu(e, b);
               }}
             >
-              {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
+              {hand ? (
+                <BoxSketch
+                  id={b.id}
+                  w={b.w}
+                  h={b.h}
+                  dashed={b.kind === "edit" || !!b.textual}
+                  underline={!!b.textual}
+                />
+              ) : null}
               {/* `/` on this option: Deeper explores it in its own chat, its ideas faint under it. */}
               {boxMenu?.option === b.id ? (
                 <MapPopover
@@ -3816,10 +3877,10 @@ export function MapView({
               key={b.id}
               role="button"
               tabIndex={-1}
-              aria-pressed={b.index === selected && !unpicked}
+              aria-pressed={shownPicked(b)}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.picture ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -3889,7 +3950,15 @@ export function MapView({
                 onItemMenu(e, b);
               }}
             >
-              {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
+              {hand ? (
+                <BoxSketch
+                  id={b.id}
+                  w={b.w}
+                  h={b.h}
+                  dashed={b.kind === "edit"}
+                  underline={!!b.textual}
+                />
+              ) : null}
               {/* Clicked, a task not done yet shows Done above it, as Miro shows its toolbar;
                   a box with nothing under it, on its outer side, so no neighbour is covered.
                   Execute and Fact-check are typed now, as /execute and /check (31.12). */}
@@ -4680,14 +4749,25 @@ export function MapView({
                   </button>
                 ) : null}
               </div>
-              {b.picture ? (
+              {b.visual ? (
                 <BoxPicture
-                  target={b.picture}
-                  more={(b.pictures?.length ?? 1) - 1}
+                  visual={b.visual}
+                  more={(b.visuals?.length ?? 1) - 1}
                   from={docPath}
-                  picked={b.index === selected && !unpicked}
-                  onOpen={() => {
-                    setBigPicture({ targets: b.pictures ?? [b.picture ?? ""], at: 0 });
+                  picked={shownPicked(b)}
+                  onOpen={(drawn) => {
+                    const v = b.visual;
+                    // A drawing opens to draw on; a diagram full size; an image with the box's others.
+                    if (v?.kind === "drawing") {
+                      if (drawn.path) openDrawing(drawn.path);
+                    } else if (v?.kind === "diagram") {
+                      if (drawn.url) setBigPicture({ targets: ["Diagram"], at: 0, url: drawn.url });
+                    } else if (v) {
+                      const images = (b.visuals ?? []).flatMap((x) =>
+                        x.kind === "image" ? [x.target] : [],
+                      );
+                      setBigPicture({ targets: images, at: 0 });
+                    }
                   }}
                 />
               ) : null}
@@ -5150,6 +5230,7 @@ export function MapView({
           targets={bigPicture.targets}
           at={bigPicture.at}
           from={docPath}
+          {...(bigPicture.url ? { url: bigPicture.url } : {})}
           onMove={(at) => {
             setBigPicture({ ...bigPicture, at });
           }}

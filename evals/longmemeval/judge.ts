@@ -39,3 +39,9 @@ export function checkPrompt(
 
 /** The script counts a label as correct when "yes" is in the reply, lowercased. */
 export const isYes = (reply: string) => reply.toLowerCase().includes("yes");
+
+/** One judge grade flips about 1 in 9 answers between runs, so each answer is graded this many times. */
+export const GRADES = 3;
+
+/** Right when most of the grades say yes. */
+export const majority = (replies: string[]) => replies.filter(isYes).length * 2 > replies.length;

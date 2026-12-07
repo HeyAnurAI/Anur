@@ -162,7 +162,12 @@ describe("Anur's tool socket", () => {
       "anur_note_decision",
       "anur_offer_options",
       "anur_propose_action",
+      "anur_outline",
+      "anur_list_inputs",
+      "anur_read_input",
     ]);
+    // Not all of them: the rest still wait behind tool search.
+    expect(upFront).not.toContain("anur_set_mark");
     expect(byId.get(3)).toEqual({ content: [{ type: "text", text: "section Risks" }] });
   });
 });

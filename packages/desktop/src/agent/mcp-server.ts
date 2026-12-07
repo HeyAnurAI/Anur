@@ -38,6 +38,10 @@ const UP_FRONT = new Set([
   "anur_propose_finding",
   "anur_propose_action",
   "anur_read_section",
+  // A new map's first turn reads its inputs and outline: ~390 tokens for all three.
+  "anur_list_inputs",
+  "anur_read_input",
+  "anur_outline",
 ]);
 const loadedUpFront = <T extends { name: string }>(t: T) =>
   UP_FRONT.has(t.name) ? { ...t, _meta: { "anthropic/alwaysLoad": true } } : t;

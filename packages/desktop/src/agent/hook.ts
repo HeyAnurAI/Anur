@@ -7,7 +7,7 @@ import {
   realpathSync,
 } from "node:fs";
 import path from "node:path";
-import { asClaudeCall, decide, redirected, type HookConfig } from "./hook-rules.ts";
+import { asClaudeCall, copyAllowed, decide, redirected, type HookConfig } from "./hook-rules.ts";
 
 /**
  * Anur's hook program. Claude Code runs it for SessionStart and before every
@@ -29,6 +29,7 @@ type HookInput = {
   tool_input?: Record<string, unknown>;
   tool_use_id?: string;
   cwd?: string;
+  permission_mode?: string;
 };
 
 function resolveReal(p: string, cwd: string): string {
@@ -128,12 +129,13 @@ function main(): void {
     process.exit(2);
   }
   if (redirect) {
-    // No decision of its own: the person's mode decides, on the working copy's path.
+    // Auto: allowed here, as its copy lands only through Anur. Other modes decide themselves.
     process.stdout.write(
       JSON.stringify({
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
           updatedInput: redirected(input.tool_input ?? {}, redirect),
+          ...(copyAllowed(input.permission_mode) ? { permissionDecision: "allow" } : {}),
         },
       }),
     );

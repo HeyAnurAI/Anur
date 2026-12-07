@@ -110,6 +110,13 @@ export function redirected(input: Record<string, unknown>, copy: string): Record
     : { ...input, file_path: copy };
 }
 
+/**
+ * Whether Anur allows a call it pointed at the working copy: in auto mode only.
+ * Auto's own check sometimes gives no verdict and blocks it (2026-12-07); the
+ * copy reaches the folder only through Anur's preview and Undo. Other modes decide.
+ */
+export const copyAllowed = (mode: string | undefined): boolean => mode === "auto";
+
 /** The message that sends the agent to a doc's working copy, for agents whose hooks can't redirect (Kiro). */
 export const toCopy = (rel: string, copy: string) =>
   `Anur: in a thread, docs are read and edited in your working copy, never in the folder, so the person can review your edits before they land. Your working copy of ${rel} is at ${copy}. Use that path instead, with the same tool. A new doc written there is added to the folder when your turn ends, so name it by its place in the folder.`;

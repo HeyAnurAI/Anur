@@ -2012,12 +2012,31 @@ export function App() {
     setTabs(newTab(kept));
   };
   addTabNow.current = addTab;
-  const mapByHand = () => {
-    setByHand((all) => new Set([...all, blankKey]));
+  const mapByHand = (template: MapTemplate | null) => {
     setPanelAt(null);
-    setCenterView("map");
     welcomeDone(window.localStorage);
     setWelcome(false);
+    // A template, by hand: its boxes, under its name, with no agent asked.
+    if (template && folder?.mode === "writable") {
+      void anur
+        .call("doc:create", {
+          path: newDocPath(folder.docs, null, template.label),
+          body: templateBody(template),
+        })
+        .then((r) => {
+          if (r.kind !== "created") {
+            tell(r.reason);
+            return;
+          }
+          setFolder(r.folder);
+          madeIn.current = { path: r.path, view: "map" };
+          setCenterView("map");
+          openDoc(r.path, false);
+        });
+      return;
+    }
+    setByHand((all) => new Set([...all, blankKey]));
+    setCenterView("map");
   };
   useEffect(() => {
     // With every tab closed again, the space asks again.

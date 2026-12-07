@@ -1030,6 +1030,12 @@ function threadsFor(folder: FolderState): Threads | null {
             send(win, "preview:changed", { path: rel });
         }
       },
+      draftChanged: (rel, thread, text) => {
+        for (const [id, win] of windows) {
+          if (folders.current(id)?.path === folder.path)
+            send(win, "preview:draft", { path: rel, thread, text });
+        }
+      },
       statusToPage: (rel, section, status) => {
         let shown = false;
         for (const [id, win] of windows) {
@@ -2551,6 +2557,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
         cwd: folders.current(webContentsId)?.path ?? probeFolder(),
       });
     }
+    const folder = folders.current(webContentsId);
+    if (folder && runsThreads(agent)) threadsFor(folder)?.warm();
     return { options: choices.get(agent) };
   },
   "agent:options-with": async ({ agent, picks }, { webContentsId }) => {
@@ -3728,6 +3736,7 @@ void app.whenReady().then(async () => {
       version: app.getVersion(),
       release: isRelease,
       enabled: () => appSettings.get().shareUsage,
+      personName: () => personName(front()?.folder.path ?? homedir(), appSettings.get().name),
       log: (message) => {
         logLine("warn", "usage", message);
       },
