@@ -280,6 +280,8 @@ type Live = {
   merged: Map<string, string>;
   /** Docs this thread made (15.6): each one's undo id, revised in place while it's as made. */
   created?: Map<string, string>;
+  /** New docs its shell wrote this turn, kept as made: linked from its section when the turn ends. */
+  shellMade?: Set<string>;
   /** Pages it made for sections removed while it ran, left out (30.43). */
   skipped?: Set<string>;
   /** The sections this thread's section links to in other docs, for its bundle (group 8). */
@@ -426,7 +428,7 @@ export class Threads {
    */
   private async adopt(change: DocChange, thread: string): Promise<boolean> {
     const live = this.live.get(thread);
-    if (!live?.turn || change.before === null) return false;
+    if (!live?.turn) return false;
     // Only when this turn's own tool call names the file: a person editing in
     // Obsidian meanwhile is not the agent, and their edit is never undone.
     const name = path.basename(change.rel);
@@ -434,6 +436,7 @@ export class Threads {
       JSON.stringify(t.input ?? "").includes(name),
     );
     if (!named) return false;
+    if (change.before === null) return this.adoptNew(change.rel, change.after, thread, live);
     const full = path.join(this.d.folder, change.rel);
     const at = await this.d.locate(change.rel, change.before);
     if (!at) return false;
@@ -1581,9 +1584,15 @@ export class Threads {
    * onto that doc as it is now, with the thread's preview, and becomes the
    * thread's new preview of it.
    */
-  private async mergeCopies(thread: string, live: Live, linked = false): Promise<void> {
+  private async mergeCopies(
+    thread: string,
+    live: Live,
+    linked = false,
+    /** Mid-turn: only the thread's own doc, so the map shows each edit as it's saved. */
+    ownOnly = false,
+  ): Promise<void> {
     const dir = this.copiesOf(thread);
-    const files = await listFiles(dir);
+    const files = ownOnly ? [live.rel] : await listFiles(dir);
     const madeBefore = new Set(live.created?.keys() ?? []);
     for (const rel of files) {
       const copy = await readFile(path.join(dir, rel), "utf8").catch(() => null);
@@ -1653,9 +1662,14 @@ export class Threads {
       // them itself, as the only writer of an open doc's file; here, the rest.
       if (this.editsLand(thread) && !this.d.isOpen?.(rel)) await this.applyToFile(rel, thread);
     }
+    if (ownOnly) return;
     // Notes made this turn are linked from the thread's section by Anur (33.8), as part of
     // its edit of the doc, which lands or waits by the mode as any edit does.
-    const madeNow = [...(live.created?.keys() ?? [])].filter((r) => !madeBefore.has(r));
+    const madeNow = [
+      ...[...(live.created?.keys() ?? [])].filter((r) => !madeBefore.has(r)),
+      ...(live.shellMade ?? []),
+    ];
+    delete live.shellMade;
     if (!linked && madeNow.length > 0 && (await this.linkNotes(thread, live, madeNow)))
       await this.mergeCopies(thread, live, true);
   }
@@ -1853,12 +1867,13 @@ export class Threads {
           const fields: Record<string, unknown> =
             typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
           const written = fields.file_path;
-          if (
+          const edited =
             m.status === "completed" &&
             typeof written === "string" &&
             /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(toolName ?? "")
-          )
-            (live.made ??= new Set()).add(path.resolve(this.d.folder, written));
+              ? path.resolve(this.d.folder, written)
+              : null;
+          if (edited) (live.made ??= new Set()).add(edited);
           // A file is kept as it is on disk: the agent's read tool numbers its lines.
           const content =
             captured?.source === "file"
@@ -1893,6 +1908,11 @@ export class Threads {
               hash,
               trust: captured.trust,
               ...(captured.local ? { local: true } : {}),
+            });
+          // An edit to its own doc shows on the map now, not when the turn ends.
+          if (edited === path.join(this.copiesOf(thread), live.rel))
+            await this.mergeCopies(thread, live, false, true).catch((e: unknown) => {
+              console.error("Anur couldn't show the thread's edit yet:", e);
             });
         }
         return;
@@ -3696,6 +3716,29 @@ export class Threads {
     await this.append(live.doc, thread, { kind: "created", doc: rel, undo });
     this.d.filesChanged?.();
     return text;
+  }
+
+  /** A new doc the agent's shell wrote: kept as made, with Undo, as a written one is. */
+  private async adoptNew(
+    rel: string,
+    written: string,
+    thread: string,
+    live: Live,
+  ): Promise<boolean> {
+    if (live.created?.has(rel) || rel.split("/").some((p) => p.startsWith("."))) return false;
+    const by = await this.d.createdBy?.().catch(() => null);
+    const text = by ? withCreatedProperties(written, by) : written;
+    if (text !== written) {
+      this.ownWrite(rel, text);
+      await writeFileAtomic(path.join(this.d.folder, rel), text);
+    }
+    const undo = `c${randomBytes(6).toString("hex")}`;
+    this.createdUndo.set(undo, { rel, text });
+    (live.created ??= new Map()).set(rel, undo);
+    (live.shellMade ??= new Set()).add(rel);
+    await this.append(live.doc, thread, { kind: "created", doc: rel, undo });
+    this.d.filesChanged?.();
+    return true;
   }
 
   private async reviseCreated(undo: string, rel: string, text: string, live: Live): Promise<void> {
