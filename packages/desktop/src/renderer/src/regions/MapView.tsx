@@ -894,6 +894,12 @@ export function MapView({
   const [bigPicture, setBigPicture] = useState<{ targets: string[]; at: number } | null>(null);
   /** The box a picture is dragged over, marked to take it. */
   const [dropOn, setDropOn] = useState<string | null>(null);
+  /**
+   * The box the pointer just left, kept raised with its + showing for as long as
+   * the + lingers (app.css), so the way out to the + across the fold circle keeps it.
+   */
+  const [lingering, setLingering] = useState<string | null>(null);
+  const lingerTimer = useRef(0);
   /** Remove link: the box's link leaves its text, with the line it had. */
   const dropLink = (index: number) => {
     setLinkAsk(null);
@@ -3813,7 +3819,7 @@ export function MapView({
               aria-pressed={b.index === selected && !unpicked}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${b.picture ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.picture ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -3847,6 +3853,16 @@ export function MapView({
               }}
               onDoubleClick={() => {
                 if (writable) setRenaming(b.index);
+              }}
+              onPointerEnter={() => {
+                window.clearTimeout(lingerTimer.current);
+                setLingering(b.id);
+              }}
+              onPointerLeave={() => {
+                window.clearTimeout(lingerTimer.current);
+                lingerTimer.current = window.setTimeout(() => {
+                  setLingering((l) => (l === b.id ? null : l));
+                }, 450);
               }}
               // Pictures dropped on a box go in it (36.4).
               onDragOver={(e) => {

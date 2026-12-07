@@ -9265,9 +9265,25 @@ body.resizing-rows * {
   top: calc(100% - 0.5px);
 }
 
-/* It stays a moment after the pointer leaves the box, long enough to reach it. */
+/*
+ * The way out to the +: a box stays raised, its + showing, a moment after the
+ * pointer leaves it (MapView's `lingering`), as long as the + stays, so crossing
+ * the fold circle to the + never drops the box under a chat's label drawn in
+ * toward it.
+ */
+.map .map-box.lingering {
+  z-index: var(--z-map-hover);
+}
+
+.map .map-box.lingering .map-handle.map-plus {
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+/* It stays a moment after the pointer leaves the box, long enough to reach it: the
+   box lingers (above), so the + itself fades at once when the box lets go. */
 .map .map-handle.map-plus {
-  transition: opacity 0.1s 0.4s;
+  transition: opacity 0.1s;
 }
 
 .map .map-box:hover .map-handle.map-plus {
