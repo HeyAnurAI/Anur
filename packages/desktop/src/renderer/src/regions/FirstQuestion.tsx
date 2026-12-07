@@ -73,8 +73,11 @@ export function FirstQuestion({
   teamTemplates = [],
   takesUploads = false,
 }: {
-  /** Map it myself: this tab becomes the empty map, ready for its name. */
-  onByHand: () => void;
+  /**
+   * Map it myself: this tab becomes the map, with no agent. Empty and ready for
+   * its name, or with a template picked, its boxes under the template's name.
+   */
+  onByHand: (template: MapTemplate | null) => void;
   /** Where this tab keeps what's typed and not sent. */
   draftKey: string;
   /** This person's first time: said then, and not on every tab after. */
@@ -255,9 +258,28 @@ export function FirstQuestion({
     );
   };
   const byHand = (
-    <button type="button" className="first-question-hand" onClick={onByHand}>
-      Map it myself
+    <button
+      type="button"
+      className="first-question-hand"
+      onClick={() => {
+        onByHand(template);
+      }}
+    >
+      {template ? `Map it myself with ${template.label}` : "Map it myself"}
     </button>
+  );
+  /** With no agent to ask, a template starts the map at once, by hand. */
+  const byHandChips = (
+    <TemplateChips
+      builtIn={ALL_TEMPLATES}
+      team={teamTemplates}
+      chosen={null}
+      disabled={false}
+      moves={false}
+      onChoose={(t) => {
+        onByHand(t);
+      }}
+    />
   );
   return (
     <div className="map first-question">
@@ -284,11 +306,13 @@ export function FirstQuestion({
               </button>
               {byHand}
             </div>
+            {byHandChips}
           </>
         ) : auth?.auth.state === "unauthenticated" ? (
           <>
             <SignInCard e={auth} />
             <div className="first-question-actions">{byHand}</div>
+            {byHandChips}
           </>
         ) : (
           <>

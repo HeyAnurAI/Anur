@@ -858,8 +858,9 @@ export function createSession(
       });
     },
 
-    byHand() {
-      start(`# ${UNNAMED}\n`);
+    /** Map it myself: an empty map to name, or a template's boxes under its name, no agent asked. */
+    byHand(template: MapTemplate | null = null) {
+      start(template ? `# ${template.label}\n\n${templateBody(template)}` : `# ${UNNAMED}\n`);
       saveNow();
     },
     clear() {
