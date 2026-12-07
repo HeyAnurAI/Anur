@@ -4,6 +4,8 @@ import "@fontsource-variable/source-serif-4/opsz.css";
 import { App } from "./App.tsx";
 import { installBridge } from "./bridge.ts";
 import { openSaved, type Saved } from "./saved.ts";
+import { createHistory } from "./history-store.ts";
+import { readHistory } from "./map-history.ts";
 import { isOneChat, isOwnChat, sharedChat, withThreads } from "./upgrade.ts";
 import { createSession, type Session } from "./session.ts";
 import "./shared-ui.ts";
@@ -43,13 +45,29 @@ function say(text: string, button: string) {
 }
 
 async function openMap(): Promise<Session> {
-  const { saved, write, setAside } = await openSaved();
+  const { saved, write, setAside, history: kept, writeHistory, writeNow } = await openSaved();
   let map = saved as Saved | null;
   if (isOneChat(saved)) {
     setAside(saved);
     map = withThreads(saved, new Date().toISOString());
   } else if (isOwnChat(saved)) map = sharedChat(saved);
-  const session = createSession(map, write);
+  /** The map as last saved, which history keeps when it's replaced. */
+  let current = map;
+  const session = createSession(map, (m, failed) => {
+    current = m;
+    write(m, failed);
+  });
+  const history = createHistory(readHistory(kept), {
+    current: () => {
+      session.saveNow();
+      return current;
+    },
+    writeHistory,
+    writeNow,
+    release: () => {
+      session.release();
+    },
+  });
   installBridge(session, usage);
   usage.track("doc.opened", {
     source: map ? "saved" : "new",
@@ -67,7 +85,7 @@ async function openMap(): Promise<Session> {
   });
   root.render(
     <StrictMode>
-      <App session={session} />
+      <App session={session} history={history} />
     </StrictMode>,
   );
   return session;

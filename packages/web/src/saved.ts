@@ -100,15 +100,19 @@ const open = () =>
 
 export async function openSaved() {
   const db = await open();
-  const saved = await new Promise<unknown>((resolve, reject) => {
-    const read = db.transaction("map").objectStore("map").get("one");
-    read.onsuccess = () => {
-      resolve(read.result ?? null);
-    };
-    read.onerror = () => {
-      reject(read.error ?? new Error("The saved map couldn't be read."));
-    };
-  });
+  const get = (key: string) =>
+    new Promise<unknown>((resolve, reject) => {
+      const read = db.transaction("map").objectStore("map").get(key);
+      read.onsuccess = () => {
+        resolve(read.result ?? null);
+      };
+      read.onerror = () => {
+        reject(read.error ?? new Error("The saved map couldn't be read."));
+      };
+    });
+  const saved = await get("one");
+  /** Earlier maps (map-history.ts); none when they can't be read. */
+  const history = await get("history").catch(() => null);
   const put = (key: string, value: unknown, failed: () => void) => {
     try {
       const change = db.transaction("map", "readwrite");
@@ -121,8 +125,27 @@ export async function openSaved() {
       failed();
     }
   };
+  /** A write that says when it has landed, before the page goes on (map history's swaps). */
+  const putNow = (key: string, value: unknown) =>
+    new Promise<void>((resolve, reject) => {
+      const change = db.transaction("map", "readwrite");
+      const store = change.objectStore("map");
+      if (value) store.put(value, key);
+      else store.delete(key);
+      change.oncomplete = () => {
+        resolve();
+      };
+      change.onerror = () => {
+        reject(change.error ?? new Error("This browser won't keep the map."));
+      };
+    });
   return {
     saved,
+    history,
+    /** Earlier maps, kept beside the one map. */
+    writeHistory: (list: unknown) => putNow("history", list),
+    /** The current map, written now, for a swap that reloads the page after. */
+    writeNow: (map: Saved | null) => putNow("one", map),
     /** Starts at once, so it lands even as the tab closes. */
     write: (map: Saved | null, failed: () => void) => {
       put("one", map, failed);
