@@ -642,8 +642,8 @@ export function App({ session, history }: { session: Session; history: History }
           {text === null && connect ? (
             <ConnectScreen
               step={connect}
-              byHand={() => {
-                session.byHand();
+              byHand={(template) => {
+                session.byHand(template);
               }}
             />
           ) : text === null ? (
@@ -651,8 +651,8 @@ export function App({ session, history }: { session: Session; history: History }
               key={shown.map}
               first={false}
               draftKey="web-first"
-              onByHand={() => {
-                session.byHand();
+              onByHand={(template) => {
+                session.byHand(template);
               }}
               // What the page can't read goes to Connect for the agent, once Connect takes files (35.7).
               takesUploads={link.kind === "on" && link.files}

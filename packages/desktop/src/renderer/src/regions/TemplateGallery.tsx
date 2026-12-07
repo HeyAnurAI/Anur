@@ -18,6 +18,7 @@ export function TemplateGallery({
   team,
   chosen,
   onChoose,
+  moves,
   onClose,
 }: {
   builtIn: readonly MapTemplate[];
@@ -25,6 +26,8 @@ export function TemplateGallery({
   chosen: string | null;
   onChoose: (t: MapTemplate) => void;
   onClose: () => void;
+  /** Whether cards say a template's first move: not where no agent will make it. */
+  moves: boolean;
 }) {
   const groups = [
     ...(team.length ? [TEAM] : []),
@@ -119,7 +122,9 @@ export function TemplateGallery({
                 {t.label}
               </span>
               <span className="template-card-use">{t.use ?? "Your team's template"}</span>
-              {t.first ? <span className="template-first">First: {t.first.shown}</span> : null}
+              {moves && t.first ? (
+                <span className="template-first">First: {t.first.shown}</span>
+              ) : null}
               <span className="template-card-map">
                 <span className="template-preview-boxes">
                   {t.boxes.slice(0, CARD_BOXES).map((b) => (
