@@ -35,6 +35,12 @@ describe("Enter in a numbered list", () => {
     expect(enter("1. a\n2. b|\n3. c\n").text).toBe("1. a\n2. b\n3. |\n4. c\n");
   });
 
+  it("renumbers a list past where the doc has been parsed so far", () => {
+    // A new state parses only its first few thousand characters at once.
+    const before = "Words.\n\n".repeat(600);
+    expect(enter(`${before}1. a\n2. b|\n3. c\n`).text).toBe(`${before}1. a\n2. b\n3. |\n4. c\n`);
+  });
+
   it("carries on into a later list that repeats the last number", () => {
     const r = enter("1. a\n2. b|\n3. c\n\nnote\n\n3. x\n4. y\n");
     expect(r.text).toBe("1. a\n2. b\n3. |\n4. c\n\nnote\n\n5. x\n6. y\n");
