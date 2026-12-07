@@ -21,6 +21,7 @@ import {
   useMapCanvas,
   type MapCanvas,
 } from "./map-background-pref.ts";
+import { saveMapStyle, useMapStyle } from "./map-style-pref.ts";
 
 type Patch = { [K in keyof Marks]?: Marks[K] | null };
 
@@ -34,12 +35,15 @@ const CANVAS_LOOK: Record<MapCanvas, { name: string; color: string }> = {
 };
 
 /**
- * The map's own canvas, under every box's style: its color, as Excalidraw offers
- * them, and dots that move with it, on or off. Kept on this computer.
+ * The map's own look, under every box's style, and here only (moved from
+ * Settings, 2026-12-06): its canvas color, as Excalidraw offers them, dots that
+ * move with it, on or off, and boxes and lines drawn clean or by hand. Kept on
+ * this computer.
  */
 function MapBackgroundRow() {
   const bg = useMapBackground();
   const canvas = useMapCanvas();
+  const drawn = useMapStyle();
   return (
     <>
       <h3>Canvas</h3>
@@ -76,6 +80,22 @@ function MapBackgroundRow() {
         >
           <span className="style-swatch dots" />
         </button>
+      </div>
+      <h3>Drawn</h3>
+      <div className="style-row" role="group" aria-label="Drawn">
+        {(["clean", "hand"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            className="style-choice labelled"
+            aria-pressed={drawn === m}
+            onClick={() => {
+              saveMapStyle(window.localStorage, m);
+            }}
+          >
+            {m === "clean" ? "Clean" : "Hand-drawn"}
+          </button>
+        ))}
       </div>
     </>
   );

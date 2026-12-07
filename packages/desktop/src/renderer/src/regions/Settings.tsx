@@ -11,10 +11,8 @@ import { Switch } from "./Switch.tsx";
 import { type ThemePref, applyTheme, loadTheme, saveTheme } from "./theme-pref.ts";
 import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font-pref.ts";
 import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
-import { type MapStyle, loadMapStyle, saveMapStyle } from "./map-style-pref.ts";
 import { loadStyleTab, saveStyleTab } from "./style-tab-pref.ts";
 import { loadDevMode, saveDevMode } from "./dev-mode-pref.ts";
-import { type MapBackground, loadMapBackground, saveMapBackground } from "./map-background-pref.ts";
 
 /**
  * Settings (task 2.25), from the gear, the plugins icon or ⌘,. Laid out as
@@ -710,12 +708,8 @@ export function Settings({
     });
   };
   const [pageFont, setPageFont] = useState<PageFont>(() => loadPageFont(window.localStorage));
-  const [mapStyle, setMapStyle] = useState<MapStyle>(() => loadMapStyle(window.localStorage));
   const [styleTab, setStyleTab] = useState(() => loadStyleTab(window.localStorage));
   const [devMode, setDevMode] = useState(() => loadDevMode(window.localStorage));
-  const [mapBackground, setMapBackground] = useState<MapBackground>(() =>
-    loadMapBackground(window.localStorage),
-  );
   const [docView, setDocView] = useState<DocView>(() =>
     loadDocView(window.localStorage, folder?.path ?? null),
   );
@@ -893,50 +887,6 @@ export function Settings({
                     }}
                   >
                     {f === "serif" ? "Serif" : f === "sans" ? "Sans" : "System"}
-                  </button>
-                ))}
-              </div>
-            </Row>
-            <Row
-              title="Map style"
-              detail="How the map draws its boxes and lines: clean, or hand-drawn as Excalidraw draws."
-            >
-              <div className="segmented" role="radiogroup" aria-label="Map style">
-                {(["clean", "hand"] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    role="radio"
-                    aria-checked={mapStyle === m}
-                    className="segmented-option"
-                    onClick={() => {
-                      setMapStyle(m);
-                      saveMapStyle(window.localStorage, m);
-                    }}
-                  >
-                    {m === "clean" ? "Clean" : "Hand-drawn"}
-                  </button>
-                ))}
-              </div>
-            </Row>
-            <Row
-              title="Map background"
-              detail="Behind the map's boxes: dots that move with it, or none."
-            >
-              <div className="segmented" role="radiogroup" aria-label="Map background">
-                {(["dots", "none"] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    role="radio"
-                    aria-checked={mapBackground === m}
-                    className="segmented-option"
-                    onClick={() => {
-                      setMapBackground(m);
-                      saveMapBackground(window.localStorage, m);
-                    }}
-                  >
-                    {m === "dots" ? "Dots" : "None"}
                   </button>
                 ))}
               </div>

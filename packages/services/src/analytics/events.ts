@@ -49,7 +49,8 @@ export type MapTool =
   | "copy_branch"
   | "copy_image"
   | "export_pdf"
-  | "copy_rich";
+  | "copy_rich"
+  | "present";
 
 export const USAGE_EVENT_NAMES = [
   "app.opened",

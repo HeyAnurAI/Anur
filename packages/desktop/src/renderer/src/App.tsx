@@ -230,7 +230,7 @@ export function App() {
   /** The panel's first tab is named for the agent Think shows (Claude, Kiro, …). */
   const shownAgent = useShownAgent();
   const styleShown = styleTab && centerView === "map";
-  // Settings → Appearance → Map background: both maps read it from the page's root.
+  // The Style tab's canvas and dots: both maps read them from the page's root.
   useMapLook();
   // The map finds the Style tab's slot when it shows, and fills it.
   useEffect(() => {
@@ -1008,6 +1008,9 @@ export function App() {
           // For people without Anur (35.3): the map as a picture, or the page as rich text, and a PDF.
           ...(centerView === "map"
             ? [
+                // Walk a meeting through the map, a branch at a time (36.2).
+                { id: "map:present", label: "Present", key: "Alt+CmdOrCtrl+P" },
+                { separator: true as const },
                 { id: "map:copy-image", label: "Copy Map as Image" },
                 { id: "map:export-pdf", label: "Export Map as PDF…" },
               ]

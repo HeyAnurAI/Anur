@@ -581,3 +581,11 @@ a.settings-button {
 .panel-tabs.style-on ~ .web-connect {
   display: none;
 }
+
+/* A tool's key, at the menu's right edge, as the Mac's menus show it. */
+.web-more-key {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--graphite);
+  font: 12px var(--font-ui);
+}

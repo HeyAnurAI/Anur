@@ -16,6 +16,7 @@ import {
 import { createPortal } from "react-dom";
 import { StylePanel } from "./StylePanel.tsx";
 import { tintsOf, tintStyle } from "../layout/box-tint.ts";
+import { frameOf, presentSteps, presentText, type PresentLine } from "../layout/present.ts";
 import {
   DEEPEST_HEADING,
   FOLDER_DOC,
@@ -1383,6 +1384,113 @@ export function MapView({
   const anchorAt = useRef<{ id: string; x: number; y: number } | null>(null);
   /** Until when the layout moves because of the person's own drag, Tidy or undo: the view holds still. */
   const ownMoveUntil = useRef(0);
+
+  // Presenting the map (36.2): the whole map, then each branch of the title, framed
+  // in turn with the rest faded, full screen; nothing is edited meanwhile.
+  const [present, setPresent] = useState<number | null>(null);
+  const presentSteps_ = useMemo(
+    () => presentSteps(laid, (b) => tree.sections[b.index]?.path.at(-1) ?? ""),
+    [laid, tree],
+  );
+  const step =
+    present === null ? null : (presentSteps_[Math.min(present, presentSteps_.length - 1)] ?? null);
+  /** The step's own text, for the card at the top right: its branch's, or the title's. */
+  const stepLines = useMemo((): PresentLine[] => {
+    if (!step) return [];
+    const b = step.id ? laid.find((x) => x.id === step.id) : laid.find((x) => x.side === 0);
+    const sec = b ? tree.sections[b.index] : undefined;
+    if (!sec) return [];
+    const from = sec.headingRange ? sec.headingRange.to : sec.ownRange.from;
+    // A branch shows all under it, its tasks too; the whole map shows the title's own words.
+    return presentText(docText().slice(from, step.id ? sec.subtreeRange.to : sec.ownRange.to));
+  }, [step?.id, tree]);
+  /** Room the card takes on the right, kept clear when a step is framed. */
+  const cardRoom = stepLines.length ? 400 : 0;
+  /** Whether presenting took the screen, so leaving full screen ends it. */
+  const presentFull = useRef(false);
+  const startPresenting = () => {
+    // Pressed again while presenting, the key ends it.
+    if (present !== null) {
+      endPresenting();
+      return;
+    }
+    if (!presentSteps_.length) return;
+    setBoxMenu(null);
+    setRenaming(null);
+    userMoved.current = true;
+    setPresent(0);
+    track("map.tool_used", { tool: "present" });
+    const el = host.current;
+    // Full screen where the browser allows it; else presenting fills the window as it is.
+    if (el && !document.fullscreenElement) el.requestFullscreen().catch(() => undefined);
+    el?.focus();
+  };
+  const endPresenting = () => {
+    setPresent(null);
+    presentFull.current = false;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+    userMoved.current = false;
+    fitAll.current = true;
+    setView(null);
+  };
+  const endRef = useRef(endPresenting);
+  endRef.current = endPresenting;
+  // ⌥⌘P presents the map, as Keynote plays a deck: anywhere while the map shows.
+  const startRef = useRef(startPresenting);
+  startRef.current = startPresenting;
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      // ⌥ turns P into π on a Mac keyboard, so the key's code is read.
+      if (e.code !== "KeyP" || !e.altKey || !(e.metaKey || e.ctrlKey) || e.shiftKey) return;
+      e.preventDefault();
+      startRef.current();
+    };
+    window.addEventListener("keydown", on);
+    return () => {
+      window.removeEventListener("keydown", on);
+    };
+  }, []);
+  useEffect(() => {
+    const on = () => {
+      if (document.fullscreenElement) presentFull.current = true;
+      // Esc in full screen leaves it: that ends presenting too.
+      else if (presentFull.current) endRef.current();
+    };
+    document.addEventListener("fullscreenchange", on);
+    return () => {
+      document.removeEventListener("fullscreenchange", on);
+    };
+  }, []);
+  // Each step framed, gliding there; again when the screen changes size.
+  const [presentSize, setPresentSize] = useState(0);
+  useEffect(() => {
+    if (present === null) return;
+    const el = host.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      setPresentSize((n) => n + 1);
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  }, [present !== null]);
+  useEffect(() => {
+    if (!step) return;
+    const r = host.current?.getBoundingClientRect();
+    if (!r) return;
+    const f = frameOf(laid, step.shown, r.width - cardRoom, r.height);
+    if (!f) return;
+    ownMoveUntil.current = Date.now() + 900;
+    setGliding(true);
+    setView(f);
+    const t = window.setTimeout(() => {
+      setGliding(false);
+    }, 500);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [step?.id, present, presentSize, cardRoom]);
   useLayoutEffect(() => {
     const id = idOf(selected);
     const b = boxes.find((x) => x.id === id) ?? boxes.find((x) => x.side === 0);
@@ -1556,6 +1664,7 @@ export function MapView({
       });
     } else if (tool === "pen" && writable) setPen((p) => (p === "draw" ? "off" : "draw"));
     else if (tool === "copy-image" || tool === "export-pdf") void shareMap(tool);
+    else if (tool === "present") startPresenting();
     else if (tool === "copy-rich") {
       const text = textNow.current();
       void anur.call("clipboard:write", { text: shareableMarkdown(text), html: docHtml(text) });
@@ -2730,6 +2839,19 @@ export function MapView({
   }, [tree, idOf, onSelect]);
 
   const onKey = (e: React.KeyboardEvent) => {
+    // Presenting (36.2): arrows, space and Return step; Escape ends; no other key edits.
+    if (present !== null) {
+      e.preventDefault();
+      const last = presentSteps_.length - 1;
+      if (e.key === "Escape") endPresenting();
+      else if (["ArrowRight", "ArrowDown", " ", "Enter", "PageDown"].includes(e.key))
+        setPresent((p) => Math.min((p ?? 0) + 1, last));
+      else if (["ArrowLeft", "ArrowUp", "Backspace", "PageUp"].includes(e.key))
+        setPresent((p) => Math.max((p ?? 0) - 1, 0));
+      else if (e.key === "Home") setPresent(0);
+      else if (e.key === "End") setPresent(last);
+      return;
+    }
     // The list `/` opened on a box: typing narrows it, arrows pick, Return runs, Escape shuts it.
     if (boxMenu) {
       const runs = runsFor(boxMenu.typed, boxMenu);
@@ -3151,9 +3273,11 @@ export function MapView({
   /** A section's line in from its parent: in its branch's color when it has one (36.3). */
   const edgeLine = (b: Box, d: string, key = b.id) => {
     const c = tints.get(b.id);
+    // Presenting: a line out of the step's boxes fades with them.
+    const dim = step && !step.shown.has(b.id) ? " dimmed" : "";
     return c
-      ? line(key, "map-edge tinted", d, undefined, tintStyle(c) as CSSProperties)
-      : line(key, "map-edge", d);
+      ? line(key, `map-edge tinted${dim}`, d, undefined, tintStyle(c) as CSSProperties)
+      : line(key, `map-edge${dim}`, d);
   };
   const edgeOf = (b: Box) => {
     const p = b.parent ? byId.get(b.parent) : undefined;
@@ -3208,7 +3332,7 @@ export function MapView({
   return (
     <div
       ref={host}
-      className={`map${spacePan ? " space-pan" : ""}`}
+      className={`map${spacePan ? " space-pan" : ""}${step ? " presenting" : ""}`}
       data-style={hand ? "hand" : "clean"}
       style={dotsAt(v)}
       tabIndex={0}
@@ -3598,7 +3722,7 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -4705,6 +4829,68 @@ export function MapView({
       {note ? (
         <div className="map-note" role="status">
           {note}
+        </div>
+      ) : null}
+      {step && stepLines.length ? (
+        // Presenting (36.2): the step's own text, as the section's card shows it on the map.
+        <aside className="map-present-card" aria-label={`${step.name}, its text`}>
+          <h4>{step.name}</h4>
+          {stepLines.map((l, i) =>
+            l.kind === "h" ? (
+              <h5 key={i}>{l.text}</h5>
+            ) : l.kind === "li" ? (
+              <p key={i} className="li">
+                {l.text}
+              </p>
+            ) : (
+              <p key={i}>{l.text}</p>
+            ),
+          )}
+        </aside>
+      ) : null}
+      {step && present !== null ? (
+        // Presenting (36.2): where the walk is, and the way back and on.
+        <div className="map-present-bar" role="toolbar" aria-label="Presenting">
+          <button
+            type="button"
+            aria-label="Back"
+            disabled={present === 0}
+            onClick={() => {
+              setPresent((p) => Math.max((p ?? 0) - 1, 0));
+              host.current?.focus();
+            }}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            aria-label="Next"
+            disabled={present >= presentSteps_.length - 1}
+            onClick={() => {
+              setPresent((p) => Math.min((p ?? 0) + 1, presentSteps_.length - 1));
+              host.current?.focus();
+            }}
+          >
+            ›
+          </button>
+          <span className="map-present-count">
+            {present + 1} of {presentSteps_.length}
+          </span>
+          <b className="map-present-name">{step.name}</b>
+          <span className="map-present-dots" aria-hidden="true">
+            {presentSteps_.map((x, i) => (
+              <i key={x.id ?? "all"} className={i === present ? "on" : undefined} />
+            ))}
+          </span>
+          <button
+            type="button"
+            className="map-present-end"
+            onClick={() => {
+              endPresenting();
+            }}
+          >
+            End
+          </button>
         </div>
       ) : null}
       {/* Undo and redo in the middle, as on Living Map: the arrows alone, their keys said on hover. */}

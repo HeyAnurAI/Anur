@@ -5723,6 +5723,12 @@ button.file-card-name:hover {
   stroke-dasharray: 7 5;
 }
 
+/* A line of text, a task or a proposed one, keeps its underline only, and a chat's
+   label (/plan) stays words on its line, as in the clean style: no box is sketched round them. */
+.map[data-style="hand"] :is(.textual, .map-thread) > .map-sketch {
+  display: none;
+}
+
 /* Pen strokes on the map: drawn over the boxes, moving with the box they're anchored to. */
 .map-ink {
   position: absolute;
@@ -9889,4 +9895,182 @@ body.resizing-rows * {
 .map .map-box.textual.tinted,
 .map .map-box.textual.tinted[class*="status-"] {
   border-bottom: 1.6px solid var(--tint-line);
+}
+
+/* Presenting a map (36.2): the map alone, full screen; the step's branch drawn
+   in full, the rest faded; a dark bar at the foot says where the walk is. */
+.map.presenting {
+  outline: none;
+}
+
+.map.presenting .map-box {
+  pointer-events: none;
+  transition: opacity 300ms ease;
+}
+
+.map.presenting .map-box.dimmed,
+.map.presenting .map-edge.dimmed {
+  opacity: 0.18;
+}
+
+.map.presenting .map-edge {
+  transition: opacity 300ms ease;
+}
+
+/* Chats, choices, handles and the map's own tools stay off a presented map. */
+.map.presenting .map-thread,
+.map.presenting .map-option,
+.map.presenting .map-edge.thread,
+.map.presenting .map-edge-hit,
+.map.presenting .map-handle,
+.map.presenting .map-tools,
+.map.presenting .map-keys,
+.map.presenting .map-legend,
+.map.presenting .map-ask-hint {
+  display: none;
+}
+
+.map-present-bar {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 8px 8px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--sheet);
+  font: 13px var(--font-ui);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  box-shadow: 0 10px 30px var(--shadow);
+}
+
+.map-present-bar button {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: color-mix(in oklab, var(--sheet) 14%, transparent);
+  color: inherit;
+  font: 15px var(--font-ui);
+  cursor: pointer;
+}
+
+.map-present-bar button:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--sheet) 24%, transparent);
+}
+
+.map-present-bar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.map-present-bar .map-present-end {
+  font-size: 12.5px;
+}
+
+.map-present-count {
+  color: color-mix(in oklab, var(--sheet) 65%, transparent);
+}
+
+.map-present-name {
+  max-width: 320px;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.map-present-dots {
+  display: flex;
+  gap: 5px;
+}
+
+.map-present-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--sheet) 30%, transparent);
+}
+
+.map-present-dots i.on {
+  background: var(--sheet);
+}
+
+/* Where full screen is refused, presenting still has the window to itself. */
+.map.presenting:not(:fullscreen) {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+/* Presenting: the step's own text at the top right; no fold circles on the map. */
+.map.presenting :is(.map-branch-fold, .map-fold) {
+  display: none;
+}
+
+.map-present-card {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  z-index: 40;
+  box-sizing: border-box;
+  width: 360px;
+  max-height: calc(100% - 140px);
+  overflow-y: auto;
+  padding: 16px 18px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+  color: var(--ink2, var(--ink));
+  box-shadow: 0 10px 30px var(--shadow);
+  animation: style-tip-in 200ms ease-out both;
+}
+
+.map-present-card h4 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font: 600 15px var(--font-ui);
+}
+
+.map-present-card p {
+  margin: 0 0 8px;
+  font: 14px/1.55 var(--font-doc);
+}
+
+.map-present-card p.li {
+  position: relative;
+  margin-bottom: 4px;
+  padding-left: 14px;
+}
+
+.map-present-card p.li::before {
+  content: "•";
+  position: absolute;
+  left: 2px;
+  color: var(--graphite);
+}
+
+/* Hand-drawn, a colored box is sketched in its own color, as Excalidraw strokes a
+   filled shape, with no clean border under the sketch. */
+.map[data-style="hand"] .map-box.tinted:not(.textual) {
+  border-color: transparent;
+  --sketch: color-mix(in oklab, var(--tint-line), var(--ink) 30%);
+}
+
+/* Picked, it keeps its color: the heavier stroke and the halo say it's picked. */
+.map[data-style="hand"] .map-box.tinted:not(.textual).selected {
+  border-color: transparent;
+  --sketch: color-mix(in oklab, var(--tint-line), var(--ink) 30%);
+}
+
+.map-present-card h5 {
+  margin: 12px 0 4px;
+  color: var(--ink);
+  font: 600 13px var(--font-ui);
 }
