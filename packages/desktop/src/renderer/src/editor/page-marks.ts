@@ -1,7 +1,7 @@
 import { type EditorState, type Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import { dueLabel, headingParts, overdue, splitMarks, type SectionTree } from "@anur/core";
-import { TINT_VAR } from "../layout/box-tint.ts";
+import { tintStyle } from "../layout/box-tint.ts";
 import {
   ICON_LOOK,
   type Marks,
@@ -96,7 +96,7 @@ class MarksWidget extends WidgetType {
     if (this.marks.color) {
       const dot = document.createElement("span");
       dot.className = "style-swatch page-swatch";
-      dot.style.setProperty("--tint", TINT_VAR[this.marks.color]);
+      for (const [k, v] of Object.entries(tintStyle(this.marks.color))) dot.style.setProperty(k, v);
       dot.setAttribute("role", "img");
       dot.setAttribute("aria-label", `Color ${this.marks.color}`);
       box.append(dot);

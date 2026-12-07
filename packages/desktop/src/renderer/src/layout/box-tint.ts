@@ -33,12 +33,10 @@ export function tintsOf(boxes: readonly Tinted[]): Map<string, SectionColor> {
   return out;
 }
 
-/** The six colors as the map draws them, light and dark alike: a fill mixed from each. */
-export const TINT_VAR: Record<SectionColor, string> = {
-  red: "var(--tint-red)",
-  orange: "var(--tint-orange)",
-  yellow: "var(--tint-yellow)",
-  green: "var(--tint-green)",
-  blue: "var(--tint-blue)",
-  purple: "var(--tint-purple)",
-};
+/**
+ * A color as the map draws it: `--tint`, the box's light fill, and `--tint-line`,
+ * the stronger shade its branch's lines and border take. Light and dark alike.
+ */
+export function tintStyle(c: SectionColor): Record<"--tint" | "--tint-line", string> {
+  return { "--tint": `var(--tint-${c})`, "--tint-line": `var(--tint-${c}-line)` };
+}

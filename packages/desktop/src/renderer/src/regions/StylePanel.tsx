@@ -1,6 +1,6 @@
 import { SECTION_COLORS, type PersonIcon } from "@anur/core";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { TINT_VAR } from "../layout/box-tint.ts";
+import { tintStyle } from "../layout/box-tint.ts";
 import {
   IconMark,
   PRIORITIES,
@@ -13,6 +13,37 @@ import {
   type Person,
 } from "../layout/marks.tsx";
 import { AddPerson, EditPerson, personMenu } from "./OwnerPicker.tsx";
+import { saveMapBackground, useMapBackground } from "./map-background-pref.ts";
+
+/**
+ * The map's own background, under every box's style: dots that move with it, or
+ * plain white. The same setting as Settings → Appearance, kept on this computer.
+ */
+function MapBackgroundRow() {
+  const bg = useMapBackground();
+  return (
+    <>
+      <h3>Map background</h3>
+      <div className="style-row swatches" role="group" aria-label="Map background">
+        {(["dots", "none"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            className="style-choice"
+            aria-pressed={bg === m}
+            aria-label={m === "dots" ? "Dots" : "White"}
+            data-tip={m === "dots" ? "Dots" : "White"}
+            onClick={() => {
+              saveMapBackground(window.localStorage, m);
+            }}
+          >
+            <span className={`style-swatch ${m === "dots" ? "dots" : "white"}`} />
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
 
 type Patch = { [K in keyof Marks]?: Marks[K] | null };
 
@@ -51,6 +82,7 @@ export function StylePanel({
     return (
       <div className="style-panel">
         <p className="quiet">Pick a box on the map to style it.</p>
+        <MapBackgroundRow />
       </div>
     );
   /** The value every picked box shares for a mark, if they share one. */
@@ -163,15 +195,7 @@ export function StylePanel({
       </div>
       <h3>Priority</h3>
       <div className="style-row" role="group" aria-label="Priority">
-        {PRIORITIES.map((p) =>
-          choice(
-            "priority",
-            p.id,
-            `${p.label} priority`,
-            <PriorityMark priority={p.id} />,
-            p.label,
-          ),
-        )}
+        {PRIORITIES.map((p) => choice("priority", p.id, p.label, <PriorityMark priority={p.id} />))}
       </div>
       <h3>Color</h3>
       {/* White, the box's own, first; a color's fill as the box will show it. */}
@@ -193,7 +217,7 @@ export function StylePanel({
             "color",
             c,
             `${c.charAt(0).toUpperCase()}${c.slice(1)}`,
-            <span className="style-swatch" style={{ "--tint": TINT_VAR[c] } as CSSProperties} />,
+            <span className="style-swatch" style={tintStyle(c) as CSSProperties} />,
           ),
         )}
       </div>
@@ -227,6 +251,7 @@ export function StylePanel({
           </div>
         </>
       ) : null}
+      <MapBackgroundRow />
     </div>
   );
 }

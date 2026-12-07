@@ -15,7 +15,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { StylePanel } from "./StylePanel.tsx";
-import { tintsOf, TINT_VAR } from "../layout/box-tint.ts";
+import { tintsOf, tintStyle } from "../layout/box-tint.ts";
 import {
   DEEPEST_HEADING,
   FOLDER_DOC,
@@ -662,17 +662,33 @@ export function MapView({
   const hand = useMapStyle() === "hand";
   const keysShown = useMapKeys();
   /** A line as the map style draws it: one path, or its sketched strokes. */
-  const line = (key: string, className: string, d: string, marker?: string) =>
+  const line = (
+    key: string,
+    className: string,
+    d: string,
+    marker?: string,
+    /** A colored branch's line (36.3): its color's line shade. */
+    style?: CSSProperties,
+  ) =>
     hand
       ? sketchLine(key, d, className.includes("thread")).map((sd, i, all) => (
           <path
             key={`${key}:${String(i)}`}
             className={className}
             d={sd}
+            style={style}
             {...(marker && i === all.length - 1 ? { markerEnd: marker } : {})}
           />
         ))
-      : [<path key={key} className={className} d={d} {...(marker ? { markerEnd: marker } : {})} />];
+      : [
+          <path
+            key={key}
+            className={className}
+            d={d}
+            style={style}
+            {...(marker ? { markerEnd: marker } : {})}
+          />,
+        ];
   /** The map as an Excalidraw drawing beside the doc, opened in a tab. */
   const openAsDrawing = async (newTab: boolean) => {
     const skeleton = mapSkeleton(
@@ -3131,6 +3147,13 @@ export function MapView({
   const source = carry && carry.ids.length > 1 ? branches(boxes, carry.ids) : new Set<string>();
   const landing = carry?.landing ?? null;
   const landOn = landing ? byId.get(landing.parent) : undefined;
+  /** A section's line in from its parent: in its branch's color when it has one (36.3). */
+  const edgeLine = (b: Box, d: string, key = b.id) => {
+    const c = tints.get(b.id);
+    return c
+      ? line(key, "map-edge tinted", d, undefined, tintStyle(c) as CSSProperties)
+      : line(key, "map-edge", d);
+  };
   const edgeOf = (b: Box) => {
     const p = b.parent ? byId.get(b.parent) : undefined;
     if (!p) return [];
@@ -3141,7 +3164,7 @@ export function MapView({
       d += ` L ${String(b.x + (side * b.w) / 2)} ${String(lineY(b))}`;
     }
     return [
-      ...line(b.id, b.kind === "section" ? "map-edge" : "map-edge thread", d),
+      ...(b.kind === "section" ? edgeLine(b, d) : line(b.id, "map-edge thread", d)),
       ...threadHit(b, p, d),
     ];
   };
@@ -3153,10 +3176,10 @@ export function MapView({
       .flatMap((b) => {
         const x = b.x + (b.side * b.w) / 2;
         const y = lineY(b);
-        return line(
-          `folded:${b.id}`,
-          "map-edge",
+        return edgeLine(
+          b,
           `M ${String(x)} ${String(y)} L ${String(x + b.side * FOLD_AT)} ${String(y)}`,
+          `folded:${b.id}`,
         );
       }),
   ];
@@ -3596,9 +3619,7 @@ export function MapView({
                         minWidth: b.w,
                         transform: "translateY(-50%)",
                       }),
-                ...(tints.has(b.id)
-                  ? ({ "--tint": TINT_VAR[tints.get(b.id) ?? "blue"] } as CSSProperties)
-                  : {}),
+                ...(tints.has(b.id) ? (tintStyle(tints.get(b.id) ?? "blue") as CSSProperties) : {}),
                 ...((runOffer.length > 0 && renaming === b.index) ||
                 toolsAt(b) ||
                 boxMenu?.index === b.index

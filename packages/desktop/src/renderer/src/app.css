@@ -2883,6 +2883,7 @@ body.resizing * {
 
 /* Settings → Appearance → Map background: None leaves plain paper behind both maps. */
 :root[data-map-background="none"] .map {
+  background-color: var(--sheet);
   background-image: none;
 }
 
@@ -9733,35 +9734,47 @@ body.resizing-rows * {
   color: var(--ink);
 }
 
-/* A box's color (36.3): the fill itself, as Excalidraw's backgrounds are, so the
-   swatch and the box are the same color. Dark mode mixes it into the sheet. Its
-   branch takes it unless a box has its own. */
+/* A box's color (36.3): a light fill, as Excalidraw's lightest backgrounds, and a
+   stronger shade of it for the branch's lines and the box's border. Dark mode
+   mixes the fill into the sheet. Its branch takes it unless a box has its own. */
 :root {
-  --tint-red: #ffc9c9;
-  --tint-orange: #ffd8a8;
-  --tint-yellow: #ffec99;
-  --tint-green: #b2f2bb;
-  --tint-blue: #a5d8ff;
-  --tint-purple: #d0bfff;
+  --tint-red: #ffe3e3;
+  --tint-red-line: #ff8787;
+  --tint-orange: #ffe8cc;
+  --tint-orange-line: #ffa94d;
+  --tint-yellow: #fff3bf;
+  --tint-yellow-line: #fcc419;
+  --tint-green: #d3f9d8;
+  --tint-green-line: #69db7c;
+  --tint-blue: #d0ebff;
+  --tint-blue-line: #4dabf7;
+  --tint-purple: #e5dbff;
+  --tint-purple-line: #9775fa;
 }
 
 .map-box.tinted,
 .style-swatch {
-  --fill: light-dark(var(--tint), color-mix(in oklab, var(--tint) 32%, var(--sheet)));
+  --fill: light-dark(var(--tint), color-mix(in oklab, var(--tint-line) 22%, var(--sheet)));
 }
 
 .map-box.tinted:not(.textual) {
-  border-color: color-mix(in oklab, var(--fill), var(--ink) 18%);
+  border-color: color-mix(in oklab, var(--tint-line) 55%, var(--map-rule));
   background: var(--fill);
 }
 
 .map-box.tinted:not(.textual):hover {
-  border-color: color-mix(in oklab, var(--fill), var(--ink) 40%);
+  border-color: var(--tint-line);
 }
 
 .map-box.tinted:not(.textual).selected {
   border-color: var(--accent);
   background: var(--fill);
+}
+
+/* A colored branch's lines, in its color, a touch heavier so the hue reads. */
+.map-edge.tinted {
+  stroke: var(--tint-line);
+  stroke-width: 1.6;
 }
 
 /* The Style tab's Color row: each fill as a rounded square, White (no color) first. */
@@ -9784,11 +9797,17 @@ body.resizing-rows * {
   height: 100%;
   border-radius: 7px;
   background: var(--fill);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fill), var(--ink) 14%);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tint-line, var(--rule)) 50%, var(--rule));
 }
 
 .style-swatch.white {
   --fill: var(--sheet);
+}
+
+.style-swatch.dots {
+  --fill: var(--canvas);
+  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+  background-size: 6px 6px;
 }
 
 .style-row.swatches .style-choice[aria-pressed="true"] {
