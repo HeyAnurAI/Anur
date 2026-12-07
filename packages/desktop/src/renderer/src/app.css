@@ -1,4 +1,5 @@
 @import "../../../../../brand/tokens.css";
+@import "./layers.css";
 
 /* Map marks' status colours, on the Mac and the web alike. */
 :root {
@@ -232,7 +233,7 @@ button {
   grid-area: ribbon;
   /* Above the files when they slide out from under it. */
   position: relative;
-  z-index: 31;
+  z-index: var(--z-rail);
   background: var(--paper);
   display: flex;
   flex-direction: column;
@@ -276,7 +277,7 @@ button {
 /* Kept in the files column, which is 0 wide: it spills over the page. */
 .left-sidebar.peek {
   position: relative;
-  z-index: 30;
+  z-index: var(--z-panel);
   background: var(--paper);
   box-shadow: 4px 0 14px var(--scrim);
   transition: transform 180ms ease-out;
@@ -300,13 +301,13 @@ button {
   grid-area: left;
   position: relative;
   width: 6px;
-  z-index: 29;
+  z-index: var(--z-peek-edge);
 }
 
 /* The same for the section panel, from under the right rail. */
 .right-sidebar.peek {
   position: relative;
-  z-index: 30;
+  z-index: var(--z-panel);
   box-shadow: -4px 0 14px var(--scrim);
   transition: transform 180ms ease-out;
   animation: peek-in-right 180ms ease-out;
@@ -327,7 +328,7 @@ button {
 .right-rail {
   grid-area: rail;
   position: relative;
-  z-index: 31;
+  z-index: var(--z-rail);
   background: var(--sheet);
   display: flex;
   flex-direction: column;
@@ -357,7 +358,7 @@ button {
 
 /* A floating panel's divider sits over it, above the page. */
 .resizer.peek {
-  z-index: 31;
+  z-index: var(--z-rail);
 }
 
 /* 2. Left and 5. right sidebars. */
@@ -570,7 +571,7 @@ button {
 .palette-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: var(--z-palette);
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -696,7 +697,7 @@ button {
   bottom: 28px;
   width: 6px;
   cursor: col-resize;
-  z-index: 2;
+  z-index: var(--z-raised);
 }
 
 .resizer::after {
@@ -1049,7 +1050,7 @@ body.resizing * {
   box-shadow: var(--shadow);
   font-size: 13px;
   color: var(--ink);
-  z-index: 20;
+  z-index: var(--z-toast);
 }
 
 .toast-action {
@@ -1070,7 +1071,7 @@ body.resizing * {
 /* An image's or embed's path, in a pop-up under its chip (2.14). */
 .cm-lp-path-editor {
   position: fixed;
-  z-index: 30;
+  z-index: var(--z-panel);
   padding: 6px;
   border: 1px solid var(--rule);
   border-radius: 8px;
@@ -1168,7 +1169,7 @@ body.resizing * {
 }
 
 .tab.dragging {
-  z-index: 2;
+  z-index: var(--z-raised);
   background: var(--sheet);
   box-shadow:
     0 4px 14px var(--shadow),
@@ -1359,7 +1360,7 @@ body.resizing * {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  z-index: 20;
+  z-index: var(--z-toast);
   display: flex;
   gap: 4px;
   max-width: 360px;
@@ -2902,7 +2903,7 @@ body.resizing * {
   border: 1px solid var(--blue);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   pointer-events: none;
-  z-index: 4;
+  z-index: var(--z-map-moving);
 }
 
 /* On the copy that follows the pointer: how many sections move together. */
@@ -3016,7 +3017,7 @@ body.resizing * {
 .map-box.dragging {
   cursor: grabbing;
   box-shadow: 0 6px 18px var(--shadow);
-  z-index: 4;
+  z-index: var(--z-map-moving);
 }
 
 /* Where a dragged section would land: a quiet dashed place its size, or a thin slot. */
@@ -3027,7 +3028,7 @@ body.resizing * {
   border-radius: 8px;
   background: var(--blue-wash);
   pointer-events: none;
-  z-index: 3;
+  z-index: var(--z-map-under);
 }
 
 .map-landing.slot {
@@ -3046,7 +3047,7 @@ body.resizing * {
   opacity: 0.9;
   cursor: grabbing;
   pointer-events: none;
-  z-index: 5;
+  z-index: var(--z-map-carried);
 }
 
 /* Over a landing, the copy steps back so the place shows. */
@@ -3056,7 +3057,7 @@ body.resizing * {
 
 /* The dragged branch's lines, above the other boxes until it's dropped. */
 .map-edges.lifted {
-  z-index: 3;
+  z-index: var(--z-map-under);
 }
 
 .map-box-head {
@@ -3161,7 +3162,7 @@ body.resizing * {
 }
 
 .map-box.renaming {
-  z-index: 4;
+  z-index: var(--z-map-moving);
 }
 
 /* A command typed in a box's name: a pill beside the name, run by the name's Enter. */
@@ -3225,7 +3226,7 @@ body.resizing * {
  */
 .map .map-pop {
   position: absolute;
-  z-index: 30;
+  z-index: var(--z-map-controls);
   margin: 0;
 }
 
@@ -3306,7 +3307,7 @@ body.resizing * {
 
 /* A choice whose list is open sits over its neighbours, and its Keep · Drop gives way. */
 .map-option.menu-open {
-  z-index: 30;
+  z-index: var(--z-map-controls);
 }
 
 .map .map-option.menu-open > .map-acts {
@@ -3576,7 +3577,7 @@ body.resizing * {
   position: absolute;
   top: 12px;
   left: 12px;
-  z-index: 2;
+  z-index: var(--z-map-hover);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3627,7 +3628,7 @@ body.resizing * {
 
 .map-peek {
   position: absolute;
-  z-index: 3;
+  z-index: var(--z-map-card);
   width: 340px;
   max-height: 420px;
   overflow-y: auto;
@@ -4151,7 +4152,7 @@ body.resizing * {
   position: fixed;
   right: 20px;
   bottom: 40px;
-  z-index: 20;
+  z-index: var(--z-toast);
 }
 
 .skill-card {
@@ -4417,7 +4418,7 @@ body.resizing * {
 .tour {
   position: fixed;
   inset: 0;
-  z-index: 200;
+  z-index: var(--z-tour);
   /* The app under a tip stays live: only the bubble takes clicks. */
   pointer-events: none;
 }
@@ -4873,7 +4874,7 @@ body.resizing * {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  z-index: 5;
+  z-index: var(--z-map-carried);
   display: flex;
   flex-direction: column;
   min-width: 200px;
@@ -5668,7 +5669,7 @@ button.file-card-name:hover {
   position: absolute;
   top: 8px;
   left: 50%;
-  z-index: 5;
+  z-index: var(--z-map-carried);
   transform: translateX(-50%);
   margin: 0;
   padding: 4px 10px;
@@ -5723,9 +5724,8 @@ button.file-card-name:hover {
   stroke-dasharray: 7 5;
 }
 
-/* A line of text, a task or a proposed one, keeps its underline only, and a chat's
-   label (/plan) stays words on its line, as in the clean style: no box is sketched round them. */
-.map[data-style="hand"] :is(.textual, .map-thread) > .map-sketch {
+/* A chat's label (/plan) stays words on its line, as in the clean style: nothing sketched round it. */
+.map[data-style="hand"] .map-thread > .map-sketch {
   display: none;
 }
 
@@ -5764,7 +5764,7 @@ button.file-card-name:hover {
 .map-pen-catch {
   position: absolute;
   inset: 0;
-  z-index: 3;
+  z-index: var(--z-map-under);
   cursor: crosshair;
   touch-action: none;
 }
@@ -5777,7 +5777,7 @@ button.file-card-name:hover {
 /* The tools and legend stay above the pen's drawing layer, so Pen can be put down. */
 .map-tools,
 .map-legend {
-  z-index: 4;
+  z-index: var(--z-map-moving);
 }
 
 /* A version's notes in the update and What's new cards. */
@@ -5925,7 +5925,7 @@ button.file-card-name:hover {
 /* A line's calls, in a card beside it on the map. */
 .line-card {
   position: absolute;
-  z-index: 5;
+  z-index: var(--z-map-carried);
   width: 380px;
   max-height: 320px;
   overflow: auto;
@@ -6622,7 +6622,7 @@ button.file-card-name:hover {
   top: 36px;
   right: 8px;
   left: 8px;
-  z-index: 20;
+  z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
   padding: 6px;
@@ -6780,7 +6780,7 @@ button.file-card-name:hover {
   position: absolute;
   bottom: calc(100% + 8px);
   left: 0;
-  z-index: 40;
+  z-index: var(--z-menu);
   width: 300px;
   padding: 12px 14px;
   border: 1px solid var(--rule);
@@ -6838,7 +6838,7 @@ button.file-card-name:hover {
   position: fixed;
   top: 18%;
   left: 50%;
-  z-index: 60;
+  z-index: var(--z-menu-top);
   width: min(520px, calc(100vw - 32px));
   max-height: 60vh;
   display: flex;
@@ -6991,7 +6991,7 @@ button.file-card-name:hover {
 .left-divider {
   position: relative;
   /* Above the section it overlaps, so all of it takes the press. */
-  z-index: 3;
+  z-index: var(--z-sticky);
   flex: none;
   height: 9px;
   margin: 4px -16px -4px;
@@ -7020,7 +7020,7 @@ button.file-card-name:hover {
   position: sticky;
   top: -8px;
   left: 0;
-  z-index: 2;
+  z-index: var(--z-raised);
   background: var(--paper);
   /* Covers the section's left padding too, so rows scrolled sideways don't show beside it. */
   box-shadow: -16px 0 0 var(--paper);
@@ -7116,7 +7116,7 @@ body.resizing-rows * {
   right: 12px;
   bottom: calc(100% + 6px);
   left: 12px;
-  z-index: 30;
+  z-index: var(--z-panel);
   display: flex;
   flex-direction: column;
   /* Never above the tab bar: from the window's top, past it, to the switcher. */
@@ -7334,7 +7334,7 @@ body.resizing-rows * {
 /* A thread's reply box stays at the panel's foot as the thread scrolls under it, as the list's does. */
 .think-reply-foot {
   position: sticky;
-  z-index: 2;
+  z-index: var(--z-raised);
   bottom: -16px;
   margin: auto -16px -16px;
   padding: 8px 16px 16px;
@@ -7619,7 +7619,7 @@ body.resizing-rows * {
   position: absolute;
   top: calc(100% + 8px);
   left: 50%;
-  z-index: 5;
+  z-index: var(--z-sticky-tabs);
   width: 320px;
   padding: 12px;
   border: 1px solid var(--rule);
@@ -7675,6 +7675,181 @@ body.resizing-rows * {
   gap: 5px;
   padding-left: 12px;
   border-left: 1px solid var(--map-line);
+}
+
+/* All templates (36.6): its chip dashed, the rest by job under the box, each card with its first boxes. */
+.first-question-starters .template-all {
+  border-style: dashed;
+}
+
+.first-question-starters .template-all.open {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.template-gallery {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: var(--z-menu);
+  display: grid;
+  grid-template-columns: 188px 1fr;
+  width: min(760px, calc(100vw - 48px));
+  height: 320px;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--sheet);
+  box-shadow: 0 14px 36px var(--shadow);
+  text-align: left;
+  transform: translateX(-50%);
+}
+
+.template-gallery-side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px;
+  overflow-y: auto;
+  border-right: 1px solid var(--rule);
+}
+
+.template-gallery-search {
+  margin-bottom: 6px;
+  padding: 6px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 12.5px var(--font-ui);
+  outline: none;
+}
+
+.template-gallery-search:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+
+.first-question-starters .template-gallery-group {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink2);
+  font: 12.5px var(--font-ui);
+  text-align: left;
+}
+
+.first-question-starters .template-gallery-group.on {
+  background: var(--hover);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.first-question-starters .template-gallery-group.team {
+  margin-bottom: 4px;
+}
+
+.template-gallery-count {
+  color: var(--graphite);
+  font-size: 11.5px;
+}
+
+.template-gallery-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 10px;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.first-question-starters .template-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  color: var(--ink);
+  text-align: left;
+}
+
+.first-question-starters .template-card:hover,
+.first-question-starters .template-card:focus-visible {
+  border-color: var(--ink);
+  background: var(--sheet);
+}
+
+.first-question-starters .template-card[aria-pressed="true"] {
+  border-color: var(--ink);
+}
+
+.template-card-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 12.5px var(--font-ui);
+}
+
+.template-card-use {
+  margin-bottom: 6px;
+  color: var(--slate);
+  font: 11.5px/1.35 var(--font-ui);
+}
+
+.template-card-map {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  padding: 7px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--canvas);
+}
+
+.template-card-map .template-preview-boxes {
+  min-width: 0;
+  gap: 3px;
+  padding-left: 8px;
+}
+
+.template-card-map .template-preview-boxes span {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+}
+
+.template-card-map .template-preview-boxes .template-card-more {
+  border: 0;
+  background: none;
+  color: var(--graphite);
+}
+
+/* A template's first move (36.7): what the agent does before filling its boxes. */
+.template-first {
+  margin: 0 0 6px;
+  color: var(--accent);
+  font: 600 11px/1.35 var(--font-ui);
+}
+
+.template-preview .template-first {
+  margin: -4px 0 10px;
+}
+
+.template-gallery-none {
+  grid-column: 1 / -1;
+  margin: 8px 4px;
+  color: var(--slate);
+  font: 12.5px var(--font-ui);
 }
 
 .first-question-chat,
@@ -7761,7 +7936,7 @@ body.resizing-rows * {
 
 /* Over its neighbours while its tools show. */
 .map-box.has-tools:hover {
-  z-index: 30;
+  z-index: var(--z-map-controls);
 }
 
 .map-box-tools {
@@ -7859,7 +8034,7 @@ body.resizing-rows * {
 .right-main .think-head {
   position: sticky;
   top: -16px;
-  z-index: 4;
+  z-index: var(--z-sticky-head);
   margin: -16px -16px 6px;
   padding: 16px 16px 8px;
   background: var(--sheet);
@@ -7925,7 +8100,7 @@ body.resizing-rows * {
 /* A thread's name beside the pointer on its line: shown at once, not after the system's delay. */
 .map-line-tip {
   position: absolute;
-  z-index: 6;
+  z-index: var(--z-map-tip);
   padding: 4px 8px;
   border-radius: 6px;
   background: var(--ink);
@@ -8274,7 +8449,7 @@ body.resizing-rows * {
   position: absolute;
   top: -11px;
   left: -6px;
-  z-index: 2;
+  z-index: var(--z-map-hover);
   padding: 1px 7px;
   border-radius: 10px;
   background: var(--amber-wash);
@@ -8317,7 +8492,7 @@ body.resizing-rows * {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  z-index: 40;
+  z-index: var(--z-map-popover);
   display: flex;
   flex-direction: column;
   min-width: 180px;
@@ -8464,7 +8639,7 @@ body.resizing-rows * {
 /* A branch's fold at its outer end: − to fold, the count of what's hidden to open. */
 .map-branch-fold {
   position: absolute;
-  z-index: 2;
+  z-index: var(--z-map-hover);
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
@@ -8616,14 +8791,14 @@ body.resizing-rows * {
 /* A box whose list of links is open sits above its neighbours, so the list isn't covered (30.44). */
 /* A box with its links or a mark's picker open sits over its neighbours. */
 .map .map-box:has(.map-weblink:hover) {
-  z-index: 30;
+  z-index: var(--z-map-controls);
 }
 
 /* Above a hovered task's Execute · Done (30) and every fold button too, so nothing shows
    through a picker and the pointer on it never reaches the map below (35.4). */
 .map .map-box.links-open,
 .map .map-box.links-open:hover {
-  z-index: 60;
+  z-index: var(--z-map-popover-open);
 }
 
 /* A box's link: a quiet mark right of its name; hovering it shows each link. */
@@ -8647,7 +8822,7 @@ body.resizing-rows * {
   position: absolute;
   top: 100%;
   left: 50%;
-  z-index: 40;
+  z-index: var(--z-map-popover);
   display: none;
   flex-direction: column;
   width: max-content;
@@ -8724,7 +8899,7 @@ body.resizing-rows * {
 .link-scrim {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: var(--z-scrim);
   display: grid;
   place-items: center;
   background: var(--scrim);
@@ -8878,7 +9053,7 @@ body.resizing-rows * {
 .report-scrim {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: var(--z-scrim);
   display: grid;
   place-items: center;
   background: var(--scrim);
@@ -9061,7 +9236,7 @@ body.resizing-rows * {
   position: fixed;
   bottom: 24px;
   left: 50%;
-  z-index: 80;
+  z-index: var(--z-scrim);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -9086,7 +9261,7 @@ body.resizing-rows * {
 /* ⌘F (find mock): a bar at the top right of the page or the map. */
 .center-overlay {
   position: relative;
-  z-index: 45;
+  z-index: var(--z-overlay);
   height: 0;
 }
 
@@ -9229,7 +9404,7 @@ body.resizing-rows * {
 
 /* Above a chat's label drawn in toward the box, which would cover the + past the fold. */
 .map .map-box:hover {
-  z-index: 2;
+  z-index: var(--z-map-hover);
 }
 
 .map .map-box:hover .map-handle.map-plus,
@@ -9264,9 +9439,25 @@ body.resizing-rows * {
   top: calc(100% - 0.5px);
 }
 
-/* It stays a moment after the pointer leaves the box, long enough to reach it. */
+/*
+ * The way out to the +: a box stays raised, its + showing, a moment after the
+ * pointer leaves it (MapView's `lingering`), as long as the + stays, so crossing
+ * the fold circle to the + never drops the box under a chat's label drawn in
+ * toward it.
+ */
+.map .map-box.lingering {
+  z-index: var(--z-map-hover);
+}
+
+.map .map-box.lingering .map-handle.map-plus {
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+/* It stays a moment after the pointer leaves the box, long enough to reach it: the
+   box lingers (above), so the + itself fades at once when the box lets go. */
 .map .map-handle.map-plus {
-  transition: opacity 0.1s 0.4s;
+  transition: opacity 0.1s;
 }
 
 .map .map-box:hover .map-handle.map-plus {
@@ -9336,7 +9527,7 @@ body.resizing-rows * {
 .panel-tabs {
   position: sticky;
   top: -16px;
-  z-index: 5;
+  z-index: var(--z-sticky-tabs);
   display: flex;
   gap: 4px;
   margin: -16px -16px 8px;
@@ -9724,7 +9915,7 @@ body.resizing-rows * {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  z-index: 3;
+  z-index: var(--z-map-under);
   padding: 1px 6px;
   border: 1px solid var(--rule);
   border-radius: 5px;
@@ -9861,7 +10052,7 @@ body.resizing-rows * {
   position: absolute;
   top: calc(100% + 6px);
   left: 50%;
-  z-index: 10;
+  z-index: var(--z-tooltip);
   padding: 3px 7px;
   border-radius: 5px;
   background: var(--ink);
@@ -9934,7 +10125,7 @@ body.resizing-rows * {
   position: absolute;
   bottom: 24px;
   left: 50%;
-  z-index: 40;
+  z-index: var(--z-map-popover);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -10006,7 +10197,7 @@ body.resizing-rows * {
 .map.presenting:not(:fullscreen) {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: var(--z-map-presenting);
 }
 
 /* Presenting: the step's own text at the top right; no fold circles on the map. */
@@ -10018,7 +10209,7 @@ body.resizing-rows * {
   position: absolute;
   top: 24px;
   right: 24px;
-  z-index: 40;
+  z-index: var(--z-map-popover);
   box-sizing: border-box;
   width: 360px;
   max-height: calc(100% - 140px);
@@ -10098,6 +10289,17 @@ body.resizing-rows * {
   cursor: zoom-in;
 }
 
+/* A diagram or drawing is shown whole, never cropped; a drawing opens to draw on. */
+.map-box-picture.diagram img,
+.map-box-picture.drawing img {
+  padding: 6px;
+  object-fit: contain;
+}
+
+.map-box.selected .map-box-picture.drawing img {
+  cursor: pointer;
+}
+
 /* A picture dragged over a box: this one takes it. */
 .map-box.drop-picture {
   outline: 2px dashed var(--accent);
@@ -10107,7 +10309,7 @@ body.resizing-rows * {
 .map-picture-full {
   position: fixed;
   inset: 0;
-  z-index: 2000;
+  z-index: var(--z-fullscreen);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -10442,4 +10644,42 @@ body.resizing-rows * {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* Hand-drawn, a line of text, a task or a proposed one is underlined by a sketched
+   stroke (MapSketch's underline), not a straight border, so the line out to it runs
+   on into it in one hand. Its colour is the one the border had: a task's status, its
+   branch's color, or the map's line. */
+.map[data-style="hand"] [class].textual:is(.map-box, .map-option) {
+  border-bottom-color: transparent;
+  --sketch: var(--map-line);
+}
+
+.map[data-style="hand"] .map-box.textual.status-pending {
+  --sketch: var(--mark-pending);
+}
+
+.map[data-style="hand"]
+  .map-box.textual:is(.status-quarter, .status-in_progress, .status-three_quarters) {
+  --sketch: var(--mark-progress);
+}
+
+.map[data-style="hand"] .map-box.textual.status-done {
+  --sketch: var(--mark-done);
+}
+
+.map[data-style="hand"] .map-box.textual.status-blocked {
+  --sketch: var(--mark-blocked);
+}
+
+.map[data-style="hand"] .map-box.textual.status-cancelled {
+  --sketch: var(--mark-cancelled);
+}
+
+.map[data-style="hand"] .map-box.textual.tinted {
+  --sketch: var(--tint-line);
+}
+
+.map[data-style="hand"] .map-box.textual.selected {
+  --sketch: var(--accent);
 }

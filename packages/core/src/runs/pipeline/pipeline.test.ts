@@ -143,6 +143,11 @@ describe("Check: what a run's box shows", () => {
       detail: "No Gmail access",
     });
   });
+  it("is over once it reports, while its closing reply still streams", () => {
+    const outcome = { kind: "done" as const, note: "", send: null };
+    expect(runState(facts({ outcome, busy: true })).state).toBe("done");
+    expect(runState(facts({ outcome, busy: true, asking: true })).state).toBe("needs");
+  });
   it("waits on a plan before anything else", () => {
     const planWaiting = { request: "r", option: "o" };
     expect(runState(facts({ planWaiting, busy: true })).detail).toBe("Plan waiting");

@@ -89,7 +89,11 @@
   bottom: 0;
 }
 
-.web-main > .web-chat {
+.web-chat-dock {
+  display: contents;
+}
+
+.web-main > .web-chat-dock > .web-chat {
   width: calc(var(--chat-w, 340px) + 48px);
 }
 
@@ -99,7 +103,7 @@
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: 30;
+  z-index: var(--z-panel);
   display: flex;
   width: calc(var(--chat-w, 340px) + 48px);
   background: var(--sheet);
@@ -156,7 +160,7 @@
   position: fixed;
   bottom: 12px;
   left: 50%;
-  z-index: 50;
+  z-index: var(--z-notice);
   margin: 0;
   padding: 8px 14px;
   border-radius: 8px;
@@ -306,7 +310,7 @@ a.settings-button {
   top: calc(100% + 4px);
   right: 0;
   /* Above the right rail (31) and the floating chat (30) it opens over. */
-  z-index: 40;
+  z-index: var(--z-menu);
   display: flex;
   flex-direction: column;
   min-width: 200px;
@@ -342,7 +346,7 @@ a.settings-button {
 /* The right-click menu, drawn as the Mac's native one reads. */
 .web-ctx-menu {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-menu-top);
   display: flex;
   flex-direction: column;
   min-width: 190px;
@@ -509,7 +513,7 @@ a.settings-button {
   top: calc(100% + 4px);
   right: 0;
   /* Above the right rail (31) and the floating chat (30), as the ⋯ menu. */
-  z-index: 40;
+  z-index: var(--z-menu);
   width: 320px;
   padding: 6px 0;
   border: 1px solid var(--rule);
@@ -588,4 +592,106 @@ a.settings-button {
   padding-left: 16px;
   color: var(--graphite);
   font: 12px var(--font-ui);
+}
+
+/* ⋯ → Map history: the maps this browser keeps, under the ⋯ as its menu is. */
+.web-more-rule {
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.web-history {
+  position: fixed;
+  top: 48px;
+  right: 10px;
+  z-index: var(--z-menu);
+  width: 300px;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 10px 28px var(--shadow);
+  font: 13px var(--font-ui);
+}
+
+.web-history h4 {
+  margin: 4px 8px 6px;
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.web-history .quiet {
+  margin: 4px 8px 8px;
+}
+
+.web-history-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 7px;
+}
+
+.web-history-row.current {
+  padding: 7px 8px;
+}
+
+.web-history-row:not(.current):hover {
+  background: var(--hover);
+}
+
+.web-history-row .name {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.web-history-row .open-now,
+.web-history-row .when {
+  color: var(--graphite);
+  font-size: 11.5px;
+}
+
+.web-history-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.web-history-delete {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--graphite);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.web-history-delete:hover {
+  background: var(--rule);
+  color: var(--ink);
+}
+
+.web-undo button {
+  margin-left: 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 600 13px var(--font-ui);
+  cursor: pointer;
 }

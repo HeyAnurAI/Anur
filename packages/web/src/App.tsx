@@ -5,6 +5,8 @@ import { FILE } from "./agent-changes.ts";
 import { openLink } from "./bridge.ts";
 import { AgentsMenu } from "./Agents.tsx";
 import { Panel } from "./Panel.tsx";
+import type { History } from "./history-store.ts";
+import { whenLabel, type MapEntry } from "./map-history.ts";
 import { ConnectScreen, useConnect } from "./Connect.tsx";
 import { readyAgent, type Link } from "./connection.ts";
 import type { Session, Shown } from "./session.ts";
@@ -214,6 +216,7 @@ function TheMap({
         find={mapFind}
         show={showAt}
         copyLinks={false}
+        drawings={false}
         onMenu={() => {
           // The canvas's right-click: the ⋯ menu's tools.
           void window.anur
@@ -279,7 +282,19 @@ const mapTool = (tool: MapToolId) => {
 };
 
 /** The map's less used tools, and whether usage data is shared. */
-function MoreMenu({ onReport }: { onReport: () => void }) {
+function MoreMenu({
+  onReport,
+  mapOpen,
+  historyCount,
+  onHistory,
+}: {
+  onReport: () => void;
+  /** A map is open: its tools show. On the new-map screen only history and the rest do. */
+  mapOpen: boolean;
+  /** How many earlier maps this browser keeps: Map history… shows when there are any. */
+  historyCount: number;
+  onHistory: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [sharing, setSharing] = useState(shareUsage);
   useEffect(() => {
@@ -314,7 +329,24 @@ function MoreMenu({ onReport }: { onReport: () => void }) {
       </button>
       {open ? (
         <div className="web-more-menu" role="menu">
-          {mapTools().map((t) => (
+          {historyCount > 0 ? (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onHistory();
+                }}
+              >
+                <span className="web-more-check" />
+                Map history…
+                <kbd className="web-more-key">{historyCount}</kbd>
+              </button>
+              <hr className="web-more-rule" />
+            </>
+          ) : null}
+          {(mapOpen ? mapTools() : []).map((t) => (
             <button
               key={t.id}
               type="button"
@@ -345,7 +377,7 @@ function MoreMenu({ onReport }: { onReport: () => void }) {
             type="button"
             role="menuitemcheckbox"
             aria-checked={sharing}
-            title="Sends Anur which features you use, never your map or what you type."
+            title="Sends Anur which features you use with your account, never your map or what you type."
             onClick={() => {
               setShareUsage(!sharing);
               setSharing(!sharing);
@@ -361,11 +393,95 @@ function MoreMenu({ onReport }: { onReport: () => void }) {
   );
 }
 
-export function App({ session }: { session: Session }) {
+/** ⋯ → Map history: the maps this browser keeps, newest first; a click opens one, × deletes one. */
+function MapHistory({
+  maps,
+  current,
+  onOpen,
+  onDelete,
+  onClose,
+}: {
+  maps: readonly MapEntry[];
+  /** The title of the map open now, listed first; null on the new-map screen. */
+  current: string | null;
+  onOpen: (id: string) => void;
+  onDelete: (id: string) => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const away = (e: PointerEvent) => {
+      const at = e.target as Element | null;
+      if (!at?.closest(".web-history") && !at?.closest(".web-undo")) onClose();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", key);
+    };
+  }, [onClose]);
+  return (
+    <div className="web-history" role="dialog" aria-label="Maps in this browser">
+      <h4>Maps in this browser</h4>
+      {current !== null ? (
+        <div className="web-history-row current">
+          <span>
+            <span className="name">{current}</span>
+            <span className="open-now"> · open now</span>
+          </span>
+        </div>
+      ) : null}
+      {maps.length === 0 ? <p className="quiet">No earlier maps.</p> : null}
+      {maps.map((m) => (
+        <div key={m.id} className="web-history-row">
+          <button
+            type="button"
+            className="web-history-open"
+            onClick={() => {
+              onOpen(m.id);
+            }}
+          >
+            <span className="name">{m.title}</span>
+            <span className="when">{whenLabel(m.at)}</span>
+          </button>
+          <button
+            type="button"
+            className="web-history-delete"
+            aria-label={`Delete ${m.title}`}
+            title="Delete"
+            onClick={() => {
+              onDelete(m.id);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function App({ session, history }: { session: Session; history: History }) {
   // Dots and the canvas color behind the map, as the Style tab sets them, read from the page's root as on the Mac.
   useMapLook();
   const shown = useSyncExternalStore(session.subscribe, session.get);
-  const [replacing, setReplacing] = useState(false);
+  /** Earlier maps (map-history.ts), and whether their list is open. */
+  const maps = useSyncExternalStore(history.subscribe, history.list);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  /** A map just deleted from the list, kept a moment for Undo. */
+  const [deleted, setDeleted] = useState<MapEntry | null>(null);
+  useEffect(() => {
+    if (!deleted) return;
+    const t = window.setTimeout(() => {
+      setDeleted(null);
+    }, 6000);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [deleted]);
   const [notice, setNotice] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
   const reportText = useCallback(() => session.get().text ?? "", [session]);
@@ -479,23 +595,30 @@ export function App({ session }: { session: Session }) {
           </span>
         )}
         {text === null ? null : (
-          <>
-            <button
-              type="button"
-              className="settings-button"
-              onClick={() => {
-                setReplacing(true);
-              }}
-            >
-              New map
-            </button>
-            <MoreMenu
-              onReport={() => {
-                setReporting(true);
-              }}
-            />
-          </>
+          <button
+            type="button"
+            className="settings-button"
+            onClick={() => {
+              // The map it replaces goes into Map history, so nothing is asked first.
+              void history.keepCurrent().then(() => {
+                session.clear();
+              });
+            }}
+          >
+            New map
+          </button>
         )}
+        {/* On the new-map screen too: Map history is how an earlier map comes back. */}
+        <MoreMenu
+          mapOpen={text !== null}
+          historyCount={maps.length}
+          onHistory={() => {
+            setHistoryOpen(true);
+          }}
+          onReport={() => {
+            setReporting(true);
+          }}
+        />
       </header>
       {reporting ? (
         <ReportBug
@@ -565,27 +688,28 @@ export function App({ session }: { session: Session }) {
                 peek={docked ? null : peek}
               />
             ) : null}
-            {docked ? (
+            {/* One chat, docked, floating or closed, as the Mac's panel is: only its frame
+                changes. Drawn anew on opening, it lost the chat a command had just opened
+                (a /deeper from a closed panel showed the box's list). Closed, it stays
+                mounted out of sight: Keep, Drop and Deeper on a faint option go through it. */}
+            <div
+              className={
+                docked
+                  ? "web-chat-dock"
+                  : floating
+                    ? `web-chat-float${peek.state === "leaving" ? " leaving" : ""}`
+                    : undefined
+              }
+              hidden={!docked && !floating}
+              onMouseEnter={() => {
+                if (floating) peek.onHover(true);
+              }}
+              onMouseLeave={() => {
+                if (floating) peek.onHover(false);
+              }}
+            >
               <Panel session={session} shown={shown} />
-            ) : floating ? (
-              <div
-                className={`web-chat-float${peek.state === "leaving" ? " leaving" : ""}`}
-                onMouseEnter={() => {
-                  peek.onHover(true);
-                }}
-                onMouseLeave={() => {
-                  peek.onHover(false);
-                }}
-              >
-                <Panel session={session} shown={shown} />
-              </div>
-            ) : (
-              // Closed, the chat stays mounted out of sight, as the Mac's does: Keep, Drop and
-              // Deeper on a faint option go through it, and did nothing with it gone.
-              <div hidden>
-                <Panel session={session} shown={shown} />
-              </div>
-            )}
+            </div>
             <RightRail
               open={docked}
               peek={peek.state === "on" && !docked}
@@ -606,50 +730,35 @@ export function App({ session }: { session: Session }) {
           {notice}
         </p>
       ) : null}
-      {replacing && text !== null ? (
-        <dialog
-          className="web-dialog"
-          aria-label="Start a new map"
-          ref={(el) => {
-            if (el && !el.open) el.showModal();
+      {historyOpen ? (
+        <MapHistory
+          maps={maps}
+          current={text === null ? null : title}
+          onOpen={(id) => {
+            setHistoryOpen(false);
+            void history.open(id);
+          }}
+          onDelete={(id) => {
+            setDeleted(history.remove(id));
           }}
           onClose={() => {
-            setReplacing(false);
+            setHistoryOpen(false);
           }}
-        >
-          <h2>Start a new map?</h2>
-          <p>This browser keeps one map. “{title}” and its threads will be deleted.</p>
-          <div className="web-dialog-foot">
-            <button
-              type="button"
-              className="settings-button"
-              onClick={() => {
-                setReplacing(false);
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="settings-button"
-              onClick={() => {
-                download(text, title);
-              }}
-            >
-              Export first
-            </button>
-            <button
-              type="button"
-              className="settings-button primary"
-              onClick={() => {
-                setReplacing(false);
-                session.clear();
-              }}
-            >
-              Start new
-            </button>
-          </div>
-        </dialog>
+        />
+      ) : null}
+      {deleted ? (
+        <p className="web-notice web-undo" role="status">
+          Deleted “{deleted.title}”
+          <button
+            type="button"
+            onClick={() => {
+              history.restore(deleted);
+              setDeleted(null);
+            }}
+          >
+            Undo
+          </button>
+        </p>
       ) : null}
     </div>
   );

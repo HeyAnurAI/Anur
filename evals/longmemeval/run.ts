@@ -47,7 +47,7 @@ import {
   sample,
   type Instance,
 } from "./data.ts";
-import { checkPrompt, isYes } from "./judge.ts";
+import { checkPrompt, GRADES, majority } from "./judge.ts";
 import { RUN, ingest, memoriesFor, paperPrompt, publishedPrompt, visible } from "./mem0.ts";
 import {
   MODEL_ID,
@@ -70,7 +70,7 @@ async function meaningIndexFor(folder: string, id: string): Promise<MeaningIndex
   const e = await embedder;
   const index = new MeaningIndex(
     () => e,
-    () => VectorStore.open(path.join(dir, "meaning-store", id), MODEL_ID),
+    () => VectorStore.open(path.join(dir, "meaning-store", ...(M ? ["m"] : []), id), MODEL_ID),
     MODEL_ID,
   );
   await index.folder(folder, [DOC_FILE]);
@@ -103,6 +103,8 @@ const { values: args } = parseArgs({
   },
 });
 if (!args.data) throw new Error("Give --data, the path to longmemeval_s_cleaned.json.");
+/** LongMemEval_M (~500 chats a question): its file's name says so; its ids are S's, so its caches are apart. */
+const M = /longmemeval_m/i.test(path.basename(args.data));
 const WAYS = ["full-context", "anur", "anur-meaning", "mem0", "mem0-published"] as const;
 type Way = (typeof WAYS)[number];
 const ways = args.ways.split(",").filter((w): w is Way => (WAYS as readonly string[]).includes(w));
@@ -302,21 +304,24 @@ async function ask(q: Instance, way: Way): Promise<Omit<Result, "label" | "check
 }
 
 async function check(q: Instance, hypothesis: string): Promise<{ label: boolean; check: string }> {
-  const chat = await judge.session(null, []);
-  try {
-    const r = await chat.ask(
-      checkPrompt(
-        q.question_type,
-        q.question,
-        String(q.answer),
-        hypothesis,
-        q.question_id.endsWith("_abs"),
-      ),
-    );
-    return { label: isYes(r.reply), check: r.reply };
-  } finally {
-    await chat.end();
-  }
+  const prompt = checkPrompt(
+    q.question_type,
+    q.question,
+    String(q.answer),
+    hypothesis,
+    q.question_id.endsWith("_abs"),
+  );
+  const replies = await Promise.all(
+    Array.from({ length: GRADES }, async () => {
+      const chat = await judge.session(null, []);
+      try {
+        return (await chat.ask(prompt)).reply;
+      } finally {
+        await chat.end();
+      }
+    }),
+  );
+  return { label: majority(replies), check: replies.join(" | ") };
 }
 
 /** Claude Code's answer when the plan's usage limit is reached, as a reply or an error. */
@@ -429,14 +434,14 @@ await writeFile(
   JSON.stringify(
     {
       provenance: {
-        benchmark:
-          "LongMemEval_S (cleaned), https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned",
+        benchmark: `LongMemEval_${M ? "M" : "S"} (cleaned), https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned`,
         commit: COMMIT,
         dirty: DIRTY,
         claudeCode: sh("claude", ["--version"]),
         model: agent.modelName(),
         judge: judge.modelName(),
         judgePrompts: "src/evaluation/evaluate_qa.py, word for word; the paper's judge is GPT-4o",
+        judgeGrades: `${String(GRADES)} an answer, the majority counts`,
         answerPrompt: "full-context: src/generation full-history, json, direct reading",
         ids: picked.map((q) => q.question_id),
         perType: args.ids ? null : Number(args["per-type"]),

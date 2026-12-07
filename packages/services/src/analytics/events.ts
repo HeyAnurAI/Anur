@@ -21,7 +21,7 @@ export type UsageEvents = {
   "doc.opened": { source: "new" | "file" | "saved"; sections: SectionCount };
   /** Desktop: the doc shows as its page or its map, or the system map opened. */
   "view.shown": { view: "page" | "map" | "system" };
-  "map.edited": { action: "add" | "rename" | "move" | "delete" | "paste" | "picture" };
+  "map.edited": { action: "add" | "rename" | "move" | "delete" | "paste" | "picture" | "sketch" };
   "map.tool_used": { tool: MapTool };
   /** Web: the map was downloaded as Markdown. */
   "map.exported": Record<string, never>;

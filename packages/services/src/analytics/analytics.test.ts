@@ -31,6 +31,23 @@ describe("createAnalytics", () => {
     sessionId: "s1",
   } as const;
 
+  it("sends the person's name with each batch, trimmed and cut to 100, and none when there isn't one", async () => {
+    const g = guest();
+    let name: string | null = `  ${"A".repeat(120)} `;
+    const a = createAnalytics({
+      ...base,
+      guest: g.service,
+      personName: () => Promise.resolve(name),
+    });
+    a.track("app.opened", { first: true });
+    await a.flush();
+    expect(g.sent[0]?.personName).toBe("A".repeat(100));
+    name = " ";
+    a.track("app.opened", { first: false });
+    await a.flush();
+    expect(g.sent[1]).not.toHaveProperty("personName");
+  });
+
   it("batches events and sends them after a pause, with the channel and app", async () => {
     const g = guest();
     const a = createAnalytics({ ...base, guest: g.service });
