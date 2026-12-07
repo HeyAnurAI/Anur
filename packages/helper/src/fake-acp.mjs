@@ -41,6 +41,7 @@ function sessionFrom(p) {
     pre: (hooks.PreToolUse ?? []).flatMap((h) => h.hooks),
     system: meta.systemPrompt?.append ?? null,
     allow: settings.permissions?.allow ?? [],
+    tools: meta.claudeCode?.options?.tools ?? null,
     mcp: (p.mcpServers ?? []).find((s) => s.type === "http") ?? null,
     options: {},
   };
@@ -97,6 +98,7 @@ async function prompt(m, sessionId, s, text) {
       token: s.mcp?.headers?.[0]?.value ?? null,
       system: s.system,
       allow: s.allow,
+      tools: s.tools,
       options: s.options,
       env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("CLAUDE"))),
     })}\n`,
@@ -212,6 +214,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       const sessionId = `fake-${String(++n)}-${Date.now()}`;
       const s = sessionFrom(p);
       sessions.set(sessionId, s);
+      appendFileSync(
+        path.join(dir, "sessions.jsonl"),
+        `${JSON.stringify({ session: sessionId, tools: s.tools })}\n`,
+      );
       for (const hook of s.start)
         runHook(hook, {
           hook_event_name: "SessionStart",

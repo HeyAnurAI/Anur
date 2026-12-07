@@ -711,6 +711,8 @@ export function createSession(
         ? { options: thread.chosen }
         : {}),
       ...(files.length ? { files: [...files] } : {}),
+      // A thinking chat gets fewer of Claude Code's tools, as on the Mac; a run keeps them all.
+      ...(thread.purpose ? {} : { thinking: true }),
     });
     if (!sent) return "Your Mac's helper didn't answer.";
     show({ turns: [...shown.turns, turn] });

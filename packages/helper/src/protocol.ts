@@ -186,6 +186,8 @@ export const ToHelper = z.discriminatedUnion("type", [
     options: z.array(Pick).max(20).optional(),
     /** Files for the agent to read itself (35.7), to a Connect that says it takes them. */
     files: z.array(Attached).max(5).optional(),
+    /** A thinking chat, not an Execute or Check: it gets the Mac's thinking chats' tools; left out, all of them. */
+    thinking: z.boolean().optional(),
   }),
   z.object({ type: z.literal("stop"), turn: z.uuid() }),
   z.object({ type: z.literal("check-agent") }),
