@@ -14,7 +14,7 @@ import { execFileSync } from "node:child_process";
 import type { AgentHub } from "./hub.ts";
 import { markDisputes } from "./findings.ts";
 import { appliesTo, reachOf } from "./scope.ts";
-import { Threads } from "./threads.ts";
+import { isNewMap, Threads } from "./threads.ts";
 import { landingNote, linksIn } from "./turn-notes.ts";
 import { FOLDER_DOC_ID, SYSTEM_DOC_ID, folderLocated, systemLocated } from "./system-doc.ts";
 import { shape as sysShape, boxes as sysBoxes } from "./system-doc.fixture.ts";
@@ -1217,6 +1217,132 @@ describe("Threads", () => {
       .find((x) => x.id === e.thread.id)
       ?.items.find((i) => i.kind === "options");
     expect(narrower?.kind === "options" && narrower.within).toBe(part.id);
+  });
+
+  describe("a new map shown as its chat writes it", () => {
+    const NEW = "---\nowner: [a]\n---\n\n# New map\n";
+    const modeIs = (current: string) => () =>
+      [
+        {
+          id: "mode",
+          name: "Mode",
+          current,
+          choices: [{ value: "default" }, { value: "auto" }, { value: "plan" }],
+        },
+      ] as never;
+    const run = async (mode: string, doc: string) => {
+      const drafts: (string | null)[] = [];
+      const {
+        support,
+        threads: t,
+        sent,
+        tell,
+      } = await setup({
+        knownOptions: modeIs(mode),
+        draftChanged: (_rel, _thread, text) => drafts.push(text),
+      });
+      const r = await t.start(
+        "map.md",
+        doc,
+        { index: 0, path: [doc.includes("# Plan") ? "Plan" : "New map"] },
+        "Map it.",
+      );
+      if (r.kind !== "started") throw new Error(r.reason);
+      const copy = path.join(support, "agent", "copies", r.thread.id, "map.md");
+      const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+      if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+      const draft = (text: string) =>
+        tell(r.thread.id, {
+          type: "draft",
+          thread: r.thread.id,
+          turn: prompt.turn,
+          toolUse: "w1",
+          path: copy,
+          text,
+          adds: false,
+        });
+      await draft(`${NEW}\n## Goal\n`);
+      // Sent a few times a second at most: this one waits for the next.
+      await draft(`${NEW}\n## Goal\n\nTwo hundred users.\n`);
+      await new Promise((ok) => setTimeout(ok, 550));
+      await draft(`${NEW}\n## Goal\n\nTwo hundred users.\n\n## Risks\n`);
+      await tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse: "w1",
+        title: "Write",
+        kind: "edit",
+        status: "failed",
+        input: { file_path: copy },
+        name: "Write",
+      });
+      return drafts;
+    };
+
+    it("sends the text so far in Auto, and ends it when the Write does, even a failed one", async () => {
+      expect(await run("auto", NEW)).toEqual([
+        `${NEW}\n## Goal\n`,
+        `${NEW}\n## Goal\n\nTwo hundred users.\n\n## Risks\n`,
+        null,
+      ]);
+    });
+
+    it("lands the finished map, though the page said the draft's text while it showed", async () => {
+      const {
+        support,
+        threads: t,
+        sent,
+        tell,
+      } = await setup({
+        knownOptions: modeIs("auto"),
+        draftChanged: () => undefined,
+      });
+      const r = await t.start("map.md", NEW, { index: 0, path: ["New map"] }, "Map it.");
+      if (r.kind !== "started") throw new Error(r.reason);
+      const copy = path.join(support, "agent", "copies", r.thread.id, "map.md");
+      const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+      if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+      const full = `${NEW}\n## Goal\n\nTwo hundred users.\n\n## Risks\n\nToo few.\n`;
+      const shown = `${NEW}\n## Goal\n\nTwo hundred users.\n`;
+      await tell(r.thread.id, {
+        type: "draft",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse: "w1",
+        path: copy,
+        text: shown,
+        adds: false,
+      });
+      // The page, showing the draft, lists the chats with that text.
+      await t.list("map.md", shown);
+      await writeFile(copy, full);
+      await tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse: "w1",
+        title: "Write",
+        kind: "edit",
+        status: "completed",
+        input: { file_path: copy },
+        name: "Write",
+      });
+      const [preview] = await t.listPreviews("map.md", NEW);
+      expect(preview?.parts.map((p) => p.proposed).join("")).toContain("## Risks\n\nToo few.");
+      expect(preview?.parts.map((p) => p.proposed).join("")).toContain("Two hundred users.");
+    });
+
+    it("sends nothing where edits wait to be used, or for a doc with text of its own", async () => {
+      expect(await run("default", NEW)).toEqual([]);
+      expect(await run("auto", DOC)).toEqual([]);
+    });
+  });
+
+  it("knows a new map: properties and headings only", () => {
+    expect(isNewMap("---\nowner: [a]\n---\n\n# New map\n")).toBe(true);
+    expect(isNewMap("# Launch\n\n## Goal\n\n## Risks\n")).toBe(true);
+    expect(isNewMap(DOC)).toBe(false);
   });
 
   it("lands an explored option's edits in Auto, as a plain thread's, as Claude Code would", async () => {
