@@ -2276,6 +2276,8 @@ export const ipcEvents = {
   "app:update-state": UpdateState,
   /** A doc's previews changed, as when a thread's turn ended with edits. */
   "preview:changed": z.object({ path: z.string() }),
+  /** A new map's text while a chat's Write of it is still coming; null when the Write ends. */
+  "preview:draft": z.object({ path: z.string(), thread: z.string(), text: z.string().nullable() }),
   /** A doc's map marks changed outside the window, as when an agent set a status. */
   "map:marks-changed": z.object({ path: z.string() }),
   /**

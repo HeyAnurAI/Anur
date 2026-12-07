@@ -1,3 +1,4 @@
+import { draftOver } from "../../agent/draft-write.ts";
 import { randomBytes } from "node:crypto";
 import { marksById, writeHeadingMarks } from "../folder/heading-marks.ts";
 import { peopleIn, personKey, setPerson } from "../folder/people.ts";
@@ -216,6 +217,8 @@ export type ThreadDeps = {
   emit: (event: EventPayload<"thread:event">) => void;
   /** A doc's previews changed, so the page shows them again. */
   previewsChanged: (rel: string) => void;
+  /** A new map's text while its Write is still coming, for its open page to show; null when it ends. */
+  draftChanged?: (rel: string, thread: string, text: string | null) => void;
   /** A doc's map marks changed here (an Execute set its box's status), so the map reads them again. */
   marksChanged?: (rel: string, people?: boolean) => void;
   /**
@@ -278,6 +281,8 @@ type Live = {
   watching: { stop: () => void } | null;
   /** Each copy's text when last merged, so an unchanged one isn't merged again. */
   merged: Map<string, string>;
+  /** The Write whose text so far the page shows, and when it was last sent. */
+  drafting?: { toolUse: string; at: number };
   /** Docs this thread made (15.6): each one's undo id, revised in place while it's as made. */
   created?: Map<string, string>;
   /** New docs its shell wrote this turn, kept as made: linked from its section when the turn ends. */
@@ -344,6 +349,8 @@ export class Threads {
   private readonly options = new Map<string, SessionOption[]>();
   /** Docs written straight to disk while a turn runs: the agent's own become proposals (3.11). */
   private readonly turnWatch: TurnWatch;
+  /** Each doc's text before a new map's draft showed on its page, while it shows. */
+  private readonly draftBase = new Map<string, string>();
   /** Each thread's token for Anur's MCP tools. */
   private readonly tokens = new Map<string, string>();
   /** An agent picked for a thread's next turn, until a session on it starts. */
@@ -598,6 +605,12 @@ export class Threads {
     }
   }
 
+  private endDraft(thread: string, live: Live): void {
+    delete live.drafting;
+    this.draftBase.delete(live.rel);
+    this.d.draftChanged?.(live.rel, thread, null);
+  }
+
   /** A box to ask in is up (a blank tab's): the spare opens now, so the question skips the session's start. */
   warm(): void {
     void this.d.hub
@@ -610,8 +623,10 @@ export class Threads {
     return this.closed;
   }
 
-  async list(rel: string, text: string): Promise<ThreadView[]> {
+  async list(rel: string, said: string): Promise<ThreadView[]> {
     void this.ensureSpare();
+    // While a new map's draft shows, the page's text is the draft: the doc is still as it was.
+    const text = this.draftBase.get(rel) ?? said;
     for (const live of this.live.values()) if (live.rel === rel) live.docText = text;
     const at = await this.d.locate(rel, text);
     if (!at) return [];
@@ -1864,6 +1879,8 @@ export class Threads {
         });
         if ((m.status === "completed" || m.status === "failed") && !live.written.has(m.toolUse)) {
           live.written.add(m.toolUse);
+          // The Write is done or failed: the page goes back to the doc, and its edit lands as any does.
+          if (live.drafting?.toolUse === m.toolUse) this.endDraft(thread, live);
           // What it brought in from outside the bundle is an input (4.3).
           const captured =
             m.status === "completed"
@@ -1935,6 +1952,20 @@ export class Threads {
         }
         return;
       }
+      case "draft": {
+        const own = path.resolve(m.path) === path.join(this.copiesOf(thread), live.rel);
+        if (!own || m.turn !== live.turn || !this.d.draftChanged || !this.editsLand(thread)) return;
+        // A new map only: the doc had its title, properties or a template's headings, nothing more.
+        const from = live.copyStart ?? "";
+        if (!isNewMap(from)) return;
+        if (live.drafting && Date.now() - live.drafting.at < 500) return;
+        const text = m.adds ? `${from}${m.text}` : draftOver(from, m.text);
+        if (text.trim() === from.trim()) return;
+        live.drafting = { toolUse: m.toolUse, at: Date.now() };
+        if (!this.draftBase.has(live.rel)) this.draftBase.set(live.rel, live.docText);
+        this.d.draftChanged(live.rel, thread, text);
+        return;
+      }
       case "permission": {
         const allow =
           m.options.find((o) => o.kind === "allow_once") ??
@@ -1954,6 +1985,7 @@ export class Threads {
         return;
       }
       case "turn-end":
+        if (live.drafting) this.endDraft(thread, live);
         await this.endTurn(thread, live, m.stopReason, m.usage);
         return;
       case "context": {
@@ -4603,4 +4635,10 @@ export class Threads {
     this.turnWatch.close();
     this.tokens.clear();
   }
+}
+
+/** A doc with nothing but properties and headings: a new map, or one from a template. */
+export function isNewMap(text: string): boolean {
+  const body = text.replace(/^---\n[\s\S]*?\n---\n/, "");
+  return body.split("\n").every((l) => l.trim() === "" || /^#{1,6}\s/.test(l));
 }

@@ -1027,6 +1027,12 @@ function threadsFor(folder: FolderState): Threads | null {
             send(win, "preview:changed", { path: rel });
         }
       },
+      draftChanged: (rel, thread, text) => {
+        for (const [id, win] of windows) {
+          if (folders.current(id)?.path === folder.path)
+            send(win, "preview:draft", { path: rel, thread, text });
+        }
+      },
       statusToPage: (rel, section, status) => {
         let shown = false;
         for (const [id, win] of windows) {
