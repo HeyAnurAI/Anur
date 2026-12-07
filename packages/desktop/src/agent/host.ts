@@ -98,7 +98,7 @@ export class AgentHost {
   /** One connection per agent, started when a thread first needs it. */
   private readonly agents = new Map<AgentId, ConnectionState>();
   /** Each thread's live session, and the agent it runs on. */
-  private readonly sessions = new Map<string, { agent: AgentId; id: string }>();
+  private readonly sessions = new Map<string, { agent: AgentId; id: string; mcp: string }>();
   /** The turn running in each session, so updates reach the right thread. */
   private readonly running = new Map<string, Turn>();
   private readonly permissions = new Map<string, (option: string | null) => void>();
@@ -439,6 +439,14 @@ export class AgentHost {
     // A spare still opening: wait for it rather than open a second session.
     for (let i = 0; i < 100 && this.warming.has(spec.thread); i++)
       await new Promise((r) => setTimeout(r, 50));
+    const kept = this.sessions.get(spec.thread);
+    // Opened with other tools than this message brings: Anur Connect gives each message its
+    // own pass to the map, and the kept session would call with one it no longer takes.
+    // So it ends, and resumes here with this message's tools.
+    if (kept && mustReopen(kept, spec, this.warmed.has(spec.thread))) {
+      await this.endSession(spec.thread, false);
+      spec = { ...spec, resume: spec.resume ?? kept.id };
+    }
     const live = this.sessions.get(spec.thread);
     if (live?.agent === spec.agent) {
       if (this.warmed.delete(spec.thread))
@@ -535,7 +543,7 @@ export class AgentHost {
         "Anur's hook didn't check in when the session started, so the thread can't keep other threads out. A setting may turn hooks off, such as disableAllHooks or allowManagedHooksOnly.",
       );
     }
-    this.sessions.set(spec.thread, { agent: spec.agent, id: sessionId });
+    this.sessions.set(spec.thread, { agent: spec.agent, id: sessionId, mcp: mcpKey(spec) });
     this.lastUsed.set(spec.thread, Date.now());
     this.report();
     void this.trim();
@@ -954,6 +962,20 @@ export const mcpOf = (spec: SessionSpec): acp.McpServer[] =>
     : "url" in spec.mcp
       ? [{ type: "http", name: "anur", url: spec.mcp.url, headers: spec.mcp.headers }]
       : [{ name: "anur", command: spec.mcp.command, args: spec.mcp.args, env: spec.mcp.env }];
+
+/** A session's tools as one string, to tell when a message brings other ones. */
+export const mcpKey = (spec: SessionSpec): string => JSON.stringify(mcpOf(spec));
+
+/**
+ * Whether a thread's kept session must end and resume before this message: it was opened
+ * with other tools, as when Anur Connect gives each message a new pass to the map. A spare
+ * opened ahead for the thread is its first session, kept as it is.
+ */
+export const mustReopen = (
+  kept: { agent: AgentId; mcp: string },
+  spec: SessionSpec,
+  spare: boolean,
+): boolean => kept.agent === spec.agent && !spare && kept.mcp !== mcpKey(spec);
 class SignInRequired extends Error {}
 
 /** ACP's "auth required": the agent isn't signed in. */
