@@ -230,7 +230,7 @@ export function App() {
   /** The panel's first tab is named for the agent Think shows (Claude, Kiro, …). */
   const shownAgent = useShownAgent();
   const styleShown = styleTab && centerView === "map";
-  // Settings → Appearance → Map background: both maps read it from the page's root.
+  // The Style tab's canvas and dots: both maps read them from the page's root.
   useMapLook();
   // The map finds the Style tab's slot when it shows, and fills it.
   useEffect(() => {
