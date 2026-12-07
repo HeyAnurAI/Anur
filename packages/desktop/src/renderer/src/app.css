@@ -9777,10 +9777,10 @@ body.resizing-rows * {
   background: var(--fill);
 }
 
-/* A colored branch's lines, in its color, a touch heavier so the hue reads. */
+/* A colored branch's lines, in its color, as thick as every line, so a line runs
+   on into a text heading's underline as one. */
 .map-edge.tinted {
   stroke: var(--tint-line);
-  stroke-width: 1.6;
 }
 
 /* The map's canvas (36.3), as Excalidraw's canvas backgrounds; paper is Anur's own.
@@ -9894,7 +9894,7 @@ body.resizing-rows * {
    under its words, takes the branch's color too; a task's status shows in its icon. */
 .map .map-box.textual.tinted,
 .map .map-box.textual.tinted[class*="status-"] {
-  border-bottom: 1.6px solid var(--tint-line);
+  border-bottom: 1.1px solid var(--tint-line);
 }
 
 /* Presenting a map (36.2): the map alone, full screen; the step's branch drawn
