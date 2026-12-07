@@ -1008,6 +1008,9 @@ export function App() {
           // For people without Anur (35.3): the map as a picture, or the page as rich text, and a PDF.
           ...(centerView === "map"
             ? [
+                // Walk a meeting through the map, a branch at a time (36.2).
+                { id: "map:present", label: "Present" },
+                { separator: true as const },
                 { id: "map:copy-image", label: "Copy Map as Image" },
                 { id: "map:export-pdf", label: "Export Map as PDF…" },
               ]

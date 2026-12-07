@@ -9890,3 +9890,115 @@ body.resizing-rows * {
 .map .map-box.textual.tinted[class*="status-"] {
   border-bottom: 1.6px solid var(--tint-line);
 }
+
+/* Presenting a map (36.2): the map alone, full screen; the step's branch drawn
+   in full, the rest faded; a dark bar at the foot says where the walk is. */
+.map.presenting {
+  outline: none;
+}
+
+.map.presenting .map-box {
+  pointer-events: none;
+  transition: opacity 300ms ease;
+}
+
+.map.presenting .map-box.dimmed,
+.map.presenting .map-edge.dimmed {
+  opacity: 0.18;
+}
+
+.map.presenting .map-edge {
+  transition: opacity 300ms ease;
+}
+
+/* Chats, choices, handles and the map's own tools stay off a presented map. */
+.map.presenting .map-thread,
+.map.presenting .map-option,
+.map.presenting .map-edge.thread,
+.map.presenting .map-edge-hit,
+.map.presenting .map-handle,
+.map.presenting .map-tools,
+.map.presenting .map-keys,
+.map.presenting .map-legend,
+.map.presenting .map-ask-hint {
+  display: none;
+}
+
+.map-present-bar {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 8px 8px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--sheet);
+  font: 13px var(--font-ui);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  box-shadow: 0 10px 30px var(--shadow);
+}
+
+.map-present-bar button {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: color-mix(in oklab, var(--sheet) 14%, transparent);
+  color: inherit;
+  font: 15px var(--font-ui);
+  cursor: pointer;
+}
+
+.map-present-bar button:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--sheet) 24%, transparent);
+}
+
+.map-present-bar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.map-present-bar .map-present-end {
+  font-size: 12.5px;
+}
+
+.map-present-count {
+  color: color-mix(in oklab, var(--sheet) 65%, transparent);
+}
+
+.map-present-name {
+  max-width: 320px;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.map-present-dots {
+  display: flex;
+  gap: 5px;
+}
+
+.map-present-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--sheet) 30%, transparent);
+}
+
+.map-present-dots i.on {
+  background: var(--sheet);
+}
+
+/* Where full screen is refused, presenting still has the window to itself. */
+.map.presenting:not(:fullscreen) {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}

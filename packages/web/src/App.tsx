@@ -260,10 +260,13 @@ const chatWidth = (w: number) =>
   Math.round(Math.min(edits.PANEL.right.max, Math.max(edits.PANEL.right.min, w)));
 
 /** The map's less used tools, as the Mac app's ⋯ has them: one list for the ⋯ and the right-click. */
-type MapToolId = "legend" | "keys" | "copy-image" | "export-pdf" | "export-md" | "copy-rich";
+type MapToolId =
+  "legend" | "keys" | "present" | "copy-image" | "export-pdf" | "export-md" | "copy-rich";
 const mapTools = (): { id: MapToolId; label: string; checked?: boolean }[] => [
   { id: "legend", label: "Show Legend", checked: edits.mapLegend() },
   { id: "keys", label: "Show Shortcuts", checked: edits.loadMapKeys(window.localStorage) },
+  // Walk a meeting through the map, a branch at a time (36.2).
+  { id: "present", label: "Present" },
   // For people without Anur (35.3): the map as a picture or a PDF, the doc as rich text.
   { id: "copy-image", label: "Copy Map as Image" },
   { id: "export-pdf", label: "Export Map as PDF…" },
