@@ -1,4 +1,10 @@
-import type { MarkKey, SectionMarks, SectionPriority, SectionStatus } from "../map/marks.ts";
+import type {
+  MarkKey,
+  SectionColor,
+  SectionMarks,
+  SectionPriority,
+  SectionStatus,
+} from "../map/marks.ts";
 import type { TextEdit } from "./bullets.ts";
 import { BULLET_LINE, isBullet, type SectionNode } from "./tree.ts";
 
@@ -36,7 +42,23 @@ const SIGN_STATUS: Record<string, SectionStatus> = {
 const SIGN_PRIORITY = Object.fromEntries(
   Object.entries(PRIORITY_SIGN).map(([k, v]) => [v, k as SectionPriority]),
 ) as Record<string, SectionPriority>;
-const SIGNS = [...Object.keys(SIGN_STATUS), ...Object.keys(SIGN_PRIORITY)];
+/** A box's color (36.3) as a colored square, so Obsidian and GitHub show it too. */
+export const COLOR_SIGN: Record<SectionColor, string> = {
+  red: "🟥",
+  orange: "🟧",
+  yellow: "🟨",
+  green: "🟩",
+  blue: "🟦",
+  purple: "🟪",
+};
+const SIGN_COLOR = Object.fromEntries(
+  Object.entries(COLOR_SIGN).map(([k, v]) => [v, k as SectionColor]),
+) as Record<string, SectionColor>;
+const SIGNS = [
+  ...Object.keys(SIGN_STATUS),
+  ...Object.keys(SIGN_PRIORITY),
+  ...Object.keys(SIGN_COLOR),
+];
 
 /** A due date at the end, as the Obsidian Tasks plugin writes one: `📅 2027-04-14` (35.4). */
 const DUE_AT_END = /(^|\s)📅\uFE0F?\s*(\d{4}-\d{2}-\d{2})$/u;
@@ -58,8 +80,10 @@ export function splitMarks(words: string): { words: string; end: number; marks: 
     if (sign) {
       const status = SIGN_STATUS[sign];
       const priority = SIGN_PRIORITY[sign];
+      const color = SIGN_COLOR[sign];
       if (status && !marks.status) marks.status = status;
       else if (priority && !marks.priority) marks.priority = priority;
+      else if (color && !marks.color) marks.color = color;
       else break;
       rest = bare.slice(0, -sign.length).replace(/\s+$/, "");
       continue;
@@ -85,12 +109,16 @@ export function splitMarks(words: string): { words: string; end: number; marks: 
   return { words: rest, end: rest.length, marks };
 }
 
-/** The marks as written after a heading's words; empty when it has none. */
+/**
+ * The marks as written after a heading's words; empty when it has none. The color
+ * goes before the due date, which the Obsidian Tasks plugin reads at the very end.
+ */
 export function marksText(marks: SectionMarks): string {
   return [
     marks.status ? STATUS_SIGN[marks.status] : undefined,
     marks.owner ? `@${marks.owner.trim().replace(/\s+/g, "_")}` : undefined,
     marks.priority ? PRIORITY_SIGN[marks.priority] : undefined,
+    marks.color ? COLOR_SIGN[marks.color] : undefined,
     marks.due ? `${DUE_SIGN} ${marks.due}` : undefined,
   ]
     .filter(Boolean)
@@ -156,10 +184,12 @@ export function marksEdit(text: string, s: SectionNode, patch: MarksPatch): Text
   const owner = pick("owner");
   const priority = pick("priority");
   const due = pick("due");
+  const color = pick("color");
   const next: SectionMarks = {
     ...(status ? { status } : {}),
     ...(owner ? { owner } : {}),
     ...(priority ? { priority } : {}),
+    ...(color ? { color } : {}),
     ...(due ? { due } : {}),
   };
   const written = marksText(next);

@@ -127,7 +127,7 @@ import { mapMatches, stepHit } from "./layout/map-find.ts";
 import { Offers } from "./regions/Offers.tsx";
 import { keepSame } from "./layout/keep-same.ts";
 import { useStyleTab } from "./regions/style-tab-pref.ts";
-import { useMapBackground } from "./regions/map-background-pref.ts";
+import { useMapLook } from "./regions/map-background-pref.ts";
 import { usePeek } from "./layout/use-peek.ts";
 import { AGENTS } from "../../shared/agents.ts";
 
@@ -231,10 +231,7 @@ export function App() {
   const shownAgent = useShownAgent();
   const styleShown = styleTab && centerView === "map";
   // Settings → Appearance → Map background: both maps read it from the page's root.
-  const mapBackground = useMapBackground();
-  useEffect(() => {
-    document.documentElement.dataset.mapBackground = mapBackground;
-  }, [mapBackground]);
+  useMapLook();
   // The map finds the Style tab's slot when it shows, and fills it.
   useEffect(() => {
     window.dispatchEvent(new Event("anur:panel-tab"));

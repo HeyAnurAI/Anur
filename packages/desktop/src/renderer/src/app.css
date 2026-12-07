@@ -9732,3 +9732,161 @@ body.resizing-rows * {
   font: inherit;
   color: var(--ink);
 }
+
+/* A box's color (36.3), as Excalidraw colors a shape: its lightest backgrounds as
+   fills, and a stronger shade of each for the branch's lines and the box's border.
+   In dark mode each fill is its line's shade mixed into the dark sheet, so the
+   hue stays clear rather than turning muddy as a plain inversion does. */
+:root {
+  --tint-red: light-dark(#ffe3e3, color-mix(in oklab, #ff8787 28%, #1b1916));
+  --tint-red-line: light-dark(#ff8787, color-mix(in oklab, #ff8787 85%, #1b1916));
+  --tint-orange: light-dark(#ffe8cc, color-mix(in oklab, #ffa94d 28%, #1b1916));
+  --tint-orange-line: light-dark(#ffa94d, color-mix(in oklab, #ffa94d 85%, #1b1916));
+  --tint-yellow: light-dark(#fff3bf, color-mix(in oklab, #fcc419 28%, #1b1916));
+  --tint-yellow-line: light-dark(#fcc419, color-mix(in oklab, #fcc419 85%, #1b1916));
+  --tint-green: light-dark(#d3f9d8, color-mix(in oklab, #69db7c 28%, #1b1916));
+  --tint-green-line: light-dark(#69db7c, color-mix(in oklab, #69db7c 85%, #1b1916));
+  --tint-blue: light-dark(#d0ebff, color-mix(in oklab, #4dabf7 28%, #1b1916));
+  --tint-blue-line: light-dark(#4dabf7, color-mix(in oklab, #4dabf7 85%, #1b1916));
+  --tint-purple: light-dark(#e5dbff, color-mix(in oklab, #9775fa 28%, #1b1916));
+  --tint-purple-line: light-dark(#9775fa, color-mix(in oklab, #9775fa 85%, #1b1916));
+}
+
+.map-box.tinted,
+.style-swatch {
+  --fill: var(--tint);
+}
+
+.map-box.tinted:not(.textual) {
+  border-color: color-mix(in oklab, var(--tint-line) 55%, var(--map-rule));
+  background: var(--fill);
+}
+
+.map-box.tinted:not(.textual):hover {
+  border-color: var(--tint-line);
+}
+
+.map-box.tinted:not(.textual).selected {
+  border-color: var(--accent);
+  background: var(--fill);
+}
+
+/* A colored branch's lines, in its color, a touch heavier so the hue reads. */
+.map-edge.tinted {
+  stroke: var(--tint-line);
+  stroke-width: 1.6;
+}
+
+/* The map's canvas (36.3), as Excalidraw's canvas backgrounds; paper is Anur's own.
+   Dark mode, each as Excalidraw's dark theme turns it. */
+:root[data-map-canvas="white"] {
+  --canvas: light-dark(#ffffff, #121212);
+}
+
+:root[data-map-canvas="gray"] {
+  --canvas: light-dark(#f8f9fa, #161718);
+}
+
+:root[data-map-canvas="blue"] {
+  --canvas: light-dark(#f5faff, #13171c);
+}
+
+:root[data-map-canvas="yellow"] {
+  --canvas: light-dark(#fffce8, #181605);
+}
+
+/* The Style tab's Color row: each fill as a rounded square, White (no color) first. */
+.style-row.swatches {
+  gap: 6px;
+}
+
+.style-row.swatches .style-choice {
+  min-width: 0;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+}
+
+.style-swatch {
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tint-line, var(--rule)) 50%, var(--rule));
+}
+
+.style-swatch.white {
+  --fill: var(--sheet);
+}
+
+.style-swatch.dots {
+  --fill: var(--sheet);
+  background-image: radial-gradient(var(--slate) 1px, transparent 1.2px);
+  background-size: 6px 6px;
+}
+
+/* A canvas swatch shows its own color, whatever canvas is picked now. */
+.style-swatch[data-canvas] {
+  --fill: var(--swatch);
+}
+
+.style-row .style-divider {
+  width: 1px;
+  margin: 4px 4px;
+  background: var(--rule);
+}
+
+.style-row.swatches .style-choice[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--sheet),
+    0 0 0 3.5px var(--accent);
+}
+
+/* A Style choice's name on hover, drawn here: the Mac app shows no native tooltip. */
+.style-choice {
+  position: relative;
+}
+
+.style-choice[data-tip]:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: 10;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--ink);
+  color: var(--sheet);
+  font: 500 11.5px var(--font-ui);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: style-tip-in 120ms ease-out 250ms both;
+}
+
+@keyframes style-tip-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.page-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  vertical-align: middle;
+}
+
+/* A line of text or a task on a colored branch: its underline, the line run on
+   under its words, takes the branch's color too; a task's status shows in its icon. */
+.map .map-box.textual.tinted,
+.map .map-box.textual.tinted[class*="status-"] {
+  border-bottom: 1.6px solid var(--tint-line);
+}

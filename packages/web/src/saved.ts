@@ -1,6 +1,13 @@
 /** The one map, kept in this browser's IndexedDB. */
 import type { SessionOption } from "../../desktop/src/shared/ipc-contract.ts";
-import type { PersonIcon, Purpose, RunOutcome, SectionPriority, SectionStatus } from "@anur/core";
+import type {
+  PersonIcon,
+  Purpose,
+  RunOutcome,
+  SectionColor,
+  SectionPriority,
+  SectionStatus,
+} from "@anur/core";
 import type { Mode } from "@anur/helper/protocol";
 import type { InkStroke, ThreadItem } from "./shared.ts";
 import type { Kept } from "./box-ids.ts";
@@ -63,7 +70,13 @@ export type Saved = {
   /** Each heading's status and owner, by box ID, from before they were kept in the headings. */
   marks?: Record<
     string,
-    { status?: SectionStatus; owner?: string; priority?: SectionPriority; due?: string }
+    {
+      status?: SectionStatus;
+      owner?: string;
+      priority?: SectionPriority;
+      due?: string;
+      color?: SectionColor;
+    }
   >;
   /** People added as owners, with their icons. */
   people?: { name: string; icon: PersonIcon }[];

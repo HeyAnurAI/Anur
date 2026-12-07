@@ -1,5 +1,6 @@
-import type { PersonIcon } from "@anur/core";
-import { useState, type ReactNode } from "react";
+import { SECTION_COLORS, type PersonIcon } from "@anur/core";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { tintStyle } from "../layout/box-tint.ts";
 import {
   IconMark,
   PRIORITIES,
@@ -12,18 +13,74 @@ import {
   type Person,
 } from "../layout/marks.tsx";
 import { AddPerson, EditPerson, personMenu } from "./OwnerPicker.tsx";
+import {
+  MAP_CANVASES,
+  saveMapBackground,
+  saveMapCanvas,
+  useMapBackground,
+  useMapCanvas,
+  type MapCanvas,
+} from "./map-background-pref.ts";
 
 type Patch = { [K in keyof Marks]?: Marks[K] | null };
 
+/** Each canvas as its swatch shows it, light and dark: Excalidraw's own colors. */
+const CANVAS_LOOK: Record<MapCanvas, { name: string; color: string }> = {
+  paper: { name: "Paper", color: "light-dark(#faf9f6, #1b1916)" },
+  white: { name: "White", color: "light-dark(#ffffff, #121212)" },
+  gray: { name: "Gray", color: "light-dark(#f8f9fa, #161718)" },
+  blue: { name: "Blue", color: "light-dark(#f5faff, #13171c)" },
+  yellow: { name: "Yellow", color: "light-dark(#fffce8, #181605)" },
+};
+
 /**
- * The right-hand panel's Style tab on the map, as Living Map's Design panel:
- * a person, a status, a priority and a due date for the picked box, or for every
- * box picked together. A choice already on all of them shows pressed, and a
- * click on it takes it off. Person is the box's owner: the people the owner
- * picker lists, and Add someone by name with an icon, as there. A right-click
- * on a person opens their menu, as a right-click opens a thing's options on
- * the Mac; its Edit… changes their name and icon.
+ * The map's own canvas, under every box's style: its color, as Excalidraw offers
+ * them, and dots that move with it, on or off. Kept on this computer.
  */
+function MapBackgroundRow() {
+  const bg = useMapBackground();
+  const canvas = useMapCanvas();
+  return (
+    <>
+      <h3>Canvas</h3>
+      <div className="style-row swatches" role="group" aria-label="Canvas">
+        {MAP_CANVASES.map((c) => (
+          <button
+            key={c}
+            type="button"
+            className="style-choice"
+            aria-pressed={canvas === c}
+            aria-label={CANVAS_LOOK[c].name}
+            data-tip={CANVAS_LOOK[c].name}
+            onClick={() => {
+              saveMapCanvas(window.localStorage, c);
+            }}
+          >
+            <span
+              className="style-swatch"
+              data-canvas={c}
+              style={{ "--swatch": CANVAS_LOOK[c].color } as CSSProperties}
+            />
+          </button>
+        ))}
+        <span className="style-divider" aria-hidden="true" />
+        <button
+          type="button"
+          className="style-choice"
+          aria-pressed={bg === "dots"}
+          aria-label="Dots"
+          data-tip="Dots"
+          onClick={() => {
+            saveMapBackground(window.localStorage, bg === "dots" ? "none" : "dots");
+          }}
+        >
+          <span className="style-swatch dots" />
+        </button>
+      </div>
+    </>
+  );
+}
+
 export function StylePanel({
   names,
   marks,
@@ -50,6 +107,7 @@ export function StylePanel({
     return (
       <div className="style-panel">
         <p className="quiet">Pick a box on the map to style it.</p>
+        <MapBackgroundRow />
       </div>
     );
   /** The value every picked box shares for a mark, if they share one. */
@@ -73,7 +131,8 @@ export function StylePanel({
         className={`style-choice${text ? " labelled" : ""}`}
         aria-pressed={on}
         aria-label={label}
-        title={label}
+        // Its name on hover, drawn by app.css: a title shows no tooltip in the Mac app.
+        data-tip={text ? undefined : label}
         onClick={() => {
           onSet({ [k]: on ? null : value });
         }}
@@ -161,13 +220,29 @@ export function StylePanel({
       </div>
       <h3>Priority</h3>
       <div className="style-row" role="group" aria-label="Priority">
-        {PRIORITIES.map((p) =>
+        {PRIORITIES.map((p) => choice("priority", p.id, p.label, <PriorityMark priority={p.id} />))}
+      </div>
+      <h3>Color</h3>
+      {/* White, the box's own, first; a color's fill as the box will show it. */}
+      <div className="style-row swatches" role="group" aria-label="Color">
+        <button
+          type="button"
+          className="style-choice"
+          aria-pressed={marks.every((m) => !m.color)}
+          aria-label="White"
+          data-tip="White"
+          onClick={() => {
+            onSet({ color: null });
+          }}
+        >
+          <span className="style-swatch white" />
+        </button>
+        {SECTION_COLORS.map((c) =>
           choice(
-            "priority",
-            p.id,
-            `${p.label} priority`,
-            <PriorityMark priority={p.id} />,
-            p.label,
+            "color",
+            c,
+            `${c.charAt(0).toUpperCase()}${c.slice(1)}`,
+            <span className="style-swatch" style={tintStyle(c) as CSSProperties} />,
           ),
         )}
       </div>
@@ -201,6 +276,7 @@ export function StylePanel({
           </div>
         </>
       ) : null}
+      <MapBackgroundRow />
     </div>
   );
 }

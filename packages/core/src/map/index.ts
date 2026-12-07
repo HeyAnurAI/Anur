@@ -12,6 +12,8 @@ export {
   SECTION_STATUSES,
   SectionStatus,
   SECTION_PRIORITIES,
+  SECTION_COLORS,
+  SectionColor,
   DueDate,
   dueLabel,
   overdue,

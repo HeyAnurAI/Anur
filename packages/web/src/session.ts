@@ -18,6 +18,7 @@ import {
   type EarlierStep,
   type PersonIcon,
   type Purpose,
+  type SectionColor,
   type SectionPriority,
   type SectionStatus,
   type SectionTree,
@@ -1089,11 +1090,12 @@ export function createSession(
           owner?: string | null;
           priority?: SectionPriority | null;
           due?: string | null;
+          color?: SectionColor | null;
         },
       ) {
         const m = { ...(marks[section] ?? {}) };
-        // A priority or due date (35.4) the web map sets, as the Mac app's are.
-        for (const k of ["priority", "due"] as const) {
+        // A priority, due date (35.4) or color (36.3) the web map sets, as the Mac app's are.
+        for (const k of ["priority", "due", "color"] as const) {
           const v = set[k];
           if (v === undefined) continue;
           if (v) (m as Record<string, string>)[k] = v;

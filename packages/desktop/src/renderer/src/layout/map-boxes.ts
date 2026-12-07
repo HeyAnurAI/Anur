@@ -831,7 +831,10 @@ export function mapBoxes({
     const working = workingOn.has(n.id);
     if (
       !i ||
-      ((!m || (!m.status && !m.owner && !m.priority && !m.due)) && !ran && !linked && !working)
+      ((!m || (!m.status && !m.owner && !m.priority && !m.due && !m.color)) &&
+        !ran &&
+        !linked &&
+        !working)
     )
       return n;
     if (m) i.marks = m;

@@ -1,6 +1,7 @@
 import { type EditorState, type Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import { dueLabel, headingParts, overdue, splitMarks, type SectionTree } from "@anur/core";
+import { tintStyle } from "../layout/box-tint.ts";
 import {
   ICON_LOOK,
   type Marks,
@@ -48,7 +49,8 @@ class MarksWidget extends WidgetType {
       other.marks.status === this.marks.status &&
       other.marks.owner === this.marks.owner &&
       other.marks.priority === this.marks.priority &&
-      other.marks.due === this.marks.due
+      other.marks.due === this.marks.due &&
+      other.marks.color === this.marks.color
     );
   }
   toDOM() {
@@ -90,6 +92,15 @@ class MarksWidget extends WidgetType {
       const label = PRIORITIES.find((x) => x.id === priority)?.label ?? priority;
       button("priority", `${label} priority`).append(flag);
     }
+    // Its color (36.3), a dot, as the Style tab shows it; set on the map.
+    if (this.marks.color) {
+      const dot = document.createElement("span");
+      dot.className = "style-swatch page-swatch";
+      for (const [k, v] of Object.entries(tintStyle(this.marks.color))) dot.style.setProperty(k, v);
+      dot.setAttribute("role", "img");
+      dot.setAttribute("aria-label", `Color ${this.marks.color}`);
+      box.append(dot);
+    }
     // When it's due (35.4), after the others; set on the map, so here it only shows.
     if (this.marks.due) {
       const chip = document.createElement("span");
@@ -118,7 +129,9 @@ function decorate(state: EditorState, all: readonly PageMark[]): DecorationSet {
     if (m.line > state.doc.length) continue;
     const ln = state.doc.lineAt(m.line);
     if (ln.from !== m.line) continue;
-    const has = Boolean(m.marks.status ?? m.marks.owner ?? m.marks.priority ?? m.marks.due);
+    const has = Boolean(
+      m.marks.status ?? m.marks.owner ?? m.marks.priority ?? m.marks.due ?? m.marks.color,
+    );
     // A heading an edit just took out, its marks not read again yet: its places can
     // point past it, and a decoration there would throw and lose the edit (found
     // 2026-12-04: ⌘Z on a task kept from /plan did nothing).

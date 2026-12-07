@@ -576,3 +576,8 @@ a.settings-button {
 .web-also {
   margin-top: 10px;
 }
+
+/* Under Style, the chat and what connecting needs stay mounted but out of sight, as on the Mac. */
+.panel-tabs.style-on ~ .web-connect {
+  display: none;
+}

@@ -79,4 +79,22 @@ describe("marks at the end of a heading", () => {
     text = apply(text, marksEdit(text, sec(text, 1), { due: null }));
     expect(text).toBe("# Plan\n\n## Launch email @sam ⏫\n");
   });
+
+  it("reads and writes a color as a colored square, before the due date (36.3)", () => {
+    expect(splitMarks("Channels 🟦").marks).toEqual({ color: "blue" });
+    expect(splitMarks("Launch email ◌ 🟩 📅 2027-04-14").marks).toEqual({
+      status: "pending",
+      color: "green",
+      due: "2027-04-14",
+    });
+    // A square that is the whole heading is its words.
+    expect(splitMarks("🟥")).toEqual({ words: "🟥", end: 2, marks: {} });
+    let text = "# Plan\n\n## Launch email ◌ 📅 2027-04-14\n";
+    text = apply(text, marksEdit(text, sec(text, 1), { color: "purple" }));
+    expect(text).toBe("# Plan\n\n## Launch email ◌ 🟪 📅 2027-04-14\n");
+    text = apply(text, marksEdit(text, sec(text, 1), { color: "yellow" }));
+    expect(text).toBe("# Plan\n\n## Launch email ◌ 🟨 📅 2027-04-14\n");
+    text = apply(text, marksEdit(text, sec(text, 1), { color: null }));
+    expect(text).toBe("# Plan\n\n## Launch email ◌ 📅 2027-04-14\n");
+  });
 });

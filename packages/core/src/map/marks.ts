@@ -26,6 +26,11 @@ export const SECTION_PRIORITIES = ["one-thing", "high", "medium", "low"] as cons
 export const SectionPriority = z.enum(SECTION_PRIORITIES);
 export type SectionPriority = z.infer<typeof SectionPriority>;
 
+/** A box's color (36.3): its fill on the map, and the boxes under it that have none of their own. */
+export const SECTION_COLORS = ["red", "orange", "yellow", "green", "blue", "purple"] as const;
+export const SectionColor = z.enum(SECTION_COLORS);
+export type SectionColor = z.infer<typeof SectionColor>;
+
 /** A due date (35.4), as the Obsidian Tasks plugin writes one: `2027-04-14`. */
 export const DueDate = z.iso.date();
 
@@ -46,6 +51,7 @@ export const MapMarksFile = z.object({
         owner: Entry(Handle).optional(),
         priority: Entry(SectionPriority).optional(),
         due: Entry(DueDate).optional(),
+        color: Entry(SectionColor).optional(),
       })
       .strict(),
   ),
@@ -58,10 +64,12 @@ export type SectionMarks = {
   priority?: SectionPriority;
   /** When it's due, as `YYYY-MM-DD` (35.4). */
   due?: string;
+  /** Its color on the map (36.3). */
+  color?: SectionColor;
 };
 
 /** Every mark a section can have, in the order they're kept. */
-export const MARK_KEYS = ["status", "owner", "priority", "due"] as const;
+export const MARK_KEYS = ["status", "owner", "priority", "due", "color"] as const;
 export type MarkKey = (typeof MARK_KEYS)[number];
 
 /** Each section's marks across devices' files: for each mark, the newest wins; null clears. */
