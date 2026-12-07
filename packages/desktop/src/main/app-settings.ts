@@ -10,6 +10,7 @@ import {
 import { writeFileAtomic } from "../vault/anur-folder.ts";
 import { DEFAULT_AGENT, isAgentId, runsThreads, type AgentId } from "../shared/agents.ts";
 import { DEFAULT_FLAGS, flagsFrom, type FeatureFlags } from "../shared/features.ts";
+import { liveLinkFrom, type LiveLink } from "./live-link.ts";
 
 /**
  * Settings main needs to act on (2.25). App-wide ones live in app support;
@@ -34,6 +35,8 @@ export type AppSettings = {
   name: string | null;
   /** Plugins switched on, by folder path (group 19). */
   plugins: Record<string, string[]>;
+  /** The team's link to its live server (docs/live-typing.md); null leaves live typing off. */
+  live: LiveLink | null;
 };
 
 const DEFAULTS: AppSettings = {
@@ -45,6 +48,7 @@ const DEFAULTS: AppSettings = {
   sessionLimit: 8,
   name: null,
   plugins: {},
+  live: null,
 };
 
 /** The limits Settings offers; anything else saved reads as the default. */
@@ -90,6 +94,7 @@ export class AppSettingsStore {
         sessionLimit: sessionLimitOf(raw.sessionLimit),
         name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 80) : null,
         plugins: pluginsFrom(raw.plugins),
+        live: liveLinkFrom(raw.live),
       };
     } catch {
       this.current = { ...DEFAULTS, shareUsage: !this.dev };

@@ -3,11 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The live server: it passes each teammate's typing and cursor to everyone with the same page open. A Cloudflare Worker with one Durable Object per page; `pnpm dev` runs it on this Mac.",
+  "description": "The live server: it passes each teammate's typing and cursor to everyone with the same page open. A Cloudflare Worker with one Durable Object per page; `pnpm dev` runs it on this Mac, `pnpm deploy` puts it online.",
   "license": "Apache-2.0",
   "scripts": {
     "dev": "wrangler dev --ip 127.0.0.1 --port 8792",
     "check:server": "node scripts/check.mjs",
+    "deploy": "wrangler deploy",
     "demo": "scripts/demo.sh"
   },
   "dependencies": {

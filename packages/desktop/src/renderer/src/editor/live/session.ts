@@ -36,7 +36,14 @@ export type LivePage = {
   kept: (kept: Kept) => void;
 };
 
-export type LiveOptions = { host: string; room: string; name: string; page: LivePage };
+export type LiveOptions = {
+  host: string;
+  /** The team's key for the server; a server on this Mac has none. */
+  key: string | null;
+  room: string;
+  name: string;
+  page: LivePage;
+};
 
 /** Go live on a page; the returned function leaves. */
 export function goLive(o: LiveOptions): () => void {
@@ -61,7 +68,7 @@ export function goLive(o: LiveOptions): () => void {
       party: "page",
       // Two windows on one Mac talk through the server like any two Macs.
       disableBc: true,
-      params: () => ({ lineage }),
+      params: () => ({ lineage, ...(o.key ? { key: o.key } : {}) }),
     });
     provider.awareness.setLocalStateField("user", { name: o.name, colour: colourOf(o.name) });
 

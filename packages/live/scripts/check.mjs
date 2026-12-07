@@ -1,23 +1,26 @@
 // Checks the live server's rules against a running one: `pnpm dev` in one
 // terminal, then `pnpm check:server`. It is not part of `pnpm check`, which
-// has no server to talk to.
+// has no server to talk to. With a team key on the server (`LIVE_KEY` in
+// `.dev.vars`), pass the same one as ANUR_LIVE_KEY: the key rule is checked too.
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import YProvider from "y-partyserver/provider";
 import * as Y from "yjs";
 
 const host = process.env.ANUR_LIVE_URL ?? "127.0.0.1:8792";
+const key = process.env.ANUR_LIVE_KEY ?? null;
 const room = `check-${Date.now().toString(36)}`;
+const web = `${/^(127\.0\.0\.1|localhost)(:|$)/.test(host) ? "http" : "https"}://${host}`;
 
 /** One Mac: a line to the room, and what the server told it. */
-function mac(lineage = null) {
+function mac(lineage = null, withKey = key) {
   const ydoc = new Y.Doc();
   const told = [];
   const closed = [];
   const provider = new YProvider(host, room, ydoc, {
     party: "page",
     disableBc: true,
-    params: () => ({ lineage }),
+    params: () => ({ lineage, ...(withKey ? { key: withKey } : {}) }),
   });
   provider.on("custom-message", (m) => told.push(m));
   provider.on("connection-close", (e) => closed.push(e?.code));
@@ -105,6 +108,22 @@ back.text.insert(back.text.length, ", and more");
 await until("the dropped Mac's typing arrives", () => c.text.toJSON() === "A new start, and more");
 assert.equal(back.closed.includes(4409), false);
 console.log("ok  a Mac back from a dropped line keeps its typing");
+
+// 6. Only a Mac with the team's key gets in.
+if (key) {
+  assert.equal((await fetch(`${web}/check?key=${encodeURIComponent(key)}`)).status, 204);
+  assert.equal((await fetch(`${web}/check`)).status, 401);
+  assert.equal((await fetch(`${web}/check?key=${encodeURIComponent(key)}x`)).status, 401);
+  const stranger = mac("room-three", "not-the-team-key");
+  await wait(1500);
+  assert.equal(stranger.provider.synced, false);
+  assert.equal(stranger.text.toJSON(), "");
+  stranger.leave();
+  console.log("ok  a Mac without the team's key is refused, and sees none of the page");
+} else {
+  assert.equal((await fetch(`${web}/check`)).status, 204);
+  console.log("ok  no team key set: the server on this Mac lets this Mac in");
+}
 
 c.leave();
 back.leave();

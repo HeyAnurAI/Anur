@@ -16,9 +16,32 @@ import { YServer } from "y-partyserver";
  *   their file, never from text an hour old.
  * - A Mac that comes back with a page from an earlier room is refused, and
  *   joins again as new.
+ *
+ * Who may join: only a Mac that sends the team's key, `LIVE_KEY`, a secret of
+ * the deployed server. With no key set, only the server on this Mac answers
+ * (`pnpm dev`), so one put online by mistake lets nobody in.
  */
 
-type Env = { Page: DurableObjectNamespace };
+type Env = { Page: DurableObjectNamespace; LIVE_KEY?: string };
+
+const LOCAL = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/** True when the two are the same; every byte is compared, so the time taken tells nothing. */
+function sameKey(given: string, key: string): boolean {
+  const a = new TextEncoder().encode(given);
+  const b = new TextEncoder().encode(key);
+  let differ = a.length ^ b.length;
+  for (let i = 0; i < b.length; i++) differ |= (a[i] ?? 0) ^ (b[i] ?? 0);
+  return differ === 0;
+}
+
+/** May whoever sent this request use the server? */
+function mayJoin(request: Request, env: Env): boolean {
+  const url = new URL(request.url);
+  const key = env.LIVE_KEY?.trim();
+  if (!key) return LOCAL.has(url.hostname);
+  return sameKey(url.searchParams.get("key") ?? "", key);
+}
 
 /** Sent as the close code when a Mac's page is from an earlier room; the app reads it (`editor/live/session.ts`). */
 const STALE = 4409;
@@ -96,8 +119,19 @@ export class Page extends YServer<Env> {
   }
 }
 
+const refused = () => new Response("This server needs your team's link.", { status: 401 });
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    return (await routePartykitRequest(request, env)) ?? new Response("Not found", { status: 404 });
+    // Anur asks here whether a team link works, before any page uses it.
+    if (new URL(request.url).pathname === "/check")
+      return mayJoin(request, env) ? new Response(null, { status: 204 }) : refused();
+    const gate = (req: Request) => (mayJoin(req, env) ? undefined : refused());
+    return (
+      (await routePartykitRequest(request, env, {
+        onBeforeConnect: gate,
+        onBeforeRequest: gate,
+      })) ?? new Response("Not found", { status: 404 })
+    );
   },
 };

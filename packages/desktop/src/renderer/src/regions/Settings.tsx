@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { TOUR_NEEDS_MAP } from "../layout/tour.ts";
-import type { AgentRow, FolderState, UpdateState } from "../../../shared/ipc-contract.ts";
+import type { AgentRow, FolderState, Response, UpdateState } from "../../../shared/ipc-contract.ts";
 import type { AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
@@ -238,6 +238,58 @@ function SessionsRow() {
 }
 
 /** Which app opens .md files from Finder, with a button to make it Anur. */
+/**
+ * Live typing (docs/live-typing.md): the team's link, pasted once. The row
+ * shows the server it names and whether that server takes it, never the key.
+ */
+function LiveRow() {
+  const [s, setS] = useState<Response<"live:status"> | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  useEffect(() => {
+    void anur.call("live:status", {}).then(setS);
+  }, []);
+  const about = "Teammates with the same doc open see each other's typing as it happens.";
+  const detail = invalid
+    ? "That isn't a team link. Ask a teammate for the one in their Settings."
+    : !s
+      ? "Checking…"
+      : s.state === "on"
+        ? `On, for each doc you open from now. ${about}`
+        : s.state === "refused"
+          ? `${s.host ?? "The server"} didn't take this link. Ask your team for the current one.`
+          : s.state === "unreachable"
+            ? `No answer from ${s.host ?? "the server"}. Live typing starts when it's back.`
+            : `${about} Paste your team's link to turn it on.`;
+  return (
+    <Row title="Live typing" detail={detail}>
+      <input
+        autoComplete="off"
+        spellCheck={false}
+        key={s?.host ?? ""}
+        className="settings-input"
+        aria-label="Your team's link for live typing"
+        placeholder="Your team's link"
+        defaultValue={s?.host ?? ""}
+        maxLength={400}
+        onBlur={(e) => {
+          const link = e.currentTarget.value.trim();
+          if (link === (s?.host ?? "")) {
+            setInvalid(false);
+            return;
+          }
+          void anur.call("live:link", { link }).then((r) => {
+            setInvalid(r.invalid);
+            setS({ host: r.host, state: r.state });
+          });
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+      />
+    </Row>
+  );
+}
+
 function OpenerRow() {
   const [s, setS] = useState<{ can: boolean; isAnur: boolean; current: string | null } | null>(
     null,
@@ -780,6 +832,7 @@ export function Settings({
                 }}
               />
             </Row>
+            <LiveRow />
             <UpdateRows />
             <Row
               title="Share usage data"

@@ -11,6 +11,8 @@ import { USAGE_EVENT_NAMES } from "@anur/services/usage-events";
 import { AGENT_IDS } from "./agents.ts";
 
 const AgentIdSchema = z.enum(AGENT_IDS);
+/** Live typing's link to the team's server: none, working, refused by the server, or no answer. */
+const LiveStateSchema = z.enum(["off", "on", "refused", "unreachable"]);
 
 /** An agent in Settings → Agents: switched on or not, and whether it can run here. */
 export const AgentRow = z.object({
@@ -606,15 +608,31 @@ export const ipcContract = {
   },
   /**
    * Live typing (docs/live-typing.md): where the live server is, which room
-   * on it is this doc's, and the name teammates see. `host` is null when live
-   * typing is off, and `room` when git doesn't share this doc with anyone.
+   * on it is this doc's, the team's key for it, and the name teammates see.
+   * `host` is null when live typing is off, and `room` when git doesn't share
+   * this doc with anyone.
    */
   "live:room": {
     request: z.object({ path: z.string().max(4096) }).strict(),
     response: z.object({
       host: z.string().nullable(),
+      key: z.string().nullable(),
       room: z.string().nullable(),
       name: z.string(),
+    }),
+  },
+  /** Settings → General → Live typing: the server the team's link names, and whether it takes the link. Never the key. */
+  "live:status": {
+    request: z.object({}).strict(),
+    response: z.object({ host: z.string().nullable(), state: LiveStateSchema }),
+  },
+  /** Save the team's link as pasted; empty turns live typing off. `invalid` when it isn't a link, and nothing changed. */
+  "live:link": {
+    request: z.object({ link: z.string().max(400) }).strict(),
+    response: z.object({
+      host: z.string().nullable(),
+      state: LiveStateSchema,
+      invalid: z.boolean(),
     }),
   },
   /** The doc as git last shared it with the team, to tell this Mac's own changes from a teammate's; null when it never did. */

@@ -14,6 +14,9 @@ fi
 
 demo="${ANUR_LIVE_DEMO:-$HOME/Library/Caches/anur-live-demo}"
 port=8792
+# A key set for the server on this Mac (.dev.vars) goes into both copies' link.
+key="$(sed -n 's/^LIVE_KEY=//p' "$here/.dev.vars" 2>/dev/null | head -1)"
+link="127.0.0.1:$port${key:+#$key}"
 mkdir -p "$demo"
 
 if [ ! -d "$demo/origin.git" ]; then
@@ -49,7 +52,7 @@ for mac in mac-one mac-two; do
   # The first-run tour would cover the page.
   [ -f "$demo/profile-$mac/tour.json" ] || printf '{"seen":true}' >"$demo/profile-$mac/tour.json"
   open -n -a "$app" \
-    --env "ANUR_LIVE_URL=127.0.0.1:$port" --env "ANUR_PROFILE=$demo/profile-$mac" \
+    --env "ANUR_LIVE_URL=$link" --env "ANUR_PROFILE=$demo/profile-$mac" \
     "$demo/$mac/Launch.md"
 done
 

@@ -2,14 +2,22 @@
 
 Engineering decisions made while building Anur, newest first, each with why. The product design lives outside this repo; this file keeps what a session working in the code needs to know without it. When a decision changes, edit its entry and say when.
 
+## Live typing: a team's key lets a Mac into the live server (2026-12-07)
+
+- **Rule:** the deployed live server lets in only a request that carries the team's key, a secret of the server; with none set it answers only on the Mac it runs on. Each person pastes the team's link, `host#key`, once in Settings → General → Live typing (`docs/live-typing.md`).
+- **Why one key for a team, not each person's sign-in:** the desktop app has no account to sign in to yet, and a team that shares a private repo already shares its docs. One key keeps strangers out of the server, which is what running it online needs. A person's own sign-in comes with accounts.
+- **Why the key rides in the socket's address:** it is the way `partyserver` checks a connection before it opens (`onBeforeConnect`), and a secure socket's address is sent encrypted.
+- **Why main, not the page's rules, limits where the page connects:** the page's rules are fixed when the app is built and can't name a server each team sets. They allow secure sockets, and main stops every one that isn't to the linked server.
+- **Still not decided:** hiding the text from the server as the design asks, and what git does with a doc while it is live.
+
 ## Live typing: Yjs through a live server, the file still the truth (2026-12-06)
 
-- **Rule:** teammates on the same doc share its text through Yjs and a live server, one room per doc (`docs/live-typing.md`). The server keeps the doc only while someone has it open; each Mac still saves its own Markdown file and git still carries and records it. Off unless `ANUR_LIVE_URL` is set; the first version runs the server on this Mac only.
+- **Rule:** teammates on the same doc share its text through Yjs and a live server, one room per doc (`docs/live-typing.md`). The server keeps the doc only while someone has it open; each Mac still saves its own Markdown file and git still carries and records it. Off until the team's link is saved in Settings (the entry above); `ANUR_LIVE_URL` names a server for one run.
 - **Why Yjs:** it is the standard shared-text library for CodeMirror, and the design's phase 3 names it.
 - **Why not `y-codemirror.next`'s own binding:** it puts a teammate's change on the undo stack unless the page's history is replaced by Yjs's, and the page has one history that the map shares (`editor/map-history.ts`). `editor/live/binding.ts` is 50 lines: a teammate's change is tagged `outside.live` and kept off the undo stack, as every change from outside this Mac already is.
 - **Why a Cloudflare Durable Object** (`packages/live`): one small server per doc with nothing to run between uses, and `wrangler dev` runs the same code on a Mac. `y-partyserver` gives the Yjs server and the client.
 - **Why the room is emptied when everyone leaves:** a room that kept its text would hand an old doc to the next person, and saving it would take back what git had brought in since. Starting each room from a file keeps git the only long-term store.
-- **Not yet decided:** who may join a room (sign-in), hiding the text from the server as the design asks, and what git does with a doc while it is live. Until the first two are, the server runs on this Mac only.
+- **Not yet decided:** hiding the text from the server as the design asks, and what git does with a doc while it is live. Who may join is the entry above.
 
 ## Search by meaning: bge-small, an index per Mac (2026-12-05)
 

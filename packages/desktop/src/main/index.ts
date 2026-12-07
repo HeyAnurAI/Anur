@@ -119,6 +119,7 @@ import { HomeVersions } from "./folder/home-versions.ts";
 import { sectionCommits } from "./folder/git-history.ts";
 import { tidyGone } from "./folder/orphans.ts";
 import { liveRoom, sharedText } from "./folder/live-room.ts";
+import { allowsSecureSocket, liveState, parseLiveLink, type LiveLink } from "./live-link.ts";
 import { notePerson, peopleIn, personName, setPerson } from "./folder/people.ts";
 import { Plugins } from "./plugins/plugins.ts";
 import { inICloud, onSyncedHome } from "./folder/icloud.ts";
@@ -519,6 +520,15 @@ let taskHooks: TaskHooks | null = null;
 const openerOffer = () => new OpenerOffer(app.getPath("userData"));
 
 /** The front window, and the folder it shows. */
+/**
+ * Where live typing goes: the team's link from Settings. ANUR_LIVE_URL names
+ * another server for one run, as the one on this Mac (docs/live-typing.md).
+ */
+function liveLink(): LiveLink | null {
+  const forRun = process.env.ANUR_LIVE_URL?.trim();
+  return forRun ? parseLiveLink(forRun) : appSettings.get().live;
+}
+
 function front() {
   const win = BrowserWindow.getFocusedWindow() ?? [...windows.values()][0] ?? null;
   const folder = win ? folders.current(win.webContents.id) : null;
@@ -1381,11 +1391,22 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "live:room": async ({ path: doc }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const name = await personName(folder?.path ?? homedir(), appSettings.get().name);
-    const host = process.env.ANUR_LIVE_URL?.trim() || null;
-    if (!host || !folder || folder.mode !== "writable" || !folder.docs.includes(doc)) {
-      return { host: null, room: null, name };
+    const live = liveLink();
+    if (!live || !folder || folder.mode !== "writable" || !folder.docs.includes(doc)) {
+      return { host: null, key: null, room: null, name };
     }
-    return { host, room: await liveRoom(folder.path, doc), name };
+    return { host: live.host, key: live.key, room: await liveRoom(folder.path, doc), name };
+  },
+  "live:status": async () => {
+    const live = appSettings.get().live;
+    return { host: live?.host ?? null, state: await liveState(live) };
+  },
+  "live:link": async ({ link }) => {
+    const live = link.trim() === "" ? null : parseLiveLink(link);
+    const invalid = link.trim() !== "" && live === null;
+    if (!invalid) await appSettings.set({ live });
+    const now = appSettings.get().live;
+    return { host: now?.host ?? null, state: await liveState(now), invalid };
   },
   "live:shared": async ({ path: doc }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -3756,6 +3777,15 @@ void app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => {
     callback(false);
   });
+  // A page's only secure socket is to the team's live server (docs/live-typing.md).
+  session.defaultSession.webRequest.onBeforeRequest(
+    { urls: ["wss://*/*"] },
+    (details, callback) => {
+      const cancel = !allowsSecureSocket(details.url, liveLink());
+      if (cancel) logLine("warn", "live", `stopped a socket to ${new URL(details.url).host}`);
+      callback({ cancel });
+    },
+  );
   plugins = new Plugins({
     dir: path.join(app.getPath("userData"), "plugins"),
     openFolders: () =>

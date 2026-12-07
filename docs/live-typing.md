@@ -1,6 +1,6 @@
 # Live typing
 
-Teammates with the same doc open see each other's letters and cursors as they are typed, as in Google Docs. Git still carries the doc to everyone who doesn't have it open, and still keeps its history. This is the first version: it runs against a live server on this Mac and is off unless `ANUR_LIVE_URL` is set.
+Teammates with the same doc open see each other's letters and cursors as they are typed, as in Google Docs. Git still carries the doc to everyone who doesn't have it open, and still keeps its history. It is off until the team's link is saved in Settings → General → Live typing; `ANUR_LIVE_URL` names a server for one run, as the one on this Mac.
 
 ## How it fits with the file and with git
 
@@ -21,19 +21,39 @@ A page that joins a room already in use is brought level with it first (`join.ts
 
 A dropped line needs none of this: the page keeps its shared text, goes on taking typing, and the two merge when the line is back.
 
+## Who may join
+
+- **The team's key.** The deployed server holds one secret, `LIVE_KEY`, and lets in only a request that carries it. The check runs before a socket opens (`mayJoin` in `packages/live/src/index.ts`), so a stranger never reaches a room. With no key set, only the server on this Mac answers: one put online by mistake lets nobody in.
+- **The team's link** is the server's address and the key in one line, `host#key` (`main/live-link.ts`). Each person pastes it once in Settings → General → Live typing. The row shows the server's address and whether the server takes the link (it asks the server's `/check`), never the key. The link is saved with the app's other settings.
+- **The page reaches that server and no other.** The page's rules allow secure sockets, because they can't name a server each team sets; main stops any secure socket that isn't to the linked server (`allowsSecureSocket`).
+- **A room's name is no key.** It only keeps the repo's and the doc's names from the server.
+
 ## Running it
 
 ```bash
 pnpm --filter @anur/live dev            # the live server, on 127.0.0.1:8792
 ANUR_LIVE_URL=127.0.0.1:8792 pnpm dev   # the app, with live typing on
-pnpm --filter @anur/live check:server   # the server's three rules, against the running server
+pnpm --filter @anur/live check:server   # the server's rules, against the running server
 ```
+
+A server on this Mac asks for a key too when `packages/live/.dev.vars` holds `LIVE_KEY=<key>`; `ANUR_LIVE_KEY=<key> pnpm --filter @anur/live check:server` then checks that a Mac without it is refused.
+
+Putting the server online, on a Cloudflare account (the free plan runs it):
+
+```bash
+cd packages/live
+pnpm exec wrangler login                  # once, in the browser
+pnpm run deploy                           # prints the server's address, <name>.<account>.workers.dev (`pnpm deploy` is a different, built-in command)
+pnpm exec wrangler secret put LIVE_KEY    # the team's key: 16 or more of A-Z a-z 0-9 _ -, as `openssl rand -hex 24` makes
+```
+
+The team's link is then `<address>#<key>`. Send it to teammates as any secret is sent, never in the repo.
 
 To see it on one Mac, `pnpm --filter @anur/desktop package`, then `pnpm --filter @anur/live demo`: it starts the server and opens two copies of Anur Dev, each on its own clone of one small repo, as two teammates' Macs would be. Each copy gets its own profile through `ANUR_PROFILE=<dir>`, which Anur Dev reads and the released app does not.
 
 ## Not built yet
 
-- **Who may join.** The server lets in anyone who knows a room's name. It must check the person's sign-in before it runs anywhere but this Mac, so there is no deploy script.
+- **Each person's own sign-in.** A team shares one key. Taking a person off the team means a new key on the server and a new link for everyone else.
 - **The server can read the text.** The design asks for a relay that can't (Design - Sync and Collaboration, phase 3). This server holds the doc's text in memory while it is open.
 - **Git while a doc is live.** Every Mac on a doc saves the same text, and the Git plugin waits for a pause, so they commit the same text and git merges it cleanly. Not yet handled: someone quits, or a teammate without the doc open pushes, while others are mid-sentence. Their next sync can then show the conflict bar on lines typed since; "Keep all mine" is the live text. And a change git brings in is folded into the page by each Mac that pulls it: two Macs pulling it within the same second would both add it.
 - **The map.** Its edits to the Markdown go through the page's editor, so they are shared; a box's place and marks kept outside the Markdown are not live.

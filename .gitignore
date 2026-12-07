@@ -11,3 +11,4 @@ packages/desktop/src/renderer/public/excalidraw/
 packages/desktop/build/meaning/
 # The live server's local runtime: its build and its state (packages/live).
 .wrangler/
+.dev.vars

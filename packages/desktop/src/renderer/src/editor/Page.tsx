@@ -920,6 +920,7 @@ export function Page({
         // Live typing: from here teammates on this doc see each letter as it is typed.
         leaveLive = goLive({
           host: room.host,
+          key: room.key,
           room: room.room,
           name: room.name,
           page: {
