@@ -16,6 +16,7 @@ import {
 import { createPortal } from "react-dom";
 import { StylePanel } from "./StylePanel.tsx";
 import { BoxPicture, PictureFull } from "./BoxPicture.tsx";
+import { newDrawing, openDrawing } from "../editor/drawings/new-drawing.ts";
 import { pictureEmbed } from "../layout/box-picture.ts";
 import { toBase64 } from "../editor/images/image-widget.ts";
 import { tintsOf, tintStyle } from "../layout/box-tint.ts";
@@ -236,6 +237,7 @@ export function MapView({
   boxMenuExtras,
   find = null,
   copyLinks = true,
+  drawings = true,
   show = null,
 }: {
   docPath: string;
@@ -293,6 +295,8 @@ export function MapView({
   } | null;
   /** Whether a box's menu offers Copy link: a wiki link means nothing outside the folder. */
   copyLinks?: boolean;
+  /** Whether a box's menu offers Add sketch: the web keeps no drawing files. */
+  drawings?: boolean;
   /** Asked for from outside, as by a bookmark: this box is brought into view. */
   show?: { index: number; n: number } | null;
 }) {
@@ -890,8 +894,32 @@ export function MapView({
     addToSection(at, embeds.join("\n"), "input.image");
     track("map.edited", { action: "picture" });
   };
+  /**
+   * Add sketch on a box: a blank drawing named for it, embedded in its text so it
+   * shows in the box, and opened beside to draw on, as / → Drawing does on the page.
+   */
+  const sketchBox = async (index: number) => {
+    const name = tree.sections[index]?.path.at(-1);
+    if (!writable || index <= 0 || !name) return;
+    const r = await newDrawing(docPath, name);
+    if ("reason" in r) {
+      setNote(r.reason);
+      return;
+    }
+    const at = boxOnPage(index);
+    if (!at) return;
+    noteAction("Add sketch");
+    addToSection(at, r.embed, "input.drawing");
+    track("map.edited", { action: "sketch" });
+    openDrawing(r.path);
+  };
   /** A picture opened full size from its box, over the map. */
-  const [bigPicture, setBigPicture] = useState<{ targets: string[]; at: number } | null>(null);
+  const [bigPicture, setBigPicture] = useState<{
+    targets: string[];
+    at: number;
+    /** A diagram, already drawn: shown as it is. */
+    url?: string;
+  } | null>(null);
   /** The box a picture is dragged over, marked to take it. */
   const [dropOn, setDropOn] = useState<string | null>(null);
   /**
@@ -2525,6 +2553,7 @@ export function MapView({
               key: "Alt+CmdOrCtrl+K",
             },
             ...(b.webLinks ? [{ id: "unlink", label: "Remove link" }] : []),
+            ...(drawings && !title ? [{ id: "sketch", label: "Add sketch" }] : []),
             { id: "under", label: "Add under", key: "Tab" },
             ...(title ? [] : [{ id: "beside", label: "Add beside", key: "Enter" }]),
             { separator: true as const },
@@ -2588,6 +2617,7 @@ export function MapView({
       else if (picked === "describe") showCard(b.index);
       else if (picked === "link") askLink(b.index);
       else if (picked === "unlink") dropLink(b.index);
+      else if (picked === "sketch") void sketchBox(b.index);
       else if (picked === "under" || picked === "beside")
         addFrom(picked === "under" ? "Tab" : "Enter", b.index);
       else if (picked === "copy-link") {
@@ -3827,7 +3857,7 @@ export function MapView({
               aria-pressed={b.index === selected && !unpicked}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.picture ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -4696,14 +4726,25 @@ export function MapView({
                   </button>
                 ) : null}
               </div>
-              {b.picture ? (
+              {b.visual ? (
                 <BoxPicture
-                  target={b.picture}
-                  more={(b.pictures?.length ?? 1) - 1}
+                  visual={b.visual}
+                  more={(b.visuals?.length ?? 1) - 1}
                   from={docPath}
                   picked={b.index === selected && !unpicked}
-                  onOpen={() => {
-                    setBigPicture({ targets: b.pictures ?? [b.picture ?? ""], at: 0 });
+                  onOpen={(drawn) => {
+                    const v = b.visual;
+                    // A drawing opens to draw on; a diagram full size; an image with the box's others.
+                    if (v?.kind === "drawing") {
+                      if (drawn.path) openDrawing(drawn.path);
+                    } else if (v?.kind === "diagram") {
+                      if (drawn.url) setBigPicture({ targets: ["Diagram"], at: 0, url: drawn.url });
+                    } else if (v) {
+                      const images = (b.visuals ?? []).flatMap((x) =>
+                        x.kind === "image" ? [x.target] : [],
+                      );
+                      setBigPicture({ targets: images, at: 0 });
+                    }
                   }}
                 />
               ) : null}
@@ -5166,6 +5207,7 @@ export function MapView({
           targets={bigPicture.targets}
           at={bigPicture.at}
           from={docPath}
+          {...(bigPicture.url ? { url: bigPicture.url } : {})}
           onMove={(at) => {
             setBigPicture({ ...bigPicture, at });
           }}
