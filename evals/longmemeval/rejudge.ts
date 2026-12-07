@@ -1,11 +1,11 @@
 /**
  * Grades a run's answers again with the same judge, to see how far a grade moves.
  *
- *   node evals/longmemeval/rejudge.ts <run.jsonl> <way> [ids.json]
+ *   node evals/longmemeval/rejudge.ts <run.jsonl> <way> [ids.json|-] [grades, default 3] [labels-out.json]
  */
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { connect } from "./agent.ts";
-import { checkPrompt, isYes } from "./judge.ts";
+import { checkPrompt, GRADES, majority } from "./judge.ts";
 
 type Answer = {
   kind: string;
@@ -18,9 +18,13 @@ type Answer = {
   label: boolean;
 };
 
-const [file, way, idsFile] = process.argv.slice(2);
+const [file, way, idsFile, gradesArg, out] = process.argv.slice(2);
+const grades = Number(gradesArg ?? GRADES);
 if (!file || !way) throw new Error("Give <run.jsonl> <way> [ids.json].");
-const ids = idsFile ? new Set(JSON.parse(await readFile(idsFile, "utf8")) as string[]) : null;
+const ids =
+  idsFile && idsFile !== "-"
+    ? new Set(JSON.parse(await readFile(idsFile, "utf8")) as string[])
+    : null;
 const rows = (await readFile(file, "utf8"))
   .split("\n")
   .filter(Boolean)
@@ -29,13 +33,13 @@ const rows = (await readFile(file, "utf8"))
 
 const judge = await connect("sonnet", /^$/);
 let flips = 0;
+const labels: Record<string, boolean> = {};
 let right = 0;
 await Promise.all(
   Array.from({ length: 4 }, async (_, w) => {
     for (let i = w; i < rows.length; i += 4) {
       const r = rows[i];
       if (!r) continue;
-      const chat = await judge.session(null, []);
       const prompt = checkPrompt(
         r.type,
         r.question,
@@ -43,9 +47,16 @@ await Promise.all(
         r.hypothesis,
         r.id.endsWith("_abs"),
       );
-      const { reply } = await chat.ask(prompt);
-      await chat.end();
-      const label = isYes(reply);
+      const replies = await Promise.all(
+        Array.from({ length: grades }, async () => {
+          const chat = await judge.session(null, []);
+          const { reply } = await chat.ask(prompt);
+          await chat.end();
+          return reply;
+        }),
+      );
+      const label = majority(replies);
+      labels[r.id] = label;
       if (label) right++;
       if (label !== r.label) {
         flips++;
@@ -57,4 +68,5 @@ await Promise.all(
 process.stdout.write(
   `${way}: ${String(right)}/${String(rows.length)} on regrade, ${String(flips)} flips\n`,
 );
+if (out) await writeFile(out, JSON.stringify(labels));
 judge.close();

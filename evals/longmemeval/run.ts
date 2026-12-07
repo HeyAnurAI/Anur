@@ -47,7 +47,7 @@ import {
   sample,
   type Instance,
 } from "./data.ts";
-import { checkPrompt, isYes } from "./judge.ts";
+import { checkPrompt, GRADES, majority } from "./judge.ts";
 import { RUN, ingest, memoriesFor, paperPrompt, publishedPrompt, visible } from "./mem0.ts";
 import {
   MODEL_ID,
@@ -304,21 +304,24 @@ async function ask(q: Instance, way: Way): Promise<Omit<Result, "label" | "check
 }
 
 async function check(q: Instance, hypothesis: string): Promise<{ label: boolean; check: string }> {
-  const chat = await judge.session(null, []);
-  try {
-    const r = await chat.ask(
-      checkPrompt(
-        q.question_type,
-        q.question,
-        String(q.answer),
-        hypothesis,
-        q.question_id.endsWith("_abs"),
-      ),
-    );
-    return { label: isYes(r.reply), check: r.reply };
-  } finally {
-    await chat.end();
-  }
+  const prompt = checkPrompt(
+    q.question_type,
+    q.question,
+    String(q.answer),
+    hypothesis,
+    q.question_id.endsWith("_abs"),
+  );
+  const replies = await Promise.all(
+    Array.from({ length: GRADES }, async () => {
+      const chat = await judge.session(null, []);
+      try {
+        return (await chat.ask(prompt)).reply;
+      } finally {
+        await chat.end();
+      }
+    }),
+  );
+  return { label: majority(replies), check: replies.join(" | ") };
 }
 
 /** Claude Code's answer when the plan's usage limit is reached, as a reply or an error. */
@@ -438,6 +441,7 @@ await writeFile(
         model: agent.modelName(),
         judge: judge.modelName(),
         judgePrompts: "src/evaluation/evaluate_qa.py, word for word; the paper's judge is GPT-4o",
+        judgeGrades: `${String(GRADES)} an answer, the majority counts`,
         answerPrompt: "full-context: src/generation full-history, json, direct reading",
         ids: picked.map((q) => q.question_id),
         perType: args.ids ? null : Number(args["per-type"]),
