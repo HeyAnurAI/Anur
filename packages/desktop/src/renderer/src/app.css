@@ -9735,21 +9735,21 @@ body.resizing-rows * {
 
 /* A box's color (36.3), as Excalidraw colors a shape: its lightest backgrounds as
    fills, and a stronger shade of each for the branch's lines and the box's border.
-   Dark mode takes each fill as Excalidraw's dark theme draws it (the light color
-   inverted at 93% and turned 180°, so the hue holds), and softens the lines. */
+   In dark mode each fill is its line's shade mixed into the dark sheet, so the
+   hue stays clear rather than turning muddy as a plain inversion does. */
 :root {
-  --tint-red: light-dark(#ffe3e3, #382020);
-  --tint-red-line: light-dark(#ff8787, color-mix(in oklab, #ff8787 70%, #1b1916));
-  --tint-orange: light-dark(#ffe8cc, #342109);
-  --tint-orange-line: light-dark(#ffa94d, color-mix(in oklab, #ffa94d 70%, #1b1916));
-  --tint-yellow: light-dark(#fff3bf, #291e00);
-  --tint-yellow-line: light-dark(#fcc419, color-mix(in oklab, #fcc419 70%, #1b1916));
-  --tint-green: light-dark(#d3f9d8, #08290d);
-  --tint-green-line: light-dark(#69db7c, color-mix(in oklab, #69db7c 70%, #1b1916));
-  --tint-blue: light-dark(#d0ebff, #132a3c);
-  --tint-blue-line: light-dark(#4dabf7, color-mix(in oklab, #4dabf7 70%, #1b1916));
-  --tint-purple: light-dark(#e5dbff, #312948);
-  --tint-purple-line: light-dark(#9775fa, color-mix(in oklab, #9775fa 70%, #1b1916));
+  --tint-red: light-dark(#ffe3e3, color-mix(in oklab, #ff8787 28%, #1b1916));
+  --tint-red-line: light-dark(#ff8787, color-mix(in oklab, #ff8787 85%, #1b1916));
+  --tint-orange: light-dark(#ffe8cc, color-mix(in oklab, #ffa94d 28%, #1b1916));
+  --tint-orange-line: light-dark(#ffa94d, color-mix(in oklab, #ffa94d 85%, #1b1916));
+  --tint-yellow: light-dark(#fff3bf, color-mix(in oklab, #fcc419 28%, #1b1916));
+  --tint-yellow-line: light-dark(#fcc419, color-mix(in oklab, #fcc419 85%, #1b1916));
+  --tint-green: light-dark(#d3f9d8, color-mix(in oklab, #69db7c 28%, #1b1916));
+  --tint-green-line: light-dark(#69db7c, color-mix(in oklab, #69db7c 85%, #1b1916));
+  --tint-blue: light-dark(#d0ebff, color-mix(in oklab, #4dabf7 28%, #1b1916));
+  --tint-blue-line: light-dark(#4dabf7, color-mix(in oklab, #4dabf7 85%, #1b1916));
+  --tint-purple: light-dark(#e5dbff, color-mix(in oklab, #9775fa 28%, #1b1916));
+  --tint-purple-line: light-dark(#9775fa, color-mix(in oklab, #9775fa 85%, #1b1916));
 }
 
 .map-box.tinted,
@@ -9884,8 +9884,9 @@ body.resizing-rows * {
   vertical-align: middle;
 }
 
-/* A line of text on a colored branch: its underline, the line run on under its
-   words, takes the branch's color too; a task's status keeps its own. */
-.map .map-box.textual.tinted:not([class*="status-"]) {
+/* A line of text or a task on a colored branch: its underline, the line run on
+   under its words, takes the branch's color too; a task's status shows in its icon. */
+.map .map-box.textual.tinted,
+.map .map-box.textual.tinted[class*="status-"] {
   border-bottom: 1.6px solid var(--tint-line);
 }
