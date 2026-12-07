@@ -3839,7 +3839,7 @@ export function MapView({
                 ...((runOffer.length > 0 && renaming === b.index) ||
                 toolsAt(b) ||
                 boxMenu?.index === b.index
-                  ? { zIndex: 30 }
+                  ? { zIndex: "var(--z-map-controls)" }
                   : {}),
               }}
               onPointerDown={(e) => {

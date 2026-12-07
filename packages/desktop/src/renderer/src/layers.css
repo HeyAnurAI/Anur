@@ -1,0 +1,64 @@
+/*
+ * Every stacking layer in Anur, lowest first, in one place (decided 2026-12-06).
+ * A z-index anywhere else names one of these, never a number: layers.test.ts
+ * fails the build on a raw one. Something new that floats takes the layer it
+ * belongs to, or a new one here, placed by what it must sit above and below.
+ *
+ * The map's layers stack inside the map; the app's stack across the window.
+ */
+:root {
+  /* On the map, lowest first. */
+  /* A hovered box, its fold circle, the keys bar, a mark in conflict. */
+  --z-map-hover: 2;
+  /* A drop's landing mark, lines lifted with a drag, the pen's catch, the ask hint;
+     the hover card, which a box's controls and pickers sit above. */
+  --z-map-under: 3;
+  --z-map-card: 3;
+  /* The selection box, a box being dragged or named, the legend. */
+  --z-map-moving: 4;
+  /* A carried box's copy, a box's link list, a drawing's note, a line's card. */
+  --z-map-carried: 5;
+  /* A line's tip. */
+  --z-map-tip: 6;
+  /* A box's own controls: its menu, a task's Execute · Done, an open command list. */
+  --z-map-controls: 30;
+  /* A box's pickers and cards it opened, and Present's bar and card. */
+  --z-map-popover: 40;
+  /* A box whose links are open, kept above its neighbours while hovered. */
+  --z-map-popover-open: 60;
+  /* A presented map, over the whole window where full screen is refused. */
+  --z-map-presenting: 1000;
+
+  /* Across the window, lowest first. */
+  /* A resize handle, a tab being dragged, a sticky foot or head in a list. */
+  --z-raised: 2;
+  /* Sticky heads in the panels. */
+  --z-sticky: 3;
+  --z-sticky-head: 4;
+  --z-sticky-tabs: 5;
+  /* A button's name on hover. */
+  --z-tooltip: 10;
+  /* Toasts, "Copied", corner cards, small menus in a panel. */
+  --z-toast: 20;
+  /* The edge a side panel peeks from, and the peeking panel over the page. */
+  --z-peek-edge: 29;
+  --z-panel: 30;
+  /* The ribbon and rails, over a peeking panel. */
+  --z-rail: 31;
+  /* Menus and panels over the page. */
+  --z-menu: 40;
+  /* An overlay over the center. */
+  --z-overlay: 45;
+  /* A notice across the page. */
+  --z-notice: 50;
+  /* Menus over menus: Open From, the web's right-click menu. */
+  --z-menu-top: 60;
+  /* A dialog's scrim. */
+  --z-scrim: 80;
+  /* The command palette. */
+  --z-palette: 100;
+  /* The first-run tour. */
+  --z-tour: 200;
+  /* A picture full size, over everything. */
+  --z-fullscreen: 2000;
+}
