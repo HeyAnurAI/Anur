@@ -15,6 +15,9 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { StylePanel } from "./StylePanel.tsx";
+import { BoxPicture } from "./BoxPicture.tsx";
+import { pictureEmbed } from "../layout/box-picture.ts";
+import { toBase64 } from "../editor/images/image-widget.ts";
 import { tintsOf, tintStyle } from "../layout/box-tint.ts";
 import { frameOf, presentSteps, presentText, type PresentLine } from "../layout/present.ts";
 import {
@@ -835,23 +838,51 @@ export function MapView({
         changes: { from: at.link.from, to: at.link.to, insert: md },
         userEvent: "input.link",
       });
-    else {
-      const end = at.node.ownRange.to;
-      const doc = at.main.state.doc;
-      // A bullet, or the doc's last section, as a reply is added.
-      if (at.node.level > DEEPEST_HEADING || end >= doc.length) {
-        appendToSection(at.main, at.node, md);
-        return;
-      }
-      // Its own paragraph, with a blank line before the next heading.
-      const before = doc.sliceString(Math.max(0, end - 2), end);
-      const lead = before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
-      at.main.dispatch({
-        changes: { from: end, insert: `${lead}${md}\n\n` },
-        userEvent: "input.link",
-      });
-    }
+    else addToSection(at, md, "input.link");
   };
+  /** A line of its own at the end of a section's own text: a link, or a picture's embed. */
+  const addToSection = (
+    at: NonNullable<ReturnType<typeof boxOnPage>>,
+    md: string,
+    userEvent: string,
+  ) => {
+    const end = at.node.ownRange.to;
+    const doc = at.main.state.doc;
+    // A bullet, or the doc's last section, as a reply is added.
+    if (at.node.level > DEEPEST_HEADING || end >= doc.length) {
+      appendToSection(at.main, at.node, md);
+      return;
+    }
+    // Its own paragraph, with a blank line before the next heading.
+    const before = doc.sliceString(Math.max(0, end - 2), end);
+    const lead = before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+    at.main.dispatch({ changes: { from: end, insert: `${lead}${md}\n\n` }, userEvent });
+  };
+  /**
+   * Pictures dropped or pasted on a box (36.4): each kept where Obsidian keeps
+   * attachments, then embedded in the box's text, so the first shows in the box.
+   */
+  const putPictures = async (
+    index: number,
+    files: { name: string; type: string; data: string }[],
+  ) => {
+    if (!writable || index <= 0) return;
+    const embeds: string[] = [];
+    for (const f of files) {
+      const r = await anur.call("image:save", { from: docPath, ...f });
+      if (r.kind === "saved") embeds.push(pictureEmbed(r.name));
+      else setNote(r.reason);
+    }
+    const at = boxOnPage(index);
+    if (!at || !embeds.length) return;
+    noteAction(embeds.length === 1 ? "Add picture" : "Add pictures");
+    addToSection(at, embeds.join("\n"), "input.image");
+    track("map.edited", { action: "picture" });
+  };
+  /** A picture opened full size from its box, over the map. */
+  const [bigPicture, setBigPicture] = useState<{ url: string; name: string } | null>(null);
+  /** The box a picture is dragged over, marked to take it. */
+  const [dropOn, setDropOn] = useState<string | null>(null);
   /** Remove link: the box's link leaves its text, with the line it had. */
   const dropLink = (index: number) => {
     setLinkAsk(null);
@@ -2427,9 +2458,16 @@ export function MapView({
       else setCutId(null);
       return;
     }
-    void anur.call("clipboard:read-text", {}).then(({ text }) => {
-      const why = asOneStep(page(), () => onPasteBranch(at, text));
-      if (why) setNote(why);
+    // A copied picture goes in the box (36.4); otherwise text pastes as boxes under it.
+    void anur.call("clipboard:read-image", {}).then((img) => {
+      if (img.kind === "image" && at > 0) {
+        void putPictures(at, [{ name: "", type: img.type, data: img.data }]);
+        return;
+      }
+      void anur.call("clipboard:read-text", {}).then(({ text }) => {
+        const why = asOneStep(page(), () => onPasteBranch(at, text));
+        if (why) setNote(why);
+      });
     });
   };
 
@@ -3722,7 +3760,7 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${b.picture ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -3756,6 +3794,27 @@ export function MapView({
               }}
               onDoubleClick={() => {
                 if (writable) setRenaming(b.index);
+              }}
+              // Pictures dropped on a box go in it (36.4).
+              onDragOver={(e) => {
+                if (!writable || b.side === 0 || !e.dataTransfer.types.includes("Files")) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+                setDropOn(b.id);
+              }}
+              onDragLeave={() => {
+                setDropOn((d) => (d === b.id ? null : d));
+              }}
+              onDrop={(e) => {
+                setDropOn(null);
+                const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
+                if (!writable || b.side === 0 || !files.length) return;
+                e.preventDefault();
+                e.stopPropagation();
+                onSelect(b.index);
+                void Promise.all(
+                  files.map(async (f) => ({ name: f.name, type: f.type, data: await toBase64(f) })),
+                ).then((all) => putPictures(b.index, all));
               }}
               onContextMenu={(e) => {
                 onItemMenu(e, b);
@@ -4549,6 +4608,16 @@ export function MapView({
                   </button>
                 ) : null}
               </div>
+              {b.picture ? (
+                <BoxPicture
+                  target={b.picture}
+                  from={docPath}
+                  picked={b.index === selected}
+                  onOpen={(url, name) => {
+                    setBigPicture({ url, name });
+                  }}
+                />
+              ) : null}
               {openLinks === b.id && b.outLinks ? (
                 <div
                   className={`map-linklist${linksUp ? " up" : ""}`}
@@ -5001,6 +5070,32 @@ export function MapView({
         ) : null}
         <span className="map-zoom quiet">{Math.round(v.z * 100)}%</span>
       </div>
+      {bigPicture
+        ? createPortal(
+            // A box's picture full size (36.4): a click or Escape closes it.
+            <div
+              className="map-picture-full"
+              role="dialog"
+              aria-label={bigPicture.name}
+              tabIndex={-1}
+              ref={(el) => el?.focus()}
+              onClick={() => {
+                setBigPicture(null);
+                host.current?.focus();
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                setBigPicture(null);
+                host.current?.focus();
+              }}
+            >
+              <img src={bigPicture.url} alt={bigPicture.name} />
+              <span>{bigPicture.name}</span>
+            </div>,
+            document.body,
+          )
+        : null}
       {linkAsk
         ? createPortal(
             <LinkDialog

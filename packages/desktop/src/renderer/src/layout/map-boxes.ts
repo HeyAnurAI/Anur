@@ -26,6 +26,7 @@ import { offsetsOf } from "./map-moves.ts";
 import { lineY } from "./map-lines.ts";
 import { sidesSeen, withNames } from "./map-sides.ts";
 import type { Marks } from "./marks.tsx";
+import { PICTURE, PICTURE_ROOM, pictureIn } from "./box-picture.ts";
 
 /** Who set an option aside, and when, for its fold's card (31.2): "Dropped by you, 3 Dec". */
 export function foldNote(
@@ -104,6 +105,8 @@ export type Box = {
   shifted?: boolean;
   /** A heading below the first level: text on its line, not a box. */
   textual?: boolean;
+  /** The first image its own text embeds (36.4): a thumbnail under its name. */
+  picture?: string;
   /** A section with something under it: folded or not, and how many sit right under it. */
   branch?: { folded: boolean; hidden: number };
   /** A heading's status and its owner (map marks). */
@@ -402,6 +405,9 @@ export function mapBoxes({
       (l) => ({ label: l.label, url: l.url }),
     );
     if (own && web.length > 0) own.webLinks = web;
+    // Its picture (36.4): the first image its own text embeds.
+    const picture = pictureIn(text().slice(s.headingRange?.to ?? s.ownRange.from, s.ownRange.to));
+    if (own && picture) own.picture = picture;
     if (own && outLinks.length > 0) {
       own.outLinks = outLinks;
       // Room for the badge beside the name.
@@ -891,6 +897,16 @@ export function mapBoxes({
           line: TEXT_LINE,
         };
       }
+      // A box with a picture (36.4) is as wide as its thumbnail and tall enough for it,
+      // and stays a box however deep it is.
+      if (i?.picture)
+        return {
+          ...n,
+          w: Math.max(n.w, PICTURE.w + 24),
+          h: n.h + PICTURE_ROOM,
+          // Its lines meet its name, not the middle of its picture.
+          line: -PICTURE_ROOM / 2,
+        };
       const level = i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 : 0;
       if (!i || level < 2) return n;
       i.textual = true;

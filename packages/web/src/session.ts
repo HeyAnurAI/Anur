@@ -250,6 +250,7 @@ export function createSession(
   let ink: InkStroke[] = saved?.ink ?? [];
   let marks: NonNullable<Saved["marks"]> = saved?.marks ?? {};
   let people: NonNullable<Saved["people"]> = saved?.people ?? [];
+  let pictures: Record<string, string> = saved?.pictures ?? {};
   let selectedId: string = TITLE_ID;
   /** Turns whose next words are their own paragraph: a new message began. */
   const broke = new Set<string>();
@@ -294,6 +295,7 @@ export function createSession(
             ink,
             marks,
             people,
+            pictures,
             threads: threads.map((t) => ({ ...t, items: t.items.slice(-ITEMS_MAX) })),
           };
     write(map, () => {
@@ -638,6 +640,7 @@ export function createSession(
     positions = {};
     ink = [];
     marks = {};
+    pictures = {};
     selectedId = TITLE_ID;
     show({
       text: null,
@@ -1113,6 +1116,26 @@ export function createSession(
         saveSoon();
       },
       people: () => people.map((p) => ({ handle: null, name: p.name, icon: p.icon })),
+      /** A picture the map's text embeds (36.4), by its name or path as written. */
+      picture: (target: string): string | null =>
+        pictures[target] ?? pictures[target.split("/").pop() ?? target] ?? null,
+      /** Keep a picture with the map, under a name of its own, as Obsidian names a pasted one. */
+      keepPicture(name: string, type: string, data: string): string {
+        const ext = type.split("/")[1]?.replace("jpeg", "jpg").replace("svg+xml", "svg") ?? "png";
+        const pad = (n: number) => String(n).padStart(2, "0");
+        const d = new Date();
+        const base = (
+          name.trim().replace(/[\\/:#|[\]^]/g, " ") ||
+          `Pasted image ${String(d.getFullYear())}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`
+        ).trim();
+        const dot = base.lastIndexOf(".");
+        const [stem, tail] = dot > 0 ? [base.slice(0, dot), base.slice(dot)] : [base, `.${ext}`];
+        let kept = `${stem}${tail}`;
+        for (let i = 1; pictures[kept]; i++) kept = `${stem} ${String(i)}${tail}`;
+        pictures = { ...pictures, [kept]: `data:${type};base64,${data}` };
+        saveSoon();
+        return kept;
+      },
       /** Someone added as an owner, or a new icon for them. */
       setPerson(name: string, icon: PersonIcon | null) {
         const had = people.find((p) => p.name === name);

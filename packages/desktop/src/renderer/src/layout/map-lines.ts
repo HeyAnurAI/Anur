@@ -2,6 +2,7 @@
  * Where the map's lines run, so a heading's underline, the line on to the
  * next box and a branch's fold circle all sit on one line.
  */
+import { PICTURE_ROOM } from "./box-picture.ts";
 
 /** How far out from its box a branch's fold circle sits: the first thing on its line. */
 export const FOLD_AT = 14;
@@ -11,7 +12,15 @@ export const FOLD_OUT = 34;
 const BEND_ROOM = 16;
 
 /** A shape a line can meet: its middle, its size, and whether it's a text heading. */
-export type Shape = { x: number; y: number; w: number; h: number; textual?: boolean };
+export type Shape = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  textual?: boolean;
+  /** A box with a picture under its name (36.4): its lines meet the name. */
+  picture?: string | undefined;
+};
 
 /** How thick a text heading's underline and the lines between boxes are, in app.css. */
 export const LINE_W = 1.1;
@@ -21,7 +30,8 @@ export const LINE_W = 1.1;
  * underline. The underline is the box's bottom border, drawn inside its
  * height, so its middle is half a line above the box's bottom edge.
  */
-export const lineY = (s: Shape) => (s.textual ? s.y + s.h / 2 - LINE_W / 2 : s.y);
+export const lineY = (s: Shape) =>
+  s.textual ? s.y + s.h / 2 - LINE_W / 2 : s.picture ? s.y - PICTURE_ROOM / 2 : s.y;
 
 /**
  * How high a sideways line is at x: the curve from (x1, y1) to (x2, y2) that
