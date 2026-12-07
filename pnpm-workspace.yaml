@@ -3,6 +3,8 @@ packages:
 allowBuilds:
   electron: true
   esbuild: true
+  # The live server's local runtime (packages/live): wrangler runs it for `pnpm dev`.
+  workerd: true
   # Windows installers only; Anur builds for macOS first.
   electron-winstaller: false
   # Its install script only fetches GPU builds; the Mac library ships in the package.

@@ -23,6 +23,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 - [`docs/threads.md`](docs/threads.md): how a person moves between threads and what a thread does on its own: you stay where you are, Start a new thread in a section's hover card starts one, Run never moves you; read it before changing the thread panel, how a thread starts, or what a Build does.
 - [`docs/thread-context.md`](docs/thread-context.md): what a thread's agent sees and must never see (`.anur/`, other threads' working copies), and how the hook holds it; read it before changing the bundle, the hook, working copies or MCP tools.
 - [`docs/anur-folder.md`](docs/anur-folder.md): spaces, homes and `.anur/`, which are three different things; what each file in `.anur/` is and whether it's committed. Read it before changing how folders open, what's committed, or what a plugin acts on. A `.anur/` never by itself means a space.
+- [`docs/live-typing.md`](docs/live-typing.md): how teammates on the same doc see each other's typing, how a page joins a room without the text doubling, and what isn't built yet; read it before changing the editor's save, the outside-change fold or `packages/live`.
 - [`docs/maps.md`](docs/maps.md): what the doc map and the system map draw, what each mark means, and what they leave out; read it before changing either map.
 - [`docs/what-anur-reads.md`](docs/what-anur-reads.md): every language, framework and file the engineering plugin reads, and what it doesn't yet; check it before calling a miss a bug.
 - Before changing what gets kept as a decision, read "What counts as a decision" in `docs/decisions.md`: a decision is what a person said should hold, or their correction of the agent; never a pick (the page holds it) or the agent's own assumption.
@@ -62,6 +63,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
   - `src/main/meaning`: the meaning process, a `utilityProcess` that embeds the docs and answers searches by meaning; the model never runs in main. What's cut, ranked and kept is in core's `meaning/`.
   - `src/preload`: `window.anur.call`, the page's only way out.
   - `src/renderer`: sandboxed, no Node or Electron; ESLint rejects those imports here.
+- `packages/live`: the live server for live typing, a Cloudflare Worker that `pnpm --filter @anur/live dev` runs on this Mac.
 - `packages/services`: Anur's backend services, shared by the Mac app and the web map: the AWS layer, the guest API and usage events. Each service keeps its model, request and response types beside it; see "Usage events" in `docs/patterns.md`.
 - A new package is split out only when something else consumes it.
 

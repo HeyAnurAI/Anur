@@ -118,6 +118,7 @@ import { lastSavedIn } from "./folder/versions.ts";
 import { HomeVersions } from "./folder/home-versions.ts";
 import { sectionCommits } from "./folder/git-history.ts";
 import { tidyGone } from "./folder/orphans.ts";
+import { liveRoom, sharedText } from "./folder/live-room.ts";
 import { notePerson, peopleIn, personName, setPerson } from "./folder/people.ts";
 import { Plugins } from "./plugins/plugins.ts";
 import { inICloud, onSyncedHome } from "./folder/icloud.ts";
@@ -257,7 +258,9 @@ app.setPath(
       (process.env.ANUR_CHECK_PROFILE ?? throwawayProfile ?? "")
     : isRelease
       ? sharedProfile
-      : path.join(app.getPath("appData"), "Anur Dev"),
+      : // ANUR_PROFILE gives a copy of Anur Dev its own profile, so one Mac can
+        // run two, as two teammates' Macs would (docs/live-typing.md).
+        process.env.ANUR_PROFILE?.trim() || path.join(app.getPath("appData"), "Anur Dev"),
 );
 
 // The log, in ~/Library/Logs/Anur (Anur Dev's own for local builds); a check run's
@@ -1368,6 +1371,20 @@ const handlers: { [C in Channel]: Handler<C> } = {
       threadsFor(folder)?.ownWrite(request.path, request.text);
     }
     return saved;
+  },
+  "live:room": async ({ path: doc }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const name = await personName(folder?.path ?? homedir(), appSettings.get().name);
+    const host = process.env.ANUR_LIVE_URL?.trim() || null;
+    if (!host || !folder || folder.mode !== "writable" || !folder.docs.includes(doc)) {
+      return { host: null, room: null, name };
+    }
+    return { host, room: await liveRoom(folder.path, doc), name };
+  },
+  "live:shared": async ({ path: doc }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder?.docs.includes(doc)) return { text: null };
+    return { text: await sharedText(folder.path, doc) };
   },
   "recovery:write": async ({ path: doc, text, saved }, { webContentsId }) => {
     const folder = folders.current(webContentsId);

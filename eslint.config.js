@@ -16,7 +16,16 @@ const coreForbidden = [
 ];
 
 export default defineConfig(
-  { ignores: ["**/node_modules/**", "**/dist/**", "**/out/**", "**/coverage/**", "**/.build/**"] },
+  {
+    ignores: [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/out/**",
+      "**/coverage/**",
+      "**/.build/**",
+      "**/.wrangler/**",
+    ],
+  },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {

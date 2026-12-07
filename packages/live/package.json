@@ -1,0 +1,22 @@
+{
+  "name": "@anur/live",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The live server: it passes each teammate's typing and cursor to everyone with the same page open. A Cloudflare Worker with one Durable Object per page; `pnpm dev` runs it on this Mac.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "wrangler dev --ip 127.0.0.1 --port 8792",
+    "check:server": "node scripts/check.mjs",
+    "demo": "scripts/demo.sh"
+  },
+  "dependencies": {
+    "partyserver": "0.5.10",
+    "y-partyserver": "2.2.0",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "wrangler": "4.171.0"
+  }
+}

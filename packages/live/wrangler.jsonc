@@ -1,0 +1,11 @@
+{
+  // The live server. `pnpm dev` runs it on this Mac at 127.0.0.1:8792.
+  "name": "anur-live",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": {
+    "bindings": [{ "name": "Page", "class_name": "Page" }],
+  },
+  // Cloudflare's free plan runs only objects with the SQLite store. The server keeps nothing in it.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Page"] }],
+}

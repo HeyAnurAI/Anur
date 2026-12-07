@@ -2,6 +2,15 @@
 
 Engineering decisions made while building Anur, newest first, each with why. The product design lives outside this repo; this file keeps what a session working in the code needs to know without it. When a decision changes, edit its entry and say when.
 
+## Live typing: Yjs through a live server, the file still the truth (2026-12-06)
+
+- **Rule:** teammates on the same doc share its text through Yjs and a live server, one room per doc (`docs/live-typing.md`). The server keeps the doc only while someone has it open; each Mac still saves its own Markdown file and git still carries and records it. Off unless `ANUR_LIVE_URL` is set; the first version runs the server on this Mac only.
+- **Why Yjs:** it is the standard shared-text library for CodeMirror, and the design's phase 3 names it.
+- **Why not `y-codemirror.next`'s own binding:** it puts a teammate's change on the undo stack unless the page's history is replaced by Yjs's, and the page has one history that the map shares (`editor/map-history.ts`). `editor/live/binding.ts` is 50 lines: a teammate's change is tagged `outside.live` and kept off the undo stack, as every change from outside this Mac already is.
+- **Why a Cloudflare Durable Object** (`packages/live`): one small server per doc with nothing to run between uses, and `wrangler dev` runs the same code on a Mac. `y-partyserver` gives the Yjs server and the client.
+- **Why the room is emptied when everyone leaves:** a room that kept its text would hand an old doc to the next person, and saving it would take back what git had brought in since. Starting each room from a file keeps git the only long-term store.
+- **Not yet decided:** who may join a room (sign-in), hiding the text from the server as the design asks, and what git does with a doc while it is live. Until the first two are, the server runs on this Mac only.
+
 ## Search by meaning: bge-small, an index per Mac (2026-12-05)
 
 - **Rule:** `anur_search_sections` adds up to five sections close in meaning that its words didn't find, from bge-small-en-v1.5 (q8, 32 MB) run with the ONNX runtime in its own utilityProcess, the meaning process. Each Mac builds its own index from the docs on it, in the app's data (`meaning/`), never in `.anur/` and never synced: it's derived, and two models' vectors don't compare.

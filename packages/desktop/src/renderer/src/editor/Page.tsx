@@ -59,6 +59,9 @@ import { marksEdit, type MarksPatch } from "@anur/core";
 import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { editorFilter } from "./editor-filter.ts";
 import { changeWithin, diffSpan, mergeOutside, putBack } from "./outside.ts";
+import { liveText } from "./live/binding.ts";
+import { liveCursors } from "./live/cursors.ts";
+import { goLive } from "./live/session.ts";
 import { settled, track } from "./pending-saves.ts";
 import { sectionsOf } from "./sections.ts";
 import { findHighlight } from "./find/find.ts";
@@ -159,6 +162,8 @@ export function Page({
   const preview = useRef(new Compartment());
   /** The folder's docs, so links to missing docs show faded (8.5). */
   const known = useRef(new Compartment());
+  /** Live typing with teammates, while this page is in a room on the live server. */
+  const live = useRef(new Compartment());
   const sourceNow = useRef(source);
   sourceNow.current = source;
   // Read when a doc opens; a folder's list changing doesn't reopen the doc.
@@ -692,6 +697,7 @@ export function Page({
               ]
             : []),
           pagePath.of(doc.path),
+          live.current.of([]),
           ...(threadsOn ? [previewExtension, previewActions.of(actions)] : []),
           EditorView.contentAttributes.of({
             "aria-label": `Page: ${fileName}`,
@@ -801,6 +807,7 @@ export function Page({
     // server hot-reloads it: read it again, once any save from the page it
     // replaces has landed, and start from what the file has now.
     let closed = false;
+    let leaveLive: (() => void) | null = null;
 
     // The crash journal (2.20): every two seconds, typing not yet saved is
     // written to app support; once it's saved, that copy goes.
@@ -881,6 +888,49 @@ export function Page({
       .then(() => (editable ? anur.call("recovery:read", { path: doc.path }) : { entry: null }))
       .then(({ entry }) => {
         if (entry) restore(entry);
+      })
+      .then(() => (editable && markdownDoc ? anur.call("live:room", { path: doc.path }) : null))
+      .then((room) => {
+        if (closed || !room?.host || !room.room) return;
+        // Live typing: from here teammates on this doc see each letter as it is typed.
+        leaveLive = goLive({
+          host: room.host,
+          room: room.room,
+          name: room.name,
+          page: {
+            text: () => editor.state.doc.toString(),
+            take: (text) => {
+              const span = diffSpan(editor.state.doc.toString(), text);
+              if (!span) return;
+              editor.dispatch({
+                changes: span,
+                annotations: Transaction.addToHistory.of(false),
+                userEvent: "outside.live",
+              });
+            },
+            bind: (ytext, awareness, mine) => {
+              editor.dispatch({
+                effects: live.current.reconfigure([
+                  liveText(ytext, mine),
+                  liveCursors(ytext, awareness),
+                ]),
+              });
+            },
+            unbind: () => {
+              if (!closed) editor.dispatch({ effects: live.current.reconfigure([]) });
+            },
+            shared: () => anur.call("live:shared", { path: doc.path }).then((r) => r.text),
+            kept: (clashed) => {
+              void anur.call("journal:keep", { path: doc.path, ...clashed }).then(({ id }) => {
+                if (closed || !id) return;
+                setKept((k) => [
+                  ...k,
+                  { ...clashed, id, path: doc.path, at: new Date().toISOString() },
+                ]);
+              });
+            },
+          },
+        });
       });
     // A run set its box's status (31.6): written into its heading here, as a status
     // set on the map is, so the page's text and the file never disagree on it.
@@ -974,6 +1024,7 @@ export function Page({
       clearTimeout(sectionsTimer);
       clearTimeout(noticeTimer);
       clearInterval(journalTimer);
+      leaveLive?.();
       // Switching docs saves what was typed in this one; the next page waits for it.
       closed = true;
       landedUndo.dropDoc(doc.path);

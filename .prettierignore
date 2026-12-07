@@ -3,6 +3,7 @@ brand/*.png
 corpora/
 evals/*/.build/
 evals/*/results/
+.wrangler/
 
 # A real Anur folder for the layout checks, as the app writes it
 evals/ui/fixture/

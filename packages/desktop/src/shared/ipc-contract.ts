@@ -605,6 +605,24 @@ export const ipcContract = {
     ]),
   },
   /**
+   * Live typing (docs/live-typing.md): where the live server is, which room
+   * on it is this doc's, and the name teammates see. `host` is null when live
+   * typing is off, and `room` when git doesn't share this doc with anyone.
+   */
+  "live:room": {
+    request: z.object({ path: z.string().max(4096) }).strict(),
+    response: z.object({
+      host: z.string().nullable(),
+      room: z.string().nullable(),
+      name: z.string(),
+    }),
+  },
+  /** The doc as git last shared it with the team, to tell this Mac's own changes from a teammate's; null when it never did. */
+  "live:shared": {
+    request: z.object({ path: z.string().max(4096) }).strict(),
+    response: z.object({ text: z.string().nullable() }),
+  },
+  /**
    * An embedded Obsidian base, `![[Ideas.base]]` or `![[Ideas.base#View]]`,
    * worked out over the folder's notes: each view as a table. Read-only.
    */

@@ -9,3 +9,5 @@ packages/desktop/src/renderer/public/excalidraw/
 .vitest/
 # The embedding model, fetched at build (scripts/meaning-model.mjs).
 packages/desktop/build/meaning/
+# The live server's local runtime: its build and its state (packages/live).
+.wrangler/
