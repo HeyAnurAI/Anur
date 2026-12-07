@@ -99,7 +99,7 @@
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: 30;
+  z-index: var(--z-panel);
   display: flex;
   width: calc(var(--chat-w, 340px) + 48px);
   background: var(--sheet);
@@ -156,7 +156,7 @@
   position: fixed;
   bottom: 12px;
   left: 50%;
-  z-index: 50;
+  z-index: var(--z-notice);
   margin: 0;
   padding: 8px 14px;
   border-radius: 8px;
@@ -306,7 +306,7 @@ a.settings-button {
   top: calc(100% + 4px);
   right: 0;
   /* Above the right rail (31) and the floating chat (30) it opens over. */
-  z-index: 40;
+  z-index: var(--z-menu);
   display: flex;
   flex-direction: column;
   min-width: 200px;
@@ -342,7 +342,7 @@ a.settings-button {
 /* The right-click menu, drawn as the Mac's native one reads. */
 .web-ctx-menu {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-menu-top);
   display: flex;
   flex-direction: column;
   min-width: 190px;
@@ -509,7 +509,7 @@ a.settings-button {
   top: calc(100% + 4px);
   right: 0;
   /* Above the right rail (31) and the floating chat (30), as the ⋯ menu. */
-  z-index: 40;
+  z-index: var(--z-menu);
   width: 320px;
   padding: 6px 0;
   border: 1px solid var(--rule);
