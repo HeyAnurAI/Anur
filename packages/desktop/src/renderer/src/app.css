@@ -10063,9 +10063,10 @@ body.resizing-rows * {
   --sketch: color-mix(in oklab, var(--tint-line), var(--ink) 30%);
 }
 
+/* Picked, it keeps its color: the heavier stroke and the halo say it's picked. */
 .map[data-style="hand"] .map-box.tinted:not(.textual).selected {
   border-color: transparent;
-  --sketch: var(--accent);
+  --sketch: color-mix(in oklab, var(--tint-line), var(--ink) 30%);
 }
 
 .map-present-card h5 {
