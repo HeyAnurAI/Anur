@@ -28,15 +28,16 @@ type Action = NonNullable<ThreadView["action"]>;
  * An Execute or a Fact-check as its box shows it (Mock 10), as on the Mac:
  * its facts from the saved thread, its state from the run pipeline's Check stage.
  */
-export function actionOf(thread: Thread, busy: boolean, asking: boolean): Action {
+export function actionOf(thread: Thread, running: string | null, asking: boolean): Action {
   const { outcome, ended } = thread;
   const error = thread.items.findLast((i) => i.kind === "error");
   const last = thread.items.findLast((i) => i.kind === "message" && i.role === "agent");
-  const reported = outcome && outcome.turn === ended?.turn ? outcome : null;
+  // The latest turn's report, as soon as it lands: the running turn's, or the last one's.
+  const reported = outcome && outcome.turn === (running ?? ended?.turn) ? outcome : null;
   return runState({
     planWaiting: null,
     asking,
-    busy,
+    busy: running !== null,
     steps: thread.items.filter((i): i is Extract<Item, { kind: "tool" }> => i.kind === "tool"),
     made: 0,
     outcome: reported ? { kind: reported.kind, note: reported.note, send: reported.send } : null,
@@ -53,7 +54,7 @@ export function actionOf(thread: Thread, busy: boolean, asking: boolean): Action
 export function viewOf(
   thread: Thread,
   boxes: readonly Kept[],
-  turn: { since: number } | null,
+  turn: { id: string; since: number } | null,
   choices: SessionOption[],
   asking: boolean,
 ): ThreadView {
@@ -78,7 +79,7 @@ export function viewOf(
     purpose,
     explores: thread.explores,
     ...(thread.plans ? { plans: true } : {}),
-    action: purpose ? actionOf(thread, turn !== null, asking) : null,
+    action: purpose ? actionOf(thread, turn?.id ?? null, asking) : null,
     // The agent it runs on, as the Mac app's chat names it; Claude Code until it's another (34.5).
     agent: thread.agent && isAgentId(thread.agent) ? thread.agent : "claude-code",
     turnAgents: Object.fromEntries(
