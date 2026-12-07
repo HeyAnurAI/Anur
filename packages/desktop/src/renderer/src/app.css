@@ -9732,3 +9732,106 @@ body.resizing-rows * {
   font: inherit;
   color: var(--ink);
 }
+
+/* A box's color (36.3): the fill itself, as Excalidraw's backgrounds are, so the
+   swatch and the box are the same color. Dark mode mixes it into the sheet. Its
+   branch takes it unless a box has its own. */
+:root {
+  --tint-red: #ffc9c9;
+  --tint-orange: #ffd8a8;
+  --tint-yellow: #ffec99;
+  --tint-green: #b2f2bb;
+  --tint-blue: #a5d8ff;
+  --tint-purple: #d0bfff;
+}
+
+.map-box.tinted,
+.style-swatch {
+  --fill: light-dark(var(--tint), color-mix(in oklab, var(--tint) 32%, var(--sheet)));
+}
+
+.map-box.tinted:not(.textual) {
+  border-color: color-mix(in oklab, var(--fill), var(--ink) 18%);
+  background: var(--fill);
+}
+
+.map-box.tinted:not(.textual):hover {
+  border-color: color-mix(in oklab, var(--fill), var(--ink) 40%);
+}
+
+.map-box.tinted:not(.textual).selected {
+  border-color: var(--accent);
+  background: var(--fill);
+}
+
+/* The Style tab's Color row: each fill as a rounded square, White (no color) first. */
+.style-row.swatches {
+  gap: 6px;
+}
+
+.style-row.swatches .style-choice {
+  min-width: 0;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+}
+
+.style-swatch {
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fill), var(--ink) 14%);
+}
+
+.style-swatch.white {
+  --fill: var(--sheet);
+}
+
+.style-row.swatches .style-choice[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--sheet),
+    0 0 0 3.5px var(--accent);
+}
+
+/* A Style choice's name on hover, drawn here: the Mac app shows no native tooltip. */
+.style-choice {
+  position: relative;
+}
+
+.style-choice[data-tip]:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: 10;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--ink);
+  color: var(--sheet);
+  font: 500 11.5px var(--font-ui);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: style-tip-in 120ms ease-out 250ms both;
+}
+
+@keyframes style-tip-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.page-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  vertical-align: middle;
+}

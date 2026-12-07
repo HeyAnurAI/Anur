@@ -1,7 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { marksById, writeHeadingMarks } from "../folder/heading-marks.ts";
 import { peopleIn, personKey, setPerson } from "../folder/people.ts";
-import type { MarksPatch, MeaningHit, SectionPriority, SectionStatus } from "@anur/core";
+import type {
+  MarksPatch,
+  MeaningHit,
+  SectionColor,
+  SectionPriority,
+  SectionStatus,
+} from "@anur/core";
 import { usedText } from "./used-list.ts";
 import { markedReport, marksFrom, type AgentMark } from "./agent-marks.ts";
 import { SnapshotStore } from "../../vault/snapshot-store.ts";
@@ -3235,6 +3241,7 @@ export class Threads {
           m?.owner ? `owner: ${ownerName(m.owner)}` : null,
           m?.priority ? `priority: ${m.priority}` : null,
           m?.due ? `due: ${m.due}` : null,
+          m?.color ? `color: ${m.color}` : null,
         ]
           .filter(Boolean)
           .join(", ");
@@ -3329,7 +3336,7 @@ export class Threads {
 
   /**
    * anur_set_mark, and the marks a new map arrives with: sections' status, owner,
-   * priority or due date (a task's only); null clears one. Each section's heading path, or null when
+   * priority, due date (a task's only) or color; null clears one. Each section's heading path, or null when
    * there's none or it's the title.
    */
   async marksOf(
@@ -3341,6 +3348,7 @@ export class Threads {
       owner?: string | null;
       priority?: SectionPriority | null;
       due?: string | null;
+      color?: SectionColor | null;
     }[],
   ): Promise<(string[] | null)[]> {
     const at = await this.d.locate(rel, text);

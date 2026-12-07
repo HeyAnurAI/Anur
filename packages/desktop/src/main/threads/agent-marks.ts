@@ -1,13 +1,15 @@
 import {
   DueDate,
+  SECTION_COLORS,
   SECTION_PRIORITIES,
   SECTION_STATUSES,
+  type SectionColor,
   type SectionPriority,
   type SectionStatus,
 } from "@anur/core";
 
 /**
- * Sections' marks from an agent (status, owner, priority), read the same way
+ * Sections' marks from an agent (status, owner, priority, due date, color), read the same way
  * for a thread's agent and the person's own terminal.
  */
 
@@ -21,6 +23,8 @@ export type AgentMark = {
   priority?: SectionPriority | null;
   /** When it's due, `YYYY-MM-DD` (35.4). */
   due?: string | null;
+  /** Its color on the map (36.3). */
+  color?: SectionColor | null;
 };
 
 /**
@@ -35,7 +39,8 @@ export function marksFrom(args: Record<string, unknown>): AgentMark[] | { error:
       : [];
   if (rows.length === 0)
     return {
-      error: "Give the marks: one row a section, with its status, owner, priority or due date.",
+      error:
+        "Give the marks: one row a section, with its status, owner, priority, due date or color.",
     };
   const out: AgentMark[] = [];
   for (const row of rows) {
@@ -62,19 +67,27 @@ export function marksFrom(args: Record<string, unknown>): AgentMark[] | { error:
           : undefined;
     if (r.due !== undefined && due === undefined)
       return { error: `A due date is written YYYY-MM-DD, such as 2027-04-14, or none.` };
+    const color =
+      r.color === null || r.color === "none" ? null : SECTION_COLORS.find((x) => x === r.color);
+    if (r.color !== undefined && color === undefined)
+      return { error: `Color is one of none, ${SECTION_COLORS.join(", ")}.` };
     if (
       status === undefined &&
       r.owner === undefined &&
       priority === undefined &&
-      due === undefined
+      due === undefined &&
+      color === undefined
     )
-      return { error: `Say a status, an owner, a priority or a due date for "${section}".` };
+      return {
+        error: `Say a status, an owner, a priority, a due date or a color for "${section}".`,
+      };
     out.push({
       section,
       ...(status !== undefined ? { status } : {}),
       ...(r.owner !== undefined ? { owner: str(r.owner) } : {}),
       ...(priority !== undefined ? { priority } : {}),
       ...(due !== undefined ? { due } : {}),
+      ...(color !== undefined ? { color } : {}),
     });
   }
   return out;

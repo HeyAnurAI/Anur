@@ -4,9 +4,18 @@ import { docHtml, docTitle, mapPicture, printable, shareableMarkdown } from "./m
 import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
 import { DuePicker } from "./DuePicker.tsx";
 import { workingOnMap } from "../layout/working.ts";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { StylePanel } from "./StylePanel.tsx";
+import { tintsOf, TINT_VAR } from "../layout/box-tint.ts";
 import {
   DEEPEST_HEADING,
   FOLDER_DOC,
@@ -165,7 +174,13 @@ type MarkPatch = { [K in MarkKey]?: Marks[K] | null };
 /** What a mark change says in the map's note, as Undo would name it. */
 const markSays = (patch: MarkPatch) => {
   const [k, v] = Object.entries(patch)[0] ?? ["status", null];
-  const name = { status: "Status", owner: "Owner", priority: "Priority", due: "Due" }[k as MarkKey];
+  const name = {
+    status: "Status",
+    owner: "Owner",
+    priority: "Priority",
+    due: "Due",
+    color: "Color",
+  }[k as MarkKey];
   return `${name}: ${typeof v === "string" ? v.replace(/[-_]/g, " ") : "none"}`;
 };
 
@@ -1122,6 +1137,8 @@ export function MapView({
   const tweened = useTweened(laid, drag !== null || !loaded || held || !view);
   const boxes = tweened;
   const byId = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes]);
+  // Each section box's color, its own or its branch's (36.3).
+  const tints = useMemo(() => tintsOf(laid), [laid]);
   useEffect(() => {
     if (loaded && boxes.length > 0) startupMark("map drawn");
   }, [loaded, boxes.length]);
@@ -3557,7 +3574,7 @@ export function MapView({
               aria-pressed={b.index === selected}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -3579,6 +3596,9 @@ export function MapView({
                         minWidth: b.w,
                         transform: "translateY(-50%)",
                       }),
+                ...(tints.has(b.id)
+                  ? ({ "--tint": TINT_VAR[tints.get(b.id) ?? "blue"] } as CSSProperties)
+                  : {}),
                 ...((runOffer.length > 0 && renaming === b.index) ||
                 toolsAt(b) ||
                 boxMenu?.index === b.index

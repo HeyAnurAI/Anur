@@ -1,5 +1,6 @@
-import type { PersonIcon } from "@anur/core";
-import { useState, type ReactNode } from "react";
+import { SECTION_COLORS, type PersonIcon } from "@anur/core";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { TINT_VAR } from "../layout/box-tint.ts";
 import {
   IconMark,
   PRIORITIES,
@@ -17,7 +18,7 @@ type Patch = { [K in keyof Marks]?: Marks[K] | null };
 
 /**
  * The right-hand panel's Style tab on the map, as Living Map's Design panel:
- * a person, a status, a priority and a due date for the picked box, or for every
+ * a person, a status, a priority, a color and a due date for the picked box, or for every
  * box picked together. A choice already on all of them shows pressed, and a
  * click on it takes it off. Person is the box's owner: the people the owner
  * picker lists, and Add someone by name with an icon, as there. A right-click
@@ -73,7 +74,8 @@ export function StylePanel({
         className={`style-choice${text ? " labelled" : ""}`}
         aria-pressed={on}
         aria-label={label}
-        title={label}
+        // Its name on hover, drawn by app.css: a title shows no tooltip in the Mac app.
+        data-tip={text ? undefined : label}
         onClick={() => {
           onSet({ [k]: on ? null : value });
         }}
@@ -168,6 +170,30 @@ export function StylePanel({
             `${p.label} priority`,
             <PriorityMark priority={p.id} />,
             p.label,
+          ),
+        )}
+      </div>
+      <h3>Color</h3>
+      {/* White, the box's own, first; a color's fill as the box will show it. */}
+      <div className="style-row swatches" role="group" aria-label="Color">
+        <button
+          type="button"
+          className="style-choice"
+          aria-pressed={marks.every((m) => !m.color)}
+          aria-label="White"
+          data-tip="White"
+          onClick={() => {
+            onSet({ color: null });
+          }}
+        >
+          <span className="style-swatch white" />
+        </button>
+        {SECTION_COLORS.map((c) =>
+          choice(
+            "color",
+            c,
+            `${c.charAt(0).toUpperCase()}${c.slice(1)}`,
+            <span className="style-swatch" style={{ "--tint": TINT_VAR[c] } as CSSProperties} />,
           ),
         )}
       </div>

@@ -56,6 +56,12 @@ const marksArg = (section: object, description: string) => ({
         description:
           "When a task is due, as YYYY-MM-DD, shown as a date on its box; none clears it. Only on a task (a box with a status), and only a date the person tells you to set: never propose or work out one yourself.",
       },
+      color: {
+        type: "string",
+        enum: ["none", "red", "orange", "yellow", "green", "blue", "purple"],
+        description:
+          "The box's color on the map, which the boxes under it take unless they have their own; none clears it. Only when the person asks to color or group boxes.",
+      },
     },
     required: ["section"],
     additionalProperties: false,
@@ -339,7 +345,7 @@ export const TOOLS = [
   {
     name: "anur_outline",
     description:
-      "A doc's headings, as a tree, each with its section ID, how many chats it has in Anur, and its owner, status, priority and due date when set: read it to answer who owns what, or before changing marks. This doc unless you name another in the folder.",
+      "A doc's headings, as a tree, each with its section ID, how many chats it has in Anur, and its owner, status, priority, due date and color when set: read it to answer who owns what, or before changing marks. This doc unless you name another in the folder.",
     inputSchema: {
       type: "object",
       properties: { doc: docArg },
@@ -349,7 +355,7 @@ export const TOOLS = [
   {
     name: "anur_set_mark",
     description:
-      "Set sections' status, owner, priority or due date, as the map shows them on each box: every section you're marking in one call. When the person says who owns a part, set it here as its owner, never as a colored dot or name in the heading. Works on this doc or another doc in the folder, also on boxes you add in this reply and on a doc you're making: their marks are set when your edit lands. Not the doc's title.",
+      "Set sections' status, owner, priority, due date or color, as the map shows them on each box: every section you're marking in one call. When the person says who owns a part, set it here as its owner, never as a colored dot or name in the heading. Works on this doc or another doc in the folder, also on boxes you add in this reply and on a doc you're making: their marks are set when your edit lands. Not the doc's title.",
     inputSchema: {
       type: "object",
       properties: {
@@ -428,7 +434,7 @@ export const TERMINAL_TOOLS = [
   {
     name: "anur_outline",
     description:
-      "A doc's headings, as a tree, each with its section ID, how many threads it has in Anur, and its status, owner, priority and due date when set.",
+      "A doc's headings, as a tree, each with its section ID, how many threads it has in Anur, and its status, owner, priority, due date and color when set.",
     inputSchema: {
       type: "object",
       properties: { doc: docArg },
@@ -439,7 +445,7 @@ export const TERMINAL_TOOLS = [
   {
     name: "anur_set_mark",
     description:
-      "Set sections' status, owner, priority or due date, as the map shows them on each box: every section you're marking in one call. anur_outline lists each section's current ones. Not the doc's title.",
+      "Set sections' status, owner, priority, due date or color, as the map shows them on each box: every section you're marking in one call. anur_outline lists each section's current ones. Not the doc's title.",
     inputSchema: {
       type: "object",
       properties: {
