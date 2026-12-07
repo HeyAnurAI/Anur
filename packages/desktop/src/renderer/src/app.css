@@ -10067,3 +10067,9 @@ body.resizing-rows * {
   border-color: transparent;
   --sketch: var(--accent);
 }
+
+.map-present-card h5 {
+  margin: 12px 0 4px;
+  color: var(--ink);
+  font: 600 13px var(--font-ui);
+}

@@ -1,3 +1,5 @@
+import { splitMarks } from "@anur/core";
+
 /**
  * Presenting a map (36.2): the whole map first, then one branch of the title at a
  * time, in the doc's order, each framed in the view with the rest faded. Only the
@@ -71,13 +73,14 @@ export function frameOf(
   return { x: width / 2 - cx * z, y: PAD.top + roomH / 2 - cy * z, z };
 }
 
-/** A piece of a branch's own text as the presenting card shows it. */
-export type PresentLine = { kind: "p" | "li"; text: string };
+/** A piece of a branch's text as the presenting card shows it: a heading under it, a paragraph or a list item. */
+export type PresentLine = { kind: "h" | "p" | "li"; text: string };
 
 /**
- * A section's own text, under its heading and before its first subsection, as
- * plain lines for the presenting card: paragraphs and list items, with links,
- * emphasis and code marks taken off. Never HTML, so nothing in a doc runs.
+ * A branch's text under its heading, as plain lines for the presenting card: its
+ * subsections' headings, paragraphs and list items (a task is one), with links,
+ * emphasis, code marks and a heading's or task's marks (◌ @sam 📅 …) taken off.
+ * Never HTML, so nothing in a doc runs.
  */
 export function presentText(markdown: string): PresentLine[] {
   const plain = (s: string) =>
@@ -97,15 +100,20 @@ export function presentText(markdown: string): PresentLine[] {
   for (const raw of markdown.split("\n")) {
     const line = raw.trim();
     const item = /^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/.exec(line);
+    const heading = /^#{1,6}\s+(.*?)\s*#*$/.exec(line);
     if (!line || line.startsWith("```") || line.startsWith(">")) {
       flush();
       if (line.startsWith(">")) {
         const t = plain(line.replace(/^>\s?/, ""));
         if (t) out.push({ kind: "p", text: t });
       }
+    } else if (heading) {
+      flush();
+      const t = plain(splitMarks(heading[1] ?? "").words);
+      if (t) out.push({ kind: "h", text: t });
     } else if (item) {
       flush();
-      const t = plain(item[1] ?? "");
+      const t = plain(splitMarks(item[1] ?? "").words);
       if (t) out.push({ kind: "li", text: t });
     } else para.push(line);
   }

@@ -58,4 +58,17 @@ describe("the presenting card's text (36.2)", () => {
       { kind: "p", text: "<b>raw</b>" },
     ]);
   });
+
+  it("takes subsections and tasks with their marks off", async () => {
+    const { presentText } = await import("./present.ts");
+    expect(
+      presentText(
+        "- [ ] Run the partner webinar ◌ @sam 📅 2027-01-08\n\n### Paid social 🟦\nOne week.",
+      ),
+    ).toEqual([
+      { kind: "li", text: "Run the partner webinar" },
+      { kind: "h", text: "Paid social" },
+      { kind: "p", text: "One week." },
+    ]);
+  });
 });

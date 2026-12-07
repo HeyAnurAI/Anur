@@ -1401,7 +1401,8 @@ export function MapView({
     const sec = b ? tree.sections[b.index] : undefined;
     if (!sec) return [];
     const from = sec.headingRange ? sec.headingRange.to : sec.ownRange.from;
-    return presentText(docText().slice(from, sec.ownRange.to));
+    // A branch shows all under it, its tasks too; the whole map shows the title's own words.
+    return presentText(docText().slice(from, step.id ? sec.subtreeRange.to : sec.ownRange.to));
   }, [step?.id, tree]);
   /** Room the card takes on the right, kept clear when a step is framed. */
   const cardRoom = stepLines.length ? 400 : 0;
@@ -4821,7 +4822,9 @@ export function MapView({
         <aside className="map-present-card" aria-label={`${step.name}, its text`}>
           <h4>{step.name}</h4>
           {stepLines.map((l, i) =>
-            l.kind === "li" ? (
+            l.kind === "h" ? (
+              <h5 key={i}>{l.text}</h5>
+            ) : l.kind === "li" ? (
               <p key={i} className="li">
                 {l.text}
               </p>
