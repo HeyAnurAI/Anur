@@ -345,7 +345,7 @@ function MoreMenu({ onReport }: { onReport: () => void }) {
             type="button"
             role="menuitemcheckbox"
             aria-checked={sharing}
-            title="Sends Anur which features you use, never your map or what you type."
+            title="Sends Anur which features you use with your account, never your map or what you type."
             onClick={() => {
               setShareUsage(!sharing);
               setSharing(!sharing);

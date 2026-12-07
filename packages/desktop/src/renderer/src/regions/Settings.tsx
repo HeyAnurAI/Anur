@@ -783,7 +783,7 @@ export function Settings({
             <UpdateRows />
             <Row
               title="Share usage data"
-              detail="Sends Anur which features you use, such as opening the map or starting a chat, so we can make it better. Never your docs, their names or what you type."
+              detail="Sends Anur which features you use, with your account, such as opening the map or starting a chat, so we can make it better. Never your docs, their names or what you type."
             >
               <Switch
                 on={main?.shareUsage ?? true}
