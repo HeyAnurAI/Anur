@@ -232,6 +232,8 @@ final class HostAgent {
           }
         case "options":
           if let options = m["options"] as? [[String: Any]] { on(.options(options)) }
+        case "draft-map":
+          if let changes = m["changes"] as? [Any] { on(.draft(changes)) }
         case "turn-end":
           finish((m["stopReason"] as? String) == "cancelled" || running.stopped ? .stopped : .done)
         case "error":

@@ -439,6 +439,8 @@ final class Helper {
               send(["type": "step", "turn": a.turn, "id": id, "title": title, "status": status])
             case .options(let options):
               send(["type": "session-options", "turn": a.turn, "options": options])
+            case .draft(let changes):
+              send(["type": "draft", "turn": a.turn, "changes": changes])
             }
           }, end: then)
       }

@@ -335,6 +335,12 @@ export const ToPage = z.discriminatedUnion("type", [
     title: z.string(),
     status: z.enum(["running", "completed", "failed"]),
   }),
+  /** The map changes a turn's `change_map` call has written so far, shown till the call lands. */
+  z.object({
+    type: z.literal("draft"),
+    turn: z.string(),
+    changes: z.array(z.unknown()).max(200),
+  }),
   z.object({
     type: z.literal("done"),
     turn: z.string(),

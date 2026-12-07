@@ -585,6 +585,23 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect((await fetch(tools.url, { method: "POST", body: rpc })).status).toBe(404);
   });
 
+  it("passes a map change still being written to the page, each change once it's whole", async () => {
+    const { paired } = await setup("draft");
+    const page = await paired();
+    page.socket.send(JSON.stringify(ask({ thinking: true })));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    const drafts = page.got.flatMap((m) => (m.type === "draft" ? [m.changes] : []));
+    expect(drafts).toEqual([
+      [{ op: "add", parent: ["Trip"], name: "Budget" }],
+      [
+        { op: "add", parent: ["Trip"], name: "Budget" },
+        { op: "add", parent: ["Trip"], name: "When" },
+      ],
+    ]);
+  });
+
   it("passes the agent's own steps to the page", async () => {
     const { paired } = await setup("steps");
     const page = await paired();

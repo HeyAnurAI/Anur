@@ -1,4 +1,4 @@
-import { draftWrite } from "./draft-write.ts";
+import { draftChanges, draftWrite } from "./draft-write.ts";
 import { latestModels } from "./latest-models.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -849,7 +849,14 @@ export class AgentHost {
     if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text") {
       this.send({ type: "text", ...t, text: u.content.text });
     } else if (u.sessionUpdate === "tool_call_update" && partialOf(u) !== null) {
-      const draft = draftWrite(partialOf(u) ?? "");
+      const partial = partialOf(u) ?? "";
+      if (toolOf(u)?.endsWith("__change_map")) {
+        const changes = draftChanges(partial);
+        if (changes.length > 0)
+          this.send({ type: "draft-map", ...t, toolUse: u.toolCallId, changes });
+        return;
+      }
+      const draft = draftWrite(partial);
       if (draft?.text) this.send({ type: "draft", ...t, toolUse: u.toolCallId, ...draft });
     } else if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") {
       this.send({
@@ -1068,6 +1075,12 @@ export function optionsOf(raw: unknown): SessionOption[] {
 }
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Which tool a half-written input is for, as the adapter names it. */
+function toolOf(u: { _meta?: unknown }): string | null {
+  const t = (u._meta as { anur?: { tool?: unknown } } | null | undefined)?.anur?.tool;
+  return typeof t === "string" ? t : null;
+}
 
 /** The half-written input of a Write, when the adapter sends it along. */
 function partialOf(u: { _meta?: unknown }): string | null {

@@ -101,6 +101,14 @@ export type ToMain =
       text: string;
       adds: boolean;
     }
+  /** The web map's changes a `change_map` call has finished writing so far (Anur Connect). */
+  | {
+      type: "draft-map";
+      thread: string;
+      turn: string;
+      toolUse: string;
+      changes: unknown[];
+    }
   | {
       type: "permission";
       thread: string;

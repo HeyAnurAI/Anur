@@ -29,12 +29,14 @@ import { EditorState, Transaction, type ChangeDesc, type TransactionSpec } from 
 import { isolateHistory } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { changesFor, FILE, fitsInBox } from "./agent-changes.ts";
+import { draftEnd, draftStep, heldWhileDrafting, type Drafting } from "./map-draft.ts";
 import { nextBoxes, TITLE_ID, type Kept } from "./box-ids.ts";
 import { connectHelper, readyAgent, type Link } from "./connection.ts";
 import type { AgentInfo } from "@anur/helper/protocol";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
 import { explorePrompt, findOption, optionsItem, viewOf, waitsOnOption } from "./threads.ts";
+
 import {
   markdownSupport,
   pageUpdates,
@@ -283,6 +285,11 @@ export function createSession(
     clearTimeout(timer);
     timer = undefined;
     if (released) return;
+    // A chat's changes still being written aren't the map: it saves once they land or go.
+    if (drafting) {
+      saveSoon();
+      return;
+    }
     const { text, threads } = shown;
     const map: Saved | null =
       text === null
@@ -337,14 +344,31 @@ export function createSession(
     saveSoon();
   }
 
+  /** A chat's map changes as it writes them, shown till its change_map lands (map-draft.ts). */
+  let drafting: Drafting | null = null;
+  function showDraft(turn: string, raw: readonly unknown[]) {
+    if (!view) return;
+    const step = draftStep(view.state, drafting, turn, raw);
+    if (!step) return;
+    drafting = step.drafting;
+    view.dispatch(step.spec);
+  }
+  function endDraft(turn: string) {
+    if (!view || drafting?.turn !== turn) return;
+    view.dispatch(draftEnd(drafting));
+    drafting = null;
+  }
+
   function start(text: string) {
     view?.destroy();
+    drafting = null;
     view = new EditorView({
       state: EditorState.create({
         doc: text,
         extensions: [
           docHistory(),
           markdownSupport(),
+          heldWhileDrafting(() => drafting),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) edited(u.state.doc.toString(), u.changes.desc);
             for (const listen of pageUpdates) listen(u);
@@ -587,12 +611,21 @@ export function createSession(
         broke.add(turn.id);
         break;
       }
+      case "draft": {
+        // Exploring, nothing reaches the map till the option is kept: its changes don't show either.
+        const t = threadOf(id);
+        if (t && !waitsOnOption(shown.threads, t)) showDraft(turn.id, message.changes);
+        break;
+      }
       case "tool": {
+        // Its changes so far go: the call lands as one step.
+        endDraft(turn.id);
         const answer = runTool(id, turn.id, message.call, message.tool);
         if (answer) helper.send({ type: "tool-result", call: message.call, ...answer });
         break;
       }
       case "done":
+        endDraft(turn.id);
         track("thread.replied", {
           ok: !message.error && !message.stopped,
           ms: Math.max(0, Date.now() - turn.since),
