@@ -381,6 +381,45 @@ describe("Threads", () => {
     ]);
   });
 
+  it("shows each saved edit to its own doc while the turn runs; a read of it doesn't", async () => {
+    const { support, threads: t, sent, tell, reply } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Tighten the risk.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const step = (toolUse: string, name: string) =>
+      tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse,
+        title: name,
+        kind: "edit",
+        status: "completed",
+        input: { file_path: copy },
+        name,
+      });
+    await writeFile(copy, DOC.replace("The host is untested.", "The host has no tests yet."));
+    // Written to disk but only read back: nothing shows yet.
+    await step("u1", "Read");
+    expect(await t.listPreviews("plan.md", DOC)).toEqual([]);
+    await step("u2", "Write");
+    const [mid] = await t.listPreviews("plan.md", DOC);
+    expect(mid?.parts.map((p) => p.proposed)).toEqual([
+      "## Risks\n\nThe host has no tests yet.\n\n",
+    ]);
+    // A second edit in the same turn replaces it; the turn's end leaves it as is.
+    await writeFile(copy, DOC.replace("The host is untested.", "The host has no tests, no CI."));
+    await step("u3", "Edit");
+    await reply(r.thread.id, "Done.");
+    const previews = await t.listPreviews("plan.md", DOC);
+    expect(previews).toHaveLength(1);
+    expect(previews[0]?.parts.map((p) => p.proposed)).toEqual([
+      "## Risks\n\nThe host has no tests, no CI.\n\n",
+    ]);
+  });
+
   it("starts the next turn's copy from the doc with the preview made, and merges onto newer typing", async () => {
     const { support, threads: t, reply } = await setup();
     const r = await t.start("plan.md", DOC, risks, "Tighten the risk.");
@@ -1792,6 +1831,51 @@ describe("Threads", () => {
     if (shown?.kind !== "thread") throw new Error("the thread wasn't shown again");
     expect(shown.thread.changeSet?.map((c) => c.doc)).not.toContain("pricing.md");
   });
+
+  it("keeps a new note its shell writes as made, with Undo and a link; leaves one it didn't name", async () => {
+    const { folder, support, threads: t, sent, tell, reply } = await setup();
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "A brief per risk, linked from here.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const command = `cat > "Risk brief.md" <<'EOF'\n# Risk brief\nEOF`;
+    await tell(r.thread.id, {
+      type: "tool",
+      thread: r.thread.id,
+      turn: prompt.turn,
+      toolUse: "u1",
+      title: command,
+      kind: "execute",
+      status: "completed",
+      input: { command },
+      name: "Bash",
+    });
+    await writeFile(path.join(folder, "Risk brief.md"), "# Risk brief\n");
+    // The person's own new note meanwhile, named by no call of the chat's.
+    await writeFile(path.join(folder, "Groceries.md"), "# Groceries\n");
+    const made = async () =>
+      (await t.list("plan.md", DOC))
+        .find((x) => x.id === r.thread.id)
+        ?.items.flatMap((i) => (i.kind === "created" ? [i] : [])) ?? [];
+    await eventually(async () => {
+      expect((await made()).map((i) => i.doc)).toEqual(["Risk brief.md"]);
+    });
+    await reply(r.thread.id, "Wrote the brief.");
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const linked = [
+      await readFile(path.join(folder, "plan.md"), "utf8"),
+      await readFile(copy, "utf8"),
+      ...(await t.listPreviews("plan.md", DOC)).flatMap((p) => p.parts.map((x) => x.proposed)),
+    ].join("\n");
+    expect(linked).toContain("[[Risk brief]]");
+    expect(linked).not.toContain("[[Groceries]]");
+    const [brief] = await made();
+    if (!brief) throw new Error("no created note");
+    expect((await t.undoCreated(r.thread.id, brief.id)).kind).toBe("undone");
+    expect(await readdir(folder)).not.toContain("Risk brief.md");
+    expect(await readdir(folder)).toContain("Groceries.md");
+  }, 15_000);
 
   it("keeps a doc the agent makes, revises it in place, and takes it back on Undo", async () => {
     const { folder, support, threads: t, reply, sent } = await setup();

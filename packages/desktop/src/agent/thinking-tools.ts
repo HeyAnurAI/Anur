@@ -3,7 +3,8 @@
  * them all. Every tool's definition rides on every prompt: all of them cost
  * ~38.7k tokens a prompt, these ~24k (measured 2026-12-04, Sonnet 5.5). Skill
  * is the dear one (~11k, the installed skills' list), kept so a folder's own
- * skills still run; ToolSearch keeps connected tools loading on demand.
+ * skills still run; ToolSearch keeps connected tools loading on demand. No Agent: its
+ * subagents took ~20 s for fetches the chat runs itself (2026-12-07).
  */
 export const THINKING_TOOLS: readonly string[] = [
   "Read",
@@ -16,5 +17,4 @@ export const THINKING_TOOLS: readonly string[] = [
   "ToolSearch",
   "Skill",
   "Bash",
-  "Agent",
 ];
