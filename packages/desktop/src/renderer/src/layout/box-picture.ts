@@ -6,16 +6,20 @@
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
 
-/** The first image a section's own text embeds, as its target; null when there's none. */
-export function pictureIn(text: string): string | null {
+/** Every image a section's own text embeds, in order, as their targets. */
+export function picturesIn(text: string): string[] {
   const embed =
     /!\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]|!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
+  const out: string[] = [];
   for (const m of text.matchAll(embed)) {
     const target = (m[1] ?? m[2] ?? "").trim();
-    if (IMAGE.test(target.split("?")[0] ?? "")) return target;
+    if (IMAGE.test(target.split("?")[0] ?? "")) out.push(target);
   }
-  return null;
+  return out;
 }
+
+/** The first image a section's own text embeds, the one its box shows; null when there's none. */
+export const pictureIn = (text: string): string | null => picturesIn(text)[0] ?? null;
 
 /** The thumbnail's size in a box, in the map's units. */
 export const PICTURE = { w: 168, h: 96 } as const;

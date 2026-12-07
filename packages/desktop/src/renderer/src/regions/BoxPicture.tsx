@@ -6,12 +6,13 @@
  * box, as on any box.
  */
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { anur } from "../bridge.ts";
 
 const read = new Map<string, Promise<string | null>>();
 
 /** The picture's data URL, read once for each place it's embedded from. */
-function pictureUrl(target: string, from: string): Promise<string | null> {
+export function pictureUrl(target: string, from: string): Promise<string | null> {
   const key = `${from}\u0000${target}`;
   let p = read.get(key);
   if (!p) {
@@ -30,16 +31,19 @@ function pictureUrl(target: string, from: string): Promise<string | null> {
 
 export function BoxPicture({
   target,
+  more,
   from,
   picked,
   onOpen,
 }: {
   target: string;
+  /** How many more pictures its text embeds: "+2" on the thumbnail. */
+  more: number;
   /** The doc it's embedded in, which finds it as Obsidian would. */
   from: string;
   /** Whether its box is picked now: a click on it then opens it. */
   picked: boolean;
-  onOpen: (url: string, name: string) => void;
+  onOpen: () => void;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -65,12 +69,109 @@ export function BoxPicture({
             wasPicked.current = picked;
           }}
           onClick={() => {
-            if (wasPicked.current) onOpen(url, name);
+            if (wasPicked.current) onOpen();
           }}
         />
       ) : (
         <span className="quiet">{name}</span>
       )}
+      {more > 0 ? (
+        <span className="map-box-picture-more" aria-label={`${String(more)} more`}>
+          +{more}
+        </span>
+      ) : null}
     </div>
+  );
+}
+
+/**
+ * A box's pictures full size, over everything: the one clicked first, ← and → (or the
+ * arrows) to the others its text embeds, Escape or a click outside to close.
+ */
+export function PictureFull({
+  targets,
+  at,
+  from,
+  onMove,
+  onClose,
+}: {
+  targets: readonly string[];
+  at: number;
+  from: string;
+  onMove: (at: number) => void;
+  onClose: () => void;
+}) {
+  const target = targets[at] ?? "";
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setUrl(null);
+    void pictureUrl(target, from).then((u) => {
+      if (live) setUrl(u);
+    });
+    return () => {
+      live = false;
+    };
+  }, [target, from]);
+  const name = target.split("/").pop() ?? target;
+  const many = targets.length > 1;
+  const step = (by: number) => {
+    onMove((at + by + targets.length) % targets.length);
+  };
+  return createPortal(
+    <div
+      className="map-picture-full"
+      role="dialog"
+      aria-label={name}
+      tabIndex={-1}
+      ref={(el) => el?.focus()}
+      onClick={onClose}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onClose();
+        else if (many && e.key === "ArrowRight") step(1);
+        else if (many && e.key === "ArrowLeft") step(-1);
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
+      {url ? (
+        <img
+          src={url}
+          alt={name}
+          onClick={(e) => {
+            e.stopPropagation();
+          }}
+        />
+      ) : null}
+      <span>{many ? `${name} · ${String(at + 1)} of ${String(targets.length)}` : name}</span>
+      {many ? (
+        <>
+          <button
+            type="button"
+            className="map-picture-step back"
+            aria-label="Previous picture"
+            onClick={(e) => {
+              e.stopPropagation();
+              step(-1);
+            }}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            className="map-picture-step next"
+            aria-label="Next picture"
+            onClick={(e) => {
+              e.stopPropagation();
+              step(1);
+            }}
+          >
+            ›
+          </button>
+        </>
+      ) : null}
+    </div>,
+    document.body,
   );
 }

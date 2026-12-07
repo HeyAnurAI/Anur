@@ -10129,3 +10129,49 @@ body.resizing-rows * {
   color: #fff;
   font: 13px var(--font-ui);
 }
+
+/* More pictures in a box's text than its thumbnail shows: "+2" on its corner. */
+.map-box-picture {
+  position: relative;
+}
+
+.map-box-picture-more {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.62);
+  color: #fff;
+  font: 600 11px var(--font-ui);
+}
+
+.map-picture-full img {
+  cursor: default;
+}
+
+.map-picture-step {
+  position: fixed;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.16);
+  color: #fff;
+  font: 26px/1 var(--font-ui);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.map-picture-step:hover {
+  background: rgb(255 255 255 / 0.28);
+}
+
+.map-picture-step.back {
+  left: 28px;
+}
+
+.map-picture-step.next {
+  right: 28px;
+}

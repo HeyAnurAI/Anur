@@ -26,7 +26,7 @@ import { offsetsOf } from "./map-moves.ts";
 import { lineY } from "./map-lines.ts";
 import { sidesSeen, withNames } from "./map-sides.ts";
 import type { Marks } from "./marks.tsx";
-import { PICTURE, PICTURE_ROOM, pictureIn } from "./box-picture.ts";
+import { PICTURE, PICTURE_ROOM, picturesIn } from "./box-picture.ts";
 
 /** Who set an option aside, and when, for its fold's card (31.2): "Dropped by you, 3 Dec". */
 export function foldNote(
@@ -107,6 +107,8 @@ export type Box = {
   textual?: boolean;
   /** The first image its own text embeds (36.4): a thumbnail under its name. */
   picture?: string;
+  /** Every image its own text embeds, the first among them: the rest show as "+2" on it. */
+  pictures?: string[];
   /** A section with something under it: folded or not, and how many sit right under it. */
   branch?: { folded: boolean; hidden: number };
   /** A heading's status and its owner (map marks). */
@@ -406,8 +408,11 @@ export function mapBoxes({
     );
     if (own && web.length > 0) own.webLinks = web;
     // Its picture (36.4): the first image its own text embeds.
-    const picture = pictureIn(text().slice(s.headingRange?.to ?? s.ownRange.from, s.ownRange.to));
-    if (own && picture) own.picture = picture;
+    const pictures = picturesIn(text().slice(s.headingRange?.to ?? s.ownRange.from, s.ownRange.to));
+    if (own && pictures[0]) {
+      own.picture = pictures[0];
+      own.pictures = pictures;
+    }
     if (own && outLinks.length > 0) {
       own.outLinks = outLinks;
       // Room for the badge beside the name.

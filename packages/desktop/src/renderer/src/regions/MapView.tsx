@@ -15,7 +15,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { StylePanel } from "./StylePanel.tsx";
-import { BoxPicture } from "./BoxPicture.tsx";
+import { BoxPicture, PictureFull } from "./BoxPicture.tsx";
 import { pictureEmbed } from "../layout/box-picture.ts";
 import { toBase64 } from "../editor/images/image-widget.ts";
 import { tintsOf, tintStyle } from "../layout/box-tint.ts";
@@ -880,7 +880,7 @@ export function MapView({
     track("map.edited", { action: "picture" });
   };
   /** A picture opened full size from its box, over the map. */
-  const [bigPicture, setBigPicture] = useState<{ url: string; name: string } | null>(null);
+  const [bigPicture, setBigPicture] = useState<{ targets: string[]; at: number } | null>(null);
   /** The box a picture is dragged over, marked to take it. */
   const [dropOn, setDropOn] = useState<string | null>(null);
   /** Remove link: the box's link leaves its text, with the line it had. */
@@ -4611,10 +4611,11 @@ export function MapView({
               {b.picture ? (
                 <BoxPicture
                   target={b.picture}
+                  more={(b.pictures?.length ?? 1) - 1}
                   from={docPath}
                   picked={b.index === selected}
-                  onOpen={(url, name) => {
-                    setBigPicture({ url, name });
+                  onOpen={() => {
+                    setBigPicture({ targets: b.pictures ?? [b.picture ?? ""], at: 0 });
                   }}
                 />
               ) : null}
@@ -5070,32 +5071,20 @@ export function MapView({
         ) : null}
         <span className="map-zoom quiet">{Math.round(v.z * 100)}%</span>
       </div>
-      {bigPicture
-        ? createPortal(
-            // A box's picture full size (36.4): a click or Escape closes it.
-            <div
-              className="map-picture-full"
-              role="dialog"
-              aria-label={bigPicture.name}
-              tabIndex={-1}
-              ref={(el) => el?.focus()}
-              onClick={() => {
-                setBigPicture(null);
-                host.current?.focus();
-              }}
-              onKeyDown={(e) => {
-                if (e.key !== "Escape") return;
-                e.stopPropagation();
-                setBigPicture(null);
-                host.current?.focus();
-              }}
-            >
-              <img src={bigPicture.url} alt={bigPicture.name} />
-              <span>{bigPicture.name}</span>
-            </div>,
-            document.body,
-          )
-        : null}
+      {bigPicture ? (
+        <PictureFull
+          targets={bigPicture.targets}
+          at={bigPicture.at}
+          from={docPath}
+          onMove={(at) => {
+            setBigPicture({ ...bigPicture, at });
+          }}
+          onClose={() => {
+            setBigPicture(null);
+            host.current?.focus();
+          }}
+        />
+      ) : null}
       {linkAsk
         ? createPortal(
             <LinkDialog
