@@ -43,3 +43,19 @@ describe("presenting a map (36.2)", () => {
     expect((f?.x ?? 0) + 500 * (f?.z ?? 0)).toBe(600);
   });
 });
+
+describe("the presenting card's text (36.2)", () => {
+  it("keeps paragraphs and list items, without Markdown's marks or any HTML", async () => {
+    const { presentText } = await import("./present.ts");
+    expect(
+      presentText(
+        "Close the month in **three** days, not [nine](https://x.y).\n\n- Ads on `LinkedIn`\n- [ ] Book the [[Webinar|webinar]]\n\n<b>raw</b>",
+      ),
+    ).toEqual([
+      { kind: "p", text: "Close the month in three days, not nine." },
+      { kind: "li", text: "Ads on LinkedIn" },
+      { kind: "li", text: "Book the webinar" },
+      { kind: "p", text: "<b>raw</b>" },
+    ]);
+  });
+});

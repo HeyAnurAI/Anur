@@ -70,3 +70,45 @@ export function frameOf(
   const cy = (top + bottom) / 2;
   return { x: width / 2 - cx * z, y: PAD.top + roomH / 2 - cy * z, z };
 }
+
+/** A piece of a branch's own text as the presenting card shows it. */
+export type PresentLine = { kind: "p" | "li"; text: string };
+
+/**
+ * A section's own text, under its heading and before its first subsection, as
+ * plain lines for the presenting card: paragraphs and list items, with links,
+ * emphasis and code marks taken off. Never HTML, so nothing in a doc runs.
+ */
+export function presentText(markdown: string): PresentLine[] {
+  const plain = (s: string) =>
+    s
+      .replace(/!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)/g, "")
+      .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/(\*\*|__|\*|_|`|~~)(\S(?:.*?\S)?)\1/g, "$2")
+      .trim();
+  const out: PresentLine[] = [];
+  let para: string[] = [];
+  const flush = () => {
+    const t = plain(para.join(" "));
+    if (t) out.push({ kind: "p", text: t });
+    para = [];
+  };
+  for (const raw of markdown.split("\n")) {
+    const line = raw.trim();
+    const item = /^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/.exec(line);
+    if (!line || line.startsWith("```") || line.startsWith(">")) {
+      flush();
+      if (line.startsWith(">")) {
+        const t = plain(line.replace(/^>\s?/, ""));
+        if (t) out.push({ kind: "p", text: t });
+      }
+    } else if (item) {
+      flush();
+      const t = plain(item[1] ?? "");
+      if (t) out.push({ kind: "li", text: t });
+    } else para.push(line);
+  }
+  flush();
+  return out;
+}

@@ -16,7 +16,7 @@ import {
 import { createPortal } from "react-dom";
 import { StylePanel } from "./StylePanel.tsx";
 import { tintsOf, tintStyle } from "../layout/box-tint.ts";
-import { frameOf, presentSteps } from "../layout/present.ts";
+import { frameOf, presentSteps, presentText, type PresentLine } from "../layout/present.ts";
 import {
   DEEPEST_HEADING,
   FOLDER_DOC,
@@ -1394,6 +1394,17 @@ export function MapView({
   );
   const step =
     present === null ? null : (presentSteps_[Math.min(present, presentSteps_.length - 1)] ?? null);
+  /** The step's own text, for the card at the top right: its branch's, or the title's. */
+  const stepLines = useMemo((): PresentLine[] => {
+    if (!step) return [];
+    const b = step.id ? laid.find((x) => x.id === step.id) : laid.find((x) => x.side === 0);
+    const sec = b ? tree.sections[b.index] : undefined;
+    if (!sec) return [];
+    const from = sec.headingRange ? sec.headingRange.to : sec.ownRange.from;
+    return presentText(docText().slice(from, sec.ownRange.to));
+  }, [step?.id, tree]);
+  /** Room the card takes on the right, kept clear when a step is framed. */
+  const cardRoom = stepLines.length ? 400 : 0;
   /** Whether presenting took the screen, so leaving full screen ends it. */
   const presentFull = useRef(false);
   const startPresenting = () => {
@@ -1447,7 +1458,7 @@ export function MapView({
     if (!step) return;
     const r = host.current?.getBoundingClientRect();
     if (!r) return;
-    const f = frameOf(laid, step.shown, r.width, r.height);
+    const f = frameOf(laid, step.shown, r.width - cardRoom, r.height);
     if (!f) return;
     ownMoveUntil.current = Date.now() + 900;
     setGliding(true);
@@ -1458,7 +1469,7 @@ export function MapView({
     return () => {
       window.clearTimeout(t);
     };
-  }, [step?.id, present, presentSize]);
+  }, [step?.id, present, presentSize, cardRoom]);
   useLayoutEffect(() => {
     const id = idOf(selected);
     const b = boxes.find((x) => x.id === id) ?? boxes.find((x) => x.side === 0);
@@ -4804,6 +4815,21 @@ export function MapView({
         <div className="map-note" role="status">
           {note}
         </div>
+      ) : null}
+      {step && stepLines.length ? (
+        // Presenting (36.2): the step's own text, as the section's card shows it on the map.
+        <aside className="map-present-card" aria-label={`${step.name}, its text`}>
+          <h4>{step.name}</h4>
+          {stepLines.map((l, i) =>
+            l.kind === "li" ? (
+              <p key={i} className="li">
+                {l.text}
+              </p>
+            ) : (
+              <p key={i}>{l.text}</p>
+            ),
+          )}
+        </aside>
       ) : null}
       {step && present !== null ? (
         // Presenting (36.2): where the walk is, and the way back and on.

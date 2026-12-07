@@ -5723,8 +5723,9 @@ button.file-card-name:hover {
   stroke-dasharray: 7 5;
 }
 
-/* A line of text, a task or a proposed one, keeps its underline only: no box is sketched round it. */
-.map[data-style="hand"] .textual > .map-sketch {
+/* A line of text, a task or a proposed one, keeps its underline only, and a chat's
+   label (/plan) stays words on its line, as in the clean style: no box is sketched round them. */
+.map[data-style="hand"] :is(.textual, .map-thread) > .map-sketch {
   display: none;
 }
 
@@ -10006,4 +10007,63 @@ body.resizing-rows * {
   position: fixed;
   inset: 0;
   z-index: 1000;
+}
+
+/* Presenting: the step's own text at the top right; no fold circles on the map. */
+.map.presenting :is(.map-branch-fold, .map-fold) {
+  display: none;
+}
+
+.map-present-card {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  z-index: 40;
+  box-sizing: border-box;
+  width: 360px;
+  max-height: calc(100% - 140px);
+  overflow-y: auto;
+  padding: 16px 18px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+  color: var(--ink2, var(--ink));
+  box-shadow: 0 10px 30px var(--shadow);
+  animation: style-tip-in 200ms ease-out both;
+}
+
+.map-present-card h4 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font: 600 15px var(--font-ui);
+}
+
+.map-present-card p {
+  margin: 0 0 8px;
+  font: 14px/1.55 var(--font-doc);
+}
+
+.map-present-card p.li {
+  position: relative;
+  margin-bottom: 4px;
+  padding-left: 14px;
+}
+
+.map-present-card p.li::before {
+  content: "•";
+  position: absolute;
+  left: 2px;
+  color: var(--graphite);
+}
+
+/* Hand-drawn, a colored box is sketched in its own color, as Excalidraw strokes a
+   filled shape, with no clean border under the sketch. */
+.map[data-style="hand"] .map-box.tinted:not(.textual) {
+  border-color: transparent;
+  --sketch: color-mix(in oklab, var(--tint-line), var(--ink) 30%);
+}
+
+.map[data-style="hand"] .map-box.tinted:not(.textual).selected {
+  border-color: transparent;
+  --sketch: var(--accent);
 }
