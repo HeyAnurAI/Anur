@@ -3078,6 +3078,8 @@ export function MapView({
       if (e.key.startsWith("Arrow") && !mod) {
         e.preventDefault();
         setUnpicked(false);
+        setOptPick(null);
+        setFocusBox(null);
         return;
       }
       if (!(e.key === " " || (mod && ["z", "y", "f", "=", "+", "-", "0"].includes(key)))) return;
@@ -3284,6 +3286,9 @@ export function MapView({
     if (!dir) return;
     const [ux, uy] = dir;
     e.preventDefault();
+    // Arrows move between sections: a choice or label picked before lets go.
+    setOptPick(null);
+    setFocusBox(null);
     const now = byId.get(idOf(selected));
     if (!now) return;
     if (e.shiftKey) {
@@ -3462,13 +3467,16 @@ export function MapView({
       : []),
   ];
 
+  /** A choice, an edit or a chat's label picked: it alone shows as picked, not the section picked before it. */
+  const otherPicked =
+    optPick !== null ||
+    (focusBox !== null && laid.some((b) => b.id === focusBox && b.kind !== "section"));
+  /** Whether a section box shows as picked: one map, one thing picked at a time. */
+  const shownPicked = (b: Box) =>
+    group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked && !otherPicked;
   /** The boxes the Style tab styles: those picked together, else the picked one; never the title. */
   const styled = laid.filter(
-    (b) =>
-      b.kind === "section" &&
-      b.side !== 0 &&
-      !b.id.startsWith("new:") &&
-      (group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked),
+    (b) => b.kind === "section" && b.side !== 0 && !b.id.startsWith("new:") && shownPicked(b),
   );
 
   return (
@@ -3869,10 +3877,10 @@ export function MapView({
               key={b.id}
               role="button"
               tabIndex={-1}
-              aria-pressed={b.index === selected && !unpicked}
+              aria-pressed={shownPicked(b)}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${(group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -4746,7 +4754,7 @@ export function MapView({
                   visual={b.visual}
                   more={(b.visuals?.length ?? 1) - 1}
                   from={docPath}
-                  picked={b.index === selected && !unpicked}
+                  picked={shownPicked(b)}
                   onOpen={(drawn) => {
                     const v = b.visual;
                     // A drawing opens to draw on; a diagram full size; an image with the box's others.
