@@ -2534,6 +2534,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
         cwd: folders.current(webContentsId)?.path ?? probeFolder(),
       });
     }
+    const folder = folders.current(webContentsId);
+    if (folder && runsThreads(agent)) threadsFor(folder)?.warm();
     return { options: choices.get(agent) };
   },
   "agent:options-with": async ({ agent, picks }, { webContentsId }) => {
