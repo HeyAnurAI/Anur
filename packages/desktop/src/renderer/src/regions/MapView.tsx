@@ -19,6 +19,7 @@ import { BoxPicture, PictureFull } from "./BoxPicture.tsx";
 import { pictureEmbed } from "../layout/box-picture.ts";
 import { toBase64 } from "../editor/images/image-widget.ts";
 import { tintsOf, tintStyle } from "../layout/box-tint.ts";
+import { surfaceShown } from "../layout/map-surface.ts";
 import { frameOf, presentSteps, presentText, type PresentLine } from "../layout/present.ts";
 import {
   DEEPEST_HEADING,
@@ -2730,7 +2731,30 @@ export function MapView({
     renaming !== b.index &&
     carry?.id !== b.id;
   /** And kept up once it's clicked, till a click elsewhere or Escape. */
-  const toolsAt = (b: Box) => taskTools(b) && toolsOn === b.id && selected === b.index && !unpicked;
+  /** The task whose Execute · Done is open, when it would show: picked, and a task that runs. */
+  const toolsBox =
+    toolsOn !== null && !unpicked
+      ? laid.find((x) => x.id === toolsOn && x.index === selected && taskTools(x))
+      : undefined;
+  /**
+   * The one thing floating over the map now (map-surface.ts): a note field, the / list,
+   * a mark's picker, a box's links, a task's Execute · Done or the hover card. Each shows
+   * only when it's this one, so two never claim the same spot beside a box.
+   */
+  const surface = surfaceShown(
+    {
+      note: noting !== null,
+      commands: boxMenu !== null,
+      marks: markPick !== null,
+      links: openLinks !== null,
+      // Only when the bar would show: a click on a box with no Execute · Done hides nothing.
+      tools: toolsBox !== undefined,
+      card: peek !== null || editing !== null,
+    },
+    peekHeld.current || editing !== null,
+  );
+  const toolsAt = (b: Box) =>
+    taskTools(b) && toolsOn === b.id && selected === b.index && !unpicked && surface === "tools";
   /** Which commands the list under the box being named offers, from what is typed where the caret is. */
   const offerRun = (el: HTMLInputElement, index: number) => {
     const typing =
@@ -4186,7 +4210,10 @@ export function MapView({
                     {COMMAND[runNamed].name}
                   </button>
                 ) : null}
-                {boxMenu?.index === b.index && !boxMenu.option && renaming !== b.index ? (
+                {boxMenu?.index === b.index &&
+                !boxMenu.option &&
+                renaming !== b.index &&
+                surface === "commands" ? (
                   <MapPopover
                     place={placeOf(b, 230)}
                     kind="map-run-offer"
@@ -4227,7 +4254,7 @@ export function MapView({
                     })}
                   </MapPopover>
                 ) : null}
-                {noting?.index === b.index ? (
+                {noting?.index === b.index && surface === "note" ? (
                   <MapPopover
                     place={placeOf(b, 260)}
                     kind="map-run-offer map-run-note"
@@ -4494,7 +4521,7 @@ export function MapView({
                         }}
                       />
                     ) : null}
-                    {markPick?.id === b.id ? (
+                    {markPick?.id === b.id && surface === "marks" ? (
                       <div
                         className={`map-mark-pick${markUp ? " up" : ""}`}
                         role="menu"
@@ -4648,7 +4675,7 @@ export function MapView({
                   }}
                 />
               ) : null}
-              {openLinks === b.id && b.outLinks ? (
+              {openLinks === b.id && b.outLinks && surface === "links" ? (
                 <div
                   className={`map-linklist${linksUp ? " up" : ""}`}
                   onPointerDown={(e) => {
@@ -4775,6 +4802,8 @@ export function MapView({
       ) : null}
       {(() => {
         // A fold of options set aside (31.2): each one's name, why, and who set it aside when.
+        // The hover card shows only when nothing the person asked for is open (map-surface.ts).
+        if (surface !== "card") return null;
         const folded = peek ? byId.get(peek) : undefined;
         if (folded?.fold?.items?.length && !drag && !carry && !linking) {
           return (
