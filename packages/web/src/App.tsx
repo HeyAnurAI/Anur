@@ -688,27 +688,28 @@ export function App({ session, history }: { session: Session; history: History }
                 peek={docked ? null : peek}
               />
             ) : null}
-            {docked ? (
+            {/* One chat, docked, floating or closed, as the Mac's panel is: only its frame
+                changes. Drawn anew on opening, it lost the chat a command had just opened
+                (a /deeper from a closed panel showed the box's list). Closed, it stays
+                mounted out of sight: Keep, Drop and Deeper on a faint option go through it. */}
+            <div
+              className={
+                docked
+                  ? "web-chat-dock"
+                  : floating
+                    ? `web-chat-float${peek.state === "leaving" ? " leaving" : ""}`
+                    : undefined
+              }
+              hidden={!docked && !floating}
+              onMouseEnter={() => {
+                if (floating) peek.onHover(true);
+              }}
+              onMouseLeave={() => {
+                if (floating) peek.onHover(false);
+              }}
+            >
               <Panel session={session} shown={shown} />
-            ) : floating ? (
-              <div
-                className={`web-chat-float${peek.state === "leaving" ? " leaving" : ""}`}
-                onMouseEnter={() => {
-                  peek.onHover(true);
-                }}
-                onMouseLeave={() => {
-                  peek.onHover(false);
-                }}
-              >
-                <Panel session={session} shown={shown} />
-              </div>
-            ) : (
-              // Closed, the chat stays mounted out of sight, as the Mac's does: Keep, Drop and
-              // Deeper on a faint option go through it, and did nothing with it gone.
-              <div hidden>
-                <Panel session={session} shown={shown} />
-              </div>
-            )}
+            </div>
             <RightRail
               open={docked}
               peek={peek.state === "on" && !docked}

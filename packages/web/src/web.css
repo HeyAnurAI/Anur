@@ -89,7 +89,11 @@
   bottom: 0;
 }
 
-.web-main > .web-chat {
+.web-chat-dock {
+  display: contents;
+}
+
+.web-main > .web-chat-dock > .web-chat {
   width: calc(var(--chat-w, 340px) + 48px);
 }
 
