@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSectionTree } from "../../packages/core/src/index.ts";
 import { ASK_SECTION, docOf, fullHistoryPrompt, kindOf, sample, type Instance } from "./data.ts";
-import { checkPrompt, isYes } from "./judge.ts";
+import { checkPrompt, isYes, majority } from "./judge.ts";
 
 const q = (id: string, type = "single-session-user"): Instance => ({
   question_id: id,
@@ -96,5 +96,12 @@ describe("checkPrompt", () => {
     );
     expect(isYes("Yes.")).toBe(true);
     expect(isYes("no")).toBe(false);
+  });
+});
+
+describe("majority", () => {
+  it("counts an answer right when most grades say yes", () => {
+    expect(majority(["Yes", "no", "yes."])).toBe(true);
+    expect(majority(["Yes", "No", "no"])).toBe(false);
   });
 });
