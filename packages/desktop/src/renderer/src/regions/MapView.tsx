@@ -35,6 +35,7 @@ import type { SectionStatus } from "@anur/core";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { addedInDoc } from "../layout/added-in-doc.ts";
+import { onCanvas } from "../layout/map-canvas.ts";
 import { marksInText } from "../layout/text-marks.ts";
 import {
   STATUSES,
@@ -3180,7 +3181,7 @@ export function MapView({
       onContextMenu={(e) => {
         // The map's own menus, never the browser's, on the web as on the Mac.
         e.preventDefault();
-        if (e.target === e.currentTarget && onMenu) menuOr(onMenu);
+        if (onCanvas(e.target, e.currentTarget) && onMenu) menuOr(onMenu);
       }}
       onPointerOver={onHover}
       onPointerEnter={() => {
