@@ -5723,6 +5723,11 @@ button.file-card-name:hover {
   stroke-dasharray: 7 5;
 }
 
+/* A line of text, a task or a proposed one, keeps its underline only: no box is sketched round it. */
+.map[data-style="hand"] .textual > .map-sketch {
+  display: none;
+}
+
 /* Pen strokes on the map: drawn over the boxes, moving with the box they're anchored to. */
 .map-ink {
   position: absolute;
