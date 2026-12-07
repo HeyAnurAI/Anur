@@ -81,6 +81,13 @@ mac:
 # account. `pnpm package:win` builds it unsigned; Windows warns before running one.
 win:
   icon: build/icon.png
+  # pdf.js brings a canvas library for every system (11 of them, ~290 MB), because the
+  # Windows build installs every system's packages on a Mac. Only this one's is packed.
+  files:
+    - "!node_modules/@napi-rs/canvas-android-*"
+    - "!node_modules/@napi-rs/canvas-darwin-*"
+    - "!node_modules/@napi-rs/canvas-linux-*"
+    - "!node_modules/@napi-rs/canvas-win32-arm64-*"
   target:
     - target: nsis
       arch: x64
