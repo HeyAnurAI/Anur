@@ -181,6 +181,7 @@ export function CommandPalette({
     >
       <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette">
         <input
+          autoComplete="off"
           ref={input}
           className="palette-input"
           placeholder={folder ? "Search docs, or type a command" : "Type a command"}

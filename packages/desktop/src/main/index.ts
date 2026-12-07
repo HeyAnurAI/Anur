@@ -2249,6 +2249,24 @@ const handlers: { [C in Channel]: Handler<C> } = {
         return { text: await (await item.getType("text/plain")).text() };
     return { text: "" };
   },
+  "clipboard:read-image": async () => {
+    const items = await systemClipboard.read();
+    // Text or Finder's files on the clipboard win: a file's icon is no picture to paste.
+    if (items.some((i) => i.types.some((t) => t === "text/plain" || t === "text/uri-list")))
+      return { kind: "none" };
+    for (const item of items) {
+      const type = item.types.find((t) => t.startsWith("image/"));
+      if (!type) continue;
+      const blob = await item.getType(type);
+      if (!(blob instanceof Blob)) continue;
+      return {
+        kind: "image",
+        type,
+        data: Buffer.from(await blob.arrayBuffer()).toString("base64"),
+      };
+    }
+    return { kind: "none" };
+  },
   "clipboard:read-files": async () => {
     // Finder puts each copied file on the clipboard as an item of its own.
     const paths = new Set<string>();

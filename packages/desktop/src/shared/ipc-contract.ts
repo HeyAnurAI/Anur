@@ -1233,6 +1233,17 @@ export const ipcContract = {
     request: z.object({}).strict(),
     response: z.object({ text: z.string() }),
   },
+  /**
+   * A copied picture, such as a screenshot, as PNG bytes in base64 (36.4); none
+   * when the clipboard holds text or Finder's files, which paste as they always did.
+   */
+  "clipboard:read-image": {
+    request: z.object({}).strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("image"), type: z.string(), data: z.string() }),
+      z.object({ kind: z.literal("none") }),
+    ]),
+  },
   "clipboard:read-files": {
     request: z.object({}).strict(),
     response: z.object({ paths: z.array(z.string()) }),

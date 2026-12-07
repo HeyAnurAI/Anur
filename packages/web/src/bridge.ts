@@ -49,6 +49,14 @@ export function installBridge(
 ) {
   const none = () => ({ ok: false });
   const failed = { kind: "failed", reason: "The web map can't do that yet." };
+  /** A copied picture's bytes, base64, as the Mac app sends them. */
+  const toBase64 = async (blob: Blob) => {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let out = "";
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(out);
+  };
   const ready = () => {
     const { link } = session.get();
     return readyAgent(link) !== null;
@@ -246,8 +254,28 @@ export function installBridge(
       text: await navigator.clipboard.readText().catch(() => ""),
     }),
     "link:open-external": ({ url }: { url: string }) => ({ ok: openLink(url) }),
-    "image:read": () => failed,
-    "image:save": () => failed,
+    // A copied picture (36.4): the first image on the clipboard, when there's no text with it.
+    "clipboard:read-image": async () => {
+      const items = await navigator.clipboard.read().catch(() => []);
+      if (items.some((i) => i.types.includes("text/plain"))) return { kind: "none" as const };
+      for (const i of items) {
+        const type = i.types.find((t) => t.startsWith("image/"));
+        if (!type) continue;
+        const blob = await i.getType(type);
+        return { kind: "image" as const, type, data: await toBase64(blob) };
+      }
+      return { kind: "none" as const };
+    },
+    // Pictures live in this browser with the map (36.4), found by name as Obsidian finds them.
+    "image:read": ({ target }: { target: string }) => {
+      const url = session.store.picture(target);
+      return url ? { kind: "image" as const, path: target, dataUrl: url } : failed;
+    },
+    "image:save": ({ name, type, data }: { name: string; type: string; data: string }) => ({
+      kind: "saved" as const,
+      path: "",
+      name: session.store.keepPicture(name, type, data),
+    }),
     "drawing:read": () => failed,
     "drawing:create": () => failed,
     "menu:popup": ({ items }: { items: MenuEntry[] }) => popupMenu(items),

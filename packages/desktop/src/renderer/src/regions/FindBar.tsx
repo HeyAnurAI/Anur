@@ -31,6 +31,7 @@ export function FindBar({
   return (
     <div className="find-bar" role="search">
       <input
+        autoComplete="off"
         ref={input}
         value={query}
         aria-label="Find in this doc"

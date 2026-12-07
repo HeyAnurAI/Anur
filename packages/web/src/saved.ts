@@ -80,6 +80,8 @@ export type Saved = {
   >;
   /** People added as owners, with their icons. */
   people?: { name: string; icon: PersonIcon }[];
+  /** Pictures dropped or pasted on its boxes (36.4), as data URLs by the name the text embeds. */
+  pictures?: Record<string, string>;
 };
 
 const open = () =>

@@ -433,6 +433,7 @@ function GroupChip({
   if (naming) {
     return (
       <input
+        autoComplete="off"
         className={`${className} naming`}
         aria-label="Group name"
         placeholder="Name"

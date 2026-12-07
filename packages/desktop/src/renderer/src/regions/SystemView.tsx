@@ -291,6 +291,7 @@ export function SystemView({ folder }: { folder: string | null }) {
               const name =
                 renaming === b.id ? (
                   <input
+                    autoComplete="off"
                     className="system-rename"
                     aria-label={`New name for ${b.name}`}
                     defaultValue={b.name}
@@ -421,6 +422,7 @@ function RepoChooser({
           <li key={r.dir}>
             <label>
               <input
+                autoComplete="off"
                 type="checkbox"
                 checked={r.included}
                 onChange={(e) => {

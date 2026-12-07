@@ -152,6 +152,7 @@ export function Composer({
           </ul>
         ) : null}
         <textarea
+          autoComplete="off"
           ref={box}
           onPaste={(e) => {
             // Files copied in Finder paste as attachments; text pastes as text.

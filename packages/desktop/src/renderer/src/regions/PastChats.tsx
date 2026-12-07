@@ -211,6 +211,7 @@ export function PastChats({
         </div>
         {searching ? (
           <input
+            autoComplete="off"
             ref={input}
             className="palette-input"
             placeholder="Search chats"
@@ -224,6 +225,7 @@ export function PastChats({
         {from === "claude" && how === "paste" ? (
           <>
             <textarea
+              autoComplete="off"
               className="past-chats-paste"
               placeholder="Paste the whole chat here"
               aria-label="The chat, pasted"

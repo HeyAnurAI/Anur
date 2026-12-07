@@ -9777,10 +9777,10 @@ body.resizing-rows * {
   background: var(--fill);
 }
 
-/* A colored branch's lines, in its color, a touch heavier so the hue reads. */
+/* A colored branch's lines, in its color, as thick as every line, so a line runs
+   on into a text heading's underline as one. */
 .map-edge.tinted {
   stroke: var(--tint-line);
-  stroke-width: 1.6;
 }
 
 /* The map's canvas (36.3), as Excalidraw's canvas backgrounds; paper is Anur's own.
@@ -9894,7 +9894,7 @@ body.resizing-rows * {
    under its words, takes the branch's color too; a task's status shows in its icon. */
 .map .map-box.textual.tinted,
 .map .map-box.textual.tinted[class*="status-"] {
-  border-bottom: 1.6px solid var(--tint-line);
+  border-bottom: 1.1px solid var(--tint-line);
 }
 
 /* Presenting a map (36.2): the map alone, full screen; the step's branch drawn
@@ -10073,4 +10073,105 @@ body.resizing-rows * {
   margin: 12px 0 4px;
   color: var(--ink);
   font: 600 13px var(--font-ui);
+}
+
+/* A box's picture (36.4): a thumbnail under its name; a click on a picked box's opens it. */
+.map-box-picture {
+  display: grid;
+  place-items: center;
+  width: 168px;
+  height: 96px;
+  margin: 8px auto 2px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--hover);
+  font-size: 11px;
+}
+
+.map-box-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.map-box.selected .map-box-picture img {
+  cursor: zoom-in;
+}
+
+/* A picture dragged over a box: this one takes it. */
+.map-box.drop-picture {
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
+}
+
+.map-picture-full {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgb(0 0 0 / 0.72);
+  outline: none;
+  cursor: zoom-out;
+}
+
+.map-picture-full img {
+  max-width: 90vw;
+  max-height: 84vh;
+  border-radius: 6px;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.5);
+}
+
+.map-picture-full span {
+  color: #fff;
+  font: 13px var(--font-ui);
+}
+
+/* More pictures in a box's text than its thumbnail shows: "+2" on its corner. */
+.map-box-picture {
+  position: relative;
+}
+
+.map-box-picture-more {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.62);
+  color: #fff;
+  font: 600 11px var(--font-ui);
+}
+
+.map-picture-full img {
+  cursor: default;
+}
+
+.map-picture-step {
+  position: fixed;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.16);
+  color: #fff;
+  font: 26px/1 var(--font-ui);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.map-picture-step:hover {
+  background: rgb(255 255 255 / 0.28);
+}
+
+.map-picture-step.back {
+  left: 28px;
+}
+
+.map-picture-step.next {
+  right: 28px;
 }
