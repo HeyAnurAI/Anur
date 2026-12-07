@@ -133,6 +133,7 @@ function expectOwnedBy(app: { exec: string; data: string }) {
   expect(now.kiroServer).toContain(`"command":"${app.exec}"`);
 }
 
+// Each test starts 10-20 node processes (the fake CLI): 1-2 s alone, past 5 s in a busy full run.
 describe("Anur in the person's agents, with a dev build beside the released app", () => {
   it("leaves every part of a working Anur alone: on Add, on launch and on Remove", async () => {
     const released = anApp("Anur", true);
@@ -229,4 +230,4 @@ describe("Anur in the person's agents, with a dev build beside the released app"
     expect(appRunBy(body)).toBe(host);
     expect(appRunBy(kiroHookFiles("/d", "/app/Anur", "/h.js").body)).toBe("/app/Anur");
   });
-});
+}, 30_000);
