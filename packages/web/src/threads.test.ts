@@ -88,7 +88,7 @@ describe("the web's threads as the side chat reads them (32.3)", () => {
   });
 
   it("is a ThreadView on its box, with the mode and model it runs in", () => {
-    const v = viewOf(thread({ plans: true }), boxes, { since: 5 }, [], false);
+    const v = viewOf(thread({ plans: true }), boxes, { id: "u", since: 5 }, [], false);
     expect(v).toMatchObject({
       id: "t1",
       section: "b1",
@@ -134,25 +134,34 @@ describe("a run's state, as the Mac shows it (31.6)", () => {
         },
       ],
     });
-    expect(actionOf(t, true, false)).toMatchObject({
+    expect(actionOf(t, "u", false)).toMatchObject({
       state: "running",
       detail: "Gmail: send email",
     });
-    expect(actionOf(t, true, true).state).toBe("needs");
+    expect(actionOf(t, "u", true).state).toBe("needs");
   });
 
   it("follows the report of its last turn only", () => {
     const outcome = { turn: "u2", kind: "needs_you" as const, note: "", send: "the draft" };
     expect(
-      actionOf(run({ outcome, ended: { turn: "u2", how: "done" } }), false, false),
+      actionOf(run({ outcome, ended: { turn: "u2", how: "done" } }), null, false),
     ).toMatchObject({ state: "needs", outcome: { send: "the draft" } });
-    expect(actionOf(run({ outcome, ended: { turn: "u3", how: "done" } }), false, false).state).toBe(
+    expect(actionOf(run({ outcome, ended: { turn: "u3", how: "done" } }), null, false).state).toBe(
       "done",
     );
   });
 
+  it("is over once it reports, while the agent still writes its closing reply", () => {
+    const outcome = { turn: "u2", kind: "done" as const, note: "", send: null };
+    expect(actionOf(run({ outcome }), "u2", false).state).toBe("done");
+    // A report from an earlier turn doesn't end this one.
+    expect(actionOf(run({ outcome }), "u3", false).state).toBe("running");
+    // Asking the person's leave still waits on them.
+    expect(actionOf(run({ outcome }), "u2", true).state).toBe("needs");
+  });
+
   it("is stopped or failed as its turn ended, with no report", () => {
-    expect(actionOf(run({ ended: { turn: "u", how: "stopped" } }), false, false).state).toBe(
+    expect(actionOf(run({ ended: { turn: "u", how: "stopped" } }), null, false).state).toBe(
       "stopped",
     );
     expect(
@@ -161,7 +170,7 @@ describe("a run's state, as the Mac shows it (31.6)", () => {
           items: [{ kind: "error", turn: "u", text: "No Gmail" }],
           ended: { turn: "u", how: "error" },
         }),
-        false,
+        null,
         false,
       ),
     ).toMatchObject({ state: "failed", detail: "No Gmail" });

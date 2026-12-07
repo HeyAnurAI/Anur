@@ -82,7 +82,7 @@ function onWeb(r: Run) {
     outcome: r.outcome ? { turn: "u", ...r.outcome } : null,
     ended: r.ended ? { turn: "u", how: typeof r.ended === "object" ? "error" : r.ended } : null,
   } as unknown as Thread;
-  return webState(thread, r.busy, false);
+  return webState(thread, r.busy ? "u" : null, false);
 }
 
 const gmail = "mcp__claude_ai_Gmail__send_email";
