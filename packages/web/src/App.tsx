@@ -21,7 +21,7 @@ import {
   usePeek,
 } from "./shared-ui.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
-import { useMapBackground } from "../../desktop/src/renderer/src/regions/map-background-pref.ts";
+import { useMapLook } from "../../desktop/src/renderer/src/regions/map-background-pref.ts";
 import { setShareUsage, shareUsage } from "./usage.ts";
 
 function status(link: Link): string {
@@ -358,11 +358,8 @@ function MoreMenu({ onReport }: { onReport: () => void }) {
 }
 
 export function App({ session }: { session: Session }) {
-  // Dots or white behind the map, as the Style tab sets it: read from the page's root, as on the Mac.
-  const mapBackground = useMapBackground();
-  useEffect(() => {
-    document.documentElement.dataset.mapBackground = mapBackground;
-  }, [mapBackground]);
+  // Dots and the canvas color behind the map, as the Style tab sets them, read from the page's root as on the Mac.
+  useMapLook();
   const shown = useSyncExternalStore(session.subscribe, session.get);
   const [replacing, setReplacing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);

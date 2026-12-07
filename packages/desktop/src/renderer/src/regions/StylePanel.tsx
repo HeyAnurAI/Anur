@@ -13,49 +13,74 @@ import {
   type Person,
 } from "../layout/marks.tsx";
 import { AddPerson, EditPerson, personMenu } from "./OwnerPicker.tsx";
-import { saveMapBackground, useMapBackground } from "./map-background-pref.ts";
+import {
+  MAP_CANVASES,
+  saveMapBackground,
+  saveMapCanvas,
+  useMapBackground,
+  useMapCanvas,
+  type MapCanvas,
+} from "./map-background-pref.ts";
+
+type Patch = { [K in keyof Marks]?: Marks[K] | null };
+
+/** Each canvas as its swatch shows it, light and dark: Excalidraw's own colors. */
+const CANVAS_LOOK: Record<MapCanvas, { name: string; color: string }> = {
+  paper: { name: "Paper", color: "light-dark(#faf9f6, #1b1916)" },
+  white: { name: "White", color: "light-dark(#ffffff, #121212)" },
+  gray: { name: "Gray", color: "light-dark(#f8f9fa, #161718)" },
+  blue: { name: "Blue", color: "light-dark(#f5faff, #13171c)" },
+  yellow: { name: "Yellow", color: "light-dark(#fffce8, #181605)" },
+};
 
 /**
- * The map's own background, under every box's style: dots that move with it, or
- * plain white. The same setting as Settings → Appearance, kept on this computer.
+ * The map's own canvas, under every box's style: its color, as Excalidraw offers
+ * them, and dots that move with it, on or off. Kept on this computer.
  */
 function MapBackgroundRow() {
   const bg = useMapBackground();
+  const canvas = useMapCanvas();
   return (
     <>
-      <h3>Map background</h3>
-      <div className="style-row swatches" role="group" aria-label="Map background">
-        {(["dots", "none"] as const).map((m) => (
+      <h3>Canvas</h3>
+      <div className="style-row swatches" role="group" aria-label="Canvas">
+        {MAP_CANVASES.map((c) => (
           <button
-            key={m}
+            key={c}
             type="button"
             className="style-choice"
-            aria-pressed={bg === m}
-            aria-label={m === "dots" ? "Dots" : "White"}
-            data-tip={m === "dots" ? "Dots" : "White"}
+            aria-pressed={canvas === c}
+            aria-label={CANVAS_LOOK[c].name}
+            data-tip={CANVAS_LOOK[c].name}
             onClick={() => {
-              saveMapBackground(window.localStorage, m);
+              saveMapCanvas(window.localStorage, c);
             }}
           >
-            <span className={`style-swatch ${m === "dots" ? "dots" : "white"}`} />
+            <span
+              className="style-swatch"
+              data-canvas={c}
+              style={{ "--swatch": CANVAS_LOOK[c].color } as CSSProperties}
+            />
           </button>
         ))}
+        <span className="style-divider" aria-hidden="true" />
+        <button
+          type="button"
+          className="style-choice"
+          aria-pressed={bg === "dots"}
+          aria-label="Dots"
+          data-tip="Dots"
+          onClick={() => {
+            saveMapBackground(window.localStorage, bg === "dots" ? "none" : "dots");
+          }}
+        >
+          <span className="style-swatch dots" />
+        </button>
       </div>
     </>
   );
 }
 
-type Patch = { [K in keyof Marks]?: Marks[K] | null };
-
-/**
- * The right-hand panel's Style tab on the map, as Living Map's Design panel:
- * a person, a status, a priority, a color and a due date for the picked box, or for every
- * box picked together. A choice already on all of them shows pressed, and a
- * click on it takes it off. Person is the box's owner: the people the owner
- * picker lists, and Add someone by name with an icon, as there. A right-click
- * on a person opens their menu, as a right-click opens a thing's options on
- * the Mac; its Edit… changes their name and icon.
- */
 export function StylePanel({
   names,
   marks,

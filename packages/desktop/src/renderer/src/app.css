@@ -2883,7 +2883,6 @@ body.resizing * {
 
 /* Settings → Appearance → Map background: None leaves plain paper behind both maps. */
 :root[data-map-background="none"] .map {
-  background-color: var(--sheet);
   background-image: none;
 }
 
@@ -9734,27 +9733,28 @@ body.resizing-rows * {
   color: var(--ink);
 }
 
-/* A box's color (36.3): a light fill, as Excalidraw's lightest backgrounds, and a
-   stronger shade of it for the branch's lines and the box's border. Dark mode
-   mixes the fill into the sheet. Its branch takes it unless a box has its own. */
+/* A box's color (36.3), as Excalidraw colors a shape: its lightest backgrounds as
+   fills, and a stronger shade of each for the branch's lines and the box's border.
+   Dark mode takes each fill as Excalidraw's dark theme draws it (the light color
+   inverted at 93% and turned 180°, so the hue holds), and softens the lines. */
 :root {
-  --tint-red: #ffe3e3;
-  --tint-red-line: #ff8787;
-  --tint-orange: #ffe8cc;
-  --tint-orange-line: #ffa94d;
-  --tint-yellow: #fff3bf;
-  --tint-yellow-line: #fcc419;
-  --tint-green: #d3f9d8;
-  --tint-green-line: #69db7c;
-  --tint-blue: #d0ebff;
-  --tint-blue-line: #4dabf7;
-  --tint-purple: #e5dbff;
-  --tint-purple-line: #9775fa;
+  --tint-red: light-dark(#ffe3e3, #382020);
+  --tint-red-line: light-dark(#ff8787, color-mix(in oklab, #ff8787 70%, #1b1916));
+  --tint-orange: light-dark(#ffe8cc, #342109);
+  --tint-orange-line: light-dark(#ffa94d, color-mix(in oklab, #ffa94d 70%, #1b1916));
+  --tint-yellow: light-dark(#fff3bf, #291e00);
+  --tint-yellow-line: light-dark(#fcc419, color-mix(in oklab, #fcc419 70%, #1b1916));
+  --tint-green: light-dark(#d3f9d8, #08290d);
+  --tint-green-line: light-dark(#69db7c, color-mix(in oklab, #69db7c 70%, #1b1916));
+  --tint-blue: light-dark(#d0ebff, #132a3c);
+  --tint-blue-line: light-dark(#4dabf7, color-mix(in oklab, #4dabf7 70%, #1b1916));
+  --tint-purple: light-dark(#e5dbff, #312948);
+  --tint-purple-line: light-dark(#9775fa, color-mix(in oklab, #9775fa 70%, #1b1916));
 }
 
 .map-box.tinted,
 .style-swatch {
-  --fill: light-dark(var(--tint), color-mix(in oklab, var(--tint-line) 22%, var(--sheet)));
+  --fill: var(--tint);
 }
 
 .map-box.tinted:not(.textual) {
@@ -9775,6 +9775,24 @@ body.resizing-rows * {
 .map-edge.tinted {
   stroke: var(--tint-line);
   stroke-width: 1.6;
+}
+
+/* The map's canvas (36.3), as Excalidraw's canvas backgrounds; paper is Anur's own.
+   Dark mode, each as Excalidraw's dark theme turns it. */
+:root[data-map-canvas="white"] {
+  --canvas: light-dark(#ffffff, #121212);
+}
+
+:root[data-map-canvas="gray"] {
+  --canvas: light-dark(#f8f9fa, #161718);
+}
+
+:root[data-map-canvas="blue"] {
+  --canvas: light-dark(#f5faff, #13171c);
+}
+
+:root[data-map-canvas="yellow"] {
+  --canvas: light-dark(#fffce8, #181605);
 }
 
 /* The Style tab's Color row: each fill as a rounded square, White (no color) first. */
@@ -9805,9 +9823,20 @@ body.resizing-rows * {
 }
 
 .style-swatch.dots {
-  --fill: var(--canvas);
-  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+  --fill: var(--sheet);
+  background-image: radial-gradient(var(--slate) 1px, transparent 1.2px);
   background-size: 6px 6px;
+}
+
+/* A canvas swatch shows its own color, whatever canvas is picked now. */
+.style-swatch[data-canvas] {
+  --fill: var(--swatch);
+}
+
+.style-row .style-divider {
+  width: 1px;
+  margin: 4px 4px;
+  background: var(--rule);
 }
 
 .style-row.swatches .style-choice[aria-pressed="true"] {
@@ -9853,4 +9882,10 @@ body.resizing-rows * {
   height: 11px;
   border-radius: 3px;
   vertical-align: middle;
+}
+
+/* A line of text on a colored branch: its underline, the line run on under its
+   words, takes the branch's color too; a task's status keeps its own. */
+.map .map-box.textual.tinted:not([class*="status-"]) {
+  border-bottom: 1.6px solid var(--tint-line);
 }
