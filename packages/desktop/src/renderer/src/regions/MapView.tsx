@@ -1409,6 +1409,11 @@ export function MapView({
   /** Whether presenting took the screen, so leaving full screen ends it. */
   const presentFull = useRef(false);
   const startPresenting = () => {
+    // Pressed again while presenting, the key ends it.
+    if (present !== null) {
+      endPresenting();
+      return;
+    }
     if (!presentSteps_.length) return;
     setBoxMenu(null);
     setRenaming(null);
@@ -1430,6 +1435,21 @@ export function MapView({
   };
   const endRef = useRef(endPresenting);
   endRef.current = endPresenting;
+  // ⌥⌘P presents the map, as Keynote plays a deck: anywhere while the map shows.
+  const startRef = useRef(startPresenting);
+  startRef.current = startPresenting;
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      // ⌥ turns P into π on a Mac keyboard, so the key's code is read.
+      if (e.code !== "KeyP" || !e.altKey || !(e.metaKey || e.ctrlKey) || e.shiftKey) return;
+      e.preventDefault();
+      startRef.current();
+    };
+    window.addEventListener("keydown", on);
+    return () => {
+      window.removeEventListener("keydown", on);
+    };
+  }, []);
   useEffect(() => {
     const on = () => {
       if (document.fullscreenElement) presentFull.current = true;
@@ -2830,12 +2850,6 @@ export function MapView({
         setPresent((p) => Math.max((p ?? 0) - 1, 0));
       else if (e.key === "Home") setPresent(0);
       else if (e.key === "End") setPresent(last);
-      return;
-    }
-    // ⌥⌘P presents the map, as Keynote plays a deck.
-    if (e.key.toLowerCase() === "p" && e.altKey && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
-      e.preventDefault();
-      startPresenting();
       return;
     }
     // The list `/` opened on a box: typing narrows it, arrows pick, Return runs, Escape shuts it.
