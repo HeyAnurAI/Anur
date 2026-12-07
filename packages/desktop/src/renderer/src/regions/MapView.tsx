@@ -3606,7 +3606,15 @@ export function MapView({
                 onItemMenu(e, b);
               }}
             >
-              {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
+              {hand ? (
+                <BoxSketch
+                  id={b.id}
+                  w={b.w}
+                  h={b.h}
+                  dashed={b.kind === "edit" || !!b.textual}
+                  underline={!!b.textual}
+                />
+              ) : null}
               {/* `/` on this option: Deeper explores it in its own chat, its ideas faint under it. */}
               {boxMenu?.option === b.id ? (
                 <MapPopover
@@ -3889,7 +3897,15 @@ export function MapView({
                 onItemMenu(e, b);
               }}
             >
-              {hand ? <BoxSketch id={b.id} w={b.w} h={b.h} dashed={b.kind === "edit"} /> : null}
+              {hand ? (
+                <BoxSketch
+                  id={b.id}
+                  w={b.w}
+                  h={b.h}
+                  dashed={b.kind === "edit"}
+                  underline={!!b.textual}
+                />
+              ) : null}
               {/* Clicked, a task not done yet shows Done above it, as Miro shows its toolbar;
                   a box with nothing under it, on its outer side, so no neighbour is covered.
                   Execute and Fact-check are typed now, as /execute and /check (31.12). */}

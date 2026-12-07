@@ -28,6 +28,13 @@ export function usePeek(panel: string) {
     if (hold.current) return;
     // A moment's grace, so passing over the edge doesn't flicker it.
     const close = () => {
+      // Still under the pointer, whatever React's leave said: the Style tab is the map's,
+      // drawn into the panel through a portal, so moving onto it reads as leaving the
+      // panel in React though the pointer never left it (found 2026-12-06).
+      if (document.querySelector(panel)?.matches(":hover")) {
+        timer.current = setTimeout(close, 300);
+        return;
+      }
       // Typing in the panel: it stays until the typing ends.
       const at = document.activeElement;
       if (at?.closest(panel) && at.matches("input, textarea, [contenteditable=true]")) {

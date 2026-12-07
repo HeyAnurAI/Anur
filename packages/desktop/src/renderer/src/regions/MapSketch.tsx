@@ -18,20 +18,29 @@ const seedOf = (id: string) => {
 const roundRect = (w: number, h: number, r: number) =>
   `M ${String(r)} 1 H ${String(w - r)} Q ${String(w - 1)} 1 ${String(w - 1)} ${String(r)} V ${String(h - r)} Q ${String(w - 1)} ${String(h - 1)} ${String(w - r)} ${String(h - 1)} H ${String(r)} Q 1 ${String(h - 1)} 1 ${String(h - r)} V ${String(r)} Q 1 1 ${String(r)} 1 Z`;
 
-/** A box's sketched outline, inside the box, in its --sketch colour. */
+/**
+ * A box's sketched outline, inside the box, in its --sketch colour; for a line of
+ * text, only its underline, sketched as the map's lines are, so the line out to
+ * it runs on into it in one hand.
+ */
 export const BoxSketch = memo(function BoxSketch({
   id,
   w,
   h,
   dashed,
+  underline = false,
 }: {
   id: string;
   w: number;
   h: number;
   dashed: boolean;
+  underline?: boolean;
 }) {
   const r = Math.min(14, h / 2);
-  const shape = gen.path(roundRect(w, h, r), {
+  const outline = underline
+    ? `M 0 ${String(h - 1)} L ${String(w)} ${String(h - 1)}`
+    : roundRect(w, h, r);
+  const shape = gen.path(outline, {
     seed: seedOf(id),
     roughness: 1.1,
     bowing: 1,
