@@ -10114,6 +10114,17 @@ body.resizing-rows * {
   cursor: zoom-in;
 }
 
+/* A diagram or drawing is shown whole, never cropped; a drawing opens to draw on. */
+.map-box-picture.diagram img,
+.map-box-picture.drawing img {
+  padding: 6px;
+  object-fit: contain;
+}
+
+.map-box.selected .map-box-picture.drawing img {
+  cursor: pointer;
+}
+
 /* A picture dragged over a box: this one takes it. */
 .map-box.drop-picture {
   outline: 2px dashed var(--accent);

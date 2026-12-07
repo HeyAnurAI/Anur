@@ -8,8 +8,8 @@ import {
 import { EditorSelection, Facet, type Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { INSERT_ITEMS, type InsertId } from "../../../shared/insert-items.ts";
-import { anur } from "../bridge.ts";
 import { pagePath } from "./bases/base-widget.ts";
+import { newDrawing, openDrawing } from "./drawings/new-drawing.ts";
 import { blankTable } from "./table/table-model.ts";
 import { focusTableWhenDrawn } from "./table/table-widget.ts";
 
@@ -75,16 +75,6 @@ function block(text: string, cursorOffset: number | "end", after?: (from: number
 
 type Apply = (view: EditorView, c: Completion, from: number, to: number) => void;
 
-/** An empty Excalidraw scene, as Excalidraw saves one. */
-const BLANK_SCENE = JSON.stringify({
-  type: "excalidraw",
-  version: 2,
-  source: "anur",
-  elements: [],
-  appState: { viewBackgroundColor: "#ffffff" },
-  files: {},
-});
-
 /** The heading the cursor sits under, as plain words, or the doc's name. */
 export function drawingName(doc: EditorView["state"]["doc"], pos: number, path: string): string {
   for (let n = doc.lineAt(pos).number; n >= 1; n--) {
@@ -107,15 +97,12 @@ const drawing: Apply = (view, _c, from, to) => {
   });
   const near = view.state.facet(pagePath);
   const name = drawingName(view.state.doc, from, near);
-  void anur.call("drawing:create", { near, name, scene: BLANK_SCENE }).then((r) => {
-    if (r.kind !== "created") return;
-    const embed = `![[${r.path.split("/").pop() ?? r.path}]]`;
+  void newDrawing(near, name).then((r) => {
+    if ("reason" in r) return;
     // On its own line: after the line's text, never splitting it.
     const at = view.state.doc.lineAt(Math.min(from, view.state.doc.length)).to;
-    block(embed, "end")(view, { label: "drawing" }, at, at);
-    window.dispatchEvent(
-      new CustomEvent("anur:open-path", { detail: { path: r.path, newTab: true } }),
-    );
+    block(r.embed, "end")(view, { label: "drawing" }, at, at);
+    openDrawing(r.path);
   });
 };
 

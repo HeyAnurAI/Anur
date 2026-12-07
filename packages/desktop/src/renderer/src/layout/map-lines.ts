@@ -19,7 +19,7 @@ export type Shape = {
   h: number;
   textual?: boolean;
   /** A box with a picture under its name (36.4): its lines meet the name. */
-  picture?: string | undefined;
+  visual?: unknown;
 };
 
 /** How thick a text heading's underline and the lines between boxes are, in app.css. */
@@ -31,7 +31,7 @@ export const LINE_W = 1.1;
  * height, so its middle is half a line above the box's bottom edge.
  */
 export const lineY = (s: Shape) =>
-  s.textual ? s.y + s.h / 2 - LINE_W / 2 : s.picture ? s.y - PICTURE_ROOM / 2 : s.y;
+  s.textual ? s.y + s.h / 2 - LINE_W / 2 : s.visual ? s.y - PICTURE_ROOM / 2 : s.y;
 
 /**
  * How high a sideways line is at x: the curve from (x1, y1) to (x2, y2) that

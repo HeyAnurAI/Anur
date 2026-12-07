@@ -216,6 +216,7 @@ function TheMap({
         find={mapFind}
         show={showAt}
         copyLinks={false}
+        drawings={false}
         onMenu={() => {
           // The canvas's right-click: the ⋯ menu's tools.
           void window.anur
