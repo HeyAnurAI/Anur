@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -56,6 +57,7 @@ function fakeHub() {
     }),
     route: (t: string, fn: (m: ToMain) => void) => routes.set(t, fn),
     drop: () => undefined,
+    connect: () => Promise.resolve(),
     send: (m: ToHost) => sent.push(m),
   };
   const reply = async (thread: string, text: string, session = "s-1") => {
@@ -417,6 +419,70 @@ describe("Threads", () => {
     expect(previews).toHaveLength(1);
     expect(previews[0]?.parts.map((p) => p.proposed)).toEqual([
       "## Risks\n\nThe host has no tests, no CI.\n\n",
+    ]);
+  });
+
+  it("shows a shell write to its own doc while the turn runs, as a Write's", async () => {
+    const { support, threads: t, sent, tell } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Tighten the risk.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const bash = (toolUse: string, command: string) =>
+      tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse,
+        title: command,
+        kind: "execute",
+        status: "completed",
+        input: { command },
+        name: "Bash",
+      });
+    // A command that changes nothing shows nothing.
+    await bash("u1", "ls");
+    expect(await t.listPreviews("plan.md", DOC)).toEqual([]);
+    await writeFile(copy, DOC.replace("The host is untested.", "The host has no tests yet."));
+    await bash("u2", `cat > "${copy}" <<'EOF'`);
+    const [mid] = await t.listPreviews("plan.md", DOC);
+    expect(mid?.parts.map((p) => p.proposed)).toEqual([
+      "## Risks\n\nThe host has no tests yet.\n\n",
+    ]);
+  });
+
+  it("keeps a second edit to lines its first edit wrote, once the first has landed on the page", async () => {
+    const { support, threads: t, sent, tell, reply } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Tighten the risk.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const step = (toolUse: string) =>
+      tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse,
+        title: "Edit",
+        kind: "edit",
+        status: "completed",
+        input: { file_path: copy },
+        name: "Edit",
+      });
+    const first = DOC.replace("The host is untested.", "The host has no tests yet.");
+    await writeFile(copy, first);
+    await step("u1");
+    // The page uses the edit as it lands, and says the doc's text now.
+    await t.list("plan.md", first);
+    const second = first.replace("no tests yet.", "no tests yet.\n\nNor any CI.");
+    await writeFile(copy, second);
+    await step("u2");
+    await reply(r.thread.id, "Done.");
+    const previews = await t.listPreviews("plan.md", first);
+    expect(previews[0]?.parts.map((p) => p.proposed)).toEqual([
+      "## Risks\n\nThe host has no tests yet.\n\nNor any CI.\n\n",
     ]);
   });
 
@@ -795,6 +861,19 @@ describe("Threads", () => {
     const spares = sent.filter((m) => m.type === "warm");
     expect(spares).toHaveLength(2);
     expect(spares[1]?.type === "warm" && spares[1].spec.thread).not.toBe(r.thread.id);
+  });
+
+  it("opens a session ahead as soon as a box to ask in is up, its copies folder made first", async () => {
+    const { support, threads: t, sent } = await setup();
+    t.warm();
+    let copiesThere = false;
+    await eventually(() => {
+      const warm = sent.find((m) => m.type === "warm");
+      if (warm?.type !== "warm") throw new Error("no spare session was opened");
+      copiesThere = existsSync(path.join(support, "agent", "copies", warm.spec.thread));
+      return Promise.resolve();
+    });
+    expect(copiesThere).toBe(true);
   });
 
   it("says in the thread when its edit lands in another doc", async () => {

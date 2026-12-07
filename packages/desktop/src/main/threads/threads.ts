@@ -587,6 +587,8 @@ export class Threads {
     try {
       const thread = newThreadId();
       const spec = await this.spec(thread, agent, null);
+      // Its copies folder is there when the session opens, as it is for a thread's own session.
+      await mkdir(this.copiesOf(thread), { recursive: true });
       // The folder may have closed while the spec was written.
       if (this.isClosed()) return;
       this.d.hub.send({ type: "warm", spec });
@@ -594,6 +596,14 @@ export class Threads {
     } finally {
       this.spareOpening = false;
     }
+  }
+
+  /** A box to ask in is up (a blank tab's): the spare opens now, so the question skips the session's start. */
+  warm(): void {
+    void this.d.hub
+      .connect(this.d.defaultAgent())
+      .then(() => this.ensureSpare())
+      .catch(() => undefined);
   }
 
   private isClosed(): boolean {
@@ -1641,14 +1651,18 @@ export class Threads {
         continue;
       }
       const start = own ? (live.copyStart ?? decided) : decided;
-      if (copy === start || live.merged.get(rel) === copy) continue;
+      const last = live.merged.get(rel);
+      if (copy === start || last === copy) continue;
       live.merged.set(rel, copy);
       const at = await this.d.locate(rel, decided);
       if (!at) continue;
       const existing = await this.previews.read(at.doc, thread);
       const current = withPreview(decided, existing?.parts ?? [], Threads.byId(at));
       // Merged as git would: where the copy clashes with newer text, the newer wins (30.42).
-      const parts = partsFromCopy(decided, start, current, copy, Threads.spans(at));
+      // Its earlier edit this turn is in the doc already (edits land): what it wrote since
+      // goes onto that, or the two would clash where they overlap and the later one be lost.
+      const landed = last !== undefined && merge3(start, decided, last, "ours").text === decided;
+      const parts = partsFromCopy(decided, landed ? last : start, current, copy, Threads.spans(at));
       await this.previews.write(at.doc, thread, parts);
       this.d.previewsChanged(rel);
       // An edit to another doc shows on that doc's page; the thread says where.
@@ -1909,8 +1923,12 @@ export class Threads {
               trust: captured.trust,
               ...(captured.local ? { local: true } : {}),
             });
-          // An edit to its own doc shows on the map now, not when the turn ends.
-          if (edited === path.join(this.copiesOf(thread), live.rel))
+          // An edit to its own doc shows on the map now, not when the turn ends: the shell
+          // can write it too (a heredoc), and an unchanged copy is skipped.
+          if (
+            edited === path.join(this.copiesOf(thread), live.rel) ||
+            (m.status === "completed" && toolName === "Bash")
+          )
             await this.mergeCopies(thread, live, false, true).catch((e: unknown) => {
               console.error("Anur couldn't show the thread's edit yet:", e);
             });

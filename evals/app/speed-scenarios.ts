@@ -58,12 +58,38 @@ export const SPEED_SCENARIOS: Scenario[] = [
       await box.fill(
         "Map out the launch plan for our beta in March: the channels, a week-by-week timeline, who owns what, and the risks. Write it as the map.",
       );
+      // SPEED_EFFORT / SPEED_MODEL pick from the box's menus, to compare against the defaults.
+      const picks = ".first-question-picks select";
+      for (const [label, want] of [
+        ["Model", process.env.SPEED_MODEL],
+        ["Effort", process.env.SPEED_EFFORT],
+      ] as const) {
+        if (!want) continue;
+        const menu = s.win.locator(`${picks}[aria-label="${label}"]`);
+        await menu.selectOption(want);
+        await s.win.waitForTimeout(1500);
+      }
+      const picked = await s.win.evaluate(
+        (q) =>
+          [...document.querySelectorAll<HTMLSelectElement>(q)].map(
+            (m) =>
+              `${m.getAttribute("aria-label") ?? ""}=${m.value} of ${[...m.options].map((o) => o.value).join("/")}`,
+          ),
+        picks,
+      );
+      console.log("  PICKS", JSON.stringify(picked));
+      // SPEED_WAIT: seconds a person might take to type, so the spare session is open.
+      await s.win.waitForTimeout(Number(process.env.SPEED_WAIT ?? 0) * 1000);
       const sentAt = Date.now();
       await box.press("Enter");
       const t = await timeIt(s, sentAt, 0);
+      // The map is renamed once the turn ends: its boxes are counted again after that.
+      await s.win.waitForTimeout(4000);
+      const settled = (await look(s)).boxes;
       await s.shot("done");
-      console.log("  TIMES", JSON.stringify(t));
+      console.log("  TIMES", JSON.stringify({ ...t, settled }));
       check("shows", t.firstSecs !== null, "Something showed on the map", t);
+      check("stays", settled > 0, "The map still shows its boxes once renamed", { settled });
     },
   },
   {
