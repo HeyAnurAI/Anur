@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FolderWatch } from "./folder-watch.ts";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -24,7 +24,10 @@ describe("FolderWatch", () => {
     expect(told).toEqual([]);
     writeFileSync(path.join(root, "a.md"), "# A\n");
     writeFileSync(path.join(root, "b.md"), "# B\n");
-    await wait(400);
+    // Until it's told: under a full suite, file events can take well over 400 ms.
+    await vi.waitFor(() => {
+      expect(told.length).toBeGreaterThan(0);
+    }, 10_000);
     expect(told).toEqual([1]);
   });
 
@@ -38,8 +41,9 @@ describe("FolderWatch", () => {
       writeFileSync(path.join(root, `${String(i)}.md`), "# A\n");
       await wait(60);
     }
-    await wait(300);
-    expect(told.length).toBeGreaterThanOrEqual(2);
+    await vi.waitFor(() => {
+      expect(told.length).toBeGreaterThanOrEqual(2);
+    }, 10_000);
     expect(told.length).toBeLessThanOrEqual(4);
   });
 
