@@ -5724,9 +5724,8 @@ button.file-card-name:hover {
   stroke-dasharray: 7 5;
 }
 
-/* A line of text, a task or a proposed one, keeps its underline only, and a chat's
-   label (/plan) stays words on its line, as in the clean style: no box is sketched round them. */
-.map[data-style="hand"] :is(.textual, .map-thread) > .map-sketch {
+/* A chat's label (/plan) stays words on its line, as in the clean style: nothing sketched round it. */
+.map[data-style="hand"] .map-thread > .map-sketch {
   display: none;
 }
 
@@ -10191,4 +10190,42 @@ body.resizing-rows * {
 
 .map-picture-step.next {
   right: 28px;
+}
+
+/* Hand-drawn, a line of text, a task or a proposed one is underlined by a sketched
+   stroke (MapSketch's underline), not a straight border, so the line out to it runs
+   on into it in one hand. Its colour is the one the border had: a task's status, its
+   branch's color, or the map's line. */
+.map[data-style="hand"] [class].textual:is(.map-box, .map-option) {
+  border-bottom-color: transparent;
+  --sketch: var(--map-line);
+}
+
+.map[data-style="hand"] .map-box.textual.status-pending {
+  --sketch: var(--mark-pending);
+}
+
+.map[data-style="hand"]
+  .map-box.textual:is(.status-quarter, .status-in_progress, .status-three_quarters) {
+  --sketch: var(--mark-progress);
+}
+
+.map[data-style="hand"] .map-box.textual.status-done {
+  --sketch: var(--mark-done);
+}
+
+.map[data-style="hand"] .map-box.textual.status-blocked {
+  --sketch: var(--mark-blocked);
+}
+
+.map[data-style="hand"] .map-box.textual.status-cancelled {
+  --sketch: var(--mark-cancelled);
+}
+
+.map[data-style="hand"] .map-box.textual.tinted {
+  --sketch: var(--tint-line);
+}
+
+.map[data-style="hand"] .map-box.textual.selected {
+  --sketch: var(--accent);
 }
