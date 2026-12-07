@@ -3856,6 +3856,7 @@ export function MapView({
               <div className="map-box-head">
                 {renaming === b.index ? (
                   <input
+                    autoComplete="off"
                     ref={nameBox}
                     className="map-rename"
                     aria-label="Section name"
@@ -4150,6 +4151,7 @@ export function MapView({
                       <span>on {b.heading}</span>
                     </span>
                     <textarea
+                      autoComplete="off"
                       className="map-run-note-field"
                       autoFocus
                       rows={2}
@@ -4656,6 +4658,7 @@ export function MapView({
       ) : null}
       {adding ? (
         <input
+          autoComplete="off"
           className="map-add"
           style={{ left: adding.screen.x, top: adding.screen.y }}
           autoFocus

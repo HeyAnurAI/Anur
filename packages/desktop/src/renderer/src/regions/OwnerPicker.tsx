@@ -96,6 +96,7 @@ export function OwnerPicker({
   return (
     <>
       <input
+        autoComplete="off"
         className="map-owner-search"
         autoFocus
         value={query}
@@ -221,6 +222,7 @@ export function AddPerson({
       <div className="map-owner-add-row">
         <IconMark icon={icon} />
         <input
+          autoComplete="off"
           autoFocus
           value={adding}
           placeholder="Their name"
@@ -295,6 +297,7 @@ export function EditPerson({
       <div className="map-owner-add-row">
         <IconMark icon={icon} />
         <input
+          autoComplete="off"
           autoFocus
           value={name}
           placeholder="Their name"

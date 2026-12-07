@@ -438,6 +438,7 @@ function Market({ folder }: { folder: FolderState | null }) {
       {tab === "browse" ? (
         <>
           <input
+            autoComplete="off"
             className="settings-input market-search"
             placeholder="Search plugins…"
             value={query}
@@ -610,6 +611,7 @@ function InstalledPlugin({
             ) : (
               <Row key={x.key} title={x.label} detail={x.detail ?? ""}>
                 <input
+                  autoComplete="off"
                   className="settings-input"
                   value={String(values[x.key] ?? "")}
                   onChange={(e) => {
@@ -763,6 +765,7 @@ export function Settings({
               detail="Shown on chats you start, to others who open a shared folder. Empty uses git's name, else your Mac account's."
             >
               <input
+                autoComplete="off"
                 key={main?.name ?? ""}
                 className="settings-input"
                 aria-label="Your name"

@@ -396,6 +396,7 @@ export function FirstQuestion({
                 </ul>
               ) : null}
               <textarea
+                autoComplete="off"
                 ref={box}
                 autoFocus
                 rows={2}

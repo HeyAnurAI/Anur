@@ -590,6 +590,7 @@ export function FileTree({
         <div className={`${classes} renaming`} style={{ paddingLeft: pad }}>
           {caret}
           <input
+            autoComplete="off"
             className="tree-rename"
             aria-label={`New name for ${n.name}`}
             defaultValue={n.name}

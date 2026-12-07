@@ -203,6 +203,7 @@ export function FindingCard({
       <div className="think-finding-label">Finding</div>
       {editing ? (
         <textarea
+          autoComplete="off"
           className="think-input think-finding-edit"
           value={text}
           rows={2}

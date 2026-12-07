@@ -285,6 +285,7 @@ export function StylePanel({
               </button>
             ))}
             <input
+              autoComplete="off"
               type="date"
               className="style-date"
               aria-label="Due date"
