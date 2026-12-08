@@ -423,6 +423,14 @@
     margin: 0 auto;
   }
 
+  /* The map's own element, for its looks only: no canvas, no clipping, no size of its own. */
+  .print-map .map {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+    background: none;
+  }
+
   .print-map .map-world {
     position: absolute;
     top: 0;

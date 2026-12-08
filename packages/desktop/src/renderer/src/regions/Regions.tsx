@@ -509,6 +509,7 @@ export function Center({
   onCrumb,
   onCopyLink,
   onMore,
+  onPathMenu,
   preview = null,
 }: {
   folder: FolderState | null;
@@ -520,6 +521,8 @@ export function Center({
   /** Copy a link to the section at the cursor; resolves with it once copied, or null. */
   onCopyLink: () => Promise<string | null>;
   onMore: () => void;
+  /** A right-click on the doc's path: where the doc is and links to it. */
+  onPathMenu?: () => void;
   /** Back and forward in the active tab; null where there's nowhere to go. */
   onBack: (() => void) | null;
   onForward: (() => void) | null;
@@ -581,7 +584,17 @@ export function Center({
           >
             <ForwardIcon />
           </button>
-          <nav className="path crumbs" aria-label="Path" title={selected ?? undefined}>
+          <nav
+            className="path crumbs"
+            aria-label="Path"
+            title={selected ?? undefined}
+            onContextMenu={(e) => {
+              if (isSystem || !selected || !onPathMenu) return;
+              // The doc's own menu, not the system's for the word under the pointer.
+              e.preventDefault();
+              onPathMenu();
+            }}
+          >
             {isSystem ? (
               <span className="crumb">{selected === SYSTEM_TAB ? "Repos" : "Task report"}</span>
             ) : selected ? (
