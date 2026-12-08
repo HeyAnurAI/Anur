@@ -171,11 +171,25 @@
 }
 
 .think-thread-title {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   font-family: var(--font-ui);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* The agent the chat started on, before its name. */
+.think-thread-agent {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+}
+
+.think-thread-agent .agent-mark {
+  width: 13px;
+  height: 13px;
 }
 
 /* The chat's own name after its box's, quieter. */
@@ -1684,6 +1698,7 @@ button.file-card-name:hover {
   display: flex;
   justify-content: space-between;
   gap: 8px;
+  align-items: baseline;
 }
 
 .think-thread-title {
@@ -1701,16 +1716,40 @@ button.file-card-name:hover {
   font-size: 12px;
 }
 
-/* The last reply and the counts, under the row while it's hovered or reached by keyboard. */
+/* The last reply and the counts, in a card just under the row after a short rest on
+   it, or on keyboard focus. It floats over the rows below and ignores the pointer, so
+   hovering never moves the list under it (docs/ux.md). */
+.think-threads > li {
+  position: relative;
+}
+
 .think-thread-more {
-  display: none;
+  position: absolute;
+  top: calc(100% - 2px);
+  right: 0;
+  left: 0;
+  z-index: var(--z-raised);
+  display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 120ms ease,
+    visibility 0s linear 120ms;
 }
 
 .think-thread:hover .think-thread-more,
 .think-thread:focus-visible .think-thread-more {
-  display: flex;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 300ms;
 }
 
 .think-thread-last {
