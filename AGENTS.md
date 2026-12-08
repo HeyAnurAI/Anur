@@ -54,7 +54,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 
 - `main` takes changes only through pull requests with CI passing. GitHub doesn't enforce it: the repo is private on the free plan, which has no branch rules, so a pull request can be merged at any moment. The pre-push hook stops a local push to `main`; the rest is on whoever merges.
 - Work on a branch, such as `task/1.4-section-tree`, open a PR, wait for CI (`gh pr checks <number> --watch`), and squash-merge it once every check is green (`gh pr merge <number> --squash`). Never merge while CI is running or red. Auto-merge can't be turned on: with no required check, GitHub refuses it. Never force-push.
-- CI runs on Duy's Mac mini (runner `duy-mac-mini-hianur`, one job at a time), not on GitHub's computers: HiAnur has no paid Actions minutes. A run stuck on "Waiting for a runner" means the mini is off or asleep.
+- CI runs on the team's Google Cloud server (`anur-checks` in the Google project `anur-sign-in`, two jobs at a time), not on GitHub's computers: HiAnur has no paid Actions minutes. The server is off from 3 AM to 9 AM Pacific; a run sent in those hours shows "Waiting for a runner" and starts when the server is on again.
 - Write the PR's description from `.github/pull_request_template.md` (`gh pr create --body-file`): `--body` skips the template, and CI fails a description without its three sections or a release note.
 - The pre-commit hook fixes and checks staged files with ESLint and Prettier, then type-checks the whole workspace.
 
