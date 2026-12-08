@@ -2322,9 +2322,7 @@ export function App() {
           peek={rightPeek.state === "on" && !rightOpen}
           onToggle={toggleRight}
           onHover={rightPeek.onHover}
-          faces={
-            styleShown && doc && !wholeFolder && selected !== SYSTEM_TAB ? ["style", "view"] : []
-          }
+          faces={styleShown && doc && sections && selected !== SYSTEM_TAB ? ["style", "view"] : []}
         />
       ) : null}
       <RightSidebar
@@ -2345,7 +2343,7 @@ export function App() {
             <div id="system-panel" className="system-panel" />
           ) : (
             <>
-              {styleShown && doc && !wholeFolder && panelFace !== "chat" ? (
+              {styleShown && doc && sections && panelFace !== "chat" ? (
                 <div
                   id={panelSlot(panelFace)}
                   className="panel-face"

@@ -3827,43 +3827,41 @@ export function MapView({
     group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked && !otherPicked;
   // View (map-filter.ts): what this person asked to see; the rest fades, nothing moves.
   const tasksOnMap = laid.filter((b) => b.kind === "section" && !!b.marks?.status);
-  // The tasks the filter shows, for View's list: each row is its box, in the page's order.
-  const taskRows: TaskRow[] = filtering(filter)
-    ? tasksOnMap
-        .filter((b) => shownBy(filter, b.marks))
-        .sort((a, b) => a.index - b.index)
-        .map((b) => {
-          const path = tree.sections[b.index]?.path ?? [];
-          return {
-            id: b.id,
-            name: path.at(-1) ?? b.heading,
-            // The first-level box it sits in: the second name on its path, unless that is itself.
-            branch: path.length > 2 ? (path[1] ?? "") : "",
-            marks: b.marks ?? {},
-            picked: shownPicked(b),
-            run:
-              b.run && runMark(b.run) ? (
-                <RunMark
-                  state={b.run.purpose === "check" && b.run.issues > 0 ? "needs" : b.run.state}
-                  title={runSays(b.run)}
-                  onOpen={() => {
-                    const t = b.run?.thread.id;
-                    if (t)
-                      window.dispatchEvent(
-                        new CustomEvent("anur:open-thread", { detail: { thread: t } }),
-                      );
-                  }}
-                />
-              ) : null,
-          };
-        })
-    : [];
+  // View's list: every task, or those the filter shows; each row is its box, in the page's order.
+  const taskRows: TaskRow[] = tasksOnMap
+    .filter((b) => shownBy(filter, b.marks))
+    .sort((a, b) => a.index - b.index)
+    .map((b) => {
+      const path = tree.sections[b.index]?.path ?? [];
+      return {
+        id: b.id,
+        name: path.at(-1) ?? b.heading,
+        // The first-level box it sits in: the second name on its path, unless that is itself.
+        branch: path.length > 2 ? (path[1] ?? "") : "",
+        marks: b.marks ?? {},
+        picked: shownPicked(b),
+        run:
+          b.run && runMark(b.run) ? (
+            <RunMark
+              state={b.run.purpose === "check" && b.run.issues > 0 ? "needs" : b.run.state}
+              title={runSays(b.run)}
+              onOpen={() => {
+                const t = b.run?.thread.id;
+                if (t)
+                  window.dispatchEvent(
+                    new CustomEvent("anur:open-thread", { detail: { thread: t } }),
+                  );
+              }}
+            />
+          ) : null,
+      };
+    });
   /** The task whose row in View's list the pointer is on: its box is marked on the map. */
   const [listHover, setListHover] = useState<string | null>(null);
-  // The list gone (the filter cleared, another face shown), nothing is hovered.
+  // The list gone (another face shown), nothing is hovered.
   useEffect(() => {
-    if (!viewSlot || !filtering(filter)) setListHover(null);
-  }, [viewSlot, filter]);
+    if (!viewSlot) setListHover(null);
+  }, [viewSlot]);
   /** A task picked from View's list: as a click on its box picks it, its bar showing on the box. */
   const pickFromList = (b: Box) => {
     setGroup(new Set());

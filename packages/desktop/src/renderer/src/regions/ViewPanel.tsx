@@ -95,7 +95,9 @@ export function ViewPanel({
         <p className="style-target">
           {filtering(filter)
             ? `Showing ${String(rows.length)} of ${String(tasks)} ${tasks === 1 ? "task" : "tasks"}`
-            : "Pick what to show"}
+            : tasks
+              ? `${String(tasks)} ${tasks === 1 ? "task" : "tasks"}`
+              : "Pick what to show"}
         </p>
         <h3>Priority</h3>
         <div className="style-row" role="group" aria-label="Priority">
@@ -127,7 +129,7 @@ export function ViewPanel({
       </div>
       {/* The tasks asked for, each its box on the map: a click picks the box, its status opens
           the box's status list, a right-click its menu. Nothing is kept here that the box doesn't hold. */}
-      {filtering(filter) && rows.length ? (
+      {rows.length ? (
         <div
           className="view-tasks"
           role="list"
