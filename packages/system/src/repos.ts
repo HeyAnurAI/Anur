@@ -46,7 +46,8 @@ export function findRepoDirs(folder: string): string[] {
     } catch {
       return;
     }
-    if (names.includes(".git")) out.push(path.relative(folder, dir) || ".");
+    if (names.includes(".git"))
+      out.push(path.relative(folder, dir).split(path.sep).join("/") || ".");
     for (const n of names) {
       if (SKIP_DIRS.has(n) || n.startsWith(".")) continue;
       const p = path.join(dir, n);

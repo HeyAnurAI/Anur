@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { parseConversations, readExport } from "./claude-export.ts";
+import { parseConversations, readExport, unzipCommand } from "./claude-export.ts";
 import {
   fileNameFor,
   isInside,
@@ -195,5 +195,18 @@ describe("past chats", () => {
       "Gripper",
     ]);
     expect(await readExport(path.join(dir, "other.zip"))).toBeNull();
+  });
+});
+
+it("a zip is read with the system's own program: unzip on a Mac, tar on Windows", () => {
+  expect(unzipCommand("/tmp/e.zip", "conversations.json", "darwin")).toEqual({
+    command: "/usr/bin/unzip",
+    args: ["-p", "/tmp/e.zip", "conversations.json"],
+  });
+  expect(
+    unzipCommand("C:\\e.zip", "conversations.json", "win32", { SystemRoot: "D:\\Windows" }),
+  ).toEqual({
+    command: "D:\\Windows\\System32\\tar.exe",
+    args: ["-xOf", "C:\\e.zip", "conversations.json"],
   });
 });

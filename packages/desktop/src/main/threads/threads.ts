@@ -86,6 +86,7 @@ import { IMAGE_TYPES, attachmentDir, attachmentFolder } from "../folder/images.t
 import { pageText, readLink } from "./read-link.ts";
 import type { AgentHub } from "./hub.ts";
 import { PreviewStore, previewIdOf } from "./previews.ts";
+import { hookCommand } from "../../agent/adapters.ts";
 import { denyRulesOf, type DenyRule } from "../../agent/deny-rules.ts";
 import type { AnurSocket, ToolAnswer } from "./anur-socket.ts";
 import { TurnWatch, type DocChange } from "./turn-watch.ts";
@@ -1484,10 +1485,7 @@ export class Threads {
       ...(purpose ? {} : { tools: THINKING_TOOLS }),
       // The agent's adapter puts this into that agent's own settings.
       guard: {
-        hook: {
-          command: "/usr/bin/env",
-          args: ["ELECTRON_RUN_AS_NODE=1", this.d.node, this.d.hookScript, config],
-        },
+        hook: hookCommand(this.d.node, this.d.hookScript, config),
         config,
         anurDir,
         anurDirs,

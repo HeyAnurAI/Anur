@@ -10,6 +10,7 @@ import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { stepsSummary, toolLabel, type ToolItem } from "./thread-steps.ts";
 import { Icon } from "./think-parts.tsx";
+import { keyLabel } from "../keys.ts";
 import { sentWhen } from "./thread-time.ts";
 
 /** While a turn runs: the agent's mark, what it's doing, and for how long, as Claude shows it. */
@@ -122,7 +123,9 @@ export function AgentReply({
           <button
             type="button"
             aria-label="Use in doc"
-            title="Use in doc: add this reply at the end of the chat's section; ⌘Z takes it back"
+            title={keyLabel(
+              "Use in doc: add this reply at the end of the chat's section; ⌘Z takes it back",
+            )}
             onClick={onUse}
           >
             <Icon name="use" />

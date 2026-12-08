@@ -25,6 +25,24 @@ xcrun notarytool store-credentials anur-notary --apple-id <Apple ID> --team-id D
 aws sso login --profile aws-anur
 ```
 
+## Windows
+
+Windows is built from `main`, by the same `pnpm release`: after the Mac app is out, it builds the Windows installer on the Mac from the same commit, at the same version. If the Windows step fails, the Mac release stands, the web map still goes out, and the command ends with an error naming the line to run again:
+
+```bash
+pnpm release:win 0.1.0
+```
+
+That releases Windows alone, at a version the Mac app already has, from a checkout with no changes. It builds the installer, unsigned, and uploads it to the bucket the Mac release uses (`anur-releases`, CloudFront `EVKBSGJARHF1U`), under `windows/`:
+
+- `AnurSetup.exe`: always the newest; the link heyanur.ai gives out.
+- `Anur-Setup-<version>.exe` and its `.blockmap`: that version, kept.
+- `latest.yml`: the feed a Windows app checks, on the same schedule as the Mac's. An update installs when Anur quits, or on Restart to update.
+
+`pnpm --filter @anur/desktop release:win 0.1.0 --build-only` builds into `packages/desktop/dist/` and uploads nothing. Windows makes no tag and no GitHub release of its own: the Mac's stand for both.
+
+CI runs on Linux and a Mac, never on Windows. Before a release that changes what's switched by system (the hook, paths, finding an agent, the installer), run the tests and open the installed app on the Windows test computer (Google Cloud project `anur-windows-pc`, instance `anur-windows-test`; stop it after).
+
 ## Plugins
 
 - `pnpm release` checks Anur's plugins first (`pnpm plugins:check`): a plugin whose code changed without a new `version` in its `manifest.json` stops the release before the long build. After the app is up, it publishes the plugins newer than the live feed (`pnpm plugins:publish`); the rest are left as they are.

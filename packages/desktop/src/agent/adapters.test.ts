@@ -3,7 +3,16 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { THREAD_SESSION_ENV } from "@anur/system";
 import { readFile } from "node:fs/promises";
-import { atLeast, claudeCode, grok, grokToolTitle, kiro, kiroToolTitle } from "./adapters.ts";
+import {
+  atLeast,
+  claudeCode,
+  grok,
+  grokToolTitle,
+  hookCommand,
+  kiro,
+  kiroToolTitle,
+  ruleDir,
+} from "./adapters.ts";
 
 describe("the Claude Code adapter", () => {
   it("marks a thread's session in its environment, so the person's task hooks leave it out", async () => {
@@ -13,11 +22,55 @@ describe("the Claude Code adapter", () => {
       adapterVersion: "0.0.0",
       nodeEnv: { ELECTRON_RUN_AS_NODE: "1" },
       locate: () => Promise.resolve({ claude: "/x/claude", version: "2.1.0", path: "/usr/bin" }),
+      platform: "darwin",
     });
     const launch = await adapter.launch();
     if ("fail" in launch) throw new Error(launch.fail);
     expect(launch.env[THREAD_SESSION_ENV]).toBe("1");
     expect(launch.env.CLAUDE_CODE_EXECUTABLE).toBe("/x/claude");
+    expect(launch.env.CLAUDE_CODE_USE_POWERSHELL_TOOL).toBeUndefined();
+  });
+
+  const onWindows = (bash: string | null) =>
+    claudeCode({
+      node: "C:\\Anur\\Anur.exe",
+      adapter: "C:\\Anur\\adapter.js",
+      adapterVersion: "0.0.0",
+      nodeEnv: { ELECTRON_RUN_AS_NODE: "1" },
+      locate: () =>
+        Promise.resolve({ claude: "C:\\x\\claude.exe", version: "2.1.0", path: "C:\\Windows" }),
+      gitBash: () => Promise.resolve(bash),
+      platform: "win32",
+    });
+
+  it("on Windows runs a thread's commands in Git's bash, with PowerShell off", async () => {
+    const launch = await onWindows("C:\\Git\\bin\\bash.exe").launch();
+    if ("fail" in launch) throw new Error(launch.fail);
+    expect(launch.env.CLAUDE_CODE_GIT_BASH_PATH).toBe("C:\\Git\\bin\\bash.exe");
+    expect(launch.env.CLAUDE_CODE_USE_POWERSHELL_TOOL).toBe("0");
+  });
+
+  it("on Windows says Git for Windows is missing instead of starting unguarded", async () => {
+    expect(await onWindows(null).launch()).toMatchObject({
+      fail: expect.stringMatching(/Git for Windows isn't installed/) as unknown,
+    });
+  });
+
+  it("names .anur/ in a deny rule the way Claude Code reads a Windows path", () => {
+    expect(ruleDir("C:\\Users\\ana\\Vault\\.anur", "win32")).toBe("/c/Users/ana/Vault/.anur");
+    expect(ruleDir("/Users/ana/Vault/.anur", "darwin")).toBe("/Users/ana/Vault/.anur");
+    const guard = {
+      hook: { command: "x", args: [] },
+      config: "c",
+      anurDir: "C:\\Users\\ana\\Vault\\.anur",
+      copies: "C:\\copies\\t1",
+    };
+    const meta = onWindows("b").sessionMeta(guard) as {
+      claudeCode: { options: { settings: { permissions: { deny: string[] } } } };
+    };
+    expect(meta.claudeCode.options.settings.permissions.deny[0]).toBe(
+      "Read(//c/Users/ana/Vault/.anur/**)",
+    );
   });
 
   it("limits a session to the tools it's given, and leaves them all otherwise", () => {
@@ -164,5 +217,18 @@ describe("Kiro's step titles", () => {
     expect(kiroToolTitle("Tool Load", { id: "tool::anur::x" })).toBe("ToolSearch");
     expect(kiroToolTitle("@anur/anur_name_thread", {})).toBe("mcp__anur__anur_name_thread");
     expect(kiroToolTitle("Something New", {})).toBe("Something New");
+  });
+});
+
+describe("how an agent starts Anur's hook", () => {
+  it("is Electron run as Node: through env on a Mac, and on Windows as the program itself", () => {
+    expect(hookCommand("/A/Anur", "/A/hook.js", "/c.json", "darwin")).toEqual({
+      command: "/usr/bin/env",
+      args: ["ELECTRON_RUN_AS_NODE=1", "/A/Anur", "/A/hook.js", "/c.json"],
+    });
+    expect(hookCommand("C:\\A\\Anur.exe", "C:\\A\\hook.js", "C:\\c.json", "win32")).toEqual({
+      command: "C:\\A\\Anur.exe",
+      args: ["C:\\A\\hook.js", "C:\\c.json"],
+    });
   });
 });

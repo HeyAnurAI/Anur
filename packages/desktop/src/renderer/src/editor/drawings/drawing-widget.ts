@@ -4,6 +4,7 @@ import { pagePath } from "../bases/base-widget.ts";
 import "./assets.ts";
 import { anur } from "../../bridge.ts";
 import { startupMark } from "../../startup.ts";
+import { keyLabel } from "../../keys.ts";
 import { sceneSvg } from "./drawing-svg.ts";
 /**
  * An embedded Excalidraw drawing, `![[Flow.excalidraw]]`, drawn as the
@@ -53,7 +54,7 @@ export class DrawingWidget extends WidgetType {
     const wrap = document.createElement("div");
     wrap.className = "cm-lp-drawing";
     wrap.contentEditable = "false";
-    wrap.title = "Open the drawing to edit it (⌘-click: in a new tab)";
+    wrap.title = keyLabel("Open the drawing to edit it (⌘-click: in a new tab)");
     wrap.textContent = `Drawing ${this.target}…`;
     let path: string | null = null;
     const key = `${view.state.facet(pagePath)}\0${this.target}`;

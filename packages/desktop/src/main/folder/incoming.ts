@@ -93,7 +93,7 @@ export async function resolveIncoming(
       }
     } catch {
       // Not an address; a plain path, perhaps.
-      if (line.startsWith("/") && (await exists(line))) paths.push(line);
+      if (path.isAbsolute(line) && (await exists(line))) paths.push(line);
     }
   }
   if (paths.length) return { paths: [...new Set(paths)], text: null };
@@ -106,7 +106,7 @@ export async function resolveIncoming(
       return {
         paths: [],
         text: null,
-        reason: `Obsidian gives only a folder's name when it's dragged, and ${String(folders.length)} folders are called "${text}". Copy it in Obsidian (⌘C) and paste it here instead.`,
+        reason: `Obsidian gives only a folder's name when it's dragged, and ${String(folders.length)} folders are called "${text}". Copy it in Obsidian (${process.platform === "darwin" ? "⌘C" : "Ctrl+C"}) and paste it here instead.`,
       };
   }
   return { paths: [], text: text || null };

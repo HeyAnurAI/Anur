@@ -197,13 +197,15 @@ import { IndexProcess, indexEntry } from "./index-process/client.ts";
 import { MeaningProcess, meaningEntry } from "./meaning/client.ts";
 import type { FolderRead } from "./index-process/protocol.ts";
 import { loadRead, saveRead } from "./system-saved.ts";
-import { TaskHooks } from "./claude-plugin/task-hooks.ts";
+import { TaskHooks, taskHooksRun } from "./claude-plugin/task-hooks.ts";
 import { CopilotInstall } from "./agents/copilot-install.ts";
 import { OpencodeInstall } from "./agents/opencode-install.ts";
 import { GrokInstall } from "./agents/grok-install.ts";
 import type { Installs } from "./agents/installs.ts";
 import { KiroInstall } from "./agents/kiro-install.ts";
 import { agentRowsKept } from "./agents/rows.ts";
+import { claudeWatch } from "./agents/claude-watch.ts";
+import { SAY_TIMEOUT_MS, sayScript, type Said } from "./check-say.ts";
 import { kiroDir } from "../agent/kiro-hook.ts";
 import { ReportWatch, listReports, readReport, writeReport } from "./task-reports.ts";
 import { codeRepos, looksLikeCode } from "./engineering-offer.ts";
@@ -605,7 +607,7 @@ async function startClaudeSkill(): Promise<void> {
       add: async () => {
         if (!claudeSkill || !taskHooks || !(await claudeSkill.status()).claude) return;
         if (!(await claudeSkill.state()).added) await claudeSkill.add();
-        if (!(await taskHooks.status()).added) await taskHooks.add();
+        if (taskHooksRun() && !(await taskHooks.status()).added) await taskHooks.add();
       },
       remove: async () => {
         await claudeSkill?.remove();
@@ -736,6 +738,21 @@ async function startClaudeSkill(): Promise<void> {
         logLine("info", "agents", `${AGENTS[id].name} brought up to date: ${fixed.join(", ")}`);
     }
 }
+
+/** Every look for Claude Code passes through here (agents/claude-watch.ts). */
+const noteClaude = claudeWatch({
+  log: (level, line) => {
+    logLine(level, "agents", line);
+  },
+  changed: () => {
+    for (const win of windows.values()) send(win, "agents:changed", {});
+  },
+  on: () => appSettings.get().agents.includes("claude-code"),
+  sync: () => syncAgent("claude-code", true),
+  reconnect: () => {
+    if (hub.status("claude-code").connected === false) void hub.connect("claude-code");
+  },
+});
 
 /**
  * An agent switched on has Anur in it, and one switched off has none of it:
@@ -1668,11 +1685,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder) return { kind: "failed", reason: "No folder is open." };
     return readEmbeddedBase(folder, target, from);
   },
-  "agents:list": async () => ({ agents: await agentRowsKept(appSettings.get().agents) }),
+  "agents:list": async () => ({
+    agents: await agentRowsKept(appSettings.get().agents, false, noteClaude),
+  }),
   "agents:set": async ({ id, on }) => {
     let error: string | null = null;
     const was = appSettings.get().agents;
-    const rows = await agentRowsKept(was, true);
+    const rows = await agentRowsKept(was, true, noteClaude);
     if (on && !rows.find((r) => r.id === id)?.ready) error = "This agent can't run here yet.";
     else {
       try {
@@ -1691,7 +1710,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       }
     }
     for (const win of windows.values()) send(win, "agents:changed", {});
-    return { agents: await agentRowsKept(appSettings.get().agents, true), error };
+    return { agents: await agentRowsKept(appSettings.get().agents, true, noteClaude), error };
   },
   "settings:get": async (_request, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -3803,6 +3822,14 @@ function screenshotThenQuit(win: BrowserWindow, file: string) {
           Menu.getApplicationMenu()?.getMenuItemById(menuItem)?.click();
           await new Promise((r) => setTimeout(r, 400));
         }
+        // ANUR_SCREENSHOT_SAY sends a message in the chat, waits for the reply to
+        // finish (ANUR_SCREENSHOT_SAY_MS at most) and prints it: `said: <json>`.
+        const say = process.env.ANUR_SCREENSHOT_SAY;
+        if (say) {
+          const ms = Number(process.env.ANUR_SCREENSHOT_SAY_MS) || SAY_TIMEOUT_MS;
+          const said = (await win.webContents.executeJavaScript(sayScript(say, ms))) as Said;
+          console.log(`said: ${JSON.stringify(said)}`);
+        }
         // ANUR_SCREENSHOT_PROBE evaluates an expression in the page and prints it.
         const probe = process.env.ANUR_SCREENSHOT_PROBE;
         if (probe) {
@@ -4058,7 +4085,12 @@ app.on("will-quit", (event) => {
       console.error("Anur couldn't finish cleaning up before quitting:", e);
     })
     .finally(() => {
-      if (throwawayProfile) rmSync(throwawayProfile, { recursive: true, force: true });
+      // Windows won't remove a folder this process still holds open; the exit comes either way.
+      try {
+        if (throwawayProfile) rmSync(throwawayProfile, { recursive: true, force: true });
+      } catch {
+        // Left in the temp folder, which the system clears.
+      }
       app.exit(0);
     });
 });

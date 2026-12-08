@@ -6,7 +6,7 @@ import { Bookmarks } from "./Bookmarks.tsx";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { crumbs } from "../layout/path-row.ts";
 import type { SectionTree } from "@anur/core";
-import type { AgentStatus, FolderState } from "../../../shared/ipc-contract.ts";
+import type { AgentRow, AgentStatus, FolderState } from "../../../shared/ipc-contract.ts";
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { AgentMark } from "./AgentMark.tsx";
@@ -14,6 +14,7 @@ import { FileTree, type FileActions, type MakeRequest } from "./FileTree.tsx";
 import { OpenFromButtons, PluginStatusItem, usePluginStatuses } from "./PluginUI.tsx";
 import { SpaceList, SpaceSwitcher } from "./Spaces.tsx";
 import { NoticeBar } from "./NoticeBar.tsx";
+import { openConnect } from "./ConnectWindow.tsx";
 import { SORTS, type Sort } from "../layout/file-tree.ts";
 import {
   BackIcon,
@@ -34,6 +35,7 @@ import {
 import { SYSTEM_TAB } from "../layout/system-levels.ts";
 import type { SaveStatus } from "../editor/autosave.ts";
 import { PROVIDERS, cloudSummary, markNoticeSeen, noticeSeen } from "./cloud-notice.ts";
+import { keyLabel } from "../keys.ts";
 
 /**
  * The seven regions, fixed from day 1 (FR10). Plugins and later groups add
@@ -86,7 +88,7 @@ export function Ribbon({
           type="button"
           aria-label="Files"
           aria-pressed={filesOpen}
-          title={filesOpen ? "Hide files (⌘\\)" : "Keep files open (⌘\\)"}
+          title={keyLabel(filesOpen ? "Hide files (⌘\\)" : "Keep files open (⌘\\)")}
           onClick={onFiles}
         >
           <FolderIcon />
@@ -97,7 +99,7 @@ export function Ribbon({
         type="button"
         aria-label="Search"
         aria-pressed={searchOpen}
-        title="Search (⌘K)"
+        title={keyLabel("Search (⌘K)")}
         onClick={onSearch}
       >
         <SearchIcon />
@@ -125,7 +127,7 @@ export function Ribbon({
         className="ribbon-button"
         type="button"
         aria-label="Settings"
-        title="Settings (⌘,)"
+        title={keyLabel("Settings (⌘,)")}
         onClick={onSettings}
       >
         <SettingsIcon />
@@ -560,7 +562,7 @@ export function Center({
             className="icon-button"
             type="button"
             aria-label="Back"
-            title="Back (⌘⌥←)"
+            title={keyLabel("Back (⌘⌥←)")}
             disabled={!onBack}
             onClick={onBack ?? undefined}
           >
@@ -570,7 +572,7 @@ export function Center({
             className="icon-button"
             type="button"
             aria-label="Forward"
-            title="Forward (⌘⌥→)"
+            title={keyLabel("Forward (⌘⌥→)")}
             disabled={!onForward}
             onClick={onForward ?? undefined}
           >
@@ -631,7 +633,7 @@ export function Center({
                 aria-checked={preview.source}
                 aria-label="Source"
                 className="path-switch"
-                title="Switch between preview and source (⌘E)"
+                title={keyLabel("Switch between preview and source (⌘E)")}
                 onClick={preview.onToggle}
               >
                 {/* Both sides named, the one showing in ink: the knob points at it. */}
@@ -776,7 +778,7 @@ export function Center({
               New space
             </button>
             <button className="secondary-button" type="button" onClick={onOpenFolder}>
-              Open folder as space <span className="kbd">⌘O</span>
+              Open folder as space <span className="kbd">{keyLabel("⌘O")}</span>
             </button>
             <OpenFromButtons />
           </div>
@@ -954,7 +956,9 @@ export function RightRail({
         type="button"
         aria-label={open ? "Hide the section panel" : "Keep the section panel open"}
         aria-pressed={open}
-        title={open ? "Hide the section panel (⌥⌘\\)" : "Keep the section panel open (⌥⌘\\)"}
+        title={keyLabel(
+          open ? "Hide the section panel (⌥⌘\\)" : "Keep the section panel open (⌥⌘\\)",
+        )}
         onClick={onToggle}
       >
         {agent ? <AgentMark agent={agent} /> : null}
@@ -1081,17 +1085,43 @@ function AgentState() {
       off();
     };
   }, [agent]);
+  // Not on this computer is said as that, never as a connection that failed.
+  const [rows, setRows] = useState<AgentRow[]>([]);
+  useEffect(() => {
+    const read = () => {
+      void anur.call("agents:list", {}).then((r) => {
+        setRows(r.agents);
+      });
+    };
+    read();
+    window.addEventListener("focus", read);
+    const off = anur.on("agents:changed", read);
+    return () => {
+      window.removeEventListener("focus", read);
+      off();
+    };
+  }, []);
   const on = status?.connected === true;
+  const missing = rows.find((r) => r.id === (status?.id ?? agent) && !r.ready && r.install);
   return (
     <span className="status-item" title={status?.reason ?? undefined}>
       <span className={`dot ${on ? "on" : "off"}`} aria-hidden="true" />
-      {on
-        ? `${AGENTS[status.id].name} connected`
-        : status?.connected === false
-          ? `${AGENTS[status.id].name} not connected`
-          : status
-            ? `${AGENTS[status.id].name} connects with the first chat`
-            : "Agent connects with the first chat"}
+      {missing ? (
+        <>
+          {missing.name} not connected ·{" "}
+          <button type="button" className="status-connect" onClick={openConnect}>
+            Connect
+          </button>
+        </>
+      ) : on ? (
+        `${AGENTS[status.id].name} connected`
+      ) : status?.connected === false ? (
+        `${AGENTS[status.id].name} not connected`
+      ) : status ? (
+        `${AGENTS[status.id].name} connects with the first chat`
+      ) : (
+        "Agent connects with the first chat"
+      )}
     </span>
   );
 }

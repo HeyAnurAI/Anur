@@ -92,22 +92,23 @@ ANUR_SCREENSHOT=/tmp/shot.png ANUR_OPEN_FOLDER=/path/to/folder ANUR_SCREENSHOT_C
   pnpm exec electron . | grep '^probe'
 ```
 
-| Switch                                              | Does                                                                                     |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `ANUR_SCREENSHOT=<png>`                             | Check mode: a throwaway profile, the first window saved as a screenshot, then quit       |
-| `ANUR_OPEN_FOLDER=<path>`                           | Opens that folder                                                                        |
-| `ANUR_SCREENSHOT_CLICK="A,B"`                       | Clicks buttons by their text or aria-label, in order                                     |
-| `ANUR_SCREENSHOT_PROBE=<js>`                        | Evaluates an expression (it may return a promise) in the page and prints `probe: <json>` |
-| `ANUR_SCREENSHOT_TYPE`, `_LINE`, `_KEYS`            | Types into the page at a line, then presses keys                                         |
-| `ANUR_SCREENSHOT_MENU=<id>`                         | Clicks a menu-bar item by its id                                                         |
-| `ANUR_SCREENSHOT_COPY=1`                            | Copies the page's selection                                                              |
-| `ANUR_SCREENSHOT_PALETTE=1`, `_DRAG=1` or `=narrow` | Opens the palette, or drags the dividers                                                 |
-| `ANUR_CHECK_PROFILE=<dir>`                          | Shares one profile across runs, to test what is remembered, such as resuming a thread    |
-| `ANUR_CHECK_HOME=<dir>`                             | Stands in for the home folder, to fake an iCloud path                                    |
-| `ANUR_CHECK_ASK=1`                                  | `ANUR_OPEN_FOLDER` inside a space asks first, as a person's open does                    |
-| `ANUR_THEME=light` or `dark`                        | Overrides the system theme                                                               |
-| `ANUR_CLAUDE=<path>`                                | Uses that `claude` instead of the one on the login shell's PATH                          |
-| `CLAUDE_CONFIG_DIR=<empty dir>`                     | Makes Claude Code look signed out, to see the sign-in view                               |
+| Switch                                              | Does                                                                                                                                                                                                                      |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ANUR_SCREENSHOT=<png>`                             | Check mode: a throwaway profile, the first window saved as a screenshot, then quit                                                                                                                                        |
+| `ANUR_OPEN_FOLDER=<path>`                           | Opens that folder                                                                                                                                                                                                         |
+| `ANUR_SCREENSHOT_CLICK="A,B"`                       | Clicks buttons by their text or aria-label, in order                                                                                                                                                                      |
+| `ANUR_SCREENSHOT_PROBE=<js>`                        | Evaluates an expression (it may return a promise) in the page and prints `probe: <json>`                                                                                                                                  |
+| `ANUR_SCREENSHOT_SAY=<message>`                     | Sends a message in the chat, waits for the reply to finish (`ANUR_SCREENSHOT_SAY_MS` at most, 180 s unless set) and prints `said: {"reply", "why"}`; `why` says what went wrong. Uses the real agent, so it spends tokens |
+| `ANUR_SCREENSHOT_TYPE`, `_LINE`, `_KEYS`            | Types into the page at a line, then presses keys                                                                                                                                                                          |
+| `ANUR_SCREENSHOT_MENU=<id>`                         | Clicks a menu-bar item by its id                                                                                                                                                                                          |
+| `ANUR_SCREENSHOT_COPY=1`                            | Copies the page's selection                                                                                                                                                                                               |
+| `ANUR_SCREENSHOT_PALETTE=1`, `_DRAG=1` or `=narrow` | Opens the palette, or drags the dividers                                                                                                                                                                                  |
+| `ANUR_CHECK_PROFILE=<dir>`                          | Shares one profile across runs, to test what is remembered, such as resuming a thread                                                                                                                                     |
+| `ANUR_CHECK_HOME=<dir>`                             | Stands in for the home folder, to fake an iCloud path                                                                                                                                                                     |
+| `ANUR_CHECK_ASK=1`                                  | `ANUR_OPEN_FOLDER` inside a space asks first, as a person's open does                                                                                                                                                     |
+| `ANUR_THEME=light` or `dark`                        | Overrides the system theme                                                                                                                                                                                                |
+| `ANUR_CLAUDE=<path>`                                | Uses that `claude` instead of the one on the login shell's PATH                                                                                                                                                           |
+| `CLAUDE_CONFIG_DIR=<empty dir>`                     | Makes Claude Code look signed out, to see the sign-in view                                                                                                                                                                |
 
 - In a probe, `window.anurView` is the page's `EditorView` and `window.anur` is the bridge.
 - A probe that sends a thread a message spends real tokens on the person's account: keep the prompt tiny ("Reply with OK only").
@@ -158,7 +159,7 @@ Who gets Anur: approval emails the app's downloads and a link into the map on th
 
 ## Styles
 
-- `renderer/src/app.css` only imports, in order: `brand/tokens.css`, `layers.css`, then one file per area in `renderer/src/styles/` (base, frame, files, page, settings, chat, system, map, map-marks, start, map-present, map-hand). The Mac app and the web map both load it. Each file's first comment says what it holds.
+- `renderer/src/app.css` only imports, in order: `brand/tokens.css`, `layers.css`, then one file per area in `renderer/src/styles/` (base, frame, files, page, settings, chat, system, map, map-marks, start, map-present, connect, map-hand). The Mac app and the web map both load it. Each file's first comment says what it holds.
 - A new rule goes in its area's file, next to that component's other rules. Two rules of equal weight: the later one wins, so a rule that changes another area's look (a mark recolouring a box, the first question restyling the map) goes in the later file and says what it beats. A rule shared by two areas goes in the earlier file.
 - Moving rules between files can change what wins. After a move, check computed styles before and after in the built app (`ANUR_SCREENSHOT_PROBE`), not just by eye: the split into these files (2026-12-07) was checked that way, state by state.
 

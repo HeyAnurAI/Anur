@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { keyLabel } from "../keys.ts";
 
 /**
  * ⌘F's bar (find mock), at the top right of the page or the map: the word,
@@ -57,7 +58,7 @@ export function FindBar({
       <span className="find-sep" />
       <button
         type="button"
-        title="Previous (⇧↵)"
+        title={keyLabel("Previous (⇧↵)")}
         aria-label="Previous match"
         disabled={count === 0}
         onClick={() => {

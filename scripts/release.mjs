@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Release from the repo root:
- *   pnpm release [0.2.0]       the Mac app (with its plugins), then the web map
+ *   pnpm release [0.2.0]       the Mac app (with its plugins), the Windows app, then the web map
  *   pnpm release:mac [0.2.0]   the Mac app only
+ *   pnpm release:win 0.2.0     the Windows app only, at a version the Mac app has
  *   pnpm release:web           the web map only
  *   pnpm release:connect [0.4.2]  Anur Connect only, the web map's helper on the Mac
  *
@@ -11,7 +12,9 @@
  * takes the next patch after the version its live update feed names.
  *
  * The Mac app is packages/desktop/scripts/release.mjs, which stops unless HEAD
- * is origin/main. The web map is deployed by moving `web-live` to origin/main
+ * is origin/main. The Windows app is packages/desktop/scripts/release-win.mjs,
+ * built here on the Mac from the same commit and given the Mac's version; if it
+ * fails, the Mac release stands, the web map still goes out, and this exits 1. The web map is deployed by moving `web-live` to origin/main
  * (Amplify builds that branch; see packages/web/README.md). The push is
  * fast-forward only, so it never rewinds what's live. Anur Connect is
  * packages/helper/scripts/release.mjs, which also stops unless HEAD is origin/main.
@@ -23,8 +26,8 @@ const [what, version] = process.argv.slice(2);
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: "inherit" });
 const read = (cmd, args) => execFileSync(cmd, args, { encoding: "utf8" }).trim();
 
-if (!["all", "mac", "web", "connect"].includes(what)) {
-  console.error("Usage: node scripts/release.mjs all|mac|web|connect [version]");
+if (!["all", "mac", "win", "web", "connect"].includes(what)) {
+  console.error("Usage: node scripts/release.mjs all|mac|win|web|connect [version]");
   process.exit(1);
 }
 
@@ -59,18 +62,30 @@ async function confirm(question) {
   return answer === "" || answer === "y" || answer === "yes";
 }
 
+let windowsFailed = false;
+let v = version;
 try {
+  if (what === "win" && !v) {
+    console.error("Say the version the Mac app has: pnpm release:win 0.2.0");
+    process.exit(1);
+  }
   if (what === "all" || what === "mac") {
-    let v = version;
     if (!v) {
       v = nextVersion();
-      const also = what === "all" ? " and the web map" : "";
+      const also = what === "all" ? ", for the Mac and Windows, and the web map" : "";
       if (!(await confirm(`Release Anur ${v}${also}? [Y/n] `))) process.exit(1);
     }
     run("pnpm", ["--filter", "@anur/desktop", "release", v]);
   }
+  if (what === "all" || what === "win") {
+    try {
+      run("pnpm", ["--filter", "@anur/desktop", "release:win", v]);
+    } catch (e) {
+      if (what === "win") throw e;
+      windowsFailed = true;
+    }
+  }
   if (what === "connect") {
-    let v = version;
     if (!v) {
       v = await nextConnectVersion();
       if (!(await confirm(`Release Anur Connect ${v}? [Y/n] `))) process.exit(1);
@@ -87,4 +102,8 @@ try {
   }
 } catch (e) {
   process.exit(typeof e.status === "number" ? e.status : 1);
+}
+if (windowsFailed) {
+  console.error(`\n✗ Windows wasn't released. The rest is out; run: pnpm release:win ${v}`);
+  process.exit(1);
 }

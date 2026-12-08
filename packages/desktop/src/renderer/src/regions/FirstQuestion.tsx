@@ -4,7 +4,7 @@
  * speaks of notes: a space can have none.
  */
 import { useEffect, useRef, useState } from "react";
-import type { AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts";
+import type { AgentRow, AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts";
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { exampleAt, type MapTemplate, sendable } from "../layout/first-question.ts";
@@ -30,6 +30,7 @@ import {
 import { keptFor } from "./agent-picks-pref.ts";
 import { TemplateChips } from "./TemplateChips.tsx";
 import { loadDraft, saveDraft } from "./think-memory.ts";
+import { openConnect } from "./ConnectWindow.tsx";
 
 /** Rows dragged from the files panel carry their full paths as this type. */
 const PANEL_PATHS = "application/x-anur-files";
@@ -92,6 +93,8 @@ export function FirstQuestion({
 }) {
   /** The agent to ask; null when none is on and ready, undefined until known. */
   const [agent, setAgent] = useState<AgentId | null | undefined>(found);
+  /** The agent to install, when none is on this computer to connect. */
+  const [toInstall, setToInstall] = useState<AgentRow | null>(null);
   const [ready, setReady] = useState<AgentId[]>(foundReady);
   /** The agent picked here, kept while it stays on and ready. */
   const picked = useRef<AgentId | null>(null);
@@ -194,6 +197,9 @@ export function FirstQuestion({
           found = on.includes(s.defaultAgent) ? s.defaultAgent : (on[0] ?? null);
           setReady(on);
           setAgent(picked.current && on.includes(picked.current) ? picked.current : found);
+          setToInstall(
+            a.agents.some((r) => r.ready) ? null : (a.agents.find((r) => r.install) ?? null),
+          );
         },
       );
     };
@@ -294,8 +300,12 @@ export function FirstQuestion({
         <h1>What&apos;s on your mind?</h1>
         <p className="first-question-why">
           {agent === null
-            ? "Connect an agent to turn what's on your mind into a map."
-            : "Anur turns it into a mind map you can build on."}
+            ? toInstall
+              ? "Connect Claude Code to turn it into a mind map."
+              : "Connect an agent to turn what's on your mind into a map."
+            : auth?.agent === "claude-code" && auth.auth.state === "unauthenticated"
+              ? "Connect Claude Code to turn it into a mind map."
+              : "Anur turns it into a mind map you can build on."}
         </p>
         {agent === undefined ? null : agent === null ? (
           <>
@@ -304,17 +314,26 @@ export function FirstQuestion({
                 type="button"
                 className="primary-button"
                 onClick={() => {
-                  window.dispatchEvent(
-                    new CustomEvent("anur:open-settings", { detail: { section: "agent" } }),
-                  );
+                  if (toInstall) openConnect();
+                  else
+                    window.dispatchEvent(
+                      new CustomEvent("anur:open-settings", { detail: { section: "agent" } }),
+                    );
                 }}
               >
-                Connect an agent
+                {toInstall ? "Connect Claude Code" : "Connect an agent"}
               </button>
               {byHand}
             </div>
             {byHandChips}
           </>
+        ) : auth?.agent === "claude-code" && auth.auth.state === "unauthenticated" ? (
+          <div className="first-question-actions">
+            <button type="button" className="primary-button" onClick={openConnect}>
+              Connect Claude Code
+            </button>
+            {byHand}
+          </div>
         ) : auth?.auth.state === "unauthenticated" ? (
           <>
             <SignInCard e={auth} />

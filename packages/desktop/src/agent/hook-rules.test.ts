@@ -5,6 +5,8 @@ import {
   MESSAGES,
   asClaudeCall,
   decide,
+  fromBash,
+  oneForm,
   copilotAsClaude,
   copilotRedirected,
   grokAsClaude,
@@ -229,6 +231,73 @@ describe("Kiro's tools, read as Claude Code's", () => {
       notebook_path: "/c/n.ipynb",
       new_source: "x",
     });
+  });
+});
+
+describe("the hook on Windows", () => {
+  it("refuses PowerShell, whose commands the rules can't read", () => {
+    expect(call("PowerShell", { command: "Get-Content .anur\\docs\\d\\x.jsonl" })).toBe(
+      MESSAGES.powershell,
+    );
+  });
+
+  it("reads a path as Git's bash writes it", () => {
+    expect(fromBash("/c/Users/ana/Vault/.anur", true)).toBe("C:\\Users\\ana\\Vault\\.anur");
+    expect(fromBash("/d", true)).toBe("D:\\");
+    expect(fromBash("/usr/bin/git", true)).toBe("/usr/bin/git");
+    expect(fromBash("notes/plan.md", true)).toBe("notes/plan.md");
+    expect(fromBash("/c/Users/ana", false)).toBe("/c/Users/ana");
+  });
+
+  it("finds a folder in a command however its path was written", () => {
+    const root = oneForm("C:\\Users\\ana\\AppData\\Anur\\copies", true);
+    expect(root).toBe("c:/users/ana/appdata/anur/copies");
+    for (const cmd of [
+      "cat /c/Users/ana/AppData/Anur/copies/t2/plan.md",
+      'cat "C:/Users/ana/AppData/Anur/copies/t2/plan.md"',
+      "cat C:\\Users\\ana\\AppData\\Anur\\copies\\t2\\plan.md",
+      "cat 'c:\\\\users\\\\ana\\\\appdata\\\\anur\\\\copies\\\\t2'",
+    ])
+      expect(oneForm(cmd, true)).toContain(root);
+    expect(oneForm("cat /Support/Copies/t2", false)).toBe("cat /support/copies/t2");
+  });
+});
+
+// The rules use this machine's own path rules, so Windows paths are tried only there.
+describe.runIf(process.platform === "win32")("the hook's rules, run on Windows", () => {
+  const wFolder = "C:\\Users\\p\\Vault";
+  const w: HookConfig = {
+    folder: wFolder,
+    anurDir: `${wFolder}\\.anur`,
+    thread: "t1",
+    log: "C:\\Temp\\log",
+    copies: "C:\\Support\\copies\\t1",
+    copiesRoot: "C:\\Support\\copies",
+  };
+  const wCall = (tool_name: string, tool_input: Record<string, unknown>) =>
+    decide({ tool_name, tool_input, cwd: wFolder }, w, resolve)?.reason ?? null;
+  const wBash = (command: string) => wCall("Bash", { command });
+
+  it("blocks .anur/ by a Windows path and by bash's form of it", () => {
+    expect(wCall("Read", { file_path: `${wFolder}\\.anur\\docs\\x.jsonl` })).toBe(MESSAGES.anur);
+    expect(wCall("Read", { file_path: "/c/Users/p/Vault/.anur/docs/x.jsonl" })).toBe(MESSAGES.anur);
+    expect(wBash("cat /c/Users/p/Vault/.anur/docs/x.jsonl")).toBe(MESSAGES.anur);
+    expect(wBash("cat .anur/docs/x.jsonl")).toBe(MESSAGES.anur);
+    expect(wBash("grep -rn secret .")).toBe(MESSAGES.recursive);
+    expect(wBash("grep -rn secret /c/Users/p")).toBe(MESSAGES.recursive);
+  });
+
+  it("sends a doc to the working copy, and keeps other threads' copies closed", () => {
+    expect(wCall("Edit", { file_path: `${wFolder}\\notes\\plan.md` })).toBe(
+      toCopy("notes\\plan.md", "C:\\Support\\copies\\t1\\notes\\plan.md"),
+    );
+    expect(wCall("Read", { file_path: "C:\\Support\\copies\\t2\\plan.md" })).toBe(
+      MESSAGES.otherCopy,
+    );
+    expect(wBash("cat /c/Support/copies/t2/plan.md")).toBe(MESSAGES.otherCopy);
+    expect(wBash("cat C:/Support/copies/t2/plan.md")).toBe(MESSAGES.otherCopy);
+    expect(wBash("cat /c/Support/copies/t1/plan.md")).toBeNull();
+    expect(wBash("rg secret /c/")).toBe(MESSAGES.searchCopies);
   });
 });
 

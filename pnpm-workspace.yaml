@@ -1,5 +1,8 @@
 packages:
   - packages/*
+# Windows: short folder names in node_modules/.pnpm, as pnpm makes them on Windows.
+# The installer's packer (makensis) stops on a path over about 266 characters.
+virtualStoreDirMaxLength: 60
 allowBuilds:
   electron: true
   esbuild: true
