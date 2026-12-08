@@ -80,6 +80,7 @@ import {
   openAgents,
   AgentPicker,
   withPicks,
+  modelsUnlisted,
   OptionsPicker,
   pickBeforeSession,
   SignInCard,
@@ -123,7 +124,8 @@ function ContextRing({
   return (
     <span
       className={long ? "think-ring long" : "think-ring"}
-      title={label}
+      // Said on hover by styles/chat.css: a title shows no tooltip in the Mac app.
+      data-tip={label}
       aria-label={label}
       role="img"
     >
@@ -380,6 +382,14 @@ export function Think({
     const off = anur.on("agent:options", (e) => {
       if (e.agent === newAgent)
         setNewChoices((now) => withPicks(keptFor(e.options, newAgent), now));
+      // A chat or a draft on that agent still waiting for its models (just moved to it,
+      // or opened before it had listed them) takes them as they come.
+      const late = <T extends { agent: AgentId; options: SessionOption[] }>(t: T): T =>
+        t.agent === e.agent && modelsUnlisted(t.options)
+          ? { ...t, options: withPicks(keptFor(e.options, e.agent), t.options) }
+          : t;
+      setThreads((ts) => ts.map(late));
+      setDraft((d) => (d ? late(d) : d));
     });
     return () => {
       current = false;
@@ -1808,7 +1818,11 @@ export function Think({
               ) : item.kind === "options" ? (
                 // The options are on the map, faint, with Keep · Drop (31.1): here, one line.
                 <p key={i} className="think-offers-line quiet" role="group" aria-label="Options">
-                  {String(item.options.length)} {item.several ? "parts" : "ideas"} on the map
+                  {/* A plan's are tasks, as its answer calls them and the map draws them. */}
+                  {thread.plans
+                    ? countOf(item.options.length, "task")
+                    : `${String(item.options.length)} ${item.several ? "parts" : "ideas"}`}{" "}
+                  on the map
                   {item.heading ? (
                     <>
                       {" "}
@@ -2191,8 +2205,21 @@ export function Think({
                     agents={agentsOn ?? []}
                     disabled={thread.busy}
                     onChange={(next) => {
+                      // The other agent's own choices, read as a new chat's are: the last
+                      // agent's mean nothing to it, and with none the picker would go.
+                      const read = () =>
+                        anur
+                          .call("agent:options", { agent: next })
+                          .then((r) => keptFor(r.options, next));
+                      const taking = <T extends { agent: AgentId; options: SessionOption[] }>(
+                        t: T,
+                        options: SessionOption[],
+                      ): T => (t.agent === next && t.options.length === 0 ? { ...t, options } : t);
                       if (isDraft) {
                         setDraft((d) => (d ? { ...d, agent: next, options: [] } : d));
+                        void read().then((o) => {
+                          setDraft((d) => (d ? taking(d, o) : d));
+                        });
                         return;
                       }
                       setThreads((ts) =>
@@ -2201,6 +2228,9 @@ export function Think({
                         ),
                       );
                       void anur.call("thread:agent", { thread: thread.id, agent: next });
+                      void read().then((o) => {
+                        setThreads((ts) => ts.map((t) => (t.id === thread.id ? taking(t, o) : t)));
+                      });
                     }}
                   />
                   <OptionsPicker

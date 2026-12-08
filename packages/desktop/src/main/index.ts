@@ -206,7 +206,7 @@ import {
   type AgainstFound,
   type InScope,
 } from "@anur/system";
-import { AgentChoices } from "./threads/agent-choices.ts";
+import { AgentChoices, lone, replacesKnown } from "./threads/agent-choices.ts";
 import { AnurSocket } from "./threads/anur-socket.ts";
 import { Threads } from "./threads/threads.ts";
 
@@ -486,6 +486,8 @@ function rememberChoices(agent: AgentId, options: SessionOption[]) {
     probed.delete(agent);
     return;
   }
+  // A lone model from a session that opened early never replaces the list already known.
+  if (!replacesKnown(choices.get(agent), options)) return;
   void choices.set(agent, options);
   for (const win of windows.values()) send(win, "agent:options", { agent, options });
 }
@@ -668,6 +670,8 @@ async function syncAgent(id: AgentId, on: boolean): Promise<void> {
 
 /** Agents whose choices were read this run, or are being read; once per run is enough. */
 const probed = new Set<AgentId>();
+/** When each was last asked, so a lone model known is asked about again, not at every call. */
+const probedAt = new Map<AgentId, number>();
 const probeFolder = () => {
   const dir = path.join(app.getPath("userData"), "agent", "empty");
   mkdirSync(dir, { recursive: true });
@@ -2530,7 +2534,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return {};
   },
   "agent:options": ({ agent }, { webContentsId }) => {
-    if (!probed.has(agent) && runsThreads(agent)) {
+    // Read once a launch; and again while only a lone model is known, as the "Auto" kept
+    // from a Kiro session that opened before its models were listed, at most every 20 s.
+    const stale =
+      lone(choices.get(agent)) &&
+      choices.get(agent).length > 0 &&
+      Date.now() - (probedAt.get(agent) ?? 0) > 20_000;
+    if ((!probed.has(agent) || stale) && runsThreads(agent)) {
+      probedAt.set(agent, Date.now());
       probed.add(agent);
       hub.send({
         type: "probe",

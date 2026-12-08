@@ -1,12 +1,14 @@
 /**
  * Choosing which agent a thread talks to, its options, and signing in to one.
  */
+import { Fragment, useState } from "react";
+import { createPortal } from "react-dom";
 import type { AgentSignIn, SessionOption, ThreadView } from "../../../shared/ipc-contract.ts";
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
 import { keepPick, keptFor } from "./agent-picks-pref.ts";
-import { pickLabel } from "../layout/pick-label.ts";
+import { isSwitch, pickLabel } from "../layout/pick-label.ts";
 import { PanelMenu } from "./PanelMenu.tsx";
 
 /** The agent that ran an item's turn; the thread's own when the turn didn't say. */
@@ -76,6 +78,10 @@ export function withPicks(fresh: SessionOption[], now: SessionOption[]): Session
   });
 }
 
+/** No models to pick from yet: none read, or the lone one an agent names before it has listed them. */
+export const modelsUnlisted = (options: readonly SessionOption[]): boolean =>
+  options.length === 0 || (options.find((o) => o.id === "model")?.choices.length ?? 2) <= 1;
+
 /**
  * A pick in a menu before any session: kept at once, and for a model, the
  * choices that model brings read after (Kiro offers effort only once a model
@@ -101,11 +107,16 @@ export function pickBeforeSession(
   });
 }
 
+/** How wide a list opened beside the menu is, as `.panel-menu-beside` draws it. */
+const BESIDE_W = 200;
+
 /**
- * The agent's own choices for a session (its model, mode, effort, whatever it offers),
- * behind one button. The menu is drawn from what the agent reports, a part per choice
- * under the agent's name for it, so another agent needs nothing new here. It stays open
- * after a pick: a choice can bring another with it, as a model brings Kiro's effort.
+ * The message box's one picker: the agent's own choices in one menu, laid out as
+ * Claude's apps lay theirs. Its models are listed first, to pick in one click. Each
+ * other choice (effort, mode) is one row saying what is picked, and opens its list
+ * beside the menu. A choice of off or on (Fast mode) is a switch. All of it is drawn
+ * from what the agent reports, so another agent needs nothing new here. The menu stays
+ * open after a pick: a choice can bring another with it, as a model brings Kiro's effort.
  */
 export function OptionsPicker({
   options,
@@ -131,49 +142,165 @@ export function OptionsPicker({
       disabled={disabled}
     >
       {(close) => (
-        <>
-          {options.map((o) => (
-            <span key={o.id} className="panel-menu-part" role="group" aria-label={o.name}>
-              <span className="panel-menu-head">{o.name}</span>
-              {o.choices.map((c) => (
-                <button
-                  key={c.value}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={c.value === o.current}
-                  // Its value as the agent names it, for checks that pick by it.
-                  data-value={c.value}
-                  className="panel-menu-item"
-                  title={c.description ?? undefined}
-                  onClick={() => {
-                    if (c.value !== o.current) onChange(o.id, c.value);
-                  }}
-                >
-                  <span className="truncate">{c.name}</span>
-                  {c.value === o.current ? <span aria-hidden="true">✓</span> : null}
-                </button>
-              ))}
-            </span>
-          ))}
-          {onMore ? (
-            <>
-              <hr className="panel-menu-rule" />
+        <PickerChoices options={options} onChange={onChange} onMore={onMore} close={close} />
+      )}
+    </PanelMenu>
+  );
+}
+
+/** That menu's items, there only while it is open: which list is open beside it goes with it. */
+function PickerChoices({
+  options,
+  onChange,
+  onMore,
+  close,
+}: {
+  options: readonly SessionOption[];
+  onChange: (id: string, value: string) => void;
+  onMore: (() => void) | null;
+  close: () => void;
+}) {
+  /** The row whose list is open beside the menu, and where that list goes. */
+  const [beside, setBeside] = useState<{ id: string; top: number; left: number } | null>(null);
+  const model = options.find((o) => o.id === "model");
+  const switches = options.filter((o) => o !== model && isSwitch(o));
+  const rows = options.filter((o) => o !== model && !isSwitch(o));
+  /** Opens a row's list beside the menu: left of it, where the map or the page is. */
+  const openBeside = (row: HTMLElement, id: string) => {
+    const menu = row.closest(".panel-menu")?.getBoundingClientRect();
+    const at = row.getBoundingClientRect();
+    if (!menu) return;
+    setBeside({ id, top: at.top - 5, left: Math.max(8, menu.left - BESIDE_W - 6) });
+  };
+  const choice = (o: SessionOption, c: SessionOption["choices"][number]) => (
+    <button
+      key={c.value}
+      type="button"
+      role="menuitemradio"
+      aria-checked={c.value === o.current}
+      // Its value as the agent names it, for checks that pick by it.
+      data-value={c.value}
+      className="panel-menu-item"
+      title={c.description ?? undefined}
+      onClick={() => {
+        if (c.value !== o.current) onChange(o.id, c.value);
+      }}
+    >
+      <span className="truncate">{c.name}</span>
+      {c.value === o.current ? <span aria-hidden="true">✓</span> : null}
+    </button>
+  );
+  return (
+    <>
+      {model ? (
+        <span
+          className="panel-menu-part"
+          role="group"
+          aria-label={model.name}
+          onPointerEnter={() => {
+            setBeside(null);
+          }}
+        >
+          {model.choices.map((c) => choice(model, c))}
+        </span>
+      ) : null}
+      {rows.length > 0 ? (
+        <span className="panel-menu-part">
+          {rows.map((o) => (
+            <Fragment key={o.id}>
               <button
                 type="button"
                 role="menuitem"
-                className="panel-menu-item"
-                onClick={() => {
-                  close();
-                  onMore();
+                aria-haspopup="menu"
+                aria-expanded={beside?.id === o.id}
+                data-option={o.id}
+                className={`panel-menu-item panel-menu-row${beside?.id === o.id ? " open" : ""}`}
+                onPointerEnter={(e) => {
+                  openBeside(e.currentTarget, o.id);
+                }}
+                onClick={(e) => {
+                  if (beside?.id === o.id) setBeside(null);
+                  else openBeside(e.currentTarget, o.id);
                 }}
               >
-                More agents…
+                <span>{o.name}</span>
+                <span className="panel-menu-now">
+                  {o.choices.find((c) => c.value === o.current)?.name ?? o.current}
+                </span>
               </button>
-            </>
-          ) : null}
+              {beside?.id === o.id
+                ? // Drawn on the page itself, not in the panel: it lies over the map or the page,
+                  // and the panel's own layer sits under the map's bars. PanelMenu knows it by
+                  // data-panel-menu-beside, so a press in it doesn't close the menu.
+                  createPortal(
+                    <span
+                      className="panel-menu-part panel-menu-beside"
+                      role="group"
+                      aria-label={o.name}
+                      data-panel-menu-beside
+                      style={{ top: beside.top, left: beside.left }}
+                      ref={(el) => {
+                        // Whole in the window: a list opened near its foot moves up to fit.
+                        if (!el) return;
+                        const over = el.getBoundingClientRect().bottom - (window.innerHeight - 8);
+                        if (over > 0) el.style.top = `${String(Math.max(8, beside.top - over))}px`;
+                      }}
+                    >
+                      {o.choices.map((c) => choice(o, c))}
+                    </span>,
+                    document.body,
+                  )
+                : null}
+            </Fragment>
+          ))}
+        </span>
+      ) : null}
+      {switches.length > 0 ? (
+        <span
+          className="panel-menu-part"
+          onPointerEnter={() => {
+            setBeside(null);
+          }}
+        >
+          {switches.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={o.current === "on"}
+              data-option={o.id}
+              className="panel-menu-item"
+              title={o.choices.find((c) => c.value === o.current)?.description ?? undefined}
+              onClick={() => {
+                onChange(o.id, o.current === "on" ? "off" : "on");
+              }}
+            >
+              <span>{o.name}</span>
+              <span
+                className={`panel-switch${o.current === "on" ? " on" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
+          ))}
+        </span>
+      ) : null}
+      {onMore ? (
+        <>
+          <hr className="panel-menu-rule" />
+          <button
+            type="button"
+            role="menuitem"
+            className="panel-menu-item"
+            onClick={() => {
+              close();
+              onMore();
+            }}
+          >
+            More agents…
+          </button>
         </>
-      )}
-    </PanelMenu>
+      ) : null}
+    </>
   );
 }
 

@@ -70,3 +70,20 @@ describe("what the message box's picker says", () => {
     expect(pickLabel([])).toBe("");
   });
 });
+
+describe("a switch among the agent's choices, as Claude's Fast mode", () => {
+  const fast = (current: string) => ({
+    id: "fast",
+    name: "Fast mode",
+    current,
+    choices: [
+      { value: "off", name: "Off" },
+      { value: "on", name: "On" },
+    ],
+  });
+
+  it("is said by its own name while on, and not at all while off", () => {
+    expect(pickLabel([model("opus"), effort("high"), fast("on")])).toBe("Opus · High · Fast mode");
+    expect(pickLabel([model("opus"), effort("high"), fast("off")])).toBe("Opus · High");
+  });
+});
