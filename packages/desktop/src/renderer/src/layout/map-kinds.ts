@@ -21,6 +21,12 @@ export type KindSpec = {
   newChat: boolean;
   /** What right-click opens: a box's menu, its commands, or nothing. */
   menu: "box" | "commands" | null;
+  /**
+   * What Delete does to it (map-delete.ts): a solid box is the doc and goes with
+   * what's under it; a pale one is a suggestion and is dropped; a chat's label
+   * closes the chat. Each with ⌘Z.
+   */
+  delete: "remove" | "drop" | "close" | null;
 };
 
 export const KINDS: Record<ItemKind, KindSpec> = {
@@ -31,6 +37,7 @@ export const KINDS: Record<ItemKind, KindSpec> = {
     cmdClick: "panel",
     newChat: true,
     menu: "box",
+    delete: "remove",
   },
   task: {
     commands: ["check", "build"],
@@ -40,6 +47,7 @@ export const KINDS: Record<ItemKind, KindSpec> = {
     cmdClick: "panel",
     newChat: true,
     menu: "box",
+    delete: "remove",
   },
   option: {
     commands: ["deeper"],
@@ -48,13 +56,47 @@ export const KINDS: Record<ItemKind, KindSpec> = {
     cmdClick: "panel",
     newChat: true,
     menu: "commands",
+    delete: "drop",
   },
   // An edit a chat proposed: Use, on the edit itself; it opens its chat.
-  edit: { commands: [], bar: ["use"], click: "open", cmdClick: "chat", newChat: false, menu: null },
+  // A check's fix among them drops as its Drop does; another edit has no Drop.
+  edit: {
+    commands: [],
+    bar: ["use"],
+    click: "open",
+    cmdClick: "chat",
+    newChat: false,
+    menu: null,
+    delete: "drop",
+  },
   // A chat's label on the map: a click opens it.
-  chat: { commands: [], bar: [], click: "open", cmdClick: "chat", newChat: false, menu: null },
-  link: { commands: [], bar: [], click: "open", cmdClick: null, newChat: false, menu: null },
-  fold: { commands: [], bar: [], click: "fold", cmdClick: null, newChat: false, menu: null },
+  chat: {
+    commands: [],
+    bar: [],
+    click: "open",
+    cmdClick: "chat",
+    newChat: false,
+    menu: null,
+    delete: "close",
+  },
+  link: {
+    commands: [],
+    bar: [],
+    click: "open",
+    cmdClick: null,
+    newChat: false,
+    menu: null,
+    delete: null,
+  },
+  fold: {
+    commands: [],
+    bar: [],
+    click: "fold",
+    cmdClick: null,
+    newChat: false,
+    menu: null,
+    delete: null,
+  },
 };
 
 /** Which row of the table a thing on the map is. */

@@ -49,7 +49,6 @@ import type {
 import type { SectionStatus } from "@anur/core";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
-import { addedInDoc } from "../layout/added-in-doc.ts";
 import { onCanvas } from "../layout/map-canvas.ts";
 import { marksInText } from "../layout/text-marks.ts";
 import {
@@ -77,6 +76,7 @@ import { sourceLabel } from "../layout/check-fixes.ts";
 import { cardPlace, type Rect } from "../layout/card-place.ts";
 import { MapCard } from "./MapCard.tsx";
 import { KINDS, kindOf } from "../layout/map-kinds.ts";
+import { deleteAct, nextSuggestion } from "../layout/map-delete.ts";
 import { useMapViewSet } from "../layout/map-view-state.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
@@ -109,7 +109,7 @@ import { useMapStyle } from "./map-style-pref.ts";
 import { loadMapKeys, saveMapKeys, useMapKeys } from "./map-keys-pref.ts";
 import "../editor/drawings/assets.ts";
 import { EditorView } from "@codemirror/view";
-import { asOneStep, changeMap, type MapStep } from "../editor/map-history.ts";
+import { asOneStep, changeMap, chatDid, type MapStep } from "../editor/map-history.ts";
 import { SectionEditor } from "../editor/section-editor.tsx";
 import { webAddress, type ClickedLink } from "../editor/link-click.ts";
 import { appendToSection, sectionNow } from "../editor/section-range.ts";
@@ -1177,8 +1177,7 @@ export function MapView({
     () =>
       mapBoxes({
         tree,
-        // An option undone or deleted from the doc is offered again.
-        threads: addedInDoc(threads, tree, docText()),
+        threads,
         previews,
         idOf,
         docs,
@@ -1820,24 +1819,73 @@ export function MapView({
     onRedo();
   };
   /** A chat deleted, asked first: its messages and proposed edits go for good. */
-  const deleteChat = (thread: ThreadView) => {
-    if (
-      !window.confirm(
-        `Delete “${thread.title}”? Its messages and the edits it proposes go at once. This can't be undone.`,
-      )
-    )
+  /** What shows as picked on the map: a suggestion, an edit or a chat's label, else its section. */
+  const shownPick = (): Box | null => {
+    // A suggestion kept or dropped meanwhile isn't on the map: it isn't what's picked.
+    const opt = optPick ? laid.find((b) => b.id === optPick) : undefined;
+    if (opt) return opt;
+    const focused = focusBox ? laid.find((b) => b.id === focusBox) : undefined;
+    if (focused && focused.kind !== "section") return focused;
+    if (picked.current)
+      return laid.find((b) => b.kind === "thread" && b.thread?.id === picked.current) ?? null;
+    if (unpicked) return null;
+    return laid.find((b) => b.kind === "section" && b.index === selected) ?? null;
+  };
+
+  /** Delete, from the key or a menu: what it does is map-delete.ts's one rule. */
+  const deleteNow = (pick: Box | null) => {
+    const act = deleteAct(laid, group, pick);
+    if (act.kind === "none") {
+      if (act.why) setNote(act.why);
       return;
-    void anur.call("thread:delete", { thread: thread.id }).then((r) => {
-      if (r.kind === "refused") {
-        setNote(r.reason);
-        return;
-      }
-      picked.current = null;
-      setThreads((ts) => ts.filter((t) => t.id !== thread.id));
-      window.dispatchEvent(
-        new CustomEvent("anur:thread-deleted", { detail: { thread: thread.id } }),
+    }
+    noteAction("Delete");
+    if (act.kind === "remove") {
+      const back = tree.sections[act.boxes[0]?.index ?? 0]?.parent ?? 0;
+      const next = pickAfter(
+        laid,
+        act.boxes.map((m) => m.id),
       );
-    });
+      let gone = 0;
+      // From the end of the page, so those before keep their place.
+      asOneStep(page(), () => {
+        for (const m of [...act.boxes].reverse()) if (onDelete(m.index) === "deleted") gone++;
+      });
+      setGroup(new Set());
+      if (gone) {
+        pickOnceGone(next, back);
+        // The focused box is gone: the map keeps the keys, so ⌘Z brings it back.
+        host.current?.focus();
+      }
+      return;
+    }
+    if (act.kind === "drop") {
+      const b = act.box;
+      const path = tree.sections[b.index]?.path;
+      if (b.fix && b.thread && path) {
+        const next = nextSuggestion(laid, b);
+        setFocusBox(next?.id ?? null);
+        window.dispatchEvent(
+          new CustomEvent("anur:drop-hunk", {
+            detail: { thread: b.thread.id, path, hunk: b.fix.hunk },
+          }),
+        );
+      } else mapChoice(b, "skip");
+      host.current?.focus();
+      return;
+    }
+    // A chat closes, in the page's history so ⌘Z opens it again.
+    const thread = act.thread;
+    page()?.dispatch({ effects: chatDid({ type: "closed", thread: thread.id, path: docPath }) });
+    void anur
+      .call("thread:close", { thread: thread.id, path: docPath, text: docText(), closed: true })
+      .then((r) => {
+        if (!r.ok) setNote("That chat couldn't be closed.");
+      });
+    picked.current = null;
+    setFocusBox(null);
+    setThreads((ts) => ts.filter((t) => t.id !== thread.id));
+    host.current?.focus();
   };
 
   // Empty map: a drag draws a selection box, and the sections it touches are
@@ -2019,6 +2067,12 @@ export function MapView({
       const name = set?.several ? (set.heading ?? option.title) : (set?.heading ?? null);
       if (s)
         followKeep.current = { path: name ? [...s.path, name] : s.path, until: Date.now() + 6000 };
+    }
+    // Kept or dropped, the next suggestion is picked: going down the list stays in it (map-delete.ts).
+    if (act !== "explore") {
+      const next = nextSuggestion(laid, b);
+      setOptPick(next && !next.explored && !next.fold ? next.id : null);
+      setFocusBox(next?.id ?? null);
     }
     window.dispatchEvent(
       new CustomEvent("anur:map-choice", {
@@ -2623,14 +2677,8 @@ export function MapView({
       else if (picked === "copy-link") {
         const doc = (docPath.split("/").pop() ?? docPath).replace(/\.md$/i, "");
         void anur.call("clipboard:write", { text: `[[${doc}#${at.path.at(-1) ?? ""}]]` });
-      } else if (picked === "delete") {
-        const next = pickAfter(laid, [b.id]);
-        noteAction("Delete");
-        if (onDelete(b.index) === "deleted") {
-          pickOnceGone(next, at.parent ?? 0);
-          host.current?.focus();
-        }
-      } else extras?.pick(picked);
+      } else if (picked === "delete") deleteNow(b);
+      else extras?.pick(picked);
     });
   };
 
@@ -3221,45 +3269,10 @@ export function MapView({
       letGo();
       return;
     }
-    if ((e.key === "Backspace" || e.key === "Delete") && writable && group.size > 1) {
-      e.preventDefault();
-      const going = tops(laid, group);
-      const back = tree.sections[going[0]?.index ?? 0]?.parent ?? 0;
-      const next = pickAfter(
-        laid,
-        going.map((m) => m.id),
-      );
-      noteAction("Delete");
-      let gone = 0;
-      // From the end of the page, so those before keep their place.
-      asOneStep(page(), () => {
-        for (const m of [...going].reverse()) if (onDelete(m.index) === "deleted") gone++;
-      });
-      setGroup(new Set());
-      if (gone) {
-        pickOnceGone(next, back);
-        host.current?.focus();
-      }
-      return;
-    }
-    // Backspace or Delete: a section goes with everything under it, as in XMind; ⌘Z brings it back.
-    if ((e.key === "Backspace" || e.key === "Delete") && picked.current) {
-      e.preventDefault();
-      const thread = threads.find((t) => t.id === picked.current);
-      if (thread) deleteChat(thread);
-      return;
-    }
+    // Backspace or Delete: what's picked, by map-delete.ts's one rule; ⌘Z brings it back.
     if ((e.key === "Backspace" || e.key === "Delete") && writable) {
       e.preventDefault();
-      const s = tree.sections[selected];
-      if (!s || selected === 0) return;
-      const next = pickAfter(laid, [idOf(selected)]);
-      noteAction("Delete");
-      if (onDelete(selected) === "deleted") {
-        pickOnceGone(next, s.parent ?? 0);
-        // The focused box is gone: the map keeps the keys, so ⌘Z brings it back.
-        host.current?.focus();
-      }
+      deleteNow(shownPick());
       return;
     }
     const dirs: Record<string, readonly [number, number]> = {
