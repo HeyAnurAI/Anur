@@ -621,7 +621,8 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
 
   // The blank line between paragraphs is half a line, as gaps are in a doc,
   // except the one being typed on, one before a heading, and those inside code.
-  for (let n = 1; n <= doc.lines; n++) {
+  // An empty text's one line is no gap: its placeholder ("Add notes") sits on a full line.
+  for (let n = 1; n <= doc.lines && doc.length > 0; n++) {
     const ln = doc.line(n);
     if (ln.length > 0 || active.has(n)) continue;
     // A heading keeps its full line above: more room before a section than within it.

@@ -175,6 +175,8 @@ const HOVER_MS = 700;
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 /** The hover card's width with its edge, as `.map-peek` draws it. */
 const PEEK_W = 342;
+/** A section's card, as `.map-peek-small` draws it. */
+const PEEK_SMALL_W = 246;
 
 /** A change to a heading's marks; null clears one, one left out stays. */
 type MarkPatch = { [K in MarkKey]?: Marks[K] | null };
@@ -2753,16 +2755,16 @@ export function MapView({
     return commandsFor(typed).filter((r) => KINDS[kind].commands.includes(r));
   };
 
-  /** Where a thing's hover card sits: beside it, kept inside the map. */
-  const cardAt = (b: Box, h: number) => {
+  /** A box as it is on screen now, within the map. */
+  const onScreen = (x: Box) => ({
+    left: (x.x - x.w / 2) * v.z + v.x,
+    top: (x.y - x.h / 2) * v.z + v.y,
+    right: (x.x + x.w / 2) * v.z + v.x,
+    bottom: (x.y + x.h / 2) * v.z + v.y,
+  });
+  /** Where a thing's hover card opens: beside it, kept inside the map (layout/card-place.ts). */
+  const cardAt = (b: Box, h: number, w = PEEK_W) => {
     const r = host.current?.getBoundingClientRect();
-    // On screen: the box, and every other box the card shouldn't cover (layout/card-place.ts).
-    const onScreen = (x: Box) => ({
-      left: (x.x - x.w / 2) * v.z + v.x,
-      top: (x.y - x.h / 2) * v.z + v.y,
-      right: (x.x + x.w / 2) * v.z + v.x,
-      bottom: (x.y + x.h / 2) * v.z + v.y,
-    });
     // And the box's own pop-ups (Execute · Done, Keep · Drop): they take the same empty
     // side the card would, so the card clears them as it clears a box. They show only
     // while the box is hovered, so what was seen is kept for this card, and the card
@@ -2789,7 +2791,7 @@ export function MapView({
       others: [...boxes.filter((x) => x.id !== b.id).map(onScreen), ...ownPops.current.rects],
       width: r?.width ?? 1200,
       height: r?.height ?? 800,
-      w: PEEK_W,
+      w,
       h,
     });
   };
@@ -4923,7 +4925,9 @@ export function MapView({
         if (folded?.fold?.items?.length && !drag && !carry && !linking) {
           return (
             <MapCard
+              key={folded.id}
               place={(h) => cardAt(folded, h)}
+              box={onScreen(folded)}
               name={folded.heading}
               label={folded.heading}
               kind="map-peek-fold"
@@ -4974,7 +4978,11 @@ export function MapView({
             : undefined;
         return (
           <MapCard
-            place={(h) => cardAt(b, h)}
+            // One card per thing: it keeps its place from hover into typing.
+            key={s ? keyOf(s) : b.id}
+            place={(h) => cardAt(b, h, opt ? PEEK_W : PEEK_SMALL_W)}
+            box={onScreen(b)}
+            small={!opt}
             label={`${name}: its text`}
             name={
               opt?.kind === "edit"
@@ -5013,6 +5021,11 @@ export function MapView({
                 section={s}
                 onOpenLink={onOpenLink}
                 notify={notify}
+                onHold={() => {
+                  // Until Escape or a click elsewhere, as a card asked for with ⌘I.
+                  window.clearTimeout(peekClose.current);
+                  peekHeld.current = true;
+                }}
                 onStart={() => {
                   clickedAt.current = Date.now();
                   onSelect(s.index);
@@ -5331,6 +5344,7 @@ function PeekEditor({
   section,
   onOpenLink,
   notify,
+  onHold,
   onStart,
   onDone,
 }: {
@@ -5339,23 +5353,38 @@ function PeekEditor({
   section: SectionNode;
   onOpenLink: (link: ClickedLink, inNewTab: boolean) => void;
   notify: (message: string) => void;
+  /** Pressed, as on its corner to drag it taller: the card stays, wherever the pointer goes. */
+  onHold: () => void;
   /** Typing starts: the card stays put while it has focus. */
   onStart: () => void;
   /** `away`: focus left the card, so the card closes too. */
   onDone: (away: boolean) => void;
 }) {
+  // Three lines until it's pressed. Then a long text keeps that height, to scroll
+  // or drag taller, and a short one grows as it's typed: the press changes no size.
+  const [held, setHeld] = useState<number | "grows" | null>(null);
+  const hold = (el: HTMLElement) => {
+    if (held === null) setHeld(el.scrollHeight > el.clientHeight + 1 ? el.offsetHeight : "grows");
+  };
   return (
     <div
-      className="map-peek-edit"
+      className={held === null ? "map-peek-edit" : "map-peek-edit held"}
+      style={typeof held === "number" ? { height: held } : undefined}
       onPointerDown={(e) => {
         e.stopPropagation();
+        hold(e.currentTarget);
+        onHold();
       }}
       // The whole field takes a click, not only the lines already typed.
       onClick={(e) => {
         if (!(e.target as HTMLElement).closest(".cm-content"))
           e.currentTarget.querySelector<HTMLElement>(".cm-content")?.focus();
       }}
-      onFocus={onStart}
+      // ⌘I puts the caret here with no press.
+      onFocus={(e) => {
+        hold(e.currentTarget);
+        onStart();
+      }}
       onKeyDown={(e) => {
         // The map's keys (Tab, Enter, Delete) are for boxes, not this text.
         e.stopPropagation();
