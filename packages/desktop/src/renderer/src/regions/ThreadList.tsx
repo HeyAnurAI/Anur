@@ -126,7 +126,7 @@ export const STATE_WORD = {
  * Where a row's reply card goes, set as the pointer or the keys reach the row: beside
  * it, left of the panel (layout/reply-card-place.ts). The card shows by CSS alone.
  */
-function placeCard(row: HTMLElement) {
+export function placeCard(row: HTMLElement) {
   const card = row.querySelector<HTMLElement>(".think-thread-more");
   const panel = row.closest("aside");
   if (!card || !panel) return;
