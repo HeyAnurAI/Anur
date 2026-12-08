@@ -24,3 +24,23 @@ export function withEvent(
   };
   return at < 0 ? [...items, tool] : items.map((i, n) => (n === at ? tool : i));
 }
+
+/**
+ * A message just sent, shown at once, before the thread's own record of it comes back.
+ * That record can land first (its event races the reply to the send): then it is the
+ * message, and a second copy would stay beside it until the turn ended.
+ */
+export function withSent(items: ThreadItem[], text: string, now = Date.now()): ThreadItem[] {
+  const last = items.findLast((i) => i.kind === "message" && i.role === "person");
+  const there =
+    last?.kind === "message" &&
+    last.text === text &&
+    last.at !== undefined &&
+    now - Date.parse(last.at) < 30_000;
+  return there
+    ? items
+    : [
+        ...items,
+        { kind: "message", turn: "", role: "person", text, at: new Date(now).toISOString() },
+      ];
+}

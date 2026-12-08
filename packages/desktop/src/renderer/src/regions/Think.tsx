@@ -47,7 +47,14 @@ import type { EditorView } from "@codemirror/view";
 import { Markdown } from "./Markdown.tsx";
 import { sentWhen } from "./thread-time.ts";
 import { loadOpenThread, saveOpenThread } from "./think-memory.ts";
-import { exploresPath, foldSteps, partParent, runningStep, toolLabel } from "./thread-steps.ts";
+import {
+  cardFollows,
+  exploresPath,
+  foldSteps,
+  partParent,
+  runningStep,
+  toolLabel,
+} from "./thread-steps.ts";
 import { countOf, Icon, type Attachment, type Queued, openFile, FileCard } from "./think-parts.tsx";
 import { SectionHistory, ChangeSet } from "./SectionHistory.tsx";
 import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
@@ -80,6 +87,7 @@ import {
 import { keepPick, keptFor } from "./agent-picks-pref.ts";
 import { Working, whoLabel, AgentReply, StepsFold } from "./AgentReply.tsx";
 import { useThreads } from "./useThreads.ts";
+import { withSent } from "./thread-events.ts";
 import { useDevMode } from "./dev-mode-pref.ts";
 import { Disagreements } from "./Disagreements.tsx";
 import { EditCard, ChangeRow } from "./OfferRows.tsx";
@@ -440,24 +448,7 @@ export function Think({
       return false;
     }
     setThreads((ts) =>
-      ts.map((t) =>
-        t.id === id
-          ? {
-              ...t,
-              busy: true,
-              items: [
-                ...t.items,
-                {
-                  kind: "message",
-                  turn: "",
-                  role: "person",
-                  text: message,
-                  at: new Date().toISOString(),
-                },
-              ],
-            }
-          : t,
-      ),
+      ts.map((t) => (t.id === id ? { ...t, busy: true, items: withSent(t.items, message) } : t)),
     );
     return true;
   };
@@ -1687,7 +1678,13 @@ export function Think({
                     <AgentMark agent={thread.agent} />
                   </div>
                 ) : null}
-                <AgentReply text={m.text} who={null} onBranch={null} onUse={null} />
+                <AgentReply
+                  text={m.text}
+                  at={m.at ?? null}
+                  who={null}
+                  onBranch={null}
+                  onUse={null}
+                />
               </Fragment>
             ) : (
               <div key={`from${String(n)}`} className="think-message-wrap person">
@@ -1696,7 +1693,7 @@ export function Think({
               </div>
             ),
           )}
-          {folded.map(({ item, i, steps, leads }) => (
+          {folded.map(({ item, i, steps, leads }, n) => (
             <Fragment key={`e${String(i)}`}>
               {whoBefore.has(i) ? (
                 // The agent that ran this turn, which may not be the one the thread is on now.
@@ -1718,6 +1715,7 @@ export function Think({
                   <AgentReply
                     key={i}
                     text={item.text}
+                    at={item.at ?? null}
                     who={null}
                     onBranch={
                       writable && !thread.busy && !isDraft
@@ -1757,7 +1755,9 @@ export function Think({
                         : null
                     }
                     after={
-                      leads ? <p className="think-from-answer quiet">From this answer</p> : null
+                      leads && cardFollows(folded, n) ? (
+                        <p className="think-from-answer quiet">From this answer</p>
+                      ) : null
                     }
                   />
                 ) : (
@@ -2262,6 +2262,17 @@ export function Think({
                   ...q,
                   [thread.id]: (q[thread.id] ?? []).filter((_, j) => j !== i),
                 }));
+              }}
+              onSendNow={(i) => {
+                // To the front of the line, and the agent stops what it is doing: the
+                // message goes as soon as that ends, as the queue sends its next.
+                setQueued((q) => {
+                  const list = q[thread.id] ?? [];
+                  const now = list[i];
+                  return now ? { ...q, [thread.id]: [now, ...list.filter((_, j) => j !== i)] } : q;
+                });
+                if (!thread.id.startsWith("starting:"))
+                  void anur.call("thread:stop", { thread: thread.id });
               }}
               onSend={async (message) => {
                 if (isDraft) return start(message, undefined, thread);

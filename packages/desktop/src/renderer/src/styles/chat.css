@@ -1508,10 +1508,18 @@
 /* Copy, Branch from here, Use in doc: under a reply, on hover. */
 .think-reply-actions {
   display: flex;
+  align-items: center;
   gap: 2px;
   margin-top: 2px;
   opacity: 0;
   transition: opacity 0.12s;
+}
+
+/* When the reply was written, before its actions, as a person's message says its own. */
+.think-reply-actions time {
+  margin-right: 4px;
+  color: var(--graphite);
+  font: 12px var(--font-ui);
 }
 
 .think-reply:hover .think-reply-actions,
@@ -2128,18 +2136,24 @@ button.file-card-name:hover {
   margin-top: 0;
 }
 
-/* Messages sent while the agent works: dashed, above the box, edit or remove on hover. */
+/* Messages sent while the agent works: dashed, above the box, with no caption (docs/ux.md).
+   Under each on hover, as under a sent message: Send now, edit and remove. */
 .think-queue {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 6px;
+  gap: 2px;
   margin: 0 0 8px;
 }
 
-.think-queued {
-  position: relative;
+.think-queued-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   max-width: 85%;
+}
+
+.think-queued {
   padding: 7px 12px;
   border: 1.5px dashed var(--rule);
   border-radius: 12px;
@@ -2149,8 +2163,8 @@ button.file-card-name:hover {
   overflow-wrap: anywhere;
 }
 
-.think-queued:hover,
-.think-queued:focus-within {
+.think-queued-wrap:hover .think-queued,
+.think-queued-wrap:focus-within .think-queued {
   border-color: var(--graphite);
 }
 
@@ -2161,18 +2175,18 @@ button.file-card-name:hover {
 }
 
 .think-queued-actions {
-  position: absolute;
-  top: 50%;
-  right: 100%;
   display: flex;
-  gap: 2px;
-  padding-right: 4px;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  color: var(--graphite);
+  font: 12px var(--font-ui);
+  white-space: nowrap;
   opacity: 0;
-  transform: translateY(-50%);
   transition: opacity 0.12s;
 }
 
-.think-queued:hover .think-queued-actions,
+.think-queued-wrap:hover .think-queued-actions,
 .think-queued-actions:focus-within {
   opacity: 1;
 }
@@ -2193,6 +2207,14 @@ button.file-card-name:hover {
 .think-queued-actions button:hover {
   background: var(--hover);
   color: var(--ink);
+}
+
+/* Send now is said in words: it stops the agent, so it is never a bare icon. */
+.think-queued-actions button.think-queued-now {
+  width: auto;
+  padding: 0 8px;
+  color: var(--ink);
+  font: 500 12px var(--font-ui);
 }
 
 /* Under my message, on hover: when, and Copy (as in Claude chat). */
