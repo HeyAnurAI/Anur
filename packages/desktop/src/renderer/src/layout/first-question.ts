@@ -17,10 +17,42 @@ export type MapTemplate = {
   boxes: readonly string[];
   /** The mark beside its name: a built-in's own, or a doc for a team's. */
   icon: TemplateIcon;
+  /** The job it's for, as All templates groups them; a team's are their own group. */
+  group?: TemplateGroup;
+  /** What it's for, in a few words, on its card in All templates. */
+  use?: string;
+  /** Other words for its job, so what's typed finds it: "ship" finds Launch plan. */
+  keys?: readonly string[];
+  /**
+   * Its first move (36.7): what the agent does before it fills the boxes, as
+   * the template's card says it and as the agent is told with the question.
+   */
+  first?: { shown: string; told: string };
 };
 
 export type TemplateIcon =
-  "launch" | "spec" | "campaign" | "decision" | "teardown" | "retro" | "doc";
+  | "launch"
+  | "spec"
+  | "campaign"
+  | "decision"
+  | "teardown"
+  | "retro"
+  | "doc"
+  | "plan"
+  | "people"
+  | "idea";
+
+/** The jobs All templates groups the built-in templates by, in this order. */
+export const TEMPLATE_GROUPS = [
+  "Plan",
+  "Customers and market",
+  "Decide",
+  "Market it",
+  "Build it",
+  "Brainstorm",
+  "Look back",
+] as const;
+export type TemplateGroup = (typeof TEMPLATE_GROUPS)[number];
 
 export const TEMPLATES: readonly MapTemplate[] = [
   {
@@ -29,6 +61,8 @@ export const TEMPLATES: readonly MapTemplate[] = [
     begins: "Plan the launch of ",
     boxes: ["Goal and the number", "Who it's for", "Message", "Channels and dates", "Risks"],
     icon: "launch",
+    group: "Plan",
+    use: "From goal to launch day",
   },
   {
     id: "spec",
@@ -43,6 +77,8 @@ export const TEMPLATES: readonly MapTemplate[] = [
       "Open questions",
     ],
     icon: "spec",
+    group: "Build it",
+    use: "What to build, and why",
   },
   {
     id: "campaign",
@@ -57,6 +93,8 @@ export const TEMPLATES: readonly MapTemplate[] = [
       "How we'll measure it",
     ],
     icon: "campaign",
+    group: "Market it",
+    use: "One campaign, end to end",
   },
   {
     id: "decision",
@@ -64,6 +102,8 @@ export const TEMPLATES: readonly MapTemplate[] = [
     begins: "Help me decide ",
     boxes: ["The decision", "Options", "What matters most", "Recommendation", "Risks"],
     icon: "decision",
+    group: "Decide",
+    use: "Weigh options, pick one",
   },
   {
     id: "teardown",
@@ -71,6 +111,8 @@ export const TEMPLATES: readonly MapTemplate[] = [
     begins: "Tear down ",
     boxes: ["Who they sell to", "What they offer", "Pricing", "Where they win", "Where we win"],
     icon: "teardown",
+    group: "Customers and market",
+    use: "How a rival wins and loses",
   },
   {
     id: "retro",
@@ -84,6 +126,8 @@ export const TEMPLATES: readonly MapTemplate[] = [
       "Next steps",
     ],
     icon: "retro",
+    group: "Look back",
+    use: "What to keep and change",
   },
 ];
 
@@ -130,7 +174,8 @@ export function templateBody(t: MapTemplate): string {
 /** What the agent is told with the question: the map already has the template's sections. */
 export function withTemplate(question: string, t: MapTemplate | null): string {
   if (!t) return question;
-  return `${question}\n\nThe map starts from the ${t.label} template, with these sections: ${t.boxes.join("; ")}. Build on them: fill each from what I wrote, and add or rename sections where it needs to.`;
+  const first = t.first ? ` First: ${t.first.told}` : "";
+  return `${question}\n\nThe map starts from the ${t.label} template, with these sections: ${t.boxes.join("; ")}. Build on them: fill each from what I wrote, and add or rename sections where it needs to.${first}`;
 }
 
 /** Something to send: not nothing, and not a template's opening line with nothing after it. */

@@ -91,6 +91,16 @@ export type ToMain =
       /** What the tool returned, once it finished (4.3). */
       output?: unknown;
     }
+  /** A file still being written: its text so far, cut at a whole line; `adds` when it's added to the file's end. */
+  | {
+      type: "draft";
+      thread: string;
+      turn: string;
+      toolUse: string;
+      path: string;
+      text: string;
+      adds: boolean;
+    }
   | {
       type: "permission";
       thread: string;

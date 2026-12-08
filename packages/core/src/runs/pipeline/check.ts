@@ -48,6 +48,10 @@ export function runState(f: RunFacts): RunState {
     .filter(Boolean)
     .join(" · ");
   if (f.planWaiting) return { state: "needs", detail: "Plan waiting", ask: f.planWaiting };
+  // Reported, so it's over as the person sees it: the closing reply still streams
+  // into the chat, but the box doesn't spin through it (decided 2026-12-06).
+  if (f.outcome && !f.asking)
+    return { ...outcomeState(f.outcome, did), ask: null, outcome: f.outcome };
   if (f.busy) {
     const step = f.steps.at(-1);
     return {

@@ -1,3 +1,4 @@
+import { draftOver } from "../../agent/draft-write.ts";
 import { randomBytes } from "node:crypto";
 import { marksById, writeHeadingMarks } from "../folder/heading-marks.ts";
 import { peopleIn, personKey, setPerson } from "../folder/people.ts";
@@ -216,6 +217,8 @@ export type ThreadDeps = {
   emit: (event: EventPayload<"thread:event">) => void;
   /** A doc's previews changed, so the page shows them again. */
   previewsChanged: (rel: string) => void;
+  /** A new map's text while its Write is still coming, for its open page to show; null when it ends. */
+  draftChanged?: (rel: string, thread: string, text: string | null) => void;
   /** A doc's map marks changed here (an Execute set its box's status), so the map reads them again. */
   marksChanged?: (rel: string, people?: boolean) => void;
   /**
@@ -278,8 +281,12 @@ type Live = {
   watching: { stop: () => void } | null;
   /** Each copy's text when last merged, so an unchanged one isn't merged again. */
   merged: Map<string, string>;
+  /** The Write whose text so far the page shows, and when it was last sent. */
+  drafting?: { toolUse: string; at: number };
   /** Docs this thread made (15.6): each one's undo id, revised in place while it's as made. */
   created?: Map<string, string>;
+  /** New docs its shell wrote this turn, kept as made: linked from its section when the turn ends. */
+  shellMade?: Set<string>;
   /** Pages it made for sections removed while it ran, left out (30.43). */
   skipped?: Set<string>;
   /** The sections this thread's section links to in other docs, for its bundle (group 8). */
@@ -342,6 +349,8 @@ export class Threads {
   private readonly options = new Map<string, SessionOption[]>();
   /** Docs written straight to disk while a turn runs: the agent's own become proposals (3.11). */
   private readonly turnWatch: TurnWatch;
+  /** Each doc's text before a new map's draft showed on its page, while it shows. */
+  private readonly draftBase = new Map<string, string>();
   /** Each thread's token for Anur's MCP tools. */
   private readonly tokens = new Map<string, string>();
   /** An agent picked for a thread's next turn, until a session on it starts. */
@@ -426,7 +435,7 @@ export class Threads {
    */
   private async adopt(change: DocChange, thread: string): Promise<boolean> {
     const live = this.live.get(thread);
-    if (!live?.turn || change.before === null) return false;
+    if (!live?.turn) return false;
     // Only when this turn's own tool call names the file: a person editing in
     // Obsidian meanwhile is not the agent, and their edit is never undone.
     const name = path.basename(change.rel);
@@ -434,6 +443,7 @@ export class Threads {
       JSON.stringify(t.input ?? "").includes(name),
     );
     if (!named) return false;
+    if (change.before === null) return this.adoptNew(change.rel, change.after, thread, live);
     const full = path.join(this.d.folder, change.rel);
     const at = await this.d.locate(change.rel, change.before);
     if (!at) return false;
@@ -584,6 +594,8 @@ export class Threads {
     try {
       const thread = newThreadId();
       const spec = await this.spec(thread, agent, null);
+      // Its copies folder is there when the session opens, as it is for a thread's own session.
+      await mkdir(this.copiesOf(thread), { recursive: true });
       // The folder may have closed while the spec was written.
       if (this.isClosed()) return;
       this.d.hub.send({ type: "warm", spec });
@@ -593,12 +605,28 @@ export class Threads {
     }
   }
 
+  private endDraft(thread: string, live: Live): void {
+    delete live.drafting;
+    this.draftBase.delete(live.rel);
+    this.d.draftChanged?.(live.rel, thread, null);
+  }
+
+  /** A box to ask in is up (a blank tab's): the spare opens now, so the question skips the session's start. */
+  warm(): void {
+    void this.d.hub
+      .connect(this.d.defaultAgent())
+      .then(() => this.ensureSpare())
+      .catch(() => undefined);
+  }
+
   private isClosed(): boolean {
     return this.closed;
   }
 
-  async list(rel: string, text: string): Promise<ThreadView[]> {
+  async list(rel: string, said: string): Promise<ThreadView[]> {
     void this.ensureSpare();
+    // While a new map's draft shows, the page's text is the draft: the doc is still as it was.
+    const text = this.draftBase.get(rel) ?? said;
     for (const live of this.live.values()) if (live.rel === rel) live.docText = text;
     const at = await this.d.locate(rel, text);
     if (!at) return [];
@@ -1581,9 +1609,15 @@ export class Threads {
    * onto that doc as it is now, with the thread's preview, and becomes the
    * thread's new preview of it.
    */
-  private async mergeCopies(thread: string, live: Live, linked = false): Promise<void> {
+  private async mergeCopies(
+    thread: string,
+    live: Live,
+    linked = false,
+    /** Mid-turn: only the thread's own doc, so the map shows each edit as it's saved. */
+    ownOnly = false,
+  ): Promise<void> {
     const dir = this.copiesOf(thread);
-    const files = await listFiles(dir);
+    const files = ownOnly ? [live.rel] : await listFiles(dir);
     const madeBefore = new Set(live.created?.keys() ?? []);
     for (const rel of files) {
       const copy = await readFile(path.join(dir, rel), "utf8").catch(() => null);
@@ -1632,14 +1666,18 @@ export class Threads {
         continue;
       }
       const start = own ? (live.copyStart ?? decided) : decided;
-      if (copy === start || live.merged.get(rel) === copy) continue;
+      const last = live.merged.get(rel);
+      if (copy === start || last === copy) continue;
       live.merged.set(rel, copy);
       const at = await this.d.locate(rel, decided);
       if (!at) continue;
       const existing = await this.previews.read(at.doc, thread);
       const current = withPreview(decided, existing?.parts ?? [], Threads.byId(at));
       // Merged as git would: where the copy clashes with newer text, the newer wins (30.42).
-      const parts = partsFromCopy(decided, start, current, copy, Threads.spans(at));
+      // Its earlier edit this turn is in the doc already (edits land): what it wrote since
+      // goes onto that, or the two would clash where they overlap and the later one be lost.
+      const landed = last !== undefined && merge3(start, decided, last, "ours").text === decided;
+      const parts = partsFromCopy(decided, landed ? last : start, current, copy, Threads.spans(at));
       await this.previews.write(at.doc, thread, parts);
       this.d.previewsChanged(rel);
       // An edit to another doc shows on that doc's page; the thread says where.
@@ -1653,9 +1691,14 @@ export class Threads {
       // them itself, as the only writer of an open doc's file; here, the rest.
       if (this.editsLand(thread) && !this.d.isOpen?.(rel)) await this.applyToFile(rel, thread);
     }
+    if (ownOnly) return;
     // Notes made this turn are linked from the thread's section by Anur (33.8), as part of
     // its edit of the doc, which lands or waits by the mode as any edit does.
-    const madeNow = [...(live.created?.keys() ?? [])].filter((r) => !madeBefore.has(r));
+    const madeNow = [
+      ...[...(live.created?.keys() ?? [])].filter((r) => !madeBefore.has(r)),
+      ...(live.shellMade ?? []),
+    ];
+    delete live.shellMade;
     if (!linked && madeNow.length > 0 && (await this.linkNotes(thread, live, madeNow)))
       await this.mergeCopies(thread, live, true);
   }
@@ -1836,6 +1879,8 @@ export class Threads {
         });
         if ((m.status === "completed" || m.status === "failed") && !live.written.has(m.toolUse)) {
           live.written.add(m.toolUse);
+          // The Write is done or failed: the page goes back to the doc, and its edit lands as any does.
+          if (live.drafting?.toolUse === m.toolUse) this.endDraft(thread, live);
           // What it brought in from outside the bundle is an input (4.3).
           const captured =
             m.status === "completed"
@@ -1853,12 +1898,13 @@ export class Threads {
           const fields: Record<string, unknown> =
             typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
           const written = fields.file_path;
-          if (
+          const edited =
             m.status === "completed" &&
             typeof written === "string" &&
             /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(toolName ?? "")
-          )
-            (live.made ??= new Set()).add(path.resolve(this.d.folder, written));
+              ? path.resolve(this.d.folder, written)
+              : null;
+          if (edited) (live.made ??= new Set()).add(edited);
           // A file is kept as it is on disk: the agent's read tool numbers its lines.
           const content =
             captured?.source === "file"
@@ -1894,7 +1940,30 @@ export class Threads {
               trust: captured.trust,
               ...(captured.local ? { local: true } : {}),
             });
+          // An edit to its own doc shows on the map now, not when the turn ends: the shell
+          // can write it too (a heredoc), and an unchanged copy is skipped.
+          if (
+            edited === path.join(this.copiesOf(thread), live.rel) ||
+            (m.status === "completed" && toolName === "Bash")
+          )
+            await this.mergeCopies(thread, live, false, true).catch((e: unknown) => {
+              console.error("Anur couldn't show the thread's edit yet:", e);
+            });
         }
+        return;
+      }
+      case "draft": {
+        const own = path.resolve(m.path) === path.join(this.copiesOf(thread), live.rel);
+        if (!own || m.turn !== live.turn || !this.d.draftChanged || !this.editsLand(thread)) return;
+        // A new map only: the doc had its title, properties or a template's headings, nothing more.
+        const from = live.copyStart ?? "";
+        if (!isNewMap(from)) return;
+        if (live.drafting && Date.now() - live.drafting.at < 500) return;
+        const text = m.adds ? `${from}${m.text}` : draftOver(from, m.text);
+        if (text.trim() === from.trim()) return;
+        live.drafting = { toolUse: m.toolUse, at: Date.now() };
+        if (!this.draftBase.has(live.rel)) this.draftBase.set(live.rel, live.docText);
+        this.d.draftChanged(live.rel, thread, text);
         return;
       }
       case "permission": {
@@ -1916,6 +1985,7 @@ export class Threads {
         return;
       }
       case "turn-end":
+        if (live.drafting) this.endDraft(thread, live);
         await this.endTurn(thread, live, m.stopReason, m.usage);
         return;
       case "context": {
@@ -3698,6 +3768,29 @@ export class Threads {
     return text;
   }
 
+  /** A new doc the agent's shell wrote: kept as made, with Undo, as a written one is. */
+  private async adoptNew(
+    rel: string,
+    written: string,
+    thread: string,
+    live: Live,
+  ): Promise<boolean> {
+    if (live.created?.has(rel) || rel.split("/").some((p) => p.startsWith("."))) return false;
+    const by = await this.d.createdBy?.().catch(() => null);
+    const text = by ? withCreatedProperties(written, by) : written;
+    if (text !== written) {
+      this.ownWrite(rel, text);
+      await writeFileAtomic(path.join(this.d.folder, rel), text);
+    }
+    const undo = `c${randomBytes(6).toString("hex")}`;
+    this.createdUndo.set(undo, { rel, text });
+    (live.created ??= new Map()).set(rel, undo);
+    (live.shellMade ??= new Set()).add(rel);
+    await this.append(live.doc, thread, { kind: "created", doc: rel, undo });
+    this.d.filesChanged?.();
+    return true;
+  }
+
   private async reviseCreated(undo: string, rel: string, text: string, live: Live): Promise<void> {
     this.ownWrite(rel, text);
     await writeFileAtomic(path.join(this.d.folder, rel), text);
@@ -4542,4 +4635,10 @@ export class Threads {
     this.turnWatch.close();
     this.tokens.clear();
   }
+}
+
+/** A doc with nothing but properties and headings: a new map, or one from a template. */
+export function isNewMap(text: string): boolean {
+  const body = text.replace(/^---\n[\s\S]*?\n---\n/, "");
+  return body.split("\n").every((l) => l.trim() === "" || /^#{1,6}\s/.test(l));
 }

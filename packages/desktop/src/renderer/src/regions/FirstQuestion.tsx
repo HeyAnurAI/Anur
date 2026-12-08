@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import type { AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts";
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
-import { type MapTemplate, sendable, TEMPLATES } from "../layout/first-question.ts";
+import { type MapTemplate, sendable } from "../layout/first-question.ts";
+import { ALL_TEMPLATES } from "../layout/template-catalog.ts";
 import {
   type Notes,
   notesSize,
@@ -72,8 +73,11 @@ export function FirstQuestion({
   teamTemplates = [],
   takesUploads = false,
 }: {
-  /** Map it myself: this tab becomes the empty map, ready for its name. */
-  onByHand: () => void;
+  /**
+   * Map it myself: this tab becomes the map, with no agent. Empty and ready for
+   * its name, or with a template picked, its boxes under the template's name.
+   */
+  onByHand: (template: MapTemplate | null) => void;
   /** Where this tab keeps what's typed and not sent. */
   draftKey: string;
   /** This person's first time: said then, and not on every tab after. */
@@ -94,10 +98,18 @@ export function FirstQuestion({
   const [auth, setAuth] = useState<AgentSignIn | null>(null);
   const [text, setText] = useState(() => loadDraft(window.localStorage, draftKey));
   const [busy, setBusy] = useState(false);
-  const templates = [...TEMPLATES, ...teamTemplates];
+  const templates = [...ALL_TEMPLATES, ...teamTemplates];
   /** The template picked, kept while the box still holds its opening line. */
-  const [chosen, setChosen] = useState<MapTemplate | null>(null);
-  const template = chosen && text.startsWith(chosen.begins) ? chosen : null;
+  /**
+   * Picked over words already typed (36.7), the template keeps them as they are
+   * and holds while there are any; picked on an empty box, it puts its opening
+   * line there and holds while the box still starts with it.
+   */
+  const [chosen, setChosen] = useState<{ t: MapTemplate; over: boolean } | null>(null);
+  const template =
+    chosen && (chosen.over ? text.trim() !== "" : text.startsWith(chosen.t.begins))
+      ? chosen.t
+      : null;
   /** Notes dropped or pasted on the box (35.2), and whether a drag is over it. */
   const [notes, setNotes] = useState<Notes[]>([]);
   /** Files the agent reads itself, by path (Mac): ones the page can't, and drags from the files panel. */
@@ -246,9 +258,28 @@ export function FirstQuestion({
     );
   };
   const byHand = (
-    <button type="button" className="first-question-hand" onClick={onByHand}>
-      Map it myself
+    <button
+      type="button"
+      className="first-question-hand"
+      onClick={() => {
+        onByHand(template);
+      }}
+    >
+      {template ? `Map it myself with ${template.label}` : "Map it myself"}
     </button>
+  );
+  /** With no agent to ask, a template starts the map at once, by hand. */
+  const byHandChips = (
+    <TemplateChips
+      builtIn={ALL_TEMPLATES}
+      team={teamTemplates}
+      chosen={null}
+      disabled={false}
+      moves={false}
+      onChoose={(t) => {
+        onByHand(t);
+      }}
+    />
   );
   return (
     <div className="map first-question">
@@ -275,11 +306,13 @@ export function FirstQuestion({
               </button>
               {byHand}
             </div>
+            {byHandChips}
           </>
         ) : auth?.auth.state === "unauthenticated" ? (
           <>
             <SignInCard e={auth} />
             <div className="first-question-actions">{byHand}</div>
+            {byHandChips}
           </>
         ) : (
           <>
@@ -460,15 +493,21 @@ export function FirstQuestion({
               </div>
             </div>
             <TemplateChips
-              templates={templates}
+              builtIn={ALL_TEMPLATES}
+              team={teamTemplates}
               chosen={template?.id ?? null}
+              typed={text}
               disabled={busy}
               onChoose={(t) => {
-                setChosen(t);
-                setText(t.begins);
+                // Words of the person's own stay; only an empty box (or another
+                // template's opening line) takes this one's.
+                const over = sendable(text, templates);
+                const next = over ? text : t.begins;
+                setChosen({ t, over });
+                if (!over) setText(next);
                 requestAnimationFrame(() => {
                   box.current?.focus();
-                  box.current?.setSelectionRange(t.begins.length, t.begins.length);
+                  box.current?.setSelectionRange(next.length, next.length);
                 });
               }}
             />
