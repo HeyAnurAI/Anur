@@ -58,7 +58,14 @@ import { checkState } from "../layout/check-state.ts";
 import { stepTasks, taskRun, tasksUnder, useTaskRun } from "../layout/task-run.ts";
 import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
-import { type ThreadState, GroupedThreads, PURPOSE, ThreadList } from "./ThreadList.tsx";
+import {
+  type ThreadState,
+  GroupedThreads,
+  PURPOSE,
+  ThreadFold,
+  ThreadList,
+} from "./ThreadList.tsx";
+import { useKeptOpen } from "./kept-open.ts";
 import {
   turnAgent,
   openAgents,
@@ -272,13 +279,7 @@ export function Think({
   /** Closed threads on this section, shown on a click (11.3). */
   const [showClosed, setShowClosed] = useState(false);
   /** "Decided here" folded or not, the same on every box, kept in this browser. */
-  const [followsOpen, setFollowsOpen] = useState(() => {
-    try {
-      return window.localStorage.getItem(FOLLOWS_OPEN) !== "0";
-    } catch {
-      return true;
-    }
-  });
+  const [followsOpen, setFollowsOpen] = useKeptOpen(FOLLOWS_OPEN);
   const [open, setOpen] = useState<string | null>(() =>
     docPath ? loadOpenThread(window.localStorage, docPath) : null,
   );
@@ -2364,14 +2365,7 @@ export function Think({
           // Open at first; folded or opened, it stays so on every box (Harshit, 2026-12-04).
           open={followsOpen}
           onToggle={(e) => {
-            const open = e.currentTarget.open;
-            if (open === followsOpen) return;
-            setFollowsOpen(open);
-            try {
-              window.localStorage.setItem(FOLLOWS_OPEN, open ? "1" : "0");
-            } catch {
-              // No storage: it's only remembered until the window closes.
-            }
+            setFollowsOpen(e.currentTarget.open);
           }}
         >
           <summary className="think-subhead">Decided here · agents follow these</summary>
@@ -2521,23 +2515,24 @@ export function Think({
       ) : null}
       {underBox.length > 0 ? (
         <section className="think-under" aria-label={`Chats under this ${part}`}>
-          <h3 className="think-subhead">Under this {part}</h3>
-          <ThreadList
-            threads={allUnder ? underBox : underBox.slice(0, UNDER_SHOWN)}
-            onOpen={setOpen}
-            showSection
-          />
-          {!allUnder && underBox.length > UNDER_SHOWN ? (
-            <button
-              type="button"
-              className="think-more"
-              onClick={() => {
-                setAllUnder(true);
-              }}
-            >
-              Show {String(underBox.length - UNDER_SHOWN)} more
-            </button>
-          ) : null}
+          <ThreadFold name="under" label={`Under this ${part} (${String(underBox.length)})`}>
+            <ThreadList
+              threads={allUnder ? underBox : underBox.slice(0, UNDER_SHOWN)}
+              onOpen={setOpen}
+              showSection
+            />
+            {!allUnder && underBox.length > UNDER_SHOWN ? (
+              <button
+                type="button"
+                className="think-more"
+                onClick={() => {
+                  setAllUnder(true);
+                }}
+              >
+                Show {String(underBox.length - UNDER_SHOWN)} more
+              </button>
+            ) : null}
+          </ThreadFold>
         </section>
       ) : null}
       {/* What this box is built from, below its threads. */}
