@@ -18,8 +18,9 @@ const SKIP_DIRS = new Set(["node_modules"]);
 
 /**
  * Files the sidebar shows beside docs, the kinds Obsidian shows: images,
- * PDFs, audio, video, canvases and bases. Code and the rest stay hidden, so
- * a repo's sidebar stays a list of its writing.
+ * PDFs, audio, video, canvases and bases; and HTML pages, such as a mock or a
+ * deck, which Anur shows as the page they are (`web-page.ts`). Code and the
+ * rest stay hidden, so a repo's sidebar stays a list of its writing.
  */
 export const ATTACHMENT_EXTS = new Set([
   ".png",
@@ -41,6 +42,8 @@ export const ATTACHMENT_EXTS = new Set([
   ".mov",
   ".canvas",
   ".base",
+  ".html",
+  ".htm",
 ]);
 
 export async function listDocs(

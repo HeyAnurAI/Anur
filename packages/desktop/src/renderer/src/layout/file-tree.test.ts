@@ -4,6 +4,9 @@ import {
   docCount,
   dropTarget,
   freeName,
+  isViewable,
+  isWebPage,
+  opensInTab,
   rangeBetween,
   renamed,
   topmost,
@@ -57,6 +60,20 @@ describe("the file tree", () => {
     const times = { "a.md": [3, 1], "B.md": [1, 3], "c.md": [2, 2] } as const;
     expect(names(buildTree(docs, [], "modified", times))).toEqual(["a", "c", "B"]);
     expect(names(buildTree(docs, [], "created", times))).toEqual(["B", "c", "a"]);
+  });
+});
+
+describe("what opens in a tab of its own", () => {
+  it("is an image or an HTML page; any other attachment goes to its own app", () => {
+    expect(isWebPage("mocks/Mock - Smart Map.html")).toBe(true);
+    expect(isWebPage("deck/cover.HTM")).toBe(true);
+    expect(opensInTab("mocks/Mock.html")).toBe(true);
+    expect(opensInTab("img/shot.PNG")).toBe(true);
+    // A page is not an image, and a doc about a page is a doc.
+    expect(isViewable("mocks/Mock.html")).toBe(false);
+    expect(isWebPage("notes/page.html.md")).toBe(false);
+    expect(opensInTab("report.pdf")).toBe(false);
+    expect(opensInTab("board.canvas")).toBe(false);
   });
 });
 
