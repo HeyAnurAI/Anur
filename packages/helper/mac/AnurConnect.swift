@@ -51,6 +51,11 @@ final class Connect: NSObject, NSApplicationDelegate {
   private var updater: Updater?
   /// Listening; until then there's no link to open.
   private var ready = false
+  /// How the helper last stood, said again once an update has stopped showing.
+  private var last: Helper.Status?
+  /// The version being put in, while an update shows on the icon.
+  private var updating: (phase: UpdatePhase, version: String)?
+  private var pulse: Timer?
   private let settings = Settings.read(mapURL: Bundle.main.object(forInfoDictionaryKey: "AnurMapURL") as? String)
 
   func applicationDidFinishLaunching(_ note: Notification) {
@@ -106,6 +111,7 @@ final class Connect: NSObject, NSApplicationDelegate {
           self.state.title = "Waiting for your map"
           self.wake()
           let updater = Updater(idle: { [weak self] in self?.helper?.idle ?? true })
+          updater.onPhase = { [weak self] phase, version in self?.showUpdate(phase, version) }
           self.updater = updater
           updater.start()
           // The page can ask for it now, and is told each step (34.2).
@@ -122,11 +128,56 @@ final class Connect: NSObject, NSApplicationDelegate {
   }
 
   private func show(_ status: Helper.Status) {
+    last = status
+    // An update under way says so in the menu until it ends.
+    if updating != nil { return }
     state.title =
       status.agent == "missing" ? "No agent found on this Mac"
       : status.agent == "signed-out" ? "Your agent isn't signed in"
       : status.pages == 0 ? "Waiting for your map"
       : status.agent ?? "Connected"
+  }
+
+  /// An update under way, on the menu-bar icon: it pulses while the new version comes down
+  /// and goes in, and the menu's first line and the tooltip say which. Nothing shows while
+  /// it only checks, or once it's done: the app opens again as the new version.
+  private func showUpdate(_ phase: UpdatePhase, _ version: String?) {
+    switch phase {
+    case .downloading, .restarting, .waiting:
+      let version = version ?? ""
+      updating = (phase, version)
+      let says =
+        phase == .waiting
+        ? "Updating to \(version) once the chat running now ends"
+        : "Updating to \(version)…"
+      state.title = says
+      item?.button?.toolTip = says
+      if phase == .waiting {
+        stopPulse()
+        item?.button?.alphaValue = 0.5
+      } else if pulse == nil {
+        pulse = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
+          guard let button = self?.item?.button else { return }
+          NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.5
+            button.animator().alphaValue = button.alphaValue < 0.75 ? 1 : 0.35
+          }
+        }
+      }
+    case .checking:
+      break
+    case .latest, .failed, .unsupported:
+      updating = nil
+      stopPulse()
+      item?.button?.toolTip = "Anur Connect"
+      if let last { show(last) } else { state.title = "Waiting for your map" }
+    }
+  }
+
+  private func stopPulse() {
+    pulse?.invalidate()
+    pulse = nil
+    item?.button?.alphaValue = 1
   }
 
   private func wake() {
