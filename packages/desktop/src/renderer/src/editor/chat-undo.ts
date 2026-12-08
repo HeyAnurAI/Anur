@@ -21,6 +21,8 @@ export function chatFollows(e: ChatStepEvent): void {
       option: act.action,
       skip: done === act.off,
     });
+  } else if (act.type === "closed") {
+    void anur.call("thread:close", { thread: act.thread, path: act.path, text, closed: done });
   } else if (act.type === "landed") {
     void (done
       ? anur.call("thread:auto-used", {

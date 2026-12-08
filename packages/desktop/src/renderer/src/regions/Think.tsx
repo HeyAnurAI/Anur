@@ -72,7 +72,6 @@ import { keepPick, keptFor } from "./agent-picks-pref.ts";
 import { Working, whoLabel, AgentReply, StepsFold } from "./AgentReply.tsx";
 import { useThreads } from "./useThreads.ts";
 import { useDevMode } from "./dev-mode-pref.ts";
-import { addedInDoc } from "../layout/added-in-doc.ts";
 import { Disagreements } from "./Disagreements.tsx";
 import { EditCard, ChangeRow } from "./OfferRows.tsx";
 
@@ -268,12 +267,8 @@ export function Think({
     reload,
     loading,
   } = useThreads(docPath, docText);
-  // An option undone or deleted from the doc is offered again.
-  const threads = useMemo(
-    () => (tree ? addedInDoc(listed, tree, docText()) : listed),
-    // docText is read as it is when the doc's tree changes.
-    [listed, tree],
-  );
+  // A kept option stays kept, its box deleted or not; ⌘Z on the Keep takes it back (map-delete.ts).
+  const threads = listed;
   /** Closed threads on this section, shown on a click (11.3). */
   const [showClosed, setShowClosed] = useState(false);
   /** "Decided here" folded or not, the same on every box, kept in this browser. */

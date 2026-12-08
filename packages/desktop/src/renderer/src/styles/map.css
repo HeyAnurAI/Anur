@@ -847,6 +847,18 @@
   filter: brightness(1.1);
 }
 
+/* Drop beside Use on a proposed edit: there, not shouting. */
+.map-use.quiet {
+  margin-left: 4px;
+  background: transparent;
+  color: var(--amber);
+}
+
+.map-use.quiet:hover {
+  background: var(--accent-wash);
+  filter: none;
+}
+
 .map-option:hover {
   background: var(--blue-wash);
 }
