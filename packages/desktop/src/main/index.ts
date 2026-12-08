@@ -706,6 +706,17 @@ async function startClaudeSkill(): Promise<void> {
           },
         },
       ),
+      // A file outside the front folder, or behind a link, opens as Finder opens it.
+      openFile: (file, section) => {
+        void openMarkdownFile(file, section);
+        return true;
+      },
+      shown: () => {
+        const at = front();
+        return at
+          ? { folder: at.folder.path, doc: shownDoc.get(at.win.webContents.id) ?? null }
+          : null;
+      },
       committed: (base) => storeFor(base, device ?? "terminal"),
       me: () => {
         const at = front();

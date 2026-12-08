@@ -566,13 +566,20 @@ export const TERMINAL_TOOLS = [
   },
   {
     name: "anur_open",
-    description: "Open a doc in Anur, at a section if one is given.",
+    description:
+      "Open a doc in Anur, at a section if one is given. A full path to a Markdown file outside the folder open in Anur, or reached through a link, opens it in the folder that holds it.",
     inputSchema: {
       type: "object",
       properties: { doc: docArg, section: sectionArg },
       required: ["doc"],
       additionalProperties: false,
     },
+  },
+  {
+    name: "anur_shown",
+    description:
+      "Which doc Anur shows now: the folder open in its front window, and the doc on screen, if any.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "anur_note_decision",
