@@ -221,7 +221,7 @@ any Claude Code session, any folder
 - Anur keeps one Claude Code session open ahead, on the default agent, under a thread ID it reserves. The next thread (a message, Build or Check) takes it and skips the session's start, about a third of a second; a new spare opens behind it. An untaken spare is closed with the folder.
 - The rest of the wait before a first action, one to two seconds, is the model's, as in Claude Code.
 - A running turn shows "Thinking…" for ten seconds, then how long it has been working ("Working for 4 min 12 s…"), so a long build doesn't read as stuck.
-- A thread's mode and model pickers show their values, as a new thread's do.
+- A thread's mode and model pickers show their values, as a new thread's do. Since 2026-12-07 they are one picker whose button names the values: `docs/ux.md`.
 - Effort is offered beside the model wherever the agent offers it (ACP's `thought_level`; Claude Code's `--effort` on the web), on a new page and in a chat; a model without effort levels shows none. The new page picks the agent as a side chat does (Harshit, 2026-12-04).
 - A new map or chat starts with the person's last picks for that agent (mode, model and effort), in the app per agent and on the web per browser; before any mode is picked it starts in Auto, where the agent offers it (Harshit, 2026-12-05).
 - A chat working on a section spins in that section's box for its whole run, even once its parts are drawn; only a chat hung off another chat spins on its own label (Harshit, 2026-12-04).

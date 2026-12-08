@@ -2069,7 +2069,9 @@ export const MAP_SCENARIOS: Scenario[] = [
       await pick("Pricing");
       const stayed = await open();
       const back = await s.win.evaluate(
-        () => document.querySelector("aside.right-sidebar .think-back")?.textContent ?? "",
+        () =>
+          document.querySelector("aside.right-sidebar .think-back")?.getAttribute("aria-label") ??
+          "",
       );
       check("stays", stayed === titled, "Clicking another box keeps the thread open", stayed);
       check("names-box", back.includes("Pricing"), "The back arrow names the box you're on", back);
@@ -2779,12 +2781,12 @@ export const MAP_SCENARIOS: Scenario[] = [
           document.querySelector<HTMLElement>(`aside.right-sidebar ${sel}`);
         const back = q(".think-back")?.getBoundingClientRect();
         const title = q(".think-title")?.getBoundingClientRect();
-        const acts = q(".think-top-actions")?.getBoundingClientRect();
+        const acts = q(".think-chat-menu")?.getBoundingClientRect();
         return {
           beside: !!acts && !!title && acts.left >= title.right && acts.top < title.bottom,
           code: !!q("pre.md-codeblock"),
           raw: q(".think-chat")?.innerText.includes("```") ?? false,
-          backAbove: !!back && !!title && back.bottom <= title.top + 2,
+          backBeside: !!back && !!title && back.right <= title.left + 8 && back.top < title.bottom,
           titleWidth: Math.round(title?.width ?? 0),
         };
       });
@@ -2797,8 +2799,8 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       check(
         "long-name-head",
-        chat.backAbove && chat.beside && chat.titleWidth >= 60,
-        "A long box name's way back is on its own line above a readable title, its actions beside",
+        chat.backBeside && chat.beside && chat.titleWidth >= 60,
+        "On a long-named box the header is one line: the way back, a readable title, its menu",
         chat,
       );
 

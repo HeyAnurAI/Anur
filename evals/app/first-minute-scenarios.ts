@@ -166,16 +166,15 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
       // The agent's own mode and model, pickable before the first question, as in a side chat.
       for (let i = 0; i < 30; i++) {
         const ready = await s.win.evaluate(
-          () => !!document.querySelector('.first-question-picks select[aria-label="Mode"]'),
+          () => !!document.querySelector(".first-question-picks .think-picks"),
         );
         if (ready) break;
         await s.win.waitForTimeout(1000);
       }
-      const picks = await s.win.evaluate(() =>
-        [...document.querySelectorAll<HTMLSelectElement>(".first-question-picks select")].map(
-          (x) => ({ menu: x.getAttribute("aria-label"), choices: x.options.length }),
-        ),
-      );
+      const picks = (await s.picks(".first-question-picks")).map((p) => ({
+        menu: p.menu,
+        choices: p.values.length,
+      }));
       check(
         "question-picks",
         picks.some((p) => p.menu === "Mode" && p.choices > 1) &&
@@ -214,9 +213,9 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
       );
 
       // A new map starts in Auto before anything is picked, and a pick is kept for the next one.
-      const modeSelect = s.win.locator('.first-question-picks select[aria-label="Mode"]');
-      const startsIn = await modeSelect.inputValue();
-      await modeSelect.selectOption("plan");
+      const startsIn =
+        (await s.picks(".first-question-picks")).find((p) => p.menu === "Mode")?.current ?? null;
+      await s.pick(".first-question-picks", "Mode", "plan");
       const keptMode = await s.win.evaluate(
         () =>
           (
@@ -226,7 +225,7 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
             >
           )["claude-code"]?.mode ?? null,
       );
-      await modeSelect.selectOption("auto");
+      await s.pick(".first-question-picks", "Mode", "auto");
       check(
         "question-mode-kept",
         startsIn === "auto" && keptMode === "plan",

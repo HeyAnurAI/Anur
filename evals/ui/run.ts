@@ -320,18 +320,33 @@ for (const [w, h] of SIZES) {
     });
     await page.waitForTimeout(1200);
     const head = await page.evaluate(() => {
-      const main = document.querySelector(".think-head-main");
+      const main = document.querySelector(".think-head .think-title");
       const think = document.querySelector(".think");
-      if (!main || !think) return null;
+      const row = document.querySelector(".think-head");
+      const menu = document.querySelector(".think-head .think-chat-menu");
+      if (!main || !think || !row) return null;
+      const t = main.getBoundingClientRect();
       return {
-        main: main.getBoundingClientRect().width,
+        main: t.width,
         think: think.getBoundingClientRect().width,
+        // What the header holds, less its own padding: one line is under 34px.
+        line:
+          row.getBoundingClientRect().height -
+          parseFloat(getComputedStyle(row).paddingTop) -
+          parseFloat(getComputedStyle(row).paddingBottom),
+        menuBeside: !!menu && menu.getBoundingClientRect().top < t.bottom,
       };
     });
     check(
       `header-${style}`,
       !!head && head.main >= head.think * 0.5,
       `A chat's title takes at least half the panel's width (Style tab ${style})`,
+      head,
+    );
+    check(
+      `header-line-${style}`,
+      !!head && head.line < 34 && head.menuBeside,
+      `An open chat's header is one line: the way back, its name, its menu (Style tab ${style})`,
       head,
     );
     // Back to the box's chats, so the next opens afresh.
