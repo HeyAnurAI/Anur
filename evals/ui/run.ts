@@ -245,6 +245,48 @@ for (const [w, h] of SIZES) {
     );
   }
 
+  // A chat row's last reply opens beside the row, left of the panel: whole in the window,
+  // over none of the list's rows. It used to open under its row, over the rows below.
+  const title = things.find((t) => t.kind === "title");
+  if (title) {
+    await away();
+    const c = centre(title.rect);
+    await page.mouse.click(c.x, c.y);
+    await page.waitForTimeout(1500);
+    const rows = await page.evaluate(() =>
+      [...document.querySelectorAll("aside.right-sidebar .think-thread")].map((e) => {
+        const r = e.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      }),
+    );
+    const first = rows[0];
+    if (first && rows.length > 1) {
+      await page.mouse.move(first.left + 40, (first.top + first.bottom) / 2);
+      await page.waitForTimeout(800);
+      const card = await page.evaluate(() => {
+        const e = document.querySelector<HTMLElement>(
+          "aside.right-sidebar .think-thread:hover .think-thread-more",
+        );
+        if (!e || getComputedStyle(e).visibility !== "visible") return null;
+        const r = e.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      });
+      const win = await page.evaluate(() => ({
+        left: 0,
+        top: 0,
+        right: window.innerWidth,
+        bottom: window.innerHeight,
+      }));
+      check(
+        "reply-card",
+        !!card && inside(card, win) && !rows.some((r) => overlaps(card, r)),
+        "A chat row's reply opens beside it, whole in the window, over no row of the list",
+        { card, rows: rows.length },
+      );
+      await page.mouse.move(2, 2);
+    }
+  }
+
   // Keep · Drop on each faint line: whole, inside the map, over no other line.
   const bars: Record<string, string> = {};
   for (const o of things.filter((t) => t.kind === "option")) {

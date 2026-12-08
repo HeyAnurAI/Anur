@@ -1693,12 +1693,12 @@ button.file-card-name:hover {
   position: relative;
 }
 
+/* A row's last reply, beside it and left of the panel, over the map's or the page's edge:
+   the list stays readable down its length. ThreadList sets its top and right as the row is reached. */
 .think-thread-more {
-  position: absolute;
-  top: calc(100% - 2px);
-  right: 0;
-  left: 0;
-  z-index: var(--z-raised);
+  position: fixed;
+  width: 248px;
+  z-index: var(--z-menu);
   display: flex;
   flex-direction: column;
   gap: 4px;
