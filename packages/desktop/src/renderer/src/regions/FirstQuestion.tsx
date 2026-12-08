@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import type { AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts";
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
-import { type MapTemplate, sendable } from "../layout/first-question.ts";
+import { exampleAt, type MapTemplate, sendable } from "../layout/first-question.ts";
+import { exampleWaits, firstMapMade } from "../layout/welcome.ts";
 import { ALL_TEMPLATES } from "../layout/template-catalog.ts";
 import {
   type Notes,
@@ -106,6 +107,9 @@ export function FirstQuestion({
    * line there and holds while the box still starts with it.
    */
   const [chosen, setChosen] = useState<{ t: MapTemplate; over: boolean } | null>(null);
+  /** "Try an example" shows until this person's first map; each click gives the next example. */
+  const [tries] = useState(() => exampleWaits(window.localStorage));
+  const tried = useRef(0);
   const template =
     chosen && (chosen.over ? text.trim() !== "" : text.startsWith(chosen.t.begins))
       ? chosen.t
@@ -247,6 +251,7 @@ export function FirstQuestion({
     if (!canSend || !agent || busy) return;
     setBusy(true);
     setError(null);
+    firstMapMade(window.localStorage);
     saveDraft(window.localStorage, draftKey, "");
     void onAsk({ question, agent, options, template, notes, files: paths, uploads }).then(
       (problem) => {
@@ -262,6 +267,7 @@ export function FirstQuestion({
       type="button"
       className="first-question-hand"
       onClick={() => {
+        firstMapMade(window.localStorage);
         onByHand(template);
       }}
     >
@@ -277,6 +283,7 @@ export function FirstQuestion({
       disabled={false}
       moves={false}
       onChoose={(t) => {
+        firstMapMade(window.localStorage);
         onByHand(t);
       }}
     />
@@ -495,6 +502,21 @@ export function FirstQuestion({
               chosen={template?.id ?? null}
               typed={text}
               disabled={busy}
+              onExample={
+                tries
+                  ? () => {
+                      const e = exampleAt(tried.current++);
+                      if (!e) return;
+                      // A whole request on its template's opening line: ready to send, or to edit first.
+                      setChosen({ t: e.t, over: false });
+                      setText(e.text);
+                      requestAnimationFrame(() => {
+                        box.current?.focus();
+                        box.current?.setSelectionRange(e.text.length, e.text.length);
+                      });
+                    }
+                  : undefined
+              }
               onChoose={(t) => {
                 // Words of the person's own stay; only an empty box (or another
                 // template's opening line) takes this one's.

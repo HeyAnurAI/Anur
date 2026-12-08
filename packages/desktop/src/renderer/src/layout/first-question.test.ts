@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  exampleAt,
+  EXAMPLES,
   mapName,
   questionName,
   sendable,
@@ -71,5 +73,22 @@ describe("the first question", () => {
     expect(teamTemplate("templates/Empty.md", "# Empty\n\nNothing here.\n")).toBeNull();
     expect(teamTemplate("templates/Flat.md", "## One\n## Two\n")?.boxes).toEqual(["One", "Two"]);
     expect(sendable("Write the board update for", t ? [t] : [])).toBe(false);
+  });
+});
+
+describe("Try an example", () => {
+  it("fills a whole request that can be sent as it is, on its template's opening line", () => {
+    for (const e of EXAMPLES) {
+      const t = TEMPLATES.find((x) => x.id === e.template);
+      expect(t, e.template).toBeDefined();
+      expect(e.text.startsWith(t?.begins ?? "\u0000"), e.text).toBe(true);
+      expect(sendable(e.text)).toBe(true);
+    }
+  });
+
+  it("goes round its examples, a different one each click", () => {
+    const seen = [0, 1, 2, 3].map((n) => exampleAt(n)?.text);
+    expect(new Set(seen.slice(0, 3)).size).toBe(3);
+    expect(seen[3]).toBe(seen[0]);
   });
 });
