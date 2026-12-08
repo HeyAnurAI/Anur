@@ -131,7 +131,8 @@ export function Page({
   lines?: boolean;
   onSections: (tree: SectionTree | null) => void;
   /** Where the cursor is, so the Think panel follows the section it's in. */
-  onCursor?: (pos: number) => void;
+  /** The cursor's place now; `edited` when the text changed with it, so the sections aren't read for it yet. */
+  onCursor?: (pos: number, edited: boolean) => void;
   onView: (view: EditorView | null) => void;
   onSaveStatus: (status: SaveStatus | null, detail: string | null) => void;
   /** Follow a clicked link; returns what to tell the person when it goes nowhere. */
@@ -739,7 +740,8 @@ export function Page({
           }),
           EditorView.updateListener.of((u) => {
             for (const listen of pageUpdates) listen(u);
-            if (u.selectionSet || u.docChanged) onCursorRef.current?.(u.state.selection.main.head);
+            if (u.selectionSet || u.docChanged)
+              onCursorRef.current?.(u.state.selection.main.head, u.docChanged);
             if (!u.docChanged) return;
             topLine = topLine?.map(u.changes) ?? null;
             if (!u.transactions.every((t) => t.isUserEvent("outside.draft"))) saver?.changed();

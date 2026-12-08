@@ -727,6 +727,112 @@ console.log("\nholds still");
   }
 }
 
+// A fold changes only when the person folds or opens it (docs/maps.md): never from a key
+// that lands on its circle after a click there, nor from a box added beside it.
+size = "folds hold";
+console.log("\nfolds hold");
+{
+  const NAME = "Launch day";
+  const state = () =>
+    page.evaluate((name) => {
+      const c = [...document.querySelectorAll<HTMLElement>(".map-branch-fold")].find((e) =>
+        (e.getAttribute("aria-label") ?? "").endsWith(` ${name}`),
+      );
+      const b = [...document.querySelectorAll<HTMLElement>(".map-box")].find(
+        (e) => (e.querySelector(".map-box-name")?.textContent ?? "").trim() === name,
+      );
+      const rect = (e?: HTMLElement) => {
+        const r = e?.getBoundingClientRect();
+        return r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      return {
+        circle: rect(c),
+        box: rect(b),
+        shut: !!c?.classList.contains("shut"),
+        keysOn: document.activeElement?.className.toString().split(" ")[0] ?? "",
+      };
+    }, NAME);
+  const pressOn = async (r: Rect | null) => {
+    if (!r) throw new Error("nothing to press");
+    await page.mouse.click(centre(r).x, centre(r).y);
+    await page.waitForTimeout(500);
+  };
+  await away();
+  if ((await state()).shut) await pressOn((await state()).circle);
+  await pressOn((await state()).circle);
+  const folded = await state();
+  check(
+    "fold-keys-to-map",
+    folded.shut && folded.keysOn === "map",
+    "A click on a fold's circle folds it and leaves the keys with the map",
+    folded,
+  );
+  // Nothing picked: the map takes no Return, and none reaches the circle. One key at a
+  // time: two presses of the circle would fold it again and look like nothing happened.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(600);
+  const afterReturn = (await state()).shut;
+  await page.keyboard.press(" ");
+  await page.waitForTimeout(600);
+  const afterSpace = (await state()).shut;
+  check(
+    "fold-stray-keys",
+    afterReturn && afterSpace,
+    "Return and Space after a click on a fold's circle never press it again",
+    { afterReturn, afterSpace },
+  );
+  if (!(await state()).shut) await pressOn((await state()).circle);
+  // Return on the folded box: one beside it, and every box picked on the way is named.
+  await pressOn((await state()).box);
+  await page.evaluate(() => {
+    const w = window as unknown as { __picked: string[]; __watch: MutationObserver };
+    w.__picked = [];
+    const note = () => {
+      const now = (
+        document.querySelector(".map-box.selected .map-box-name")?.textContent ?? ""
+      ).trim();
+      if (w.__picked.at(-1) !== now) w.__picked.push(now);
+    };
+    note();
+    w.__watch = new MutationObserver(note);
+    const map = document.querySelector(".map");
+    if (map)
+      w.__watch.observe(map, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ["class"],
+      });
+  });
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(900);
+  const trail = await page.evaluate(() => {
+    const w = window as unknown as { __picked: string[]; __watch: MutationObserver };
+    w.__watch.disconnect();
+    return w.__picked.filter(Boolean);
+  });
+  await page.keyboard.type("Beside it");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(700);
+  check(
+    "fold-enter",
+    (await state()).shut && trail.length === 2 && trail[0] === NAME,
+    "Return on a folded box adds one beside it, keeps it folded, and picks no other box on the way",
+    { shut: (await state()).shut, trail },
+  );
+  // Tab on it: the new box is under it, so it opens to show it.
+  await pressOn((await state()).box);
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(600);
+  await page.keyboard.type("Under it");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(700);
+  check("fold-tab", !(await state()).shut, "Tab on a folded box opens it to show the new box", {
+    shut: (await state()).shut,
+  });
+}
+
 await app.close();
 const failed = results.filter((r) => !r.holds);
 console.log(
