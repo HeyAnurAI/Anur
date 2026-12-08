@@ -556,6 +556,17 @@
 .first-question-starters .template-all {
   border-style: dashed;
 }
+/* The one chip that needs no typing: it leads the row, filled, until a first map is made. */
+.first-question-starters .template-try {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+  font-weight: 600;
+}
+.first-question-starters .template-try:hover {
+  background: var(--ink);
+  opacity: 0.88;
+}
 
 .first-question-starters .template-all.open {
   background: var(--hover);
