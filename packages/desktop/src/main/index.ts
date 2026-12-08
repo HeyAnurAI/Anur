@@ -43,6 +43,7 @@ import {
   ipcMain,
   nativeTheme,
   screen,
+  protocol,
   session,
   shell,
 } from "electron";
@@ -99,6 +100,7 @@ import {
   type FeedPlugin,
 } from "@anur/core";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, readImage, saveImage, savePasted } from "./folder/images.ts";
+import { PAGE_POLICY, PAGE_SCHEME, WebPages, isWebPage } from "./folder/web-page.ts";
 import { MapInk } from "./folder/map-ink.ts";
 import { MapMarks } from "./folder/map-marks.ts";
 import { Linear } from "./linear/linear.ts";
@@ -1588,6 +1590,21 @@ const handlers: { [C in Channel]: Handler<C> } = {
       if (win && fresh) send(win, "folder:changed", fresh);
     }
     return saved;
+  },
+  "page:open": async ({ path: rel }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder) return { kind: "failed", reason: "No folder is open." };
+    // Only a page the file list shows: never a path of the caller's making.
+    if (!isWebPage(rel) || !folder.files.includes(rel))
+      return { kind: "failed", reason: "That page isn't in this folder." };
+    const url = webPages.open(folder.path, rel);
+    const found = await webPages.fileFor(url);
+    if (!found) return { kind: "failed", reason: "That page can't be shown." };
+    const changed = await stat(found.file).then(
+      (s) => s.mtimeMs,
+      () => 0,
+    );
+    return { kind: "page", url, changed };
   },
   "drawing:read": async ({ target, from }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -3370,7 +3387,18 @@ function createWindow(): BrowserWindow {
   win.webContents.on("will-navigate", (event) => {
     event.preventDefault();
   });
+  // A folder's page in its frame goes only to the folder's other pages (web-page.ts).
+  win.webContents.on("will-frame-navigate", (event) => {
+    if (!event.isMainFrame && !event.url.startsWith(`${PAGE_SCHEME}:`)) event.preventDefault();
+  });
+  // A link the page followed by itself gets as far as the policy, which stops it and
+  // leaves the frame empty: the page is shown again.
+  win.webContents.on("did-fail-load", (_e, _code, _why, url, isMainFrame) => {
+    if (!isMainFrame && !url.startsWith(`${PAGE_SCHEME}:`)) send(win, "page:left", {});
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // Anur uses no WebRTC; a folder's page in its frame gets none over UDP either (web-page.ts).
+  win.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   // Right-click on text: Electron shows no menu of its own. Places with their own
   // menu (the map, the file list, tables) stop the event, so this never doubles them.
   win.webContents.on("context-menu", (_e, params) => {
@@ -3814,9 +3842,27 @@ app.on("child-process-gone", (_e, d) => {
 // Anur sets its own menu once ready: Electron needn't build its default first.
 Menu.setApplicationMenu(null);
 if (!isCheck) profileStartup(app.getVersion());
+// Before the app is ready: the address folders' pages are shown from, an origin of its own.
+protocol.registerSchemesAsPrivileged([
+  { scheme: PAGE_SCHEME, privileges: { standard: true, secure: true } },
+]);
+const webPages = new WebPages();
 
 void app.whenReady().then(async () => {
   startupMark("ready", app.getVersion());
+  // A folder's HTML page, served to its frame with its own policy (web-page.ts).
+  protocol.handle(PAGE_SCHEME, async (request) => {
+    const found = await webPages.fileFor(request.url);
+    if (!found) return new Response("Not found", { status: 404 });
+    return new Response(await readFile(found.file), {
+      headers: {
+        "content-type": found.type,
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store",
+        ...(found.page ? { "content-security-policy": PAGE_POLICY } : {}),
+      },
+    });
+  });
   // Checks can set ANUR_CHECK_HOME, so a sample folder can stand in for one in iCloud.
   journal = new Journal(app.getPath("userData"));
   appSettings = new AppSettingsStore(app.getPath("userData"), !isRelease);

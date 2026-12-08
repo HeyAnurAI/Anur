@@ -30,8 +30,9 @@ import {
 } from "./layout/map-edits.ts";
 import type { FileActions } from "./regions/FileTree.tsx";
 import type { FileNotice } from "./regions/Regions.tsx";
-import { isDrawing, isViewable } from "./layout/file-tree.ts";
+import { isDrawing, isViewable, isWebPage, opensInTab } from "./layout/file-tree.ts";
 import { DrawingView } from "./regions/DrawingView.tsx";
+import { WebPageView } from "./regions/WebPageView.tsx";
 import {
   FileHistory,
   moveLabel,
@@ -329,10 +330,10 @@ export function App() {
     setDoc(null);
     setSections(null);
     setDocError(null);
-    // An image shows in its own view, not on the page.
+    // An image or an HTML page shows in its own view, not on the page.
     if (
       !selected ||
-      isViewable(selected) ||
+      opensInTab(selected) ||
       isDrawing(selected) ||
       selected === SYSTEM_TAB ||
       taskIdOf(selected)
@@ -2161,6 +2162,8 @@ export function App() {
             <TaskView id={taskIdOf(selected) ?? ""} onSystem={openSystem} />
           ) : selected && isViewable(selected) ? (
             <ImageView path={selected} />
+          ) : selected && isWebPage(selected) ? (
+            <WebPageView path={selected} />
           ) : selected && isDrawing(selected) ? (
             <DrawingView key={selected} path={selected} />
           ) : doc && !holding && doc.path === selected ? (

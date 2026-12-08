@@ -13,6 +13,10 @@ export type TreeNode =
 /** An Excalidraw drawing: Obsidian's `.excalidraw.md`, or a plain `.excalidraw`. */
 export const isDrawing = (p: string) => /\.excalidraw(\.md)?$/i.test(p);
 export const isViewable = (p: string) => /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(p);
+/** An HTML file, such as a mock or a deck: shown as the page it is. */
+export const isWebPage = (p: string) => /\.html?$/i.test(p);
+/** A file that opens in a tab of its own, as a doc does: an image or a page. */
+export const opensInTab = (p: string) => isViewable(p) || isWebPage(p);
 
 export const SORTS = ["name", "name-desc", "modified", "created"] as const;
 export type Sort = (typeof SORTS)[number];
