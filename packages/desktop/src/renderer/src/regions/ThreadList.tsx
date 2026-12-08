@@ -9,6 +9,8 @@ import { ago } from "./thread-time.ts";
 import { withBranches } from "./thread-steps.ts";
 import { countOf } from "./think-parts.tsx";
 import { useKeptOpen } from "./kept-open.ts";
+import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
+import type { AgentId } from "../../../shared/agents.ts";
 
 export type ThreadState = "needs-you" | "running" | "done";
 
@@ -149,6 +151,9 @@ export function ThreadList({
             }}
           >
             <span className="think-thread-top">
+              <span className="think-thread-agent" title={AGENT_SHORT[startedOn(t)]}>
+                <AgentMark agent={startedOn(t)} />
+              </span>
               <span className="think-thread-title">
                 {showSection ? (
                   <>
@@ -188,4 +193,10 @@ export function ThreadList({
       ))}
     </ul>
   );
+}
+
+/** The agent a chat started on: its first turn's, else the one it runs on. */
+export function startedOn(t: Pick<ThreadView, "agent" | "turnAgents">): AgentId {
+  // In the order the turns started, as the thread's lines list them.
+  return Object.values(t.turnAgents ?? {})[0] ?? t.agent;
 }
