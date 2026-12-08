@@ -20,3 +20,24 @@ export function useKeptOpen(key: string): [boolean, (open: boolean) => void] {
   };
   return [open, set];
 }
+
+/** One word kept on this Mac or browser, the same on every box: which of several things is open. */
+export function useKeptWord(key: string): [string, (word: string) => void] {
+  const [word, setWord] = useState(() => {
+    try {
+      return window.localStorage.getItem(key) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const set = (next: string) => {
+    if (next === word) return;
+    setWord(next);
+    try {
+      window.localStorage.setItem(key, next);
+    } catch {
+      // No storage: it's only remembered until the window closes.
+    }
+  };
+  return [word, set];
+}

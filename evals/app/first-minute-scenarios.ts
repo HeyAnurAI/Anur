@@ -364,7 +364,11 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
         { kept, ...onMap },
       );
       const decided = await s.win.evaluate(
-        () => document.querySelectorAll(".think-follows, .think-finding.kept").length,
+        () =>
+          // A decision would be named on the box's grey line, or kept in the chat.
+          [...document.querySelectorAll(".think-about-line button")].filter((b) =>
+            /decision/.test(b.textContent),
+          ).length + document.querySelectorAll(".think-finding.kept").length,
       );
       check("pick-no-decision", decided === 0, "Using an option decides nothing", decided);
       await s.click(".tour-next", "Next");

@@ -50,7 +50,6 @@ import { loadOpenThread, saveOpenThread } from "./think-memory.ts";
 import { exploresPath, foldSteps, partParent, runningStep, toolLabel } from "./thread-steps.ts";
 import { countOf, Icon, type Attachment, type Queued, openFile, FileCard } from "./think-parts.tsx";
 import { SectionHistory, ChangeSet } from "./SectionHistory.tsx";
-import { linkedFromLabel } from "./linked-from.ts";
 import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
 import { PanelView } from "./PanelView.tsx";
@@ -65,7 +64,8 @@ import {
   ThreadFold,
   ThreadList,
 } from "./ThreadList.tsx";
-import { useKeptOpen } from "./kept-open.ts";
+import { useKeptWord } from "./kept-open.ts";
+import { aboutParts, openPart } from "../layout/about-line.ts";
 import {
   turnAgent,
   openAgents,
@@ -183,8 +183,8 @@ const chatScroll = new Map<string, { top: number; atEnd: boolean }>();
 /** Threads under a box shown before "Show more". */
 const UNDER_SHOWN = 3;
 
-/** Where Think keeps whether "Decided here" is open. */
-const FOLLOWS_OPEN = "anur.think.follows-open";
+/** Where Think keeps which word of the grey line is open. */
+const ABOUT_OPEN = "anur.think.about-open";
 
 export function Think({
   docPath,
@@ -278,8 +278,10 @@ export function Think({
   const threads = listed;
   /** Closed threads on this section, shown on a click (11.3). */
   const [showClosed, setShowClosed] = useState(false);
-  /** "Decided here" folded or not, the same on every box, kept in this browser. */
-  const [followsOpen, setFollowsOpen] = useKeptOpen(FOLLOWS_OPEN);
+  /** Which word of the grey line is open, the same on every box, kept in this browser: none at first. */
+  const [aboutKept, setAboutKept] = useKeptWord(ABOUT_OPEN);
+  /** How many changes the box in view has, once its history is read. */
+  const [changes, setChanges] = useState<{ key: string | null; n: number }>({ key: null, n: 0 });
   const [open, setOpen] = useState<string | null>(() =>
     docPath ? loadOpenThread(window.localStorage, docPath) : null,
   );
@@ -2264,6 +2266,131 @@ export function Think({
     );
   }
 
+  /** One thing agents follow here, with what it waits on and Undo. */
+  const followRow = (f: (typeof findings)[number]) => (
+    <li key={f.id}>
+      <span
+        className="truncate"
+        title={
+          f.by === "person"
+            ? `${f.who ?? "Someone"}${f.at ? `, ${new Date(f.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : ""}: “${f.quote ?? f.claim}”${f.instead ? `\nInstead of: ${f.instead}` : ""}${f.until ? `\nUntil: ${f.until}` : ""}`
+            : f.source
+              ? `${f.claim} (${f.source})`
+              : f.claim
+        }
+      >
+        {f.by === "person" ? <span className="think-decided-tag">Decided</span> : null}
+        {f.claim}
+        {f.by === "person" && f.who ? <span className="quiet"> · {f.who}</span> : null}
+      </span>
+      {f.disputed ? (
+        <span className="think-lapsed" role="group" aria-label="Disagrees">
+          <span className="think-lapsed-why">
+            Disagrees with “{f.disputed.claim}”{f.disputed.who ? ` (${f.disputed.who})` : ""}:
+            neither holds until someone picks
+          </span>
+          {writable ? (
+            <button
+              type="button"
+              className="think-more"
+              title="Keep this one; the other is dropped, and history keeps both"
+              onClick={() => {
+                const other = f.disputed;
+                if (!other) return;
+                setFindings((all) =>
+                  all
+                    .filter((x) => x.id !== other.id)
+                    .map((x) => (x.id === f.id ? { ...x, disputed: null } : x)),
+                );
+                void (other.thread
+                  ? anur.call("finding:decide", {
+                      thread: other.thread,
+                      id: other.id,
+                      status: "dropped",
+                    })
+                  : anur.call("decision:revise", {
+                      thread: "",
+                      home: other.home ?? "",
+                      id: other.id,
+                      action: "drop",
+                    }));
+              }}
+            >
+              Keep this one
+            </button>
+          ) : null}
+        </span>
+      ) : null}
+      {f.lapsed ? (
+        <span className="think-lapsed" role="group" aria-label="Needs a look">
+          <span className="think-lapsed-why">
+            Needs a look:{" "}
+            {f.lapsed === "until"
+              ? `"until ${f.until ?? ""}" has passed, so new chats don't follow it`
+              : `it was on ${f.section}`}
+          </span>
+          {writable ? (
+            <>
+              <button
+                type="button"
+                className="think-more"
+                title={
+                  f.lapsed === "until" ? "Keep it, with no end date" : "Keep it for this whole doc"
+                }
+                onClick={() => {
+                  setFindings((all) =>
+                    all.map((x) => (x.id === f.id ? { ...x, lapsed: null } : x)),
+                  );
+                  void anur.call("decision:revise", {
+                    thread: f.thread,
+                    ...(f.home !== undefined ? { home: f.home } : {}),
+                    id: f.id,
+                    action: f.lapsed === "until" ? "keep" : "doc",
+                  });
+                }}
+              >
+                {f.lapsed === "until" ? "Keep" : "Keep for the doc"}
+              </button>
+            </>
+          ) : null}
+        </span>
+      ) : null}
+      {writable ? (
+        <button
+          type="button"
+          className="think-more think-follows-undo"
+          title="Undo: new chats stop following it"
+          onClick={() => {
+            setFindings((all) => all.filter((x) => x.id !== f.id));
+            // One only committed, as a teammate's, is dropped where it's kept.
+            void (f.thread
+              ? anur.call("finding:decide", {
+                  thread: f.thread,
+                  id: f.id,
+                  status: "dropped",
+                })
+              : anur.call("decision:revise", {
+                  thread: "",
+                  home: f.home ?? "",
+                  id: f.id,
+                  action: "drop",
+                }));
+          }}
+        >
+          Undo
+        </button>
+      ) : null}
+    </li>
+  );
+  const about = aboutParts({
+    decisions: findings.length,
+    sources: inputs.length,
+    history: changes.key === sectionKey ? changes.n : 0,
+    links: features.links ? links.into.length : 0,
+  });
+  const aboutOpen = openPart(about, aboutKept);
+  // A decision whose time has passed, or left on a section that's gone.
+  const needsLook = findings.filter((f) => f.lapsed);
   return (
     <PanelView
       rootProps={{ ...dropProps(), className: dropOver ? "think-drop" : "" }}
@@ -2358,141 +2485,143 @@ export function Think({
         </h2>
       )}
       {/* A section's text is on the page, and in the card that opens over its box on the map. */}
-      {/* What agents follow here first (feedback 2026-11-20 #11-18): no wrapper to open. */}
-      {findings.length > 0 ? (
-        <details
-          className="think-inputs think-follows"
-          // Open at first; folded or opened, it stays so on every box (Harshit, 2026-12-04).
-          open={followsOpen}
-          onToggle={(e) => {
-            setFollowsOpen(e.currentTarget.open);
-          }}
-        >
-          <summary className="think-subhead">Decided here · agents follow these</summary>
+      {/* What the box has besides its chats, on one grey line: each word opens its list here. */}
+      {about.length > 0 ? (
+        <p className="think-about-line" role="group" aria-label={`About this ${part}`}>
+          {about.map((a, i) => (
+            <Fragment key={a.key}>
+              {i > 0 ? <span aria-hidden="true">·</span> : null}
+              <button
+                type="button"
+                aria-expanded={aboutOpen === a.key}
+                onClick={() => {
+                  setAboutKept(aboutOpen === a.key ? "" : a.key);
+                }}
+              >
+                {a.label}
+              </button>
+            </Fragment>
+          ))}
+        </p>
+      ) : null}
+      {aboutOpen === "decisions" ? (
+        <div className="think-inputs think-follows think-about-open">
           <ul>
             {[...findings]
               .sort((a, b) => Number(b.by === "person") - Number(a.by === "person"))
-              .map((f) => (
-                <li key={f.id}>
-                  <span
-                    className="truncate"
-                    title={
-                      f.by === "person"
-                        ? `${f.who ?? "Someone"}${f.at ? `, ${new Date(f.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : ""}: “${f.quote ?? f.claim}”${f.instead ? `\nInstead of: ${f.instead}` : ""}${f.until ? `\nUntil: ${f.until}` : ""}`
-                        : f.source
-                          ? `${f.claim} (${f.source})`
-                          : f.claim
-                    }
-                  >
-                    {f.by === "person" ? <span className="think-decided-tag">Decided</span> : null}
-                    {f.claim}
-                    {f.by === "person" && f.who ? <span className="quiet"> · {f.who}</span> : null}
-                  </span>
-                  {f.disputed ? (
-                    <span className="think-lapsed" role="group" aria-label="Disagrees">
-                      <span className="think-lapsed-why">
-                        Disagrees with “{f.disputed.claim}”
-                        {f.disputed.who ? ` (${f.disputed.who})` : ""}: neither holds until someone
-                        picks
-                      </span>
-                      {writable ? (
-                        <button
-                          type="button"
-                          className="think-more"
-                          title="Keep this one; the other is dropped, and history keeps both"
-                          onClick={() => {
-                            const other = f.disputed;
-                            if (!other) return;
-                            setFindings((all) =>
-                              all
-                                .filter((x) => x.id !== other.id)
-                                .map((x) => (x.id === f.id ? { ...x, disputed: null } : x)),
-                            );
-                            void (other.thread
-                              ? anur.call("finding:decide", {
-                                  thread: other.thread,
-                                  id: other.id,
-                                  status: "dropped",
-                                })
-                              : anur.call("decision:revise", {
-                                  thread: "",
-                                  home: other.home ?? "",
-                                  id: other.id,
-                                  action: "drop",
-                                }));
-                          }}
-                        >
-                          Keep this one
-                        </button>
-                      ) : null}
-                    </span>
-                  ) : null}
-                  {f.lapsed ? (
-                    <span className="think-lapsed" role="group" aria-label="Needs a look">
-                      <span className="think-lapsed-why">
-                        Needs a look:{" "}
-                        {f.lapsed === "until"
-                          ? `"until ${f.until ?? ""}" has passed, so new chats don't follow it`
-                          : `it was on ${f.section}`}
-                      </span>
-                      {writable ? (
-                        <>
-                          <button
-                            type="button"
-                            className="think-more"
-                            title={
-                              f.lapsed === "until"
-                                ? "Keep it, with no end date"
-                                : "Keep it for this whole doc"
-                            }
-                            onClick={() => {
-                              setFindings((all) =>
-                                all.map((x) => (x.id === f.id ? { ...x, lapsed: null } : x)),
-                              );
-                              void anur.call("decision:revise", {
-                                thread: f.thread,
-                                ...(f.home !== undefined ? { home: f.home } : {}),
-                                id: f.id,
-                                action: f.lapsed === "until" ? "keep" : "doc",
-                              });
-                            }}
-                          >
-                            {f.lapsed === "until" ? "Keep" : "Keep for the doc"}
-                          </button>
-                        </>
-                      ) : null}
-                    </span>
-                  ) : null}
-                  {writable ? (
-                    <button
-                      type="button"
-                      className="think-more think-follows-undo"
-                      title="Undo: new chats stop following it"
-                      onClick={() => {
-                        setFindings((all) => all.filter((x) => x.id !== f.id));
-                        // One only committed, as a teammate's, is dropped where it's kept.
-                        void (f.thread
-                          ? anur.call("finding:decide", {
-                              thread: f.thread,
-                              id: f.id,
-                              status: "dropped",
-                            })
-                          : anur.call("decision:revise", {
-                              thread: "",
-                              home: f.home ?? "",
-                              id: f.id,
-                              action: "drop",
-                            }));
-                      }}
-                    >
-                      Undo
-                    </button>
-                  ) : null}
-                </li>
-              ))}
+              .map(followRow)}
           </ul>
-        </details>
+        </div>
+      ) : needsLook.length > 0 ? (
+        // One that waits on a person shows without a click.
+        <div className="think-inputs think-follows think-about-open">
+          <ul>{needsLook.map(followRow)}</ul>
+        </div>
       ) : null}
+      {aboutOpen === "sources" ? (
+        <div className="think-inputs think-about-open">
+          <ul>
+            {inputs.map((i) => (
+              <li key={i.id}>
+                <span className="think-input-source">{i.source}</span>
+                <span className="truncate" title={i.label}>
+                  {i.label}
+                </span>
+                {i.trust === "untrusted" ? <span className="quiet">untrusted</span> : null}
+                {i.local ? (
+                  <span
+                    className="quiet"
+                    title="Read from outside the folder: its content stays on the device that read it, and never goes into .anur/ or git"
+                  >
+                    kept local
+                  </span>
+                ) : null}
+                {writable ? (
+                  <button
+                    type="button"
+                    className="think-input-remove"
+                    aria-label={`Remove ${i.label}`}
+                    title="Remove: new chats won't receive it"
+                    onClick={() => {
+                      setInputs((all) => all.filter((x) => x.id !== i.id));
+                      void anur.call("inputs:remove", {
+                        path: docPath,
+                        text: docText(),
+                        thread: i.thread,
+                        input: i.id,
+                      });
+                    }}
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {docPath && docPath !== FOLDER_DOC && features.history ? (
+        <SectionHistory
+          key={sectionKey}
+          part={part}
+          docPath={docPath}
+          docText={docText}
+          section={section}
+          writable={writable}
+          open={aboutOpen === "history"}
+          onCount={(n) => {
+            setChanges({ key: sectionKey, n });
+          }}
+          onThread={(id) => {
+            setOpen(id);
+          }}
+        />
+      ) : null}
+      {aboutOpen === "links" ? (
+        <div className="think-links think-linked-from think-about-open">
+          <ul>
+            {links.into.map((l) => (
+              <li key={`${l.doc}#${l.path.join(">")}`}>
+                <button
+                  type="button"
+                  className="think-link"
+                  onClick={() => {
+                    window.dispatchEvent(
+                      new CustomEvent("anur:open-path", {
+                        detail: {
+                          path: l.doc,
+                          heading: l.path.length > 1 ? l.path.slice(1).join("#") : null,
+                        },
+                      }),
+                    );
+                  }}
+                >
+                  {linkLabel(l.doc, l.path.length > 1 ? l.path.slice(1).join("#") : null)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <Disagreements
+        findings={findings}
+        writable={writable}
+        onPick={(keep, drop) => {
+          setFindings((all) =>
+            all
+              .filter((x) => x.id !== drop.id)
+              .map((x) => (x.id === keep.id ? { ...x, disputed: null } : x)),
+          );
+          void (drop.thread
+            ? anur.call("finding:decide", { thread: drop.thread, id: drop.id, status: "dropped" })
+            : anur.call("decision:revise", {
+                thread: "",
+                home: drop.home ?? "",
+                id: drop.id,
+                action: "drop",
+              }));
+        }}
+      />
       {here.length === 0 && loading ? (
         <h3 className="think-subhead think-loading">Loading chats…</h3>
       ) : here.length === 0 ? null : (
@@ -2535,122 +2664,8 @@ export function Think({
           </ThreadFold>
         </section>
       ) : null}
-      {/* What this box is built from, below its threads. */}
-      <div className="think-about">
-        {inputs.length > 0 ? (
-          <details className="think-inputs">
-            <summary
-              className="think-subhead"
-              title="What chats here read; new chats here get them too"
-            >
-              Sources ({String(inputs.length)})
-            </summary>
-            <ul>
-              {inputs.map((i) => (
-                <li key={i.id}>
-                  <span className="think-input-source">{i.source}</span>
-                  <span className="truncate" title={i.label}>
-                    {i.label}
-                  </span>
-                  {i.trust === "untrusted" ? <span className="quiet">untrusted</span> : null}
-                  {i.local ? (
-                    <span
-                      className="quiet"
-                      title="Read from outside the folder: its content stays on the device that read it, and never goes into .anur/ or git"
-                    >
-                      kept local
-                    </span>
-                  ) : null}
-                  {writable ? (
-                    <button
-                      type="button"
-                      className="think-input-remove"
-                      aria-label={`Remove ${i.label}`}
-                      title="Remove: new chats won't receive it"
-                      onClick={() => {
-                        setInputs((all) => all.filter((x) => x.id !== i.id));
-                        void anur.call("inputs:remove", {
-                          path: docPath,
-                          text: docText(),
-                          thread: i.thread,
-                          input: i.id,
-                        });
-                      }}
-                    >
-                      ×
-                    </button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-        {docPath && docPath !== FOLDER_DOC && features.history ? (
-          <SectionHistory
-            key={sectionKey}
-            part={part}
-            docPath={docPath}
-            docText={docText}
-            section={section}
-            writable={writable}
-            onThread={(id) => {
-              setOpen(id);
-            }}
-          />
-        ) : null}
-        {/* Who links here, as one line that opens; the links in its text are on the page and map. */}
-        {features.links ? (
-          <div className="think-links">
-            {links.into.length > 0 ? (
-              <details className="think-linked-from">
-                <summary className="think-subhead">{linkedFromLabel(links.into, view)}</summary>
-                <ul>
-                  {links.into.map((l) => (
-                    <li key={`${l.doc}#${l.path.join(">")}`}>
-                      <button
-                        type="button"
-                        className="think-link"
-                        onClick={() => {
-                          window.dispatchEvent(
-                            new CustomEvent("anur:open-path", {
-                              detail: {
-                                path: l.doc,
-                                heading: l.path.length > 1 ? l.path.slice(1).join("#") : null,
-                              },
-                            }),
-                          );
-                        }}
-                      >
-                        {linkLabel(l.doc, l.path.length > 1 ? l.path.slice(1).join("#") : null)}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ) : null}
-          </div>
-        ) : null}
-        {extra}
-      </div>
-      <Disagreements
-        findings={findings}
-        writable={writable}
-        onPick={(keep, drop) => {
-          setFindings((all) =>
-            all
-              .filter((x) => x.id !== drop.id)
-              .map((x) => (x.id === keep.id ? { ...x, disputed: null } : x)),
-          );
-          void (drop.thread
-            ? anur.call("finding:decide", { thread: drop.thread, id: drop.id, status: "dropped" })
-            : anur.call("decision:revise", {
-                thread: "",
-                home: drop.home ?? "",
-                id: drop.id,
-                action: "drop",
-              }));
-        }}
-      />
+      {/* More of what this box is built from, below its threads. */}
+      <div className="think-about">{extra}</div>
       {scope && (scope.value === "folder" || !scope.docName) ? (
         <RecentThreads
           hide={new Set([...here, ...closedHere].map((t) => t.id))}
