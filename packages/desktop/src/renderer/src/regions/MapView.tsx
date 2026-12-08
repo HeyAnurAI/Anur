@@ -107,6 +107,7 @@ import { zoomAfter } from "../layout/map-zoom.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
 import { useMapStyle } from "./map-style-pref.ts";
 import { loadMapKeys, saveMapKeys, useMapKeys } from "./map-keys-pref.ts";
+import { mapKeys } from "../layout/map-keys.ts";
 import "../editor/drawings/assets.ts";
 import { EditorView } from "@codemirror/view";
 import { asOneStep, changeMap, chatDid, type MapStep } from "../editor/map-history.ts";
@@ -5082,7 +5083,12 @@ export function MapView({
           </div>
         );
       })()}
-      {writable && keysShown ? <KeyBar marks={marks !== null} /> : null}
+      {writable && keysShown ? (
+        <KeyBar
+          chats={boxes.some((b) => b.kind === "thread" || !!b.chats?.length)}
+          tasks={marks !== null && boxes.some((b) => !!b.marks?.status)}
+        />
+      ) : null}
       {lineTip ? (
         <div className="map-line-tip" style={{ left: lineTip.x, top: lineTip.y }}>
           {lineTip.text}
@@ -5414,23 +5420,11 @@ function PeekEditor({
   );
 }
 
-/** The map's keys, in the strip on every map (⋯ → Show Shortcuts turns it off). */
-const KEYS: readonly (readonly [string, string, "marks"?])[] = [
-  ["Tab", "add under"],
-  ["Enter", "add below"],
-  ["⌘S", "status", "marks"],
-  ["⌘A", "owner", "marks"],
-  ["⌘⇧P", "priority", "marks"],
-  ["⌘⇧D", "due", "marks"],
-  ["⌘-click", "chats"],
-  ["/", "actions"],
-];
-
-/** Without marks (status and owner), their keys are left out. */
-function KeyBar({ marks }: { marks: boolean }) {
+/** The map's keys, in the strip on every map (⋯ → Show Shortcuts turns it off): those the map has a use for (layout/map-keys.ts). */
+function KeyBar({ chats, tasks }: { chats: boolean; tasks: boolean }) {
   return (
     <div className="map-keys" aria-label="Map keys">
-      {KEYS.filter(([, , needs]) => marks || !needs).map(([k, what]) => (
+      {mapKeys({ chats, tasks }).map(([k, what]) => (
         <span key={k}>
           <kbd>{k}</kbd>
           <span className="map-keys-what">{what}</span>
