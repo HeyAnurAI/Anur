@@ -13,6 +13,8 @@ Founders and product people who plan their launches in docs.
 
 Doc tools with an AI agent built in.
 
+### Compare their onboarding 🟩
+
 ## Launch day
 
 ### Write the run sheet ◌

@@ -11,6 +11,7 @@ import type {
 import type { Mode } from "@anur/helper/protocol";
 import type { InkStroke, ThreadItem } from "./shared.ts";
 import type { Kept } from "./box-ids.ts";
+import type { KeptInput } from "./carried.ts";
 
 export type Option = { id: string; title: string; text: string; why?: string };
 
@@ -57,6 +58,11 @@ export type Thread = {
   sessionOptions?: SessionOption[];
   /** The map as this thread's agent last saw it. */
   seen: string | null;
+  /** What its agent brought in (4.3), and the files it wrote, which never count as inputs. */
+  inputs?: KeptInput[];
+  made?: string[];
+  /** The carried inputs as its agent was last sent them. */
+  inputsSent?: string | null;
 };
 
 export type Saved = {

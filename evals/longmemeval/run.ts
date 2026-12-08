@@ -14,8 +14,8 @@
  * full-context: the paper's full-history prompt, every session in it.
  * anur: the history as one Anur doc, a section per session (data.ts docOf);
  * the question asked in a thread on its Questions section, which gets the
- * doc's outline and Anur's tools to search and read sections, as the app
- * answers them (section-search.ts, read-section.ts).
+ * doc's outline and Anur's tools to search and read sections, answered by a
+ * real Anur thread on that section (app-thread.ts), so it measures the app as it ships.
  * anur-meaning: the same, with the app's search by meaning (meaning/), whose
  * vectors are kept in results/meaning-store by question.
  * Both get the app's thinking-chat tool list, so Claude Code's own tools cost
@@ -29,12 +29,8 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { buildBundle, buildSectionTree } from "../../packages/core/src/index.ts";
 import { THINKING_TOOLS } from "../../packages/desktop/src/agent/thinking-tools.ts";
-import {
-  searchSections,
-  sectionHitsText,
-} from "../../packages/desktop/src/main/folder/section-search.ts";
 import { AnurSocket } from "../../packages/desktop/src/main/threads/anur-socket.ts";
-import { readSections } from "../../packages/desktop/src/main/threads/read-section.ts";
+import { threadFor } from "./app-thread.ts";
 import { tempDir } from "../temp.ts";
 import { add, connect, context, NONE, type Usage } from "./agent.ts";
 import {
@@ -57,7 +53,6 @@ import {
 import { ensureMeaningModel } from "../../packages/desktop/scripts/meaning-model.mjs";
 import { MeaningIndex } from "../../packages/desktop/src/main/meaning/meaning-index.ts";
 import { VectorStore } from "../../packages/desktop/src/main/meaning/store.ts";
-import { MEANING_MAX, sectionKey } from "../../packages/core/src/index.ts";
 
 const DESKTOP = path.join(import.meta.dirname, "..", "..", "packages", "desktop");
 let embedder: Promise<Embedder> | null = null;
@@ -222,67 +217,33 @@ async function ask(q: Instance, way: Way): Promise<Omit<Result, "label" | "check
   }).markdown;
   // anur-meaning: the app's own meaning index over the doc, as the meaning process keeps it.
   const meaning = way === "anur-meaning" ? await meaningIndexFor(folder, q.question_id) : null;
-  const answerTool = async (tool: string, a: unknown) => {
-    const x = (a ?? {}) as { words?: unknown; section?: unknown; more?: unknown };
-    if (tool === "anur_search_sections") {
-      if (typeof x.words !== "string" || !x.words.trim())
-        return { error: "Say which words to look for." };
-      const words = x.words.trim();
-      const found = await searchSections({ path: folder, docs: [DOC_FILE], offloaded: [] }, words);
-      // As threads.ts searchSectionsReport answers it.
-      const close = meaning
-        ? ((await meaning.search(
-            folder,
-            words,
-            new Set(found.hits.map((h) => sectionKey(h.doc, h.path))),
-            MEANING_MAX,
-          )) ?? [])
-        : [];
-      return { text: sectionHitsText(words, found, close) };
-    }
-    if (tool === "anur_read_section")
-      return typeof x.section === "string"
-        ? readSections(
-            doc,
-            DOC_FILE,
-            [
-              x.section,
-              ...(Array.isArray(x.more)
-                ? x.more.filter((m): m is string => typeof m === "string").slice(0, 9)
-                : []),
-            ],
-            false,
-          )
-        : { error: "Say which section, by its heading." };
-    if (tool === "anur_outline")
-      return {
-        text: tree.sections
-          .map((s) => `${"  ".repeat(s.path.length - 1)}- ${s.path.at(-1) ?? ""}`)
-          .join("\n"),
-      };
-    if (tool === "anur_name_thread") return { text: "Recorded." };
-    return { error: "Not available here." };
-  };
-  const token = socket.issue(async (tool, a) => {
-    const answer = await answerTool(tool, a);
-    // A search's whole answer, and a read's first line: enough to see what each step found.
-    const text = "text" in answer ? answer.text : answer.error;
-    await record({
-      kind: "tool",
-      id: q.question_id,
-      tool,
-      args: a ?? null,
-      answer:
-        tool === "anur_read_section"
-          ? text
-              .split("\n")
-              .filter((l, i, all) => i === 0 || all[i - 2] === "---")
-              .join(" | ")
-          : text,
-      chars: text.length,
-    });
-    return answer;
-  });
+  // The app's own thread on the Questions section answers the agent's tools, as in Anur.
+  const { threads, token } = await threadFor(
+    folder,
+    doc,
+    tree,
+    index,
+    meaning,
+    socket,
+    async (tool, a, answer) => {
+      // A search's whole answer, and a read's first line: enough to see what each step found.
+      const text = "text" in answer ? answer.text : answer.error;
+      await record({
+        kind: "tool",
+        id: q.question_id,
+        tool,
+        args: a ?? null,
+        answer:
+          tool === "anur_read_section"
+            ? text
+                .split("\n")
+                .filter((l, i, all) => i === 0 || all[i - 2] === "---")
+                .join(" | ")
+            : text,
+        chars: text.length,
+      });
+    },
+  );
   const chat = await agent.session({ socket: socket.path, token }, THINKING_TOOLS);
   try {
     const r = await chat.ask(
@@ -298,7 +259,7 @@ async function ask(q: Instance, way: Way): Promise<Omit<Result, "label" | "check
       calls: chat.calls(),
     };
   } finally {
-    socket.revoke(token);
+    await threads.close();
     await chat.end();
   }
 }

@@ -27,7 +27,7 @@ Nothing but your own click on a thread moves you out of the thread you're in.
 | Move the cursor to another section on the page         | The same: your thread stays open                               |
 | ▶ Run on a proposed action                             | The Build runs beside you; the action's title opens it (30.36) |
 | New chat, in a section's card (⌘-click its box, or ⌘I) | Selects the section, with its box to type in focused (30.37)   |
-| ← in the thread's header                               | The selected box's threads                                     |
+| ← in the thread's header (its tooltip names the box)   | The selected box's threads                                     |
 | Click a choice, a thread label or a capsule            | Opens that thread: you asked for it                            |
 
 - No toast, banner or caption says where you are or what changed (`docs/ux.md`). The panel simply doesn't move.

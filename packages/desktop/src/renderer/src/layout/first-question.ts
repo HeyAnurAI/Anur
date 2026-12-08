@@ -184,6 +184,33 @@ export function sendable(text: string, templates: readonly MapTemplate[] = TEMPL
   return said !== "" && templates.every((t) => t.begins.trim() !== said);
 }
 
+/**
+ * Whole requests a new person can send as they are, from "Try an example": each
+ * starts with its template's opening line, so the map starts with that template's
+ * boxes, and shows what a good request looks like. Made up, about no real company.
+ */
+export const EXAMPLES: readonly { template: string; text: string }[] = [
+  {
+    template: "launch",
+    text: "Plan the launch of a meal-planning app for busy parents. It goes live in six weeks, with a small budget and a waitlist of 400 people.",
+  },
+  {
+    template: "decision",
+    text: "Help me decide whether to hire a contractor or a full-time engineer to build our mobile app. We have four months of runway to spend on it.",
+  },
+  {
+    template: "spec",
+    text: "Write a spec for a weekly email that tells each customer what changed in their account, and why it matters to them.",
+  },
+];
+
+/** The example for the nth click, going round. */
+export function exampleAt(n: number): { t: MapTemplate; text: string } | null {
+  const e = EXAMPLES[((n % EXAMPLES.length) + EXAMPLES.length) % EXAMPLES.length];
+  const t = e ? TEMPLATES.find((x) => x.id === e.template) : undefined;
+  return e && t ? { t, text: e.text } : null;
+}
+
 /** The map's name until the agent has named it. */
 export const UNNAMED = "New map";
 

@@ -101,6 +101,15 @@ export type ToMain =
       text: string;
       adds: boolean;
     }
+  /** A DRAFTED call's input so far: its finished strings and the items of its list. */
+  | {
+      type: "draft-call";
+      thread: string;
+      turn: string;
+      toolUse: string;
+      tool: string;
+      args: Record<string, unknown>;
+    }
   | {
       type: "permission";
       thread: string;

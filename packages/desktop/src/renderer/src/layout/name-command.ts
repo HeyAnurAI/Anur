@@ -1,16 +1,17 @@
 /**
  * A command typed in a box's name on the map, `/execute`, `/check` (or `/fact-check`)
  * or `/deeper` (smart map 31.5): it
- * leaves the name and shows as a pill in the box, so Enter names the box and
- * runs it. From the slash on, a list under the box offers what it could be.
+ * stays in the box's line as typed, tinted, and Enter names the box and runs it.
+ * From the slash on, a list under the box offers what it could be. Words before
+ * the command are the name; words after it are a note for the run.
  */
 export type NameCommand = "build" | "check" | "deeper" | "plan";
 
 const WORDS: readonly { word: string; run: NameCommand }[] = [
   { word: "/execute", run: "build" },
-  // `/check` first: it's what a picked Check writes; `/fact-check` still works.
-  { word: "/check", run: "check" },
+  // `/fact-check` first: it's what a picked Fact-check writes; `/check` still works.
   { word: "/fact-check", run: "check" },
+  { word: "/check", run: "check" },
   { word: "/deeper", run: "deeper" },
   { word: "/plan", run: "plan" },
 ];
@@ -29,6 +30,38 @@ export function takeCommand(typed: string): { name: string; run: NameCommand | n
     };
   }
   return { name: typed, run: null };
+}
+
+/**
+ * A box's line with a command typed in full, cut at the command: the words before it
+ * are the box's name, the words after it a note for the run (name, action, note). The
+ * line stays as typed; `from` and `to` are where the command sits in it. A box with
+ * no words before the command has no name yet: MapView gives it the words after.
+ */
+export function cutCommand(typed: string): {
+  before: string;
+  after: string;
+  run: NameCommand | null;
+  from: number;
+  to: number;
+} {
+  for (const { word, run } of WORDS) {
+    const at = new RegExp(`(^|\\s)${word}(\\s|$)`, "i").exec(typed);
+    if (!at) continue;
+    const from = at.index + (at[1]?.length ?? 0);
+    const to = from + word.length;
+    return { before: typed.slice(0, from).trim(), after: typed.slice(to).trim(), run, from, to };
+  }
+  return { before: typed.trim(), after: "", run: null, from: -1, to: -1 };
+}
+
+/**
+ * A line kept with a slash word left unfinished at its end ("Pricing /", "Tiers /pl"):
+ * that word was the start of a command, not part of the name, so it goes.
+ */
+export function dropUnfinished(typed: string): string {
+  const at = typingCommand(typed, typed.length);
+  return (at ? typed.slice(0, at.from) : typed).trim();
 }
 
 /**
@@ -72,7 +105,7 @@ export function finishCommand(
   return takeCommand(typed.slice(0, at.from) + word + typed.slice(at.to)).name;
 }
 
-/** The word a command is written as when picked: `/check` for Check (31.5). */
+/** The word a command is written as when picked: `/fact-check` for Fact-check (31.5). */
 export function commandWord(run: NameCommand): string {
   return WORDS.find((w) => w.run === run)?.word ?? "";
 }
@@ -84,7 +117,15 @@ export function sentCommand(message: string): NameCommand | null {
 }
 
 /** The order the list on a box offers them: what reads first, what acts outside Anur last. */
-const MENU_ORDER: readonly NameCommand[] = ["deeper", "check", "plan", "build"];
+export const MENU_ORDER: readonly NameCommand[] = ["deeper", "check", "plan", "build"];
+
+/** What each action is called wherever it shows: its pill, the lists, its chat, the tour (docs/ux.md). */
+export const ACTION_NAME: Record<NameCommand, string> = {
+  deeper: "Go deeper",
+  check: "Fact-check",
+  plan: "Plan",
+  build: "Execute",
+};
 
 /** `/` pressed on a picked box, then what's typed after it: the commands it could be. */
 export function commandsFor(typed: string): NameCommand[] {

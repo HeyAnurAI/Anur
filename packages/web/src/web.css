@@ -148,6 +148,14 @@
   margin-bottom: 12px;
 }
 
+/* The rail's mark sits over the panel's top right corner, where the tabs' line was:
+   what is on that line stops short of it. */
+.web-chat > .web-connect:first-child,
+.web-chat > .think:first-child .think-head,
+.web-chat > .think-home:first-child > .think-section:first-child {
+  padding-right: 28px;
+}
+
 .web-banner {
   flex: none;
   margin: 0;
@@ -579,11 +587,6 @@ a.settings-button {
 
 .web-also {
   margin-top: 10px;
-}
-
-/* Under Style, the chat and what connecting needs stay mounted but out of sight, as on the Mac. */
-.panel-tabs.style-on ~ .web-connect {
-  display: none;
 }
 
 /* A tool's key, at the menu's right edge, as the Mac's menus show it. */

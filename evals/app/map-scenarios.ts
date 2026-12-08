@@ -1817,8 +1817,8 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       check(
         "slash-lists",
-        JSON.stringify(listed) === '["Deeper","Check","Execute"]',
-        "/ on a box lists Deeper, Check and Execute",
+        JSON.stringify(listed) === '["Go deeper","Fact-check","Execute"]',
+        "/ on a box lists Go deeper, Fact-check and Execute",
         listed,
       );
       await s.keys("Escape");
@@ -2069,7 +2069,9 @@ export const MAP_SCENARIOS: Scenario[] = [
       await pick("Pricing");
       const stayed = await open();
       const back = await s.win.evaluate(
-        () => document.querySelector("aside.right-sidebar .think-back")?.textContent ?? "",
+        () =>
+          document.querySelector("aside.right-sidebar .think-back")?.getAttribute("aria-label") ??
+          "",
       );
       check("stays", stayed === titled, "Clicking another box keeps the thread open", stayed);
       check("names-box", back.includes("Pricing"), "The back arrow names the box you're on", back);
@@ -2600,7 +2602,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       const seen = (sel: string) =>
         s.win.evaluate((q) => document.querySelector(q)?.checkVisibility() ?? false, sel);
       const linkedFrom = async () => {
-        await s.click(".think-linked-from > summary", /links? here/);
+        await s.click(".think-about-line button", /links? here/);
         await s.click(".think-linked-from .think-link", /./);
         await s.win.waitForTimeout(2000);
         await off();
@@ -2621,10 +2623,10 @@ export const MAP_SCENARIOS: Scenario[] = [
       await s.shot("map-words");
       check(
         "map-words",
-        /1 map links here/.test(onMap.said) &&
-          /Changes to this box/.test(onMap.said) &&
-          !/page links here|this section/.test(onMap.said),
-        "On the map: 1 map links here, Changes to this box",
+        /1 link here/.test(onMap.said) &&
+          /History/.test(onMap.said) &&
+          !/this section/.test(onMap.said),
+        "On the map: the grey line names 1 link here and History, and nothing says section",
         onMap.said,
       );
       const toMap = await linkedFrom();
@@ -2643,10 +2645,10 @@ export const MAP_SCENARIOS: Scenario[] = [
       await s.shot("page-words");
       check(
         "page-words",
-        /1 page links here/.test(onPage.said) &&
-          /Changes to this section/.test(onPage.said) &&
-          !/map links here|this box/.test(onPage.said),
-        "On the page: 1 page links here, Changes to this section",
+        /1 link here/.test(onPage.said) &&
+          /History/.test(onPage.said) &&
+          !/this box/.test(onPage.said),
+        "On the page: the grey line names 1 link here and History, and nothing says box",
         onPage.said,
       );
       const toPage = await linkedFrom();
@@ -2779,12 +2781,12 @@ export const MAP_SCENARIOS: Scenario[] = [
           document.querySelector<HTMLElement>(`aside.right-sidebar ${sel}`);
         const back = q(".think-back")?.getBoundingClientRect();
         const title = q(".think-title")?.getBoundingClientRect();
-        const acts = q(".think-top-actions")?.getBoundingClientRect();
+        const acts = q(".think-chat-menu")?.getBoundingClientRect();
         return {
           beside: !!acts && !!title && acts.left >= title.right && acts.top < title.bottom,
           code: !!q("pre.md-codeblock"),
           raw: q(".think-chat")?.innerText.includes("```") ?? false,
-          backAbove: !!back && !!title && back.bottom <= title.top + 2,
+          backBeside: !!back && !!title && back.right <= title.left + 8 && back.top < title.bottom,
           titleWidth: Math.round(title?.width ?? 0),
         };
       });
@@ -2797,8 +2799,8 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       check(
         "long-name-head",
-        chat.backAbove && chat.beside && chat.titleWidth >= 60,
-        "A long box name's way back is on its own line above a readable title, its actions beside",
+        chat.backBeside && chat.beside && chat.titleWidth >= 60,
+        "On a long-named box the header is one line: the way back, a readable title, its menu",
         chat,
       );
 
@@ -2821,7 +2823,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       await off();
       const panel = await s.win.evaluate(() => {
         const p = document.querySelector<HTMLElement>("aside.right-sidebar");
-        const first = p?.querySelector(".think-follows");
+        const first = p?.querySelector(".think-about-line");
         const threads = p?.querySelector(".think-groups");
         const said = p?.innerText ?? "";
         return {
@@ -2836,17 +2838,19 @@ export const MAP_SCENARIOS: Scenario[] = [
       check(
         "decided-first",
         panel.decidedFirst,
-        "What agents follow comes first, above the threads",
+        "What agents follow is named first, on the grey line above the chats",
         panel,
       );
       check(
         "panel-names",
         !/Context and history|^Links$|Inputs \(/m.test(panel.said) &&
-          /Changes to this box \(\d+\)/.test(panel.said) &&
-          /1 map links here/.test(panel.said),
-        "No wrapper or Links list; changes counted while folded; who links here is one line",
+          /History/.test(panel.said) &&
+          /1 link here/.test(panel.said),
+        "No wrapper or Links list; History and who links here are on the grey line",
         panel.said,
       );
+      // What agents follow is behind its word on the grey line.
+      await s.click("aside.right-sidebar .think-about-line button", /decisions?$/);
       const follows = s.win.locator("aside.right-sidebar .think-follows");
       const before = await follows.count();
       if (before > 0) await s.click("aside.right-sidebar .think-follows-undo", /^Undo$/);

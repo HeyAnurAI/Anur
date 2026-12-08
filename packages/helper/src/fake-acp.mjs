@@ -11,6 +11,7 @@
 //   no-session  can't load a session it made, as one gone from the Mac
 //   gate        waits for $ANUR_FAKE/release before ending
 //   hang        never ends a turn until it's cancelled
+//   draft       writes a change_map call bit by bit, as the patched adapter sends it, then part of an offer_options
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -41,6 +42,7 @@ function sessionFrom(p) {
     pre: (hooks.PreToolUse ?? []).flatMap((h) => h.hooks),
     system: meta.systemPrompt?.append ?? null,
     allow: settings.permissions?.allow ?? [],
+    tools: meta.claudeCode?.options?.tools ?? null,
     mcp: (p.mcpServers ?? []).find((s) => s.type === "http") ?? null,
     options: {},
   };
@@ -69,6 +71,7 @@ async function step(sessionId, s, toolUse, title, input) {
     sessionUpdate: "tool_call_update",
     toolCallId: toolUse,
     status: "completed",
+    rawOutput: `${title} done`,
     _meta: { claudeCode: { toolName: title } },
   });
 }
@@ -97,6 +100,7 @@ async function prompt(m, sessionId, s, text) {
       token: s.mcp?.headers?.[0]?.value ?? null,
       system: s.system,
       allow: s.allow,
+      tools: s.tools,
       options: s.options,
       env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("CLAUDE"))),
     })}\n`,
@@ -124,6 +128,31 @@ async function prompt(m, sessionId, s, text) {
       path.join(dir, "tools.json"),
       JSON.stringify({ url: s.mcp.url, refused, list, said: toolsSaid, bad }),
     );
+  }
+  if (mode === "draft") {
+    // As Anur's patch to the adapter sends a call still being written: its input so far.
+    const one = '{"op": "add", "parent": ["Trip"], "name": "Budget"}';
+    const two = '{"op": "add", "parent": ["Trip"], "name": "When"}';
+    for (const partial of [
+      '{"changes": [{"op": "ad',
+      `{"changes": [${one}, {"op"`,
+      `{"changes": [${one}, ${two}`,
+    ])
+      notify(sessionId, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "toolu_map",
+        _meta: { anur: { partialInput: partial, tool: "mcp__anur__change_map" } },
+      });
+    notify(sessionId, {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "toolu_offer",
+      _meta: {
+        anur: {
+          partialInput: '{"choice": "Stay", "options": [{"title": "Inn", "text": "Cheap"}, {"ti',
+          tool: "mcp__anur__offer_options",
+        },
+      },
+    });
   }
   if (mode === "steps")
     await step(sessionId, s, "s1", "mcp__claude_ai_Gmail__send_email", { to: "a@example.com" });
@@ -212,6 +241,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       const sessionId = `fake-${String(++n)}-${Date.now()}`;
       const s = sessionFrom(p);
       sessions.set(sessionId, s);
+      appendFileSync(
+        path.join(dir, "sessions.jsonl"),
+        `${JSON.stringify({ session: sessionId, tools: s.tools })}\n`,
+      );
       for (const hook of s.start)
         runHook(hook, {
           hook_event_name: "SessionStart",

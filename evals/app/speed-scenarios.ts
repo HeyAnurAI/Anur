@@ -59,23 +59,16 @@ export const SPEED_SCENARIOS: Scenario[] = [
         "Map out the launch plan for our beta in March: the channels, a week-by-week timeline, who owns what, and the risks. Write it as the map.",
       );
       // SPEED_EFFORT / SPEED_MODEL pick from the box's menus, to compare against the defaults.
-      const picks = ".first-question-picks select";
+      const picks = ".first-question-picks";
       for (const [label, want] of [
         ["Model", process.env.SPEED_MODEL],
         ["Effort", process.env.SPEED_EFFORT],
       ] as const) {
         if (!want) continue;
-        const menu = s.win.locator(`${picks}[aria-label="${label}"]`);
-        await menu.selectOption(want);
-        await s.win.waitForTimeout(1500);
+        await s.pick(picks, label, want);
       }
-      const picked = await s.win.evaluate(
-        (q) =>
-          [...document.querySelectorAll<HTMLSelectElement>(q)].map(
-            (m) =>
-              `${m.getAttribute("aria-label") ?? ""}=${m.value} of ${[...m.options].map((o) => o.value).join("/")}`,
-          ),
-        picks,
+      const picked = (await s.picks(picks)).map(
+        (m) => `${m.menu}=${m.current ?? ""} of ${m.values.join("/")}`,
       );
       console.log("  PICKS", JSON.stringify(picked));
       // SPEED_WAIT: seconds a person might take to type, so the spare session is open.

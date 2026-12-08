@@ -8,6 +8,7 @@ import {
   defaultIcon,
   marksEdit,
   next,
+  optionsSoFar,
   readOptions,
   readRunReport,
   readThreadName,
@@ -23,18 +24,36 @@ import {
   type SectionStatus,
   type SectionTree,
 } from "@anur/core";
-import { MODES, type Ask, type Mode, type ToolCall, type ToPage } from "@anur/helper/protocol";
+import {
+  INPUTS_TEXT_MAX,
+  MODES,
+  USED_TEXT_MAX,
+  type Ask,
+  type Mode,
+  type ToolCall,
+  type ToPage,
+} from "@anur/helper/protocol";
 import { docHistory } from "../../desktop/src/renderer/src/editor/map-history.ts";
 import { EditorState, Transaction, type ChangeDesc, type TransactionSpec } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { changesFor, FILE, fitsInBox } from "./agent-changes.ts";
+import { draftEnd, draftStep, heldWhileDrafting, type Drafting } from "./map-draft.ts";
 import { nextBoxes, TITLE_ID, type Kept } from "./box-ids.ts";
+import { carriedFor, inputsText, keepStep, listInputs, readInput, usedOf } from "./carried.ts";
 import { connectHelper, readyAgent, type Link } from "./connection.ts";
 import type { AgentInfo } from "@anur/helper/protocol";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
-import { explorePrompt, findOption, optionsItem, viewOf, waitsOnOption } from "./threads.ts";
+import {
+  explorePrompt,
+  findOption,
+  keptOf,
+  optionsItem,
+  viewOf,
+  waitsOnOption,
+} from "./threads.ts";
+
 import {
   markdownSupport,
   pageUpdates,
@@ -279,10 +298,19 @@ export function createSession(
     for (const listen of listeners) listen();
   };
 
+  /** Options sets still being written, by their first option's id: shown till their call lands or the turn ends. */
+  const offering = new Set<string>();
+  const drafted = (i: Item): i is Options =>
+    i.kind === "options" && offering.has(i.options[0]?.id ?? "");
   const saveNow = () => {
     clearTimeout(timer);
     timer = undefined;
     if (released) return;
+    // A chat's changes still being written aren't the map: it saves once they land or go.
+    if (drafting) {
+      saveSoon();
+      return;
+    }
     const { text, threads } = shown;
     const map: Saved | null =
       text === null
@@ -296,7 +324,11 @@ export function createSession(
             marks,
             people,
             pictures,
-            threads: threads.map((t) => ({ ...t, items: t.items.slice(-ITEMS_MAX) })),
+            threads: threads.map((t) => ({
+              ...t,
+              // Options still being written aren't kept: the call lands as its own set.
+              items: t.items.filter((i) => !drafted(i)).slice(-ITEMS_MAX),
+            })),
           };
     write(map, () => {
       show({ saveFailed: true });
@@ -337,14 +369,68 @@ export function createSession(
     saveSoon();
   }
 
+  /** This turn's set still being written whose first option is `title`. */
+  const draftOf = (id: string, turn: string, title: string | undefined) =>
+    threadOf(id)?.items.find(
+      (i): i is Options => drafted(i) && i.turn === turn && i.options[0]?.title === title,
+    );
+  function showOffer(id: string, turn: string, args: Record<string, unknown>) {
+    const t = threadOf(id);
+    const options = optionsSoFar(args.options);
+    if (!t || options.length === 0) return;
+    const choice = typeof args.choice === "string" ? args.choice.trim() || null : null;
+    const was = draftOf(id, turn, options[0]?.title);
+    const next: Options = {
+      ...optionsItem(turn, choice, t.explores?.option ?? null, options),
+      ...keptOf(was, options),
+      drafting: true,
+    };
+    offering.add(next.options[0]?.id ?? "");
+    change(id, (th) => ({
+      items: was ? th.items.map((i) => (i === was ? next : i)) : [...th.items, next],
+    }));
+  }
+  /** The set shown while `item`'s call was written, as the call lands: it keeps its ids and picks. */
+  function landOffer(id: string, turn: string, item: Options): boolean {
+    const was = draftOf(id, turn, item.options[0]?.title);
+    if (!was) return false;
+    offering.delete(was.options[0]?.id ?? "");
+    const next = { ...item, ...keptOf(was, item.options) };
+    change(id, (th) => ({ items: th.items.map((i) => (i === was ? next : i)) }));
+    return true;
+  }
+  function endOffers(id: string, turn: string) {
+    const gone = threadOf(id)?.items.filter((i) => drafted(i) && i.turn === turn) ?? [];
+    if (gone.length === 0) return;
+    for (const i of gone) if (i.kind === "options") offering.delete(i.options[0]?.id ?? "");
+    change(id, (th) => ({ items: th.items.filter((i) => !gone.includes(i)) }));
+  }
+
+  /** A chat's map changes as it writes them, shown till its change_map lands (map-draft.ts). */
+  let drafting: Drafting | null = null;
+  function showDraft(turn: string, raw: readonly unknown[]) {
+    if (!view) return;
+    const step = draftStep(view.state, drafting, turn, raw);
+    if (!step) return;
+    drafting = step.drafting;
+    view.dispatch(step.spec);
+  }
+  function endDraft(turn: string) {
+    if (!view || drafting?.turn !== turn) return;
+    view.dispatch(draftEnd(drafting));
+    drafting = null;
+  }
+
   function start(text: string) {
     view?.destroy();
+    drafting = null;
     view = new EditorView({
       state: EditorState.create({
         doc: text,
         extensions: [
           docHistory(),
           markdownSupport(),
+          heldWhileDrafting(() => drafting),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) edited(u.state.doc.toString(), u.changes.desc);
             for (const listen of pageUpdates) listen(u);
@@ -408,6 +494,10 @@ export function createSession(
         change(id, () => ({ outcome: { turn, ...run } }));
         return { ok: true, text: runReportAnswer(run) };
       }
+      case "anur_list_inputs":
+        return { ok: true, text: listInputs(carriedFor(shown.threads, boxes, thread)) };
+      case "anur_read_input":
+        return readInput(carriedFor(shown.threads, boxes, thread), tool.args.id);
       case "ask_permission": {
         const { tool_name: name, input } = tool.args;
         const plan = name === "ExitPlanMode" && typeof input.plan === "string" ? input.plan : null;
@@ -444,7 +534,8 @@ export function createSession(
           return { ok: false, text: "Each option's text goes without headings." };
         // Exploring, they narrow that option.
         const within = thread.explores?.option ?? null;
-        say(id, optionsItem(turn, choice?.trim() || null, within, options));
+        const item = optionsItem(turn, choice?.trim() || null, within, options);
+        if (!landOffer(id, turn, item)) say(id, item);
         const on = boxes.find((b) => b.id === thread.box)?.path.at(-1);
         return {
           ok: true,
@@ -583,23 +674,53 @@ export function createSession(
             title: message.title,
             status,
           });
+        // What a finished call brought in is kept for later threads (4.3).
+        if (message.status === "completed" && message.name) {
+          const t = threadOf(id);
+          const kept = t
+            ? keepStep(
+                t,
+                { turn: turn.id, name: message.name, input: message.input, output: message.output },
+                new Date().toISOString(),
+              )
+            : null;
+          if (kept) change(id, () => kept);
+        }
         // A reply after a step starts its own paragraph.
         broke.add(turn.id);
         break;
       }
+      case "draft": {
+        const { tool, args } = message;
+        if (tool === "offer_options") showOffer(id, turn.id, args);
+        // Exploring, nothing reaches the map till the option is kept: its changes don't show either.
+        const t = threadOf(id);
+        if (
+          tool === "change_map" &&
+          t &&
+          !waitsOnOption(shown.threads, t) &&
+          Array.isArray(args.changes)
+        )
+          showDraft(turn.id, args.changes);
+        break;
+      }
       case "tool": {
+        // Its changes so far go: the call lands as one step.
+        endDraft(turn.id);
         const answer = runTool(id, turn.id, message.call, message.tool);
         if (answer) helper.send({ type: "tool-result", call: message.call, ...answer });
         break;
       }
       case "done":
+        endDraft(turn.id);
+        endOffers(id, turn.id);
         track("thread.replied", {
           ok: !message.error && !message.stopped,
           ms: Math.max(0, Date.now() - turn.since),
         });
         broke.delete(turn.id);
         // It may not have read what it was sent: send the map again next time.
-        if (message.error || message.stopped) change(id, () => ({ seen: null }));
+        if (message.error || message.stopped) change(id, () => ({ seen: null, inputsSent: null }));
         if (message.error) say(id, { kind: "error", turn: turn.id, text: message.error });
         ended(turn, message.error ? "error" : message.stopped ? "stopped" : "done");
     }
@@ -616,7 +737,7 @@ export function createSession(
       show({ link });
       if (link.kind === "on" || shown.turns.length === 0) return;
       for (const turn of shown.turns) {
-        change(turn.thread, () => ({ seen: null }));
+        change(turn.thread, () => ({ seen: null, inputsSent: null }));
         say(turn.thread, {
           kind: "error",
           turn: turn.id,
@@ -690,6 +811,9 @@ export function createSession(
       )
       .slice(-HISTORY_ITEMS);
     const picks = thread.picks ?? lastPicks();
+    // As the Mac sends them: what it used, for a fresh session, and the inputs carried to it.
+    const used = usedOf(thread);
+    const inputs = inputsText(carriedFor(shown.threads, boxes, thread));
     const turn = { id: crypto.randomUUID(), thread: id, since: Date.now() };
     const sent = helper.send({
       type: "ask",
@@ -711,11 +835,18 @@ export function createSession(
         ? { options: thread.chosen }
         : {}),
       ...(files.length ? { files: [...files] } : {}),
+      // A thinking chat gets fewer of Claude Code's tools, as on the Mac; a run keeps them all.
+      ...(thread.purpose ? {} : { thinking: true }),
+      ...(used ? { used: used.slice(-USED_TEXT_MAX) } : {}),
+      ...(inputs
+        ? { inputs: inputs.slice(0, INPUTS_TEXT_MAX), inputsChanged: inputs !== thread.inputsSent }
+        : {}),
     });
     if (!sent) return "Your Mac's helper didn't answer.";
     show({ turns: [...shown.turns, turn] });
     change(id, (t) => ({
       seen: text,
+      inputsSent: inputs || null,
       outcome: null,
       turnAgents: { ...t.turnAgents, [turn.id]: runsOn(t) },
       ...(prompt !== shownText ? { sent: { ...(t.sent ?? {}), [turn.id]: prompt } } : {}),

@@ -15,7 +15,7 @@ import {
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
-/** One section's marks from an agent, as the map's Style tab sets them: one left out stays, null clears it. */
+/** One section's marks from an agent, as Style sets them on the map: one left out stays, null clears it. */
 export type AgentMark = {
   section: string;
   status?: SectionStatus | null;

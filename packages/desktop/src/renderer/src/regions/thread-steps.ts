@@ -54,11 +54,25 @@ export function foldSteps(items: ThreadItem[], busy?: boolean): Folded[] {
 export const CARD_KINDS = new Set(["finding", "options"]);
 
 /**
+ * Whether a reply that leads its turn is followed there by a card to decide on (a
+ * finding): only then does "From this answer" stand over what follows. Ideas, parts
+ * and tasks are on the map, and follow as one line that says so itself; the heading
+ * over that one line said nothing more (2026-12-07).
+ */
+export function cardFollows(entries: readonly Folded[], at: number): boolean {
+  for (const e of entries.slice(at + 1)) {
+    if (e.item.kind === "message" && e.item.role === "person") return false;
+    if (e.item.kind === "finding") return true;
+  }
+  return false;
+}
+
+/**
  * A finished turn's reply leads it: the agent writes its answer last, after
  * the findings and options it made on the way, but a person reads the
- * answer first. The reply moves above the turn's first card, and the cards
- * follow under "From this answer". A running turn stays in the order it
- * arrives.
+ * answer first. The reply moves above the turn's first card, and cards to
+ * decide on follow under "From this answer" (cardFollows). A running turn stays
+ * in the order it arrives.
  */
 export function answerFirst(entries: Folded[], busy: boolean): Folded[] {
   const out: Folded[] = [];

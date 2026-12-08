@@ -62,6 +62,138 @@ export function asClaudeCall(call: ToolCall): ToolCall {
   return { ...call, tool_name: name, tool_input: input };
 }
 
+/** Where Grok's file tools name their file (spike, 2026-12-07). */
+const GROK_FILE_KEYS = ["file_path", "target_file", "path"] as const;
+
+/**
+ * Grok's built-in tools as the Claude Code tools the rules know. Its grep
+ * reads dot folders, `.anur/` included, so it's held to the shell's rule for a recursive grep.
+ */
+export function grokAsClaude(call: ToolCall): ToolCall {
+  const input = call.tool_input;
+  if (call.tool_name === "grep") {
+    const at = typeof input.path === "string" && input.path ? input.path : ".";
+    const pattern = typeof input.pattern === "string" ? input.pattern : "";
+    const command = `grep -r -e ${sh(pattern)} -- ${sh(at)}`;
+    return { ...call, tool_name: "Bash", tool_input: { command } };
+  }
+  const names: Record<string, string> = {
+    read_file: "Read",
+    search_replace: "Edit",
+    hashline_edit: "Edit",
+    write: "Write",
+    run_terminal_command: "Bash",
+  };
+  const name = names[call.tool_name];
+  if (!name) return call;
+  const key = grokFileKey(input);
+  return {
+    ...call,
+    tool_name: name,
+    tool_input: name !== "Bash" && key ? { ...input, file_path: input[key] } : input,
+  };
+}
+
+/** The field a Grok file tool names its file in, or null. */
+export const grokFileKey = (input: Record<string, unknown>) =>
+  GROK_FILE_KEYS.find((k) => typeof input[k] === "string") ?? null;
+
+/** Grok's own call pointed at the working copy, in the field it named the file in. */
+export function grokRedirected(
+  input: Record<string, unknown>,
+  copy: string,
+): Record<string, unknown> {
+  const key = grokFileKey(input);
+  return key ? { ...input, [key]: copy } : input;
+}
+
+/**
+ * Copilot's tools as the Claude Code tools the rules know (spike, 2026-12-08):
+ * it sends Claude Code's names, but Read names its file in `path`, and Grep
+ * takes `paths` and reads dot folders, `.anur/` included, so it's held to the
+ * shell's rule for a recursive grep. Its Edit is a patch, read by `patchFiles`.
+ */
+export function copilotAsClaude(call: ToolCall): ToolCall {
+  const input = call.tool_input;
+  if (call.tool_name === "Grep") {
+    const paths = Array.isArray(input.paths)
+      ? input.paths.filter((p): p is string => typeof p === "string")
+      : typeof input.path === "string"
+        ? [input.path]
+        : [];
+    const pattern = typeof input.pattern === "string" ? input.pattern : "";
+    const command = `grep -r -e ${sh(pattern)} -- ${(paths.length ? paths : ["."]).map(sh).join(" ")}`;
+    return { ...call, tool_name: "Bash", tool_input: { command } };
+  }
+  if (typeof input.path === "string" && input.file_path === undefined)
+    return { ...call, tool_input: { ...input, file_path: input.path } };
+  return call;
+}
+
+/**
+ * OpenCode's tools as the Claude Code tools the rules know (spike, 2026-12-08):
+ * read, edit and write name their file in `filePath`; its grep reads dot
+ * folders, `.anur/` included, so it's held to the shell's rule for a recursive grep.
+ */
+export function opencodeAsClaude(call: ToolCall): ToolCall {
+  const input = call.tool_input;
+  if (call.tool_name === "grep") {
+    const at = typeof input.path === "string" && input.path ? input.path : ".";
+    const pattern = typeof input.pattern === "string" ? input.pattern : "";
+    const command = `grep -r -e ${sh(pattern)} -- ${sh(at)}`;
+    return { ...call, tool_name: "Bash", tool_input: { command } };
+  }
+  const names: Record<string, string> = {
+    read: "Read",
+    edit: "Edit",
+    write: "Write",
+    multiedit: "Edit",
+    bash: "Bash",
+  };
+  const name = names[call.tool_name];
+  if (!name) return call;
+  return {
+    ...call,
+    tool_name: name,
+    tool_input:
+      name !== "Bash" && typeof input.filePath === "string"
+        ? { ...input, file_path: input.filePath }
+        : input,
+  };
+}
+
+/** OpenCode's call pointed at the working copy, in its `filePath`. */
+export const opencodeRedirected = (input: Record<string, unknown>, copy: string) =>
+  typeof input.filePath === "string" ? { ...input, filePath: copy } : redirected(input, copy);
+
+/** Copilot's call pointed at the working copy, in the field it named the file in. */
+export const copilotRedirected = (input: Record<string, unknown>, copy: string) =>
+  typeof input.path === "string" ? { ...input, path: copy } : redirected(input, copy);
+
+const PATCH_FILE = /^\*\*\* (Update File|Add File|Delete File|Move to): (.+)$/;
+
+/** The files a patch (Codex's and Copilot's apply_patch) touches, each as written in it. */
+export function patchFiles(patch: string): { kind: string; file: string }[] {
+  return patch.split("\n").flatMap((line) => {
+    const m = PATCH_FILE.exec(line.trimEnd());
+    return m?.[1] && m[2] ? [{ kind: m[1], file: m[2].trim() }] : [];
+  });
+}
+
+/** The patch with each file named in `to` pointed at its new path; nothing else changes. */
+export function patchRedirected(patch: string, to: ReadonlyMap<string, string>): string {
+  return patch
+    .split("\n")
+    .map((line) => {
+      const m = PATCH_FILE.exec(line.trimEnd());
+      const next = m?.[2] ? to.get(m[2].trim()) : undefined;
+      return m && next ? `*** ${m[1] ?? ""}: ${next}` : line;
+    })
+    .join("\n");
+}
+
+const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
 /** Resolve a path the way the design asks: absolute, symlinks followed where they exist. */
 export type Resolver = (p: string, cwd: string) => string;
 
@@ -87,6 +219,8 @@ export const MESSAGES = {
   anur: "Anur: .anur/ holds every other thread and is off limits to this one.",
   recursive:
     "Anur: a recursive read from here would read .anur/, where other threads live. Use rg, which skips it, or add --exclude-dir=.anur.",
+  searchTool:
+    "Anur: your search tool reads .anur/ from here, where other threads live. Search with rg in the shell instead: it skips .anur/.",
   gitClean:
     "Anur: git clean -x would delete .anur/, where every thread lives. Add -e .anur to keep it.",
   otherCopy: "Anur: that is another thread's working copy, and off limits to this one.",

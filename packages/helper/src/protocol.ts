@@ -8,6 +8,10 @@ import {
   REPORT_RUN_DESCRIPTION,
   ReportRunInput,
   TITLE_MAX,
+  LIST_INPUTS_DESCRIPTION,
+  ListInputsInput,
+  READ_INPUT_DESCRIPTION,
+  ReadInputInput,
 } from "../../core/src/runs/agent-tools.ts";
 
 export const SUBPROTOCOL = "anur-map.1";
@@ -85,6 +89,8 @@ export const TOOLS = {
       tool_use_id: z.string().max(300).optional(),
     }),
   },
+  anur_list_inputs: { description: LIST_INPUTS_DESCRIPTION, input: ListInputsInput },
+  anur_read_input: { description: READ_INPUT_DESCRIPTION, input: ReadInputInput },
   name_thread: {
     description:
       "Name this thread in two to five words, for its label on the map. Once, in a new thread, along with your first other tool call.",
@@ -100,10 +106,14 @@ export const ToolCall = z.discriminatedUnion("name", [
   z.object({ name: z.literal("name_thread"), args: TOOLS.name_thread.input }),
   z.object({ name: z.literal("anur_report_run"), args: TOOLS.anur_report_run.input }),
   z.object({ name: z.literal("ask_permission"), args: TOOLS.ask_permission.input }),
+  z.object({ name: z.literal("anur_list_inputs"), args: TOOLS.anur_list_inputs.input }),
+  z.object({ name: z.literal("anur_read_input"), args: TOOLS.anur_read_input.input }),
 ]);
 export type ToolCall = z.infer<typeof ToolCall>;
 
 const MAP_MAX = 500_000;
+export const USED_TEXT_MAX = 20_000;
+export const INPUTS_TEXT_MAX = 50_000;
 
 /**
  * A file the page couldn't read itself, such as a scanned PDF or an image
@@ -186,6 +196,14 @@ export const ToHelper = z.discriminatedUnion("type", [
     options: z.array(Pick).max(20).optional(),
     /** Files for the agent to read itself (35.7), to a Connect that says it takes them. */
     files: z.array(Attached).max(5).optional(),
+    /** A thinking chat, not an Execute or Check: it gets the Mac's thinking chats' tools; left out, all of them. */
+    thinking: z.boolean().optional(),
+    /** What the agent used in this thread, for a session started fresh (core's usedText). */
+    used: z.string().max(USED_TEXT_MAX).optional(),
+    /** Inputs earlier threads on this box or above picked up (core's inputsBlock). */
+    inputs: z.string().max(INPUTS_TEXT_MAX).optional(),
+    /** Whether `inputs` changed since this thread's agent was last sent them. */
+    inputsChanged: z.boolean().optional(),
   }),
   z.object({ type: z.literal("stop"), turn: z.uuid() }),
   z.object({ type: z.literal("check-agent") }),
@@ -332,6 +350,17 @@ export const ToPage = z.discriminatedUnion("type", [
     id: z.string(),
     title: z.string(),
     status: z.enum(["running", "completed", "failed"]),
+    /** On a finished step, the tool's own name, input and output, so the page keeps what it brought in. */
+    name: z.string().max(300).optional(),
+    input: z.unknown().optional(),
+    output: z.unknown().optional(),
+  }),
+  /** A turn's call as written so far (change_map, offer_options), shown till the call lands. */
+  z.object({
+    type: z.literal("draft"),
+    turn: z.string(),
+    tool: z.string().max(100),
+    args: z.record(z.string(), z.unknown()),
   }),
   z.object({
     type: z.literal("done"),

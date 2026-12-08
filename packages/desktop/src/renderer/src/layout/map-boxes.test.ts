@@ -149,14 +149,11 @@ describe("the doc map's boxes", () => {
     expect(ids(shown)).toEqual(["o:y", "o:z"]);
   });
 
-  it("folds a choice dropped while still open under “not picked”, and opens it on request (31.1)", () => {
+  it("leaves a choice dropped while still open off the map, no chip to bring it back", () => {
     const open = thread("a", PRICING, [options(["x", "y", "z"], { skipped: ["y", "z"] })]);
-    const folded = boxes({ threads: [open] });
-    expect(ids(folded.filter((b) => b.kind === "option" && !b.fold))).toEqual(["o:x"]);
-    const fold = folded.find((b) => b.fold);
-    expect(fold?.heading).toBe("2 not picked");
-    const shown = boxes({ threads: [open], unfolded: new Set([fold?.id ?? ""]) });
-    expect(ids(shown.filter((b) => b.notPicked))).toEqual(["o:y", "o:z"]);
+    const bs = boxes({ threads: [open] });
+    expect(ids(bs.filter((b) => b.kind === "option"))).toEqual(["o:x"]);
+    expect(bs.some((b) => b.fold)).toBe(false);
   });
 
   it("tells each folded option's why, and who set it aside when (31.2)", () => {
@@ -175,13 +172,19 @@ describe("the doc map's boxes", () => {
     ]);
   });
 
-  it("shows parts not yet added, and folds the skipped ones", () => {
+  it("shows parts not yet kept or dropped, and a chat with none left goes to its box's chats", () => {
     const parts = thread("a", PRICING, [
       options(["p", "q", "r"], { several: true, added: ["p"], skipped: ["q"] }),
     ]);
     const bs = boxes({ threads: [parts] });
     expect(ids(bs.filter((b) => b.several))).toEqual(["o:r"]);
-    expect(bs.find((b) => b.fold)?.heading).toBe("1 skipped");
+    expect(bs.some((b) => b.fold)).toBe(false);
+    const done = thread("a", PRICING, [
+      options(["p", "q"], { several: true, added: ["p"], skipped: ["q"] }),
+    ]);
+    const after = boxes({ threads: [done] });
+    expect(after.some((b) => b.kind === "thread")).toBe(false);
+    expect(after.find((b) => b.kind === "section" && b.chats?.length)?.chats?.[0]?.id).toBe("a");
   });
 
   it("lets parts asked again, as a rethink, replace the earlier parts", () => {

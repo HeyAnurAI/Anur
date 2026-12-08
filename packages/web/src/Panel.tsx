@@ -1,7 +1,7 @@
 /**
  * Beside the map: the desktop's side chat itself (32.4), its threads served by
- * the bridge; what connecting Anur Connect needs shows above it. A Style tab, as
- * the Mac's, gives the map a slot for the picked boxes' marks and color.
+ * the bridge; what connecting Anur Connect needs shows above it. Style is a bar
+ * on the map, as on the Mac.
  */
 import { useCallback, useEffect, useState } from "react";
 import { FILE } from "./agent-changes.ts";
@@ -32,37 +32,11 @@ export function Panel({ session, shown }: { session: Session; shown: Shown }) {
       window.removeEventListener("anur:open-thread", on);
     };
   }, []);
-  /** Chat or Style, as the Mac's right-hand panel on the map. */
-  const [tab, setTab] = useState<"chat" | "style">("chat");
-  // The map finds the Style tab's slot when it shows, and fills it.
-  useEffect(() => {
-    window.dispatchEvent(new Event("anur:panel-tab"));
-  }, [tab]);
   const { tree, selected } = shown;
   const section = tree?.sections[selected] ?? tree?.sections[0] ?? null;
   return (
     <aside className="web-chat" aria-label="Chats">
-      <div
-        className={`panel-tabs${tab === "style" ? " style-on" : ""}`}
-        role="tablist"
-        aria-label="Panel"
-      >
-        {(["chat", "style"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            aria-selected={tab === t}
-            onClick={() => {
-              setTab(t);
-            }}
-          >
-            {t === "style" ? "Style" : "Chat"}
-          </button>
-        ))}
-      </div>
       {connect ? <ConnectPanel step={connect} /> : null}
-      {tab === "style" ? <div id="map-style-panel" role="tabpanel" aria-label="Style" /> : null}
       <Think
         docPath={FILE}
         docText={docText}
