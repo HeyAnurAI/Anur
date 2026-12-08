@@ -1768,8 +1768,8 @@ export function Think({
                   {item.status === "completed" || item.status === "failed" ? "" : "…"}
                 </div>
               ) : item.kind ===
-                "options" ? // Offered on the map, faint, with Keep · Drop (31.1): the map shows them, so the chat doesn't.
-              null : item.kind === "auto-used" ? (
+                "options" ? null : item // Offered on the map, faint, with Keep · Drop (31.1): the map shows them, so the chat doesn't.
+                .kind === "auto-used" ? (
                 // One line per page changed: the reply already says what changed.
                 <ChangeRow
                   key={i}
