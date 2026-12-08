@@ -77,6 +77,14 @@ export type TerminalDeps = {
    * False when nothing can show it, as with Anur closed.
    */
   open: (webContentsId: number, rel: string, section: string | null, view?: "map") => boolean;
+  /**
+   * Show a Markdown file outside the front window's folder, or reached through a
+   * link into it, as Finder's Open With does: null once shown, else why not.
+   * Absent with Anur closed.
+   */
+  openFile?: (file: string, section: string | null) => Promise<string | null>;
+  /** The front window's folder and the doc it shows; null when no window is open. */
+  shown?: () => { folder: string; doc: string | null } | null;
   /** A section named by heading, as its heading path; null when there's none. */
   sectionPath: (
     folder: string,
@@ -209,10 +217,58 @@ export async function conversationIn(file: string): Promise<string> {
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
+/**
+ * A Markdown file the folder open in Anur doesn't list, named by its full path
+ * or by a path from the session's folder: one elsewhere on the disk, or one
+ * reached through a link (a symlink), which the folder's list doesn't follow.
+ */
+async function fileOutside(
+  front: { folder: string; docs: string[] } | null,
+  given: string,
+  cwd: string | null,
+): Promise<string | null> {
+  if (front && resolveDoc(front.folder, front.docs, given)) return null;
+  const home = given.startsWith("~/") ? path.join(os.homedir(), given.slice(2)) : given;
+  const full = path.isAbsolute(home) ? home : cwd ? path.resolve(cwd, home) : null;
+  if (!full) return null;
+  for (const file of /\.(md|markdown)$/i.test(full) ? [full] : [`${full}.md`]) {
+    const isFile = await stat(file).then(
+      (s) => s.isFile(),
+      () => false,
+    );
+    if (isFile) return file;
+  }
+  return null;
+}
+
 export function terminalHandler(d: TerminalDeps) {
   return async (tool: string, raw: unknown): Promise<ToolAnswer> => {
     const args = (raw ?? {}) as Record<string, unknown>;
+    if (tool === "anur_shown") {
+      const now = d.shown?.() ?? null;
+      if (!now) return { error: "Anur shows no doc: it is closed, or no folder is open." };
+      return {
+        text: now.doc
+          ? `Anur shows ${now.doc}, in the folder ${now.folder}.`
+          : `Anur has the folder ${now.folder} open and shows no doc.`,
+      };
+    }
     const front = d.front();
+    if (tool === "anur_open") {
+      const given = str(args.doc);
+      const at = str(args.section);
+      const file = given ? await fileOutside(front, given, str(args._cwd)) : null;
+      if (file) {
+        if (!d.openFile)
+          return {
+            error: "Anur is closed, so it can't show the doc. Ask the person to open Anur.",
+          };
+        const why = await d.openFile(file, at);
+        return why
+          ? { error: `Anur couldn't open ${file}: ${why}` }
+          : { text: `Opened ${file} in Anur${at ? `, at "${at}"` : ""}.` };
+      }
+    }
     if (!front)
       return { error: "Anur has no folder open. Ask the person to open one, then try again." };
     const { folder, docs, webContentsId } = front;

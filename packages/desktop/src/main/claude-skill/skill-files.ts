@@ -29,7 +29,7 @@ Start a map of headings only. Call \`anur_create_doc\` with a file name and Mark
 
 ## /anur open
 
-Open a file in Anur. Call \`anur_open\` with its path, the one being discussed if the person names none, and the heading of the section being discussed, if there is one.
+Open a file in Anur. Call \`anur_open\` with its path, the one being discussed if the person names none, and the heading of the section being discussed, if there is one. A file outside the folder open in Anur opens too, given by its full path. To see which doc Anur shows, call \`anur_shown\`.
 
 ## On the map
 

@@ -706,6 +706,14 @@ async function startClaudeSkill(): Promise<void> {
           },
         },
       ),
+      // A file outside the front folder, or behind a link, opens as Finder opens it.
+      openFile: (file, section) => openMarkdownFile(file, section),
+      shown: () => {
+        const at = front();
+        return at
+          ? { folder: at.folder.path, doc: shownDoc.get(at.win.webContents.id) ?? null }
+          : null;
+      },
       committed: (base) => storeFor(base, device ?? "terminal"),
       me: () => {
         const at = front();
@@ -3479,7 +3487,11 @@ const whenLoaded = (win: BrowserWindow) =>
     : Promise.resolve();
 
 /** A Markdown file opened from Finder: open the folder it belongs to, then the doc. */
-async function openMarkdownFile(chosen: string, section: string | null = null) {
+/** Null once the doc is shown; else why it couldn't be, as when another app holds its folder. */
+async function openMarkdownFile(
+  chosen: string,
+  section: string | null = null,
+): Promise<string | null> {
   const file = await realpath(chosen).catch(() => chosen);
   // A folder handed over by macOS opens as the folder, in a window of its own
   // unless one already has it.
@@ -3494,12 +3506,12 @@ async function openMarkdownFile(chosen: string, section: string | null = null) {
     if (open) {
       if (open.isMinimized()) open.restore();
       open.focus();
-      return;
+      return null;
     }
     const win = focusedOrNew();
     await whenLoaded(win);
-    await openFolderIn(win, file);
-    return;
+    const outcome = await openFolderIn(win, file);
+    return outcome.kind === "refused" ? outcome.reason : null;
   }
   const open = [...windows.keys()].flatMap((id) => folders.current(id)?.path ?? []);
   const recent = await readRecent(app.getPath("userData")).catch(() => []);
@@ -3508,6 +3520,7 @@ async function openMarkdownFile(chosen: string, section: string | null = null) {
   let target = id === null ? undefined : windows.get(id);
   /** The folder was opened just now: its page needs a moment before it can open a doc. */
   let fresh = false;
+  let why: string | null = null;
   if (!target) {
     fresh = true;
     const win = focusedOrNew();
@@ -3520,9 +3533,11 @@ async function openMarkdownFile(chosen: string, section: string | null = null) {
           ? outcome.windowId
           : null;
     target = at === null ? undefined : windows.get(at);
+    if (outcome.kind === "refused") why = outcome.reason;
+    if (outcome.kind === "cancelled") why = "The person cancelled opening its folder.";
   }
   const root = target ? folders.current(target.webContents.id)?.path : undefined;
-  if (!target || !root) return;
+  if (!target || !root) return why ?? `Anur couldn't open ${folder}.`;
   await whenLoaded(target);
   // A file made a moment ago, as one saved and opened at once, isn't in the
   // folder's list until it's read again: read it now, so the doc opens.
@@ -3536,6 +3551,7 @@ async function openMarkdownFile(chosen: string, section: string | null = null) {
   target.focus();
   const rel = path.relative(root, file).split(path.sep).join("/");
   await openDocIn(target, rel, section);
+  return null;
 }
 
 /**
@@ -3548,8 +3564,9 @@ async function openAnurLink(url: string): Promise<void> {
   if (!link) return;
   const open = [...windows.keys()].flatMap((id) => folders.current(id)?.path ?? []);
   const recent = await readRecent(app.getPath("userData")).catch(() => []);
-  const go = async (at: { home: string; file: string | null }) =>
-    openMarkdownFile(at.file ?? at.home, at.file ? link.heading : null);
+  const go = async (at: { home: string; file: string | null }) => {
+    await openMarkdownFile(at.file ?? at.home, at.file ? link.heading : null);
+  };
   const here = await findLinked(link, [...open, ...recent]);
   if (here) return go(here);
   const win = focusedOrNew();

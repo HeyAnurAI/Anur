@@ -74,6 +74,7 @@ export const TOOL_NAMES: Record<string, { done: string; doing: string }> = {
   anur_list_threads: { done: "Looked at the doc's chats", doing: "Looking at the doc's chats" },
   anur_create_doc: { done: "Made a doc", doing: "Making a doc" },
   anur_open: { done: "Opened a doc", doing: "Opening a doc" },
+  anur_shown: { done: "Looked at what Anur shows", doing: "Looking at what Anur shows" },
   anur_remove_doc: { done: "Removed a page", doing: "Removing a page" },
   anur_plugin_action: { done: "Ran a plugin action", doing: "Running a plugin action" },
   read_map: { done: "Read the map", doing: "Reading the map" },
