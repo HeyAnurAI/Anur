@@ -25,6 +25,7 @@ export function Composer({
   queue = [],
   onQueue,
   onUnqueue,
+  onSendNow,
   draftKey,
 }: {
   /** Where unsent text is kept across a restart; give the Composer `key={draftKey}` too. */
@@ -34,6 +35,8 @@ export function Composer({
   /** Given: Enter while busy queues the message instead of doing nothing. */
   onQueue?: (text: string) => void;
   onUnqueue?: (i: number) => void;
+  /** A queued message sent ahead of the rest, at once: what the agent is doing stops for it. */
+  onSendNow?: (i: number) => void;
   /** What a new thread is about, as a chip above the box (Mock: Think scope). */
   chip?: React.ReactNode;
   placeholder: string;
@@ -104,8 +107,29 @@ export function Composer({
       {queue.length > 0 ? (
         <div className="think-queue" aria-label="Queued messages">
           {queue.map((q, i) => (
-            <div className="think-queued" key={q.id}>
-              <span className="think-queued-actions">
+            // As a sent message: the words, and under them on hover what can be done with them.
+            <div className="think-queued-wrap" key={q.id}>
+              <div className="think-queued">
+                {q.text}
+                {q.files.length ? (
+                  <span className="think-queued-files">
+                    {q.files.map((f) => f.name).join(", ")}
+                  </span>
+                ) : null}
+              </div>
+              <div className="think-queued-actions">
+                {onSendNow ? (
+                  <button
+                    type="button"
+                    className="think-queued-now"
+                    title="Stop what the agent is doing and send this now"
+                    onClick={() => {
+                      onSendNow(i);
+                    }}
+                  >
+                    Send now
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   aria-label="Edit"
@@ -126,11 +150,7 @@ export function Composer({
                 >
                   <Icon name="close" />
                 </button>
-              </span>
-              {q.text}
-              {q.files.length ? (
-                <span className="think-queued-files">{q.files.map((f) => f.name).join(", ")}</span>
-              ) : null}
+              </div>
             </div>
           ))}
         </div>

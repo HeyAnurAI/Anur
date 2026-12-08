@@ -308,7 +308,7 @@ any Claude Code session, any folder
 
 From a first-run walkthrough on real Claude (Ask, Check and Build on a launch plan):
 
-- A finished turn's reply leads it. The agent writes its answer last, after the findings and options it made, so Think moves the reply above the turn's first card and the cards follow under "From this answer". A running turn stays in the order it arrives. This is display only; no prompt asks the agent to answer first, which it couldn't do reliably before reading.
+- A finished turn's reply leads it. The agent writes its answer last, after the findings and options it made, so Think moves the reply above the turn's first card and the cards follow under "From this answer". The heading shows only when a card to decide on (a finding) follows: ideas, parts and tasks became one line saying they are on the map, and a heading over that one line said nothing more (2026-12-07). A running turn stays in the order it arrives. This is display only; no prompt asks the agent to answer first, which it couldn't do reliably before reading.
 - Steps read as what they did ("Read competitors.txt, beta.csv and 1 more", "Searched the folder"), never the raw command with the folder's full path. The summary doesn't say "failed": the agent usually recovers, and a failed step still shows × when the steps are opened. A turn that failed shows its own error.
 - Steps a card stands for (proposing a finding, offering options, reporting a check) are hidden; the card is the record.
 - The start page and the tour's second tip say why in one line: a thread builds on what's already on the map.

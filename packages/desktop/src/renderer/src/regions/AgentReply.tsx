@@ -10,6 +10,7 @@ import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { stepsSummary, toolLabel, type ToolItem } from "./thread-steps.ts";
 import { Icon } from "./think-parts.tsx";
+import { sentWhen } from "./thread-time.ts";
 
 /** While a turn runs: the agent's mark, what it's doing, and for how long, as Claude shows it. */
 export function Working({
@@ -61,10 +62,13 @@ export function AgentReply({
   who,
   onBranch,
   onUse,
+  at = null,
   after = null,
 }: {
   text: string;
   who: { agent: AgentId; label: string } | null;
+  /** When it was written: said with its actions on hover, as a person's message says its own. */
+  at?: string | null;
   onBranch: (() => void) | null;
   onUse: (() => void) | null;
   /** Under the reply's actions: what this answer made, when its cards follow (answer first). */
@@ -84,6 +88,11 @@ export function AgentReply({
         <Markdown text={text} />
       </div>
       <div className="think-reply-actions">
+        {at ? (
+          <time dateTime={at} title={new Date(at).toLocaleString()}>
+            {sentWhen(at)}
+          </time>
+        ) : null}
         <button
           type="button"
           aria-label={copied ? "Copied" : "Copy"}
