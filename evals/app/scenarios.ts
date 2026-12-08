@@ -93,12 +93,17 @@ export const SCENARIOS: readonly Scenario[] = [
       await s.keys("/");
       const task = await names();
       await s.keys("Escape");
-      check("task-slash", task.join() === "Check,Execute", "/ on a task: Check and Execute", task);
+      check(
+        "task-slash",
+        task.join() === "Fact-check,Execute",
+        "/ on a task: Fact-check and Execute",
+        task,
+      );
       const taskMenu = await s.pickInMenu(".map-box", "Email Arjun", "");
       check(
         "task-menu",
-        taskMenu.slice(0, 2).join() === "Check,Execute" && !taskMenu.includes("Deeper"),
-        "Right-click on a task offers the same two, no Deeper",
+        taskMenu.slice(0, 2).join() === "Fact-check,Execute" && !taskMenu.includes("Go deeper"),
+        "Right-click on a task offers the same two, no Go deeper",
         taskMenu,
       );
       await s.win

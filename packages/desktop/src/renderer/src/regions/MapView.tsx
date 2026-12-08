@@ -204,11 +204,14 @@ const LABEL_TOWARD_BOX = 24;
 /** Items a host adds to a box's right-click menu, and what picking one does. */
 export type BoxMenuExtras = { items: MenuEntry[]; pick: (id: string) => void };
 
-/** What each command typed on the map is called, and does, in its pill and list (31.5). */
+/**
+ * What each action on the map is called, and does (31.5): one name wherever it shows,
+ * in its pill, the `/` list, the right-click menu and its chat (docs/ux.md).
+ */
 const COMMAND: Record<NameCommand, { name: string; tip: string }> = {
   build: { name: "Execute", tip: EXECUTE_TIP },
-  check: { name: "Check", tip: FACT_TIP },
-  deeper: { name: "Deeper", tip: "Break it into smaller ideas" },
+  check: { name: "Fact-check", tip: FACT_TIP },
+  deeper: { name: "Go deeper", tip: "Break it into smaller ideas" },
   plan: { name: "Plan", tip: "List the tasks to get it done" },
 };
 
@@ -5420,7 +5423,7 @@ const KEYS: readonly (readonly [string, string, "marks"?])[] = [
   ["⌘⇧P", "priority", "marks"],
   ["⌘⇧D", "due", "marks"],
   ["⌘-click", "chats"],
-  ["/", "commands"],
+  ["/", "actions"],
 ];
 
 /** Without marks (status and owner), their keys are left out. */
