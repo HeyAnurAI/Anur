@@ -16,6 +16,10 @@ describe("the thread check's self-test", () => {
     expect(selfTest(process.execPath, {}, hook, "copilot")).toBeNull();
   });
 
+  it("passes the real hook program in OpenCode's form", () => {
+    expect(selfTest(process.execPath, {}, hook, "opencode")).toBeNull();
+  });
+
   it("passes the real hook program in Grok's form", () => {
     expect(selfTest(process.execPath, {}, hook, "grok")).toBeNull();
   });

@@ -130,6 +130,42 @@ export function copilotAsClaude(call: ToolCall): ToolCall {
   return call;
 }
 
+/**
+ * OpenCode's tools as the Claude Code tools the rules know (spike, 2026-12-08):
+ * read, edit and write name their file in `filePath`; its grep reads dot
+ * folders, `.anur/` included, so it's held to the shell's rule for a recursive grep.
+ */
+export function opencodeAsClaude(call: ToolCall): ToolCall {
+  const input = call.tool_input;
+  if (call.tool_name === "grep") {
+    const at = typeof input.path === "string" && input.path ? input.path : ".";
+    const pattern = typeof input.pattern === "string" ? input.pattern : "";
+    const command = `grep -r -e ${sh(pattern)} -- ${sh(at)}`;
+    return { ...call, tool_name: "Bash", tool_input: { command } };
+  }
+  const names: Record<string, string> = {
+    read: "Read",
+    edit: "Edit",
+    write: "Write",
+    multiedit: "Edit",
+    bash: "Bash",
+  };
+  const name = names[call.tool_name];
+  if (!name) return call;
+  return {
+    ...call,
+    tool_name: name,
+    tool_input:
+      name !== "Bash" && typeof input.filePath === "string"
+        ? { ...input, file_path: input.filePath }
+        : input,
+  };
+}
+
+/** OpenCode's call pointed at the working copy, in its `filePath`. */
+export const opencodeRedirected = (input: Record<string, unknown>, copy: string) =>
+  typeof input.filePath === "string" ? { ...input, filePath: copy } : redirected(input, copy);
+
 /** Copilot's call pointed at the working copy, in the field it named the file in. */
 export const copilotRedirected = (input: Record<string, unknown>, copy: string) =>
   typeof input.path === "string" ? { ...input, path: copy } : redirected(input, copy);

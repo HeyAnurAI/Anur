@@ -1,4 +1,4 @@
-import { atLeast, COPILOT_MIN, GROK_MIN, KIRO_MIN } from "../../agent/adapters.ts";
+import { atLeast, COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN } from "../../agent/adapters.ts";
 import {
   claudeVersion,
   findClaude,
@@ -6,6 +6,8 @@ import {
   findCopilot,
   findGrok,
   findKiro,
+  findOpencode,
+  opencodeVersion,
   grokVersion,
   kiroVersion,
   loginPath,
@@ -32,6 +34,19 @@ export async function agentRows(on: readonly AgentId[]): Promise<AgentRow[]> {
           ready: false,
           version,
           fix: `Needs Kiro CLI ${KIRO_MIN} or later. Run kiro-cli update`,
+        };
+      return { ...base, ready: true, version, fix: null };
+    }
+    if (id === "opencode") {
+      const opencode = await findOpencode(pathEnv);
+      const version = opencode ? await opencodeVersion(opencode) : null;
+      if (!opencode) return { ...base, ready: false, version, fix: "Install OpenCode" };
+      if (!version || !atLeast(version, OPENCODE_MIN))
+        return {
+          ...base,
+          ready: false,
+          version,
+          fix: `Needs OpenCode ${OPENCODE_MIN} or later. Run opencode upgrade`,
         };
       return { ...base, ready: true, version, fix: null };
     }

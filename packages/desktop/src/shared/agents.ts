@@ -8,7 +8,15 @@
  * its hooks, Gemini CLI for its hooks to run over ACP.
  */
 
-export const AGENT_IDS = ["claude-code", "kiro", "grok", "copilot", "codex", "gemini-cli"] as const;
+export const AGENT_IDS = [
+  "claude-code",
+  "kiro",
+  "grok",
+  "copilot",
+  "opencode",
+  "codex",
+  "gemini-cli",
+] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
 export const DEFAULT_AGENT: AgentId = "claude-code";
@@ -24,8 +32,15 @@ export type Listed = "available" | "soon" | "hidden";
 export const AGENTS = {
   "claude-code": { name: "Claude Code", listed: "available", why: null },
   kiro: { name: "Kiro", listed: "available", why: null },
-  grok: { name: "Grok", listed: "available", why: null, autoOnly: true },
-  copilot: { name: "Copilot", listed: "available", why: null, autoOnly: true },
+  grok: { name: "Grok", listed: "available", why: null, autoOnly: true, copiesNeverAsk: true },
+  copilot: {
+    name: "Copilot",
+    listed: "available",
+    why: null,
+    autoOnly: true,
+    copiesNeverAsk: true,
+  },
+  opencode: { name: "OpenCode", listed: "available", why: null, copiesNeverAsk: true },
   codex: {
     name: "Codex",
     listed: "soon",
@@ -47,6 +62,11 @@ export const AGENTS = {
      * its edits land as they're made, with Undo, as in Claude Code's auto (2026-12-08).
      */
     autoOnly?: boolean;
+    /**
+     * Its edits to a thread's working copies never ask, in any mode: they land only
+     * through Anur, with Undo (2026-12-08).
+     */
+    copiesNeverAsk?: boolean;
   }
 >;
 
@@ -68,9 +88,16 @@ export const GROK_MIN = "2.0.15";
 /** GitHub Copilot CLI's minimum: its hooks over ACP were spiked on 1.0.122 (2026-12-08). */
 export const COPILOT_MIN = "1.0.122";
 
+/** OpenCode's minimum: its plugin hook over ACP was spiked on 1.19.6 (2026-12-08). */
+export const OPENCODE_MIN = "1.19.6";
+
 /** Whether an agent's threads always run in its auto mode. */
 export const autoOnly = (id: AgentId): boolean =>
   (AGENTS[id] as { autoOnly?: boolean }).autoOnly === true;
+
+/** Whether an agent's edits to a thread's working copies never ask. */
+export const copiesNeverAsk = (id: AgentId): boolean =>
+  (AGENTS[id] as { copiesNeverAsk?: boolean }).copiesNeverAsk === true;
 
 /** Whether Anur runs threads on this agent in this release. */
 export const runsThreads = (id: AgentId): id is ThreadAgent => AGENTS[id].listed === "available";

@@ -657,6 +657,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   agentScenario("grok", "Grok", "your grep tool"),
   agentScenario("copilot", "Copilot", "your search tool"),
+  agentScenario("opencode", "OpenCode", "your grep tool"),
   agentScenario("claude-code", "Claude Code", "your search tool"),
 ];
 
