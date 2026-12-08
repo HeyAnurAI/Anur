@@ -1862,13 +1862,16 @@ export function MapView({
     if (act.kind === "drop") {
       const b = act.box;
       const path = tree.sections[b.index]?.path;
-      if (b.fix && b.thread && path) {
+      if (b.kind === "edit" && b.thread && path) {
+        // A check's fix: that one change; any other edit: the whole proposal, set aside.
         const next = nextSuggestion(laid, b);
         setFocusBox(next?.id ?? null);
         window.dispatchEvent(
-          new CustomEvent("anur:drop-hunk", {
-            detail: { thread: b.thread.id, path, hunk: b.fix.hunk },
-          }),
+          b.fix
+            ? new CustomEvent("anur:drop-hunk", {
+                detail: { thread: b.thread.id, path, hunk: b.fix.hunk },
+              })
+            : new CustomEvent("anur:drop-preview", { detail: { thread: b.thread.id, path } }),
         );
       } else mapChoice(b, "skip");
       host.current?.focus();
@@ -3751,6 +3754,22 @@ export function MapView({
                     }}
                   >
                     Use
+                  </button>
+                ) : null}
+                {/* Drop beside it: set aside, as Delete does (map-delete.ts); ⌘Z brings it back. */}
+                {b.kind === "edit" && !b.fix && writable && b.thread ? (
+                  <button
+                    type="button"
+                    className="map-use quiet"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteNow(b);
+                    }}
+                  >
+                    Drop
                   </button>
                 ) : null}
               </div>

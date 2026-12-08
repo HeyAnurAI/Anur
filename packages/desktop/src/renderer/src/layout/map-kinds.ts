@@ -59,10 +59,10 @@ export const KINDS: Record<ItemKind, KindSpec> = {
     delete: "drop",
   },
   // An edit a chat proposed: Use, on the edit itself; it opens its chat.
-  // A check's fix among them drops as its Drop does; another edit has no Drop.
+  // Drop sets it aside, a check's fix just that one change.
   edit: {
     commands: [],
-    bar: ["use"],
+    bar: ["use", "drop"],
     click: "open",
     cmdClick: "chat",
     newChat: false,

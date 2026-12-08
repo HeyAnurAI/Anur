@@ -36,6 +36,13 @@ describe("Delete on the map: one rule for what's picked", () => {
     expect(deleteAct(laid, new Set(), b)).toEqual({ kind: "drop", box: b });
   });
 
+  it("sets a proposed edit aside, a check's fix or a whole proposal alike", () => {
+    const edit = box({ id: "p:t1", kind: "edit", thread: chat() });
+    expect(deleteAct(laid, new Set(), edit)).toEqual({ kind: "drop", box: edit });
+    const lost = box({ id: "p:t2", kind: "edit" });
+    expect(deleteAct(laid, new Set(), lost)).toEqual({ kind: "none" });
+  });
+
   it("closes a chat from its label, unless it's still working", () => {
     expect(deleteAct(laid, new Set(), label)).toEqual({ kind: "close", thread: label.thread });
     const busy = { ...label, thread: chat({ busy: true }) };

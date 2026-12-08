@@ -48,7 +48,7 @@ export function deleteAct(
     case "drop":
       if (picked.kind === "option" && picked.thread && picked.option && !picked.skipped)
         return { kind: "drop", box: picked };
-      if (picked.kind === "edit" && picked.fix) return { kind: "drop", box: picked };
+      if (picked.kind === "edit" && picked.thread) return { kind: "drop", box: picked };
       return { kind: "none" };
     case "close":
       if (!picked.thread) return { kind: "none" };
