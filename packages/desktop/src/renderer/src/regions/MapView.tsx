@@ -110,6 +110,7 @@ import { dotsAt } from "../layout/map-dots.ts";
 import { zoomAfter } from "../layout/map-zoom.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
 import { useMapStyle } from "./map-style-pref.ts";
+import { useMapShape } from "./map-shape-pref.ts";
 import { loadMapKeys, saveMapKeys, useMapKeys } from "./map-keys-pref.ts";
 import { mapKeys } from "../layout/map-keys.ts";
 import "../editor/drawings/assets.ts";
@@ -768,6 +769,7 @@ export function MapView({
   const [makingDrawing, setMakingDrawing] = useState(false);
   /** Hand-drawn, as Excalidraw draws, when picked in Settings → Appearance. */
   const hand = useMapStyle() === "hand";
+  const pills = useMapShape() === "pills";
   const keysShown = useMapKeys();
   /** A line as the map style draws it: one path, or its sketched strokes. */
   const line = (
@@ -1291,6 +1293,7 @@ export function MapView({
         },
         folded,
         marks: marksShown ?? {},
+        pills,
       }),
     // docText and writable are read as they are when something else changes, as before.
     [
@@ -1308,6 +1311,7 @@ export function MapView({
       tidied,
       folded,
       marksShown,
+      pills,
     ],
   );
 
@@ -1327,7 +1331,7 @@ export function MapView({
   const boxes = tweened;
   const byId = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes]);
   // Each section box's color, its own or its branch's (36.3).
-  const tints = useMemo(() => tintsOf(laid), [laid]);
+  const tints = useMemo(() => tintsOf(laid, pills), [laid, pills]);
   useEffect(() => {
     if (loaded && boxes.length > 0) startupMark("map drawn");
   }, [loaded, boxes.length]);
@@ -3834,6 +3838,7 @@ export function MapView({
       ref={host}
       className={`map${spacePan ? " space-pan" : ""}${step ? " presenting" : ""}`}
       data-style={hand ? "hand" : "clean"}
+      data-shape={pills ? "pills" : "lines"}
       style={dotsAt(v)}
       tabIndex={0}
       role="application"
@@ -3996,6 +4001,7 @@ export function MapView({
                         ? "map-option explored"
                         : "map-option") +
                 (b.textual ? " textual" : "") +
+                (b.pill ? " pill" : "") +
                 // A task proposed by /plan or a chat, not an idea: drawn in the to-do grey.
                 (b.kind === "option" && (b.thread?.plans || b.option.task) ? " task" : "") +
                 (b.side === -1 ? " left" : "") +
@@ -4021,7 +4027,7 @@ export function MapView({
                   id={b.id}
                   w={b.w}
                   h={b.h}
-                  dashed={b.kind === "edit" || !!b.textual}
+                  dashed={b.kind === "edit" || !!b.textual || !!b.pill}
                   underline={!!b.textual}
                 />
               ) : null}
@@ -4097,7 +4103,7 @@ export function MapView({
                     })()
                   : null}
               </div>
-              {b.sub && !b.textual ? <div className="map-box-sub">{b.sub}</div> : null}
+              {b.sub && !b.textual && !b.pill ? <div className="map-box-sub">{b.sub}</div> : null}
               {/* Keep · Drop on a check's fix (31.9): that one change used, or set aside. */}
               {b.fix && writable && b.thread
                 ? (() => {
@@ -4252,7 +4258,7 @@ export function MapView({
               aria-pressed={shownPicked(b)}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
