@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   commandsFor,
   commandWord,
+  cutCommand,
+  dropUnfinished,
   finishCommand,
   pillStays,
   takeCommand,
@@ -109,5 +111,56 @@ describe("the pill once a command is typed", () => {
     // A line just made shows `/execute` as typed; deleting into it drops the command.
     expect(pillStays("/execute")).toBe(false);
     expect(pillStays("Draft /check")).toBe(false);
+  });
+});
+
+describe("a box's line cut at its command: name, action, note", () => {
+  it("keeps the words before as the name and the words after as the note", () => {
+    const typed = "Email the pre-read /execute ask for replies by Friday";
+    const cut = cutCommand(typed);
+    expect(cut).toMatchObject({
+      before: "Email the pre-read",
+      after: "ask for replies by Friday",
+      run: "build",
+    });
+    // The line is left as typed: where the command sits in it, for its tint.
+    expect(typed.slice(cut.from, cut.to)).toBe("/execute");
+    expect(cutCommand("Pricing tiers /plan")).toMatchObject({
+      before: "Pricing tiers",
+      after: "",
+      run: "plan",
+    });
+  });
+
+  it("has no name before a command typed first: the words after are all there is", () => {
+    expect(cutCommand("/execute Email the pre-read")).toMatchObject({
+      before: "",
+      after: "Email the pre-read",
+      run: "build",
+      from: 0,
+    });
+    expect(cutCommand("/plan")).toMatchObject({ before: "", after: "", run: "plan" });
+  });
+
+  it("cuts nothing while no command is typed in full, or one is part of a word", () => {
+    expect(cutCommand("Draft the email /exec")).toMatchObject({
+      before: "Draft the email /exec",
+      run: null,
+    });
+    expect(cutCommand("and/plan B")).toMatchObject({ before: "and/plan B", run: null });
+  });
+});
+
+describe("a line kept with a slash word left unfinished", () => {
+  it("drops the unfinished word, which was never part of the name", () => {
+    expect(dropUnfinished("Pricing /")).toBe("Pricing");
+    expect(dropUnfinished("Tiers /pl")).toBe("Tiers");
+    expect(dropUnfinished("/")).toBe("");
+  });
+
+  it("keeps a name with no such word, or a slash inside a word", () => {
+    expect(dropUnfinished("Pricing tiers")).toBe("Pricing tiers");
+    expect(dropUnfinished("TCP/IP")).toBe("TCP/IP");
+    expect(dropUnfinished("Rates /month")).toBe("Rates /month");
   });
 });
