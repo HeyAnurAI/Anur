@@ -230,6 +230,8 @@ export const ThreadItem = z.discriminatedUnion("kind", [
     decided: z
       .record(z.string(), z.object({ at: z.string(), by: z.string().nullable() }))
       .optional(),
+    /** Still being written: more may come, and the box keeps spinning till the call lands. */
+    drafting: z.boolean().optional(),
   }),
   /** An action the agent proposed and didn't run (Mock 10): ▶ Run starts it. */
   z.object({
@@ -439,6 +441,13 @@ export const PreviewView = z.object({
   /** The thread's question, which names the preview. */
   title: z.string(),
   parts: z.array(PreviewPart),
+  /**
+   * Its chat's edits land as they come (Auto, accept edits): the open page puts it in
+   * itself, so no view offers it to the person while that happens (`layout/waiting-edits.ts`).
+   */
+  lands: z.boolean().optional(),
+  /** When it was last written. */
+  at: z.string().optional(),
 });
 export type PreviewView = z.infer<typeof PreviewView>;
 
@@ -1331,12 +1340,12 @@ export const ipcContract = {
       })
       .nullable(),
   },
-  /** Whether to show the first-run tour: not yet seen on this Mac. */
+  /** Whether tips still come by themselves: not all seen, and not stopped, on this Mac. */
   "tour:status": {
     request: z.object({}).strict(),
     response: z.object({ show: z.boolean() }),
   },
-  /** The tour ended, by Done or Skip: don't start it again by itself. */
+  /** Every tip was seen, or "No more tips": none comes by itself again. */
   "tour:done": {
     request: z.object({}).strict(),
     response: z.object({ ok: z.boolean() }),
@@ -1599,6 +1608,9 @@ export const ipcContract = {
           ]),
           at: z.string(),
           last: z.string().nullable(),
+          agent: AgentIdSchema,
+          by: z.string().nullable(),
+          messages: z.number(),
         }),
       ),
     }),
@@ -2234,7 +2246,6 @@ export const ipcEvents = {
       "forward",
       "tab-next",
       "tab-prev",
-      "tour",
       "updates",
       "print",
       "report-bug",
@@ -2280,6 +2291,8 @@ export const ipcEvents = {
   "app:update-state": UpdateState,
   /** A doc's previews changed, as when a thread's turn ended with edits. */
   "preview:changed": z.object({ path: z.string() }),
+  /** A new map's text while a chat's Write of it is still coming; null when the Write ends. */
+  "preview:draft": z.object({ path: z.string(), thread: z.string(), text: z.string().nullable() }),
   /** A doc's map marks changed outside the window, as when an agent set a status. */
   "map:marks-changed": z.object({ path: z.string() }),
   /**

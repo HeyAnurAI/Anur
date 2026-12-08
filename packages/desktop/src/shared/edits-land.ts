@@ -7,7 +7,8 @@ import type { SessionOption } from "./ipc-contract.ts";
  * default, which asks, and plan mode keep them as proposals. Options are
  * always the person's to pick, whatever the mode.
  */
-const LANDS = new Set(["auto", "acceptEdits", "bypassPermissions", "dontAsk"]);
+// OpenCode's "build" edits without asking, as its plan mode doesn't edit (2026-12-08).
+const LANDS = new Set(["auto", "acceptEdits", "bypassPermissions", "dontAsk", "build"]);
 
 export function editsLand(options: readonly SessionOption[] | undefined): boolean {
   const mode = options?.find((o) => o.choices.some((c) => c.value === "plan"));

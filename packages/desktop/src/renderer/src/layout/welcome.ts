@@ -37,3 +37,35 @@ export function welcomeDone(storage: Store | undefined): void {
     // Storage blocked: it wasn't showing.
   }
 }
+
+const FIRST_MAP = "anur.firstMap";
+
+/**
+ * Whether "Try an example" still shows under the first question: until this
+ * person's first map is made, and never for someone who used Anur before it.
+ */
+export function exampleWaits(storage: Store | undefined): boolean {
+  if (!storage) return false;
+  try {
+    const said = storage.getItem(FIRST_MAP);
+    if (said) return said === "waiting";
+    let used = false;
+    for (let i = 0; i < storage.length && !used; i++) {
+      const key = storage.key(i) ?? "";
+      used = USED.some((p) => key.startsWith(p)) && storage.getItem(key) !== "[]";
+    }
+    storage.setItem(FIRST_MAP, used ? "made" : "waiting");
+    return !used;
+  } catch {
+    return false;
+  }
+}
+
+/** They asked for a map or made one by hand: the example has done its work. */
+export function firstMapMade(storage: Store | undefined): void {
+  try {
+    storage?.setItem(FIRST_MAP, "made");
+  } catch {
+    // Storage blocked: it wasn't showing.
+  }
+}

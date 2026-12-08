@@ -5,6 +5,7 @@ import {
   actionOf,
   explorePrompt,
   findOption,
+  keptOf,
   optionsItem,
   viewOf,
   waitsOnOption,
@@ -256,5 +257,25 @@ describe("the Ask box's menus (32.5)", () => {
     const { choicesOf } = await import("./session.ts");
     const [model] = choicesOf({ mode: "default", model: null }, null);
     expect(model?.choices.map((c) => c.value)).toEqual(["default", "opus", "sonnet", "haiku"]);
+  });
+});
+
+describe("options shown while their call is written", () => {
+  it("keep each option's id and the picks made, an option the same by title", () => {
+    const early = {
+      ...optionsItem("t1", "Host", null, [{ title: "Fly", text: "On Fly.", why: "" }]),
+    };
+    const fly = early.options[0]?.id ?? "";
+    const picked = { ...early, added: [fly] };
+    const more = keptOf(picked, [
+      { title: "Fly", text: "On Fly." },
+      { title: "Render", text: "On Render." },
+    ]);
+    expect(more.options?.map((o) => o.id)[0]).toBe(fly);
+    expect(more.options?.[1]?.id).not.toBe(fly);
+    expect(more.added).toEqual([fly]);
+    // Rewritten under it, it's another option: a new id.
+    expect(keptOf(picked, [{ title: "Fly.io", text: "On Fly." }]).options?.[0]?.id).not.toBe(fly);
+    expect(keptOf(undefined, [{ title: "Fly", text: "x" }])).toEqual({});
   });
 });

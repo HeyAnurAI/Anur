@@ -4,7 +4,7 @@
  * check states what should hold, so a failure says what broke. Found in a QA
  * pass on 2026-11-20 (Anur PRs 338, 339); `known` marks one not fixed yet.
  */
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Session } from "./app.ts";
 
@@ -93,12 +93,17 @@ export const SCENARIOS: readonly Scenario[] = [
       await s.keys("/");
       const task = await names();
       await s.keys("Escape");
-      check("task-slash", task.join() === "Check,Execute", "/ on a task: Check and Execute", task);
+      check(
+        "task-slash",
+        task.join() === "Fact-check,Execute",
+        "/ on a task: Fact-check and Execute",
+        task,
+      );
       const taskMenu = await s.pickInMenu(".map-box", "Email Arjun", "");
       check(
         "task-menu",
-        taskMenu.slice(0, 2).join() === "Check,Execute" && !taskMenu.includes("Deeper"),
-        "Right-click on a task offers the same two, no Deeper",
+        taskMenu.slice(0, 2).join() === "Fact-check,Execute" && !taskMenu.includes("Go deeper"),
+        "Right-click on a task offers the same two, no Go deeper",
         taskMenu,
       );
       await s.win
@@ -480,9 +485,9 @@ export const SCENARIOS: readonly Scenario[] = [
         "No numbered steps on the map",
       );
       check(
-        "one-line",
-        /3 tasks on the map/.test(await s.think()),
-        "The chat names them in one line",
+        "no-line",
+        !/tasks on the map/.test(await s.think()),
+        "The chat doesn't repeat the tasks the map shows",
       );
       for (const name of tasks) {
         await s.win.evaluate((n) => {
@@ -624,13 +629,15 @@ export const SCENARIOS: readonly Scenario[] = [
       await s.select("Pricing");
       check(
         "pickers",
-        (await s.win.locator("aside.right-sidebar .think-option").count()) > 0,
+        (await s.win.locator("aside.right-sidebar .think-pickers .think-picks").count()) > 0,
         "A new thread offers its agent and options pickers",
       );
       check(
         "history",
-        (await s.win.locator("aside.right-sidebar .think-history").count()) > 0,
-        "The section's History shows under it",
+        (await s.win
+          .locator("aside.right-sidebar .think-about-line button", { hasText: /^History$/ })
+          .count()) > 0,
+        "The section's History is on its grey line",
       );
       await s.newThread("Risks");
       await s.ask("Reply with the single word: ok.");
@@ -648,4 +655,104 @@ export const SCENARIOS: readonly Scenario[] = [
       );
     },
   },
+  agentScenario("grok", "Grok", "your grep tool"),
+  agentScenario("copilot", "Copilot", "your search tool"),
+  agentScenario("opencode", "OpenCode", "your grep tool"),
+  agentScenario("claude-code", "Claude Code", "your search tool"),
 ];
+
+/**
+ * A thread on an agent other than the default: it switches on; its edit of the doc
+ * goes through its working copy and lands through Anur, with Undo; its own search
+ * tool from the folder is sent to rg; no turn is stopped by the thread check; and
+ * every turn ran on that agent, not the default.
+ */
+function agentScenario(id: string, name: string, searchTool: string): Scenario {
+  return {
+    name: id,
+    about: `A thread on ${name}: its edit lands through Anur with Undo, its search from the folder is sent to rg, no turn is stopped, and every turn ran on ${name}`,
+    async run(s, check) {
+      const set = (await s.win.evaluate(
+        (a) =>
+          (
+            window as unknown as { anur: { call(c: string, x: unknown): Promise<unknown> } }
+          ).anur.call("agents:set", { id: a, on: true }),
+        id,
+      )) as { agents: { id: string; on: boolean; ready: boolean }[]; error: string | null };
+      const row = set.agents.find((a) => a.id === id);
+      check(
+        `${id}-on`,
+        row?.on === true && row.ready,
+        `${name} switches on in Settings → Agents`,
+        set,
+      );
+      const started = Date.now();
+      const edit = await s.startWith(
+        "Risks",
+        `Add one risk under Risks in the plan: "${name} was here." Edit the file yourself with your edit tool.`,
+        [],
+        id,
+      );
+      const secs = Math.round((Date.now() - started) / 1000);
+      const after = await readFile(path.join(s.space, s.doc), "utf8");
+      const t = (await s.threads()).find((x) => x.id === edit);
+      const kinds = (t?.items ?? []).map((i) => i.kind);
+      check(
+        "edit-landed",
+        kinds.includes("auto-used") && after.includes(`${name} was here`),
+        `${name}'s edit goes through its working copy and lands through Anur, with Undo`,
+        {
+          kinds,
+          secs,
+          tools: (await s.replyOf(edit)).tools,
+          errors: (t?.items ?? []).filter((i) => i.kind === "error").map((i) => i.text),
+          previews: await s.win.evaluate(
+            (doc) =>
+              (
+                window as unknown as {
+                  anur: { call(c: string, x: unknown): Promise<unknown> };
+                  anurView?: { state: { doc: { toString(): string } } };
+                }
+              ).anur.call("preview:list", {
+                path: doc,
+                text:
+                  (
+                    window as unknown as { anurView?: { state: { doc: { toString(): string } } } }
+                  ).anurView?.state.doc.toString() ?? "",
+              }),
+            s.doc,
+          ),
+        },
+      );
+      const search = await s.startWith(
+        "Audience",
+        `Use ${searchTool} (not the shell) to search this whole folder for Splitwise, and tell me which files match.`,
+        [],
+        id,
+      );
+      const r = await s.replyOf(search);
+      check(
+        "search-to-rg",
+        /Launch Plan/i.test(r.text) && !/secret|other thread/i.test(r.text),
+        "Its search from the folder is refused and it finds the match with rg",
+        r,
+      );
+      const all = JSON.stringify(await s.threads());
+      const errors = all.match(/Anur's hook[^"]*|thread check[^"]*/g);
+      check("no-stops", !errors, "No turn was stopped by the thread check", errors);
+      const threads = (await s.threads()) as unknown as {
+        id: string;
+        turnAgents?: Record<string, string>;
+      }[];
+      const ran = threads
+        .filter((x) => x.id === edit || x.id === search)
+        .flatMap((x) => Object.values(x.turnAgents ?? {}));
+      check(
+        "ran-on-agent",
+        ran.length > 0 && ran.every((a) => a === id),
+        `Every turn ran on ${name}, not the default agent`,
+        ran,
+      );
+    },
+  };
+}

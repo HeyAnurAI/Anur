@@ -13,6 +13,8 @@ struct Shared {
   let agents: [[String: String]]
   let server: String
   let tools: [[String: Any]]
+  /// Claude Code's own tools a thinking chat gets, as on the Mac; empty in an older shared.json.
+  let thinkingTools: [String]
 
   var toolNames: [String] { tools.compactMap { $0["name"] as? String } }
   /// Claude Code's permission prompts come here (32.6): the page answers them.
@@ -33,7 +35,8 @@ struct Shared {
     else { throw HelperError("shared.json is damaged") }
     return Shared(
       subprotocol: subprotocol, defaultPort: defaultPort, protocolVersion: protocolVersion,
-      codeMs: codeMs, system: system, agent: agent, agents: agents, server: server, tools: tools)
+      codeMs: codeMs, system: system, agent: agent, agents: agents, server: server, tools: tools,
+      thinkingTools: j["thinkingTools"] as? [String] ?? [])
   }
 }
 

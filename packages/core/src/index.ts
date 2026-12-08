@@ -316,6 +316,7 @@ export {
   OfferedOption,
   OfferedOptions,
   OPTIONS_MAX,
+  optionsSoFar,
   readOptions,
   readThreadName,
   REPORT_RUN_DESCRIPTION,

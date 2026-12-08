@@ -21,7 +21,7 @@ import type { BoxStatus } from "./box-status.ts";
 import { checkState } from "./check-state.ts";
 import { checkFixes, sourceLabel, type CheckFix } from "./check-fixes.ts";
 import { taskService } from "../icons/services/index.tsx";
-import { changeSummary } from "./change-summary.ts";
+import { changedWords, changeSummary } from "./change-summary.ts";
 import { offsetsOf } from "./map-moves.ts";
 import { lineY } from "./map-lines.ts";
 import { sidesSeen, withNames } from "./map-sides.ts";
@@ -50,6 +50,8 @@ export type Box = {
   thread?: ThreadView;
   /** One of a check's fixes, waiting (31.9): the change it makes and its source. */
   fix?: CheckFix;
+  /** A proposed edit's change, drawn as a fix is: the words it replaces struck, then the new ones. */
+  change?: { was: string; now: string };
   /** An option a thread offered for this section, not picked yet. */
   option?: {
     id: string;
@@ -433,7 +435,7 @@ export function mapBoxes({
     // Each thread's option sets, one family per choice: a first set and the
     // narrower sets found exploring it. A choice still open shows its
     // options; a choice made folds the rest into a chip that opens again; a
-    // set of parts shows those not yet added.
+    // set of parts shows those not yet kept or dropped.
     for (const t of threads.filter((t) => samePath(t.path, s.path))) {
       const offers = t.items.flatMap((x) => (x.kind === "options" ? [x] : []));
       if (offers.length === 0) continue;
@@ -534,38 +536,10 @@ export function mapBoxes({
         if (f.several) {
           // Parts asked again, as a rethink, replace the earlier parts with the same name.
           if (latest.get(keyOf(f)) !== f) continue;
-          const skipped = f.options.filter(
-            (o) => f.skipped.includes(o.id) && !f.added.includes(o.id),
-          );
+          // Parts kept are in the doc; parts dropped are gone, back only with ⌘Z (map-delete.ts).
           for (const o of f.options)
-            if (!f.added.includes(o.id) && !skipped.includes(o))
+            if (!f.added.includes(o.id) && !f.skipped.includes(o.id))
               optionBox(o, tid, { several: true });
-          // Parts the person skipped: folded under one chip, still there to add.
-          if (skipped.length > 0) {
-            const fid = `k:${f.options[0]?.id ?? t.id}`;
-            const label = `${String(skipped.length)} skipped`;
-            const open = unfolded.has(fid);
-            nodes.push({ id: fid, parent: tid, ...boxSize(label, "") });
-            info.set(fid, {
-              id: fid,
-              kind: "option",
-              index: s.index,
-              thread: t,
-              fold: {
-                open,
-                count: skipped.length,
-                items: skipped.map((o) => ({
-                  title: o.title,
-                  why: o.why ?? null,
-                  note: foldNote("dropped", f.decided?.[o.id]),
-                })),
-              },
-              sub: open ? "Hide" : "Show",
-              heading: label,
-              parent: tid,
-            });
-            if (open) for (const o of skipped) optionBox(o, fid, { several: true, skipped: true });
-          }
           continue;
         }
         // Picked here, or in a thread exploring one of these options.
@@ -634,39 +608,12 @@ export function mapBoxes({
           shown.push(
             ...f.options.filter((o) => exploredIds.has(o.id)).map((o) => ({ o, under: null })),
           );
-        // Dropped while still open (31.1): folded under one chip, with their why, still there to keep.
+        // Dropped while still open: gone, back only with ⌘Z (map-delete.ts).
         const dropped = new Set(family.flatMap((x) => x.skipped));
         const open = shown.filter((x) => !dropped.has(x.o.id));
         const shownIds = new Set(open.map((x) => x.o.id));
         for (const { o, under } of open)
           optionBox(o, under && shownIds.has(under) ? `o:${under}` : tid);
-        const gone = shown.filter((x) => dropped.has(x.o.id)).map((x) => x.o);
-        if (gone.length > 0) {
-          const fid = `f:${f.options[0]?.id ?? t.id}`;
-          const label = `${String(gone.length)} not picked`;
-          const unfoldedNow = unfolded.has(fid);
-          nodes.push({ id: fid, parent: tid, ...boxSize(label, "") });
-          info.set(fid, {
-            id: fid,
-            kind: "option",
-            index: s.index,
-            thread: t,
-            fold: {
-              open: unfoldedNow,
-              count: gone.length,
-              items: gone.map((o) => ({
-                title: o.title,
-                why: o.why ?? null,
-                note: foldNote("dropped", family.find((x) => x.decided?.[o.id])?.decided?.[o.id]),
-              })),
-            },
-            sub: unfoldedNow ? "Hide" : "Show",
-            heading: label,
-            parent: tid,
-          });
-          if (unfoldedNow)
-            for (const o of gone) optionBox(o, fid, { notPicked: true, skipped: true });
-        }
       }
     }
     // An edit a thread proposed to this section: a dashed box until it's used or set aside.
@@ -676,10 +623,12 @@ export function mapBoxes({
       if (!part || !t) continue;
       const eid = `p:${p.thread}`;
       // The change itself ("£5 → £2.99"), not the section's opening words (17.2).
-      const firstLine = changeSummary(
-        plainText(withoutHeading(docText().slice(s.ownRange.from, s.ownRange.to), s.path.at(-1))),
-        plainText(withoutHeading(part.proposed, s.path.at(-1))),
+      const before = plainText(
+        withoutHeading(docText().slice(s.ownRange.from, s.ownRange.to), s.path.at(-1)),
       );
+      const after = plainText(withoutHeading(part.proposed, s.path.at(-1)));
+      const firstLine = changeSummary(before, after);
+      const change = changedWords(before, after);
       // Under its thread when the thread is on this section; else under the section it edits.
       const under = samePath(t.path, s.path) ? `t:${t.id}` : id;
       // A check's fix waits as one faint line per change, each kept or dropped (31.9).
@@ -702,11 +651,7 @@ export function mapBoxes({
         }
         continue;
       }
-      nodes.push({
-        id: `${eid}:${id}`,
-        parent: under,
-        ...boxSize("Proposed edit   Use", firstLine),
-      });
+      nodes.push({ id: `${eid}:${id}`, parent: under, ...boxSize(firstLine, "") });
       info.set(`${eid}:${id}`, {
         id: `${eid}:${id}`,
         kind: "edit",
@@ -719,6 +664,7 @@ export function mapBoxes({
         },
         heading: "Proposed edit",
         sub: firstLine,
+        change,
         parent: under,
       });
     }
@@ -870,6 +816,22 @@ export function mapBoxes({
       const i = info.get(n.id);
       // An option is text on a dashed line too: its reason shows on hover.
       // A check's fix is text on a dashed line too: the old words struck, then the new, then its source.
+      // A proposed edit too, as a check's fix is drawn (2026-12-08): it was a card with
+      // Use and Drop crowding its name, when options and fixes had become lines.
+      if (i?.kind === "edit" && !i.fix && i.change) {
+        i.textual = true;
+        const c = i.change;
+        return {
+          ...n,
+          w: Math.min(
+            FIX_MAX,
+            (c.was ? textWidth(c.was, 0) : 0) + (c.now ? textWidth(c.now, 0) : 0) ||
+              textWidth("No change", 0),
+          ),
+          h: TEXT_H,
+          line: TEXT_LINE,
+        };
+      }
       if (i?.kind === "edit" && i.fix) {
         i.textual = true;
         const f = i.fix;

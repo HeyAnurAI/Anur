@@ -3,7 +3,7 @@
  * Recent, and the welcome for someone with no agent.
  */
 import type { Session } from "./app.ts";
-import type { Check, Scenario } from "./scenarios.ts";
+import type { Scenario } from "./scenarios.ts";
 
 const NOTES = {
   "Research/Interviews.md":
@@ -67,46 +67,15 @@ const LINE = "aside.right-sidebar .think-offers-line";
 const COMPOSER = ".right-sidebar .think-composer";
 const SWITCH = '.segmented[aria-label="View"]';
 
-/** Each tip at the usual size, the smallest window and in dark. */
-async function tipEverywhere(s: Session, named: string | null, shot: string) {
-  const out = [];
-  await s.size(1440, 849);
+/**
+ * A tip as it stands, at the usual size. Not at other sizes too, as it was while tips
+ * stayed until Next: a click elsewhere (on Fit, to resize) now puts a tip away for good.
+ */
+async function tipShown(s: Session, named: string | null, shot: string) {
   await s.win.waitForTimeout(700);
-  out.push(await tipNow(s, named));
+  const t = await tipNow(s, named);
   await s.shot(shot);
-  await s.size(900, 600);
-  // As the person would in a window made small: Fit.
-  await s.click(".map button", /^Fit$/);
-  await s.win.mouse.move(450, 8);
-  await s.win.waitForTimeout(1200);
-  out.push(await tipNow(s, named));
-  await s.shot(`${shot}-small`);
-  await s.colours("dark");
-  out.push(await tipNow(s, named));
-  await s.shot(`${shot}-small-dark`);
-  await s.colours("light");
-  await s.size(1440, 849);
-  await s.win.waitForTimeout(700);
-  return out;
-}
-
-/** Settings → Show the tour, from the Page: the map comes back with a tip on it. */
-async function tourAgain(s: Session, check: Check) {
-  // Help's item needs the window in front, which an eval's needn't be.
-  await s.click('[aria-label="Settings"]', /^/);
-  await s.click(".settings-button", "Show the tour");
-  await s.win.waitForTimeout(1500);
-  const again = await tipNow(s, null);
-  await s.shot("tour-again");
-  check(
-    "tour-again",
-    !!again &&
-      ["Pick what fits", "Start from a box"].includes(again.title) &&
-      again.clear &&
-      again.inside,
-    "The tour shown again starts on the map, pointing at an option or a box",
-    again,
-  );
+  return [t];
 }
 
 export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
@@ -166,16 +135,15 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
       // The agent's own mode and model, pickable before the first question, as in a side chat.
       for (let i = 0; i < 30; i++) {
         const ready = await s.win.evaluate(
-          () => !!document.querySelector('.first-question-picks select[aria-label="Mode"]'),
+          () => !!document.querySelector(".first-question-picks .think-picks"),
         );
         if (ready) break;
         await s.win.waitForTimeout(1000);
       }
-      const picks = await s.win.evaluate(() =>
-        [...document.querySelectorAll<HTMLSelectElement>(".first-question-picks select")].map(
-          (x) => ({ menu: x.getAttribute("aria-label"), choices: x.options.length }),
-        ),
-      );
+      const picks = (await s.picks(".first-question-picks")).map((p) => ({
+        menu: p.menu,
+        choices: p.values.length,
+      }));
       check(
         "question-picks",
         picks.some((p) => p.menu === "Mode" && p.choices > 1) &&
@@ -214,9 +182,9 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
       );
 
       // A new map starts in Auto before anything is picked, and a pick is kept for the next one.
-      const modeSelect = s.win.locator('.first-question-picks select[aria-label="Mode"]');
-      const startsIn = await modeSelect.inputValue();
-      await modeSelect.selectOption("plan");
+      const startsIn =
+        (await s.picks(".first-question-picks")).find((p) => p.menu === "Mode")?.current ?? null;
+      await s.pick(".first-question-picks", "Mode", "plan");
       const keptMode = await s.win.evaluate(
         () =>
           (
@@ -226,7 +194,7 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
             >
           )["claude-code"]?.mode ?? null,
       );
-      await modeSelect.selectOption("auto");
+      await s.pick(".first-question-picks", "Mode", "auto");
       check(
         "question-mode-kept",
         startsIn === "auto" && keptMode === "plan",
@@ -307,16 +275,16 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
       );
       check(
         "renamed-in-place",
-        named.view === "map" && named.chat && named.options >= 2 && named.line,
-        "Named, it's still on the map, its options faint on it and its thread open beside it",
+        named.view === "map" && named.chat && named.options >= 2 && !named.line,
+        "Named, it's still on the map, its options faint on it (the chat doesn't repeat them) and its thread open beside it",
         named,
       );
 
-      const one = await tipEverywhere(s, PICK, "tip-1");
+      const one = await tipShown(s, PICK, "tip-1");
       check(
         "tip-pick",
         one.every((t) => good(t, "Pick what fits")),
-        "Pick what fits is on an option and clear of it: usual, smallest and dark",
+        "Pick what fits is on an option and clear of it",
         one,
       );
       // Keep on a faint option, as a person uses one now (31.1): hover it, press Keep.
@@ -335,7 +303,7 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
       await s.win.waitForTimeout(2500);
       await s.win.mouse.move(700, 8);
       await s.win.waitForTimeout(1500);
-      const two = await tipEverywhere(s, COMPOSER, "tip-2");
+      const two = await tipShown(s, COMPOSER, "tip-2");
       check(
         "tip-ask",
         two.every((t) => good(t, "Ask the next question here")),
@@ -356,23 +324,25 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
       const onMap = await said("aside.right-sidebar");
       check(
         "used-says-map",
-        !!kept &&
-          /on the map/.test(onMap.line) &&
-          onMap.ticked.some((t) => t.includes(kept)) &&
-          !/In the doc|its own section|under this section/.test(onMap.words),
-        "On the map, the thread's line ticks the kept option, in boxes rather than sections",
+        !!kept && !onMap.line && !/In the doc|its own section|under this section/.test(onMap.words),
+        "On the map, the thread doesn't repeat what the map shows, and speaks of boxes rather than sections",
         { kept, ...onMap },
       );
       const decided = await s.win.evaluate(
-        () => document.querySelectorAll(".think-follows, .think-finding.kept").length,
+        () =>
+          // A decision would be named on the box's grey line, or kept in the chat.
+          [...document.querySelectorAll(".think-about-line button")].filter((b) =>
+            /decision/.test(b.textContent),
+          ).length + document.querySelectorAll(".think-finding.kept").length,
       );
       check("pick-no-decision", decided === 0, "Using an option decides nothing", decided);
-      await s.click(".tour-next", "Next");
-      const three = await tipEverywhere(s, SWITCH, "tip-3");
+      await s.click(".tour-next", "Got it");
+      // Something was kept, so the page's tip is due next.
+      const three = await tipShown(s, SWITCH, "tip-3");
       check(
         "tip-files",
         three.every((t) => good(t, "Read it as a page")),
-        "Read it as a page is on Map and Page",
+        "Got it on one tip brings the next that is due: Read it as a page, on the switch",
         three,
       );
       await s.click('[role="radio"]', /^Page$/);
@@ -387,12 +357,19 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
         { kept, ticked: onPage.ticked, page },
       );
       const live = await s.win.evaluate(
-        () => !document.querySelector(".map") && !!document.querySelector(".tour-bubble"),
+        () => !document.querySelector(".map") && !document.querySelector(".tour-bubble"),
       );
-      check("tips-block-nothing", live, "What a tip points at still works under it", live);
-      await s.click(".tour-next", "Done");
-      check("tips-end", (await s.win.locator(".tour-bubble").count()) === 0, "Done ends the tips");
-      await tourAgain(s, check);
+      check(
+        "tips-block-nothing",
+        live,
+        "What a tip points at still works under it, and opening the page puts its tip away",
+        live,
+      );
+      check(
+        "tips-end",
+        (await s.win.locator(".tour-bubble").count()) === 0,
+        "With each tip seen or made needless, no tip is left",
+      );
       const recent = await s.menuBar(["File", "Open Recent"]);
       check(
         "open-recent",

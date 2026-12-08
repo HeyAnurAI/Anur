@@ -10,3 +10,5 @@ allowBuilds:
   electron-winstaller: false
   # Its install script only fetches GPU builds; the Mac library ships in the package.
   onnxruntime-node: false
+patchedDependencies:
+  "@agentclientprotocol/claude-agent-acp@0.112.0": patches/@agentclientprotocol__claude-agent-acp@0.112.0.patch

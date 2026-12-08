@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import type { AgentRow, AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts";
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
-import { type MapTemplate, sendable } from "../layout/first-question.ts";
+import { exampleAt, type MapTemplate, sendable } from "../layout/first-question.ts";
+import { exampleWaits, firstMapMade } from "../layout/welcome.ts";
 import { ALL_TEMPLATES } from "../layout/template-catalog.ts";
 import {
   type Notes,
@@ -20,7 +21,7 @@ import {
 } from "../layout/notes-file.ts";
 import {
   AgentPicker,
-  OptionPicker,
+  OptionsPicker,
   openAgents,
   pickBeforeSession,
   SignInCard,
@@ -74,8 +75,11 @@ export function FirstQuestion({
   teamTemplates = [],
   takesUploads = false,
 }: {
-  /** Map it myself: this tab becomes the empty map, ready for its name. */
-  onByHand: () => void;
+  /**
+   * Map it myself: this tab becomes the map, with no agent. Empty and ready for
+   * its name, or with a template picked, its boxes under the template's name.
+   */
+  onByHand: (template: MapTemplate | null) => void;
   /** Where this tab keeps what's typed and not sent. */
   draftKey: string;
   /** This person's first time: said then, and not on every tab after. */
@@ -106,6 +110,9 @@ export function FirstQuestion({
    * line there and holds while the box still starts with it.
    */
   const [chosen, setChosen] = useState<{ t: MapTemplate; over: boolean } | null>(null);
+  /** "Try an example" shows until this person's first map; each click gives the next example. */
+  const [tries] = useState(() => exampleWaits(window.localStorage));
+  const tried = useRef(0);
   const template =
     chosen && (chosen.over ? text.trim() !== "" : text.startsWith(chosen.t.begins))
       ? chosen.t
@@ -250,6 +257,7 @@ export function FirstQuestion({
     if (!canSend || !agent || busy) return;
     setBusy(true);
     setError(null);
+    firstMapMade(window.localStorage);
     saveDraft(window.localStorage, draftKey, "");
     void onAsk({ question, agent, options, template, notes, files: paths, uploads }).then(
       (problem) => {
@@ -261,9 +269,30 @@ export function FirstQuestion({
     );
   };
   const byHand = (
-    <button type="button" className="first-question-hand" onClick={onByHand}>
-      Map it myself
+    <button
+      type="button"
+      className="first-question-hand"
+      onClick={() => {
+        firstMapMade(window.localStorage);
+        onByHand(template);
+      }}
+    >
+      {template ? `Map it myself with ${template.label}` : "Map it myself"}
     </button>
+  );
+  /** With no agent to ask, a template starts the map at once, by hand. */
+  const byHandChips = (
+    <TemplateChips
+      builtIn={ALL_TEMPLATES}
+      team={teamTemplates}
+      chosen={null}
+      disabled={false}
+      moves={false}
+      onChoose={(t) => {
+        firstMapMade(window.localStorage);
+        onByHand(t);
+      }}
+    />
   );
   return (
     <div className="map first-question">
@@ -296,6 +325,7 @@ export function FirstQuestion({
               </button>
               {byHand}
             </div>
+            {byHandChips}
           </>
         ) : auth?.agent === "claude-code" && auth.auth.state === "unauthenticated" ? (
           <div className="first-question-actions">
@@ -308,6 +338,7 @@ export function FirstQuestion({
           <>
             <SignInCard e={auth} />
             <div className="first-question-actions">{byHand}</div>
+            {byHandChips}
           </>
         ) : (
           <>
@@ -462,18 +493,15 @@ export function FirstQuestion({
                   ) : (
                     <span>{AGENTS[agent].name}</span>
                   )}
-                  {options.map((o) => (
-                    <OptionPicker
-                      key={o.id}
-                      option={o}
-                      // One agent, so no agent menu: the model menu leads to the others.
-                      onMore={o.id === "model" && ready.length <= 1 ? openAgents : null}
-                      disabled={busy}
-                      onChange={(value) => {
-                        pickBeforeSession(agent, o.id, value, setOptions);
-                      }}
-                    />
-                  ))}
+                  <OptionsPicker
+                    options={options}
+                    // One agent, so no agent menu: this one leads to the others.
+                    onMore={ready.length <= 1 ? openAgents : null}
+                    disabled={busy}
+                    onChange={(id, value) => {
+                      pickBeforeSession(agent, id, value, setOptions);
+                    }}
+                  />
                 </span>
                 <button
                   type="button"
@@ -493,6 +521,21 @@ export function FirstQuestion({
               chosen={template?.id ?? null}
               typed={text}
               disabled={busy}
+              onExample={
+                tries
+                  ? () => {
+                      const e = exampleAt(tried.current++);
+                      if (!e) return;
+                      // A whole request on its template's opening line: ready to send, or to edit first.
+                      setChosen({ t: e.t, over: false });
+                      setText(e.text);
+                      requestAnimationFrame(() => {
+                        box.current?.focus();
+                        box.current?.setSelectionRange(e.text.length, e.text.length);
+                      });
+                    }
+                  : undefined
+              }
               onChoose={(t) => {
                 // Words of the person's own stay; only an empty box (or another
                 // template's opening line) takes this one's.

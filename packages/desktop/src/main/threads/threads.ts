@@ -1,3 +1,4 @@
+import { draftOver } from "../../agent/draft-write.ts";
 import { randomBytes } from "node:crypto";
 import { marksById, writeHeadingMarks } from "../folder/heading-marks.ts";
 import { peopleIn, personKey, setPerson } from "../folder/people.ts";
@@ -50,6 +51,7 @@ import {
   type KnownThreadLine,
   type SectionId,
   bulletBodyEdit,
+  optionsSoFar,
   readOptions,
   readRunReport,
   readThreadName,
@@ -68,6 +70,7 @@ import { searchSections, sectionHitsText } from "../folder/section-search.ts";
 import type { SessionOption, SessionSpec, ToMain } from "../../agent/protocol.ts";
 import {
   DEFAULT_AGENT,
+  autoOnly,
   TERMINAL_EDIT,
   UNSAVED_EDIT,
   runsThreads,
@@ -217,6 +220,8 @@ export type ThreadDeps = {
   emit: (event: EventPayload<"thread:event">) => void;
   /** A doc's previews changed, so the page shows them again. */
   previewsChanged: (rel: string) => void;
+  /** A new map's text while its Write is still coming, for its open page to show; null when it ends. */
+  draftChanged?: (rel: string, thread: string, text: string | null) => void;
   /** A doc's map marks changed here (an Execute set its box's status), so the map reads them again. */
   marksChanged?: (rel: string, people?: boolean) => void;
   /**
@@ -251,6 +256,11 @@ export type RecentThread = {
   at: string;
   /** The agent's last words, shortened. */
   last: string | null;
+  /** The agent it started on, for its mark on the row, as a box's own chats show it. */
+  agent: AgentId;
+  /** Who started it, when it wasn't this person, and how many messages it has: said beside its row. */
+  by: string | null;
+  messages: number;
 };
 
 type Live = {
@@ -279,8 +289,14 @@ type Live = {
   watching: { stop: () => void } | null;
   /** Each copy's text when last merged, so an unchanged one isn't merged again. */
   merged: Map<string, string>;
+  /** The Write whose text so far the page shows, and when it was last sent. */
+  drafting?: { toolUse: string; at: number };
+  /** Options calls still being written, by tool use: shown, never saved, till the call lands. */
+  offering?: Map<string, OptionsDraft>;
   /** Docs this thread made (15.6): each one's undo id, revised in place while it's as made. */
   created?: Map<string, string>;
+  /** New docs its shell wrote this turn, kept as made: linked from its section when the turn ends. */
+  shellMade?: Set<string>;
   /** Pages it made for sections removed while it ran, left out (30.43). */
   skipped?: Set<string>;
   /** The sections this thread's section links to in other docs, for its bundle (group 8). */
@@ -343,6 +359,8 @@ export class Threads {
   private readonly options = new Map<string, SessionOption[]>();
   /** Docs written straight to disk while a turn runs: the agent's own become proposals (3.11). */
   private readonly turnWatch: TurnWatch;
+  /** Each doc's text before a new map's draft showed on its page, while it shows. */
+  private readonly draftBase = new Map<string, string>();
   /** Each thread's token for Anur's MCP tools. */
   private readonly tokens = new Map<string, string>();
   /** An agent picked for a thread's next turn, until a session on it starts. */
@@ -369,6 +387,8 @@ export class Threads {
   /** The session opened ahead for the next thread, by its reserved ID. */
   private spare: { thread: string; agent: AgentId } | null = null;
   private spareOpening = false;
+  /** The agent the message box last showed, which the spare opens on; the default until then. */
+  private spareFor: AgentId | null = null;
   private closed = false;
   private readonly createdUndo = new Map<string, { rel: string; text: string }>();
   /** What each auto-used edit replaced, so its note's Undo can restore it while this app runs. */
@@ -385,13 +405,19 @@ export class Threads {
   /** The option each thread is exploring this turn: options offered now go within it. */
   private readonly exploring = new Map<string, string>();
 
+  /** Each thread's agent as its last session said it, for what must know it without its lines. */
+  private readonly ranOn = new Map<string, AgentId>();
+
   /** The agent a thread runs on: the one picked for it, else its last session's, else the default. */
   private agentOf(thread: string, lines: KnownThreadLine[]): AgentId {
     const picked = this.picked.get(thread);
     if (picked) return picked;
     for (let i = lines.length - 1; i >= 0; i--) {
       const a = agentOfLine(lines[i] as KnownThreadLine);
-      if (a) return a;
+      if (a) {
+        this.ranOn.set(thread, a);
+        return a;
+      }
     }
     return this.d.defaultAgent();
   }
@@ -401,6 +427,8 @@ export class Threads {
     this.picked.set(thread, agent);
     this.options.delete(thread);
     const live = this.live.get(thread);
+    // The last agent's context isn't this one's: its next turn's line must not carry it on.
+    if (live) live.context = null;
     if (live) this.later(this.refresh(live.rel, live.docText, thread));
   }
   readonly previews: PreviewStore;
@@ -427,7 +455,7 @@ export class Threads {
    */
   private async adopt(change: DocChange, thread: string): Promise<boolean> {
     const live = this.live.get(thread);
-    if (!live?.turn || change.before === null) return false;
+    if (!live?.turn) return false;
     // Only when this turn's own tool call names the file: a person editing in
     // Obsidian meanwhile is not the agent, and their edit is never undone.
     const name = path.basename(change.rel);
@@ -435,6 +463,7 @@ export class Threads {
       JSON.stringify(t.input ?? "").includes(name),
     );
     if (!named) return false;
+    if (change.before === null) return this.adoptNew(change.rel, change.after, thread, live);
     const full = path.join(this.d.folder, change.rel);
     const at = await this.d.locate(change.rel, change.before);
     if (!at) return false;
@@ -572,12 +601,13 @@ export class Threads {
 
   /** Every thread on the doc, each with its section's heading path in `text`. */
   /**
-   * One session kept open ahead, on the default agent, for the next thread:
+   * One session kept open ahead, on the agent the message box shows, for the next thread:
    * its first message then skips the session's start. Main reserves the
    * thread's ID now; the session holds nothing until a thread takes it.
    */
   private async ensureSpare(): Promise<void> {
-    const agent = this.d.defaultAgent();
+    const agent =
+      this.spareFor && runsThreads(this.spareFor) ? this.spareFor : this.d.defaultAgent();
     if (this.spare?.agent === agent || this.spareOpening || this.closed) return;
     if (!runsThreads(agent) || this.d.hub.status(agent).connected !== true) return;
     if (this.spare) this.d.hub.send({ type: "close", thread: this.spare.thread });
@@ -585,6 +615,8 @@ export class Threads {
     try {
       const thread = newThreadId();
       const spec = await this.spec(thread, agent, null);
+      // Its copies folder is there when the session opens, as it is for a thread's own session.
+      await mkdir(this.copiesOf(thread), { recursive: true });
       // The folder may have closed while the spec was written.
       if (this.isClosed()) return;
       this.d.hub.send({ type: "warm", spec });
@@ -594,12 +626,32 @@ export class Threads {
     }
   }
 
+  private endDraft(thread: string, live: Live): void {
+    delete live.drafting;
+    this.draftBase.delete(live.rel);
+    this.d.draftChanged?.(live.rel, thread, null);
+  }
+
+  /**
+   * A box to ask in is up, showing `agent` (the default when not said): the spare
+   * opens on it now, so the question skips the session's start.
+   */
+  warm(agent?: AgentId): void {
+    if (agent) this.spareFor = agent;
+    void this.d.hub
+      .connect(agent ?? this.spareFor ?? this.d.defaultAgent())
+      .then(() => this.ensureSpare())
+      .catch(() => undefined);
+  }
+
   private isClosed(): boolean {
     return this.closed;
   }
 
-  async list(rel: string, text: string): Promise<ThreadView[]> {
+  async list(rel: string, said: string): Promise<ThreadView[]> {
     void this.ensureSpare();
+    // While a new map's draft shows, the page's text is the draft: the doc is still as it was.
+    const text = this.draftBase.get(rel) ?? said;
     for (const live of this.live.values()) if (live.rel === rel) live.docText = text;
     const at = await this.d.locate(rel, text);
     if (!at) return [];
@@ -622,6 +674,7 @@ export class Threads {
    */
   async recent(limit = 60): Promise<RecentThread[]> {
     const out: RecentThread[] = [];
+    const who = await this.whoIs();
     const texts = new Map<string, Promise<Located | null>>();
     const locate = (rel: string) => {
       let at = texts.get(rel);
@@ -669,6 +722,14 @@ export class Threads {
             where,
             at: lines.reduce((m, l) => (l.at > m ? l.at : m), start.at),
             last: said?.kind === "message" ? said.text.replace(/\s+/g, " ").slice(0, 140) : null,
+            agent:
+              lines.flatMap((l) =>
+                l.kind === "turn" && l.event === "start" && l.agent && isAgentId(l.agent.name)
+                  ? [l.agent.name]
+                  : [],
+              )[0] ?? this.agentOf(thread, lines),
+            by: who(start.dev),
+            messages: lines.filter((l) => l.kind === "message").length,
           });
         }
       }
@@ -714,7 +775,8 @@ export class Threads {
   }
 
   private async view(at: Located, rel: string, text: string, thread: string) {
-    const lines = await this.linesOf(at.doc, thread);
+    const offering = new Set<KnownThreadLine>(this.live.get(thread)?.offering?.values() ?? []);
+    const lines = [...(await this.linesOf(at.doc, thread)), ...offering];
     const start = lines.find((l) => l.kind === "thread");
     if (!start) return null;
     const who = await this.whoIs();
@@ -871,6 +933,7 @@ export class Threads {
           within: l.within ?? null,
           heading: l.heading ?? null,
           several: l.several ?? false,
+          ...(offering.has(l) ? { drafting: true } : {}),
           // A set of parts: every one added. A choice: those added beside its pick.
           added: l.options
             .filter((o) => (l.several ? used.has(o.id) : used.get(o.id) === "also"))
@@ -946,7 +1009,7 @@ export class Threads {
             : [],
         ),
       ),
-      tokens: tokensOf(lines),
+      tokens: tokensOf(lines, this.agentOf(thread, lines)),
       purpose: start.purpose ?? null,
       explores: start.explores ?? null,
       ...(start.plans ? { plans: true } : {}),
@@ -1151,7 +1214,10 @@ export class Threads {
     live.pending = { message, docText: text };
     const agent = this.agentOf(thread, lines);
     live.window =
-      tokensOf(lines.filter((l): l is KnownThreadLine => "kind" in l))?.window ??
+      tokensOf(
+        lines.filter((l): l is KnownThreadLine => "kind" in l),
+        agent,
+      )?.window ??
       this.windows.get(agent) ??
       null;
     void this.runStatus(thread, doc, live.rel, text, "start");
@@ -1579,9 +1645,15 @@ export class Threads {
    * onto that doc as it is now, with the thread's preview, and becomes the
    * thread's new preview of it.
    */
-  private async mergeCopies(thread: string, live: Live, linked = false): Promise<void> {
+  private async mergeCopies(
+    thread: string,
+    live: Live,
+    linked = false,
+    /** Mid-turn: only the thread's own doc, so the map shows each edit as it's saved. */
+    ownOnly = false,
+  ): Promise<void> {
     const dir = this.copiesOf(thread);
-    const files = await listFiles(dir);
+    const files = ownOnly ? [live.rel] : await listFiles(dir);
     const madeBefore = new Set(live.created?.keys() ?? []);
     for (const rel of files) {
       const copy = await readFile(path.join(dir, rel), "utf8").catch(() => null);
@@ -1630,14 +1702,18 @@ export class Threads {
         continue;
       }
       const start = own ? (live.copyStart ?? decided) : decided;
-      if (copy === start || live.merged.get(rel) === copy) continue;
+      const last = live.merged.get(rel);
+      if (copy === start || last === copy) continue;
       live.merged.set(rel, copy);
       const at = await this.d.locate(rel, decided);
       if (!at) continue;
       const existing = await this.previews.read(at.doc, thread);
       const current = withPreview(decided, existing?.parts ?? [], Threads.byId(at));
       // Merged as git would: where the copy clashes with newer text, the newer wins (30.42).
-      const parts = partsFromCopy(decided, start, current, copy, Threads.spans(at));
+      // Its earlier edit this turn is in the doc already (edits land): what it wrote since
+      // goes onto that, or the two would clash where they overlap and the later one be lost.
+      const landed = last !== undefined && merge3(start, decided, last, "ours").text === decided;
+      const parts = partsFromCopy(decided, landed ? last : start, current, copy, Threads.spans(at));
       await this.previews.write(at.doc, thread, parts);
       this.d.previewsChanged(rel);
       // An edit to another doc shows on that doc's page; the thread says where.
@@ -1651,9 +1727,14 @@ export class Threads {
       // them itself, as the only writer of an open doc's file; here, the rest.
       if (this.editsLand(thread) && !this.d.isOpen?.(rel)) await this.applyToFile(rel, thread);
     }
+    if (ownOnly) return;
     // Notes made this turn are linked from the thread's section by Anur (33.8), as part of
     // its edit of the doc, which lands or waits by the mode as any edit does.
-    const madeNow = [...(live.created?.keys() ?? [])].filter((r) => !madeBefore.has(r));
+    const madeNow = [
+      ...[...(live.created?.keys() ?? [])].filter((r) => !madeBefore.has(r)),
+      ...(live.shellMade ?? []),
+    ];
+    delete live.shellMade;
     if (!linked && madeNow.length > 0 && (await this.linkNotes(thread, live, madeNow)))
       await this.mergeCopies(thread, live, true);
   }
@@ -1728,6 +1809,9 @@ export class Threads {
    */
   private editsLand(thread: string): boolean {
     if (thread === TERMINAL_EDIT) return true;
+    // An agent whose threads always run in its auto mode lands its edits as auto does.
+    if (autoOnly(this.picked.get(thread) ?? this.ranOn.get(thread) ?? this.d.defaultAgent()))
+      return true;
     return editsLand(
       this.options.get(thread) ??
         this.d.knownOptions?.(this.picked.get(thread) ?? this.d.defaultAgent()),
@@ -1795,6 +1879,7 @@ export class Threads {
           agent: m.agent,
         });
         // The session now says which agent the thread is on.
+        this.ranOn.set(thread, m.agent);
         this.picked.delete(thread);
         return;
       case "text":
@@ -1834,6 +1919,10 @@ export class Threads {
         });
         if ((m.status === "completed" || m.status === "failed") && !live.written.has(m.toolUse)) {
           live.written.add(m.toolUse);
+          // The Write is done or failed: the page goes back to the doc, and its edit lands as any does.
+          if (live.drafting?.toolUse === m.toolUse) this.endDraft(thread, live);
+          // An options call that failed: its cards go.
+          if (live.offering?.delete(m.toolUse)) await this.refresh(live.rel, live.docText, thread);
           // What it brought in from outside the bundle is an input (4.3).
           const captured =
             m.status === "completed"
@@ -1851,12 +1940,13 @@ export class Threads {
           const fields: Record<string, unknown> =
             typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
           const written = fields.file_path;
-          if (
+          const edited =
             m.status === "completed" &&
             typeof written === "string" &&
             /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(toolName ?? "")
-          )
-            (live.made ??= new Set()).add(path.resolve(this.d.folder, written));
+              ? path.resolve(this.d.folder, written)
+              : null;
+          if (edited) (live.made ??= new Set()).add(edited);
           // A file is kept as it is on disk: the agent's read tool numbers its lines.
           const content =
             captured?.source === "file"
@@ -1892,7 +1982,56 @@ export class Threads {
               trust: captured.trust,
               ...(captured.local ? { local: true } : {}),
             });
+          // An edit to its own doc shows on the map now, not when the turn ends: the shell
+          // can write it too (a heredoc), and an unchanged copy is skipped.
+          if (
+            edited === path.join(this.copiesOf(thread), live.rel) ||
+            (m.status === "completed" && toolName === "Bash")
+          )
+            await this.mergeCopies(thread, live, false, true).catch((e: unknown) => {
+              console.error("Anur couldn't show the thread's edit yet:", e);
+            });
         }
+        return;
+      }
+      case "draft": {
+        const own = path.resolve(m.path) === path.join(this.copiesOf(thread), live.rel);
+        if (!own || m.turn !== live.turn || !this.d.draftChanged || !this.editsLand(thread)) return;
+        // A new map only: the doc had its title, properties or a template's headings, nothing more.
+        const from = live.copyStart ?? "";
+        if (!isNewMap(from)) return;
+        if (live.drafting && Date.now() - live.drafting.at < 500) return;
+        const text = m.adds ? `${from}${m.text}` : draftOver(from, m.text);
+        if (text.trim() === from.trim()) return;
+        live.drafting = { toolUse: m.toolUse, at: Date.now() };
+        if (!this.draftBase.has(live.rel)) this.draftBase.set(live.rel, live.docText);
+        this.d.draftChanged(live.rel, thread, text);
+        return;
+      }
+      case "draft-call": {
+        if (m.tool !== "anur_offer_options" || m.turn !== live.turn) return;
+        const options = optionsSoFar(m.args.options).map(({ why, ...o }) => ({
+          ...o,
+          ...(why ? { why } : {}),
+        }));
+        if (options.length === 0) return;
+        const was = live.offering?.get(m.toolUse);
+        (live.offering ??= new Map()).set(m.toolUse, {
+          id: `draft${m.toolUse}`.slice(0, 64),
+          at: new Date().toISOString(),
+          dev: this.d.device,
+          seq: 0,
+          kind: "options",
+          turn: m.turn,
+          options: options.map((o, i) => ({
+            ...o,
+            id: was?.options[i]?.title === o.title ? was.options[i].id : optionId(),
+          })),
+          within: this.exploring.get(thread) ?? null,
+          heading: headingOf(m.args.heading),
+          several: true,
+        });
+        await this.refresh(live.rel, live.docText, thread);
         return;
       }
       case "permission": {
@@ -1914,6 +2053,8 @@ export class Threads {
         return;
       }
       case "turn-end":
+        if (live.drafting) this.endDraft(thread, live);
+        live.offering?.clear();
         await this.endTurn(thread, live, m.stopReason, m.usage);
         return;
       case "context": {
@@ -1980,6 +2121,8 @@ export class Threads {
         const start = (await this.linesOf(at.doc, p.thread)).find((l) => l.kind === "thread");
         return {
           thread: p.thread,
+          lands: p.thread !== UNSAVED_EDIT && this.editsLand(p.thread),
+          at: p.at,
           title:
             p.thread === UNSAVED_EDIT
               ? "Your unsaved edit"
@@ -2974,18 +3117,16 @@ export class Threads {
     const live = this.live.get(thread);
     if (!live?.turn) return { error: "Options can only be offered during a turn." };
     const raw = (args ?? {}) as { options?: unknown; heading?: unknown };
-    const heading =
-      typeof raw.heading === "string" && raw.heading.trim()
-        ? raw.heading
-            .trim()
-            .replace(/^#+\s*/, "")
-            .replace(/\s+/g, " ")
-            .slice(0, 80)
-        : null;
+    const heading = headingOf(raw.heading);
     const read = readOptions(raw.options);
     if ("error" in read) return read;
-    const options = read.map(({ why, ...o }) => ({
-      id: `o${randomBytes(5).toString("hex")}`,
+    // The cards shown while it was written keep their ids, so one kept early stays kept.
+    const drafted = [...(live.offering ?? [])].find(
+      ([, d]) => d.options[0]?.title === read[0]?.title,
+    );
+    if (drafted) live.offering?.delete(drafted[0]);
+    const options = read.map(({ why, ...o }, i) => ({
+      id: drafted?.[1].options[i]?.title === o.title ? drafted[1].options[i].id : optionId(),
       ...o,
       ...(why ? { why } : {}),
     }));
@@ -3694,6 +3835,29 @@ export class Threads {
     await this.append(live.doc, thread, { kind: "created", doc: rel, undo });
     this.d.filesChanged?.();
     return text;
+  }
+
+  /** A new doc the agent's shell wrote: kept as made, with Undo, as a written one is. */
+  private async adoptNew(
+    rel: string,
+    written: string,
+    thread: string,
+    live: Live,
+  ): Promise<boolean> {
+    if (live.created?.has(rel) || rel.split("/").some((p) => p.startsWith("."))) return false;
+    const by = await this.d.createdBy?.().catch(() => null);
+    const text = by ? withCreatedProperties(written, by) : written;
+    if (text !== written) {
+      this.ownWrite(rel, text);
+      await writeFileAtomic(path.join(this.d.folder, rel), text);
+    }
+    const undo = `c${randomBytes(6).toString("hex")}`;
+    this.createdUndo.set(undo, { rel, text });
+    (live.created ??= new Map()).set(rel, undo);
+    (live.shellMade ??= new Set()).add(rel);
+    await this.append(live.doc, thread, { kind: "created", doc: rel, undo });
+    this.d.filesChanged?.();
+    return true;
   }
 
   private async reviseCreated(undo: string, rel: string, text: string, live: Live): Promise<void> {
@@ -4540,4 +4704,25 @@ export class Threads {
     this.turnWatch.close();
     this.tokens.clear();
   }
+}
+
+/** A doc with nothing but properties and headings: a new map, or one from a template. */
+export function isNewMap(text: string): boolean {
+  const body = text.replace(/^---\n[\s\S]*?\n---\n/, "");
+  return body.split("\n").every((l) => l.trim() === "" || /^#{1,6}\s/.test(l));
+}
+
+type OptionsDraft = Extract<KnownThreadLine, { kind: "options" }>;
+
+const optionId = () => `o${randomBytes(5).toString("hex")}`;
+
+/** An options call's `heading`, as a subsection name; null without one. */
+function headingOf(raw: unknown): string | null {
+  return typeof raw === "string" && raw.trim()
+    ? raw
+        .trim()
+        .replace(/^#+\s*/, "")
+        .replace(/\s+/g, " ")
+        .slice(0, 80)
+    : null;
 }

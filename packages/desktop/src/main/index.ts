@@ -28,7 +28,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { FORMAT_VERSION, PreviewPart, docsBefore, readAnurLink } from "@anur/core";
-import { runsThreads, type AgentId } from "../shared/agents.ts";
+import { AGENTS, runsThreads, type AgentId } from "../shared/agents.ts";
 import { TEMPLATE_FOLDER, TEMPLATES_MAX } from "../shared/templates.ts";
 import type { SessionOption } from "../agent/protocol.ts";
 import {
@@ -81,7 +81,16 @@ import { listDocs } from "./folder/list-docs.ts";
 import { ClaudeSkill, claudeHome } from "./claude-skill/install.ts";
 import { terminalHandler, writeTerminalFile } from "./claude-skill/terminal.ts";
 import { threadsTools } from "./claude-skill/threads-tools.ts";
-import { type ClaudeLook, findClaude, findKiro, loginPath } from "../agent/find-claude.ts";
+import {
+  type ClaudeLook,
+  findClaude,
+  findCopilot,
+  findGrok,
+  findKiro,
+  findOpencode,
+  loginPath,
+} from "../agent/find-claude.ts";
+import { copilotDir } from "../agent/copilot-hook.ts";
 import { SKILL_FILES } from "./claude-skill/skill-files.ts";
 import {
   baseAsMarkdown,
@@ -186,8 +195,12 @@ import { MeaningProcess, meaningEntry } from "./meaning/client.ts";
 import type { FolderRead } from "./index-process/protocol.ts";
 import { loadRead, saveRead } from "./system-saved.ts";
 import { TaskHooks } from "./claude-plugin/task-hooks.ts";
+import { CopilotInstall } from "./agents/copilot-install.ts";
+import { OpencodeInstall } from "./agents/opencode-install.ts";
+import { GrokInstall } from "./agents/grok-install.ts";
+import type { Installs } from "./agents/installs.ts";
 import { KiroInstall } from "./agents/kiro-install.ts";
-import { agentRows } from "./agents/rows.ts";
+import { agentRowsKept } from "./agents/rows.ts";
 import { kiroDir } from "../agent/kiro-hook.ts";
 import { ReportWatch, listReports, readReport, writeReport } from "./task-reports.ts";
 import { codeRepos, looksLikeCode } from "./engineering-offer.ts";
@@ -206,7 +219,7 @@ import {
   type AgainstFound,
   type InScope,
 } from "@anur/system";
-import { AgentChoices } from "./threads/agent-choices.ts";
+import { AgentChoices, lone, replacesKnown } from "./threads/agent-choices.ts";
 import { AnurSocket } from "./threads/anur-socket.ts";
 import { Threads } from "./threads/threads.ts";
 
@@ -486,6 +499,8 @@ function rememberChoices(agent: AgentId, options: SessionOption[]) {
     probed.delete(agent);
     return;
   }
+  // A lone model from a session that opened early never replaces the list already known.
+  if (!replacesKnown(choices.get(agent), options)) return;
   void choices.set(agent, options);
   for (const win of windows.values()) send(win, "agent:options", { agent, options });
 }
@@ -510,6 +525,8 @@ void anurSocket.start().catch((e: unknown) => {
 let claudeSkill: ClaudeSkill | null = null;
 /** Anur in the person's Kiro: hook, skill and MCP server, while Kiro is switched on. */
 let kiroInstall: KiroInstall | null = null;
+/** Anur in each agent that runs threads, while it's switched on; set up once the app is ready. */
+let installs: Installs | null = null;
 /** The `anur` Claude Code plugin with the task hooks (group 21). */
 let taskHooks: TaskHooks | null = null;
 /** Whether the person turned down making Anur the opener for Markdown files. */
@@ -573,6 +590,76 @@ async function startClaudeSkill(): Promise<void> {
     node: process.execPath,
     cli: path.join(here, "system-cli.js"),
   });
+  const kiro = kiroInstall;
+  installs = {
+    "claude-code": {
+      // Not installed yet: nothing to put Anur into; the next launch after it is installed does.
+      add: async () => {
+        if (!claudeSkill || !taskHooks || !(await claudeSkill.status()).claude) return;
+        if (!(await claudeSkill.state()).added) await claudeSkill.add();
+        // The task hooks are a shell script Claude Code runs itself, and on Windows
+        // it has no shell they can count on, so they stay off there.
+        if (process.platform !== "win32" && !(await taskHooks.status()).added)
+          await taskHooks.add();
+      },
+      remove: async () => {
+        await claudeSkill?.remove();
+        await taskHooks?.remove();
+      },
+      check: async () => {
+        await installs?.["claude-code"].add();
+        return [];
+      },
+    },
+    kiro: {
+      add: () => kiro.add(),
+      remove: () => kiro.remove(),
+      check: async () => {
+        const fixed = await kiro.check();
+        void kiro.refreshMcp();
+        return fixed;
+      },
+    },
+    copilot: new CopilotInstall({
+      dir: copilotDir(app.getPath("userData")),
+      node: process.execPath,
+      hook: hookEntry(here),
+      copilot: async () => findCopilot(await loginPath()),
+      mcp: {
+        type: "stdio",
+        command: process.execPath,
+        args: [path.join(here, "mcp-server.js")],
+        env: { ELECTRON_RUN_AS_NODE: "1", ANUR_TERMINAL: terminalFile },
+      },
+      skillFiles: SKILL_FILES,
+      release: isRelease,
+    }),
+    opencode: new OpencodeInstall({
+      opencode: async () => findOpencode(await loginPath()),
+      mcp: {
+        type: "stdio",
+        command: process.execPath,
+        args: [path.join(here, "mcp-server.js")],
+        env: { ELECTRON_RUN_AS_NODE: "1", ANUR_TERMINAL: terminalFile },
+      },
+      skillFiles: SKILL_FILES,
+      release: isRelease,
+      warn: (m) => {
+        logLine("warn", "agents", m);
+      },
+    }),
+    grok: new GrokInstall({
+      grok: async () => findGrok(await loginPath()),
+      mcp: {
+        type: "stdio",
+        command: process.execPath,
+        args: [path.join(here, "mcp-server.js")],
+        env: { ELECTRON_RUN_AS_NODE: "1", ANUR_TERMINAL: terminalFile },
+      },
+      skillFiles: SKILL_FILES,
+      release: isRelease,
+    }),
+  };
   const token = anurSocket.issue(
     terminalHandler({
       front: () => {
@@ -632,16 +719,17 @@ async function startClaudeSkill(): Promise<void> {
   const repaired = await claudeSkill.check().catch(() => []);
   if (repaired.length > 0)
     console.log(`Anur brought its Claude Code skill up to date: ${repaired.join(", ")}.`);
-  // Claude Code switched on has Anur in it: /anur, its tools and the task hooks.
-  if (!isCheck && appSettings.get().agents.includes("claude-code"))
-    await syncAgent("claude-code", true).catch((e: unknown) => {
-      logLine("warn", "agents", `Claude Code: ${(e as Error).message}`);
-    });
-  if (!isCheck && appSettings.get().agents.includes("kiro")) {
-    const fixed = await kiroInstall.check().catch(() => []);
-    if (fixed.length > 0) logLine("info", "agents", `Kiro brought up to date: ${fixed.join(", ")}`);
-    void kiroInstall.refreshMcp();
-  }
+  // Every agent switched on has Anur in it, put back where it no longer matches.
+  if (!isCheck)
+    for (const id of appSettings.get().agents) {
+      if (!runsThreads(id)) continue;
+      const fixed = await installs[id].check().catch((e: unknown) => {
+        logLine("warn", "agents", `${AGENTS[id].name}: ${(e as Error).message}`);
+        return [];
+      });
+      if (fixed.length > 0)
+        logLine("info", "agents", `${AGENTS[id].name} brought up to date: ${fixed.join(", ")}`);
+    }
 }
 
 /** What the last look for Claude Code found: the log says it once per change. */
@@ -678,29 +766,18 @@ function noteClaude(look: ClaudeLook): void {
 /**
  * An agent switched on has Anur in it, and one switched off has none of it:
  * Claude Code gets the /anur skill, Anur's tools and the task hooks; Kiro
- * the skill, the tools and the guard that lets it run threads.
+ * the skill, the tools and the guard that lets it run threads; Grok the
+ * skill and the tools (`installs`).
  */
 async function syncAgent(id: AgentId, on: boolean): Promise<void> {
-  if (id === "kiro") {
-    await (on ? kiroInstall?.add() : kiroInstall?.remove());
-    return;
-  }
-  if (id !== "claude-code" || !claudeSkill || !taskHooks) return;
-  if (!on) {
-    await claudeSkill.remove();
-    await taskHooks.remove();
-    return;
-  }
-  // Not installed yet: nothing to put Anur into; the next launch after it is installed does.
-  if (!(await claudeSkill.status()).claude) return;
-  if (!(await claudeSkill.state()).added) await claudeSkill.add();
-  // The task hooks are a shell script Claude Code runs itself, and on Windows
-  // it has no shell they can count on, so they stay off there.
-  if (process.platform !== "win32" && !(await taskHooks.status()).added) await taskHooks.add();
+  if (!installs || !runsThreads(id)) return;
+  await (on ? installs[id].add() : installs[id].remove());
 }
 
 /** Agents whose choices were read this run, or are being read; once per run is enough. */
 const probed = new Set<AgentId>();
+/** When each was last asked, so a lone model known is asked about again, not at every call. */
+const probedAt = new Map<AgentId, number>();
 const probeFolder = () => {
   const dir = path.join(app.getPath("userData"), "agent", "empty");
   mkdirSync(dir, { recursive: true });
@@ -1058,6 +1135,12 @@ function threadsFor(folder: FolderState): Threads | null {
         for (const [id, win] of windows) {
           if (folders.current(id)?.path === folder.path)
             send(win, "preview:changed", { path: rel });
+        }
+      },
+      draftChanged: (rel, thread, text) => {
+        for (const [id, win] of windows) {
+          if (folders.current(id)?.path === folder.path)
+            send(win, "preview:draft", { path: rel, thread, text });
         }
       },
       statusToPage: (rel, section, status) => {
@@ -1596,11 +1679,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder) return { kind: "failed", reason: "No folder is open." };
     return readEmbeddedBase(folder, target, from);
   },
-  "agents:list": async () => ({ agents: await agentRows(appSettings.get().agents, noteClaude) }),
+  "agents:list": async () => ({
+    agents: await agentRowsKept(appSettings.get().agents, false, noteClaude),
+  }),
   "agents:set": async ({ id, on }) => {
     let error: string | null = null;
     const was = appSettings.get().agents;
-    const rows = await agentRows(was);
+    const rows = await agentRowsKept(was, true, noteClaude);
     if (on && !rows.find((r) => r.id === id)?.ready) error = "This agent can't run here yet.";
     else {
       try {
@@ -1619,7 +1704,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       }
     }
     for (const win of windows.values()) send(win, "agents:changed", {});
-    return { agents: await agentRows(appSettings.get().agents), error };
+    return { agents: await agentRowsKept(appSettings.get().agents, true, noteClaude), error };
   },
   "settings:get": async (_request, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -2557,7 +2642,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return {};
   },
   "agent:options": ({ agent }, { webContentsId }) => {
-    if (!probed.has(agent) && runsThreads(agent)) {
+    // Read once a launch; and again while only a lone model is known, as the "Auto" kept
+    // from a Kiro session that opened before its models were listed, at most every 20 s.
+    const stale =
+      lone(choices.get(agent)) &&
+      choices.get(agent).length > 0 &&
+      Date.now() - (probedAt.get(agent) ?? 0) > 20_000;
+    if ((!probed.has(agent) || stale) && runsThreads(agent)) {
+      probedAt.set(agent, Date.now());
       probed.add(agent);
       hub.send({
         type: "probe",
@@ -2567,6 +2659,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
         cwd: folders.current(webContentsId)?.path ?? probeFolder(),
       });
     }
+    const folder = folders.current(webContentsId);
+    if (folder && runsThreads(agent)) threadsFor(folder)?.warm(agent);
     return { options: choices.get(agent) };
   },
   "agent:options-with": async ({ agent, picks }, { webContentsId }) => {
@@ -3906,6 +4000,7 @@ app.on("will-quit", (event) => {
     anurSocket.close();
     await Promise.all([...threads.values()].map((t) => t.close()));
     await rm(pastedImages, { recursive: true, force: true });
+    await rm(pastedChats, { recursive: true, force: true });
     // Windows close before will-quit: their notes are written by now or soon (11.4).
     await Promise.all(quitNotes);
     await Promise.all(

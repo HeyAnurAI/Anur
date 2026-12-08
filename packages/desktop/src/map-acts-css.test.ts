@@ -1,11 +1,11 @@
 // 30.32: Use and Explore on a choice, Execute and Skip on a step, in a toolbar
 // on its edge. Showing it must never resize the box, or the map would shift
 // under the pointer as it moves.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { appCssText } from "./app-css-text.ts";
 
 describe("the toolbar on a box", () => {
-  const css = readFileSync(new URL("./renderer/src/app.css", import.meta.url), "utf8");
+  const css = appCssText();
   const rule = (sel: string) =>
     // The rule for exactly `sel`, at a line's start: not one that ends with it.
     new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(

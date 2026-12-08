@@ -9,6 +9,8 @@ enum TurnEvent {
   case message, text(String), step(id: String, title: String, status: String)
   /// The session's own choices as they stand, as the agent host reports them (34.5).
   case options([[String: Any]])
+  /// A call's input so far, for the calls the host streams: the page shows them as they come.
+  case draft(String, [String: Any])
 }
 enum TurnEnd { case done, stopped, noSession, error(String) }
 

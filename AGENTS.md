@@ -27,6 +27,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 - [`docs/what-anur-reads.md`](docs/what-anur-reads.md): every language, framework and file the engineering plugin reads, and what it doesn't yet; check it before calling a miss a bug.
 - Before changing what gets kept as a decision, read "What counts as a decision" in `docs/decisions.md`: a decision is what a person said should hold, or their correction of the agent; never a pick (the page holds it) or the agent's own assumption.
 - A PR that makes a decision or a pattern, or changes one, updates these files in the same PR.
+- A PR that renames, moves or removes anything a tip points at or names (a box, the message box, the Map · Page switch, an action's name) updates the tip in `packages/desktop/src/renderer/src/layout/tour.ts` in the same PR. `packages/desktop/src/tour-targets.test.ts` fails and names the tip when what it points at is gone from the code; `pnpm check:ui` plays the tips in the built app.
 
 ## Source of truth
 
@@ -53,6 +54,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 
 - `main` takes changes only through pull requests with CI passing. GitHub doesn't enforce it: the repo is private on the free plan, which has no branch rules, so a pull request can be merged at any moment. The pre-push hook stops a local push to `main`; the rest is on whoever merges.
 - Work on a branch, such as `task/1.4-section-tree`, open a PR, wait for CI (`gh pr checks <number> --watch`), and squash-merge it once every check is green (`gh pr merge <number> --squash`). Never merge while CI is running or red. Auto-merge can't be turned on: with no required check, GitHub refuses it. Never force-push.
+- CI runs on Duy's Mac mini (runner `duy-mac-mini-hianur`, one job at a time), not on GitHub's computers: HiAnur has no paid Actions minutes. A run stuck on "Waiting for a runner" means the mini is off or asleep.
 - Write the PR's description from `.github/pull_request_template.md` (`gh pr create --body-file`): `--body` skips the template, and CI fails a description without its three sections or a release note.
 - The pre-commit hook fixes and checks staged files with ESLint and Prettier, then type-checks the whole workspace.
 

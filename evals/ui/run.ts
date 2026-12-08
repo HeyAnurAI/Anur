@@ -18,7 +18,12 @@ import { tempDir } from "../temp.ts";
 type Rect = { left: number; top: number; right: number; bottom: number };
 interface Page {
   evaluate<R, A = unknown>(fn: (a: A) => R | Promise<R>, arg?: A): Promise<R>;
-  mouse: { move(x: number, y: number): Promise<void>; click(x: number, y: number): Promise<void> };
+  mouse: {
+    move(x: number, y: number, o?: { steps: number }): Promise<void>;
+    click(x: number, y: number): Promise<void>;
+    down(): Promise<void>;
+    up(): Promise<void>;
+  };
   keyboard: { press(key: string): Promise<void> };
   waitForTimeout(ms: number): Promise<void>;
 }
@@ -71,6 +76,8 @@ const app = await _electron.launch({
     ANUR_OPEN_FOLDER: space,
     ANUR_CHECK_OPEN_FILE: path.join(space, "Launch.md"),
     ANUR_SCREENSHOT: path.join(root, "exit.png"),
+    // Checks don't see the tour unless they ask; this one plays it first, then it is over.
+    ANUR_CHECK_TOUR: "1",
     ANUR_SCREENSHOT_PROBE: "new Promise((r) => setTimeout(r, 3600000))",
   },
 });
@@ -106,6 +113,81 @@ const away = async () => {
   await page.waitForTimeout(700);
 };
 
+// The tour: none of it at the start of a window, then each tip at its moment, pointing
+// at what it is about and never over it. Once per run: a tip seen doesn't come back.
+size = "tour";
+console.log("\ntour");
+{
+  const tip = () =>
+    page.evaluate(() => {
+      const b = document.querySelector<HTMLElement>(".tour-bubble");
+      const r = document.querySelector(".tour-ring");
+      if (!b || !r || b.style.visibility === "hidden") return null;
+      const rect = (e: Element) => {
+        const x = e.getBoundingClientRect();
+        return { left: x.left, top: x.top, right: x.right, bottom: x.bottom };
+      };
+      return { title: b.querySelector("h4")?.textContent ?? "", bubble: rect(b), ring: rect(r) };
+    });
+  const win = await page.evaluate(() => ({
+    left: 0,
+    top: 0,
+    right: window.innerWidth,
+    bottom: window.innerHeight,
+  }));
+  const good = (t: Awaited<ReturnType<typeof tip>>, title: RegExp) =>
+    !!t && title.test(t.title) && inside(t.bubble, win) && !overlaps(t.bubble, t.ring);
+  const gotIt = async () => {
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>(".tour-bubble .tour-next")?.click();
+    });
+    await page.waitForTimeout(700);
+  };
+  // The fixture's answers left ideas on the map, so the first moment has already come.
+  const first = await tip();
+  check(
+    "tip-pick",
+    good(first, /^Pick what fits/),
+    "Ideas on the map bring “Pick what fits”",
+    first,
+  );
+  await gotIt();
+  // An answer has ended here: the next question's tip.
+  const second = await tip();
+  check(
+    "tip-ask",
+    good(second, /^Ask the next question/),
+    "An answer ended brings “Ask the next question here”",
+    second,
+  );
+  await gotIt();
+  const none = await tip();
+  // A box picked brings the actions' tip, on that box; pressing / is what it teaches.
+  const box = (await drawn()).find((t) => t.kind === "box" && t.name === "Competitors");
+  if (box) {
+    await page.mouse.click(box.rect.left + 6, centre(box.rect).y);
+    await page.waitForTimeout(1200);
+    const third = await tip();
+    check(
+      "tip-actions",
+      none === null && good(third, /^Press \//) && !!third && overlaps(third.ring, box.rect),
+      "A box picked brings “Press / for what your agent can do here”, on that box",
+      { none, third },
+    );
+    await page.keyboard.press("/");
+    await page.waitForTimeout(700);
+    const gone = await tip();
+    await page.keyboard.press("Escape");
+    check(
+      "tip-done",
+      gone === null,
+      "Pressing / puts that tip away: it taught what was just done",
+      gone,
+    );
+  }
+  await away();
+}
+
 const SIZES: [number, number][] = [
   [1440, 900],
   [1100, 760],
@@ -131,10 +213,10 @@ for (const [w, h] of SIZES) {
     const c = centre(b.rect);
     await page.mouse.move(c.x, c.y);
     await page.waitForTimeout(900);
-    // This box's card, by its title: the one before may still be fading out.
+    // This box's card, by its label: the one before may still be fading out.
     const card = await page.evaluate((name) => {
       const e = [...document.querySelectorAll(".map-peek")].find((p) =>
-        p.textContent.trim().startsWith(name),
+        (p.getAttribute("aria-label") ?? "").startsWith(`${name}:`),
       );
       if (!e) return null;
       const r = e.getBoundingClientRect();
@@ -156,6 +238,131 @@ for (const [w, h] of SIZES) {
   console.log(
     `    (cards that had to cover a neighbour: ${String(Object.keys(covers).length)}, ${String(total)} things covered in all)`,
   );
+
+  // Dragging a card's corner makes it taller under the pointer, and the card stays:
+  // one that opened above its box used to grow upward, away from the pointer, and close.
+  const cardNow = () =>
+    page.evaluate(() => {
+      const c = document.querySelector(".map-peek");
+      const e = c?.querySelector(".map-peek-edit");
+      if (!c || !e) return null;
+      const r = c.getBoundingClientRect();
+      const t = e.getBoundingClientRect();
+      return {
+        top: r.top,
+        bottom: r.bottom,
+        grip: { x: t.right - 5, y: t.bottom - 5 },
+        more: e.scrollHeight > e.clientHeight + 1,
+      };
+    });
+  const dragged: Record<string, string> = {};
+  let tried = 0;
+  for (const b of things.filter((t) => t.kind === "box")) {
+    await away();
+    const c = centre(b.rect);
+    await page.mouse.move(c.x, c.y);
+    await page.waitForTimeout(900);
+    const was = await cardNow();
+    // A card with more text than it shows: the one a person drags taller.
+    if (!was?.more) continue;
+    tried++;
+    await page.mouse.move(was.grip.x, was.grip.y, { steps: 4 });
+    await page.mouse.down();
+    await page.mouse.move(was.grip.x, was.grip.y + 60, { steps: 12 });
+    await page.waitForTimeout(600);
+    const during = await cardNow();
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+    const after = await cardNow();
+    if (!during || !after) dragged[b.name] = "closed";
+    else if (Math.abs(after.top - was.top) > 1) dragged[b.name] = "moved";
+    else if (after.bottom - was.bottom < 40) dragged[b.name] = "no taller under the pointer";
+  }
+  check(
+    "card-corner",
+    tried > 0 && Object.keys(dragged).length === 0,
+    "A card's corner drags it taller where it is, and the card stays open",
+    tried > 0 ? dragged : "no card with more text than it shows",
+  );
+
+  // A picked box's panel: its name, one grey line, then its chats. What agents follow,
+  // the sources and its history stay behind their words until one is clicked.
+  const pricing = things.find((t) => t.kind === "box" && t.name === "Pricing");
+  if (pricing) {
+    await away();
+    await page.mouse.click(pricing.rect.left + 6, centre(pricing.rect).y);
+    await page.waitForTimeout(1500);
+    const panel = () =>
+      page.evaluate(() => {
+        const p = document.querySelector("aside.right-sidebar");
+        return {
+          words: [...(p?.querySelectorAll(".think-about-line button") ?? [])].map(
+            (b) => b.textContent,
+          ),
+          listed: p?.querySelectorAll(".think-about-open li, details.think-inputs li").length ?? 0,
+        };
+      });
+    const calm = await panel();
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>(".think-about-line button")?.click();
+    });
+    await page.waitForTimeout(500);
+    const opened = await panel();
+    await page.evaluate(() => {
+      document
+        .querySelector<HTMLElement>('.think-about-line button[aria-expanded="true"]')
+        ?.click();
+    });
+    await page.waitForTimeout(300);
+    check(
+      "panel-line",
+      calm.words.length > 0 && calm.listed === 0 && opened.listed > 0,
+      "A box's panel names what it has on one line, and lists it only when a word is clicked",
+      { calm, opened },
+    );
+  }
+
+  // A chat row's last reply opens beside the row, left of the panel: whole in the window,
+  // over none of the list's rows. It used to open under its row, over the rows below.
+  const title = things.find((t) => t.kind === "title");
+  if (title) {
+    await away();
+    const c = centre(title.rect);
+    await page.mouse.click(c.x, c.y);
+    await page.waitForTimeout(1500);
+    const rows = await page.evaluate(() =>
+      [...document.querySelectorAll("aside.right-sidebar .think-thread")].map((e) => {
+        const r = e.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      }),
+    );
+    const first = rows[0];
+    if (first && rows.length > 1) {
+      await page.mouse.move(first.left + 40, (first.top + first.bottom) / 2);
+      await page.waitForTimeout(800);
+      const card = await page.evaluate(() => {
+        const e = document.querySelector<HTMLElement>(
+          "aside.right-sidebar .think-thread:hover .think-thread-more",
+        );
+        if (!e || getComputedStyle(e).visibility !== "visible") return null;
+        const r = e.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      });
+      const win = await page.evaluate(() => ({
+        left: 0,
+        top: 0,
+        right: window.innerWidth,
+        bottom: window.innerHeight,
+      }));
+      check(
+        "reply-card",
+        !!card && inside(card, win) && !rows.some((r) => overlaps(card, r)),
+        "A chat row's reply opens beside it, whole in the window, over no row of the list",
+        { card, rows: rows.length },
+      );
+      await page.mouse.move(2, 2);
+    }
+  }
 
   // Keep · Drop on each faint line: whole, inside the map, over no other line.
   const bars: Record<string, string> = {};
@@ -208,15 +415,87 @@ for (const [w, h] of SIZES) {
     await page.keyboard.press("Escape");
   }
 
-  // A chat's header: its title has room, not squeezed beside the way back. With the
-  // panel's Style tab on and off, as the way back sits differently under the tabs.
-  for (const style of ["on", "off"]) {
+  // Style: a bar above Fit and Tidy while a box is picked, its choices opening above it,
+  // and Look beside Fit. Whole inside the map, over none of its tools; no box, no bar.
+  {
     await away();
-    await page.evaluate((v) => {
-      localStorage.setItem("anur.styleTab", v);
-      window.dispatchEvent(new CustomEvent("anur:style-tab"));
-    }, style);
+    const read = () =>
+      page.evaluate(() => {
+        const rect = (e: Element | null) => {
+          if (!e) return null;
+          const r = e.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        };
+        return {
+          bar: rect(document.querySelector(".map-style-bar")),
+          pop: rect(document.querySelector(".map-style-pop")),
+          items: [...document.querySelectorAll(".map-style-bar .map-tool")].map(
+            (e) => e.textContent,
+          ),
+          choices: document.querySelectorAll(".map-style-pop .style-choice").length,
+          parts: [...document.querySelectorAll(".map-style-pop h3")].map((h) => h.textContent),
+          chat: !!document.querySelector("aside.right-sidebar .think")?.checkVisibility(),
+          tools: rect(document.querySelector(".map > .map-tools:not(.map-history)")),
+          history: rect(document.querySelector(".map > .map-history")),
+        };
+      });
+    const press = async (q: string, n = 0) => {
+      await page.evaluate(
+        ([q, n]) => {
+          document.querySelectorAll<HTMLElement>(q)[n]?.click();
+        },
+        [q, n] as [string, number],
+      );
+      await page.waitForTimeout(400);
+    };
+    const clear = (r: Rect | null, o: Awaited<ReturnType<typeof read>>) =>
+      !!r &&
+      inside(r, map) &&
+      !!o.tools &&
+      !overlaps(r, o.tools) &&
+      (!o.history || !overlaps(r, o.history));
+    const none = await read();
+    const title = things.find((t) => t.kind === "title");
+    if (title) await page.mouse.click(centre(title.rect).x, centre(title.rect).y);
     await page.waitForTimeout(500);
+    const onTitle = await read();
+    const box = things.find((t) => t.kind === "box" && t.name === "Pricing");
+    if (box) await page.mouse.click(centre(box.rect).x, centre(box.rect).y);
+    await page.waitForTimeout(500);
+    const picked = await read();
+    await press(".map-style-bar .map-tool", 1);
+    const status = await read();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    const shut = await read();
+    await press(".map-look-button");
+    const look = await read();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    const lookShut = await read();
+    check(
+      "style-bar",
+      !none.bar &&
+        !onTitle.bar &&
+        clear(picked.bar, picked) &&
+        picked.items.slice(0, 4).join(" ") === "Person Status Priority Color" &&
+        !picked.pop &&
+        picked.chat &&
+        clear(status.pop, status) &&
+        status.choices === 5 &&
+        !!shut.bar &&
+        !shut.pop &&
+        clear(look.pop, look) &&
+        look.parts.join(" ") === "Canvas Drawn" &&
+        !lookShut.pop,
+      "Style is a bar above the map's tools while a box is picked, its choices and Look open whole above it, and Escape shuts them",
+      { none, onTitle, picked, status, shut, look, lookShut },
+    );
+  }
+
+  // A chat's header: its title has room, not squeezed beside the way back.
+  {
+    await away();
     // A chat, opened from the panel's list of the title's chats: on screen at any size.
     const title = things.find((t) => t.kind === "title");
     if (title) {
@@ -232,18 +511,33 @@ for (const [w, h] of SIZES) {
     });
     await page.waitForTimeout(1200);
     const head = await page.evaluate(() => {
-      const main = document.querySelector(".think-head-main");
+      const main = document.querySelector(".think-head .think-title");
       const think = document.querySelector(".think");
-      if (!main || !think) return null;
+      const row = document.querySelector(".think-head");
+      const menu = document.querySelector(".think-head .think-chat-menu");
+      if (!main || !think || !row) return null;
+      const t = main.getBoundingClientRect();
       return {
-        main: main.getBoundingClientRect().width,
+        main: t.width,
         think: think.getBoundingClientRect().width,
+        // What the header holds, less its own padding: one line is under 34px.
+        line:
+          row.getBoundingClientRect().height -
+          parseFloat(getComputedStyle(row).paddingTop) -
+          parseFloat(getComputedStyle(row).paddingBottom),
+        menuBeside: !!menu && menu.getBoundingClientRect().top < t.bottom,
       };
     });
     check(
-      `header-${style}`,
+      "header",
       !!head && head.main >= head.think * 0.5,
-      `A chat's title takes at least half the panel's width (Style tab ${style})`,
+      "A chat's title takes at least half the panel's width",
+      head,
+    );
+    check(
+      "header-line",
+      !!head && head.line < 34 && head.menuBeside,
+      "An open chat's header is one line: the way back, its name, its menu",
       head,
     );
     // Back to the box's chats, so the next opens afresh.
@@ -287,6 +581,36 @@ for (const [w, h] of SIZES) {
     "Kept tasks' lines take four different status colours",
     lines,
   );
+
+  // A colored line of text, picked, keeps the picked underline: not its color's thin one,
+  // which all but vanished on the picked highlight.
+  {
+    await away();
+    const line = () =>
+      page.evaluate(() => {
+        const e = document.querySelector(".map-box.textual.tinted:not([class*='status-'])");
+        if (!e) return null;
+        const r = e.getBoundingClientRect();
+        const s = getComputedStyle(e);
+        return {
+          x: r.left + 12,
+          y: (r.top + r.bottom) / 2,
+          width: s.borderBottomWidth,
+          color: s.borderBottomColor,
+        };
+      });
+    const rest = await line();
+    if (rest) await page.mouse.click(rest.x, rest.y);
+    await page.waitForTimeout(500);
+    const picked = await line();
+    check(
+      "picked-color",
+      !!rest && !!picked && picked.width === "2px" && picked.color !== rest.color,
+      "A colored line of text, picked, keeps the picked underline",
+      { rest, picked },
+    );
+    await away();
+  }
 }
 
 await app.close();

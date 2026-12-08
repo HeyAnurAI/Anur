@@ -223,6 +223,8 @@ export function Page({
     };
     const threadsOn = markdownDoc && editable;
 
+    /** A chat's new map showing as it's written, and the text to go back to when it ends. */
+    let drafting: { thread: string; base: string } | null = null;
     /** The doc's previews from its threads, shown in place (3.8). */
     const loadPreviews = () => {
       if (!threadsOn) return;
@@ -480,9 +482,24 @@ export function Page({
       const at = partOf(e);
       if (at) void applyPreviewPart(at.thread, at.part);
     };
+    /** A proposal set aside, all of it or one fix: in the page's history, so ⌘Z brings it back. */
+    const setAside = (thread: string, key: string, leave: PreviewPart | null) => {
+      const before = editor.state.field(previewState).previews.find((p) => p.thread === thread);
+      const after = withPart(thread, key, leave);
+      editor.dispatch({
+        effects: chatDid({
+          type: "preview",
+          thread,
+          path: doc.path,
+          before: before?.parts ?? [],
+          after,
+        }),
+      });
+      void savePreview(thread, after);
+    };
     const onDropPreview = (e: Event) => {
       const at = partOf(e);
-      if (at) void savePreview(at.thread, withPart(at.thread, sectionKey(at.part.path), null));
+      if (at) setAside(at.thread, sectionKey(at.part.path), null);
     };
     /** One of a check's fixes kept on the map (31.9): that change used, the others still waiting. */
     const fixOf = (e: Event) => {
@@ -501,7 +518,7 @@ export function Page({
     };
     const onDropHunk = (e: Event) => {
       const at = fixOf(e);
-      if (at) void savePreview(at.thread, withPart(at.thread, sectionKey(at.part.path), at.rest));
+      if (at) setAside(at.thread, sectionKey(at.part.path), at.rest);
     };
     // Restore from History (5.3): one version back into its section only, as one change ⌘Z undoes.
     const onRestore = (e: Event) => {
@@ -588,6 +605,25 @@ export function Page({
     const offPreviews = anur.on("preview:changed", ({ path }) => {
       if (path === doc.path) loadPreviews();
     });
+    // A new map shows as its chat writes it: off the undo stack and never saved, the page
+    // held while it shows; when the Write ends the doc goes back, and the edit lands as any does.
+    const offDraft = anur.on("preview:draft", ({ path, thread, text }) => {
+      if (path !== doc.path || closed || !editable) return;
+      if (text === null && drafting?.thread !== thread) return;
+      if (text !== null && drafting && drafting.thread !== thread) return;
+      const now = editor.state.doc.toString();
+      const base = drafting?.base ?? now;
+      drafting ??= { thread, base };
+      const to = text ?? base;
+      const span = diffSpan(now, to);
+      if (span)
+        editor.dispatch({
+          changes: span,
+          annotations: Transaction.addToHistory.of(false),
+          userEvent: "outside.draft",
+        });
+      if (text === null) drafting = null;
+    });
     // A Revert from a thread (3.11): the page writes it, so ⌘Z takes it back.
     const offReplace = anur.on("doc:replace", ({ path, text }) => {
       if (path !== doc.path || closed) return;
@@ -653,6 +689,10 @@ export function Page({
         extensions: [
           EditorState.readOnly.of(!editable),
           editorFilter,
+          // While a chat writes a new map, only its text changes the page.
+          EditorState.changeFilter.of(
+            (tr) => !drafting || !tr.docChanged || tr.isUserEvent("outside.draft"),
+          ),
           EditorView.lineWrapping,
           docHistory(),
           ...(markdownDoc
@@ -702,7 +742,7 @@ export function Page({
             if (u.selectionSet || u.docChanged) onCursorRef.current?.(u.state.selection.main.head);
             if (!u.docChanged) return;
             topLine = topLine?.map(u.changes) ?? null;
-            saver?.changed();
+            if (!u.transactions.every((t) => t.isUserEvent("outside.draft"))) saver?.changed();
             // The outline follows the text, a moment after typing; at once
             // after an edit from the map or a used option, which wait to show the new box.
             const fromMap = u.transactions.some(
@@ -727,7 +767,7 @@ export function Page({
     if (editable) {
       saver = new Autosaver(doc.hash, {
         save: (text, base) => anur.call("doc:save", { path: doc.path, text, base }),
-        text: () => editor.state.doc.toString(),
+        text: () => drafting?.base ?? editor.state.doc.toString(),
         composing: () => editor.composing,
         onStatus: onSaveStatus,
         onConflict: () => {
@@ -967,6 +1007,7 @@ export function Page({
       window.removeEventListener("anur:drop-hunk", onDropHunk);
       window.removeEventListener("anur:chat-step", onChatStep);
       offPreviews();
+      offDraft();
       offReplace();
       offRelink();
       offOutside();

@@ -1,0 +1,2352 @@
+/* The map: boxes, lines, options, the toolbar and keys, hover cards, runs and actions, links. The hand-drawn rules here are ones later map rules must still beat; the rest are in map-hand.css. */
+
+.drop-end {
+  position: relative;
+  flex: none;
+  height: 18px;
+  left: 0;
+  top: 0;
+}
+
+/* The task tab (21.3): the change report first, three lines before "more". */
+.task-view {
+  height: 100%;
+  overflow: auto;
+  padding: 32px 48px;
+  font-family: var(--font-ui);
+  color: var(--ink);
+}
+
+.task-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.task-meta {
+  margin: 4px 0 20px;
+  color: var(--graphite);
+  font-size: 13px;
+}
+
+.task-foot {
+  margin-top: 28px;
+  font-size: 13px;
+}
+
+.map {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  outline: none;
+  /*
+   * Warm paper with dots that are part of the map: they move as it is panned
+   * and grow as it is zoomed (the view sets --map-zoom and where they start),
+   * so the surface is felt to move, as on Living Map.
+   */
+  --dot-gap: calc(20px * var(--map-zoom, 1));
+  background-color: var(--canvas);
+  background-image: radial-gradient(
+    circle,
+    var(--canvas-dot) calc(1px * var(--map-zoom, 1)),
+    transparent calc(1.3px * var(--map-zoom, 1))
+  );
+  background-size: var(--dot-gap) var(--dot-gap);
+  touch-action: none;
+  user-select: none;
+}
+
+/* Settings → Appearance → Map background: None leaves plain paper behind both maps. */
+:root[data-map-background="none"] .map {
+  background-image: none;
+}
+
+/* The selection box dragged out on empty map: the sections it touches are picked together. */
+.map-marquee {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--blue);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  pointer-events: none;
+  z-index: var(--z-map-moving);
+}
+
+/* On the copy that follows the pointer: how many sections move together. */
+.map-carried-count {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: var(--blue);
+  color: var(--sheet);
+  font: 600 11px/18px var(--font-ui);
+  text-align: center;
+}
+
+.map-world {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+.map-edges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.map-edge {
+  fill: none;
+  stroke: var(--map-line);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+
+/* From the box a dragged section would go under to where it would land. */
+.map-edge.joining {
+  stroke: var(--blue);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.map-edge.thread {
+  stroke: var(--slate);
+  stroke-opacity: 0.7;
+  stroke-dasharray: 5 5;
+}
+
+.map-box {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 14px 20px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  cursor: pointer;
+  box-shadow: 0 1px 2px var(--shadow);
+}
+
+.map-box:hover {
+  border-color: var(--slate);
+}
+
+.map-box.title {
+  border-width: 2px;
+  border-color: var(--ink);
+}
+
+.map-box.title .map-box-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* The one picked box: clear at a glance, as Miro and Whimsical draw a selection. */
+.map-box.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-wash) 45%, var(--sheet));
+  box-shadow:
+    0 0 0 3px var(--accent-wash),
+    0 6px 18px var(--shadow);
+}
+
+/* Selection is drawn above; a clicked box never keeps the focus ring. */
+.map-box:focus,
+.map-box:focus-visible {
+  outline: none;
+}
+
+/* The box a dragged section would go under: a thin ring, as XMind marks it. */
+.map-box.drop-into {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* Cut with ⌘X, until ⌘V puts it somewhere. */
+.map-box.cut {
+  opacity: 0.45;
+  border-style: dashed;
+}
+
+.map-box.dragging {
+  cursor: grabbing;
+  box-shadow: 0 6px 18px var(--shadow);
+  z-index: var(--z-map-moving);
+}
+
+/* Where a dragged section would land: a quiet dashed place its size, or a thin slot. */
+.map-landing {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--blue);
+  border-radius: 8px;
+  background: var(--blue-wash);
+  pointer-events: none;
+  z-index: var(--z-map-under);
+}
+
+.map-landing.slot {
+  border-style: solid;
+  border-radius: 4px;
+}
+
+/* A section being dragged stays where it is, faded with all under it, until let go. */
+.map-box.drag-source {
+  opacity: 0.35;
+}
+
+/* Its copy, following the pointer; out of the way once the green marker shows where it lands. */
+.map-box.carried {
+  box-shadow: 0 6px 18px var(--shadow);
+  opacity: 0.9;
+  cursor: grabbing;
+  pointer-events: none;
+  z-index: var(--z-map-carried);
+}
+
+/* Over a landing, the copy steps back so the place shows. */
+.map-box.carried.landing {
+  opacity: 0.5;
+}
+
+/* The dragged branch's lines, above the other boxes until it's dropped. */
+.map-edges.lifted {
+  z-index: var(--z-map-under);
+}
+
+.map-box-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.map-box-name {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.map-box-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--graphite);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.map-count {
+  flex: none;
+  font-size: 11px;
+  color: var(--graphite);
+}
+
+.map-thread {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 16px;
+  border: 1px dashed var(--slate);
+  border-radius: 18px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: italic 14px var(--font-doc);
+  cursor: pointer;
+}
+
+.map-thread .thread-tag {
+  font-style: normal;
+  font-family: var(--font-ui);
+}
+
+.map-thread:hover {
+  color: var(--ink);
+  border-style: solid;
+}
+
+.map-thread.busy {
+  border-color: var(--accent);
+}
+
+.map-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+/* Typed in where the name sits: the box's own blue edge says it's being renamed. */
+.map-rename {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  outline: none;
+}
+
+/* A box's name being typed: the field is as wide as the name, and the box grows with it, over its neighbours. */
+.map-box .map-rename {
+  flex: 1 0 auto;
+  min-width: 2ch;
+  max-width: 560px;
+  field-sizing: content;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* The name looks the same while it's typed as after. */
+.map-box.title .map-rename {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.map .map-box.textual .map-rename {
+  font-weight: 500;
+}
+
+.map-box.renaming {
+  z-index: var(--z-map-moving);
+}
+
+/* A box's line being typed: the field is as wide as the line, and the wrapper only
+   carries the tint over it. */
+.map-box .map-rename-line {
+  position: relative;
+  display: inline-flex;
+  flex: 1 0 auto;
+  min-width: 0;
+}
+
+/* A command typed in a box's line stays where it is typed. The line is drawn again
+   over the field, letter for letter, with the command tinted and a note after it
+   quieter; the field under it keeps the caret and shows no text of its own. */
+.map-box .map-rename-tint {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.map .map-box.textual .map-rename-tint {
+  font-weight: 500;
+}
+
+.map-rename-tint .run {
+  border-radius: 4px;
+  background: var(--blue-wash);
+  box-shadow: 0 0 0 2px var(--blue-wash);
+  color: var(--blue);
+}
+
+.map-rename-tint .note {
+  color: var(--slate);
+}
+
+.map-box .map-rename-line.has-run .map-rename {
+  color: transparent;
+  caret-color: var(--ink);
+}
+
+/* "/" typed in a box's name: the commands, under the box, the first one picked by Enter or Tab. */
+.map-run-offer {
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: 320px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 10px 28px var(--shadow);
+  cursor: default;
+}
+
+/* Every / list says how to leave it, in its top-right corner. */
+.map-run-offer::before {
+  align-self: flex-end;
+  padding: 0 6px 2px;
+  color: var(--graphite);
+  font: 11px/16px var(--font-ui);
+  content: "esc to cancel";
+}
+
+.map-run-offer-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: 600 13px/1.4 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.map-run-offer-item.on,
+.map-run-offer-item:hover {
+  background: var(--hover);
+}
+
+/*
+ * Where every pop-up on the map opens, by one rule (layout/map-popover.ts):
+ * beside a thing with nothing past it, else above; flipped near the window's edge.
+ */
+.map .map-pop {
+  position: absolute;
+  z-index: var(--z-map-controls);
+  margin: 0;
+}
+
+.map .map-pop.beside {
+  top: 50%;
+  right: auto;
+  bottom: auto;
+  left: calc(100% + var(--pop-gap, 10px));
+  transform: translate(var(--pop-shift, 0), -50%);
+}
+
+.map .map-pop.beside.left {
+  right: calc(100% + var(--pop-gap, 10px));
+  left: auto;
+}
+
+.map .map-pop.beside.low {
+  top: auto;
+  bottom: 0;
+  transform: translateX(var(--pop-shift, 0));
+}
+
+.map .map-pop.above,
+.map .map-pop.below {
+  right: auto;
+  left: 0;
+  /* Slid in sideways, as a bar beside a thing is, to stay inside the map. */
+  transform: translateX(var(--pop-shift, 0));
+}
+
+.map .map-pop.above {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.map .map-pop.below {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+
+.map .map-pop.above.left,
+.map .map-pop.below.left {
+  right: 0;
+  left: auto;
+}
+
+/* The gap between a thing and its pop-up stays hovered, so the pop-up can be reached. */
+.map .map-pop::after {
+  position: absolute;
+  content: "";
+}
+
+.map .map-pop.beside::after {
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  width: calc(var(--pop-gap, 10px) + 2px);
+}
+
+.map .map-pop.beside.left::after {
+  right: auto;
+  left: 100%;
+}
+
+.map .map-pop.above::after {
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 8px;
+}
+
+.map .map-pop.below::after {
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 8px;
+}
+
+/* A choice whose list is open sits over its neighbours, and its Keep · Drop gives way. */
+.map-option.menu-open {
+  z-index: var(--z-map-controls);
+}
+
+.map .map-option.menu-open > .map-acts {
+  display: none;
+}
+
+/* What's typed after the slash, at the list's head, as the command it narrows to. */
+.map-run-offer-typed {
+  padding: 2px 10px 4px;
+  color: var(--graphite);
+  font: 12px var(--font-mono);
+}
+
+.map-run-offer-detail {
+  color: var(--graphite);
+  font-weight: 400;
+  font-size: 12px;
+}
+
+/* A command's note (31.20): the hint on the highlighted one, and the field ⇥ opens. */
+.map-run-offer-item:has(.map-run-offer-key) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 10px;
+}
+
+.map-run-offer-key {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  align-self: center;
+  color: var(--graphite);
+  font: 400 11px var(--font-ui);
+  white-space: nowrap;
+}
+
+.map-run-note {
+  width: 260px;
+}
+
+.map-run-note::before {
+  content: "esc to go back";
+}
+
+.map-run-note-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 8px 2px;
+  color: var(--ink);
+  font: 600 13px var(--font-ui);
+}
+
+.map-run-note-head span {
+  overflow: hidden;
+  color: var(--graphite);
+  font-weight: 400;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-run-note-field {
+  margin: 4px;
+  padding: 7px 9px;
+  border: 1px solid var(--ink);
+  border-radius: 7px;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-wash);
+  background: var(--sheet);
+  color: var(--ink);
+  font: 13px/1.4 var(--font-ui);
+  resize: none;
+}
+
+.map-run-note-field::placeholder {
+  color: var(--graphite);
+}
+
+.map-run-note-foot {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 8px 4px;
+  color: var(--graphite);
+  font: 11px var(--font-ui);
+}
+
+.map-add {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 200px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 14px var(--font-ui);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+  outline: none;
+}
+
+.map-legend {
+  left: 12px;
+}
+
+.map-legend.map-hint {
+  color: var(--slate);
+}
+
+.map-history .map-tool {
+  display: grid;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  place-items: center;
+}
+
+.map-legend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.map-key {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.map-key.section {
+  border: 1px solid var(--slate);
+  background: var(--sheet);
+}
+
+.map-key.thread {
+  border: 1px dashed var(--slate);
+  border-radius: 6px;
+}
+
+.map-key.preview {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+.map-handle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--accent);
+  /* Centred on its point by its own size, whatever that is. */
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--sheet);
+  cursor: crosshair;
+  opacity: 0;
+}
+
+/* Each dot centred on the middle of the box's border, whatever its width (--bw). */
+.map-handle.left {
+  left: calc(var(--bw, 1px) / -2 - var(--ring, 0px));
+  top: 50%;
+}
+
+.map-handle.right {
+  left: calc(100% + var(--bw, 1px) / 2 + var(--ring, 0px));
+  top: 50%;
+}
+
+.map-handle.top {
+  left: 50%;
+  top: calc(var(--bw, 1px) / -2 - var(--ring, 0px));
+}
+
+.map-handle.bottom {
+  left: 50%;
+  top: calc(100% + var(--bw, 1px) / 2 + var(--ring, 0px));
+}
+
+.map-box:hover .map-handle,
+.map-box.selected .map-handle {
+  opacity: 1;
+}
+
+.map-handle:hover {
+  background: var(--accent);
+}
+
+/* The map's keys, each with what it does, at the top left (⋯ → Show Shortcuts turns it off). */
+.map-keys {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: var(--z-map-hover);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  font: 12px var(--font-ui);
+  color: var(--graphite);
+  cursor: default;
+}
+
+.map-keys > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.map-keys kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--hover);
+  color: var(--ink);
+  font:
+    11px ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+}
+
+/* What a key just did to the doc. */
+.map-note {
+  position: absolute;
+  bottom: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--sheet);
+  font: 12.5px var(--font-ui);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.map-peek {
+  position: absolute;
+  z-index: var(--z-map-card);
+  width: 340px;
+  max-height: 420px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+  color: var(--ink);
+  font: 13px/1.5 var(--font-ui);
+  cursor: auto;
+  user-select: text;
+}
+
+.map-peek-name {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+/* Start a new thread, in a section's card (30.37). */
+.map-peek-new {
+  flex: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.map-peek-new:hover {
+  text-decoration: underline;
+}
+
+.map-peek p {
+  margin: 0 0 6px;
+}
+
+/* A section's text in its hover card: a faint tint says it can be typed in; a ring while it is. */
+/* Room for a few lines from the start; its bottom edge drags to give more or less. */
+.map-peek-edit {
+  /* One line when empty, three at most until it's pressed; its corner drags it taller. */
+  max-height: 4.5em;
+  overflow: auto;
+  resize: vertical;
+  margin: 0 -6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  cursor: text;
+}
+.map-peek-edit.held {
+  max-height: 18em;
+}
+/* A section's card: the size of what it holds, its name being on its box. */
+.map-peek-small {
+  width: 244px;
+  padding: 6px 12px 7px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+/* New chat sits in the top right corner; the first line of what follows runs up to it. */
+.map-peek-small > .map-peek-new {
+  position: relative;
+  z-index: var(--z-raised);
+  float: right;
+  /* One line of the card's text (12.5px at 1.5), a pixel down as the text's own edge is. */
+  height: 18.75px;
+  margin-top: 1px;
+  margin-left: 6px;
+  padding-left: 6px;
+  /* Over the text once it scrolls under it. */
+  background: var(--sheet);
+  line-height: 18.75px;
+}
+.map-peek-small .map-peek-edit:hover {
+  background: none;
+}
+/* The text's own editor can't run beside a float, so its first line leaves the room itself. */
+.map-peek-small:not(:has(.map-peek-run)) > .map-peek-new:has(~ .map-peek-edit) {
+  /* Its height and its pixel down, taken back: it takes no room of its own. */
+  margin-bottom: -19.75px;
+}
+.map-peek-small:not(:has(.map-peek-run)) .map-peek-edit .cm-content::before {
+  float: right;
+  width: 62px;
+  height: 1.5em;
+  content: "";
+}
+.map-peek-small .map-peek-run {
+  column-gap: 12px;
+  margin: 0 0 2px;
+}
+/* It wraps in a card this narrow, and a dot would start the second line. */
+.map-peek-small .map-peek-run .link + .link::before {
+  content: none;
+}
+.map-peek-small .map-peek-waits {
+  clear: both;
+}
+
+.map-peek-edit:hover {
+  background: var(--paper);
+}
+
+.map-peek-edit:focus-within {
+  background: none;
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+/* An option a thread offered: dashed, not in the file until picked. */
+.map-option {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border: 1.5px solid var(--blue);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 13px/20px var(--font-ui);
+  cursor: pointer;
+}
+
+.map-option.exploring .map-box-sub {
+  color: var(--blue);
+}
+
+/* An option being explored: a small spinner before its name, so the map shows it's running. */
+.map-option-spin {
+  flex: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  /* Centred on the name's 20px line, which sits at the bottom of the option. */
+  align-self: flex-end;
+  margin-bottom: 4px;
+  border: 1.5px solid var(--blue);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: map-option-spin 0.9s linear infinite;
+}
+
+@keyframes map-option-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-option-spin {
+    animation: think-working-pulse 1.6s ease-in-out infinite;
+  }
+}
+
+.map-use {
+  flex: none;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--amber);
+  color: var(--sheet);
+  font: 600 12px/18px var(--font-ui);
+  cursor: pointer;
+}
+
+.map-use:hover {
+  filter: brightness(1.1);
+}
+
+/* Drop beside Use on a proposed edit: there, not shouting. */
+.map-use.quiet {
+  margin-left: 4px;
+  background: transparent;
+  color: var(--amber);
+}
+
+.map-use.quiet:hover {
+  background: var(--accent-wash);
+  filter: none;
+}
+
+.map-option:hover {
+  background: var(--blue-wash);
+}
+
+.map-key.option {
+  border: 1.5px solid var(--blue);
+}
+
+.map-option.explored {
+  border-style: solid;
+  background: var(--blue-wash);
+}
+
+.map-option.edit {
+  border: 1.5px dashed var(--amber);
+  background: var(--sheet);
+}
+
+/* A made choice's other options, folded into a chip that opens to them. */
+.map-fold {
+  position: absolute;
+  padding: 4px 10px;
+  border: 1px dashed var(--rule);
+  border-radius: 999px;
+  background: var(--sheet);
+  color: var(--graphite);
+  font: 12px var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.map-fold:hover,
+.map-fold.open {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.map-option.not-picked {
+  opacity: 0.6;
+  border-style: dashed;
+}
+
+.map-option.not-picked:hover {
+  opacity: 1;
+}
+
+.map-key.edit {
+  border: 1.5px dashed var(--amber);
+}
+
+/* A link to another doc's section (8.6): opens where it goes. */
+.map-linkbox {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  border: 1px solid var(--accent-wash);
+  border-radius: 18px;
+  background: var(--canvas);
+  color: var(--accent);
+  font: 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.map-linkbox:hover {
+  border-color: var(--accent);
+}
+
+.map-linkbox.broken {
+  color: var(--graphite);
+  opacity: 0.7;
+  cursor: default;
+}
+
+/* A section's links to other docs (8.6): one badge, a list on a click. */
+/* Bare, muted: a note that the box links out, quieter than its name; ink on hover. */
+.map-linkcount {
+  flex: none;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--graphite);
+  font: 500 11.5px/16px var(--font-ui);
+  cursor: pointer;
+}
+
+.map-linkcount:hover,
+.map-linkcount.open {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.map-linklist {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: var(--z-map-carried);
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  max-width: 320px;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 8px 24px var(--shadow);
+}
+
+.map-linkitem {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  font: 13px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.map-linkitem:hover {
+  background: var(--accent-wash);
+}
+
+.map-linkitem.broken {
+  color: var(--graphite);
+  cursor: default;
+}
+
+.map-linklist.up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+/* The map's hand-drawn style (Settings → Appearance): sketched outlines and lines. */
+.map .map-sketch {
+  display: none;
+}
+
+.map[data-style="hand"] .map-sketch {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--sketch, var(--slate));
+  stroke-width: 1.5;
+}
+
+.map[data-style="hand"] :is(.map-box, .map-thread, .map-option, .map-linkbox) {
+  border-color: transparent;
+  --sketch: var(--slate);
+}
+
+.map[data-style="hand"] .map-box.title {
+  --sketch: var(--ink);
+}
+
+.map[data-style="hand"] .map-box.selected,
+.map[data-style="hand"] .map-option,
+.map[data-style="hand"] .map-linkbox {
+  --sketch: var(--accent);
+}
+
+.map[data-style="hand"] .map-option.edit {
+  --sketch: var(--amber);
+}
+
+.map[data-style="hand"] .map-box.selected .map-sketch {
+  stroke-width: 2.5;
+}
+
+.map[data-style="hand"] :is(.map-thread, .map-option.edit) .map-sketch {
+  stroke-dasharray: 7 5;
+}
+
+/* A chat's label (/plan) stays words on its line, as in the clean style: nothing sketched round it. */
+.map[data-style="hand"] .map-thread > .map-sketch {
+  display: none;
+}
+
+/* Pen strokes on the map: drawn over the boxes, moving with the box they're anchored to. */
+.map-ink {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.map-ink-stroke {
+  fill: none;
+  stroke: var(--red);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.map-ink-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.map-ink.erasing .map-ink-stroke {
+  stroke-dasharray: 4 3;
+}
+
+/* While the pen is up, the whole map takes the drawing. */
+.map-pen-catch {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-map-under);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.task-row {
+  padding-left: 30px;
+  color: var(--slate);
+  font-size: 12.5px;
+}
+
+.task-checking {
+  font-size: 12.5px;
+  margin-top: 8px;
+}
+
+/* A thread chip's service marks sit tight before its name. */
+.map-thread-mark {
+  display: inline-flex;
+  flex: none;
+}
+
+.map-thread-mark .service-icon {
+  margin-right: 4px;
+}
+
+/* The box's second line wraps between its parts, never inside one. */
+.map-box-sub {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.map-box-count,
+.map-box-sub .map-status {
+  white-space: nowrap;
+}
+
+/*
+ * An action on the map (Mock 10): a solid card with a state bar down its
+ * left, apart from a section's plain box and a thread's dashed pill.
+ */
+.map-action {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 7px 10px 8px 11px;
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--state, var(--slate));
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 2px 6px rgb(23 34 59 / 8%);
+  font: 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.map-action.planned {
+  --state: var(--slate);
+  border-style: dashed;
+  border-left-style: solid;
+}
+
+.map-action.running {
+  --state: var(--accent);
+}
+
+.map-action.needs {
+  --state: var(--amber);
+}
+
+.map-action.done {
+  --state: var(--green);
+}
+
+.map-action.failed {
+  --state: #d14343;
+}
+
+.map-action.stopped {
+  --state: var(--slate);
+}
+
+.map-action-head,
+.map-action-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.map-action-head .service-icon {
+  margin-right: 0;
+}
+
+.map-action-foot {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--graphite);
+}
+
+.map-action-tag {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--hover);
+  color: var(--graphite);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.map-action-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.map-action-state {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.map-action-state.planned,
+.map-action-state.stopped {
+  background: var(--hover);
+  color: var(--graphite);
+}
+
+.map-action-state.running {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.map-action-state.needs {
+  background: var(--amber-wash);
+  color: var(--amber);
+}
+
+.map-action-state.done {
+  background: var(--green-wash);
+  color: var(--green);
+}
+
+.map-action-state.failed {
+  background: #fdecec;
+  color: #b42318;
+}
+
+.map-action-detail {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A done action is just its name: hover and its thread tell the rest. */
+.map-action.done .map-action-foot {
+  display: none;
+}
+
+/*
+ * Mock 11: three kinds on the map, one look each.
+ * Section, in the doc: a rounded box with a solid border.
+ * Choice, not in the doc yet: a rounded blue card with a dashed edge.
+ * Action, work: a pill in a lane under its section.
+ * A thread is italic text on the line to its choices.
+ */
+.map-box {
+  padding: 6px 12px;
+  border: 1px solid var(--map-rule);
+  border-radius: 6px;
+  box-shadow: 0 1px 1px var(--scrim);
+}
+
+.map-box:hover {
+  border-color: var(--slate);
+}
+
+.map-box.title {
+  padding: 8px 16px;
+  border: 1px solid var(--map-title-rule);
+}
+
+.map-box.selected {
+  border: 1px solid var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+
+.map-thread {
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--canvas);
+  color: var(--graphite);
+  font: italic 13px var(--font-doc);
+  white-space: nowrap;
+}
+
+.map-thread:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.map-option,
+.map-option.edit {
+  border: 1.5px dashed var(--blue);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--blue-wash) 55%, var(--sheet));
+  color: var(--ink);
+}
+
+.map-option.explored {
+  border-style: solid;
+  background: var(--blue-wash);
+}
+
+.map-option.not-picked {
+  opacity: 1;
+}
+
+.map-fold,
+.map-fold.open {
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--graphite);
+}
+
+.map-fold:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.map-peek-use {
+  margin: 2px 0 6px;
+  font-size: 12px;
+}
+
+.map-key.choice {
+  border: 1.5px dashed var(--blue);
+  border-radius: 5px;
+  background: var(--blue-wash);
+}
+
+.map-key.step {
+  border: 0;
+  border-bottom: 1.5px dashed var(--blue);
+  border-radius: 0;
+}
+
+.map-peek-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 2px 0 6px;
+  color: var(--graphite);
+  font: 500 12px var(--font-ui);
+}
+
+/* A task left waiting (31.10): what on, in the run's words, and what to do next. */
+.map-peek-waits {
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border-left: 3px solid var(--mark-progress);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--mark-progress) 10%, transparent);
+  font: 13px/1.4 var(--font-ui);
+}
+
+.map-peek-waits b {
+  display: block;
+  font-weight: 600;
+}
+
+.map-peek-waits p {
+  margin: 2px 0 0;
+}
+
+.map-peek-waits .map-peek-next {
+  margin-top: 5px;
+}
+
+.map-peek-waits .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.map-peek-run.done {
+  color: var(--green);
+}
+
+.map-peek-run .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0;
+  line-height: 20px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* A dot between the line's parts. */
+.map-peek-run .link + .link::before {
+  margin: 0 6px;
+  color: var(--graphite);
+  content: "·";
+}
+
+.map-peek-run .link:hover {
+  text-decoration: underline;
+}
+
+.map-key.action {
+  width: 18px;
+  border-radius: 999px;
+  background: var(--hover);
+}
+
+/* A thread: the dashed line it hangs on, as on the map. */
+.map-key.thread {
+  width: 16px;
+  height: 0;
+  border: 0;
+  border-top: 1.5px dashed var(--slate);
+  border-radius: 0;
+}
+
+/* A new map before it's a file: its one box in the middle, ready for a name. */
+.blank-map {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+
+.blank-map-box {
+  position: static;
+  min-width: 220px;
+  cursor: text;
+}
+
+.blank-map-box .map-rename::placeholder {
+  color: var(--slate);
+}
+
+.blank-page-title {
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-family: var(--font-doc);
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.blank-page-title::placeholder {
+  color: var(--slate);
+}
+
+.blank-map .space-opening h1 {
+  margin: 0;
+  font-family: var(--font-doc);
+  font-size: 22px;
+}
+
+/*
+ * Use and Explore on a choice, Execute and Skip on a step (30.32): a toolbar
+ * on its top edge, shown while it is hovered or picked. A section has none:
+ * its Execute and Fact-check are in its chat.
+ */
+.map-acts {
+  display: none;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.map-option:hover > .map-acts,
+.map-option.selected > .map-acts {
+  display: flex;
+}
+
+/* A task's box, hovered or clicked: Execute and Done float by it (where: MapPopover). */
+.map-box > .map-box-tools {
+  display: none;
+}
+
+.map-box.has-tools:hover > .map-box-tools,
+.map-box.tools-on > .map-box-tools {
+  display: flex;
+}
+
+/* Over its neighbours while its tools show. */
+.map-box.has-tools:hover {
+  z-index: var(--z-map-controls);
+}
+
+.map-box-tools {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 14%, transparent);
+  cursor: default;
+}
+
+.map-act {
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font: 600 12px/18px var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.map-act:hover {
+  background: var(--accent-wash);
+}
+
+.map-act.primary {
+  background: var(--accent);
+  color: var(--sheet);
+}
+
+.map-act.primary:hover {
+  filter: brightness(1.1);
+}
+
+.map-act:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The legend, once turned on, shows each mark with its name. */
+.map-legend span.map-legend-what {
+  display: inline;
+  margin-left: 6px;
+  white-space: nowrap;
+}
+
+.map-legend:not(.map-hint) {
+  gap: 12px;
+}
+
+.map-legend:not(.map-hint) > span {
+  gap: 0;
+}
+
+/* A wide, unseen band along a decision's line to its choices: hovered it shows faintly and names the thread. */
+.map-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14px;
+  stroke-linecap: round;
+  /* As wide on screen at any zoom. */
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.map-edge-hit:hover {
+  stroke: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+/* A heading below the first level: its name on its line, as Miro's are, no box. */
+.map .map-box.textual {
+  height: 26px;
+  padding: 0 4px 3px;
+  border: 0;
+  border-bottom: 1.1px solid var(--map-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.map .map-box.textual .map-box-head {
+  height: 100%;
+  align-items: flex-end;
+}
+
+/* One line, as wide as its line (340px at most): a longer name, such as a link, ends in "…"
+   instead of running over the box beside it. The page and renaming show it whole. */
+.map .map-box.textual .map-box-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.map .map-box.textual:hover {
+  border-bottom-color: var(--slate);
+}
+
+.map .map-box.textual.selected {
+  border: 0;
+  border-bottom: 2px solid var(--accent);
+  border-radius: 4px 4px 0 0;
+  background: var(--accent-wash);
+  box-shadow: none;
+}
+
+/* An option as text (as Miro's are): blue on a dashed line, its reason on hover. */
+.map .map-option.textual {
+  height: 26px;
+  padding: 0 4px 3px;
+  border: 0;
+  border-bottom: 1.5px dashed var(--blue);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--blue);
+}
+
+.map .map-option.textual .map-box-head {
+  height: 100%;
+  align-items: flex-end;
+}
+
+.map .map-option.textual .map-box-name {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/*
+ * Told apart at a glance (Harshit, 2026-12-04): an idea is the agent's blue, in
+ * italics; a task offered to keep is plain, in the to-do grey of its ◌, its tool
+ * the one colour; a kept task stands on a line in its status's colour.
+ */
+.map .map-option.textual.task {
+  border-bottom-color: var(--mark-pending);
+  color: var(--slate);
+  font-style: normal;
+}
+
+/*
+ * A check's fix (31.9): upright, as it changes text that's there, on a line in
+ * the amber of the "!" it clears; the words it replaces struck, its source after.
+ */
+.map .map-option.textual.fix {
+  border-bottom-color: var(--amber);
+  color: var(--ink);
+  font-style: normal;
+}
+
+.map .map-option.textual.fix .map-box-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map .map-option.textual.fix:hover,
+.map .map-option.textual.fix.selected {
+  background: var(--accent-wash);
+}
+
+.map-fix-was {
+  margin-right: 5px;
+  color: var(--slate);
+  text-decoration-thickness: 1px;
+}
+
+.map-fix-source {
+  flex: none;
+  margin-left: 8px;
+  color: var(--slate);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.map .map-option.textual.task:hover,
+.map .map-option.textual.task.selected {
+  background: var(--accent-wash);
+}
+
+.map .map-box.textual[class*="status-"] {
+  border-bottom-width: 2px;
+}
+
+.map .map-box.textual.status-pending {
+  border-bottom-color: var(--mark-pending);
+}
+
+.map .map-box.textual.status-quarter,
+.map .map-box.textual.status-in_progress,
+.map .map-box.textual.status-three_quarters {
+  border-bottom-color: var(--mark-progress);
+}
+
+.map .map-box.textual.status-done {
+  border-bottom-color: var(--mark-done);
+}
+
+.map .map-box.textual.status-blocked {
+  border-bottom-color: var(--mark-blocked);
+}
+
+.map .map-box.textual.status-cancelled {
+  border-bottom-color: var(--mark-cancelled);
+}
+
+.map .map-option.textual:hover,
+.map .map-option.textual.selected {
+  border-radius: 4px 4px 0 0;
+  background: var(--blue-wash);
+}
+
+/* Inside an opened fold, set aside but full blue: the fold already says so (Harshit, 2026-12-03). */
+.map .map-option.textual.not-picked {
+  opacity: 1;
+}
+
+/* A run's one mark (spinner, !, ✓, ×), on its step or its section's box. */
+.map-run {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font: 700 10.5px/1 var(--font-ui);
+}
+
+.map-run[role="button"] {
+  cursor: pointer;
+}
+
+.map-run.done {
+  background: var(--green-wash);
+  color: var(--green);
+}
+
+.map-run.needs {
+  background: var(--amber-wash);
+  color: var(--amber);
+}
+
+.map-run.failed {
+  background: #fdecec;
+  color: #b42318;
+}
+
+.map-run.stopped {
+  background: var(--hover);
+  color: var(--graphite);
+}
+
+.map-run .map-option-spin {
+  align-self: center;
+  margin: 0;
+}
+
+/* Map marks: a heading's owner, status and priority, all left of its name, as EdrawMind sets them. */
+.map-box .map-box-head {
+  align-items: center;
+}
+
+.map .map-box.is-done .map-box-name {
+  color: var(--graphite);
+}
+
+.map .map-box.is-cancelled .map-box-name {
+  color: var(--graphite);
+  text-decoration: line-through;
+}
+
+/* The doc's own box, the map's anchor: white like the rest, its name larger and bolder. */
+.map .map-box.title {
+  background: var(--sheet);
+  color: var(--ink);
+}
+
+.map .map-box.title.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+
+.map .map-box.title .map-handle {
+  background: var(--sheet);
+}
+
+/* The border widths the handles centre on. */
+.map .map-box {
+  --bw: 1px;
+}
+
+/* The selected title's blue is a 3px ring outside its border: the dots sit on its middle. */
+.map .map-box.title.selected {
+  --ring: 2.5px;
+}
+
+/* A box whose list of links is open sits above its neighbours, so the list isn't covered (30.44). */
+/* A box with its links or a mark's picker open sits over its neighbours. */
+.map .map-box:has(.map-weblink:hover) {
+  z-index: var(--z-map-controls);
+}
+
+/* Above a hovered task's Execute · Done (30) and every fold button too, so nothing shows
+   through a picker and the pointer on it never reaches the map below (35.4). */
+.map .map-box.links-open,
+.map .map-box.links-open:hover {
+  z-index: var(--z-map-popover-open);
+}
+
+/* A box's link: a quiet mark right of its name; hovering it shows each link. */
+.map-weblink {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+}
+
+.map-weblink-card {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  z-index: var(--z-map-popover);
+  display: none;
+  flex-direction: column;
+  width: max-content;
+  min-width: 220px;
+  max-width: 360px;
+  padding: 6px;
+  /* The gap is part of the card, so the pointer can cross from the mark to it. */
+  border-top: 8px solid transparent;
+  border-radius: 10px;
+  background: var(--sheet);
+  background-clip: padding-box;
+  box-shadow:
+    0 0 0 1px var(--rule),
+    0 8px 24px var(--shadow);
+  transform: translateX(-50%);
+  cursor: default;
+}
+
+.map-weblink:hover .map-weblink-card {
+  display: flex;
+}
+
+.map-weblink-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.map-weblink-item:hover {
+  background: var(--hover);
+}
+
+.map-weblink-icon {
+  display: inline-grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--hover);
+  color: var(--graphite);
+  place-items: center;
+}
+
+.map-weblink-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.map-weblink-words strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-weblink-words small {
+  overflow: hidden;
+  color: var(--graphite);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ⌥⌘K on a box: its link's description and URL. */
+.link-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-scrim);
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+}
+
+.link-dialog {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(440px, calc(100vw - 32px));
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 18px 50px var(--shadow);
+  font-family: var(--font-ui);
+}
+
+.link-field {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.link-field input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 14px var(--font-ui);
+  outline: none;
+}
+
+.link-field input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+
+.link-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.link-btn {
+  padding: 6px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.link-btn.primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+/* Away from Cancel and Yes, on the left. */
+.link-btn.remove {
+  margin-right: auto;
+}
+
+.link-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.map-find-hit,
+.map-find-now {
+  border-radius: 2px;
+  background: #ffe58f;
+  color: #1d1b18;
+}
+
+.map-find-now {
+  background: #ffb020;
+  box-shadow: 0 0 0 2px #ffb020;
+}
+
+.map-find-tag {
+  flex: none;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid #f0dc8a;
+  border-radius: 9px;
+  background: #fff7d6;
+  color: #8a6d00;
+  font: 500 11px/16px var(--font-ui);
+  white-space: nowrap;
+}
+
+.map .map-box.find-now-text .map-find-tag {
+  border-color: #ffb020;
+  background: #ffe2a8;
+}
+
+/* The one dot (map mock): a filled + just past the side the children grow, clear of the name. */
+.map .map-handle.map-plus {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  background: var(--blue);
+  color: #fff;
+  font: 600 13px/1 var(--font-ui);
+  place-items: center;
+  box-shadow: 0 1px 4px var(--blue-wash);
+  cursor: pointer;
+}
+
+/* Only under the pointer: a selected box (the title, as a map opens) doesn't keep it showing. */
+.map .map-box.selected .map-handle.map-plus {
+  opacity: 0;
+}
+
+/* Above a chat's label drawn in toward the box, which would cover the + past the fold. */
+.map .map-box:hover {
+  z-index: var(--z-map-hover);
+}
+
+.map .map-box:hover .map-handle.map-plus,
+.map .map-box.title .map-handle.map-plus:hover {
+  background: var(--blue);
+  opacity: 1;
+}
+
+/*
+ * − then +, side by side on the line out of the box: the fold circle nearest
+ * the box, the + just past it, where the lines to what is under it part. A box
+ * with nothing under it has only the +, in the nearer place.
+ */
+.map .map-handle.map-plus.right {
+  left: calc(100% + 14px);
+}
+
+.map .map-handle.map-plus.left {
+  left: -14px;
+}
+
+.map .map-box.has-branch .map-handle.map-plus.right {
+  left: calc(100% + 34px);
+}
+
+.map .map-box.has-branch .map-handle.map-plus.left {
+  left: -34px;
+}
+
+/* On a text heading the line is its underline. */
+.map .map-box.textual .map-handle.map-plus {
+  top: calc(100% - 0.5px);
+}
+
+/*
+ * The way out to the +: a box stays raised, its + showing, a moment after the
+ * pointer leaves it (MapView's `lingering`), as long as the + stays, so crossing
+ * the fold circle to the + never drops the box under a chat's label drawn in
+ * toward it.
+ */
+.map .map-box.lingering {
+  z-index: var(--z-map-hover);
+}
+
+.map .map-box.lingering .map-handle.map-plus {
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+/* It stays a moment after the pointer leaves the box, long enough to reach it: the
+   box lingers (above), so the + itself fades at once when the box lets go. */
+.map .map-handle.map-plus {
+  transition: opacity 0.1s;
+}
+
+.map .map-box:hover .map-handle.map-plus {
+  transition-delay: 0s;
+}
+
+.map .map-handle.map-plus:hover {
+  background: var(--blue);
+  transform: translate(-50%, -50%) scale(1.15);
+}
+
+/* A fold's card (31.2): what was set aside, its why, and who and when. */
+.map-peek-fold ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-peek-fold li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.map-peek-fold li:first-child {
+  border-top: 0;
+}
+
+.map-peek-fold .map-peek-why {
+  font-family: var(--font-doc);
+}
+
+.map-peek-fold .quiet {
+  font-size: 12px;
+}
+
+/* The tool a task box acts in, after its name (31.3). */
+.map-task-tool {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  /* The name's own line box, so the icon sits on its middle, not at the box's foot. */
+  height: 20px;
+  margin-left: 6px;
+}
+
+.map-task-tool .service-icon {
+  width: 13px;
+  height: 13px;
+}
+
+/* Where a Keep landed, marked once as the map follows it there (31.1). */
+@keyframes kept-flash {
+  0%,
+  40% {
+    background: var(--green-wash);
+    box-shadow: 0 0 0 3px var(--green);
+  }
+
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
+.map-box.kept-flash {
+  animation: kept-flash 1.6s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-box.kept-flash {
+    animation: none;
+    box-shadow: 0 0 0 3px var(--green);
+  }
+}
+
+/* Under a new line holding only a command: where Return runs it (31.5). */
+.map-ask-hint {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: var(--z-map-under);
+  padding: 1px 6px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--sheet);
+  color: var(--graphite);
+  font: 11px/16px var(--font-ui);
+  white-space: nowrap;
+}
+
+.map-ask-hint kbd {
+  font: inherit;
+  color: var(--ink);
+}
+
+.map-box.tinted,
+.style-swatch {
+  --fill: var(--tint);
+}
+
+.map-box.tinted:not(.textual) {
+  border-color: color-mix(in oklab, var(--tint-line) 55%, var(--map-rule));
+  background: var(--fill);
+}
+
+.map-box.tinted:not(.textual):hover {
+  border-color: var(--tint-line);
+}
+
+.map-box.tinted:not(.textual).selected {
+  border-color: var(--accent);
+  background: var(--fill);
+}
+
+/* A colored branch's lines, in its color, as thick as every line, so a line runs
+   on into a text heading's underline as one. */
+.map-edge.tinted {
+  stroke: var(--tint-line);
+}
+
+/* A line of text or a task not started on a colored branch: its underline, the line
+   run on under its words, takes the branch's color too. A task's own status beats
+   the branch's color, as a box's own color beats its parent's (Harshit, 2026-12-07). */
+.map .map-box.textual.tinted:not([class*="status-"]) {
+  border-bottom: 1.1px solid var(--tint-line);
+}
+
+.map .map-box.textual.tinted.status-pending {
+  border-bottom-color: var(--tint-line);
+}
+
+/* Picked, a colored line of text keeps the picked underline, as a colored box keeps
+   its picked border. :where keeps this no stronger than the hand-drawn style's rule. */
+.map .map-box.textual.selected:where(.tinted):not([class*="status-"]) {
+  border-bottom: 2px solid var(--accent);
+}
+
+/* Presenting: the step's own text at the top right; no fold circles on the map. */
+.map.presenting :is(.map-branch-fold, .map-fold) {
+  display: none;
+}
+
+/* A box's picture (36.4): a thumbnail under its name; a click on a picked box's opens it. */
+.map-box-picture {
+  display: grid;
+  place-items: center;
+  width: 168px;
+  height: 96px;
+  margin: 8px auto 2px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--hover);
+  font-size: 11px;
+}
+
+.map-box-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.map-box.selected .map-box-picture img {
+  cursor: zoom-in;
+}
+
+/* A diagram or drawing is shown whole, never cropped; a drawing opens to draw on. */
+.map-box-picture.diagram img,
+.map-box-picture.drawing img {
+  padding: 6px;
+  object-fit: contain;
+}
+
+.map-box.selected .map-box-picture.drawing img {
+  cursor: pointer;
+}
+
+/* A picture dragged over a box: this one takes it. */
+.map-box.drop-picture {
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
+}
+
+/* More pictures in a box's text than its thumbnail shows: "+2" on its corner. */
+.map-box-picture {
+  position: relative;
+}
+
+.map-box-picture-more {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.62);
+  color: #fff;
+  font: 600 11px var(--font-ui);
+}

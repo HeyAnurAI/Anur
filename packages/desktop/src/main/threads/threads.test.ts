@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -13,7 +14,7 @@ import { execFileSync } from "node:child_process";
 import type { AgentHub } from "./hub.ts";
 import { markDisputes } from "./findings.ts";
 import { appliesTo, reachOf } from "./scope.ts";
-import { Threads } from "./threads.ts";
+import { isNewMap, Threads } from "./threads.ts";
 import { landingNote, linksIn } from "./turn-notes.ts";
 import { FOLDER_DOC_ID, SYSTEM_DOC_ID, folderLocated, systemLocated } from "./system-doc.ts";
 import { shape as sysShape, boxes as sysBoxes } from "./system-doc.fixture.ts";
@@ -56,6 +57,7 @@ function fakeHub() {
     }),
     route: (t: string, fn: (m: ToMain) => void) => routes.set(t, fn),
     drop: () => undefined,
+    connect: () => Promise.resolve(),
     send: (m: ToHost) => sent.push(m),
   };
   const reply = async (thread: string, text: string, session = "s-1") => {
@@ -378,6 +380,109 @@ describe("Threads", () => {
         "## Risks\n\nThe host is untested.\n\n",
         "## Risks\n\nThe host has no tests yet.\n\n",
       ],
+    ]);
+  });
+
+  it("shows each saved edit to its own doc while the turn runs; a read of it doesn't", async () => {
+    const { support, threads: t, sent, tell, reply } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Tighten the risk.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const step = (toolUse: string, name: string) =>
+      tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse,
+        title: name,
+        kind: "edit",
+        status: "completed",
+        input: { file_path: copy },
+        name,
+      });
+    await writeFile(copy, DOC.replace("The host is untested.", "The host has no tests yet."));
+    // Written to disk but only read back: nothing shows yet.
+    await step("u1", "Read");
+    expect(await t.listPreviews("plan.md", DOC)).toEqual([]);
+    await step("u2", "Write");
+    const [mid] = await t.listPreviews("plan.md", DOC);
+    expect(mid?.parts.map((p) => p.proposed)).toEqual([
+      "## Risks\n\nThe host has no tests yet.\n\n",
+    ]);
+    // A second edit in the same turn replaces it; the turn's end leaves it as is.
+    await writeFile(copy, DOC.replace("The host is untested.", "The host has no tests, no CI."));
+    await step("u3", "Edit");
+    await reply(r.thread.id, "Done.");
+    const previews = await t.listPreviews("plan.md", DOC);
+    expect(previews).toHaveLength(1);
+    expect(previews[0]?.parts.map((p) => p.proposed)).toEqual([
+      "## Risks\n\nThe host has no tests, no CI.\n\n",
+    ]);
+  });
+
+  it("shows a shell write to its own doc while the turn runs, as a Write's", async () => {
+    const { support, threads: t, sent, tell } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Tighten the risk.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const bash = (toolUse: string, command: string) =>
+      tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse,
+        title: command,
+        kind: "execute",
+        status: "completed",
+        input: { command },
+        name: "Bash",
+      });
+    // A command that changes nothing shows nothing.
+    await bash("u1", "ls");
+    expect(await t.listPreviews("plan.md", DOC)).toEqual([]);
+    await writeFile(copy, DOC.replace("The host is untested.", "The host has no tests yet."));
+    await bash("u2", `cat > "${copy}" <<'EOF'`);
+    const [mid] = await t.listPreviews("plan.md", DOC);
+    expect(mid?.parts.map((p) => p.proposed)).toEqual([
+      "## Risks\n\nThe host has no tests yet.\n\n",
+    ]);
+  });
+
+  it("keeps a second edit to lines its first edit wrote, once the first has landed on the page", async () => {
+    const { support, threads: t, sent, tell, reply } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Tighten the risk.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const step = (toolUse: string) =>
+      tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse,
+        title: "Edit",
+        kind: "edit",
+        status: "completed",
+        input: { file_path: copy },
+        name: "Edit",
+      });
+    const first = DOC.replace("The host is untested.", "The host has no tests yet.");
+    await writeFile(copy, first);
+    await step("u1");
+    // The page uses the edit as it lands, and says the doc's text now.
+    await t.list("plan.md", first);
+    const second = first.replace("no tests yet.", "no tests yet.\n\nNor any CI.");
+    await writeFile(copy, second);
+    await step("u2");
+    await reply(r.thread.id, "Done.");
+    const previews = await t.listPreviews("plan.md", first);
+    expect(previews[0]?.parts.map((p) => p.proposed)).toEqual([
+      "## Risks\n\nThe host has no tests yet.\n\nNor any CI.\n\n",
     ]);
   });
 
@@ -758,6 +863,31 @@ describe("Threads", () => {
     expect(spares[1]?.type === "warm" && spares[1].spec.thread).not.toBe(r.thread.id);
   });
 
+  it("opens a session ahead as soon as a box to ask in is up, its copies folder made first", async () => {
+    const { support, threads: t, sent } = await setup();
+    t.warm();
+    let copiesThere = false;
+    await eventually(() => {
+      const warm = sent.find((m) => m.type === "warm");
+      if (warm?.type !== "warm") throw new Error("no spare session was opened");
+      copiesThere = existsSync(path.join(support, "agent", "copies", warm.spec.thread));
+      return Promise.resolve();
+    });
+    expect(copiesThere).toBe(true);
+  });
+
+  it("opens the spare on the agent the box shows, and keeps it there", async () => {
+    const { threads: t, sent } = await setup();
+    t.warm("kiro");
+    await eventually(() => {
+      const warm = sent.find((m) => m.type === "warm");
+      if (warm?.type !== "warm" || warm.spec.agent !== "kiro") throw new Error("no spare on Kiro");
+      return Promise.resolve();
+    });
+    await t.list("Plan.md", "# Plan\n");
+    expect(sent.filter((m) => m.type === "warm")).toHaveLength(1);
+  });
+
   it("says in the thread when its edit lands in another doc", async () => {
     const { folder, support, threads: t, reply } = await setup();
     const other = "# Pricing\n\n## Plans\n\nPaid: £4.\n";
@@ -1101,6 +1231,132 @@ describe("Threads", () => {
     expect(narrower?.kind === "options" && narrower.within).toBe(part.id);
   });
 
+  describe("a new map shown as its chat writes it", () => {
+    const NEW = "---\nowner: [a]\n---\n\n# New map\n";
+    const modeIs = (current: string) => () =>
+      [
+        {
+          id: "mode",
+          name: "Mode",
+          current,
+          choices: [{ value: "default" }, { value: "auto" }, { value: "plan" }],
+        },
+      ] as never;
+    const run = async (mode: string, doc: string) => {
+      const drafts: (string | null)[] = [];
+      const {
+        support,
+        threads: t,
+        sent,
+        tell,
+      } = await setup({
+        knownOptions: modeIs(mode),
+        draftChanged: (_rel, _thread, text) => drafts.push(text),
+      });
+      const r = await t.start(
+        "map.md",
+        doc,
+        { index: 0, path: [doc.includes("# Plan") ? "Plan" : "New map"] },
+        "Map it.",
+      );
+      if (r.kind !== "started") throw new Error(r.reason);
+      const copy = path.join(support, "agent", "copies", r.thread.id, "map.md");
+      const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+      if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+      const draft = (text: string) =>
+        tell(r.thread.id, {
+          type: "draft",
+          thread: r.thread.id,
+          turn: prompt.turn,
+          toolUse: "w1",
+          path: copy,
+          text,
+          adds: false,
+        });
+      await draft(`${NEW}\n## Goal\n`);
+      // Sent a few times a second at most: this one waits for the next.
+      await draft(`${NEW}\n## Goal\n\nTwo hundred users.\n`);
+      await new Promise((ok) => setTimeout(ok, 550));
+      await draft(`${NEW}\n## Goal\n\nTwo hundred users.\n\n## Risks\n`);
+      await tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse: "w1",
+        title: "Write",
+        kind: "edit",
+        status: "failed",
+        input: { file_path: copy },
+        name: "Write",
+      });
+      return drafts;
+    };
+
+    it("sends the text so far in Auto, and ends it when the Write does, even a failed one", async () => {
+      expect(await run("auto", NEW)).toEqual([
+        `${NEW}\n## Goal\n`,
+        `${NEW}\n## Goal\n\nTwo hundred users.\n\n## Risks\n`,
+        null,
+      ]);
+    });
+
+    it("lands the finished map, though the page said the draft's text while it showed", async () => {
+      const {
+        support,
+        threads: t,
+        sent,
+        tell,
+      } = await setup({
+        knownOptions: modeIs("auto"),
+        draftChanged: () => undefined,
+      });
+      const r = await t.start("map.md", NEW, { index: 0, path: ["New map"] }, "Map it.");
+      if (r.kind !== "started") throw new Error(r.reason);
+      const copy = path.join(support, "agent", "copies", r.thread.id, "map.md");
+      const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+      if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+      const full = `${NEW}\n## Goal\n\nTwo hundred users.\n\n## Risks\n\nToo few.\n`;
+      const shown = `${NEW}\n## Goal\n\nTwo hundred users.\n`;
+      await tell(r.thread.id, {
+        type: "draft",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse: "w1",
+        path: copy,
+        text: shown,
+        adds: false,
+      });
+      // The page, showing the draft, lists the chats with that text.
+      await t.list("map.md", shown);
+      await writeFile(copy, full);
+      await tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse: "w1",
+        title: "Write",
+        kind: "edit",
+        status: "completed",
+        input: { file_path: copy },
+        name: "Write",
+      });
+      const [preview] = await t.listPreviews("map.md", NEW);
+      expect(preview?.parts.map((p) => p.proposed).join("")).toContain("## Risks\n\nToo few.");
+      expect(preview?.parts.map((p) => p.proposed).join("")).toContain("Two hundred users.");
+    });
+
+    it("sends nothing where edits wait to be used, or for a doc with text of its own", async () => {
+      expect(await run("default", NEW)).toEqual([]);
+      expect(await run("auto", DOC)).toEqual([]);
+    });
+  });
+
+  it("knows a new map: properties and headings only", () => {
+    expect(isNewMap("---\nowner: [a]\n---\n\n# New map\n")).toBe(true);
+    expect(isNewMap("# Launch\n\n## Goal\n\n## Risks\n")).toBe(true);
+    expect(isNewMap(DOC)).toBe(false);
+  });
+
   it("lands an explored option's edits in Auto, as a plain thread's, as Claude Code would", async () => {
     const auto = [
       {
@@ -1159,6 +1415,62 @@ describe("Threads", () => {
     await writeFile(copyB, now.replace("Ship in March.", "Ship in April."));
     await reply(b.thread.id, "Done.");
     expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("Ship in April.");
+  });
+
+  it("shows options as they're written, and the landed call keeps a pick made early", async () => {
+    const { threads: t, sent, tell } = await setup();
+    const a = await t.start("plan.md", DOC, risks, "How do we host it?");
+    if (a.kind !== "started") throw new Error(a.reason);
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const fly = { title: "Fly", text: "Run it on Fly." };
+    const render = { title: "Render", text: "Run it on Render." };
+    const draft = (toolUse: string, options: unknown[]) =>
+      tell(a.thread.id, {
+        type: "draft-call",
+        thread: a.thread.id,
+        turn: prompt.turn,
+        toolUse,
+        tool: "anur_offer_options",
+        args: { heading: "Host", options },
+      });
+    const sets = async () =>
+      (await t.list("plan.md", DOC))
+        .find((x) => x.id === a.thread.id)
+        ?.items.flatMap((i) => (i.kind === "options" ? [i] : [])) ?? [];
+    await draft("o1", [fly]);
+    const [early] = await sets();
+    expect(early?.options.map((o) => o.title)).toEqual(["Fly"]);
+    expect(early?.heading).toBe("Host");
+    expect(early?.drafting).toBe(true);
+    const flyId = early?.options[0]?.id ?? "";
+    await t.useOption("plan.md", DOC, a.thread.id, flyId, "subsection");
+    await draft("o1", [fly, render]);
+    expect((await sets())[0]?.options.map((o) => o.id)[0]).toBe(flyId);
+    await tool(a.thread.id, "anur_offer_options", { heading: "Host", options: [fly, render] });
+    const landed = await sets();
+    expect(landed).toHaveLength(1);
+    expect(landed[0]?.options.map((o) => o.title)).toEqual(["Fly", "Render"]);
+    expect(landed[0]?.added).toEqual([flyId]);
+    expect(landed[0]?.drafting).toBeUndefined();
+    // A call that fails after it was shown: its cards go.
+    await draft("o2", [{ title: "Own box", text: "Run it ourselves." }]);
+    expect(await sets()).toHaveLength(2);
+    await tell(a.thread.id, {
+      type: "tool",
+      thread: a.thread.id,
+      turn: prompt.turn,
+      toolUse: "o2",
+      title: "Offer options",
+      kind: "other",
+      status: "failed",
+      input: {},
+      name: "mcp__anur__anur_offer_options",
+    });
+    expect(await sets()).toHaveLength(1);
   });
 
   it("offers options so the person keeps any number of them, the agent never choosing one", async () => {
@@ -1792,6 +2104,51 @@ describe("Threads", () => {
     if (shown?.kind !== "thread") throw new Error("the thread wasn't shown again");
     expect(shown.thread.changeSet?.map((c) => c.doc)).not.toContain("pricing.md");
   });
+
+  it("keeps a new note its shell writes as made, with Undo and a link; leaves one it didn't name", async () => {
+    const { folder, support, threads: t, sent, tell, reply } = await setup();
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "A brief per risk, linked from here.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const command = `cat > "Risk brief.md" <<'EOF'\n# Risk brief\nEOF`;
+    await tell(r.thread.id, {
+      type: "tool",
+      thread: r.thread.id,
+      turn: prompt.turn,
+      toolUse: "u1",
+      title: command,
+      kind: "execute",
+      status: "completed",
+      input: { command },
+      name: "Bash",
+    });
+    await writeFile(path.join(folder, "Risk brief.md"), "# Risk brief\n");
+    // The person's own new note meanwhile, named by no call of the chat's.
+    await writeFile(path.join(folder, "Groceries.md"), "# Groceries\n");
+    const made = async () =>
+      (await t.list("plan.md", DOC))
+        .find((x) => x.id === r.thread.id)
+        ?.items.flatMap((i) => (i.kind === "created" ? [i] : [])) ?? [];
+    await eventually(async () => {
+      expect((await made()).map((i) => i.doc)).toEqual(["Risk brief.md"]);
+    });
+    await reply(r.thread.id, "Wrote the brief.");
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const linked = [
+      await readFile(path.join(folder, "plan.md"), "utf8"),
+      await readFile(copy, "utf8"),
+      ...(await t.listPreviews("plan.md", DOC)).flatMap((p) => p.parts.map((x) => x.proposed)),
+    ].join("\n");
+    expect(linked).toContain("[[Risk brief]]");
+    expect(linked).not.toContain("[[Groceries]]");
+    const [brief] = await made();
+    if (!brief) throw new Error("no created note");
+    expect((await t.undoCreated(r.thread.id, brief.id)).kind).toBe("undone");
+    expect(await readdir(folder)).not.toContain("Risk brief.md");
+    expect(await readdir(folder)).toContain("Groceries.md");
+  }, 15_000);
 
   it("keeps a doc the agent makes, revises it in place, and takes it back on Undo", async () => {
     const { folder, support, threads: t, reply, sent } = await setup();
@@ -2577,7 +2934,11 @@ describe("a thread on the whole folder, and every thread newest first", () => {
       path: FOLDER_DOC,
       where: { kind: "folder" },
       last: "Two docs.",
+      // For its row: nobody else started it, and it has the question and the reply.
+      by: null,
+      messages: 2,
     });
+    expect(recent[0]?.agent).toBe(recent[1]?.agent);
     expect(recent[1]).toMatchObject({
       path: "plan.md",
       title: "Risky?",

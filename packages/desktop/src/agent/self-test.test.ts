@@ -12,6 +12,18 @@ describe("the thread check's self-test", () => {
     expect(selfTest(process.execPath, {}, hook)).toBeNull();
   });
 
+  it("passes the real hook program in Copilot's form", () => {
+    expect(selfTest(process.execPath, {}, hook, "copilot")).toBeNull();
+  });
+
+  it("passes the real hook program in OpenCode's form", () => {
+    expect(selfTest(process.execPath, {}, hook, "opencode")).toBeNull();
+  });
+
+  it("passes the real hook program in Grok's form", () => {
+    expect(selfTest(process.execPath, {}, hook, "grok")).toBeNull();
+  });
+
   it("passes the real hook program in Kiro's form", () => {
     expect(selfTest(process.execPath, {}, hook, "kiro")).toBeNull();
   });
@@ -21,6 +33,9 @@ describe("the thread check's self-test", () => {
     const lax = path.join(dir, "lax.mjs");
     await writeFile(lax, "process.exit(0);\n");
     expect(selfTest(process.execPath, {}, lax)).toBe("the hook allowed a read of another thread");
+    expect(selfTest(process.execPath, {}, lax, "copilot")).toBe(
+      "the hook allowed a Copilot session Anur doesn't know",
+    );
     expect(selfTest(process.execPath, {}, lax, "kiro")).toBe(
       "the hook allowed a Kiro session Anur doesn't know",
     );

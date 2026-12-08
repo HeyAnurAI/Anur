@@ -381,7 +381,13 @@ export class Session {
    * Start a thread on a section with files attached, as the composer's paperclip
    * sends it (a file picker can't be driven), then wait for the reply.
    */
-  async startWith(heading: string, message: string, files: string[] = []): Promise<string> {
+  async startWith(
+    heading: string,
+    message: string,
+    files: string[] = [],
+    /** The agent to run it on; the default agent when left out. */
+    agent?: string,
+  ): Promise<string> {
     const at = await this.sectionRef(heading);
     const r = await this.win.evaluate(
       (a) =>
@@ -398,6 +404,7 @@ export class Session {
         section: { index: at.index, path: at.path },
         message,
         files,
+        ...(agent ? { agent } : {}),
       },
     );
     if (r.kind !== "started" || !r.thread) throw new Error(`thread:start ${r.kind}`);
@@ -435,6 +442,62 @@ export class Session {
         .join("\n"),
       tools: items.filter((i) => i.kind === "tool").map((i) => i.title ?? ""),
     };
+  }
+
+  /**
+   * The message box's one picker under `scope`, as its menu lists it: each part by
+   * the agent's name for it, what is picked, and every value offered. The models are
+   * listed in the menu; each other choice is a row whose list opens beside it.
+   */
+  async picks(
+    scope: string,
+  ): Promise<{ menu: string; current: string | null; values: string[] }[]> {
+    const button = this.win.locator(`${scope} .think-picks .panel-menu-button`);
+    if ((await button.count()) === 0) return [];
+    await button.click();
+    await this.win.waitForTimeout(300);
+    const part = (q: string) =>
+      this.win.evaluate(
+        (q) =>
+          [...document.querySelectorAll(`${q} .panel-menu-part[aria-label]`)].map((p) => ({
+            menu: p.getAttribute("aria-label") ?? "",
+            current: p.querySelector('[aria-checked="true"]')?.getAttribute("data-value") ?? null,
+            values: [...p.querySelectorAll("[data-value]")].map(
+              (b) => b.getAttribute("data-value") ?? "",
+            ),
+          })),
+        q,
+      );
+    const read = await part(scope);
+    const rows = this.win.locator(`${scope} .panel-menu-row`);
+    for (let i = 0; i < (await rows.count()); i++) {
+      await rows.nth(i).click();
+      await this.win.waitForTimeout(200);
+      read.push(
+        ...(await part(`${scope} .panel-menu`)).filter((p) => !read.some((r) => r.menu === p.menu)),
+      );
+    }
+    await this.win.keyboard.press("Escape");
+    await this.win.waitForTimeout(200);
+    return read;
+  }
+
+  /** Picks a value in one part of that picker, as a person would, then closes it. */
+  async pick(scope: string, menu: string, value: string): Promise<void> {
+    await this.win.locator(`${scope} .think-picks .panel-menu-button`).click();
+    await this.win.waitForTimeout(300);
+    const item = this.win.locator(
+      `${scope} .panel-menu-part[aria-label="${menu}"] [data-value="${value}"]`,
+    );
+    // Not the models: its list opens from its row.
+    if ((await item.count()) === 0) {
+      await this.win.locator(`${scope} .panel-menu-row`, { hasText: menu }).click();
+      await this.win.waitForTimeout(200);
+    }
+    await item.click();
+    await this.win.waitForTimeout(1500);
+    await this.win.keyboard.press("Escape");
+    await this.win.waitForTimeout(200);
   }
 
   async click(selector: string, text: string | RegExp, nth = 0): Promise<boolean> {

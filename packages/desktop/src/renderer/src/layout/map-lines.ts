@@ -22,7 +22,7 @@ export type Shape = {
   visual?: unknown;
 };
 
-/** How thick a text heading's underline and the lines between boxes are, in app.css. */
+/** How thick a text heading's underline and the lines between boxes are, in styles/map.css. */
 export const LINE_W = 1.1;
 
 /**

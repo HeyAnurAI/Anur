@@ -11,10 +11,10 @@ export function findDocs(
   /** Recently opened docs, the latest first. */
   recent: readonly string[] = [],
 ): string[] {
-  // "Plan.md" finds Plan: names are matched without the extension, so the query is too.
+  // "Plan.md" finds Plan, and so do "Plan." and "Plan.m" while it's typed: names are matched without the extension.
   const words = query
     .toLowerCase()
-    .replace(/\.md\s*$/, "")
+    .replace(/\.(md?)?\s*$/, "")
     .split(/\s+/)
     .filter(Boolean);
   if (words.length === 0) return [];

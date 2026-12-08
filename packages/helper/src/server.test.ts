@@ -17,6 +17,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { THINKING_TOOLS } from "../../desktop/src/agent/thinking-tools.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { SUBPROTOCOL, ToPage, notUnderstood, type Ask } from "./protocol.ts";
@@ -68,6 +69,20 @@ beforeAll(() => {
     );
     chmodSync(path.join(build, name), 0o755);
   }
+  // Grok's CLI, at a version Anur runs and at one too old.
+  for (const [name, version] of [
+    ["grok", "2.0.20"],
+    ["grok-old", "2.0.1"],
+  ] as const) {
+    writeFileSync(path.join(build, name), `#!/bin/sh\necho "grok ${version} (fake)"\n`);
+    chmodSync(path.join(build, name), 0o755);
+  }
+  // GitHub Copilot CLI, at a version Anur runs.
+  writeFileSync(path.join(build, "copilot"), `#!/bin/sh\necho "GitHub Copilot CLI 1.0.130."\n`);
+  chmodSync(path.join(build, "copilot"), 0o755);
+  // OpenCode, at a version Anur runs.
+  writeFileSync(path.join(build, "opencode"), `#!/bin/sh\necho "1.19.9"\n`);
+  chmodSync(path.join(build, "opencode"), 0o755);
   // A stand-in for the login shell too: the helper starts $SHELL before every
   // agent step, and the person's own takes as long as their dotfiles do.
   writeFileSync(path.join(build, "shell"), `#!/bin/sh\nexec /bin/sh -c "$2"\n`);
@@ -109,6 +124,9 @@ async function setup(mode: string, env: Record<string, string> = {}) {
       // Its own home, so Kiro's guard never lands in the person's ~/.kiro.
       HOME: path.join(dir, "home"),
       ANUR_KIRO_CLI: path.join(build, "kiro-cli"),
+      ANUR_GROK_CLI: path.join(build, "grok"),
+      ANUR_COPILOT_CLI: path.join(build, "copilot"),
+      ANUR_OPENCODE_CLI: path.join(build, "opencode"),
       ANUR_FAKE: dir,
       ANUR_FAKE_MODE: mode,
       ANUR_MAP_DIR: path.join(dir, "data"),
@@ -147,6 +165,7 @@ async function setup(mode: string, env: Record<string, string> = {}) {
                 token: string | null;
                 system: string | null;
                 allow: string[];
+                tools: string[] | null;
                 options: Record<string, string>;
                 env: Record<string, string>;
               },
@@ -229,17 +248,28 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       agents: [
         { id: "claude-code", state: "ready", version: "2.1.337" },
         { id: "kiro", name: "Kiro", state: "ready", version: "3.8.2" },
+        { id: "grok", name: "Grok", state: "ready", version: "2.0.20" },
+        { id: "copilot", name: "Copilot", state: "ready", version: "1.0.130" },
+        { id: "opencode", name: "OpenCode", state: "ready", version: "1.19.9" },
       ],
     });
     const old = await (
       await setup("done", { ANUR_KIRO_CLI: path.join(build, "kiro-cli-old") })
     ).paired();
     expect(old.got[0]).toMatchObject({
-      agents: [{}, { id: "kiro", state: "old", version: "2.9.0" }],
+      agents: [{}, { id: "kiro", state: "old", version: "2.9.0" }, {}, {}, {}],
     });
     const none = await (await setup("done", { ANUR_KIRO_CLI: path.join(build, "none") })).paired();
-    expect(none.got[0]).toMatchObject({ agents: [{}, { id: "kiro", state: "missing" }] });
+    expect(none.got[0]).toMatchObject({
+      agents: [{}, { id: "kiro", state: "missing" }, {}, {}, {}],
+    });
     expect((none.got[0] as { agents: object[] }).agents[1]).not.toHaveProperty("version");
+    const oldGrok = await (
+      await setup("done", { ANUR_GROK_CLI: path.join(build, "grok-old") })
+    ).paired();
+    expect(oldGrok.got[0]).toMatchObject({
+      agents: [{}, {}, { id: "grok", state: "old", version: "2.0.1" }, {}, {}],
+    });
   });
 
   it("keeps which agents are on, Kiro's guard with it, never turning off the last (34.3, 34.5)", async () => {
@@ -250,6 +280,9 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       agents: [
         { id: "claude-code", runs: true, on: true },
         { id: "kiro", runs: true, on: false },
+        { id: "grok", runs: true, on: false },
+        { id: "copilot", runs: true, on: false },
+        { id: "opencode", runs: true, on: false },
       ],
     });
     const after = async (m: object) => {
@@ -280,6 +313,19 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     await vi.waitFor(() => {
       expect(existsSync(guard)).toBe(false);
     }, 10_000);
+    // Copilot's guard goes into its global hooks the same way, and out again.
+    const copilotGuard = path.join(dir, "home", ".copilot", "hooks", "anur.json");
+    await after({ type: "set-agent", id: "copilot", on: true });
+    await vi.waitFor(() => {
+      expect(existsSync(copilotGuard)).toBe(true);
+    }, 10_000);
+    expect(readFileSync(copilotGuard, "utf8")).toContain(
+      path.join(dir, "data", "copilot", "guard.sh"),
+    );
+    await after({ type: "set-agent", id: "copilot", on: false });
+    await vi.waitFor(() => {
+      expect(existsSync(copilotGuard)).toBe(false);
+    }, 10_000);
     // The last one on stays on.
     expect((await after({ type: "set-agent", id: "claude-code", on: false })).agents[0]?.on).toBe(
       true,
@@ -306,7 +352,7 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     await vi.waitFor(() => {
       expect(page.got.at(-1)).toMatchObject({
         type: "agent",
-        agents: [{}, { id: "kiro", on: true }],
+        agents: [{}, { id: "kiro", on: true }, {}, {}, {}],
       });
     });
     page.socket.send(JSON.stringify({ ...ask(), agent: "kiro" }));
@@ -450,7 +496,7 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     await vi.waitFor(() => {
       expect(page.got.at(-1)).toMatchObject({ type: "agent", agent: { state: "ready" } });
     });
-    expect(events).toContainEqual({ event: "status", pages: 1, agent: "Claude Code connected" });
+    expect(events).toContainEqual({ event: "status", pages: 1, agent: "Connected" });
   });
 
   it("runs the agent at full power, in the mode picked, outside the session it came from", async () => {
@@ -484,6 +530,60 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect(turn?.env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
     expect(turn?.env).toMatchObject({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
     expect(turn?.prompt).toContain("# Trip");
+    // An older page says nothing of thinking: all of Claude Code's tools, as a run gets.
+    expect(turn?.tools).toBeNull();
+  });
+
+  it("opens a session ahead for the next new chat, which takes it; a run opens its own", async () => {
+    const { paired, turns, dir } = await setup("done");
+    const opened = () =>
+      existsSync(path.join(dir, "sessions.jsonl"))
+        ? readFileSync(path.join(dir, "sessions.jsonl"), "utf8")
+            .trim()
+            .split("\n")
+            .map((l) => JSON.parse(l) as { session: string; tools: string[] | null })
+        : [];
+    const page = await paired();
+    // Open before anything is asked, with a thinking chat's tools.
+    await vi.waitFor(() => {
+      expect(opened()).toHaveLength(1);
+    }, 10_000);
+    const [ahead] = opened();
+    expect(ahead?.tools).toEqual([...THINKING_TOOLS]);
+    page.socket.send(JSON.stringify(ask({ thinking: true })));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    expect(turns()[0]?.session).toBe(ahead?.session);
+    // The next one opens for the chat after.
+    await vi.waitFor(() => {
+      expect(opened()).toHaveLength(2);
+    }, 10_000);
+    const next = opened()[1]?.session;
+    // A run doesn't take it: it gets every tool, in a session of its own.
+    page.socket.send(JSON.stringify(ask({ thinking: false })));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(2);
+    }, 10_000);
+    expect(turns()[1]?.session).not.toBe(next);
+    expect(opened().find((s) => s.session === turns()[1]?.session)?.tools).toBeNull();
+  });
+
+  it("gives a thinking chat the Mac's thinking chats' tools, a run all of them", async () => {
+    const { paired, turns } = await setup("done");
+    const page = await paired();
+    page.socket.send(JSON.stringify(ask({ thinking: true })));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    page.socket.send(JSON.stringify(ask({ thinking: false })));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(2);
+    }, 10_000);
+    const [chat, run] = turns();
+    expect(chat?.tools).toEqual([...THINKING_TOOLS]);
+    expect(chat?.tools).not.toContain("Agent");
+    expect(run?.tools).toBeNull();
   });
 
   it("serves the tools to this turn's agent only, and passes a bad call back", async () => {
@@ -516,12 +616,33 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       "ask_permission",
       "name_thread",
     ]);
+    // The ones called on most turns load with the prompt; the rest wait for a tool search.
+    const upFront = (
+      tools.list.result.tools as { name: string; _meta?: Record<string, unknown> }[]
+    ).flatMap((t) => (t._meta?.["anthropic/alwaysLoad"] === true ? [t.name] : []));
+    expect(upFront).toEqual(["read_map", "change_map", "offer_options", "name_thread"]);
     expect(tools.said.result).toMatchObject({ isError: false, content: [{ text: "# Trip" }] });
     expect(tools.bad.result.isError).toBe(true);
     expect(tools.bad.result.content[0]?.text).toMatch(/^Not understood/);
     // With the turn over, its tools are gone.
     const rpc = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     expect((await fetch(tools.url, { method: "POST", body: rpc })).status).toBe(404);
+  });
+
+  it("passes calls still being written to the page, each item once it's whole", async () => {
+    const { paired } = await setup("draft");
+    const page = await paired();
+    page.socket.send(JSON.stringify(ask({ thinking: true })));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    const drafts = page.got.flatMap((m) => (m.type === "draft" ? [[m.tool, m.args]] : []));
+    const budget = { op: "add", parent: ["Trip"], name: "Budget" };
+    expect(drafts).toEqual([
+      ["change_map", { changes: [budget] }],
+      ["change_map", { changes: [budget, { op: "add", parent: ["Trip"], name: "When" }] }],
+      ["offer_options", { choice: "Stay", options: [{ title: "Inn", text: "Cheap" }] }],
+    ]);
   });
 
   it("passes the agent's own steps to the page", async () => {

@@ -1,12 +1,14 @@
 import { THREAD_SESSION_ENV } from "@anur/system";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { KIRO_MIN, type AgentId } from "../shared/agents.ts";
+import { COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN, type AgentId } from "../shared/agents.ts";
+import { writeOpencodePlugin } from "./opencode-plugin.ts";
 import { atLeast } from "../shared/version.ts";
 import { rulePath } from "./deny-rules.ts";
 
 /** Re-exported for the Mac app's callers; Anur Connect reads them from `shared/`. */
-export { atLeast, KIRO_MIN };
+export { atLeast, COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN };
 /**
  * Each agent Anur can drive, behind one interface. The host speaks ACP to
  * every agent the same way; an adapter says only how to start that agent's
@@ -67,8 +69,10 @@ export interface AgentAdapter {
     /** What a session adds, as Anur Connect's does (34.11): a system prompt to append, tools that never ask. */
     more?: { system?: string | null; allow?: readonly string[] | null },
   ): Record<string, unknown>;
-  /** The hook's form: Claude Code's, or Kiro's (its tool names, one global hook, exit 2). */
-  hookFlavor?: "claude" | "kiro";
+  /** The hook's form: Claude Code's, Kiro's (its tool names, one global hook, exit 2), or Grok's (its tool names). */
+  hookFlavor?: "claude" | "kiro" | "grok" | "copilot" | "opencode";
+  /** Its start hook runs with the session's first prompt, not when the session opens (Kiro, Copilot). */
+  startsOnPrompt?: boolean;
   /** Extra `clientCapabilities._meta` for initialize, such as Kiro's switch for its hooks. */
   clientMeta?: Record<string, unknown>;
   /** Where the session's start hook checks in, when not the thread's own log. */
@@ -97,6 +101,7 @@ export function kiro(opts: {
     name: "Kiro",
     adapterVersion: "built-in",
     hookFlavor: "kiro",
+    startsOnPrompt: true,
     // Kiro loads hooks over ACP only when the client asks for them (spike, 2026-11-19).
     clientMeta: { kiro: { hooks: { enabled: true, v2: true } } },
     startLog: path.join(opts.dir, "start.jsonl"),
@@ -138,6 +143,212 @@ export function kiro(opts: {
  */
 export const ruleDir = (dir: string, platform: NodeJS.Platform = process.platform) =>
   rulePath(dir, platform === "win32");
+
+/**
+ * Grok Build, through its own ACP server (`grok agent stdio`), run as the
+ * person's install and sign-in. Its guard is a plugin loaded for the session
+ * only (`_meta.pluginDirs`), which Grok trusts as the client's: nothing goes
+ * into ~/.grok (spike, 2026-12-07).
+ */
+export function grok(opts: {
+  locate: () => Promise<{ grok: string | null; version: string | null; path: string }>;
+}): AgentAdapter {
+  return {
+    id: "grok",
+    name: "Grok",
+    adapterVersion: "built-in",
+    hookFlavor: "grok",
+    async launch() {
+      const found = await opts.locate();
+      if (!found.grok)
+        return {
+          fail: "Grok isn't installed. Install it, sign in once with grok login, then try again.",
+        };
+      if (!found.version || !atLeast(found.version, GROK_MIN))
+        return { fail: `Grok ${GROK_MIN} or later is needed. Run grok update.` };
+      return {
+        command: found.grok,
+        // Its own agent, not a shared leader's: the session's plugin is this process's.
+        args: ["agent", "--no-leader", "stdio"],
+        env: {
+          PATH: found.path,
+          [THREAD_SESSION_ENV]: "1",
+          // Claude Code's skills are written for it, /anur's for a terminal: not a thread's.
+          GROK_CLAUDE_SKILLS_ENABLED: "0",
+        },
+        version: found.version,
+      };
+    },
+    sessionMeta(guard, _tools, more) {
+      const plugin = grokPlugin(guard);
+      return {
+        pluginDirs: [plugin],
+        // Grok's threads run in its auto mode only (Harshit, 2026-12-08).
+        autoMode: true,
+        ...(more?.system ? { rules: more.system } : {}),
+      };
+    },
+    toolTitle: grokToolTitle,
+  };
+}
+
+/** The thread's guard as a Grok plugin: one hooks file, beside the thread's hook config. */
+export function grokPlugin(guard: Guard): string {
+  const dir = `${guard.config}.grok`;
+  const handler = {
+    type: "command",
+    command: guard.hook.command,
+    args: [...guard.hook.args, "--grok"],
+    timeout: 10,
+  };
+  mkdirSync(path.join(dir, "hooks"), { recursive: true });
+  writeFileSync(
+    path.join(dir, "hooks", "hooks.json"),
+    JSON.stringify({
+      hooks: {
+        SessionStart: [{ hooks: [handler] }],
+        PreToolUse: [{ matcher: "*", hooks: [{ ...handler, failClosed: true }] }],
+      },
+    }),
+  );
+  return dir;
+}
+
+/**
+ * GitHub Copilot CLI, through its own ACP server (`copilot --acp`), run as the
+ * person's install and sign-in. Its guard is one global hook Anur installs in
+ * ~/.copilot/hooks/, as Kiro's: it acts only in sessions carrying ANUR_COPILOT,
+ * and finds each session's thread from the file `bindSession` writes (spike, 2026-12-08).
+ */
+export function copilot(opts: {
+  /** Anur's folder for Copilot: session bindings and the start check-ins. */
+  dir: string;
+  locate: () => Promise<{ copilot: string | null; version: string | null; path: string }>;
+  /** Whether Anur's hook is in Copilot's global hooks, pointing at this app. */
+  hookInstalled: () => Promise<boolean>;
+}): AgentAdapter {
+  return {
+    id: "copilot",
+    name: "Copilot",
+    adapterVersion: "built-in",
+    hookFlavor: "copilot",
+    startsOnPrompt: true,
+    startLog: path.join(opts.dir, "start.jsonl"),
+    async launch() {
+      const found = await opts.locate();
+      if (!found.copilot)
+        return {
+          fail: "GitHub Copilot CLI isn't installed. Install it, sign in once with copilot login, then try again.",
+        };
+      if (!found.version || !atLeast(found.version, COPILOT_MIN))
+        return {
+          fail: `GitHub Copilot CLI ${COPILOT_MIN} or later is needed. Run copilot update.`,
+        };
+      if (!(await opts.hookInstalled()))
+        return { fail: "Anur's hook isn't in Copilot. Turn Copilot on in Settings → Agents." };
+      await mkdir(path.join(opts.dir, "sessions"), { recursive: true });
+      return {
+        command: found.copilot,
+        // Not --assisted-approval, its auto mode: Copilot refuses it over ACP (1.0.122).
+        args: ["--acp", "--no-auto-update"],
+        env: { PATH: found.path, ANUR_COPILOT: opts.dir, [THREAD_SESSION_ENV]: "1" },
+        version: found.version,
+      };
+    },
+    sessionMeta() {
+      return {};
+    },
+    toolTitle: copilotToolTitle,
+    async bindSession(sessionId, guard) {
+      if (!/^[\w.-]+$/.test(sessionId))
+        throw new Error(`Copilot named a session oddly: ${sessionId}`);
+      await writeFile(
+        path.join(opts.dir, "sessions", `${sessionId}.json`),
+        JSON.stringify({ config: guard.config }),
+      );
+    },
+  };
+}
+
+/**
+ * Copilot's step titles ("Viewing notes.md", "apply_patch") as Claude Code's
+ * ("Read notes.md", "Edit notes.md"), which Think's labels read.
+ */
+export function copilotToolTitle(title: string, input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const viewing = /^Viewing (.+)$/.exec(title);
+  if (viewing) return `Read ${typeof i.path === "string" ? i.path : (viewing[1] ?? "")}`;
+  if (title === "apply_patch") {
+    const file = typeof input === "string" ? /\*\*\* \w+ File: (.+)/.exec(input)?.[1] : undefined;
+    return file ? `Edit ${file.trim()}` : "Edit";
+  }
+  return title;
+}
+
+/**
+ * OpenCode, through its own ACP server (`opencode acp`), run as the person's
+ * install and providers. Its guard is a plugin in a config folder of Anur's own,
+ * which OpenCode loads on top of the person's (opencode-plugin.ts).
+ */
+export function opencode(opts: {
+  /** Anur's folder for OpenCode: its plugin, session bindings and the start check-ins. */
+  dir: string;
+  /** Where the app keeps every thread's working copies, when outside the folder (the Mac app's). */
+  copiesRoot?: string;
+  locate: () => Promise<{ opencode: string | null; version: string | null; path: string }>;
+}): AgentAdapter {
+  return {
+    id: "opencode",
+    name: "OpenCode",
+    adapterVersion: "built-in",
+    hookFlavor: "opencode",
+    startsOnPrompt: true,
+    startLog: path.join(opts.dir, "start.jsonl"),
+    async launch() {
+      const found = await opts.locate();
+      if (!found.opencode) return { fail: "OpenCode isn't installed. Install it, then try again." };
+      if (!found.version || !atLeast(found.version, OPENCODE_MIN))
+        return { fail: `OpenCode ${OPENCODE_MIN} or later is needed. Run opencode upgrade.` };
+      const config = await writeOpencodePlugin(opts.dir, opts.copiesRoot ?? null);
+      return {
+        command: found.opencode,
+        args: ["acp"],
+        env: {
+          PATH: found.path,
+          OPENCODE_CONFIG_DIR: config,
+          ANUR_OPENCODE: opts.dir,
+          OPENCODE_DISABLE_AUTOUPDATE: "1",
+          // Claude Code's skills are written for it, /anur's for a terminal: not a thread's.
+          OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "1",
+          [THREAD_SESSION_ENV]: "1",
+        },
+        version: found.version,
+      };
+    },
+    sessionMeta() {
+      return {};
+    },
+    toolTitle: opencodeToolTitle,
+    async bindSession(sessionId, guard) {
+      if (!/^[\w.-]+$/.test(sessionId))
+        throw new Error(`OpenCode named a session oddly: ${sessionId}`);
+      await writeFile(
+        path.join(opts.dir, "sessions", `${sessionId}.json`),
+        JSON.stringify({ config: guard.config, hook: guard.hook }),
+      );
+    },
+  };
+}
+
+/** OpenCode's step titles (its tool's name, or a command) as Claude Code's, which Think's labels read. */
+export function opencodeToolTitle(title: string, input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const file = typeof i.filePath === "string" ? i.filePath : null;
+  if (title === "read" && file) return `Read ${file}`;
+  if ((title === "edit" || title === "write") && file) return `Edit ${file}`;
+  if (title.startsWith("anur_")) return `mcp__anur__${title}`;
+  return title;
+}
 
 /** Claude Code, through its ACP adapter, run as the person's own install. */
 export function claudeCode(opts: {
@@ -213,6 +424,20 @@ export function claudeCode(opts: {
       };
     },
   };
+}
+
+/**
+ * Grok's step titles ("Read `notes.md`", "Execute `ls`") as Claude Code's
+ * ("Read notes.md", the command itself), which Think's labels read.
+ */
+export function grokToolTitle(title: string, input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const str = (k: string) => (typeof i[k] === "string" ? i[k] : null);
+  if (title.startsWith("anur__")) return `mcp__${title}`;
+  const named = /^(Read|Edit|Write|Execute) `(.+)`$/s.exec(title);
+  if (named?.[1] === "Execute") return str("command") ?? named[2] ?? title;
+  if (named) return `${named[1] ?? ""} ${named[2] ?? ""}`;
+  return title;
 }
 
 /**

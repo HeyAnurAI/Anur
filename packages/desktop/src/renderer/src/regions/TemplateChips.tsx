@@ -10,14 +10,14 @@ import { TemplateGallery } from "./TemplateGallery.tsx";
 import { Mark } from "./TemplateMark.tsx";
 
 /** The boxes a template starts with, as the map would draw them. */
-function Preview({ t }: { t: MapTemplate }) {
+function Preview({ t, moves }: { t: MapTemplate; moves: boolean }) {
   return (
     <div className="template-preview" role="tooltip">
       <div className="template-preview-name">{t.label}</div>
       <div className="template-preview-why">
         Starts with {t.boxes.length} boxes; the agent fills them from what you write.
       </div>
-      {t.first ? <div className="template-first">First: {t.first.shown}</div> : null}
+      {moves && t.first ? <div className="template-first">First: {t.first.shown}</div> : null}
       <div className="template-preview-map">
         <span className="template-preview-root">{t.label}</span>
         <span className="template-preview-boxes">
@@ -40,6 +40,8 @@ export function TemplateChips({
   typed = "",
   disabled,
   onChoose,
+  moves = true,
+  onExample,
 }: {
   builtIn: readonly MapTemplate[];
   team: readonly MapTemplate[];
@@ -48,6 +50,10 @@ export function TemplateChips({
   typed?: string;
   disabled: boolean;
   onChoose: (t: MapTemplate) => void;
+  /** Whether templates say their first move: not where no agent will make it (Map it myself). */
+  moves?: boolean;
+  /** Fills the box with a whole request to send as it is; shown until a first map is made. */
+  onExample?: (() => void) | undefined;
 }) {
   const [shown, setShown] = useState<string | null>(null);
   const [all, setAll] = useState(false);
@@ -63,6 +69,11 @@ export function TemplateChips({
   };
   return (
     <div className="first-question-starters">
+      {onExample ? (
+        <button type="button" className="template-try" disabled={disabled} onClick={onExample}>
+          Try an example
+        </button>
+      ) : null}
       {row.map((t) => (
         <button
           key={t.id}
@@ -101,9 +112,10 @@ export function TemplateChips({
       >
         All templates · {builtIn.length + team.length}
       </button>
-      {showing ? <Preview t={showing} /> : null}
+      {showing ? <Preview t={showing} moves={moves} /> : null}
       {all ? (
         <TemplateGallery
+          moves={moves}
           builtIn={builtIn}
           team={team}
           chosen={chosen}
