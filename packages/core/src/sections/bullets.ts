@@ -293,6 +293,12 @@ export function bulletBlock(name: string, body = "", lead = "-"): string {
   return clean ? `${first}${name ? "\n\n" : "\n"}${indentLines(clean, "  ")}` : first;
 }
 
+/** A section's name as its heading writes it, with the marks after it: a move keeps them. */
+function writtenName(text: string, s: SectionNode): string {
+  const parts = headingParts(text, s);
+  return parts ? text.slice(parts.from, parts.marksTo) : (s.path.at(-1) ?? "");
+}
+
 /**
  * The section at `index` with everything under it, written at `level`:
  * headings down to the sixth, bullets past it, flush left. What a move or a
@@ -308,7 +314,7 @@ export function renderBranch(
 ): string {
   const s = tree.sections[index];
   if (!s) return "";
-  const name = s.path.at(-1) ?? "";
+  const name = writtenName(text, s);
   const body = sectionBody(text, s);
   const parts: { bullet: boolean; text: string }[] = [];
   for (const c of s.children) {
