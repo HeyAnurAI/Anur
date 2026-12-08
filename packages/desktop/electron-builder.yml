@@ -94,6 +94,12 @@ win:
         - onnxruntime_binding.node
         - onnxruntime.dll
         - DirectML.dll
+    # Microsoft's Visual C++ runtime, which the library needs and a clean Windows
+    # lacks (build/vcruntime/README.md). Windows only: the Mac app never has them.
+    - from: build/vcruntime
+      to: meaning/node_modules/onnxruntime-node/bin/napi-v6/win32/x64
+      filter:
+        - "*.dll"
   # pdf.js brings a canvas library for every system (11 of them, ~290 MB), because the
   # Windows build installs every system's packages on a Mac. Only this one's is packed.
   files:
