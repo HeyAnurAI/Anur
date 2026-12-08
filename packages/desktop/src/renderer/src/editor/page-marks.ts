@@ -14,7 +14,7 @@ import { knownPeople } from "../layout/people.ts";
 
 /**
  * A heading's map marks on the page, as the map draws them left of its name:
- * its owner, its status and its priority (Duy, 2026-12-02). They're written
+ * its status, its owner and its priority (Duy, 2026-12-02; status first, 2026-12-07). They're written
  * at the end of the heading (`## Name ✅ @itduyduc 🔺`, core's heading-marks.ts),
  * so Obsidian shows them too; the page hides that text and draws the icons,
  * and shows the text again while the cursor is on the line. A click on an
@@ -67,6 +67,13 @@ class MarksWidget extends WidgetType {
       return b;
     };
     const { owner, status, priority } = this.marks;
+    if (status) {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 16 16");
+      svg.setAttribute("class", "map-mark-status");
+      svg.innerHTML = STATUS_SVG[status];
+      button("status", `Status: ${statusLabel(status)}`).append(svg);
+    }
     if (owner) {
       const p = ownerOf(owner, knownPeople());
       const { emoji, ring } = ICON_LOOK[p.icon];
@@ -75,13 +82,6 @@ class MarksWidget extends WidgetType {
       chip.style.boxShadow = `inset 0 0 0 2px ${ring}`;
       chip.textContent = emoji;
       button("owner", `Owner: ${p.name}`).append(chip);
-    }
-    if (status) {
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", "0 0 16 16");
-      svg.setAttribute("class", "map-mark-status");
-      svg.innerHTML = STATUS_SVG[status];
-      button("status", `Status: ${statusLabel(status)}`).append(svg);
     }
     if (priority) {
       const flag = document.createElement("span");
