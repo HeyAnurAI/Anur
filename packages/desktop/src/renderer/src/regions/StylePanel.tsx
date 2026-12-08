@@ -24,6 +24,7 @@ import {
   type MapCanvas,
 } from "./map-background-pref.ts";
 import { saveMapStyle, useMapStyle } from "./map-style-pref.ts";
+import { saveMapShape, useMapShape } from "./map-shape-pref.ts";
 
 type Patch = { [K in keyof Marks]?: Marks[K] | null };
 
@@ -46,6 +47,7 @@ function MapBackgroundRow() {
   const bg = useMapBackground();
   const canvas = useMapCanvas();
   const drawn = useMapStyle();
+  const shape = useMapShape();
   return (
     <>
       <h3>Canvas</h3>
@@ -96,6 +98,22 @@ function MapBackgroundRow() {
             }}
           >
             {m === "clean" ? "Clean" : "Hand-drawn"}
+          </button>
+        ))}
+      </div>
+      <h3>Shape</h3>
+      <div className="style-row" role="group" aria-label="Shape">
+        {(["pills", "lines"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            className="style-choice labelled"
+            aria-pressed={shape === m}
+            onClick={() => {
+              saveMapShape(window.localStorage, m);
+            }}
+          >
+            {m === "lines" ? "Lines" : "Pills"}
           </button>
         ))}
       </div>

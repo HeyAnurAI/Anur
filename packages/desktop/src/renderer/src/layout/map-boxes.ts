@@ -108,6 +108,8 @@ export type Box = {
   shifted?: boolean;
   /** A heading below the first level: text on its line, not a box. */
   textual?: boolean;
+  /** A heading below the first level drawn as a pill, a small filled shape, where the map's shape is pills. */
+  pill?: boolean;
   /** The first image, drawing or diagram its own text holds (36.4): a thumbnail under its name. */
   visual?: BoxVisual;
   /** Every one its own text holds, the first among them: the rest show as "+2" on it. */
@@ -217,6 +219,9 @@ export const sectionSize = (
 
 /** A text heading's height: its name on the line, as Miro's are. */
 export const TEXT_H = 26;
+/** A pill's height, and the room its two rounded ends take beside its name. */
+export const PILL_H = 26;
+const PILL_PAD = 16;
 /** Where a text heading's line meets it, down from its centre: its underline, as `lineY` has it. */
 const TEXT_LINE = lineY({ x: 0, y: 0, w: 0, h: TEXT_H, textual: true });
 /** A text heading's width: its name at 13px medium, and its links badge. */
@@ -300,6 +305,8 @@ export type MapInput = {
   folded?: ReadonlySet<string>;
   /** Each heading's status and its owner, by section ID. */
   marks?: Readonly<Record<string, Marks>>;
+  /** Deeper headings, ideas and offered tasks as pills, not text on a line (map-shape-pref.ts). */
+  pills?: boolean;
 };
 
 /** Every box on the map, laid out, with the person's moves applied. */
@@ -319,6 +326,7 @@ export function mapBoxes({
   keepSides,
   folded = new Set(),
   marks = {},
+  pills = false,
 }: MapInput): Box[] {
   const nodes: MapNode[] = [];
   const info = new Map<string, Omit<Box, "x" | "y" | "w" | "h" | "side">>();
@@ -857,20 +865,21 @@ export function mapBoxes({
         };
       }
       if (i?.kind === "option" && i.option && !i.fold) {
-        i.textual = true;
         // Being explored: a spinner before its name takes room too.
-        return {
-          ...n,
-          w:
-            textWidth(i.option.title, 0) +
-            (i.exploring ? 20 : 0) +
-            // A task /plan offers (31.7): ◌ before its name, its tool after.
-            (i.thread?.plans || i.option.task
-              ? STATUS_ROOM + (taskService(i.option.title) ? TOOL_ROOM : 0)
-              : 0),
-          h: TEXT_H,
-          line: TEXT_LINE,
-        };
+        const w =
+          textWidth(i.option.title, 0) +
+          (i.exploring ? 20 : 0) +
+          // A task /plan offers (31.7): ◌ before its name, its tool after.
+          (i.thread?.plans || i.option.task
+            ? STATUS_ROOM + (taskService(i.option.title) ? TOOL_ROOM : 0)
+            : 0);
+        // Among pills it is one too, dashed while it is only offered.
+        if (pills) {
+          i.pill = true;
+          return { ...n, w: w + PILL_PAD, h: PILL_H };
+        }
+        i.textual = true;
+        return { ...n, w, h: TEXT_H, line: TEXT_LINE };
       }
       // A box with a picture (36.4) is as wide as its thumbnail and tall enough for it,
       // and stays a box however deep it is.
@@ -884,8 +893,13 @@ export function mapBoxes({
         };
       const level = i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 : 0;
       if (!i || level < 2) return n;
-      i.textual = true;
       const w = textWidth(i.heading, i.outLinks?.length ?? 0) + (markW.get(n.id) ?? 0);
+      // A pill: its name with room at each rounded end, its lines meeting its middle.
+      if (pills) {
+        i.pill = true;
+        return { ...n, w: w + PILL_PAD, h: PILL_H };
+      }
+      i.textual = true;
       return { ...n, w, h: TEXT_H, line: TEXT_LINE };
     });
   const placed = mindLayout(visible, sides);

@@ -1,0 +1,166 @@
+/*
+ * The map's shape as pills, the default since 2026-12-08. Every box is a rounded, filled shape
+ * in its branch's color, the title a dark one, and a branch's fold circle keeps out
+ * of the way until it's wanted: what makes Miro's mind map read at a glance, where
+ * text on grey lines with a circle at every joint read as a tangle. After map.css,
+ * whose boxes it reshapes.
+ */
+.map[data-shape="pills"] .map-box {
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+/* A deeper heading: one line, its name with room at each round end. */
+.map[data-shape="pills"] .map-box.pill {
+  height: 26px;
+  padding: 0 11px;
+  border-color: transparent;
+}
+
+.map[data-shape="pills"] .map-box.pill .map-box-head {
+  height: 100%;
+  align-items: center;
+}
+
+.map[data-shape="pills"] .map-box.pill .map-box-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Filled with its branch's color, a shade stronger than a colored box's, and no outline:
+   the fill is the shape, and it has to read at a glance from far out. */
+.map[data-shape="pills"] .map-box.tinted:not(.textual) {
+  border-color: transparent;
+  background: color-mix(in oklab, var(--tint-line) 28%, var(--tint));
+}
+
+.map[data-shape="pills"] .map-box.tinted:not(.textual):hover {
+  border-color: var(--tint-line);
+}
+
+.map[data-shape="pills"] .map-box.tinted:not(.textual).selected {
+  border-color: var(--accent);
+}
+
+/* The title: the one dark shape, where every branch starts. */
+.map[data-shape="pills"] .map-box.title {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.map[data-shape="pills"] .map-box.title .map-box-name {
+  color: var(--sheet);
+}
+
+/* A fold circle shows while its branch is folded, under the pointer, or by the keys. */
+.map[data-shape="pills"] .map-branch-fold:not(.shut) {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.map[data-shape="pills"] .map-branch-fold:not(.shut):hover,
+.map[data-shape="pills"] .map-branch-fold:not(.shut):focus-visible {
+  opacity: 1;
+}
+
+/* A task is a pill too, white with its status as its outline: a section is filled, work
+   is outlined, and every node keeps one shape (Harshit, 2026-12-08). The outline is drawn
+   inside the pill, so its name has the room the layout gave it. */
+.map[data-shape="pills"] .map-box.pill[class*="status-"] {
+  --status: var(--mark-pending);
+  background: var(--sheet);
+  box-shadow: inset 0 0 0 1.5px var(--status);
+}
+
+.map[data-shape="pills"]
+  .map-box.pill:is(.status-quarter, .status-in_progress, .status-three_quarters) {
+  --status: var(--mark-progress);
+}
+
+.map[data-shape="pills"] .map-box.pill.status-done {
+  --status: var(--mark-done);
+}
+
+.map[data-shape="pills"] .map-box.pill.status-blocked {
+  --status: var(--mark-blocked);
+}
+
+.map[data-shape="pills"] .map-box.pill.status-cancelled {
+  --status: var(--mark-cancelled);
+}
+
+/* Picked, a task takes the picked ring in place of its status. */
+.map[data-shape="pills"] .map-box.pill[class*="status-"].selected {
+  box-shadow:
+    inset 0 0 0 1.5px var(--accent),
+    0 0 0 3px var(--accent-wash);
+}
+
+/* An idea or a task offered to keep: the same pill with a dashed outline while it is
+   only a suggestion, an idea in the agent's blue italics, a task in the to-do grey. */
+.map[data-shape="pills"] .map-option.pill {
+  height: 26px;
+  padding: 0 10px;
+  border: 1.5px dashed var(--blue);
+  border-radius: 999px;
+  background: var(--sheet);
+  box-shadow: none;
+  color: var(--blue);
+  font-style: italic;
+}
+
+.map[data-shape="pills"] .map-option.pill .map-box-head {
+  height: 100%;
+  align-items: center;
+}
+
+.map[data-shape="pills"] .map-option.pill .map-box-name {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.map[data-shape="pills"] .map-option.pill.task {
+  border-color: var(--mark-pending);
+  color: var(--slate);
+  font-style: normal;
+}
+
+.map[data-shape="pills"] .map-option.pill:hover,
+.map[data-shape="pills"] .map-option.pill.selected {
+  background: var(--blue-wash);
+}
+
+.map[data-shape="pills"] .map-option.pill.task:hover,
+.map[data-shape="pills"] .map-option.pill.task.selected {
+  background: var(--accent-wash);
+}
+
+/* A proposed edit stays text on its line among pills: a straight line, not a pill's ends. */
+.map[data-shape="pills"] .map-box.textual,
+.map[data-shape="pills"] .map-option.textual {
+  border-radius: 0;
+}
+
+/* Hand-drawn pills: the sketched stroke is the outline, so the clean one goes, and the
+   stroke takes its color: a task's status, an idea's blue, an offered task's grey. */
+.map[data-style="hand"][data-shape="pills"] .map-box.pill[class*="status-"] {
+  box-shadow: none;
+  --sketch: var(--status);
+}
+
+.map[data-style="hand"][data-shape="pills"] .map-box.pill[class*="status-"].selected {
+  box-shadow: 0 0 0 3px var(--accent-wash);
+  --sketch: var(--accent);
+}
+
+.map[data-style="hand"][data-shape="pills"] .map-option.pill {
+  border-color: transparent;
+  --sketch: var(--blue);
+}
+
+.map[data-style="hand"][data-shape="pills"] .map-option.pill.task {
+  --sketch: var(--mark-pending);
+}

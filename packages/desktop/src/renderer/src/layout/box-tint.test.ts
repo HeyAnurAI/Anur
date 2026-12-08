@@ -22,6 +22,30 @@ describe("tintsOf (36.3)", () => {
     expect(Object.fromEntries(t)).toEqual({ a: "blue", a1: "blue", a2: "red", a21: "red" });
   });
 
+  it("gives each of the title's branches a color in turn when asked, never over one of its own", () => {
+    const boxes = [
+      box("root", null),
+      box("a", "root"),
+      box("a1", "a"),
+      box("b", "root", "red"),
+      box("b1", "b"),
+      box("c", "root"),
+      box("c1", "c", "blue"),
+      box("chat", "c", undefined, "thread"),
+    ];
+    // The second branch keeps its own red, and still takes its turn, so the third isn't the first's green.
+    expect(Object.fromEntries(tintsOf(boxes, true))).toEqual({
+      a: "blue",
+      a1: "blue",
+      b: "red",
+      b1: "red",
+      c: "yellow",
+      c1: "blue",
+    });
+    // Not asked: only what the doc colors.
+    expect(Object.fromEntries(tintsOf(boxes))).toEqual({ b: "red", b1: "red", c1: "blue" });
+  });
+
   it("leaves the title, chats and options uncolored", () => {
     const t = tintsOf([
       box("root", null, "red"),
