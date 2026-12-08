@@ -13,10 +13,33 @@ type Tinted = {
   marks?: { color?: SectionColor | undefined } | undefined;
 };
 
-/** Every colored section box's color, by box ID: its own or its branch's. */
-export function tintsOf(boxes: readonly Tinted[]): Map<string, SectionColor> {
+/** The colors the title's branches take in turn where none is set, as Miro colors a mind map. */
+export const BRANCH_COLORS: readonly SectionColor[] = [
+  "blue",
+  "green",
+  "yellow",
+  "purple",
+  "orange",
+  "red",
+];
+
+/**
+ * Every colored section box's color, by box ID: its own or its branch's. With `auto`,
+ * each of the title's branches with no color of its own takes the next of
+ * BRANCH_COLORS, in the order they are given: only drawn, never written to the doc.
+ */
+export function tintsOf(boxes: readonly Tinted[], auto = false): Map<string, SectionColor> {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const out = new Map<string, SectionColor>();
+  if (auto) {
+    let n = 0;
+    for (const b of boxes) {
+      const up = b.parent ? byId.get(b.parent) : undefined;
+      if (b.kind !== "section" || b.side === 0 || up?.side !== 0) continue;
+      const turn = BRANCH_COLORS[n++ % BRANCH_COLORS.length];
+      if (!b.marks?.color && turn) out.set(b.id, turn);
+    }
+  }
   const seen = new Set<string>();
   const tint = (b: Tinted): SectionColor | undefined => {
     if (b.kind !== "section" || b.side === 0) return undefined;

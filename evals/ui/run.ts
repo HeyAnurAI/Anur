@@ -517,7 +517,7 @@ for (const [w, h] of SIZES) {
         !!onTitle.style &&
         !onTitle.chat &&
         !!icon(onTitle, "style")?.pressed &&
-        onTitle.parts.join(" | ") === "Canvas | Drawn" &&
+        onTitle.parts.join(" | ") === "Canvas | Drawn | Shape" &&
         // A box picked: the panel stays on Style, with every mark and its key.
         !!picked.style &&
         !!picked.panel &&
@@ -767,11 +767,13 @@ for (const [w, h] of SIZES) {
       const e = document.querySelector(sel);
       if (!e) return null;
       const s = getComputedStyle(e);
-      return { color: s.color, italic: s.fontStyle, line: s.borderBottomColor };
+      // A pill's status is its outline, a line of text's its underline.
+      const line = e.classList.contains("pill") ? s.boxShadow : s.borderBottomColor;
+      return { color: s.color, italic: s.fontStyle, line };
     };
     return {
-      idea: style(".map-option.textual:not(.task)"),
-      task: style(".map-option.textual.task"),
+      idea: style(".map-option:not(.task)"),
+      task: style(".map-option.task"),
       pending: style(".map-box.status-pending"),
       progress: style(".map-box.status-in_progress"),
       done: style(".map-box.status-done"),
@@ -790,39 +792,85 @@ for (const [w, h] of SIZES) {
   const lines = [looks.pending, looks.progress, looks.done, looks.blocked].map((l) => l?.line);
   check(
     "statuses",
-    lines.every(Boolean) && new Set(lines).size === 4,
-    "Kept tasks' lines take four different status colours",
+    lines.every((l) => !!l && l !== "none") && new Set(lines).size === 4,
+    "Kept tasks take four different status colours",
     lines,
   );
 
-  // A colored line of text, picked, keeps the picked underline: not its color's thin one,
-  // which all but vanished on the picked highlight.
+  // Boxes are pills unless Lines is picked under Style (Harshit, 2026-12-08). A colored box,
+  // picked, shows it in either shape: a pill takes a border, a line of text the picked
+  // underline, not its color's thin one, which all but vanished on the picked highlight.
   {
-    await away();
-    const line = () =>
-      page.evaluate(() => {
-        const e = document.querySelector(".map-box.textual.tinted:not([class*='status-'])");
+    const shape = async (to: "pills" | "lines") => {
+      await page.evaluate((v) => {
+        localStorage.setItem("anur.mapShape", v);
+        window.dispatchEvent(new CustomEvent("anur:map-shape"));
+      }, to);
+      await page.waitForTimeout(900);
+      return page.evaluate(() => ({
+        // Sections and options: a proposed edit is a line of text in either shape.
+        pills: document.querySelectorAll(".map-box.pill, .map-option.pill").length,
+        lines: document.querySelectorAll(".map-box.textual[class*='status-'], .map-option.textual")
+          .length,
+      }));
+    };
+    const edge = (sel: string) =>
+      page.evaluate((q) => {
+        const e = document.querySelector(q);
         if (!e) return null;
         const r = e.getBoundingClientRect();
         const s = getComputedStyle(e);
         return {
-          x: r.left + 12,
+          x: (r.left + r.right) / 2,
           y: (r.top + r.bottom) / 2,
           width: s.borderBottomWidth,
           color: s.borderBottomColor,
         };
+      }, sel);
+    /** The colored box at `sel` before and after a click on it. */
+    const pick = async (sel: string) => {
+      await away();
+      // All of the map in sight: at a narrow window the box may sit past the map's edge.
+      await page.evaluate(() => {
+        [...document.querySelectorAll("button")]
+          .find((x) => x.textContent.trim() === "Fit")
+          ?.click();
       });
-    const rest = await line();
-    if (rest) await page.mouse.click(rest.x, rest.y);
-    await page.waitForTimeout(500);
-    const picked = await line();
+      await page.waitForTimeout(900);
+      const rest = await edge(sel);
+      if (rest) await page.mouse.click(rest.x, rest.y);
+      await page.waitForTimeout(500);
+      const picked = await edge(sel);
+      await away();
+      return { rest, picked };
+    };
+    const first = await shape("pills");
+    const pill = await pick(".map-box.pill.tinted:not([class*='status-'])");
+    const lined = await shape("lines");
+    const line = await pick(".map-box.textual.tinted:not([class*='status-'])");
+    const back = await shape("pills");
+    check(
+      "shape",
+      first.pills > 0 &&
+        first.lines === 0 &&
+        lined.pills === 0 &&
+        lined.lines > 0 &&
+        back.pills === first.pills,
+      "Boxes are pills, and lines of text once Lines is picked",
+      { first, lined, back },
+    );
     check(
       "picked-color",
-      !!rest && !!picked && picked.width === "2px" && picked.color !== rest.color,
-      "A colored line of text, picked, keeps the picked underline",
-      { rest, picked },
+      !!pill.rest &&
+        !!pill.picked &&
+        pill.picked.color !== pill.rest.color &&
+        !!line.rest &&
+        !!line.picked &&
+        line.picked.width === "2px" &&
+        line.picked.color !== line.rest.color,
+      "A colored box, picked, shows it: a pill by its border, a line of text by the picked underline",
+      { pill, line },
     );
-    await away();
   }
 }
 
@@ -853,7 +901,8 @@ console.log("\nholds still");
   };
   const hold = async (name: string) => {
     const r = await at(name);
-    await page.mouse.move(r.left + 20, centre(r).y);
+    // By its name: a task's status icon sits at its near end, and that is a button.
+    await page.mouse.move(centre(r).x, centre(r).y);
     await page.mouse.down();
   };
   const press = async (label: RegExp) => {
