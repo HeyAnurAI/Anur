@@ -744,7 +744,7 @@ export class Threads {
   }
 
   private async view(at: Located, rel: string, text: string, thread: string) {
-    const offering = this.live.get(thread)?.offering?.values() ?? [];
+    const offering = new Set<KnownThreadLine>(this.live.get(thread)?.offering?.values() ?? []);
     const lines = [...(await this.linesOf(at.doc, thread)), ...offering];
     const start = lines.find((l) => l.kind === "thread");
     if (!start) return null;
@@ -902,6 +902,7 @@ export class Threads {
           within: l.within ?? null,
           heading: l.heading ?? null,
           several: l.several ?? false,
+          ...(offering.has(l) ? { drafting: true } : {}),
           // A set of parts: every one added. A choice: those added beside its pick.
           added: l.options
             .filter((o) => (l.several ? used.has(o.id) : used.get(o.id) === "also"))

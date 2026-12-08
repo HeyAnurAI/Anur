@@ -371,9 +371,10 @@ export function createSession(
     if (!t || options.length === 0) return;
     const choice = typeof args.choice === "string" ? args.choice.trim() || null : null;
     const was = draftOf(id, turn, options[0]?.title);
-    const next = {
+    const next: Options = {
       ...optionsItem(turn, choice, t.explores?.option ?? null, options),
       ...keptOf(was, options),
+      drafting: true,
     };
     offering.add(next.options[0]?.id ?? "");
     change(id, (th) => ({

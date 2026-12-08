@@ -226,6 +226,8 @@ export const ThreadItem = z.discriminatedUnion("kind", [
     decided: z
       .record(z.string(), z.object({ at: z.string(), by: z.string().nullable() }))
       .optional(),
+    /** Still being written: more may come, and the box keeps spinning till the call lands. */
+    drafting: z.boolean().optional(),
   }),
   /** An action the agent proposed and didn't run (Mock 10): ▶ Run starts it. */
   z.object({

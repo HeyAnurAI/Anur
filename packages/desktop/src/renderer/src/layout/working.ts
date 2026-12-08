@@ -3,7 +3,8 @@
  * a chat's label. The one rule for it, on the Mac app and the web map alike.
  *
  * A run is done, as the person sees it, once its result is on the map: the
- * options /plan, /deeper or a question offered, a Check's report, an
+ * options /plan, /deeper or a question offered (all of them, not the first
+ * still being written), a Check's report, an
  * Execute's reported outcome. The agent then writes its closing reply, which
  * takes 2 to 9 seconds (measured 2026-12-06, usually 5 to 8), and that reply
  * keeps streaming into the chat; the box doesn't wait on it. A chat with no
@@ -29,7 +30,9 @@ export function resultLanded(t: ThreadView): boolean {
   if (t.action?.outcome) return true;
   const turn = turnNow(t);
   if (!turn) return false;
-  return t.items.some((i) => (i.kind === "options" || i.kind === "check") && i.turn === turn);
+  return t.items.some(
+    (i) => ((i.kind === "options" && !i.drafting) || i.kind === "check") && i.turn === turn,
+  );
 }
 
 /** Whether the map shows this chat as working: busy, and its result not landed yet. */

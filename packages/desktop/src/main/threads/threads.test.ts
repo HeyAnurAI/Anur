@@ -1433,6 +1433,7 @@ describe("Threads", () => {
     const [early] = await sets();
     expect(early?.options.map((o) => o.title)).toEqual(["Fly"]);
     expect(early?.heading).toBe("Host");
+    expect(early?.drafting).toBe(true);
     const flyId = early?.options[0]?.id ?? "";
     await t.useOption("plan.md", DOC, a.thread.id, flyId, "subsection");
     await draft("o1", [fly, render]);
@@ -1442,6 +1443,7 @@ describe("Threads", () => {
     expect(landed).toHaveLength(1);
     expect(landed[0]?.options.map((o) => o.title)).toEqual(["Fly", "Render"]);
     expect(landed[0]?.added).toEqual([flyId]);
+    expect(landed[0]?.drafting).toBeUndefined();
     // A call that fails after it was shown: its cards go.
     await draft("o2", [{ title: "Own box", text: "Run it ourselves." }]);
     expect(await sets()).toHaveLength(2);
