@@ -18,7 +18,12 @@ import { tempDir } from "../temp.ts";
 type Rect = { left: number; top: number; right: number; bottom: number };
 interface Page {
   evaluate<R, A = unknown>(fn: (a: A) => R | Promise<R>, arg?: A): Promise<R>;
-  mouse: { move(x: number, y: number): Promise<void>; click(x: number, y: number): Promise<void> };
+  mouse: {
+    move(x: number, y: number, o?: { steps: number }): Promise<void>;
+    click(x: number, y: number): Promise<void>;
+    down(): Promise<void>;
+    up(): Promise<void>;
+  };
   keyboard: { press(key: string): Promise<void> };
   waitForTimeout(ms: number): Promise<void>;
 }
@@ -155,6 +160,52 @@ for (const [w, h] of SIZES) {
   const total = Object.values(covers).reduce((a, n) => a + n, 0);
   console.log(
     `    (cards that had to cover a neighbour: ${String(Object.keys(covers).length)}, ${String(total)} things covered in all)`,
+  );
+
+  // Dragging a card's corner makes it taller under the pointer, and the card stays:
+  // one that opened above its box used to grow upward, away from the pointer, and close.
+  const cardNow = () =>
+    page.evaluate(() => {
+      const c = document.querySelector(".map-peek");
+      const e = c?.querySelector(".map-peek-edit");
+      if (!c || !e) return null;
+      const r = c.getBoundingClientRect();
+      const t = e.getBoundingClientRect();
+      return {
+        top: r.top,
+        bottom: r.bottom,
+        grip: { x: t.right - 5, y: t.bottom - 5 },
+        more: e.scrollHeight > e.clientHeight + 1,
+      };
+    });
+  const dragged: Record<string, string> = {};
+  let tried = 0;
+  for (const b of things.filter((t) => t.kind === "box")) {
+    await away();
+    const c = centre(b.rect);
+    await page.mouse.move(c.x, c.y);
+    await page.waitForTimeout(900);
+    const was = await cardNow();
+    // A card with more text than it shows: the one a person drags taller.
+    if (!was?.more) continue;
+    tried++;
+    await page.mouse.move(was.grip.x, was.grip.y, { steps: 4 });
+    await page.mouse.down();
+    await page.mouse.move(was.grip.x, was.grip.y + 60, { steps: 12 });
+    await page.waitForTimeout(600);
+    const during = await cardNow();
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+    const after = await cardNow();
+    if (!during || !after) dragged[b.name] = "closed";
+    else if (Math.abs(after.top - was.top) > 1) dragged[b.name] = "moved";
+    else if (after.bottom - was.bottom < 40) dragged[b.name] = "no taller under the pointer";
+  }
+  check(
+    "card-corner",
+    tried > 0 && Object.keys(dragged).length === 0,
+    "A card's corner drags it taller where it is, and the card stays open",
+    tried > 0 ? dragged : "no card with more text than it shows",
   );
 
   // Keep · Drop on each faint line: whole, inside the map, over no other line.

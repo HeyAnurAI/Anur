@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 /** How long a card's own text may take to show before its place is kept. */
 const SETTLE_MS = 150;
+/** How near its text's bottom right corner a press is on the corner that drags it taller. */
+const CORNER = 18;
 
 /**
  * Every hover card on the map: its name, New chat where the thing can have one,
@@ -62,14 +64,25 @@ export function MapCard({
     const keep = () => {
       kept = true;
     };
+    const press = (e: PointerEvent) => {
+      keep();
+      // The corner of its text, on a card held by its bottom edge: hold it by its top
+      // from here, so the drag makes it taller under the pointer, not away from it.
+      const text = (e.target as HTMLElement).closest(".map-peek-edit");
+      if (!text) return;
+      const r = text.getBoundingClientRect();
+      if (r.right - e.clientX > CORNER || r.bottom - e.clientY > CORNER) return;
+      const top = el.offsetTop - boxNow.current.top;
+      setAt((a) => (a?.up ? { ...a, dy: top, up: false } : a));
+    };
     // Its text shows a moment after it opens; a press or the caret in it keeps it sooner.
     const timer = window.setTimeout(keep, SETTLE_MS);
-    el.addEventListener("pointerdown", keep, true);
+    el.addEventListener("pointerdown", press, true);
     el.addEventListener("focusin", keep);
     return () => {
       seen.disconnect();
       window.clearTimeout(timer);
-      el.removeEventListener("pointerdown", keep, true);
+      el.removeEventListener("pointerdown", press, true);
       el.removeEventListener("focusin", keep);
     };
   }, []);

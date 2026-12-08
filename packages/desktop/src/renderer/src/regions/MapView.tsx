@@ -5021,6 +5021,11 @@ export function MapView({
                 section={s}
                 onOpenLink={onOpenLink}
                 notify={notify}
+                onHold={() => {
+                  // Until Escape or a click elsewhere, as a card asked for with ⌘I.
+                  window.clearTimeout(peekClose.current);
+                  peekHeld.current = true;
+                }}
                 onStart={() => {
                   clickedAt.current = Date.now();
                   onSelect(s.index);
@@ -5339,6 +5344,7 @@ function PeekEditor({
   section,
   onOpenLink,
   notify,
+  onHold,
   onStart,
   onDone,
 }: {
@@ -5347,6 +5353,8 @@ function PeekEditor({
   section: SectionNode;
   onOpenLink: (link: ClickedLink, inNewTab: boolean) => void;
   notify: (message: string) => void;
+  /** Pressed, as on its corner to drag it taller: the card stays, wherever the pointer goes. */
+  onHold: () => void;
   /** Typing starts: the card stays put while it has focus. */
   onStart: () => void;
   /** `away`: focus left the card, so the card closes too. */
@@ -5365,6 +5373,7 @@ function PeekEditor({
       onPointerDown={(e) => {
         e.stopPropagation();
         hold(e.currentTarget);
+        onHold();
       }}
       // The whole field takes a click, not only the lines already typed.
       onClick={(e) => {
