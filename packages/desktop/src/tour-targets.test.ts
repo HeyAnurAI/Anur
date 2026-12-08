@@ -21,7 +21,8 @@ describe("every tip still points at something the app draws", () => {
           ? [path.join(dir, e.name)]
           : [],
     );
-  const code = files(SRC)
+  // The Mac app's window, and the web map, which shows the same tips in its own page.
+  const code = [...files(SRC), ...files(path.join(import.meta.dirname, "../../web/src"))]
     .map((f) => readFileSync(f, "utf8"))
     .join("\n");
   const drawn = (word: string) => new RegExp(`(^|[^\\w-])${word}([^\\w-]|$)`, "m").test(code);

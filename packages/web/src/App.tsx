@@ -20,7 +20,10 @@ import {
   ReportBug,
   Resizer,
   RightRail,
+  Tour,
+  TOUR,
   usePeek,
+  useTips,
 } from "./shared-ui.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
 import { useMapLook } from "../../desktop/src/renderer/src/regions/map-background-pref.ts";
@@ -58,6 +61,13 @@ function status(link: Link): string {
       return "Not connected";
   }
 }
+
+/** Where this browser keeps that the tour is over. */
+const TOUR_DONE = "anur.tourDone";
+/** The web map has no page to read it as. */
+const NO_PAGE = ["page"] as const;
+const noShown = () => {};
+const noStep = () => {};
 
 function download(text: string, title: string) {
   track("map.exported", {});
@@ -468,6 +478,25 @@ export function App({ session, history }: { session: Session; history: History }
   // Dots and the canvas color behind the map, as the Style tab sets them, read from the page's root as on the Mac.
   useMapLook();
   const shown = useSyncExternalStore(session.subscribe, session.get);
+  /** The tour's tips, until all are seen or "No more tips", kept in this browser. */
+  const [tipsOn, setTipsOn] = useState(() => kept(TOUR_DONE) !== "1");
+  const endTips = useCallback(() => {
+    keep(TOUR_DONE, "1");
+    setTipsOn(false);
+  }, []);
+  const { tip: tipNow, gotIt: gotTip } = useTips({
+    on: tipsOn,
+    ready: shown.tree !== null,
+    replay: false,
+    ideas: shown.threads.some((t) => t.items.some((i) => i.kind === "options")),
+    answered: shown.threads.some((t) =>
+      t.items.some((i) => i.kind === "message" && i.role === "agent"),
+    ),
+    pickedBox: shown.selected > 0,
+    onPage: false,
+    skip: NO_PAGE,
+    onAllSeen: endTips,
+  });
   /** Earlier maps (map-history.ts), and whether their list is open. */
   const maps = useSyncExternalStore(history.subscribe, history.list);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -729,6 +758,20 @@ export function App({ session, history }: { session: Session; history: History }
         <p className="web-notice" role="status">
           {notice}
         </p>
+      ) : null}
+      {tipNow ? (
+        // The Mac's tour, tip by tip at its moment (layout/tour.ts); the page tip has nothing here to point at.
+        <Tour
+          key={tipNow}
+          step={TOUR.findIndex((t) => t.id === tipNow)}
+          replay={false}
+          running={shown.turns.length > 0}
+          boxWill={false}
+          onGotIt={gotTip}
+          onShown={noShown}
+          onStep={noStep}
+          onEnd={endTips}
+        />
       ) : null}
       {historyOpen ? (
         <MapHistory

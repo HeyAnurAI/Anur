@@ -123,6 +123,12 @@ describe("a tip comes at its moment", () => {
     expect(tipDue(all, new Set(["pick", "actions", "ask"] as const))).toBeNull();
   });
 
+  it("leaves out a tip with nothing to point at, as the web map has no page", () => {
+    const facts = { ...nothing, kept: true };
+    expect(tipDue(facts, none)).toBe("page");
+    expect(tipDue(facts, none, ["page"])).toBeNull();
+  });
+
   it("keeps what was seen and done, and reads nonsense as nothing", () => {
     const m = new Map<string, string>();
     const store = {

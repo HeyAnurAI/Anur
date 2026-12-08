@@ -82,7 +82,8 @@ export const TOUR: readonly TourStep[] = [
     id: "ask",
     title: "Ask the next question here",
     text: "It builds on what's already on your map.",
-    targets: [".right-sidebar .think-composer"],
+    // The Mac's right panel, or the web map's.
+    targets: [".right-sidebar .think-composer", ".web-chat .think-composer"],
     sides: ["left", "above"],
     panel: "right",
   },
@@ -115,14 +116,19 @@ export type TipFacts = {
  * The tip whose moment has come, if any: the first in the tour's order that is due,
  * hasn't been seen, and doesn't teach what the person already did.
  */
-export function tipDue(f: TipFacts, seen: ReadonlySet<TipId>): TipId | null {
+export function tipDue(
+  f: TipFacts,
+  seen: ReadonlySet<TipId>,
+  /** Tips with nothing to point at here, as the web map has no page. */
+  skip: readonly TipId[] = [],
+): TipId | null {
   const due: Record<TipId, boolean> = {
     pick: f.ideas && !f.kept,
     actions: f.pickedBox && !f.foundActions,
     ask: f.answered,
     page: f.kept && !f.openedPage,
   };
-  return TOUR.find((t) => due[t.id] && !seen.has(t.id))?.id ?? null;
+  return TOUR.find((t) => due[t.id] && !seen.has(t.id) && !skip.includes(t.id))?.id ?? null;
 }
 
 /** What is kept about the tips on this Mac: those seen, and what the person has already done. */
