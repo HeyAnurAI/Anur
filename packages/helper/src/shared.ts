@@ -3,6 +3,7 @@
  * the protocol have one source: `node scripts/shared.ts` writes it as JSON.
  */
 import { z } from "zod";
+import { THINKING_TOOLS } from "../../desktop/src/agent/thinking-tools.ts";
 import { KIRO_MIN } from "../../desktop/src/shared/agents.ts";
 import { CODE_MS, DEFAULT_PORT, PROTOCOL_VERSION, SUBPROTOCOL, TOOLS } from "./protocol.ts";
 
@@ -34,6 +35,9 @@ export const AGENTS = [
   { id: "kiro", name: "Kiro", install: "https://kiro.dev/cli/", min: KIRO_MIN },
 ];
 
+/** The map's tools a turn calls on most turns. */
+const UP_FRONT = new Set(["read_map", "change_map", "offer_options", "name_thread"]);
+
 export function shared() {
   return {
     subprotocol: SUBPROTOCOL,
@@ -48,6 +52,9 @@ export function shared() {
       name,
       description,
       inputSchema: z.toJSONSchema(input, { io: "input" }),
+      // Called on most turns: in the prompt, not a tool search away, as the Mac's are.
+      ...(UP_FRONT.has(name) ? { _meta: { "anthropic/alwaysLoad": true } } : {}),
     })),
+    thinkingTools: THINKING_TOOLS,
   };
 }

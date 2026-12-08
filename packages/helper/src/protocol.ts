@@ -186,6 +186,8 @@ export const ToHelper = z.discriminatedUnion("type", [
     options: z.array(Pick).max(20).optional(),
     /** Files for the agent to read itself (35.7), to a Connect that says it takes them. */
     files: z.array(Attached).max(5).optional(),
+    /** A thinking chat, not an Execute or Check: it gets the Mac's thinking chats' tools; left out, all of them. */
+    thinking: z.boolean().optional(),
   }),
   z.object({ type: z.literal("stop"), turn: z.uuid() }),
   z.object({ type: z.literal("check-agent") }),
@@ -332,6 +334,12 @@ export const ToPage = z.discriminatedUnion("type", [
     id: z.string(),
     title: z.string(),
     status: z.enum(["running", "completed", "failed"]),
+  }),
+  /** The map changes a turn's `change_map` call has written so far, shown till the call lands. */
+  z.object({
+    type: z.literal("draft"),
+    turn: z.string(),
+    changes: z.array(z.unknown()).max(200),
   }),
   z.object({
     type: z.literal("done"),

@@ -29,6 +29,8 @@ struct Ask {
   let options: [[String: String]]
   /// Files the page couldn't read itself (35.7), for the agent to read by path; empty from an older page.
   let files: [(name: String, data: Data)]
+  /// A thinking chat, not a run: fewer of Claude Code's tools. False from an older page.
+  let thinking: Bool
 }
 
 /// Choices as the page sends them, `[{id, value}]`; nil when they aren't that.
@@ -97,7 +99,7 @@ enum ToHelper {
         turn: j["turn"] as! String, message: message, map: map, changed: changed, selected: selected,
         about: about, session: j["session"] as? String, history: history.map { (who: $0.0, text: $0.1) },
         mode: mode, model: j["model"] as? String, effort: j["effort"] as? String, agent: j["agent"] as? String,
-        options: options, files: files))
+        options: options, files: files, thinking: j["thinking"] as? Bool ?? false))
     case "stop":
       return isUUID(j["turn"]) ? .stop(j["turn"] as! String) : nil
     case "check-agent":
@@ -197,6 +199,8 @@ final class Helper {
   private var lastAgent: String?
   /// Turns running, each by the token its agent holds.
   private var running: [String: (session: String?, run: (String, [String: Any], @escaping (Bool, String) -> Void) -> Void, stop: () -> Void)] = [:]
+  /// Map tokens of sessions opened ahead: their agent may list the tools, and call them once a chat takes it.
+  private var spareTokens: Set<String> = []
   var onStatus: (Status) -> Void = { _ in }
   /// Updates Anur Connect now, telling each step (34.2); nil where it can't, as run from the repo.
   var update: ((@escaping (UpdatePhase, String?) -> Void) -> Void)?
@@ -318,11 +322,14 @@ final class Helper {
     let auth = request.headers["authorization"] ?? ""
     let bearer = auth.range(of: "^Bearer [0-9a-f]{48}$", options: .regularExpression) != nil ? String(auth.dropFirst(7)) : nil
     // A browser always names its origin on a POST, so none may carry one.
-    guard let bearer, let turn = running[bearer], request.path == "/mcp", request.headers["origin"] == nil,
-      request.headers["host"] == "127.0.0.1:\(tools.port)"
+    let idle: (String, [String: Any], @escaping (Bool, String) -> Void) -> Void = { _, _, said in
+      said(false, "No turn is running.")
+    }
+    guard let bearer, let run = running[bearer]?.run ?? (spareTokens.contains(bearer) ? idle : nil),
+      request.path == "/mcp", request.headers["origin"] == nil, request.headers["host"] == "127.0.0.1:\(tools.port)"
     else { respond(404, nil); return }
     guard request.method == "POST" else { respond(405, nil); return }
-    answerMcp(request.body, shared: shared, run: turn.run) { answer in
+    answerMcp(request.body, shared: shared, run: run) { answer in
       if let answer { respond(200, Data(jsonText(answer).utf8)) } else { respond(202, nil) }
     }
   }
@@ -333,6 +340,23 @@ final class Helper {
     var waiting: [String: (Bool, String) -> Void] = [:]
     var mine: [String: () -> Void] = [:]
     let send = { [weak page] (m: [String: Any]) in page?.send(m) }
+    /// A session opened ahead for this page's next new chat (as the Mac app's spare), and its map token.
+    var spare: (thread: String, token: String, agent: String)?
+    func warmSpare() {
+      guard spare == nil, pages[key] != nil, !shared.thinkingTools.isEmpty else { return }
+      let s = (thread: UUID().uuidString.lowercased(), token: randomHex(24), agent: switches.start)
+      spare = s
+      spareTokens.insert(s.token)
+      host.warm(
+        agent: s.agent, thread: s.thread, mcpURL: "http://127.0.0.1:\(tools.port)/mcp", token: s.token,
+        limit: shared.thinkingTools)
+    }
+    func dropSpare() {
+      guard let s = spare else { return }
+      spare = nil
+      spareTokens.remove(s.token)
+      host.closeWarm(s.thread)
+    }
 
     func ask(_ a: Ask) {
       let refuse = { (error: String) in send(["type": "done", "turn": a.turn, "stopped": false, "error": error]) }
@@ -353,7 +377,17 @@ final class Helper {
         for answer in Array(calls.values) { answer(false, "The turn was stopped.") }
       }
       mine[a.turn] = stop
-      let token = randomHex(24)
+      // The chat's own agent when it's on; else the one new chats start on (34.5).
+      let runOn = a.agent.flatMap { self.switches.on.contains($0) ? $0 : nil } ?? self.switches.start
+      let resume = a.session.flatMap { sessions.has($0) ? $0 : nil }
+      // A new thinking chat takes the session opened ahead, so it skips the session's start.
+      let taken = resume == nil && a.thinking && spare?.agent == runOn ? spare : nil
+      if let taken {
+        spare = nil
+        spareTokens.remove(taken.token)
+      }
+      var fresh = taken?.thread
+      let token = taken?.token ?? randomHex(24)
       let run = { [shared] (name: String, args: [String: Any], said: @escaping (Bool, String) -> Void) in
         if handle.stopped { said(false, "The turn was stopped."); return }
         let call = UUID().uuidString.lowercased()
@@ -385,14 +419,13 @@ final class Helper {
       func attempt(_ resume: String?, _ then: @escaping (TurnEnd) -> Void) {
         // Through the Mac app's agent host (34.11): the agent names its session, kept as Connect's own.
         // The agent's own choices picked; ANUR_MAP_MODEL's model where none is (a run from the repo).
-        // The chat's own agent when it's on; else the one new chats start on (34.5).
-        let runOn = a.agent.flatMap { self.switches.on.contains($0) ? $0 : nil } ?? self.switches.start
         // An older page's mode and model are Claude Code's names, for Claude Code alone.
         var picks = !a.options.isEmpty ? a.options : runOn == "claude-code" ? legacyPicks(a) : []
         if let model = agent.model, !picks.contains(where: { $0["id"] == "model" }) { picks.append(["id": "model", "value": model]) }
         host.turn(
-          agent: runOn, thread: resume ?? UUID().uuidString.lowercased(),
+          agent: runOn, thread: resume ?? fresh ?? UUID().uuidString.lowercased(),
           prompt: promptFor(a, fresh: resume == nil, attached: attached), resume: resume, options: picks,
+          limit: a.thinking && !self.shared.thinkingTools.isEmpty ? self.shared.thinkingTools : nil,
           mcpURL: "http://127.0.0.1:\(tools.port)/mcp", token: token, running: handle, ask: run,
           onSession: { session, resumed in
             self.sessions.add(session)
@@ -406,6 +439,8 @@ final class Helper {
               send(["type": "step", "turn": a.turn, "id": id, "title": title, "status": status])
             case .options(let options):
               send(["type": "session-options", "turn": a.turn, "options": options])
+            case .draft(let changes):
+              send(["type": "draft", "turn": a.turn, "changes": changes])
             }
           }, end: then)
       }
@@ -417,11 +452,14 @@ final class Helper {
         case .noSession: finish(false, "Claude Code couldn't start a session.")
         }
       }
-      let resume = a.session.flatMap { sessions.has($0) ? $0 : nil }
       attempt(resume) { end in
         // Gone from the Mac: a new one, from the map and what was said.
-        if case .noSession = end, !handle.stopped { attempt(nil, ended) } else { ended(end) }
+        if case .noSession = end, !handle.stopped {
+          fresh = nil
+          attempt(nil, ended)
+        } else { ended(end) }
       }
+      if taken != nil { warmSpare() }
     }
 
     page.onText = { [weak self, weak page] raw in
@@ -444,6 +482,11 @@ final class Helper {
         }
       case .setDefault(let id):
         if self.runnable.contains(id) { self.switches.setDefault(id) }
+        // The spare was on the old default: the next one opens on the new.
+        if spare?.agent != self.switches.start {
+          dropSpare()
+          warmSpare()
+        }
         self.readAgent { send(self.agentMessage($0, $1)) }
       case .update:
         let tell: (UpdatePhase, String?) -> Void = { phase, version in
@@ -457,6 +500,7 @@ final class Helper {
     }
     page.onGone = { [weak self] wasOpen in
       for stop in Array(mine.values) { stop() }
+      dropSpare()
       self?.pages[key] = nil
       if wasOpen { self?.status() }
     }
@@ -476,6 +520,7 @@ final class Helper {
         ready["files"] = true
         if let newer = self.newer() { ready["newer"] = newer }
         page.send(ready)
+        warmSpare()
       }
     }
   }

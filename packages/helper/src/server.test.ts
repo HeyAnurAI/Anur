@@ -17,6 +17,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { THINKING_TOOLS } from "../../desktop/src/agent/thinking-tools.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { SUBPROTOCOL, ToPage, notUnderstood, type Ask } from "./protocol.ts";
@@ -147,6 +148,7 @@ async function setup(mode: string, env: Record<string, string> = {}) {
                 token: string | null;
                 system: string | null;
                 allow: string[];
+                tools: string[] | null;
                 options: Record<string, string>;
                 env: Record<string, string>;
               },
@@ -484,6 +486,60 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect(turn?.env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
     expect(turn?.env).toMatchObject({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
     expect(turn?.prompt).toContain("# Trip");
+    // An older page says nothing of thinking: all of Claude Code's tools, as a run gets.
+    expect(turn?.tools).toBeNull();
+  });
+
+  it("opens a session ahead for the next new chat, which takes it; a run opens its own", async () => {
+    const { paired, turns, dir } = await setup("done");
+    const opened = () =>
+      existsSync(path.join(dir, "sessions.jsonl"))
+        ? readFileSync(path.join(dir, "sessions.jsonl"), "utf8")
+            .trim()
+            .split("\n")
+            .map((l) => JSON.parse(l) as { session: string; tools: string[] | null })
+        : [];
+    const page = await paired();
+    // Open before anything is asked, with a thinking chat's tools.
+    await vi.waitFor(() => {
+      expect(opened()).toHaveLength(1);
+    }, 10_000);
+    const [ahead] = opened();
+    expect(ahead?.tools).toEqual([...THINKING_TOOLS]);
+    page.socket.send(JSON.stringify(ask({ thinking: true })));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    expect(turns()[0]?.session).toBe(ahead?.session);
+    // The next one opens for the chat after.
+    await vi.waitFor(() => {
+      expect(opened()).toHaveLength(2);
+    }, 10_000);
+    const next = opened()[1]?.session;
+    // A run doesn't take it: it gets every tool, in a session of its own.
+    page.socket.send(JSON.stringify(ask({ thinking: false })));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(2);
+    }, 10_000);
+    expect(turns()[1]?.session).not.toBe(next);
+    expect(opened().find((s) => s.session === turns()[1]?.session)?.tools).toBeNull();
+  });
+
+  it("gives a thinking chat the Mac's thinking chats' tools, a run all of them", async () => {
+    const { paired, turns } = await setup("done");
+    const page = await paired();
+    page.socket.send(JSON.stringify(ask({ thinking: true })));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    page.socket.send(JSON.stringify(ask({ thinking: false })));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(2);
+    }, 10_000);
+    const [chat, run] = turns();
+    expect(chat?.tools).toEqual([...THINKING_TOOLS]);
+    expect(chat?.tools).not.toContain("Agent");
+    expect(run?.tools).toBeNull();
   });
 
   it("serves the tools to this turn's agent only, and passes a bad call back", async () => {
@@ -516,12 +572,34 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       "ask_permission",
       "name_thread",
     ]);
+    // The ones called on most turns load with the prompt; the rest wait for a tool search.
+    const upFront = (
+      tools.list.result.tools as { name: string; _meta?: Record<string, unknown> }[]
+    ).flatMap((t) => (t._meta?.["anthropic/alwaysLoad"] === true ? [t.name] : []));
+    expect(upFront).toEqual(["read_map", "change_map", "offer_options", "name_thread"]);
     expect(tools.said.result).toMatchObject({ isError: false, content: [{ text: "# Trip" }] });
     expect(tools.bad.result.isError).toBe(true);
     expect(tools.bad.result.content[0]?.text).toMatch(/^Not understood/);
     // With the turn over, its tools are gone.
     const rpc = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     expect((await fetch(tools.url, { method: "POST", body: rpc })).status).toBe(404);
+  });
+
+  it("passes a map change still being written to the page, each change once it's whole", async () => {
+    const { paired } = await setup("draft");
+    const page = await paired();
+    page.socket.send(JSON.stringify(ask({ thinking: true })));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got)).toHaveLength(1);
+    }, 10_000);
+    const drafts = page.got.flatMap((m) => (m.type === "draft" ? [m.changes] : []));
+    expect(drafts).toEqual([
+      [{ op: "add", parent: ["Trip"], name: "Budget" }],
+      [
+        { op: "add", parent: ["Trip"], name: "Budget" },
+        { op: "add", parent: ["Trip"], name: "When" },
+      ],
+    ]);
   });
 
   it("passes the agent's own steps to the page", async () => {

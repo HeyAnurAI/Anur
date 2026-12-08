@@ -165,6 +165,7 @@ final class HostAgent {
   /// Events and the end arrive on the main queue.
   func turn(
     agent: String, thread: String, prompt: String, resume: String?, options: [[String: String]],
+    limit: [String]? = nil,
     mcpURL: String, token: String, running: Running,
     ask: @escaping (String, [String: Any], @escaping (Bool, String) -> Void) -> Void,
     onSession: @escaping (String, Bool) -> Void,
@@ -231,6 +232,8 @@ final class HostAgent {
           }
         case "options":
           if let options = m["options"] as? [[String: Any]] { on(.options(options)) }
+        case "draft-map":
+          if let changes = m["changes"] as? [Any] { on(.draft(changes)) }
         case "turn-end":
           finish((m["stopReason"] as? String) == "cancelled" || running.stopped ? .stopped : .done)
         case "error":
@@ -249,16 +252,42 @@ final class HostAgent {
         running.stop()
         finish(.error("That took over 30 minutes, so it was stopped."))
       }
-      let allow = self.shared.toolNames.filter { $0 != self.shared.permissionTool }.map { "mcp__anur__\($0)" }
-      self.send([
-        "type": "prompt", "turn": turn, "text": prompt,
-        "spec": [
-          "thread": thread, "agent": agent, "cwd": cwd.path, "guard": made.guard,
-          "resume": resume ?? NSNull(), "hookLog": made.log,
-          "mcp": ["url": mcpURL, "headers": [["name": "Authorization", "value": "Bearer \(token)"]]],
-          "system": self.shared.system, "allow": allow,
-        ] as [String: Any],
-      ])
+      let spec = self.specFor(
+        thread: thread, agent: agent, cwd: cwd, made: made, resume: resume, mcpURL: mcpURL, token: token, limit: limit)
+      self.send(["type": "prompt", "turn": turn, "text": prompt, "spec": spec])
     }
+  }
+
+  private func specFor(
+    thread: String, agent: String, cwd: URL, made: (guard: [String: Any], log: String), resume: String?,
+    mcpURL: String, token: String, limit: [String]?
+  ) -> [String: Any] {
+    let allow = shared.toolNames.filter { $0 != shared.permissionTool }.map { "mcp__anur__\($0)" }
+    var spec: [String: Any] = [
+      "thread": thread, "agent": agent, "cwd": cwd.path, "guard": made.guard,
+      "resume": resume ?? NSNull(), "hookLog": made.log,
+      "mcp": ["url": mcpURL, "headers": [["name": "Authorization", "value": "Bearer \(token)"]]],
+      "system": shared.system, "allow": allow,
+    ]
+    // Left out for all of Claude Code's tools.
+    if let limit { spec["tools"] = limit }
+    return spec
+  }
+
+  /// A session opened ahead, as the Mac app's spare: the next new chat's prompt on `thread` takes it.
+  func warm(agent: String, thread: String, mcpURL: String, token: String, limit: [String]?) {
+    connect(agent) { [weak self] ok, _ in
+      guard let self, ok else { return }
+      let cwd = self.dir.appendingPathComponent("map")
+      guard let made = try? self.guardFor(thread, cwd: cwd) else { return }
+      let spec = self.specFor(
+        thread: thread, agent: agent, cwd: cwd, made: made, resume: nil, mcpURL: mcpURL, token: token, limit: limit)
+      self.send(["type": "warm", "spec": spec])
+    }
+  }
+
+  /// A spare no chat took: its session ends in the agent.
+  func closeWarm(_ thread: String) {
+    send(["type": "close", "thread": thread])
   }
 }

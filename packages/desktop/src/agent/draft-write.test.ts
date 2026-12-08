@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftOver, draftWrite } from "./draft-write.ts";
+import { draftChanges, draftOver, draftWrite } from "./draft-write.ts";
 
 describe("a file's text while the agent is still writing it", () => {
   it("a Write cut mid-line gives its whole lines", () => {
@@ -51,5 +51,19 @@ describe("a doc part-way through being rewritten", () => {
           ?.text ?? "",
       ),
     ).toBe("# Launch\n\n## Goal\n\n200 users by March.\n\n## Timeline\n\n## Risks\n");
+  });
+});
+
+describe("a map change still being written", () => {
+  it("gives each change it has finished, none part-written", () => {
+    const json =
+      '{"changes": [{"op": "add", "under": [], "name": "Goal", "text": "200 users, {soon}"}, {"op": "add", "under": ["Go';
+    expect(draftChanges(json)).toEqual([
+      { op: "add", under: [], name: "Goal", text: "200 users, {soon}" },
+    ]);
+  });
+  it("nothing before the list has begun, and every change once it's closed", () => {
+    expect(draftChanges('{"chan')).toEqual([]);
+    expect(draftChanges('{"changes": [{"op": "remove", "box": ["A"]}]}')).toHaveLength(1);
   });
 });

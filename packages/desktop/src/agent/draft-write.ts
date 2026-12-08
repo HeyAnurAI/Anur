@@ -66,3 +66,43 @@ export function draftOver(start: string, draft: string): string {
   const tail = rest.join("\n");
   return tail.trim() === "" ? draft : `${draft}${draft.endsWith("\n\n") ? "" : "\n"}${tail}`;
 }
+
+/**
+ * The changes a `change_map` call has finished writing so far, from its input
+ * cut short: each whole `{…}` in its `changes` list, none part-written.
+ */
+export function draftChanges(json: string): unknown[] {
+  const at = /"changes"\s*:\s*\[/.exec(json);
+  if (!at) return [];
+  const done: unknown[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = at.index + at[0].length; i < json.length; i++) {
+    const c = json[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === "\\") escaped = true;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') inString = true;
+    else if (c === "{" || c === "[") {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (c === "}" || c === "]") {
+      if (depth === 0) break; // The list's own end.
+      depth--;
+      if (depth === 0 && start >= 0) {
+        try {
+          done.push(JSON.parse(json.slice(start, i + 1)));
+        } catch {
+          return done;
+        }
+        start = -1;
+      }
+    }
+  }
+  return done;
+}
