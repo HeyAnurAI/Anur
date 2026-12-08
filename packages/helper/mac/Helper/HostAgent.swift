@@ -239,7 +239,7 @@ final class HostAgent {
         case "error":
           let said = m["message"] as? String ?? "The agent stopped with an error."
           let message = said == "sign-in-required"
-            ? "\(agent == "kiro" ? "Kiro" : "Claude Code") isn't signed in. Sign in once in your terminal, then send your message again."
+            ? "\(agentName(agent)) isn't signed in. Sign in once in your terminal, then send your message again."
             : said
           finish(running.stopped ? .stopped : message == "resume-failed" ? .noSession : .error(message))
         default: break

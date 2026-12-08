@@ -1,11 +1,12 @@
 import { THREAD_SESSION_ENV } from "@anur/system";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { KIRO_MIN, type AgentId } from "../shared/agents.ts";
+import { GROK_MIN, KIRO_MIN, type AgentId } from "../shared/agents.ts";
 import { atLeast } from "../shared/version.ts";
 
 /** Re-exported for the Mac app's callers; Anur Connect reads them from `shared/`. */
-export { atLeast, KIRO_MIN };
+export { atLeast, GROK_MIN, KIRO_MIN };
 /**
  * Each agent Anur can drive, behind one interface. The host speaks ACP to
  * every agent the same way; an adapter says only how to start that agent's
@@ -49,8 +50,8 @@ export interface AgentAdapter {
     /** What a session adds, as Anur Connect's does (34.11): a system prompt to append, tools that never ask. */
     more?: { system?: string | null; allow?: readonly string[] | null },
   ): Record<string, unknown>;
-  /** The hook's form: Claude Code's, or Kiro's (its tool names, one global hook, exit 2). */
-  hookFlavor?: "claude" | "kiro";
+  /** The hook's form: Claude Code's, Kiro's (its tool names, one global hook, exit 2), or Grok's (its tool names). */
+  hookFlavor?: "claude" | "kiro" | "grok";
   /** Extra `clientCapabilities._meta` for initialize, such as Kiro's switch for its hooks. */
   clientMeta?: Record<string, unknown>;
   /** Where the session's start hook checks in, when not the thread's own log. */
@@ -114,6 +115,69 @@ export function kiro(opts: {
   };
 }
 
+/**
+ * Grok Build, through its own ACP server (`grok agent stdio`), run as the
+ * person's install and sign-in. Its guard is a plugin loaded for the session
+ * only (`_meta.pluginDirs`), which Grok trusts as the client's: nothing goes
+ * into ~/.grok (spike, 2026-12-07).
+ */
+export function grok(opts: {
+  locate: () => Promise<{ grok: string | null; version: string | null; path: string }>;
+}): AgentAdapter {
+  return {
+    id: "grok",
+    name: "Grok",
+    adapterVersion: "built-in",
+    hookFlavor: "grok",
+    async launch() {
+      const found = await opts.locate();
+      if (!found.grok)
+        return {
+          fail: "Grok isn't installed. Install it, sign in once with grok login, then try again.",
+        };
+      if (!found.version || !atLeast(found.version, GROK_MIN))
+        return { fail: `Grok ${GROK_MIN} or later is needed. Run grok update.` };
+      return {
+        command: found.grok,
+        // Its own agent, not a shared leader's: the session's plugin is this process's.
+        args: ["agent", "--no-leader", "stdio"],
+        env: { PATH: found.path, [THREAD_SESSION_ENV]: "1" },
+        version: found.version,
+      };
+    },
+    sessionMeta(guard, _tools, more) {
+      const plugin = grokPlugin(guard);
+      return {
+        pluginDirs: [plugin],
+        ...(more?.system ? { rules: more.system } : {}),
+      };
+    },
+    toolTitle: grokToolTitle,
+  };
+}
+
+/** The thread's guard as a Grok plugin: one hooks file, beside the thread's hook config. */
+export function grokPlugin(guard: Guard): string {
+  const dir = `${guard.config}.grok`;
+  const handler = {
+    type: "command",
+    command: guard.hook.command,
+    args: [...guard.hook.args, "--grok"],
+    timeout: 10,
+  };
+  mkdirSync(path.join(dir, "hooks"), { recursive: true });
+  writeFileSync(
+    path.join(dir, "hooks", "hooks.json"),
+    JSON.stringify({
+      hooks: {
+        SessionStart: [{ hooks: [handler] }],
+        PreToolUse: [{ matcher: "*", hooks: [{ ...handler, failClosed: true }] }],
+      },
+    }),
+  );
+  return dir;
+}
+
 /** Claude Code, through its ACP adapter, run as the person's own install. */
 export function claudeCode(opts: {
   node: string;
@@ -174,6 +238,19 @@ export function claudeCode(opts: {
       };
     },
   };
+}
+
+/**
+ * Grok's step titles ("Read `notes.md`", "Execute `ls`") as Claude Code's
+ * ("Read notes.md", the command itself), which Think's labels read.
+ */
+export function grokToolTitle(title: string, input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const str = (k: string) => (typeof i[k] === "string" ? i[k] : null);
+  const named = /^(Read|Edit|Write|Execute) `(.+)`$/s.exec(title);
+  if (named?.[1] === "Execute") return str("command") ?? named[2] ?? title;
+  if (named) return `${named[1] ?? ""} ${named[2] ?? ""}`;
+  return title;
 }
 
 /**

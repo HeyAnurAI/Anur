@@ -283,7 +283,7 @@ final class Helper {
   private func status() { onStatus(Status(pages: pageCount, agent: lastAgent)) }
 
   /// The agents Connect can run chats on, through the Mac app's agent host (34.11, 34.5).
-  private let runnable = ["claude-code", "kiro"]
+  private let runnable = ["claude-code", "kiro", "grok"]
 
   /// The agents as the page lists them: every one, and the one new chats start on.
   private func agentMessage(_ agent: [String: Any], _ agents: [[String: Any]]) -> [String: Any] {
@@ -295,7 +295,7 @@ final class Helper {
     agent.info { [weak self] info in
       guard let self else { return }
       let state = info["state"] as? String
-      self.lastAgent = state == "ready" ? "\(info["name"] as? String ?? "Agent") connected" : state
+      self.lastAgent = state == "ready" ? "Connected" : state
       self.status()
       let shared = self.shared
       work.async {
@@ -526,11 +526,10 @@ final class Helper {
   }
 }
 
-/// The menu's line for the agents chats can run on: one or two by name, more as a count.
+/// The menu's line once any agent chats can run on is ready: which ones is the page's agents list.
 func connectedLine(_ agents: [[String: Any]]) -> String? {
-  let names = agents.filter {
+  let ready = agents.contains {
     $0["on"] as? Bool != false && $0["runs"] as? Bool != false && $0["state"] as? String == "ready"
-  }.map { $0["name"] as? String ?? "Agent" }
-  if names.isEmpty { return nil }
-  return names.count > 2 ? "\(names.count) agents connected" : "\(names.joined(separator: " and ")) connected"
+  }
+  return ready ? "Connected" : nil
 }

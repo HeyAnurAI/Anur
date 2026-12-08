@@ -7,7 +7,16 @@ import {
   realpathSync,
 } from "node:fs";
 import path from "node:path";
-import { asClaudeCall, copyAllowed, decide, redirected, type HookConfig } from "./hook-rules.ts";
+import {
+  asClaudeCall,
+  copyAllowed,
+  decide,
+  grokAsClaude,
+  grokRedirected,
+  MESSAGES,
+  redirected,
+  type HookConfig,
+} from "./hook-rules.ts";
 
 /**
  * Anur's hook program. Claude Code runs it for SessionStart and before every
@@ -19,6 +28,9 @@ import { asClaudeCall, copyAllowed, decide, redirected, type HookConfig } from "
  * A read or edit of a doc runs on the thread's working copy instead, made
  * first from the doc as it is on disk (3.6): Claude Code's call is pointed
  * there, and Kiro, which can't be, is told to use that path.
+ *
+ * Grok runs it from a plugin loaded for its session only, given `--grok`
+ * after the config: its tool names, and its calls pointed in its own fields.
  */
 
 type HookInput = {
@@ -59,6 +71,7 @@ function kiroConfig(dir: string, session: string | undefined): string | null {
 
 function main(): void {
   const kiro = process.argv[2] === "--kiro";
+  const grok = process.argv[3] === "--grok";
   const raw = JSON.parse(readFileSync(0, "utf8")) as HookInput;
   const kiroDir = process.env.ANUR_KIRO;
   if (kiro) {
@@ -80,12 +93,17 @@ function main(): void {
     process.exit(2);
   }
   const config = JSON.parse(readFileSync(configPath, "utf8")) as HookConfig;
+  const call = { tool_name: raw.tool_name ?? "", tool_input: raw.tool_input ?? {} };
   const input: HookInput = kiro
-    ? {
-        ...raw,
-        ...asClaudeCall({ tool_name: raw.tool_name ?? "", tool_input: raw.tool_input ?? {} }),
-      }
-    : raw;
+    ? { ...raw, ...asClaudeCall(call) }
+    : grok
+      ? {
+          ...raw,
+          ...grokAsClaude(call),
+          // Grok's id is the ACP call's, then its own on a second line.
+          ...(raw.tool_use_id ? { tool_use_id: raw.tool_use_id.split("\n")[0] ?? "" } : {}),
+        }
+      : raw;
   const log = (entry: Record<string, unknown>) => {
     appendFileSync(
       config.log,
@@ -99,7 +117,7 @@ function main(): void {
   }
   if (input.hook_event_name !== "PreToolUse" || !input.tool_name) return;
 
-  const decision = decide(
+  const decided = decide(
     {
       tool_name: input.tool_name,
       tool_input: input.tool_input ?? {},
@@ -108,6 +126,10 @@ function main(): void {
     config,
     resolveReal,
   );
+  const decision =
+    grok && raw.tool_name === "grep" && decided?.reason === MESSAGES.recursive
+      ? { ...decided, reason: MESSAGES.grokGrep }
+      : decided;
   // Claude Code's call on a doc is pointed at the working copy; anything else decided is refused.
   const redirect = decision?.copy && !kiro ? decision.copy.to : null;
   log({
@@ -134,7 +156,9 @@ function main(): void {
       JSON.stringify({
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
-          updatedInput: redirected(input.tool_input ?? {}, redirect),
+          updatedInput: grok
+            ? grokRedirected(raw.tool_input ?? {}, redirect)
+            : redirected(input.tool_input ?? {}, redirect),
           ...(copyAllowed(input.permission_mode) ? { permissionDecision: "allow" } : {}),
         },
       }),

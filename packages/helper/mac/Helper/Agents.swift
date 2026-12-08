@@ -35,13 +35,36 @@ func findKiro(_ pathEnv: String) -> String? {
   return candidates.first { fm.isExecutableFile(atPath: $0) }
 }
 
+/// Where `grok` is, or nil, looked for as the Mac app does (`findGrok`).
+func findGrok(_ pathEnv: String) -> String? {
+  let fm = FileManager.default
+  if let forced = ProcessInfo.processInfo.environment["ANUR_GROK_CLI"] {
+    return fm.isExecutableFile(atPath: forced) ? forced : nil
+  }
+  let home = fm.homeDirectoryForCurrentUser.path
+  let candidates =
+    pathEnv.split(separator: ":").map { "\($0)/grok" } + [
+      "\(home)/.local/bin/grok", "\(home)/.grok/bin/grok", "/opt/homebrew/bin/grok", "/usr/local/bin/grok",
+    ]
+  return candidates.first { fm.isExecutableFile(atPath: $0) }
+}
+
+/// An agent's name as the page shows it.
+func agentName(_ id: String) -> String {
+  switch id {
+  case "kiro": return "Kiro"
+  case "grok": return "Grok"
+  default: return "Claude Code"
+  }
+}
+
 /// The agents other than the one chats run on, each as the page names it; off the main queue.
 func otherAgents(_ shared: Shared, running: String) -> [[String: Any]] {
   let path = loginPath()
   let env = agentEnv(ProcessInfo.processInfo.environment, path: path)
   return shared.agents.filter { $0["id"] != running }.map { entry in
     var info: [String: Any] = ["id": entry["id"] ?? "", "name": entry["name"] ?? "", "install": entry["install"] ?? ""]
-    let command = entry["id"] == "kiro" ? findKiro(path) : nil
+    let command = entry["id"] == "kiro" ? findKiro(path) : entry["id"] == "grok" ? findGrok(path) : nil
     guard let command else {
       info["state"] = "missing"
       return info

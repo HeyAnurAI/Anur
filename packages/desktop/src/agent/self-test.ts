@@ -23,8 +23,8 @@ export function selfTest(
   node: string,
   nodeEnv: Record<string, string>,
   hook: string,
-  /** Claude Code's hook form, or Kiro's: its tool names, one global hook, exit code 2 to refuse. */
-  flavor: "claude" | "kiro" = "claude",
+  /** Claude Code's hook form, Kiro's (its tool names, one global hook, exit code 2 to refuse), or Grok's (its tool names). */
+  flavor: "claude" | "kiro" | "grok" = "claude",
 ): string | null {
   // The real path: the hook resolves symlinks, as macOS's /var to /private/var.
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "anur-check-")));
@@ -59,7 +59,27 @@ export function selfTest(
       Write: "fs_write",
       Bash: "execute_bash",
     };
+    const grok = flavor === "grok";
+    // Grok's names, and where each names its file (spike, 2026-12-07).
+    const GROK: Record<string, [string, string]> = {
+      Read: ["read_file", "target_file"],
+      Edit: ["search_replace", "file_path"],
+      Write: ["write", "file_path"],
+      Bash: ["run_terminal_command", "command"],
+    };
     const tool = (tool_name: string, tool_input: Record<string, unknown>) => {
+      if (grok) {
+        const [name, key] = GROK[tool_name] ?? [tool_name, "file_path"];
+        const { file_path, ...rest } = tool_input;
+        return {
+          hook_event_name: "PreToolUse",
+          session_id: "check",
+          tool_name: name,
+          tool_input: file_path === undefined ? rest : { ...rest, [key]: file_path },
+          tool_use_id: `check-${tool_name}\nfc_check`,
+          cwd: folder,
+        };
+      }
       if (!kiro)
         return {
           hook_event_name: "PreToolUse",
@@ -99,6 +119,22 @@ export function selfTest(
         ),
         redirect: path.join(copies, "plan.md"),
       },
+      ...(grok
+        ? [
+            {
+              name: "a search with its grep tool from the folder",
+              call: {
+                hook_event_name: "PreToolUse",
+                session_id: "check",
+                tool_name: "grep",
+                tool_input: { pattern: "secret", path: folder },
+                tool_use_id: "check-grep",
+                cwd: folder,
+              },
+              refused: true,
+            },
+          ]
+        : []),
       {
         // Allowed, as in Obsidian: Anur turns it into the thread's proposal afterwards.
         name: "a shell write to a doc",
@@ -107,7 +143,7 @@ export function selfTest(
       },
     ];
     const runHook = (call: Record<string, unknown>, marked = true) =>
-      spawnSync(node, kiro ? [hook, "--kiro"] : [hook, config], {
+      spawnSync(node, kiro ? [hook, "--kiro"] : grok ? [hook, config, "--grok"] : [hook, config], {
         input: JSON.stringify(call),
         env: {
           ...process.env,
@@ -135,7 +171,7 @@ export function selfTest(
         let to: unknown = null;
         try {
           const out = JSON.parse(run.stdout || "{}") as {
-            hookSpecificOutput?: { updatedInput?: { file_path?: unknown } };
+            hookSpecificOutput?: { updatedInput?: Record<string, unknown> };
           };
           to = out.hookSpecificOutput?.updatedInput?.file_path ?? null;
         } catch {

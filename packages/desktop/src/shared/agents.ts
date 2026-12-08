@@ -4,11 +4,11 @@
  * agent can take a thread over, rebuilt from its bundle and chat.
  *
  * An agent runs threads only once it passes its own thread check (Context,
- * "Which agents can run threads"): Codex and Gemini CLI wait until their
- * ACP adapters offer deny rules and a hook before tool calls.
+ * "Which agents can run threads"): Codex waits for an ACP adapter that runs
+ * its hooks, Gemini CLI for its hooks to run over ACP.
  */
 
-export const AGENT_IDS = ["claude-code", "kiro", "codex", "gemini-cli"] as const;
+export const AGENT_IDS = ["claude-code", "kiro", "grok", "codex", "gemini-cli"] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
 export const DEFAULT_AGENT: AgentId = "claude-code";
@@ -24,10 +24,11 @@ export type Listed = "available" | "soon" | "hidden";
 export const AGENTS: Record<AgentId, { name: string; listed: Listed; why: string | null }> = {
   "claude-code": { name: "Claude Code", listed: "available", why: null },
   kiro: { name: "Kiro", listed: "available", why: null },
+  grok: { name: "Grok", listed: "available", why: null },
   codex: {
     name: "Codex",
     listed: "soon",
-    why: "Not yet: its adapter has no hook before tool calls, so Anur can't keep other threads out.",
+    why: "Not yet: its ACP adapter is too old to run its hooks, so Anur can't keep other threads out.",
   },
   "gemini-cli": {
     name: "Gemini CLI",
@@ -38,6 +39,9 @@ export const AGENTS: Record<AgentId, { name: string; listed: Listed; why: string
 
 /** Kiro CLI's minimum: hooks in ~/.kiro/hooks/ run in V3, from 3.0 (spike, 2026-11-19). */
 export const KIRO_MIN = "3.0.0";
+
+/** Grok Build's minimum: its per-session plugin hooks over ACP were spiked on 2.0.15 (2026-12-07). */
+export const GROK_MIN = "2.0.15";
 
 /** Whether Anur runs threads on this agent in this release. */
 export const runsThreads = (id: AgentId) => AGENTS[id].listed === "available";

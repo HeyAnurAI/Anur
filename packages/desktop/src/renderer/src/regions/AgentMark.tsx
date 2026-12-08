@@ -22,6 +22,7 @@ const OPENAI =
 export const AGENT_SHORT: Record<AgentId, string> = {
   "claude-code": "Claude",
   kiro: "Kiro",
+  grok: "Grok",
   codex: "Codex",
   "gemini-cli": "Gemini",
 };
