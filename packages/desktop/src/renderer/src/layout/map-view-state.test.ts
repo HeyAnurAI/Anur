@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { keepSet, keptSet } from "./map-view-state.ts";
+import {
+  followBoxes,
+  keepPlaces,
+  keepSet,
+  keptPlaces,
+  keptSet,
+  sameChoice,
+} from "./map-view-state.ts";
 
 const memory = (): Storage => {
   const m = new Map<string, string>();
@@ -40,5 +47,79 @@ describe("map view state", () => {
     expect(store.length).toBe(0);
     store.setItem("anur.map-unfolded:a.md", "{not json");
     expect(keptSet("unfolded", "a.md", store).size).toBe(0);
+  });
+
+  it("keeps each box's place beside its ID, and leaves the list of IDs as it was", () => {
+    const store = memory();
+    keepSet("folded", "a.md", new Set(["x"]), store);
+    keepPlaces("folded", "a.md", { x: "Plan\u0000Old\u00010" }, store);
+    expect(store.getItem("anur.map-folded:a.md")).toBe('["x"]');
+    expect(keptPlaces("folded", "a.md", store)).toEqual({ x: "Plan\u0000Old\u00010" });
+    keepPlaces("folded", "a.md", {}, store);
+    expect(keptPlaces("folded", "a.md", store)).toEqual({});
+    store.setItem("anur.map-folded-at:a.md", '["not", "places"]');
+    expect(keptPlaces("folded", "a.md", store)).toEqual({});
+  });
+});
+
+describe("a kept box is found again", () => {
+  const old = "Plan\u0000Old\u00010";
+  const live = new Map([
+    ["Plan\u00010", "t1"],
+    [old, "b2"],
+  ]);
+
+  it("notes the place of a box that is on the map", () => {
+    const r = followBoxes(new Set(["b2"]), {}, live);
+    expect([...r.ids]).toEqual(["b2"]);
+    expect(r.places).toEqual({ b2: old });
+  });
+
+  it("follows a rename: the same ID at a new place", () => {
+    const r = followBoxes(new Set(["b2"]), { b2: "Plan\u0000Before\u00010" }, live);
+    expect([...r.ids]).toEqual(["b2"]);
+    expect(r.places).toEqual({ b2: old });
+  });
+
+  it("moves to the box now at its place when its ID is gone from the map", () => {
+    // Another Mac gave "Old" a new ID: the fold was kept under b1.
+    const r = followBoxes(new Set(["b1"]), { b1: old }, live);
+    expect([...r.ids]).toEqual(["b2"]);
+    expect(r.places).toEqual({ b2: old });
+  });
+
+  it("moves a box folded before its ID was read", () => {
+    const r = followBoxes(new Set([`new:${old}`]), {}, live);
+    expect([...r.ids]).toEqual(["b2"]);
+    expect(r.places).toEqual({ b2: old });
+  });
+
+  it("keeps one that is nowhere on the map, so an undo brings its fold back", () => {
+    const gone = "Plan\u0000Gone\u00010";
+    const r = followBoxes(new Set(["b9", "b8"]), { b9: gone }, live);
+    expect([...r.ids]).toEqual(["b9", "b8"]);
+    expect(r.places).toEqual({ b9: gone });
+    const back = followBoxes(r.ids, r.places, new Map([...live, [gone, "b10"]]));
+    expect([...back.ids]).toEqual(["b10", "b8"]);
+  });
+
+  it("is one fold when two kept IDs are the same box now", () => {
+    const r = followBoxes(new Set(["b1", "b2"]), { b1: old }, live);
+    expect([...r.ids]).toEqual(["b2"]);
+  });
+
+  it("changes nothing while no IDs are read", () => {
+    const r = followBoxes(new Set(["b1"]), { b1: old }, new Map());
+    expect([...r.ids]).toEqual(["b1"]);
+    expect(r.places).toEqual({ b1: old });
+  });
+});
+
+describe("the section chosen", () => {
+  it("is the same one at a new index: by its ID, or by its place before its ID is read", () => {
+    expect(sameChoice(null, { id: "a", key: "k" })).toBe(false);
+    expect(sameChoice({ id: "a", key: "k" }, { id: "a", key: "k2" })).toBe(true);
+    expect(sameChoice({ id: "new:k", key: "k" }, { id: "a", key: "k" })).toBe(true);
+    expect(sameChoice({ id: "a", key: "k" }, { id: "b", key: "k2" })).toBe(false);
   });
 });

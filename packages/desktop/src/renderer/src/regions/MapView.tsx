@@ -78,7 +78,7 @@ import { cardPlace, type Rect } from "../layout/card-place.ts";
 import { MapCard } from "./MapCard.tsx";
 import { KINDS, kindOf } from "../layout/map-kinds.ts";
 import { deletable, deleteAct, nextSuggestion } from "../layout/map-delete.ts";
-import { useMapViewSet } from "../layout/map-view-state.ts";
+import { sameChoice, useMapViewSet } from "../layout/map-view-state.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import {
@@ -427,7 +427,7 @@ export function MapView({
   } | null>(null);
   // Folds of made choices opened, and branches folded: this person's view (map-view-state.ts).
   const [unfolded, setUnfolded] = useMapViewSet("unfolded", docPath);
-  const [folded, setFolded] = useMapViewSet("folded", docPath);
+  const [folded, setFolded, followFolded] = useMapViewSet("folded", docPath);
   const fold = (next: ReadonlySet<string>) => {
     noteAction(next.size > folded.size ? "Fold a branch" : "Open a branch");
     setFolded(next);
@@ -648,8 +648,15 @@ export function MapView({
   }, [markPick]);
 
   // A section chosen elsewhere, such as the outline, opens the branches it's folded in.
+  /** The section last chosen, by its ID and its place: the same one at a new index isn't a new choice. */
+  const chosen = useRef<{ id: string; key: string } | null>(null);
   useEffect(() => {
-    if (folded.size === 0) return;
+    // A heading added above, as a teammate's sync does, moves the chosen section's index
+    // and nothing else: the branch it's folded in stays folded.
+    const now = { id: idOf(selected), key: keys[selected] ?? "" };
+    const same = sameChoice(chosen.current, now);
+    chosen.current = now;
+    if (same || folded.size === 0) return;
     const shut: string[] = [];
     for (let at = tree.sections[selected]?.parent ?? null; at !== null;) {
       const id = idOf(at);
@@ -1152,7 +1159,10 @@ export function MapView({
     void anur.call("map:read", { path: docPath, text: textNow.current() }).then((r) => {
       startupMark("map got its IDs");
       if (!current) return;
-      setIds(new Map(r.ids.map((id, i) => [keys[i] ?? id, id])));
+      const read = new Map(r.ids.map((id, i) => [keys[i] ?? id, id]));
+      setIds(read);
+      // A folded box whose ID changed since it was folded is found again by its place.
+      if (read.size > 0) followFolded(read);
       readFor.current = { keys, levels };
       // A section drawn before its ID was read keeps the side it was drawn on:
       // one just made, or one moved to a new place, whose ID still carries
