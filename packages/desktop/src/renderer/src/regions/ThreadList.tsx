@@ -1,11 +1,14 @@
 /**
  * The list of a section's threads in Think, grouped by what each needs, with each thread's name.
  */
+import type { ReactNode } from "react";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
+import { replyPreview } from "../layout/reply-preview.ts";
 import { formatTokens } from "../layout/tokens.ts";
 import { ago } from "./thread-time.ts";
 import { withBranches } from "./thread-steps.ts";
 import { countOf } from "./think-parts.tsx";
+import { useKeptOpen } from "./kept-open.ts";
 
 export type ThreadState = "needs-you" | "running" | "done";
 
@@ -27,20 +30,54 @@ export function GroupedThreads({
   return (
     <div className="think-groups">
       {needs.length > 0 ? (
-        <>
-          <h3 className="think-subhead">
-            <span className="think-needs-dot" aria-hidden="true" />
-            Needs you ({String(needs.length)})
-          </h3>
-          <ThreadList threads={needs} onOpen={onOpen} />
-        </>
+        <ThreadFold
+          name="needs"
+          label={
+            <>
+              <span className="think-needs-dot" aria-hidden="true" />
+              Needs you ({String(needs.length)})
+            </>
+          }
+        >
+          <ThreadList threads={needs} onOpen={onOpen} needs />
+        </ThreadFold>
       ) : null}
       {/* The rest under their own heading, so they never read as needing you too. */}
       {needs.length > 0 && rest.length > 0 ? (
-        <h3 className="think-subhead">Others ({String(rest.length)})</h3>
-      ) : null}
-      <ThreadList threads={withBranches(rest)} onOpen={onOpen} />
+        <ThreadFold name="others" label={`Others (${String(rest.length)})`}>
+          <ThreadList threads={withBranches(rest)} onOpen={onOpen} />
+        </ThreadFold>
+      ) : (
+        <ThreadList threads={withBranches(rest)} onOpen={onOpen} />
+      )}
     </div>
+  );
+}
+
+/** A heading over chats that folds them away; folded or open, it stays so on every box. */
+export function ThreadFold({
+  name,
+  label,
+  children,
+  className,
+}: {
+  name: string;
+  label: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  const [open, setOpen] = useKeptOpen(`anur.think.fold:${name}`);
+  return (
+    <details
+      className={`think-fold${className ? ` ${className}` : ""}`}
+      open={open}
+      onToggle={(e) => {
+        setOpen(e.currentTarget.open);
+      }}
+    >
+      <summary className="think-subhead">{label}</summary>
+      {children}
+    </details>
   );
 }
 
@@ -83,14 +120,21 @@ export const STATE_WORD = {
   stopped: "Stopped",
 } as const;
 
+/**
+ * Chats as one line each: the box (where it's another) or the chat's name, then its
+ * time. The last reply and the counts open under a row on hover or keyboard focus.
+ */
 export function ThreadList({
   threads,
   onOpen,
   showSection = false,
+  needs = false,
 }: {
   threads: ThreadView[];
   onOpen: (id: string) => void;
   showSection?: boolean;
+  /** Chats waiting on the person: their names stand out. */
+  needs?: boolean;
 }) {
   if (threads.length === 0) return null;
   return (
@@ -99,44 +143,45 @@ export function ThreadList({
         <li key={t.id}>
           <button
             type="button"
-            className={`think-thread${t.branchedFrom && threads.some((x) => x.id === t.branchedFrom?.thread) ? " branch" : ""}`}
+            className={`think-thread${needs ? " needs" : ""}${t.branchedFrom && threads.some((x) => x.id === t.branchedFrom?.thread) ? " branch" : ""}`}
             onClick={() => {
               onOpen(t.id);
             }}
           >
             <span className="think-thread-top">
               <span className="think-thread-title">
-                <ThreadName thread={t} />
+                {showSection ? (
+                  <>
+                    {t.path ? t.path.at(-1) : "A box that's gone"}
+                    <span className="think-thread-cmd">
+                      {" "}
+                      <ThreadName thread={t} />
+                    </span>
+                  </>
+                ) : (
+                  <ThreadName thread={t} />
+                )}
               </span>
-              {t.by || t.lastAt ? (
-                <span className="think-thread-when">
-                  {t.by ? <span className="think-thread-by">{t.by}</span> : null}
-                  {t.by && t.lastAt ? ", " : ""}
-                  {t.lastAt ? ago(t.lastAt) : ""}
-                </span>
-              ) : null}
-            </span>
-            <span className="think-thread-last">
-              {/* On another box: which, before its last line. */}
-              {showSection ? (
-                <span className="think-thread-where">
-                  {t.path ? t.path.at(-1) : "A box that's gone"}
-                  {" · "}
-                </span>
-              ) : null}
               {t.busy ? (
-                <>
+                <span className="think-thread-when">
                   <span className="think-running-dot" aria-hidden="true" />
-                  Running…
-                </>
-              ) : (
-                (t.lastReply ?? "No reply yet")
-              )}
+                  Running
+                </span>
+              ) : t.lastAt ? (
+                <span className="think-thread-when">{ago(t.lastAt)}</span>
+              ) : null}
             </span>
-            <span className="think-thread-meta">
-              {`${countOf(t.items.filter((i) => i.kind === "message").length, "message")}${
-                t.tokens ? ` · ${formatTokens(t.tokens.used)} tokens` : ""
-              }`}
+            <span className="think-thread-more">
+              <span className="think-thread-last">
+                {t.busy ? "Running…" : t.lastReply ? replyPreview(t.lastReply) : "No reply yet"}
+              </span>
+              <span className="think-thread-meta">
+                {t.by ? <span className="think-thread-by">{t.by}</span> : null}
+                {t.by ? " · " : ""}
+                {`${countOf(t.items.filter((i) => i.kind === "message").length, "message")}${
+                  t.tokens ? ` · ${formatTokens(t.tokens.used)} tokens` : ""
+                }`}
+              </span>
             </span>
           </button>
         </li>

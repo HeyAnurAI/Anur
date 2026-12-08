@@ -144,21 +144,22 @@
 .think-threads {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 1px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* One line each, no card: the reply opens under it on hover (Harshit, 2026-12-07). */
 .think-thread {
   display: flex;
   flex-direction: column;
   gap: 2px;
   width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--sheet);
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
   color: var(--ink);
   font: inherit;
   text-align: left;
@@ -170,12 +171,16 @@
 }
 
 .think-thread-title {
-  font-family: var(--font-ui);
-  font-weight: 500;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  min-width: 0;
   overflow: hidden;
+  font-family: var(--font-ui);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The chat's own name after its box's, quieter. */
+.think-thread-cmd {
+  color: var(--graphite);
 }
 
 .think-chat {
@@ -396,11 +401,6 @@
 
 .think-agent-note {
   margin: 0;
-  font-size: 12px;
-}
-
-.think-thread-where {
-  color: var(--accent);
   font-size: 12px;
 }
 
@@ -1687,8 +1687,12 @@ button.file-card-name:hover {
 }
 
 .think-thread-title {
-  font-weight: 600;
+  font-weight: 400;
   font-size: 13.5px;
+}
+
+.think-thread.needs .think-thread-title {
+  font-weight: 600;
 }
 
 .think-thread-when {
@@ -1697,22 +1701,41 @@ button.file-card-name:hover {
   font-size: 12px;
 }
 
+/* The last reply and the counts, under the row while it's hovered or reached by keyboard. */
+.think-thread-more {
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.think-thread:hover .think-thread-more,
+.think-thread:focus-visible .think-thread-more {
+  display: flex;
+}
+
 .think-thread-last {
+  display: -webkit-box;
   overflow: hidden;
   color: var(--slate);
   font-size: 12.5px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.45;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
 }
 
 .think-thread-meta {
-  display: none;
   color: var(--graphite);
   font-size: 11.5px;
 }
 
-.think-thread:hover .think-thread-meta {
-  display: block;
+/* A fold over chats, as Sources folds: its heading's triangle opens and shuts it. */
+.think-fold > summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.think-fold > .think-threads {
+  margin-top: 4px;
 }
 
 .think-thread.branch {
@@ -1725,7 +1748,7 @@ button.file-card-name:hover {
   content: "↳";
   position: absolute;
   left: -16px;
-  top: 8px;
+  top: 5px;
   color: var(--pencil);
 }
 
