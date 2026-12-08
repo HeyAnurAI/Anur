@@ -20,7 +20,7 @@ import {
 } from "../layout/notes-file.ts";
 import {
   AgentPicker,
-  OptionPicker,
+  OptionsPicker,
   openAgents,
   pickBeforeSession,
   SignInCard,
@@ -467,18 +467,15 @@ export function FirstQuestion({
                   ) : (
                     <span>{AGENTS[agent].name}</span>
                   )}
-                  {options.map((o) => (
-                    <OptionPicker
-                      key={o.id}
-                      option={o}
-                      // One agent, so no agent menu: the model menu leads to the others.
-                      onMore={o.id === "model" && ready.length <= 1 ? openAgents : null}
-                      disabled={busy}
-                      onChange={(value) => {
-                        pickBeforeSession(agent, o.id, value, setOptions);
-                      }}
-                    />
-                  ))}
+                  <OptionsPicker
+                    options={options}
+                    // One agent, so no agent menu: this one leads to the others.
+                    onMore={ready.length <= 1 ? openAgents : null}
+                    disabled={busy}
+                    onChange={(id, value) => {
+                      pickBeforeSession(agent, id, value, setOptions);
+                    }}
+                  />
                 </span>
                 <button
                   type="button"

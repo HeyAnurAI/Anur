@@ -437,6 +437,45 @@ export class Session {
     };
   }
 
+  /**
+   * The message box's one picker under `scope`, as its menu lists it: each part by
+   * the agent's name for it, what is picked, and every value offered.
+   */
+  async picks(
+    scope: string,
+  ): Promise<{ menu: string; current: string | null; values: string[] }[]> {
+    const button = this.win.locator(`${scope} .think-picks .panel-menu-button`);
+    if ((await button.count()) === 0) return [];
+    await button.click();
+    await this.win.waitForTimeout(300);
+    const read = await this.win.evaluate(
+      (q) =>
+        [...document.querySelectorAll(`${q} .panel-menu-part`)].map((p) => ({
+          menu: p.getAttribute("aria-label") ?? "",
+          current: p.querySelector('[aria-checked="true"]')?.getAttribute("data-value") ?? null,
+          values: [...p.querySelectorAll("[data-value]")].map(
+            (b) => b.getAttribute("data-value") ?? "",
+          ),
+        })),
+      scope,
+    );
+    await this.win.keyboard.press("Escape");
+    await this.win.waitForTimeout(200);
+    return read;
+  }
+
+  /** Picks a value in one part of that picker, as a person would, then closes it. */
+  async pick(scope: string, menu: string, value: string): Promise<void> {
+    await this.win.locator(`${scope} .think-picks .panel-menu-button`).click();
+    await this.win.waitForTimeout(300);
+    await this.win
+      .locator(`${scope} .panel-menu-part[aria-label="${menu}"] [data-value="${value}"]`)
+      .click();
+    await this.win.waitForTimeout(1500);
+    await this.win.keyboard.press("Escape");
+    await this.win.waitForTimeout(200);
+  }
+
   async click(selector: string, text: string | RegExp, nth = 0): Promise<boolean> {
     const el = this.win.locator(selector, { hasText: text }).nth(nth);
     if ((await el.count()) === 0) return false;

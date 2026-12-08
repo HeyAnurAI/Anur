@@ -624,7 +624,7 @@ export const SCENARIOS: readonly Scenario[] = [
       await s.select("Pricing");
       check(
         "pickers",
-        (await s.win.locator("aside.right-sidebar .think-option").count()) > 0,
+        (await s.win.locator("aside.right-sidebar .think-pickers .think-picks").count()) > 0,
         "A new thread offers its agent and options pickers",
       );
       check(

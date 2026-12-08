@@ -65,13 +65,15 @@ import {
   ThreadList,
 } from "./ThreadList.tsx";
 import { useKeptWord } from "./kept-open.ts";
+import { PanelMenu } from "./PanelMenu.tsx";
+import { MoreIcon } from "./Icons.tsx";
 import { aboutParts, openPart } from "../layout/about-line.ts";
 import {
   turnAgent,
   openAgents,
   AgentPicker,
   withPicks,
-  OptionPicker,
+  OptionsPicker,
   pickBeforeSession,
   SignInCard,
 } from "./AgentPicker.tsx";
@@ -92,44 +94,31 @@ import { EditCard, ChangeRow } from "./OfferRows.tsx";
 /** The last open-thread request acted on: Think remounts with the tab, and a request opens once. */
 let handledRequest = 0;
 
-/** Past this share of the window grown since the first turn, a thread offers Start fresh (4.9). */
+/** Past this share of the window grown since the first turn, a chat's ring says it has grown long (4.9). */
 const START_FRESH_AT = 0.4;
 
 /**
- * How big the thread has grown (4.9), from the agent's own usage reports:
- * the tokens it has used, and how full its context is. Past 40% of the
- * window above the first turn, it offers to start fresh.
+ * How full the thread's context is, as a ring beside the pickers, as in Claude's apps.
+ * Grown long (4.9), it turns amber and says so: Start fresh is in the chat's menu.
  */
-function SizeMeter({
+function ContextRing({
   tokens,
-  onStartFresh,
 }: {
   tokens: { context: number; first: number; window: number | null };
-  onStartFresh: () => void;
 }) {
-  // Shown only when the thread has grown long; its size otherwise is the ring by the pickers.
-  const grown = tokens.window ? (tokens.context - tokens.first) / tokens.window : 0;
-  if (grown <= START_FRESH_AT) return null;
-  return (
-    <p className="think-meter-note">
-      This thread has grown long, and an agent reasons less well late in a long context.{" "}
-      <button type="button" className="think-more" onClick={onStartFresh}>
-        Start fresh
-      </button>{" "}
-      from the section's text.
-    </p>
-  );
-}
-
-/** How full the thread's context is, as a ring beside the pickers, as in Claude's apps. */
-function ContextRing({ tokens }: { tokens: { context: number; window: number | null } }) {
   if (!tokens.window) return null;
   const share = Math.min(1, tokens.context / tokens.window);
+  const long = (tokens.context - tokens.first) / tokens.window > START_FRESH_AT;
   const r = 6;
   const around = 2 * Math.PI * r;
-  const label = `${String(Math.round(share * 100))}% context: ${formatTokens(tokens.context)} of ${formatTokens(tokens.window)}`;
+  const label = `${String(Math.round(share * 100))}% context: ${formatTokens(tokens.context)} of ${formatTokens(tokens.window)}${long ? ". This chat has grown long: Start fresh is in its ••• menu" : ""}`;
   return (
-    <span className="think-ring" title={label} aria-label={label} role="img">
+    <span
+      className={long ? "think-ring long" : "think-ring"}
+      title={label}
+      aria-label={label}
+      role="img"
+    >
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
         <circle className="think-ring-track" cx="8" cy="8" r={r} />
         <circle
@@ -628,6 +617,8 @@ export function Think({
   // Each thread opens where it was left. While a reply streams, the panel keeps
   // its end in view, unless the person scrolled up.
   const chatRef = useRef<HTMLDivElement>(null);
+  /** The open chat's name, for Rename in its menu. */
+  const titleEl = useRef<HTMLHeadingElement>(null);
   const following = useRef(true);
   /** The thread whose place has been set since it was drawn. */
   const placedFor = useRef<string | null>(null);
@@ -1341,18 +1332,15 @@ export function Think({
         disabled={!writable}
         onChange={setNewAgent}
       />
-      {newChoices.map((o) => (
-        <OptionPicker
-          key={o.id}
-          option={o}
-          // One agent on, so no agent menu: the model menu leads to the others.
-          onMore={o.id === "model" && (agentsOn ?? []).length <= 1 ? openAgents : null}
-          disabled={!writable}
-          onChange={(value) => {
-            pickBeforeSession(newAgent, o.id, value, setNewChoices);
-          }}
-        />
-      ))}
+      <OptionsPicker
+        options={newChoices}
+        // One agent on, so no agent menu: this one leads to the others.
+        onMore={(agentsOn ?? []).length <= 1 ? openAgents : null}
+        disabled={!writable}
+        onChange={(id, value) => {
+          pickBeforeSession(newAgent, id, value, setNewChoices);
+        }}
+      />
     </>
   ); /** The Ask box at a panel view's foot, with what stands in for it: the same for a box and an option. */
   const askBox = (o: {
@@ -1488,96 +1476,122 @@ export function Think({
           <button
             type="button"
             className="think-back"
+            // Where back goes: the box selected now, which may not be this thread's.
             aria-label={`Chats on ${backTo}`}
             title={`Chats on ${backTo}`}
             onClick={() => {
               setOpen(null);
             }}
           >
-            ←{/* Where back goes: the box selected now, which may not be this thread's. */}
-            <span className="think-back-to">{backTo}</span>
+            ←
           </button>
-          <div className="think-head-main">
-            <h2
-              className="think-title"
-              // Click to rename: the name shows here, in the list and on the map.
-              contentEditable={writable && !isDraft ? "plaintext-only" : false}
-              suppressContentEditableWarning
-              spellCheck={false}
-              title={writable ? "Click to rename" : undefined}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  e.currentTarget.blur();
-                }
-                if (e.key === "Escape") {
-                  e.currentTarget.textContent = thread.title;
-                  e.currentTarget.blur();
-                }
-              }}
-              onBlur={(e) => {
-                const name = e.currentTarget.textContent.replace(/\s+/g, " ").trim();
-                if (!name || !docPath) {
-                  e.currentTarget.textContent = thread.title;
-                  return;
-                }
-                if (name === thread.title) return;
-                setThreads((ts) => ts.map((t) => (t.id === thread.id ? { ...t, title: name } : t)));
-                void anur.call("thread:rename", {
-                  thread: thread.id,
-                  path: docPath,
-                  text: docText(),
-                  title: name,
-                });
-              }}
-            >
-              {thread.title}
-            </h2>
-            {thread.path ? (
-              <button
-                type="button"
-                className="think-where"
-                title={`Show this ${part} on the page`}
-                onClick={() => {
-                  const i = tree.sections.findIndex((x) => samePath(thread.path, x.path));
-                  if (i >= 0) onJump(i);
-                }}
-              >
-                {docPath === FOLDER_DOC ? "on the whole space" : `on ${thread.path.at(-1) ?? ""}`}
-              </button>
-            ) : (
-              <span className="think-where quiet">its section is gone</span>
-            )}
-            {thread.explores ? (
-              <span className="think-where quiet think-branch-path">
-                {exploresPath(thread, threads).join(" › ")}
-              </span>
-            ) : null}
-            {thread.by ? (
-              <span className="think-where quiet think-started-by">
-                started by {thread.by}
-                {thread.startedAt
-                  ? ` on ${new Date(thread.startedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
-                  : ""}
-              </span>
-            ) : null}
-          </div>
-          {devMode || (writable && docPath && !isDraft) ? (
-            <span className="think-top-actions">
-              {devMode ? <CopySessionInfo thread={thread.id} path={docPath} /> : null}
-              {writable && docPath && !isDraft ? (
+          <h2
+            className="think-title"
+            ref={titleEl}
+            // Click to rename: the name shows here, in the list and on the map.
+            contentEditable={writable && !isDraft ? "plaintext-only" : false}
+            suppressContentEditableWarning
+            spellCheck={false}
+            title={thread.title}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+              if (e.key === "Escape") {
+                e.currentTarget.textContent = thread.title;
+                e.currentTarget.blur();
+              }
+            }}
+            onBlur={(e) => {
+              const name = e.currentTarget.textContent.replace(/\s+/g, " ").trim();
+              if (!name || !docPath) {
+                e.currentTarget.textContent = thread.title;
+                return;
+              }
+              if (name === thread.title) return;
+              setThreads((ts) => ts.map((t) => (t.id === thread.id ? { ...t, title: name } : t)));
+              void anur.call("thread:rename", {
+                thread: thread.id,
+                path: docPath,
+                text: docText(),
+                title: name,
+              });
+            }}
+          >
+            {thread.title}
+          </h2>
+          {devMode ? <CopySessionInfo thread={thread.id} path={docPath} /> : null}
+          {writable && docPath && !isDraft ? (
+            <PanelMenu label="This chat" className="think-chat-menu" button={<MoreIcon />}>
+              {(close) => (
                 <>
                   <button
                     type="button"
-                    className={thread.closed ? "think-more" : "think-icon"}
-                    aria-label={thread.closed ? "Reopen" : "Close chat"}
+                    role="menuitem"
+                    className="panel-menu-item"
+                    onClick={() => {
+                      close();
+                      const el = titleEl.current;
+                      if (!el) return;
+                      el.focus();
+                      window.getSelection()?.selectAllChildren(el);
+                    }}
+                  >
+                    Rename
+                  </button>
+                  {thread.path && docPath !== FOLDER_DOC ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="panel-menu-item"
+                      onClick={() => {
+                        close();
+                        const i = tree.sections.findIndex((x) => samePath(thread.path, x.path));
+                        if (i >= 0) onJump(i);
+                      }}
+                    >
+                      <span className="truncate">
+                        Show {thread.path.at(-1) ?? ""} on the {view}
+                      </span>
+                    </button>
+                  ) : null}
+                  {thread.path ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="panel-menu-item"
+                      title={`A new chat on this ${part}, from its text`}
+                      onClick={() => {
+                        close();
+                        const i = tree.sections.findIndex(
+                          (x) => thread.path && samePath(thread.path, x.path),
+                        );
+                        if (i >= 0) onJump(i);
+                        setOpen(null);
+                        requestAnimationFrame(() => {
+                          document
+                            .querySelector<HTMLTextAreaElement>(".think .think-input")
+                            ?.focus();
+                        });
+                      }}
+                    >
+                      Start fresh
+                    </button>
+                  ) : null}
+                  <hr className="panel-menu-rule" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="panel-menu-item"
                     title={
                       thread.closed
                         ? `Show it with this ${part}'s chats again`
-                        : `Close: hide it from this ${part}'s chats; nothing is deleted`
+                        : `Hide it from this ${part}'s chats; nothing is deleted`
                     }
                     disabled={thread.busy}
                     onClick={() => {
+                      close();
                       const closed = !thread.closed;
                       setThreads((ts) =>
                         ts.map((t) => (t.id === thread.id ? { ...t, closed } : t)),
@@ -1591,27 +1605,15 @@ export function Think({
                       if (closed) setOpen(null);
                     }}
                   >
-                    {thread.closed ? (
-                      "Reopen"
-                    ) : (
-                      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                        <path
-                          d="M4 4l8 8M12 4l-8 8"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.6"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                    )}
+                    {thread.closed ? "Reopen" : "Close chat"}
                   </button>
                   <button
                     type="button"
-                    className="think-icon danger"
-                    aria-label="Delete chat"
-                    title="Delete chat"
+                    role="menuitem"
+                    className="panel-menu-item danger"
                     disabled={thread.busy}
                     onClick={() => {
+                      close();
                       if (
                         !window.confirm(
                           `Delete “${thread.title}”? Its messages and the edits it proposes go at once. This can't be undone.`,
@@ -1633,37 +1635,48 @@ export function Think({
                       });
                     }}
                   >
-                    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                      <path
-                        d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.4"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
+                    Delete chat…
                   </button>
+                  {thread.by ? (
+                    <>
+                      <hr className="panel-menu-rule" />
+                      <span className="panel-menu-note">
+                        {thread.by}
+                        {thread.startedAt
+                          ? ` · ${new Date(thread.startedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
+                          : ""}
+                      </span>
+                    </>
+                  ) : null}
                 </>
-              ) : null}
-            </span>
+              )}
+            </PanelMenu>
           ) : null}
         </div>
-        {thread.tokens ? (
-          <SizeMeter
-            tokens={thread.tokens}
-            onStartFresh={() => {
-              // A new thread on the thread's own section, from its text and inputs only.
-              const i = tree.sections.findIndex(
-                (x) => thread.path && samePath(thread.path, x.path),
-              );
-              if (i >= 0) onJump(i);
-              setOpen(null);
-              requestAnimationFrame(() => {
-                document.querySelector<HTMLTextAreaElement>(".think .think-input")?.focus();
-              });
-            }}
-          />
+        {/* Where it is, only when that isn't the box picked; an explored idea's way there. */}
+        {!thread.path || thread.explores || !samePath(thread.path, section.path) ? (
+          <div className="think-head-where">
+            {!thread.path ? (
+              <span className="think-where quiet">its section is gone</span>
+            ) : !samePath(thread.path, section.path) ? (
+              <button
+                type="button"
+                className="think-where"
+                title={`Show this ${part} on the ${view}`}
+                onClick={() => {
+                  const i = tree.sections.findIndex((x) => samePath(thread.path, x.path));
+                  if (i >= 0) onJump(i);
+                }}
+              >
+                {docPath === FOLDER_DOC ? "on the whole space" : `on ${thread.path.at(-1) ?? ""}`}
+              </button>
+            ) : null}
+            {thread.explores ? (
+              <span className="think-where quiet think-branch-path">
+                {exploresPath(thread, threads).join(" › ")}
+              </span>
+            ) : null}
+          </div>
         ) : null}
         <div className="think-chat" aria-live="polite" ref={chatRef}>
           {inherited.map((m, n) =>
@@ -2190,42 +2203,39 @@ export function Think({
                       void anur.call("thread:agent", { thread: thread.id, agent: next });
                     }}
                   />
-                  {thread.options.map((o) => (
-                    <OptionPicker
-                      key={o.id}
-                      option={o}
-                      disabled={thread.busy}
-                      onChange={(value) => {
-                        keepPick(thread.agent, o.id, value);
-                        if (isDraft) {
-                          setDraft((d) =>
-                            d
-                              ? {
-                                  ...d,
-                                  options: d.options.map((x) =>
-                                    x.id === o.id ? { ...x, current: value } : x,
-                                  ),
-                                }
-                              : d,
-                          );
-                          return;
-                        }
-                        setThreads((ts) =>
-                          ts.map((t) =>
-                            t.id === thread.id
-                              ? {
-                                  ...t,
-                                  options: t.options.map((x) =>
-                                    x.id === o.id ? { ...x, current: value } : x,
-                                  ),
-                                }
-                              : t,
-                          ),
+                  <OptionsPicker
+                    options={thread.options}
+                    disabled={thread.busy}
+                    onChange={(id, value) => {
+                      keepPick(thread.agent, id, value);
+                      if (isDraft) {
+                        setDraft((d) =>
+                          d
+                            ? {
+                                ...d,
+                                options: d.options.map((x) =>
+                                  x.id === id ? { ...x, current: value } : x,
+                                ),
+                              }
+                            : d,
                         );
-                        void anur.call("thread:option", { thread: thread.id, id: o.id, value });
-                      }}
-                    />
-                  ))}
+                        return;
+                      }
+                      setThreads((ts) =>
+                        ts.map((t) =>
+                          t.id === thread.id
+                            ? {
+                                ...t,
+                                options: t.options.map((x) =>
+                                  x.id === id ? { ...x, current: value } : x,
+                                ),
+                              }
+                            : t,
+                        ),
+                      );
+                      void anur.call("thread:option", { thread: thread.id, id, value });
+                    }}
+                  />
                   {thread.tokens ? <ContextRing tokens={thread.tokens} /> : null}
                 </>
               }

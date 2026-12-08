@@ -6,6 +6,8 @@ import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
 import { keepPick, keptFor } from "./agent-picks-pref.ts";
+import { pickLabel } from "../layout/pick-label.ts";
+import { PanelMenu } from "./PanelMenu.tsx";
 
 /** The agent that ran an item's turn; the thread's own when the turn didn't say. */
 export const turnAgent = (t: ThreadView, item: ThreadView["items"][number]): AgentId =>
@@ -99,45 +101,79 @@ export function pickBeforeSession(
   });
 }
 
-/** One of the agent's own choices for a session, such as its mode or model. */
-export function OptionPicker({
-  option,
+/**
+ * The agent's own choices for a session (its model, mode, effort, whatever it offers),
+ * behind one button. The menu is drawn from what the agent reports, a part per choice
+ * under the agent's name for it, so another agent needs nothing new here. It stays open
+ * after a pick: a choice can bring another with it, as a model brings Kiro's effort.
+ */
+export function OptionsPicker({
+  options,
   disabled,
   onChange,
   onMore = null,
 }: {
-  option: SessionOption;
+  options: readonly SessionOption[];
   disabled: boolean;
-  onChange: (value: string) => void;
+  onChange: (id: string, value: string) => void;
   /** A last item that opens Settings → Agents, when no agent menu is shown. */
   onMore?: (() => void) | null;
 }) {
+  if (options.length === 0) return null;
+  const label = pickLabel(options);
   return (
-    <label className="think-option">
-      <span className="think-pick">
-        {option.choices.find((c) => c.value === option.current)?.name ?? option.current}
-      </span>
-      <select
-        aria-label={option.name}
-        value={option.current}
-        disabled={disabled}
-        title={option.choices.find((c) => c.value === option.current)?.description ?? undefined}
-        onChange={(e) => {
-          if (e.target.value === MORE) {
-            onMore?.();
-            return;
-          }
-          onChange(e.target.value);
-        }}
-      >
-        {option.choices.map((c) => (
-          <option key={c.value} value={c.value}>
-            {c.name}
-          </option>
-        ))}
-        {onMore ? <option value={MORE}>More agents…</option> : null}
-      </select>
-    </label>
+    <PanelMenu
+      label={options.map((o) => o.name).join(", ")}
+      title={label}
+      className="think-picks"
+      button={<span className="think-pick">{label}</span>}
+      up
+      disabled={disabled}
+    >
+      {(close) => (
+        <>
+          {options.map((o) => (
+            <span key={o.id} className="panel-menu-part" role="group" aria-label={o.name}>
+              <span className="panel-menu-head">{o.name}</span>
+              {o.choices.map((c) => (
+                <button
+                  key={c.value}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={c.value === o.current}
+                  // Its value as the agent names it, for checks that pick by it.
+                  data-value={c.value}
+                  className="panel-menu-item"
+                  title={c.description ?? undefined}
+                  onClick={() => {
+                    if (c.value !== o.current) onChange(o.id, c.value);
+                  }}
+                >
+                  <span className="truncate">{c.name}</span>
+                  {c.value === o.current ? <span aria-hidden="true">✓</span> : null}
+                </button>
+              ))}
+            </span>
+          ))}
+          {onMore ? (
+            <>
+              <hr className="panel-menu-rule" />
+              <button
+                type="button"
+                role="menuitem"
+                className="panel-menu-item"
+                onClick={() => {
+                  close();
+                  onMore();
+                }}
+              >
+                More agents…
+              </button>
+            </>
+          ) : null}
+        </>
+      )}
+    </PanelMenu>
   );
 }
 

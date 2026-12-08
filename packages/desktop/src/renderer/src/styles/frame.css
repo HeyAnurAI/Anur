@@ -1048,18 +1048,15 @@ body.resizing-rows * {
   background: var(--sheet);
 }
 
-/* The way back stops short of the rail's mark, on its line; the title and its
-   buttons, below the mark, run to the chat's own right edge. The room it leaves is
-   a margin, so the line stays its own: else the title fits beside it at no width. */
-.right-main .think-head .think-back {
-  width: calc(100% - 22px);
-  margin-right: 28px;
+/* With no tabs the rail's mark sits on the header's line, so the header's one line
+   (the way back, the chat's name, its menu) stops short of it. */
+.right-main .think-head {
+  padding-right: 44px;
 }
 
-/* Under the tabs the mark sits on the tabs' line, so the way back runs to the edge too. */
-.right-main > .panel-tabs + .think .think-head .think-back {
-  width: calc(100% + 6px);
-  margin-right: 0;
+/* Under the tabs the mark sits on the tabs' line, so the header runs to the edge. */
+.right-main > .panel-tabs + .think .think-head {
+  padding-right: 16px;
 }
 
 .right-main .think-home > .think-section:first-child {
