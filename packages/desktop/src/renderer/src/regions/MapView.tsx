@@ -966,7 +966,10 @@ export function MapView({
       setPeek(null);
       return;
     }
-    const i = target.closest<HTMLElement>("[data-peek]")?.dataset.peek ?? null;
+    // The + beside a box is a button of its own: resting on it isn't resting on the box.
+    const i = target.closest(".map-handle")
+      ? null
+      : (target.closest<HTMLElement>("[data-peek]")?.dataset.peek ?? null);
     if (i === null) {
       // A moment to cross the gap from the box to its text.
       peekWant.current = null;
