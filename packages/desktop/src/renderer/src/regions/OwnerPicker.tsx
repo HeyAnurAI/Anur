@@ -198,7 +198,7 @@ export function OwnerPicker({
 
 /**
  * Adding someone by name, with an icon to pick (owners mock): the box's owner
- * picker and the Style tab's Person row both use it. Icons people already
+ * picker and Style's Person choices both use it. Icons people already
  * have are dimmed, and the first free one is picked to start.
  */
 export function AddPerson({
@@ -262,7 +262,7 @@ export function AddPerson({
 
 /**
  * Editing someone already in the list (owners): their name and icon. The
- * Style tab opens it from Edit… in a person's right-click menu. Enter or Save
+ * Style's Person choices open it from Edit… in a person's right-click menu. Enter or Save
  * keeps both; Escape or Cancel leaves them as they were. Icons other people
  * have are dimmed. The boxes they own stay theirs: an owner list keeps their
  * key, and only the name shown changes.

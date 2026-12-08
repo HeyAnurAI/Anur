@@ -10,7 +10,6 @@ import { Switch } from "./Switch.tsx";
 import { type ThemePref, applyTheme, loadTheme, saveTheme } from "./theme-pref.ts";
 import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font-pref.ts";
 import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
-import { loadStyleTab, saveStyleTab } from "./style-tab-pref.ts";
 import { loadDevMode, saveDevMode } from "./dev-mode-pref.ts";
 
 /**
@@ -706,7 +705,6 @@ export function Settings({
     });
   };
   const [pageFont, setPageFont] = useState<PageFont>(() => loadPageFont(window.localStorage));
-  const [styleTab, setStyleTab] = useState(() => loadStyleTab(window.localStorage));
   const [devMode, setDevMode] = useState(() => loadDevMode(window.localStorage));
   const [docView, setDocView] = useState<DocView>(() =>
     loadDocView(window.localStorage, folder?.path ?? null),
@@ -872,19 +870,6 @@ export function Settings({
                   </button>
                 ))}
               </div>
-            </Row>
-            <Row
-              title="Style tab"
-              detail="Beside the agent's tab in the panel on the map: a box's person, status and priority, for one box or several picked together."
-            >
-              <Switch
-                on={styleTab}
-                label="Style tab"
-                onChange={(on) => {
-                  setStyleTab(on);
-                  saveStyleTab(window.localStorage, on);
-                }}
-              />
             </Row>
           </>
         );

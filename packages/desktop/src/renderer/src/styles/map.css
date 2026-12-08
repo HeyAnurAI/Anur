@@ -2253,6 +2253,12 @@
   border-bottom-color: var(--tint-line);
 }
 
+/* Picked, a colored line of text keeps the picked underline, as a colored box keeps
+   its picked border. :where keeps this no stronger than the hand-drawn style's rule. */
+.map .map-box.textual.selected:where(.tinted):not([class*="status-"]) {
+  border-bottom: 2px solid var(--accent);
+}
+
 /* Presenting: the step's own text at the top right; no fold circles on the map. */
 .map.presenting :is(.map-branch-fold, .map-fold) {
   display: none;

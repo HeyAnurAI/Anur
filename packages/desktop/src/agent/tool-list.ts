@@ -23,7 +23,7 @@ const sectionArg = {
 };
 
 /**
- * Sections' marks, as the map's Style tab sets them: one row a section, so a
+ * Sections' marks, as Style sets them on the map: one row a section, so a
  * whole map is marked in one call, by anur_set_mark or as anur_create_doc makes it.
  */
 const marksArg = (section: object, description: string) => ({

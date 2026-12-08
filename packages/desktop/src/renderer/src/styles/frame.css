@@ -1033,11 +1033,6 @@ body.resizing-rows * {
   min-height: 100%;
 }
 
-/* Under the tabs, less the 36px they take (44 tall, -16 top margin, 8 below), so a short chat doesn't scroll. */
-.right-main > .panel-tabs + .think {
-  min-height: calc(100% - 36px);
-}
-
 /* A thread's header stays at the top of Think while its chat scrolls under it. */
 .right-main .think-head {
   position: sticky;
@@ -1048,15 +1043,10 @@ body.resizing-rows * {
   background: var(--sheet);
 }
 
-/* With no tabs the rail's mark sits on the header's line, so the header's one line
-   (the way back, the chat's name, its menu) stops short of it. */
+/* The rail's mark sits on the header's line, so the header's one line (the way back,
+   the chat's name, its menu) stops short of it. */
 .right-main .think-head {
   padding-right: 44px;
-}
-
-/* Under the tabs the mark sits on the tabs' line, so the header runs to the edge. */
-.right-main > .panel-tabs + .think .think-head {
-  padding-right: 16px;
 }
 
 .right-main .think-home > .think-section:first-child {
@@ -1078,50 +1068,4 @@ body.resizing-rows * {
   position: relative;
   z-index: var(--z-overlay);
   height: 0;
-}
-
-/* On the map, the right-hand panel's tabs: Claude (the box's text and chats) and Style. */
-.panel-tabs {
-  position: sticky;
-  top: -16px;
-  z-index: var(--z-sticky-tabs);
-  display: flex;
-  gap: 4px;
-  margin: -16px -16px 8px;
-  /* The tabs' words on the line of Claude's mark on the rail; 44 tall in all, so
-     their rule runs on from the page's header (.path-row). */
-  padding: 14px 16px 0;
-  border-bottom: 1px solid var(--rule);
-  background: var(--sheet);
-}
-
-.panel-tabs button {
-  margin-bottom: -1px;
-  padding: 6px 10px 4px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--graphite);
-  font: 500 13px var(--font-ui);
-  cursor: pointer;
-}
-
-.panel-tabs button:hover {
-  color: var(--ink);
-}
-
-.panel-tabs button[aria-selected="true"] {
-  border-bottom-color: var(--ink);
-  color: var(--ink);
-}
-
-/* The chat stays mounted under Style, so a draft or an open chat is there on the way back. */
-.panel-tabs.style-on ~ .think {
-  display: none;
-}
-
-/* Under the tabs, the chat's own head sticks below them, not over them. */
-.panel-tabs ~ .think .think-head {
-  top: 25px;
-  margin-top: -8px;
 }
