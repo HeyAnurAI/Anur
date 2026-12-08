@@ -19,6 +19,12 @@ import { appRunBy, leftToAnother } from "../../agent/hookup-owner.ts";
 export const MARKETPLACE = "anur-app";
 export const PLUGIN = "anur";
 
+/**
+ * Whether the task hooks can run here. They are a shell script Claude Code runs
+ * itself, and on Windows it has no shell they can count on.
+ */
+export const taskHooksRun = (platform: NodeJS.Platform = process.platform) => platform !== "win32";
+
 export type TaskHooksStatus = { claude: boolean; added: boolean; current: boolean };
 
 const run = (file: string, args: string[]) =>

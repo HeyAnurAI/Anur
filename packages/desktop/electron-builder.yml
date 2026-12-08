@@ -10,8 +10,9 @@ files:
   - out/**/*
   - package.json
 asar: true
-# Search by meaning: its model, and the ONNX runtime's JavaScript with its
-# library for this Mac only (the package has every platform's, ~290 MB).
+# Search by meaning: its model, and the ONNX runtime's JavaScript. Its library
+# is each system's own, under `mac` and `win` below (the package has every
+# platform's, ~290 MB).
 extraResources:
   - from: build/meaning/model
     to: meaning/model
@@ -20,8 +21,6 @@ extraResources:
     filter:
       - package.json
       - dist/*.js
-      - bin/napi-v6/darwin/arm64/onnxruntime_binding.node
-      - bin/napi-v6/darwin/arm64/libonnxruntime.1.dylib
   - from: node_modules/onnxruntime-common
     to: meaning/node_modules/onnxruntime-common
     filter:
@@ -46,6 +45,12 @@ mac:
   identity: null
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
+  extraResources:
+    - from: node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64
+      to: meaning/node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64
+      filter:
+        - onnxruntime_binding.node
+        - libonnxruntime.1.dylib
   # Anur can open .md files from Finder; it asks before becoming their default.
   extendInfo:
     CFBundleDocumentTypes:
@@ -81,6 +86,14 @@ mac:
 # account. `pnpm package:win` builds it unsigned; Windows warns before running one.
 win:
   icon: build/icon.png
+  # DirectML.dll stays beside onnxruntime.dll, as the package ships them.
+  extraResources:
+    - from: node_modules/onnxruntime-node/bin/napi-v6/win32/x64
+      to: meaning/node_modules/onnxruntime-node/bin/napi-v6/win32/x64
+      filter:
+        - onnxruntime_binding.node
+        - onnxruntime.dll
+        - DirectML.dll
   # pdf.js brings a canvas library for every system (11 of them, ~290 MB), because the
   # Windows build installs every system's packages on a Mac. Only this one's is packed.
   files:

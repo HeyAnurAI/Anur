@@ -82,7 +82,6 @@ import { ClaudeSkill, claudeHome } from "./claude-skill/install.ts";
 import { terminalHandler, writeTerminalFile } from "./claude-skill/terminal.ts";
 import { threadsTools } from "./claude-skill/threads-tools.ts";
 import {
-  type ClaudeLook,
   findClaude,
   findCopilot,
   findGrok,
@@ -196,13 +195,14 @@ import { IndexProcess, indexEntry } from "./index-process/client.ts";
 import { MeaningProcess, meaningEntry } from "./meaning/client.ts";
 import type { FolderRead } from "./index-process/protocol.ts";
 import { loadRead, saveRead } from "./system-saved.ts";
-import { TaskHooks } from "./claude-plugin/task-hooks.ts";
+import { TaskHooks, taskHooksRun } from "./claude-plugin/task-hooks.ts";
 import { CopilotInstall } from "./agents/copilot-install.ts";
 import { OpencodeInstall } from "./agents/opencode-install.ts";
 import { GrokInstall } from "./agents/grok-install.ts";
 import type { Installs } from "./agents/installs.ts";
 import { KiroInstall } from "./agents/kiro-install.ts";
 import { agentRowsKept } from "./agents/rows.ts";
+import { claudeWatch } from "./agents/claude-watch.ts";
 import { kiroDir } from "../agent/kiro-hook.ts";
 import { ReportWatch, listReports, readReport, writeReport } from "./task-reports.ts";
 import { codeRepos, looksLikeCode } from "./engineering-offer.ts";
@@ -604,10 +604,7 @@ async function startClaudeSkill(): Promise<void> {
       add: async () => {
         if (!claudeSkill || !taskHooks || !(await claudeSkill.status()).claude) return;
         if (!(await claudeSkill.state()).added) await claudeSkill.add();
-        // The task hooks are a shell script Claude Code runs itself, and on Windows
-        // it has no shell they can count on, so they stay off there.
-        if (process.platform !== "win32" && !(await taskHooks.status()).added)
-          await taskHooks.add();
+        if (taskHooksRun() && !(await taskHooks.status()).added) await taskHooks.add();
       },
       remove: async () => {
         await claudeSkill?.remove();
@@ -739,36 +736,20 @@ async function startClaudeSkill(): Promise<void> {
     }
 }
 
-/** What the last look for Claude Code found: the log says it once per change. */
-let claudeLooked: string | null = null;
-/** Whether that look found it; null before the first. */
-let claudeHere: boolean | null = null;
-
-/**
- * Every look for Claude Code passes through here. The log names where it was
- * found, or every place looked, so a bug report can tell "not installed" from
- * "installed where Anur doesn't look". One installed while Anur is open gets
- * what a launch would have given it: Anur put into it, and a fresh connection
- * in place of the one that failed for want of it.
- */
-function noteClaude(look: ClaudeLook): void {
-  const line = look.claude
-    ? `Claude Code found at ${look.claude}`
-    : `Claude Code not found${look.npm ? `; an npm copy Anur can't start is at ${look.npm}` : ""}; looked in ${look.looked.join("; ")}`;
-  if (line !== claudeLooked) logLine("info", "agents", line);
-  claudeLooked = line;
-  const was = claudeHere;
-  claudeHere = look.claude !== null;
-  // Installed or removed since the last look, such as while the Connect window
-  // watches: every window's chat card and status bar read it again.
-  if (was !== null && was !== claudeHere)
+/** Every look for Claude Code passes through here (agents/claude-watch.ts). */
+const noteClaude = claudeWatch({
+  log: (level, line) => {
+    logLine(level, "agents", line);
+  },
+  changed: () => {
     for (const win of windows.values()) send(win, "agents:changed", {});
-  if (was !== false || !claudeHere || !appSettings.get().agents.includes("claude-code")) return;
-  void syncAgent("claude-code", true).catch((e: unknown) => {
-    logLine("warn", "agents", `Claude Code: ${(e as Error).message}`);
-  });
-  if (hub.status("claude-code").connected === false) void hub.connect("claude-code");
-}
+  },
+  on: () => appSettings.get().agents.includes("claude-code"),
+  sync: () => syncAgent("claude-code", true),
+  reconnect: () => {
+    if (hub.status("claude-code").connected === false) void hub.connect("claude-code");
+  },
+});
 
 /**
  * An agent switched on has Anur in it, and one switched off has none of it:

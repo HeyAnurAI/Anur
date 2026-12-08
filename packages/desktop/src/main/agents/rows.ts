@@ -101,7 +101,7 @@ export async function agentRows(
             ? "Anur can't run Claude Code installed with npm."
             : "You don't have Claude Code installed.",
           install: AGENTS[id].install,
-          command: process.platform === "win32" ? CLAUDE_POWERSHELL_INSTALL : null,
+          command: claudeInstallLine(),
         };
   });
   // Switched on but not here to run, such as Claude Code before it's installed: off, with its fix.
@@ -120,6 +120,10 @@ export async function agentRows(
     })),
   ];
 }
+
+/** The one line that installs Claude Code, where its maker gives one: Windows' PowerShell. */
+export const claudeInstallLine = (platform: NodeJS.Platform = process.platform) =>
+  platform === "win32" ? CLAUDE_POWERSHELL_INSTALL : null;
 
 /** Agents listed as coming (shared/agents.ts says which). */
 const SOON = AGENT_IDS.filter((id) => AGENTS[id].listed === "soon");

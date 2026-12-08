@@ -27,21 +27,21 @@ aws sso login --profile aws-anur
 
 ## Windows
 
-Windows lives on the branch `windows`; `main` is the Mac app only and has none of its code. To bring `main`'s newer work in: `git switch windows && git merge origin/main`, settle what conflicts, run the tests on a Windows PC, then release.
-
-Windows is released apart from the Mac, by its own command, from a checkout of `windows` with no changes, on a Mac or on Windows:
+Windows is built from `main`, by the same `pnpm release`: after the Mac app is out, it builds the Windows installer on the Mac from the same commit, at the same version. If the Windows step fails, the Mac release stands, the web map still goes out, and the command ends with an error naming the line to run again:
 
 ```bash
-pnpm --filter @anur/desktop release:win 0.1.0
+pnpm release:win 0.1.0
 ```
 
-It builds the installer, unsigned, and uploads it to the bucket behind `apps.heyanur.ai` that the Mac release uses (`anur-releases`, CloudFront `EVKBSGJARHF1U`), under `windows/`:
+That releases Windows alone, at a version the Mac app already has, from a checkout with no changes. It builds the installer, unsigned, and uploads it to the bucket the Mac release uses (`anur-releases`, CloudFront `EVKBSGJARHF1U`), under `windows/`:
 
 - `AnurSetup.exe`: always the newest; the link heyanur.ai gives out.
 - `Anur-Setup-<version>.exe` and its `.blockmap`: that version, kept.
 - `latest.yml`: the feed a Windows app checks, on the same schedule as the Mac's. An update installs when Anur quits, or on Restart to update.
 
-Once per computer, first: `aws sso login --profile aws-anur` (`ANUR_WIN_AWS_PROFILE` names another profile). `--build-only` builds into `packages/desktop/dist/` and uploads nothing. It makes no tag and no GitHub release: use the version the Mac release has, so both read the same.
+`pnpm --filter @anur/desktop release:win 0.1.0 --build-only` builds into `packages/desktop/dist/` and uploads nothing. Windows makes no tag and no GitHub release of its own: the Mac's stand for both.
+
+CI runs on Linux and a Mac, never on Windows. Before a release that changes what's switched by system (the hook, paths, finding an agent, the installer), run the tests and open the installed app on the Windows test computer (Google Cloud project `anur-windows-pc`, instance `anur-windows-test`; stop it after).
 
 ## Plugins
 

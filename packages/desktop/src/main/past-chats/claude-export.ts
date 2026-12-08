@@ -3,6 +3,7 @@
  * Privacy → Export data sends: its `conversations.json` lists every chat.
  */
 import { execFile } from "node:child_process";
+import path from "node:path";
 import { promisify } from "node:util";
 import type { Turn } from "./past-chats.ts";
 
@@ -63,10 +64,29 @@ export function parseConversations(json: string): ExportChat[] {
   return out.sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** An export's chats, read with the Mac's own unzip; null when it isn't Claude's export. */
+/**
+ * The system's own program that prints one file from a zip: `unzip` on a Mac,
+ * and on Windows its `tar`, which reads zips and has shipped with it since 2018.
+ */
+export function unzipCommand(
+  zip: string,
+  file: string,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): { command: string; args: string[] } {
+  return platform === "win32"
+    ? {
+        command: path.win32.join(env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"),
+        args: ["-xOf", zip, file],
+      }
+    : { command: "/usr/bin/unzip", args: ["-p", zip, file] };
+}
+
+/** An export's chats, read with the system's own unzip; null when it isn't Claude's export. */
 export async function readExport(zip: string): Promise<ExportChat[] | null> {
   try {
-    const { stdout } = await run("/usr/bin/unzip", ["-p", zip, "conversations.json"], {
+    const { command, args } = unzipCommand(zip, "conversations.json");
+    const { stdout } = await run(command, args, {
       maxBuffer: 1024 * 1024 * 1024,
       encoding: "utf8",
     });
