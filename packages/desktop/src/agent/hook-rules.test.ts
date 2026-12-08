@@ -5,6 +5,8 @@ import {
   MESSAGES,
   asClaudeCall,
   decide,
+  grokAsClaude,
+  grokRedirected,
   toCopy,
   type HookConfig,
   redirected,
@@ -220,6 +222,42 @@ describe("Kiro's tools, read as Claude Code's", () => {
     expect(redirected({ notebook_path: "/f/n.ipynb", new_source: "x" }, "/c/n.ipynb")).toEqual({
       notebook_path: "/c/n.ipynb",
       new_source: "x",
+    });
+  });
+});
+
+describe("Grok's tools, read as Claude Code's", () => {
+  const grok = (tool_name: string, tool_input: Record<string, unknown>) =>
+    decide(grokAsClaude({ tool_name, tool_input, cwd: config.folder }), config, resolve);
+
+  it("holds read_file, write and search_replace to the file rules, in the field each names", () => {
+    expect(grok("read_file", { target_file: ".anur/docs/x.jsonl" })?.reason).toBe(MESSAGES.anur);
+    expect(grok("write", { file_path: "plan.md", content: "x" })?.copy?.to).toBe(
+      path.join(config.copies, "plan.md"),
+    );
+    expect(grok("search_replace", { file_path: "src/app.ts", old_string: "a" })).toBeNull();
+  });
+
+  it("holds its grep to the rule for a recursive grep, and its shell to the shell rules", () => {
+    expect(grok("grep", { pattern: "secret", path: config.folder })?.reason).toBe(
+      MESSAGES.recursive,
+    );
+    expect(grok("grep", { pattern: "it's", path: path.join(config.folder, "src") })).toBeNull();
+    expect(grok("run_terminal_command", { command: "git clean -xfd" })?.reason).toBe(
+      MESSAGES.gitClean,
+    );
+    expect(grok("list_dir", { target_directory: path.join(config.folder, ".anur") })?.reason).toBe(
+      MESSAGES.anur,
+    );
+  });
+
+  it("points its call on a doc at the working copy in its own field", () => {
+    expect(grokRedirected({ target_file: "/f/plan.md" }, "/c/plan.md")).toEqual({
+      target_file: "/c/plan.md",
+    });
+    expect(grokRedirected({ file_path: "/f/plan.md", old_string: "a" }, "/c/plan.md")).toEqual({
+      file_path: "/c/plan.md",
+      old_string: "a",
     });
   });
 });

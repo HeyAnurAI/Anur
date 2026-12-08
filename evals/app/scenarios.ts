@@ -4,7 +4,7 @@
  * check states what should hold, so a failure says what broke. Found in a QA
  * pass on 2026-11-20 (Anur PRs 338, 339); `known` marks one not fixed yet.
  */
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Session } from "./app.ts";
 
@@ -653,6 +653,46 @@ export const SCENARIOS: readonly Scenario[] = [
         "A thread whose section was deleted outside Anur moves to a live section; nothing to tidy by hand",
         { panel, paths: kept.map((t) => t.path) },
       );
+    },
+  },
+  {
+    name: "grok",
+    about:
+      "A thread on Grok: its edit of the doc goes through its working copy and lands through Anur, with Undo; its grep from the folder is sent to rg; no turn is stopped by the thread check (2026-12-07)",
+    async run(s, check) {
+      const set = (await s.win.evaluate(() =>
+        (
+          window as unknown as { anur: { call(c: string, a: unknown): Promise<unknown> } }
+        ).anur.call("agents:set", { id: "grok", on: true }),
+      )) as { agents: { id: string; on: boolean; ready: boolean }[]; error: string | null };
+      const row = set.agents.find((a) => a.id === "grok");
+      check("grok-on", row?.on === true && row.ready, "Grok switches on in Settings → Agents", set);
+      const edit = await s.startWith(
+        "Risks",
+        'Add one risk under Risks in the plan: "Grok was here." Edit the file yourself with your edit tool.',
+      );
+      const after = await readFile(path.join(s.space, s.doc), "utf8");
+      const t = (await s.threads()).find((x) => x.id === edit);
+      const kinds = (t?.items ?? []).map((i) => i.kind);
+      check(
+        "edit-landed",
+        kinds.includes("auto-used") && after.includes("Grok was here"),
+        "Grok's edit goes through its working copy and lands through Anur, with Undo",
+        { kinds, tools: (await s.replyOf(edit)).tools },
+      );
+      const search = await s.startWith(
+        "Audience",
+        "Use your grep tool (not the shell) to search this whole folder for Splitwise, and tell me which files match.",
+      );
+      const r = await s.replyOf(search);
+      check(
+        "grep-to-rg",
+        /Launch Plan/i.test(r.text) && !/secret|other thread/i.test(r.text),
+        "Its grep from the folder is refused and it finds the match with rg",
+        r,
+      );
+      const errors = JSON.stringify(await s.threads()).match(/Anur's hook[^"]*|thread check[^"]*/g);
+      check("no-stops", !errors, "No turn was stopped by the thread check", errors);
     },
   },
 ];

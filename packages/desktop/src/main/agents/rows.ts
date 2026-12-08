@@ -1,8 +1,10 @@
-import { atLeast, KIRO_MIN } from "../../agent/adapters.ts";
+import { atLeast, GROK_MIN, KIRO_MIN } from "../../agent/adapters.ts";
 import {
   claudeVersion,
   findClaude,
+  findGrok,
   findKiro,
+  grokVersion,
   kiroVersion,
   loginPath,
 } from "../../agent/find-claude.ts";
@@ -28,6 +30,20 @@ export async function agentRows(on: readonly AgentId[]): Promise<AgentRow[]> {
           ready: false,
           version,
           fix: `Needs Kiro CLI ${KIRO_MIN} or later. Run kiro-cli update`,
+        };
+      return { ...base, ready: true, version, fix: null };
+    }
+    if (id === "grok") {
+      const grok = await findGrok(pathEnv);
+      const version = grok ? await grokVersion(grok) : null;
+      if (!grok)
+        return { ...base, ready: false, version, fix: "Install Grok, then run grok login" };
+      if (!version || !atLeast(version, GROK_MIN))
+        return {
+          ...base,
+          ready: false,
+          version,
+          fix: `Needs Grok ${GROK_MIN} or later. Run grok update`,
         };
       return { ...base, ready: true, version, fix: null };
     }

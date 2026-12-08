@@ -79,7 +79,16 @@ any Claude Code session, any folder
 
 - The agent host speaks ACP to every agent the same way. An `AgentAdapter` (`src/agent/adapters.ts`) says only how to start that agent's ACP adapter and how to put Anur's guard into that agent's own settings. Claude Code is the only adapter.
 - A thread belongs to Anur, not its agent: its section, bundle and every message are kept in `.anur/`. Each session line records its agent. Moving a thread to another agent starts a new session there, rebuilt from the bundle and the chat.
-- Codex and Gemini CLI are listed but can't run threads until their ACP adapters offer a hook before tool calls, since Anur's guard depends on one.
+- Codex and Gemini CLI can't run threads yet, since Anur's guard depends on a hook before tool calls. Codex's ACP adapter (codex-acp 0.16.0) is pinned to Codex 0.137, older than its hooks, and can't run current models. Codex's own app-server runs them, but it isn't ACP. Gemini CLI's hooks don't run over ACP (google-gemini/gemini-cli#30005). Spike, 2026-12-07.
+
+## Grok runs threads with a guard of its session's own (2026-12-07)
+
+- Grok Build runs as `grok agent --no-leader stdio`, the person's install and sign-in. Its guard is a plugin given in `session/new`'s `_meta.pluginDirs`: Grok trusts a plugin its client names, for that session only, so nothing is written to `~/.grok`.
+- The plugin runs Anur's hook in Grok's form (`--grok`): Grok's tool names are read as Claude Code's, and a call on a doc is pointed at the working copy in the field Grok named it in (`target_file`, `file_path`).
+- Grok reads Claude Code's skills, MCP servers and hooks too. Its threads run with Claude Code's skills off (`GROK_CLAUDE_SKILLS_ENABLED=0`): `/anur` is written for a terminal, and Grok read it at the start of a Deeper run. Switched on, Grok gets its own `anur` skill in `~/.grok/skills` and Anur's MCP server through `grok mcp add` (`main/agents/grok-install.ts`), as Kiro does; Grok's own copies win over Claude Code's of the same name, so the two never clash.
+- Grok's grep tool reads dot folders, `.anur/` included, so it is held to the rule for a recursive grep and the agent is sent to `rg`.
+- Its modes arrive as ACP's older `modes`, which the picker doesn't read yet: Grok threads run in its default Agent mode.
+- Connect and the web say "Connected" once any agent is ready; which ones is the agents list (2026-12-07).
 
 ## Threads run the person's own agent, guarded (group 3)
 

@@ -86,3 +86,24 @@ export async function findKiro(pathEnv: string): Promise<string | null> {
 
 /** "kiro-cli 3.5.0" → "3.5.0". */
 export const kiroVersion = claudeVersion;
+
+/** Where `grok` is, or null when Grok isn't installed. */
+export async function findGrok(pathEnv: string): Promise<string | null> {
+  const forced = process.env.ANUR_GROK_CLI;
+  if (forced) return (await executable(forced)) ? forced : null;
+  const candidates = [
+    ...pathEnv
+      .split(path.delimiter)
+      .filter(Boolean)
+      .map((d) => path.join(d, "grok")),
+    path.join(os.homedir(), ".local", "bin", "grok"),
+    path.join(os.homedir(), ".grok", "bin", "grok"),
+    "/opt/homebrew/bin/grok",
+    "/usr/local/bin/grok",
+  ];
+  for (const c of candidates) if (await executable(c)) return c;
+  return null;
+}
+
+/** "grok 2.0.15 (f5c6f2a85b5a, public 1.0.106)" → "2.0.15". */
+export const grokVersion = claudeVersion;

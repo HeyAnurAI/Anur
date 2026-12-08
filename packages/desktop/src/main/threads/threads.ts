@@ -385,6 +385,8 @@ export class Threads {
   /** The session opened ahead for the next thread, by its reserved ID. */
   private spare: { thread: string; agent: AgentId } | null = null;
   private spareOpening = false;
+  /** The agent the message box last showed, which the spare opens on; the default until then. */
+  private spareFor: AgentId | null = null;
   private closed = false;
   private readonly createdUndo = new Map<string, { rel: string; text: string }>();
   /** What each auto-used edit replaced, so its note's Undo can restore it while this app runs. */
@@ -591,12 +593,13 @@ export class Threads {
 
   /** Every thread on the doc, each with its section's heading path in `text`. */
   /**
-   * One session kept open ahead, on the default agent, for the next thread:
+   * One session kept open ahead, on the agent the message box shows, for the next thread:
    * its first message then skips the session's start. Main reserves the
    * thread's ID now; the session holds nothing until a thread takes it.
    */
   private async ensureSpare(): Promise<void> {
-    const agent = this.d.defaultAgent();
+    const agent =
+      this.spareFor && runsThreads(this.spareFor) ? this.spareFor : this.d.defaultAgent();
     if (this.spare?.agent === agent || this.spareOpening || this.closed) return;
     if (!runsThreads(agent) || this.d.hub.status(agent).connected !== true) return;
     if (this.spare) this.d.hub.send({ type: "close", thread: this.spare.thread });
@@ -621,10 +624,14 @@ export class Threads {
     this.d.draftChanged?.(live.rel, thread, null);
   }
 
-  /** A box to ask in is up (a blank tab's): the spare opens now, so the question skips the session's start. */
-  warm(): void {
+  /**
+   * A box to ask in is up, showing `agent` (the default when not said): the spare
+   * opens on it now, so the question skips the session's start.
+   */
+  warm(agent?: AgentId): void {
+    if (agent) this.spareFor = agent;
     void this.d.hub
-      .connect(this.d.defaultAgent())
+      .connect(agent ?? this.spareFor ?? this.d.defaultAgent())
       .then(() => this.ensureSpare())
       .catch(() => undefined);
   }

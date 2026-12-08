@@ -32,14 +32,13 @@ import { setShareUsage, shareUsage } from "./usage.ts";
 function status(link: Link): string {
   switch (link.kind) {
     case "on": {
-      // Every agent chats can run on, as the agents list beneath it shows them.
-      const ready = link.agents.filter(
+      // Which agents is the agents list beneath it: this stays one word however many there are.
+      const ready = link.agents.some(
         (a) => a.on !== false && a.runs !== false && a.state === "ready",
       );
-      if (ready.length > 2) return `${String(ready.length)} agents connected`;
-      if (ready.length > 0) return `${ready.map((a) => a.name).join(" and ")} connected`;
+      if (ready) return "Connected";
       return link.agent.state === "ready"
-        ? `${link.agent.name} connected`
+        ? "Connected"
         : link.agent.state === "missing"
           ? "No agent"
           : "Not signed in";

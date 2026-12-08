@@ -876,6 +876,18 @@ describe("Threads", () => {
     expect(copiesThere).toBe(true);
   });
 
+  it("opens the spare on the agent the box shows, and keeps it there", async () => {
+    const { threads: t, sent } = await setup();
+    t.warm("kiro");
+    await eventually(() => {
+      const warm = sent.find((m) => m.type === "warm");
+      if (warm?.type !== "warm" || warm.spec.agent !== "kiro") throw new Error("no spare on Kiro");
+      return Promise.resolve();
+    });
+    await t.list("Plan.md", "# Plan\n");
+    expect(sent.filter((m) => m.type === "warm")).toHaveLength(1);
+  });
+
   it("says in the thread when its edit lands in another doc", async () => {
     const { folder, support, threads: t, reply } = await setup();
     const other = "# Pricing\n\n## Plans\n\nPaid: £4.\n";
