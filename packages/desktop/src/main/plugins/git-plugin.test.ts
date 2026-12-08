@@ -14,6 +14,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { PluginContext, PluginInstance, PluginStatus } from "@anur/core";
 import {
   activate,
+  inAnur,
+  keepBoth,
   keepSide,
   message,
   obsidianGitOn,
@@ -186,6 +188,140 @@ describe("the Git plugin", () => {
     expect(keepSide(text, "ours")).toBe("# Plan\n\nKept.\nMine.\nAfter.\n");
     expect(keepSide(text, "theirs")).toBe("# Plan\n\nKept.\nTheirs.\nAfter.\n");
   });
+
+  it("keeps both sides' lines of a log, each once, and knows Anur's own files", () => {
+    const text =
+      '{"id":"a"}\n<<<<<<< yours\n{"id":"b"}\n{"id":"same"}\n=======\n{"id":"same"}\n{"id":"c"}\n>>>>>>> theirs\n';
+    expect(keepBoth(text)).toBe('{"id":"a"}\n{"id":"b"}\n{"id":"same"}\n{"id":"c"}\n');
+    // With the base shown (diff3), the base's lines are not added again; a last line gets its newline.
+    const diff3 =
+      '<<<<<<< yours\n{"id":"b"}\n||||||| base\n{"id":"old"}\n=======\n{"id":"c"}\n>>>>>>> theirs';
+    expect(keepBoth(`{"id":"a"}\n${diff3}`)).toBe('{"id":"a"}\n{"id":"b"}\n{"id":"c"}\n');
+    expect(keepBoth('{"id":"a"}\n')).toBe('{"id":"a"}\n');
+    expect(inAnur(".anur/docs/d/ids/x.jsonl")).toBe(true);
+    expect(inAnur("notes/repo/.anur/people/x.json")).toBe(true);
+    expect(inAnur("notes/anur/plan.md")).toBe(false);
+    expect(inAnur("my.anur/plan.md")).toBe(false);
+  });
+
+  it("with the folder's own merge line, plain git keeps both sides' lines of a log", () => {
+    const repo = temp("anur-git-union-");
+    git(repo, "init", "-q", "-b", "main");
+    const put = (rel: string, text: string) => {
+      mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+      writeFileSync(path.join(repo, rel), text);
+    };
+    const commit = (m: string) => {
+      git(repo, "add", "-A");
+      git(repo, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", m);
+    };
+    const LOG = ".anur/docs/d1/ids/dev1.jsonl";
+    put(".anur/.gitattributes", "** linguist-generated=true\n*.jsonl merge=union\n");
+    put(LOG, '{"id":"l1"}\n');
+    put("notes.jsonl", '{"id":"n1"}\n');
+    commit("start");
+    git(repo, "checkout", "-q", "-b", "other");
+    put(LOG, '{"id":"l1"}\n{"id":"theirs"}\n');
+    put("notes.jsonl", '{"id":"n1"}\n{"id":"theirs"}\n');
+    commit("theirs");
+    git(repo, "checkout", "-q", "main");
+    put(LOG, '{"id":"l1"}\n{"id":"ours"}\n');
+    commit("ours");
+    // No Anur involved: git's own merge, as Obsidian Git or the terminal runs it.
+    git(repo, "-c", "user.name=T", "-c", "user.email=t@example.com", "merge", "-q", "other");
+    expect(readFileSync(path.join(repo, LOG), "utf8")).toBe(
+      '{"id":"l1"}\n{"id":"ours"}\n{"id":"theirs"}\n',
+    );
+    // A log outside .anur/ is not Anur's: it still clashes as git has it.
+    put("notes.jsonl", '{"id":"n1"}\n{"id":"ours"}\n');
+    commit("ours 2");
+    git(repo, "checkout", "-q", "other");
+    put("notes.jsonl", '{"id":"n1"}\n{"id":"theirs"}\n{"id":"theirs2"}\n');
+    commit("theirs 2");
+    expect(() =>
+      git(repo, "-c", "user.name=T", "-c", "user.email=t@example.com", "merge", "-q", "main"),
+    ).toThrow();
+  });
+
+  it("settles clashes in .anur/ by itself, and still stops for a clash in a doc", async () => {
+    const origin = temp("anur-git-origin-");
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    const sam = temp("anur-git-sam-");
+    const inSam = (...p: string[]) => path.join(sam, ...p);
+    const put = (root: string, rel: string, text: string) => {
+      mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      writeFileSync(path.join(root, rel), text);
+    };
+    // A folder as an older Anur left it: no merge line for its logs, so git's own merge clashes.
+    const LOG = ".anur/docs/d1/ids/dev1.jsonl";
+    const HISTORY = ".anur/docs/d1/history/s1/dev2.jsonl";
+    const LAYOUT = ".anur/docs/d1/layout/dev1.offsets.json";
+    put(sam, "plan.md", "# Plan\n\nPrice: £5.\n");
+    put(sam, LOG, '{"id":"l1"}\n');
+    put(sam, HISTORY, '{"id":"h1"}\n');
+    put(sam, LAYOUT, '{"x":1}\n');
+    const a = open(sam, "Sam");
+    await settle();
+    git(sam, "remote", "add", "origin", origin);
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    const priya = path.join(temp("anur-git-priya-"), "plan");
+    execFileSync("git", ["clone", "-q", origin, priya]);
+    const b = open(priya, "Priya");
+    await settle();
+    const inPriya = (...p: string[]) => path.join(priya, ...p);
+
+    // Both add to one log, both change one layout file, and Sam deletes a history file Priya adds to.
+    put(sam, LOG, '{"id":"l1"}\n{"id":"sam"}\n');
+    put(sam, LAYOUT, '{"x":2}\n');
+    rmSync(inSam(HISTORY));
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    put(priya, LOG, '{"id":"l1"}\n{"id":"priya"}\n');
+    put(priya, LAYOUT, '{"x":3}\n');
+    put(priya, HISTORY, '{"id":"h1"}\n{"id":"h2"}\n');
+    // Nothing to ask Priya: it syncs, with both people's lines, her own layout, and the file kept.
+    expect(await b.act("syncNow")).toBe("Synced with GitHub.");
+    expect(
+      b.statuses.some((s) => s?.text === "1 to resolve" || /to resolve/.test(s?.text ?? "")),
+    ).toBe(false);
+    expect(readFileSync(inPriya(LOG), "utf8").trim().split("\n").sort()).toEqual([
+      '{"id":"l1"}',
+      '{"id":"priya"}',
+      '{"id":"sam"}',
+    ]);
+    expect(readFileSync(inPriya(LAYOUT), "utf8")).toBe('{"x":3}\n');
+    expect(readFileSync(inPriya(HISTORY), "utf8")).toBe('{"id":"h1"}\n{"id":"h2"}\n');
+    expect(git(priya, "status", "--porcelain")).toBe("");
+    // Sam gets the same.
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    expect(readFileSync(inSam(LOG), "utf8")).toBe(readFileSync(inPriya(LOG), "utf8"));
+    expect(existsSync(inSam(HISTORY))).toBe(true);
+
+    // The other way round: Priya deletes a file Sam adds to. It is kept there too.
+    put(sam, HISTORY, '{"id":"h1"}\n{"id":"h2"}\n{"id":"h3"}\n');
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    rmSync(inPriya(HISTORY));
+    expect(await b.act("syncNow")).toBe("Synced with GitHub.");
+    expect(readFileSync(inPriya(HISTORY), "utf8")).toContain('"h3"');
+
+    // A clash in a doc still stops, and names only the doc: the log beside it is settled meanwhile.
+    put(sam, "plan.md", "# Plan\n\nPrice: £4.\n");
+    put(sam, LOG, `${readFileSync(inSam(LOG), "utf8")}{"id":"sam2"}\n`);
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    put(priya, "plan.md", "# Plan\n\nPrice: £6.\n");
+    put(priya, LOG, `${readFileSync(inPriya(LOG), "utf8")}{"id":"priya2"}\n`);
+    const said = await b.act("syncNow");
+    expect(said).toMatch(/changed the same lines in plan\.md\./);
+    expect(said).not.toContain(".anur");
+    expect(b.statuses.at(-1)).toMatchObject({ text: "1 to resolve", tone: "warn" });
+    expect(readFileSync(inPriya(LOG), "utf8")).not.toContain("<<<<<<<");
+    expect(await b.act("syncNow")).toMatch(/Still to resolve: plan\.md\./);
+    // Once she keeps a side in the doc, the merge finishes with both log lines in.
+    expect(await b.act("keepMine")).toBe("Synced with GitHub.");
+    expect(readFileSync(inPriya("plan.md"), "utf8")).toBe("# Plan\n\nPrice: £6.\n");
+    const log = readFileSync(inPriya(LOG), "utf8");
+    expect(log).toContain('"sam2"');
+    expect(log).toContain('"priya2"');
+  }, 90_000);
 
   it("knows how long since a changed file was written, and when Obsidian Git also syncs", async () => {
     const folder = temp("anur-git-quiet-");
