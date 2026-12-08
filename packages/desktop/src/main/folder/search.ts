@@ -2,13 +2,16 @@ import { readFile, stat, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { normalizeDocPath, withCreatedProperties, type CreatedProperties } from "@anur/core";
 import type { FolderState } from "../../shared/ipc-contract.ts";
+import { htmlText } from "./html-text.ts";
+import { isWebPage } from "./web-page.ts";
 
 /**
  * Search and new docs (task 2.26). Search reads the folder's Markdown files
  * from disk, case ignored, and returns each matching line; files still in
  * iCloud are left out rather than downloaded, and files over 5 MB are
  * skipped. A file's text is kept while it is unchanged, so searching as
- * you type stays quick.
+ * you type stays quick. An HTML page is searched by the words it shows
+ * (`html-text.ts`), never its tags, scripts or styles.
  */
 
 export type SearchMatch = {
@@ -22,13 +25,17 @@ export type SearchMatch = {
 const MAX_BYTES = 5 * 1024 * 1024;
 const cache = new Map<string, { mtime: number; text: string }>();
 
-export async function textOf(file: string): Promise<string | null> {
+/** A file's text as search reads it; `read` turns what's on disk into the words to search. */
+export async function textOf(
+  file: string,
+  read: (onDisk: string) => string = (t) => t,
+): Promise<string | null> {
   try {
     const s = await stat(file);
     if (s.size > MAX_BYTES) return null;
     const hit = cache.get(file);
     if (hit?.mtime === s.mtimeMs) return hit.text;
-    const text = await readFile(file, "utf8");
+    const text = read(await readFile(file, "utf8"));
     cache.set(file, { mtime: s.mtimeMs, text });
     return text;
   } catch {
@@ -63,9 +70,11 @@ export async function searchFolder(
   if (words.length === 0) return { matches: [], truncated: false, skipped: 0 };
   const offloaded = new Set(folder.offloaded);
   const found: { doc: string; hits: number; lines: SearchMatch[] }[] = [];
-  for (const doc of folder.docs) {
+  // Docs, then the folder's HTML pages, by the words each shows.
+  const pages = folder.files.filter(isWebPage);
+  for (const doc of [...folder.docs, ...pages]) {
     if (offloaded.has(doc)) continue;
-    const text = await textOf(path.join(folder.path, doc));
+    const text = await textOf(path.join(folder.path, doc), isWebPage(doc) ? htmlText : undefined);
     if (text === null) continue;
     const lower = text.toLowerCase();
     if (!words.every((w) => lower.includes(w))) continue;
