@@ -89,7 +89,7 @@ describe("one look for Claude Code", () => {
   });
 });
 
-it("only Claude Code is looked for on Windows: the others' guards are shell scripts", async () => {
+it("only Claude Code is looked for on Windows: the others aren't tried there yet", async () => {
   const { findCopilot, findGrok, findKiro, findOpencode } = await import("./find-claude.ts");
   for (const find of [findKiro, findGrok, findCopilot, findOpencode])
     expect(await find("C:\\bin", "win32")).toBeNull();

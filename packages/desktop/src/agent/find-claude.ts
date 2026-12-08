@@ -187,7 +187,7 @@ export async function findKiro(
 /** "kiro-cli 3.5.0" → "3.5.0". */
 export const kiroVersion = claudeVersion;
 
-/** Where `grok` is, or null when Grok isn't installed. Never on Windows, as for Kiro: its guard is a shell script. */
+/** Where `grok` is, or null when Grok isn't installed. Never on Windows: not tried there yet (decisions.md). */
 export async function findGrok(
   pathEnv: string,
   platform: NodeJS.Platform = process.platform,
@@ -212,7 +212,7 @@ export async function findGrok(
 /** "grok 2.0.15 (f5c6f2a85b5a, public 1.0.106)" → "2.0.15". */
 export const grokVersion = claudeVersion;
 
-/** Where `copilot` (GitHub Copilot CLI) is, or null when it isn't installed. Never on Windows, as for Kiro: its guard is a shell script. */
+/** Where `copilot` (GitHub Copilot CLI) is, or null when it isn't installed. Never on Windows: not tried there yet (decisions.md). */
 export async function findCopilot(
   pathEnv: string,
   platform: NodeJS.Platform = process.platform,
@@ -236,7 +236,7 @@ export async function findCopilot(
 /** "GitHub Copilot CLI 1.0.122." → "1.0.122". */
 export const copilotVersion = claudeVersion;
 
-/** Where `opencode` is, or null when it isn't installed. Never on Windows, as for Kiro: its guard is a shell script. */
+/** Where `opencode` is, or null when it isn't installed. Never on Windows: not tried there yet (decisions.md). */
 export async function findOpencode(
   pathEnv: string,
   platform: NodeJS.Platform = process.platform,
