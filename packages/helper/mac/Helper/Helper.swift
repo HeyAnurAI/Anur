@@ -10,6 +10,9 @@ private let MAP_MAX = 500_000
 /// The most a page's message may be: a map and a turn's files (35.7), as the protocol says.
 private let MESSAGE_MAX = 40_000_000
 private let HISTORY_MAX = 30_000
+/// What the agent used, and the inputs carried to the thread, as the protocol bounds them.
+private let USED_MAX = 20_000
+private let INPUTS_MAX = 50_000
 
 struct Ask {
   let turn: String
@@ -31,6 +34,11 @@ struct Ask {
   let files: [(name: String, data: Data)]
   /// A thinking chat, not a run: fewer of Claude Code's tools. False from an older page.
   let thinking: Bool
+  /// What the agent used in this thread, for a fresh session; nil from an older page.
+  var used: String? = nil
+  /// Inputs earlier threads on its box or above picked up, and whether they changed since last sent.
+  var inputs: String? = nil
+  var inputsChanged = false
 }
 
 /// Choices as the page sends them, `[{id, value}]`; nil when they aren't that.
@@ -88,7 +96,11 @@ enum ToHelper {
         // The agent's own choices picked, as the Mac app sends them; left out by an older page.
         let options = picksOf(j["options"] ?? []),
         // Files for the agent to read (35.7); left out by an older page.
-        let files = attachedOf(j["files"] ?? [])
+        let files = attachedOf(j["files"] ?? []),
+        // What it used and the inputs carried to it; left out by an older page.
+        j["used"] == nil || text(j["used"], max: USED_MAX) != nil,
+        j["inputs"] == nil || text(j["inputs"], max: INPUTS_MAX) != nil,
+        j["inputsChanged"] == nil || j["inputsChanged"] is Bool
       else { return nil }
       let history = said.compactMap { h -> (String, String)? in
         guard let who = h["who"] as? String, who == "person" || who == "agent", let t = text(h["text"], max: 20_000) else { return nil }
@@ -99,7 +111,9 @@ enum ToHelper {
         turn: j["turn"] as! String, message: message, map: map, changed: changed, selected: selected,
         about: about, session: j["session"] as? String, history: history.map { (who: $0.0, text: $0.1) },
         mode: mode, model: j["model"] as? String, effort: j["effort"] as? String, agent: j["agent"] as? String,
-        options: options, files: files, thinking: j["thinking"] as? Bool ?? false))
+        options: options, files: files, thinking: j["thinking"] as? Bool ?? false,
+        used: j["used"] as? String, inputs: j["inputs"] as? String,
+        inputsChanged: j["inputsChanged"] as? Bool ?? false))
     case "stop":
       return isUUID(j["turn"]) ? .stop(j["turn"] as! String) : nil
     case "check-agent":
@@ -147,11 +161,14 @@ func promptFor(_ ask: Ask, fresh: Bool, attached: [String] = []) -> String {
     let said = ask.history.map { "\($0.who == "person" ? "They said" : "You said"): \($0.text)" }.joined(separator: "\n\n")
     parts.append("Earlier in this conversation, on this map:\n\n\(String(said.suffix(HISTORY_MAX)))")
   }
+  // What it read, searched and ran then, so a fresh session starts from there, as on the Mac.
+  if fresh, let used = ask.used, !used.isEmpty { parts.append(used) }
   if fresh || ask.changed {
     // A fence the map's own text can't close.
     let mark = "map-\(randomHex(6))"
     parts.append("The map now:\n<\(mark)>\n\(ask.map)\n</\(mark)>")
   }
+  if let inputs = ask.inputs, !inputs.isEmpty, fresh || ask.inputsChanged { parts.append(inputs) }
   if ask.history.isEmpty { parts.append("This is a new thread. Name it with name_thread, whatever else you do.") }
   if let about = ask.about { parts.append("This thread is on the box: \(jsonText(about))") }
   if let selected = ask.selected { parts.append("Selected box: \(jsonText(selected))") }
@@ -435,8 +452,14 @@ final class Helper {
             switch event {
             case .text(let t): send(["type": "text", "turn": a.turn, "text": t])
             case .message: send(["type": "message", "turn": a.turn])
-            case .step(let id, let title, let status):
-              send(["type": "step", "turn": a.turn, "id": id, "title": title, "status": status])
+            case .step(let id, let title, let status, let done):
+              var step: [String: Any] = ["type": "step", "turn": a.turn, "id": id, "title": title, "status": status]
+              if let done {
+                step["name"] = done.name
+                step["input"] = done.input
+                step["output"] = done.output
+              }
+              send(step)
             case .options(let options):
               send(["type": "session-options", "turn": a.turn, "options": options])
             case .draft(let tool, let args):

@@ -10,3 +10,17 @@ export {
   ToolLine,
   TurnLine,
 } from "./thread-lines.ts";
+export {
+  captureCall,
+  inputHead,
+  inputListLine,
+  inputsBlock,
+  NO_INPUTS,
+  NO_SUCH_INPUT,
+  linksIn,
+  outputText,
+  readsOnly,
+  type Captured,
+  type FilePlace,
+} from "./captured.ts";
+export { USED_MAX, usedList, usedText } from "./used-list.ts";

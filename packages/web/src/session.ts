@@ -24,7 +24,15 @@ import {
   type SectionStatus,
   type SectionTree,
 } from "@anur/core";
-import { MODES, type Ask, type Mode, type ToolCall, type ToPage } from "@anur/helper/protocol";
+import {
+  INPUTS_TEXT_MAX,
+  MODES,
+  USED_TEXT_MAX,
+  type Ask,
+  type Mode,
+  type ToolCall,
+  type ToPage,
+} from "@anur/helper/protocol";
 import { docHistory } from "../../desktop/src/renderer/src/editor/map-history.ts";
 import { EditorState, Transaction, type ChangeDesc, type TransactionSpec } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
@@ -32,6 +40,7 @@ import { EditorView } from "@codemirror/view";
 import { changesFor, FILE, fitsInBox } from "./agent-changes.ts";
 import { draftEnd, draftStep, heldWhileDrafting, type Drafting } from "./map-draft.ts";
 import { nextBoxes, TITLE_ID, type Kept } from "./box-ids.ts";
+import { carriedFor, inputsText, keepStep, listInputs, readInput, usedOf } from "./carried.ts";
 import { connectHelper, readyAgent, type Link } from "./connection.ts";
 import type { AgentInfo } from "@anur/helper/protocol";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
@@ -485,6 +494,10 @@ export function createSession(
         change(id, () => ({ outcome: { turn, ...run } }));
         return { ok: true, text: runReportAnswer(run) };
       }
+      case "anur_list_inputs":
+        return { ok: true, text: listInputs(carriedFor(shown.threads, boxes, thread)) };
+      case "anur_read_input":
+        return readInput(carriedFor(shown.threads, boxes, thread), tool.args.id);
       case "ask_permission": {
         const { tool_name: name, input } = tool.args;
         const plan = name === "ExitPlanMode" && typeof input.plan === "string" ? input.plan : null;
@@ -661,6 +674,18 @@ export function createSession(
             title: message.title,
             status,
           });
+        // What a finished call brought in is kept for later threads (4.3).
+        if (message.status === "completed" && message.name) {
+          const t = threadOf(id);
+          const kept = t
+            ? keepStep(
+                t,
+                { turn: turn.id, name: message.name, input: message.input, output: message.output },
+                new Date().toISOString(),
+              )
+            : null;
+          if (kept) change(id, () => kept);
+        }
         // A reply after a step starts its own paragraph.
         broke.add(turn.id);
         break;
@@ -695,7 +720,7 @@ export function createSession(
         });
         broke.delete(turn.id);
         // It may not have read what it was sent: send the map again next time.
-        if (message.error || message.stopped) change(id, () => ({ seen: null }));
+        if (message.error || message.stopped) change(id, () => ({ seen: null, inputsSent: null }));
         if (message.error) say(id, { kind: "error", turn: turn.id, text: message.error });
         ended(turn, message.error ? "error" : message.stopped ? "stopped" : "done");
     }
@@ -712,7 +737,7 @@ export function createSession(
       show({ link });
       if (link.kind === "on" || shown.turns.length === 0) return;
       for (const turn of shown.turns) {
-        change(turn.thread, () => ({ seen: null }));
+        change(turn.thread, () => ({ seen: null, inputsSent: null }));
         say(turn.thread, {
           kind: "error",
           turn: turn.id,
@@ -786,6 +811,9 @@ export function createSession(
       )
       .slice(-HISTORY_ITEMS);
     const picks = thread.picks ?? lastPicks();
+    // As the Mac sends them: what it used, for a fresh session, and the inputs carried to it.
+    const used = usedOf(thread);
+    const inputs = inputsText(carriedFor(shown.threads, boxes, thread));
     const turn = { id: crypto.randomUUID(), thread: id, since: Date.now() };
     const sent = helper.send({
       type: "ask",
@@ -809,11 +837,16 @@ export function createSession(
       ...(files.length ? { files: [...files] } : {}),
       // A thinking chat gets fewer of Claude Code's tools, as on the Mac; a run keeps them all.
       ...(thread.purpose ? {} : { thinking: true }),
+      ...(used ? { used: used.slice(-USED_TEXT_MAX) } : {}),
+      ...(inputs
+        ? { inputs: inputs.slice(0, INPUTS_TEXT_MAX), inputsChanged: inputs !== thread.inputsSent }
+        : {}),
     });
     if (!sent) return "Your Mac's helper didn't answer.";
     show({ turns: [...shown.turns, turn] });
     change(id, (t) => ({
       seen: text,
+      inputsSent: inputs || null,
       outcome: null,
       turnAgents: { ...t.turnAgents, [turn.id]: runsOn(t) },
       ...(prompt !== shownText ? { sent: { ...(t.sent ?? {}), [turn.id]: prompt } } : {}),

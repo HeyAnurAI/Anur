@@ -196,6 +196,8 @@ final class HostAgent {
       }
       let turn = UUID().uuidString.lowercased()
       var tools: [String: (name: String, input: [String: Any])] = [:]
+      /// Each call's tool name as the agent names it (Claude Code's toolName), when it does.
+      var realNames: [String: String] = [:]
       /// The newest step not finished: what a permission the agent asks is for.
       var asking: String?
       var lastWasStep = true
@@ -217,7 +219,11 @@ final class HostAgent {
           let status = m["status"] as? String ?? "pending"
           if status == "completed" || status == "failed" { if asking == id { asking = nil } } else { asking = id }
           let shown = status == "completed" ? "completed" : status == "failed" ? "failed" : "running"
-          on(.step(id: id, title: stepTitle(name, input), status: shown))
+          if let real = m["name"] as? String { realNames[id] = real }
+          // A finished call's own name, input and output: what the page keeps as an input (4.3).
+          let done = status == "completed"
+            ? realNames[id].map { Finished(name: $0, input: input, output: capped(m["output"])) } : nil
+          on(.step(id: id, title: stepTitle(name, input), status: shown, done: done))
           lastWasStep = true
         case "permission":
           // Asked of the person on the page, as Claude Code's permission prompts always were.
@@ -293,4 +299,16 @@ final class HostAgent {
   func closeWarm(_ thread: String) {
     send(["type": "close", "thread": thread])
   }
+}
+
+/// A tool's output as the page may keep it: itself, or its first 200 KB as text when larger.
+private let OUTPUT_MAX = 200_000
+func capped(_ output: Any?) -> Any {
+  guard let output, !(output is NSNull) else { return NSNull() }
+  if let text = output as? String { return text.count > OUTPUT_MAX ? String(text.prefix(OUTPUT_MAX)) + "…" : text }
+  guard JSONSerialization.isValidJSONObject(output),
+    let data = try? JSONSerialization.data(withJSONObject: output)
+  else { return NSNull() }
+  if data.count <= OUTPUT_MAX { return output }
+  return String(decoding: data.prefix(OUTPUT_MAX), as: UTF8.self) + "…"
 }
