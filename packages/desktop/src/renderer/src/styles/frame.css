@@ -1033,9 +1033,9 @@ body.resizing-rows * {
   min-height: 100%;
 }
 
-/* Under the tabs, less the 40px they take (48 tall, -16 top margin, 8 below), so a short chat doesn't scroll. */
+/* Under the tabs, less the 36px they take (44 tall, -16 top margin, 8 below), so a short chat doesn't scroll. */
 .right-main > .panel-tabs + .think {
-  min-height: calc(100% - 40px);
+  min-height: calc(100% - 36px);
 }
 
 /* A thread's header stays at the top of Think while its chat scrolls under it. */
@@ -1091,7 +1091,8 @@ body.resizing-rows * {
   display: flex;
   gap: 4px;
   margin: -16px -16px 8px;
-  /* The tabs' words on the line of Claude's mark on the rail. */
+  /* The tabs' words on the line of Claude's mark on the rail; 44 tall in all, so
+     their rule runs on from the page's header (.path-row). */
   padding: 14px 16px 0;
   border-bottom: 1px solid var(--rule);
   background: var(--sheet);
@@ -1099,7 +1100,7 @@ body.resizing-rows * {
 
 .panel-tabs button {
   margin-bottom: -1px;
-  padding: 6px 10px 8px;
+  padding: 6px 10px 4px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;
@@ -1124,6 +1125,6 @@ body.resizing-rows * {
 
 /* Under the tabs, the chat's own head sticks below them, not over them. */
 .panel-tabs ~ .think .think-head {
-  top: 29px;
+  top: 25px;
   margin-top: -8px;
 }
