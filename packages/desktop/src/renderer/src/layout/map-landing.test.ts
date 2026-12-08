@@ -39,25 +39,35 @@ describe("where a dragged section lands", () => {
     expect(l?.mark).toEqual({ x: 300 + 50 + 40 + 50, y: 60, w: 100, h: 40, slot: false });
   });
 
-  it("reaches a section from a little way off, and no further", () => {
-    // Past Risks' end and below it: beside Risks, after it.
-    expect(landingAt(boxes, "g1", 300 + 50 + 100, 100)).toMatchObject({
+  it("is free away from every box: only a box under the held one takes it", () => {
+    // Just below Risks, within its width: beside it, after it.
+    expect(landingAt(boxes, "g1", 300, 60 + 20 + 10)).toMatchObject({
       parent: "t",
       place: { before: null, after: 3 },
     });
-    expect(landingAt(boxes, "g1", 300 + 50 + 130, 200)).toBeNull();
-    // Zoomed out, the same distance on screen is further on the map.
-    expect(landingAt(boxes, "g1", 300 + 50 + 130, 200, 0.5)?.parent).toBe("t");
+    // Anywhere between two boxes of a column, however far apart: between them.
+    const far = boxes.map((b) => (b.id === "risks" ? { ...b, y: 300 } : b));
+    expect(landingAt(far, "g1", 300, 150)).toMatchObject({
+      parent: "t",
+      place: { before: 3, after: null },
+    });
+    // Further below, and past its end: nothing takes it, so it stays where it is put.
+    expect(landingAt(boxes, "g1", 300, 60 + 20 + 30)).toBeNull();
+    expect(landingAt(boxes, "g1", 300 + 50 + 100, 100)).toBeNull();
+    // Zoomed out, the band is as tall on screen.
+    expect(landingAt(boxes, "g1", 300, 60 + 20 + 25, 0.5)?.parent).toBe("t");
   });
 
   it("reorders, never nests, with the pointer past a box's end (dragging a wide box by a narrow one)", () => {
     // Level with Pricing but past its end: beside it, not under it.
-    expect(landingAt(boxes, "g1", 300 + 50 + 60, 5)).toMatchObject({
+    // The held box, 100 wide and held by its right end, still covers Pricing's end.
+    const mx = 300 + 50 + 60 - 40;
+    expect(landingAt(boxes, "g1", 300 + 50 + 60, 5, 1, null, mx)).toMatchObject({
       parent: "t",
       place: { before: 3, after: null },
     });
     // Above Pricing and past its end: between Growth and Pricing.
-    expect(landingAt(boxes, "g1", 300 + 50 + 60, -15)).toMatchObject({
+    expect(landingAt(boxes, "g1", 300 + 50 + 60, -15, 1, null, mx)).toMatchObject({
       parent: "t",
       place: { before: 2, after: null },
     });
