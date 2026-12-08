@@ -1360,6 +1360,12 @@
   text-underline-offset: 3px;
 }
 
+/* A chat's label that Delete would close: picked by a click or a selection box. */
+.map-thread.selected {
+  color: var(--ink);
+  background: var(--accent-wash);
+}
+
 .map-option,
 .map-option.edit {
   border: 1.5px dashed var(--blue);
@@ -1551,6 +1557,11 @@
 .map-option:hover > .map-acts,
 .map-option.selected > .map-acts {
   display: flex;
+}
+
+/* One of several picked together: picked, without a Keep · Drop bar each. */
+.map-option.grouped:not(:hover) > .map-acts {
+  display: none;
 }
 
 /* A task's box, hovered or clicked: Execute and Done float by it (where: MapPopover). */

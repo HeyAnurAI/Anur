@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import type { Box } from "./map-boxes.ts";
-import { deleteAct, nextSuggestion } from "./map-delete.ts";
+import { deletable, deleteAct, nextSuggestion } from "./map-delete.ts";
 
 const chat = (over: Partial<ThreadView> = {}) =>
   ({ id: "t1", title: "/plan", busy: false, items: [], ...over }) as unknown as ThreadView;
@@ -47,6 +47,77 @@ describe("Delete on the map: one rule for what's picked", () => {
     expect(deleteAct(laid, new Set(), label)).toEqual({ kind: "close", thread: label.thread });
     const busy = { ...label, thread: chat({ busy: true }) };
     expect(deleteAct(laid, new Set(), busy)).toMatchObject({ kind: "none", why: /still working/ });
+  });
+
+  it("takes several kinds picked together, each by its own rule", () => {
+    const b = option("b", 20);
+    const other = box({ id: "t:t2", kind: "thread", thread: chat({ id: "t2" }) });
+    const theirs = box({
+      id: "o:z",
+      kind: "option",
+      parent: "t:t2",
+      thread: chat({ id: "t2" }),
+      option: { id: "z", title: "z", text: "z" },
+    });
+    const all = [...laid, other, theirs];
+    // A section, an idea of one chat, and another chat's label with its idea.
+    expect(deleteAct(all, new Set(["s2", "o:b", "t:t2", "o:z"]), null)).toEqual({
+      kind: "many",
+      boxes: [task],
+      // The closing chat's own idea goes with it, not as a drop of its own.
+      drops: [b],
+      chats: [other.thread],
+    });
+    // Ideas alone: each dropped.
+    expect(deleteAct(laid, new Set(["o:a", "o:b"]), null)).toMatchObject({
+      kind: "many",
+      boxes: [],
+      drops: [{ id: "o:a" }, { id: "o:b" }],
+      chats: [],
+    });
+    // A plan's label with its tasks: the chat closes, once.
+    expect(deleteAct(laid, new Set(["t:t1", "o:a", "o:b", "o:c"]), null)).toMatchObject({
+      kind: "many",
+      drops: [],
+      chats: [{ id: "t1" }],
+    });
+  });
+
+  it("leaves what hangs off a section that goes, and a chat still working", () => {
+    const under = box({ id: "t:t3", kind: "thread", parent: "s1", thread: chat({ id: "t3" }) });
+    // The label hangs off s1, which goes: only the section is removed.
+    expect(deleteAct([...laid, under], new Set(["s1", "t:t3"]), null)).toEqual({
+      kind: "remove",
+      boxes: [section],
+    });
+    const busy = box({ id: "t:t4", kind: "thread", thread: chat({ id: "t4", busy: true }) });
+    expect(deleteAct([...laid, busy], new Set(["t:t4", "o:a"]), null)).toMatchObject({
+      kind: "many",
+      drops: [{ id: "o:a" }],
+      chats: [],
+      why: /still working/,
+    });
+    expect(deleteAct([...laid, busy], new Set(["t:t4", "s1"]), null)).toEqual({
+      kind: "remove",
+      boxes: [section],
+    });
+  });
+
+  it("says what a selection box may pick: what Delete can act on", () => {
+    expect(laid.filter(deletable).map((b) => b.id)).toEqual([
+      "s1",
+      "s2",
+      "t:t1",
+      "o:a",
+      "o:b",
+      "o:c",
+    ]);
+    expect(
+      deletable(
+        box({ id: "o:x", kind: "option", thread: chat(), fold: { open: false, count: 1 } }),
+      ),
+    ).toBe(false);
+    expect(deletable(box({ id: "l:x", kind: "link" }))).toBe(false);
   });
 
   it("removes the sections picked together, whatever else is picked", () => {
