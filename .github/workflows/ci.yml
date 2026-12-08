@@ -22,7 +22,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: pnpm
       # The helper's tests build Connect's agent host with Bun. GitHub's Ubuntu
       # computers came with it; the Mac mini doesn't.
       - uses: oven-sh/setup-bun@v2
@@ -37,7 +36,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
-      - run: pnpm install --frozen-lockfile
+      # The mini keeps downloaded packages here between runs. pnpm's own place
+      # is inside the folder pnpm/action-setup clears on every run.
+      - run: pnpm install --frozen-lockfile --store-dir "$HOME/.pnpm-store"
       - run: pnpm typecheck
       # Type-aware lint of the whole repo sits near Node's default heap: give it room.
       - run: pnpm lint
