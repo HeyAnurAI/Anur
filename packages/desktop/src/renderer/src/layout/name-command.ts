@@ -8,9 +8,9 @@ export type NameCommand = "build" | "check" | "deeper" | "plan";
 
 const WORDS: readonly { word: string; run: NameCommand }[] = [
   { word: "/execute", run: "build" },
-  // `/check` first: it's what a picked Check writes; `/fact-check` still works.
-  { word: "/check", run: "check" },
+  // `/fact-check` first: it's what a picked Fact-check writes; `/check` still works.
   { word: "/fact-check", run: "check" },
+  { word: "/check", run: "check" },
   { word: "/deeper", run: "deeper" },
   { word: "/plan", run: "plan" },
 ];
@@ -72,7 +72,7 @@ export function finishCommand(
   return takeCommand(typed.slice(0, at.from) + word + typed.slice(at.to)).name;
 }
 
-/** The word a command is written as when picked: `/check` for Check (31.5). */
+/** The word a command is written as when picked: `/fact-check` for Fact-check (31.5). */
 export function commandWord(run: NameCommand): string {
   return WORDS.find((w) => w.run === run)?.word ?? "";
 }

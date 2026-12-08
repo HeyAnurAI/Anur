@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   commandsFor,
+  commandWord,
   finishCommand,
   pillStays,
   takeCommand,
@@ -76,7 +77,9 @@ describe("the smart map's commands (31.5)", () => {
     expect(takeCommand("Pricing /fact-check")).toEqual({ name: "Pricing", run: "check" });
   });
 
-  it("offers each once while typed, and writes /check when Check is picked", () => {
+  it("offers each once while typed, and writes /fact-check when Fact-check is picked", () => {
+    expect(commandWord("check")).toBe("/fact-check");
+    expect(typingCommand("/f", 2)?.offers).toEqual(["check"]);
     expect(typingCommand("/c", 2)?.offers).toEqual(["check"]);
     expect(typingCommand("/d", 2)?.offers).toEqual(["deeper"]);
     expect(finishCommand("/c", { from: 0, to: 2 }, "check")).toBe("");
