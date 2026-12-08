@@ -1,12 +1,12 @@
 /**
- * Where a dragged section would land (as Living Map's mind map does it): the
- * nearest section within reach of the pointer takes it. Dropped onto that
- * section, over its middle, it goes under it, after what is there; anywhere
- * else near it, above, below or past its end, it goes beside it, in that
- * place, so reordering never nests by accident (Harshit, 2026-12-04). Once a
- * section is taking it, it keeps it until the drag leaves that box, and the
- * title takes it anywhere on its box, so the target isn't a thin band
- * (2026-12-08). Nothing in reach, and it goes back where it was.
+ * Where a dragged section would land. A drag is free: the box goes where it is
+ * put and stays, unless it is let go on something that can take it, which is
+ * only ever a thing the person can see under it (Harshit, 2026-12-08: the
+ * nearest box within 120 px used to claim every drag). Onto a section, over
+ * its middle, it goes under it, after what is there; just above or below one,
+ * within its width, it goes beside it, in that place, which is how a place
+ * among a box's children is picked. Once a section is taking it, it keeps it
+ * until the drag leaves that box, and the title takes it anywhere on its box.
  */
 type B = {
   id: string;
@@ -36,8 +36,12 @@ export type Landing = {
   mark: { x: number; y: number; w: number; h: number; slot: boolean };
 };
 
-/** How near the pointer must be to a section, in screen pixels. */
-const REACH = 120;
+/** How far above or below a section still counts as beside it: about half a row. */
+const NEAR = 14;
+/** How far past a section's ends, across, still counts. */
+const EDGE = 12;
+/** How much of the held box must sit over a section, across, to count as lined up with it. */
+const LAP = 24;
 const SLOT_W = 96;
 const SLOT_H = 16;
 /** From a slot to the box it sits after, when nothing is on its other side. */
@@ -47,8 +51,9 @@ const CHILD_GAP = 40;
 
 /**
  * Where section `id` lands with the pointer at (`px`, `py`), in the map's own
- * units, at zoom `z`; null when nothing is in reach or nothing would change.
- * `held` is where the same drag was landing a moment ago.
+ * units, at zoom `z`; null when it is over nothing that takes it, or nothing would change.
+ * `held` is where the same drag was landing a moment ago, and `mx` the held
+ * box's own middle across: a wide box held by its end is beside what it covers.
  */
 export function landingAt(
   boxes: readonly B[],
@@ -57,6 +62,7 @@ export function landingAt(
   py: number,
   z = 1,
   held: Landing | null = null,
+  mx = px,
 ): Landing | null {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const me = byId.get(id);
@@ -74,15 +80,26 @@ export function landingAt(
   const onto = (n: B) =>
     Math.abs(px - n.x) <= n.w / 2 && Math.abs(py - n.y) <= (whole(n) ? n.h / 2 : n.h / 4);
   const beside = (n: B) => n.parent !== null && !onto(n);
+  // Zoomed out, the bands keep their size on screen.
+  const near = NEAR / Math.min(1, z);
+  const edge = EDGE / Math.min(1, z);
   let target: B | null = null;
-  let gap = REACH / z;
+  let gap = Infinity;
   for (const n of sections) {
-    const off = Math.hypot(
-      Math.max(0, Math.abs(px - n.x) - n.w / 2),
-      Math.max(0, Math.abs(py - n.y) - n.h / 2),
-    );
-    // Already under this one: dropped onto it, nothing changes; near it, it may go beside it.
+    // Already under this one: dropped onto it, nothing changes; beside it, it may go there.
     if (n.id === me.parent && onto(n)) return null;
+    const lap = Math.min(mx + me.w / 2, n.x + n.w / 2) - Math.max(mx - me.w / 2, n.x - n.w / 2);
+    const across = lap >= LAP ? 0 : Math.max(0, Math.abs(px - n.x) - n.w / 2);
+    const down = Math.max(0, Math.abs(py - n.y) - n.h / 2);
+    // Between two boxes of a column, however far apart they sit, is between them.
+    const kin = sections.filter(
+      (b) => b !== n && b.parent === n.parent && b.side === n.side && n.parent !== null,
+    );
+    const toward = py < n.y ? kin.filter((b) => b.y < n.y) : kin.filter((b) => b.y > n.y);
+    const next = toward.sort((a, b) => Math.abs(a.y - n.y) - Math.abs(b.y - n.y))[0];
+    const room = next ? Math.abs(next.y - n.y) - (next.h + n.h) / 2 : 0;
+    if (across > edge || down > Math.max(near, room)) continue;
+    const off = Math.hypot(across, down);
     if (off < gap) {
       gap = off;
       target = n;

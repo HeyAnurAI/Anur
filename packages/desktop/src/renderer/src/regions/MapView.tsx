@@ -170,12 +170,6 @@ const marksOf = (
     ]),
   );
 
-/** Whether two boxes, by their middles and sizes, would touch, with a little room between kept clear. */
-const overlaps = (
-  a: { x: number; y: number; w: number; h: number },
-  b: { x: number; y: number; w: number; h: number },
-) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 8 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 8;
-
 /** How long the pointer rests on a box before its card opens: a rest, not a pass or a click. */
 const HOVER_MS = 700;
 
@@ -2536,7 +2530,15 @@ export function MapView({
       const at = toWorld(ev.clientX, ev.clientY);
       dropAt = { x: at.x + off.x, y: at.y + off.y };
       // Read at the pointer across and the held box's own row down: the row is what is lined up by eye.
-      landing = landingAt(field, lead.id, at.x, at.y + off.y, viewNow.current?.z ?? z, landing);
+      landing = landingAt(
+        field,
+        lead.id,
+        at.x,
+        at.y + off.y,
+        viewNow.current?.z ?? z,
+        landing,
+        at.x + off.x,
+      );
       // One box moves live, with all under it and its lines; several follow as one copy.
       if (movers.length === 1) setDrag({ id: b.id, dx: at.x - grab.x, dy: at.y - grab.y });
       setCarry({ id: b.id, ids, x: at.x + off.x, y: at.y + off.y, landing });
@@ -2581,9 +2583,12 @@ export function MapView({
         if (!at) return;
         const dx = at.x - b.x;
         const dy = at.y - b.y;
-        // Only into clear space: on or against another box, it goes back where it was.
+        // Let go with the pointer on a box that takes nothing (its own, say): back where it was.
         const going = branches(laid, ids);
-        if (laid.some((o) => !going.has(o.id) && overlaps(o, { ...b, x: at.x, y: at.y }))) return;
+        const on = last ? toWorld(last.clientX, last.clientY) : null;
+        const over = (o: Box) =>
+          on !== null && Math.abs(on.x - o.x) <= o.w / 2 && Math.abs(on.y - o.y) <= o.h / 2;
+        if (laid.some((o) => !going.has(o.id) && over(o))) return;
         moveBoxes(
           Object.fromEntries(
             movers.map((m) => {
@@ -3802,8 +3807,8 @@ export function MapView({
       }),
   ];
   const liftedEdges = [
-    // Not the dragged box's own line in: it is let go of its box, and only the joining line shows where it goes.
-    ...boxes.filter((b) => lifted.has(b.id) && b.id !== drag?.id).flatMap(edgeOf),
+    // The dragged box keeps its line in from its box, until a joining line shows where it would go.
+    ...boxes.filter((b) => lifted.has(b.id) && (b.id !== drag?.id || !landing)).flatMap(edgeOf),
     ...(landing && landOn
       ? line(
           "joining",
