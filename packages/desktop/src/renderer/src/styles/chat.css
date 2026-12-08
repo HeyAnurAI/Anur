@@ -1878,16 +1878,6 @@ button.file-card-name:hover {
   font-size: 12px;
 }
 
-/* What an answer put on the map, in one line. Right under the answer it needs no room
-   of its own: the answer's actions, unseen until hovered, already stand between them. */
-.think-offers-line {
-  margin: 13px 0;
-}
-
-.think-reply + .think-offers-line {
-  margin-top: 0;
-}
-
 /* Decisions: a person's call, in their words. Settled, one quiet line with Undo. */
 .think-decided {
   display: flex;
@@ -2691,11 +2681,6 @@ button.file-card-name:hover {
   flex-shrink: 0;
   min-width: 64px;
   text-align: right;
-}
-
-/* An option dropped on the map, in its chat's one line (31.1). */
-.think-offer-name-inline.dropped {
-  text-decoration: line-through;
 }
 
 /* A small menu in the right panel (regions/PanelMenu.tsx): a chat's ••• and the message box's picker. */

@@ -485,9 +485,9 @@ export const SCENARIOS: readonly Scenario[] = [
         "No numbered steps on the map",
       );
       check(
-        "one-line",
-        /3 tasks on the map/.test(await s.think()),
-        "The chat names them in one line",
+        "no-line",
+        !/tasks on the map/.test(await s.think()),
+        "The chat doesn't repeat the tasks the map shows",
       );
       for (const name of tasks) {
         await s.win.evaluate((n) => {
