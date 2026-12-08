@@ -837,7 +837,7 @@
   position: sticky;
   /* Up to the panel's own top edge, over its padding, as a chat's header sticks. */
   top: -16px;
-  z-index: 1;
+  z-index: var(--z-sticky);
   display: flex;
   flex-direction: column;
   margin: -8px -6px 0;
