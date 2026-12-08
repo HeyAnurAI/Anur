@@ -77,6 +77,7 @@ import { sourceLabel } from "../layout/check-fixes.ts";
 import { cardPlace, type Rect } from "../layout/card-place.ts";
 import { MapCard } from "./MapCard.tsx";
 import { KINDS, kindOf } from "../layout/map-kinds.ts";
+import { useMapViewSet } from "../layout/map-view-state.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import {
@@ -384,26 +385,12 @@ export function MapView({
     kind: "status" | "owner" | "priority" | "due";
     id: string;
   } | null>(null);
-  /** Folds of made choices the person opened, to see the options passed over. */
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(came?.unfolded ?? new Set());
-  // Branches folded on this map, remembered on this Mac: a view, never written to the doc.
-  const foldKey = `anur.map-folded:${docPath}`;
-  const [folded, setFolded] = useState<ReadonlySet<string>>(() => {
-    try {
-      const list: unknown = JSON.parse(localStorage.getItem(foldKey) ?? "[]");
-      return new Set(Array.isArray(list) ? list.filter((x) => typeof x === "string") : []);
-    } catch {
-      return new Set();
-    }
-  });
+  // Folds of made choices opened, and branches folded: this person's view (map-view-state.ts).
+  const [unfolded, setUnfolded] = useMapViewSet("unfolded", docPath);
+  const [folded, setFolded] = useMapViewSet("folded", docPath);
   const fold = (next: ReadonlySet<string>) => {
     noteAction(next.size > folded.size ? "Fold a branch" : "Open a branch");
     setFolded(next);
-    try {
-      localStorage.setItem(foldKey, JSON.stringify([...next]));
-    } catch {
-      // A remembered fold is a nicety.
-    }
   };
   // The folder's people, who own headings (owners): read again when someone's added.
   const [peopleN, setPeopleN] = useState(0);
@@ -1628,9 +1615,8 @@ export function MapView({
       userMoved: userMoved.current,
       selected: keys[selected] ?? "",
       sides: sidesKept.current,
-      unfolded,
     });
-  }, [view, boxes, held, docPath, keys, selected, unfolded]);
+  }, [view, boxes, held, docPath, keys, selected]);
 
   // A box asked for is brought to the middle if it's out of sight, even one already selected.
   useEffect(() => {
