@@ -1,7 +1,8 @@
 /**
  * The Core features as modules (group 12; Architecture, "Features as
  * modules"): one registry, read by Settings, the page and main. Two are
- * always on; the rest have a switch, kept in app settings. There is no
+ * always on; the rest have a switch, kept in app settings. Linear starts off,
+ * since it signs in to an outside service; the rest start on. There is no
  * plugin API yet: it is cut along these lines when the engineering plugin
  * comes.
  */
@@ -36,22 +37,33 @@ export const FEATURES = [
     what: "Execute and Fact-check, above a clicked box and in its chat: your agent does what a box says, or tests its claims against its sources.",
     always: false,
   },
+  {
+    id: "linear",
+    name: "Linear",
+    what: "Link a box to a Linear issue: Create Linear issue in its menu, or ⌘L, puts the issue's number after its name, and its status follows Linear's.",
+    always: false,
+  },
 ] as const;
 
 export type FeatureId = (typeof FEATURES)[number]["id"];
 export type SwitchableId = Extract<(typeof FEATURES)[number], { always: false }>["id"];
 export type FeatureFlags = Record<SwitchableId, boolean>;
 
-export const SWITCHABLE: SwitchableId[] = ["links", "history", "actions"];
+export const SWITCHABLE: SwitchableId[] = ["links", "history", "actions", "linear"];
 
 export const isSwitchable = (id: string): id is SwitchableId =>
   (SWITCHABLE as string[]).includes(id);
 
-/** Every switchable module is on until it's turned off. */
-export const DEFAULT_FLAGS: FeatureFlags = { links: true, history: true, actions: true };
+/** Every switchable module is on until it's turned off, but Linear, which waits to be turned on. */
+export const DEFAULT_FLAGS: FeatureFlags = {
+  links: true,
+  history: true,
+  actions: true,
+  linear: false,
+};
 
 /**
- * The flags in saved settings; anything missing or not a yes-or-no is on.
+ * The flags in saved settings; anything missing or not a yes-or-no takes its default.
  * `sectionHistory` is the switch from before the registry, read once.
  */
 export function flagsFrom(raw: unknown, legacy: { sectionHistory?: unknown } = {}): FeatureFlags {

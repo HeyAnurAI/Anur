@@ -32,9 +32,23 @@ describe("opening .anur/", () => {
     expect(read(".gitignore")).toBe(
       "# Kept on each Mac, never committed\nopen/\nsystem/last-read.json\nspace.json\n",
     );
-    expect(read(".gitattributes")).toBe("** linguist-generated=true\n");
+    expect(read(".gitattributes")).toBe("** linguist-generated=true\n*.jsonl merge=union\n");
     expect(read(".ignore")).toBe("*\n");
     expect(readdirSync(anur()).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("adds the logs' merge line to a folder made before it, keeping the person's own lines", async () => {
+    await openAnurFolder(root);
+    writeFileSync(anur(".gitattributes"), "** linguist-generated=true\n*.png binary");
+    await openAnurFolder(root);
+    expect(read(".gitattributes")).toBe(
+      "** linguist-generated=true\n*.png binary\n*.jsonl merge=union\n",
+    );
+    // Nothing to add: the file is left as it is.
+    await openAnurFolder(root);
+    expect(read(".gitattributes")).toBe(
+      "** linguist-generated=true\n*.png binary\n*.jsonl merge=union\n",
+    );
   });
 
   it("opens an existing folder without recreating it", async () => {
@@ -59,7 +73,8 @@ describe("opening .anur/", () => {
     expect(read(".gitignore")).toBe(
       "scratch/\n# Kept on each Mac, never committed\nopen/\nsystem/last-read.json\nspace.json\n",
     );
-    expect(read(".gitattributes")).toBe("*.jsonl -diff\n");
+    // Their line stays, and the one line a pull needs is added after it.
+    expect(read(".gitattributes")).toBe("*.jsonl -diff\n*.jsonl merge=union\n");
     await openAnurFolder(root);
     expect(read(".gitignore")).toBe(
       "scratch/\n# Kept on each Mac, never committed\nopen/\nsystem/last-read.json\nspace.json\n",
@@ -114,6 +129,16 @@ describe("git and .anur/", () => {
     );
     expect(git("check-attr", "linguist-generated", "doc.md").trim()).toBe(
       "doc.md: linguist-generated: unspecified",
+    );
+    // Its logs keep both sides' lines in a merge; nothing else in the repo does.
+    expect(git("check-attr", "merge", ".anur/docs/d1/ids/dev1.jsonl").trim()).toBe(
+      ".anur/docs/d1/ids/dev1.jsonl: merge: union",
+    );
+    expect(git("check-attr", "merge", ".anur/people/dev1.json").trim()).toBe(
+      ".anur/people/dev1.json: merge: unspecified",
+    );
+    expect(git("check-attr", "merge", "notes.jsonl").trim()).toBe(
+      "notes.jsonl: merge: unspecified",
     );
     expect(existsSync(path.join(root, ".gitignore"))).toBe(false);
     expect(existsSync(path.join(root, ".gitattributes"))).toBe(false);

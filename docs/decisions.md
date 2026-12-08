@@ -2,6 +2,14 @@
 
 Engineering decisions made while building Anur, newest first, each with why. The product design lives outside this repo; this file keeps what a session working in the code needs to know without it. When a decision changes, edit its entry and say when.
 
+## Linear sign-in (2026-11-28)
+
+- **The app signs in to Linear itself**, with Linear's OAuth and PKCE, Duy's pick over pasting a personal key or asking a thread's agent. A key is a raw secret people would handle; the agent can't make a box's status follow Linear on its own.
+- **No secret ships.** With PKCE Linear needs only the app's public ID; the browser comes back to a one-shot server on `127.0.0.1:47391` (`main/linear/linear.ts`), which must be the Linear app's registered address as is.
+- **Tokens stay on the Mac**, encrypted with the Keychain through Electron's `safeStorage`, in `linear.bin` beside the app's settings, never in a space or `.anur`. Linear's tokens last 24 hours; the refresh token renews them, and a refused refresh asks the person to connect again.
+- **Linear is a Core plugin**, a switch in Settings → Core plugins that starts off, Duy's call over a separate integrations page or a plugin from the feed: a feed plugin can't yet add to a box or its menu. Like every Core switch, it's set per Mac, not per folder.
+- **A box's link is a mark**, written at the end of its heading like the other marks, as a Markdown link named by the issue's number: `## Logos ✅ [PIC-128](https://linear.app/…)`. Every device, agent, Obsidian and GitHub see it (Duy, 2026-12-08; it was kept in `.anur/` marks files until the marks moved into the heading on 2026-12-02), and Linear's five statuses map one to one onto the map's (a team's state named Blocked reads as Blocked).
+
 ## Live typing: a team's key lets a Mac into the live server (2026-12-07)
 
 - **Rule:** the deployed live server lets in only a request that carries the team's key, a secret of the server; with none set it answers only on the Mac it runs on. Each person pastes the team's link, `host#key`, once in Settings → General → Live typing (`docs/live-typing.md`).

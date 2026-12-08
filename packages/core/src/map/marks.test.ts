@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueLabel, MapMarksFile, mergeMarks, overdue } from "./marks.ts";
+import { dueLabel, linearIssueId, MapMarksFile, mergeMarks, overdue } from "./marks.ts";
 
 const file = (dev: string, sections: MapMarksFile["sections"]): MapMarksFile =>
   MapMarksFile.parse({ v: 1, dev, sections });
@@ -49,6 +49,34 @@ describe("map marks", () => {
       }),
     ]);
     expect(merged).toEqual({ s1: { status: "in_progress" }, s2: { status: "in_progress" } });
+  });
+
+  it("keeps a linked Linear issue like any other mark", () => {
+    const url = "https://linear.app/anur-linear/issue/PIC-128/build-pilot-list";
+    const merged = mergeMarks([
+      file("dev1", { s1: { linear: { at: at(1), value: url } } }),
+      file("dev2", { s2: { linear: { at: at(1), value: url } } }),
+      file("dev3", { s2: { linear: { at: at(2), value: null } } }),
+    ]);
+    expect(merged).toEqual({ s1: { linear: url } });
+  });
+
+  it("refuses an address that isn't a Linear issue", () => {
+    const bad = (value: string) =>
+      MapMarksFile.safeParse({
+        v: 1,
+        dev: "dev1",
+        sections: { s1: { linear: { at: at(1), value } } },
+      }).success;
+    expect(bad("https://linear.app/anur-linear/issue/PIC-128")).toBe(true);
+    expect(bad("https://evil.example/issue/PIC-128")).toBe(false);
+    expect(bad("javascript:alert(1)")).toBe(false);
+  });
+
+  it("reads an issue's number from its address", () => {
+    expect(linearIssueId("https://linear.app/anur-linear/issue/PIC-128/build")).toBe("PIC-128");
+    expect(linearIssueId("https://linear.app/x")).toBeNull();
+    expect(linearIssueId(undefined)).toBeNull();
   });
 });
 

@@ -28,25 +28,35 @@ The engineering workspace (`~/workspace`, many repos) is one space; its code rep
 
 ## What's in `.anur/`
 
-| Path                                        | What                                                                                                                               | Committed                                               |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `format.json`                               | The folder's format number                                                                                                         | Yes                                                     |
-| `.ignore`                                   | `*`, so searches skip `.anur/`                                                                                                     | Yes                                                     |
-| `.gitignore`                                | The per-Mac files below; a `*` line keeps all of `.anur/` out of git (Settings), decisions still committed                         | Yes                                                     |
-| `.gitattributes`                            | Marks `.anur/` as generated, so GitHub folds it away in PR diffs                                                                   | Yes                                                     |
-| `home-id`                                   | The home's own ID, so doc IDs are the same on every clone                                                                          | Yes                                                     |
-| `decisions/<person>.jsonl`                  | Decisions and kept findings, one file per person                                                                                   | Yes, always                                             |
-| `people/<device>.json`                      | Who uses each device: handle and name                                                                                              | Yes                                                     |
-| `people/added/<device>.json`                | People added by name, and the icon and name someone gave a person; a name changes only what shows, never the key owner lists store | Yes                                                     |
-| `plugins/enabled.json`, `plugins/<id>.json` | Which plugins are on, and each one's settings                                                                                      | Yes, unless that plugin's settings are kept on this Mac |
-| `docs/<doc-id>/…`                           | Threads, inputs, previews, section IDs, history, map layout                                                                        | Yes, unless a public repo's owner chose not to (18.13)  |
-| `snapshots/`                                | Files and pages a thread read, by hash                                                                                             | Yes                                                     |
-| `system/review.jsonl`, `tasks/`             | The system map's reviews and task reports                                                                                          | Yes                                                     |
-| `space.json`                                | This folder is a space on this Mac                                                                                                 | **No**                                                  |
-| `open/<device>.json`                        | When this Mac opened and quit the folder                                                                                           | **No**                                                  |
-| `system/last-read.json`                     | The system map as this Mac last read it                                                                                            | **No**                                                  |
+| Path                                        | What                                                                                                                                 | Committed                                               |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| `format.json`                               | The folder's format number                                                                                                           | Yes                                                     |
+| `.ignore`                                   | `*`, so searches skip `.anur/`                                                                                                       | Yes                                                     |
+| `.gitignore`                                | The per-Mac files below; a `*` line keeps all of `.anur/` out of git (Settings), decisions still committed                           | Yes                                                     |
+| `.gitattributes`                            | Marks `.anur/` as generated, so GitHub folds it away in PR diffs; has git keep both sides' lines of its logs (`*.jsonl merge=union`) | Yes                                                     |
+| `home-id`                                   | The home's own ID, so doc IDs are the same on every clone                                                                            | Yes                                                     |
+| `decisions/<person>.jsonl`                  | Decisions and kept findings, one file per person                                                                                     | Yes, always                                             |
+| `people/<device>.json`                      | Who uses each device: handle and name                                                                                                | Yes                                                     |
+| `people/added/<device>.json`                | People added by name, and the icon and name someone gave a person; a name changes only what shows, never the key owner lists store   | Yes                                                     |
+| `plugins/enabled.json`, `plugins/<id>.json` | Which plugins are on, and each one's settings                                                                                        | Yes, unless that plugin's settings are kept on this Mac |
+| `docs/<doc-id>/…`                           | Threads, inputs, previews, section IDs, history, map layout                                                                          | Yes, unless a public repo's owner chose not to (18.13)  |
+| `snapshots/`                                | Files and pages a thread read, by hash                                                                                               | Yes                                                     |
+| `system/review.jsonl`, `tasks/`             | The system map's reviews and task reports                                                                                            | Yes                                                     |
+| `space.json`                                | This folder is a space on this Mac                                                                                                   | **No**                                                  |
+| `open/<device>.json`                        | When this Mac opened and quit the folder                                                                                             | **No**                                                  |
+| `system/last-read.json`                     | The system map as this Mac last read it                                                                                              | **No**                                                  |
 
 The per-Mac files are `DEVICE_ONLY` in `packages/core/src/anur-folder/layout.ts`, written into each `.anur/.gitignore`.
+
+## Nobody is asked to merge `.anur/`
+
+Every file that changes often has its writing device in its name, so two people working in one folder never write the same file. Three things broke that in practice (found 2026-12-08, in a shared vault's history), and each is now closed:
+
+- **One Mac, two copies of a folder.** The device's ID is the Mac's, so both copies add lines to the same logs, and git's line merge clashes on two additions at a file's end. The logs only grow, and every reader orders lines by time and counts each once by its ID (`mergeLines`), so the right merge is always both sides' lines: `.anur/.gitattributes` says `*.jsonl merge=union`, git's own merge, which works in any git client. A folder made before that gets the line when Anur next opens it.
+- **A device deleting another's files.** The tidy of a gone section's history removed every device's file, while the other device was still adding to its own. It now removes this device's file only (`versions.ts`, `forget`); each device clears its own when its tidy runs.
+- **Whatever is left.** The Git plugin settles any conflict inside an `.anur/` folder itself, before it reports anything (`settleAnur` in `plugins/git`): a log keeps both sides' lines, any other file keeps this Mac's, and a file one side deleted and the other changed is kept. A person is only ever asked about their own docs, never about a path made of IDs.
+
+A new kind of file in `.anur/` follows the same rules: one writer per file, a log if it grows, and nothing that removes or rewrites another device's file.
 
 ## What acts on what
 

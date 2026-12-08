@@ -4,7 +4,7 @@ import { DEFAULT_FLAGS, FEATURES, SWITCHABLE, flagsFrom, isSwitchable } from "./
 describe("the Core features registry", () => {
   it("keeps Page and map, and Think, always on; the rest switch", () => {
     expect(FEATURES.filter((f) => f.always).map((f) => f.id)).toEqual(["page-map", "think"]);
-    expect(SWITCHABLE).toEqual(["links", "history", "actions"]);
+    expect(SWITCHABLE).toEqual(["links", "history", "actions", "linear"]);
     expect(isSwitchable("think")).toBe(false);
     expect(isSwitchable("history")).toBe(true);
   });
@@ -15,7 +15,9 @@ describe("the Core features registry", () => {
       links: true,
       history: true,
       actions: false,
+      linear: false,
     });
+    expect(flagsFrom({ linear: true }).linear).toBe(true);
     expect(flagsFrom(undefined, { sectionHistory: false }).history).toBe(false);
     // Once the registry has saved it, the new switch wins.
     expect(flagsFrom({ history: true }, { sectionHistory: false }).history).toBe(true);
