@@ -3,7 +3,7 @@ import { mkdir, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   ANUR_DIR,
-  GENERATED_ATTRIBUTES,
+  attributesWithAnur,
   IGNORE_ALL,
   accessFor,
   anurPaths,
@@ -77,6 +77,9 @@ export async function keepAnurFiles(dir: string): Promise<void> {
   const ignore = await readFile(at(anurPaths.gitignore()), "utf8").catch(() => null);
   const next = gitignoreWithDeviceOnly(ignore);
   if (next !== null) await writeFileAtomic(at(anurPaths.gitignore()), next);
-  if (!(await exists(at(anurPaths.attributes()))))
-    await writeFileAtomic(at(anurPaths.attributes()), GENERATED_ATTRIBUTES);
+  // A folder made before logs merged by keeping both sides gets that line added.
+  const attributes = attributesWithAnur(
+    await readFile(at(anurPaths.attributes()), "utf8").catch(() => null),
+  );
+  if (attributes !== null) await writeFileAtomic(at(anurPaths.attributes()), attributes);
 }

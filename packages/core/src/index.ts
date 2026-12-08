@@ -64,6 +64,7 @@ export {
   FormatFile,
   DEVICE_ONLY,
   GENERATED_ATTRIBUTES,
+  attributesWithAnur,
   IGNORE_ALL,
   gitignoreCommitting,
   gitignoreWithDeviceOnly,
