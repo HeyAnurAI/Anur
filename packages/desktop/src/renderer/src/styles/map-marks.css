@@ -831,6 +831,87 @@
   margin-top: 14px;
 }
 
+/* The filters hold their place at the top of the panel while a long list scrolls under them:
+   pulled up and out to cover what passes, the rows' hover tint included. */
+.view-filters {
+  position: sticky;
+  /* Up to the panel's own top edge, over its padding, as a chat's header sticks. */
+  top: -16px;
+  z-index: var(--z-sticky);
+  display: flex;
+  flex-direction: column;
+  margin: -8px -6px 0;
+  padding: 8px 6px 10px;
+  background: var(--sheet);
+}
+
+/* The pointer on a task's row in View: its box on the map, so the row is found there. */
+.map .map-box.list-hover {
+  border-radius: 6px;
+  background: var(--accent-wash);
+  box-shadow: 0 0 0 2px var(--accent-wash);
+}
+
+/* The tasks the filter shows, under it: a row is its box on the map, read as the box reads
+   (status, name, owner, priority, due), under the first-level box it sits in. */
+.view-tasks {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.view-branch {
+  margin: 10px 0 2px;
+  color: var(--slate);
+  font-size: 12px;
+}
+
+.view-task {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin: 0 -6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.view-task:hover {
+  background: var(--hover);
+}
+
+/* The box picked on the map: its row says so. */
+.view-task.picked {
+  background: var(--accent-wash);
+}
+
+.view-task-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.view-task.is-done .view-task-name {
+  color: var(--slate);
+}
+
+.view-task-status {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+
+.view-task-status:hover {
+  background: var(--pressed);
+}
+
 /* View's icon on the rail, while the map is filtered: a dot, so faded boxes explain themselves. */
 .right-rail [data-filtered] {
   position: relative;

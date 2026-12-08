@@ -645,6 +645,15 @@ for (const [w, h] of SIZES) {
             .querySelector('.right-rail [data-face="view"]')
             ?.hasAttribute("data-filtered"),
           chat: !!document.querySelector("aside.right-sidebar .think")?.checkVisibility(),
+          // The tasks listed under the filters, and the box picked on the map.
+          rows: [...document.querySelectorAll(".view-task")].map(
+            (e) =>
+              `${e.classList.contains("picked") ? "*" : ""}${e.querySelector(".view-task-name")?.textContent ?? ""}`,
+          ),
+          branch: document.querySelector(".view-branch")?.textContent ?? null,
+          pickedBox: (
+            document.querySelector(".map-box.selected .map-box-name")?.textContent ?? ""
+          ).trim(),
         };
       });
     const press = async (q: string) => {
@@ -657,6 +666,9 @@ for (const [w, h] of SIZES) {
     const open = await read();
     await press('.view-panel .style-row[aria-label="Status"] [aria-label="Done"]');
     const done = await read();
+    // Its one row is the box: a click on it picks that box on the map, and nothing moves.
+    await press(".view-task");
+    const rowPicked = await read();
     await press(".right-rail .ribbon-button");
     const onChat = await read();
     await press('.right-rail [data-face="view"]');
@@ -676,6 +688,13 @@ for (const [w, h] of SIZES) {
         done.places === open.places &&
         done.icon === true &&
         /^Showing 1 of \d+ tasks$/.test(done.says ?? "") &&
+        // The matching task is listed under its branch, and its row is its box.
+        open.rows.length === 0 &&
+        done.rows.join("|") === "Email the alpha testers" &&
+        done.branch === "Launch day" &&
+        rowPicked.pickedBox === "Email the alpha testers" &&
+        rowPicked.rows.join("|") === "*Email the alpha testers" &&
+        rowPicked.places === open.places &&
         // Back on the chat the map is still filtered, and the icon still says so.
         onChat.chat &&
         onChat.faded === done.faded &&
@@ -683,7 +702,7 @@ for (const [w, h] of SIZES) {
         cleared.faded === 0 &&
         cleared.icon === false,
       "View fades the boxes its filter doesn't ask for, moves none, and its icon says the map is filtered",
-      { open, done, onChat, cleared },
+      { open, done, rowPicked, onChat, cleared },
     );
   }
 

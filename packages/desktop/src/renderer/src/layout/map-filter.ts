@@ -69,3 +69,20 @@ export function filterFrom(kept: unknown): MapFilter {
     status: list(k.status),
   };
 }
+
+/**
+ * The tasks the filter shows, as View lists them: in the page's order, each under
+ * the first-level box it sits in, so a row says where on the map it lives. A row is
+ * its box, not a copy: it is drawn from the box and acts through the box's own handlers.
+ */
+export function byBranch<T extends { branch: string }>(
+  rows: readonly T[],
+): { branch: string; rows: T[] }[] {
+  const out: { branch: string; rows: T[] }[] = [];
+  for (const row of rows) {
+    const last = out.at(-1);
+    if (last?.branch === row.branch) last.rows.push(row);
+    else out.push({ branch: row.branch, rows: [row] });
+  }
+  return out;
+}
