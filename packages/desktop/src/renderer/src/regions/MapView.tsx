@@ -1853,6 +1853,13 @@ export function MapView({
     return laid.find((b) => b.kind === "section" && b.index === selected) ?? null;
   };
 
+  /** What is picked that more can join, by box id: those picked together, else the one; never the title. */
+  const pickedNow = (): string[] => {
+    if (group.size > 1) return [...group];
+    const lone = shownPick();
+    return lone && deletable(lone) ? [lone.id] : [];
+  };
+
   /** A proposed edit set aside: a check's fix, that one change; any other, the whole proposal. */
   const dropEdit = (b: Box, path: readonly string[]) => {
     if (!b.thread) return;
@@ -1989,6 +1996,9 @@ export function MapView({
       return;
     }
     const from = toWorld(start.x, start.y);
+    // Shift held: what the box touches joins what was picked, as on Miro and Figma.
+    const adding = e.shiftKey;
+    const base = adding ? pickedNow() : [];
     let far = false;
     let hit: string[] = [];
     const move = (ev: PointerEvent) => {
@@ -1997,7 +2007,7 @@ export function MapView({
       far = true;
       const to = toWorld(ev.clientX, ev.clientY);
       const box = { x0: from.x, y0: from.y, x1: to.x, y1: to.y };
-      hit = touched(boxes.filter(deletable), box);
+      hit = [...new Set([...base, ...touched(boxes.filter(deletable), box)])];
       setMarquee(box);
       setGroup(new Set(hit));
     };
@@ -2006,6 +2016,8 @@ export function MapView({
       el.removeEventListener("pointerup", up);
       el.removeEventListener("pointercancel", up);
       setMarquee(null);
+      // A Shift-click on empty map changes nothing: it is not the click that lets go.
+      if (adding && !far) return;
       // A click on empty map lets go of them all; one box in the selection box is picked the usual way.
       const one = hit.length === 1 ? boxes.find((b) => b.id === hit[0]) : undefined;
       // A plain click on empty map lets go of every picked box; a selection box picks.
@@ -2023,6 +2035,12 @@ export function MapView({
         }
       }
       if (!far || hit.length < 2) setGroup(new Set());
+      else if (adding) {
+        // Several now: none of them is the one thing picked by itself.
+        setOptPick(null);
+        setFocusBox(null);
+        picked.current = null;
+      }
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
@@ -2185,6 +2203,11 @@ export function MapView({
     });
   };
   const onBoxDown = (e: React.PointerEvent, b: Box) => {
+    // Shift-click on the title, which is never one of several picked: what is picked stays as it is.
+    if (e.button === 0 && !e.ctrlKey && e.shiftKey && b.parent === null && pickedNow().length) {
+      e.stopPropagation();
+      return;
+    }
     setUnpicked(false);
     if (e.button === 0) setOptPick(b.kind === "option" && !b.fold && !b.explored ? b.id : null);
     // A box clicked: the panel shows it, not an option opened there before.
@@ -2222,11 +2245,7 @@ export function MapView({
     if (e.shiftKey && deletable(b)) {
       closeCard();
       setToolsOn(null);
-      const lone = group.size > 1 ? null : shownPick();
-      const now = shiftClicked(
-        group.size > 1 ? group : lone && deletable(lone) ? [lone.id] : [],
-        b.id,
-      );
+      const now = shiftClicked(pickedNow(), b.id);
       picked.current = null;
       setOptPick(null);
       if (now.size > 1) {
