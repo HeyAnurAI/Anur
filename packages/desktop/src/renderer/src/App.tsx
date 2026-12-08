@@ -2066,7 +2066,8 @@ export function App() {
   }, [welcome, selected]);
   return (
     <div
-      className="shell"
+      // Panel shut: the page or map runs to the window's edge under the rail's icons, which float.
+      className={`shell${folder && !rightOpen ? " rail-floats" : ""}`}
       style={{
         // No space open: no files or Think to show, so neither panel takes room.
         gridTemplateColumns: `48px ${String(open.left && folder ? widths.left : 0)}px minmax(0, 1fr) ${String(rightOpen && folder ? widths.right - RAIL : 0)}px ${folder ? `${String(RAIL)}px` : "0"}`,

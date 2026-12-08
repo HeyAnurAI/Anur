@@ -232,8 +232,20 @@
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 10px 0;
+  /* The agent's icon sits on the page's header line, the size of that line's buttons and
+     in step with them; Style and View start clear of the line's rule. */
+  padding: 8px 0 10px;
   border-left: 1px solid var(--rule);
+}
+
+.right-rail .ribbon-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+
+.right-rail .ribbon-button:not([data-face]) + [data-face] {
+  margin-top: 10px;
 }
 
 /* Open, the panel runs under the rail, one white surface with it: only the icons show,
@@ -247,6 +259,39 @@
 
 .right-rail.joined .ribbon-button {
   pointer-events: auto;
+}
+
+/* Shut, the panel leaves the rail no column of its own: the page or map runs to the window's
+   edge, and the icons float over its corner where they always are, so one pressed again is
+   still under the pointer (Harshit, 2026-12-08). The agent's sits at the end of the page's
+   header line; Style and View, over the map, get a surface of their own. */
+.shell.rail-floats > .center {
+  grid-column: center-start / rail-end;
+}
+
+.shell.rail-floats > .right-rail {
+  border-left: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.shell.rail-floats > .right-rail .ribbon-button {
+  pointer-events: auto;
+}
+
+.shell.rail-floats > .right-rail:not(.joined) [data-face] {
+  border: 1px solid var(--rule);
+  background: var(--sheet);
+}
+
+/* Hovered, its tint is laid over that surface, not over the map's dots. */
+.shell.rail-floats > .right-rail:not(.joined) [data-face]:hover {
+  background: color-mix(in srgb, var(--ink) 6%, var(--sheet));
+}
+
+/* The header's own buttons end where the agent's icon begins, one row of them. */
+.shell.rail-floats .path-row {
+  padding-right: 40px;
 }
 
 /* A floating panel's divider sits over it, above the page. */
@@ -917,9 +962,10 @@ body.resizing * {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  /* Its text stops short of the rail's icons, down its right edge; the reply box at its
-     foot runs under their column (chat.css). */
-  padding: 16px calc(16px + var(--rail)) 16px 16px;
+  /* Its text stops just short of the rail's icons, a column 28 px wide down its edge: no
+     wider than they need (it was 64 px; rows under the icons were cut off when it was none).
+     The reply box at its foot is below them, and runs the panel's whole width (chat.css). */
+  padding: 16px calc(var(--rail) - 4px) 16px 16px;
 }
 
 .right-footer-body {
@@ -1029,8 +1075,15 @@ body.resizing-rows * {
 }
 
 /* A short thread's reply box sits at the panel's foot, as the home view's does. */
+/* Its first line (a chat's name, the picked box's) sits on the header line too, level with
+   the rail's first icon beside it. */
 .right-main > .think {
-  min-height: 100%;
+  margin-top: -8px;
+  min-height: calc(100% + 8px);
+}
+
+.right-main > .panel-face {
+  margin-top: -8px;
 }
 
 /* A thread's header stays at the top of Think while its chat scrolls under it. */

@@ -76,18 +76,38 @@
 }
 
 /* The Mac app's right rail, a column of icons down the edge: the agent's docks the chat, Style
-   and View show theirs; hovered, the panel floats over the map. */
+   and View show theirs; hovered, the panel floats over the map. It has no column of its own:
+   the icons float over the panel's corner, or over the map's when the panel is shut, always
+   in the same place (as on the Mac, 2026-12-08). */
 .web-main > .right-rail {
-  flex: none;
-  width: 48px;
-}
-
-/* Docked or floating, the panel runs to the edge under the icons, as on the Mac. */
-.web-main > .right-rail.joined {
   position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
+  width: 48px;
+}
+
+/* The reply box, below the rail's icons, runs under their column to the panel's edge. */
+.web-chat .think-reply-foot,
+.web-chat .think-foot {
+  margin-right: -44px;
+}
+
+/* Over the map, each icon has a surface of its own. */
+.web-main > .right-rail:not(.joined) {
+  border-left: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.web-main > .right-rail:not(.joined) .ribbon-button {
+  border: 1px solid var(--rule);
+  background: var(--sheet);
+  pointer-events: auto;
+}
+
+.web-main > .right-rail:not(.joined) .ribbon-button:hover {
+  background: color-mix(in srgb, var(--ink) 6%, var(--sheet));
 }
 
 .web-chat-dock {
@@ -135,8 +155,8 @@
   flex: none;
   width: var(--chat-w, 340px);
   min-height: 0;
-  /* Its text stops short of the rail's icons, down its right edge. */
-  padding: 16px 64px 16px 16px;
+  /* Its text stops just short of the rail's icons, down its right edge, as on the Mac. */
+  padding: 16px 44px 16px 16px;
   overflow-y: auto;
   border-left: 1px solid var(--rule);
   background: var(--sheet);
@@ -696,10 +716,4 @@ a.settings-button {
   color: inherit;
   font: 600 13px var(--font-ui);
   cursor: pointer;
-}
-
-/* The reply box, below the rail's icons, runs under their column to the panel's edge, as on the Mac. */
-.web-chat .think-reply-foot,
-.web-chat .think-foot {
-  margin-right: -64px;
 }

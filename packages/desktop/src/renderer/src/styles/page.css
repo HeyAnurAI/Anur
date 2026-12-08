@@ -445,6 +445,11 @@
   font: 13px var(--font-ui);
 }
 
+/* With the panel shut the rail's icons float over this corner: the bar keeps clear of them. */
+.shell.rail-floats .find-bar {
+  right: calc(16px + var(--rail));
+}
+
 .find-bar input {
   width: 200px;
   padding: 0;
