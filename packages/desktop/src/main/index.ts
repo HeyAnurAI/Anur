@@ -203,6 +203,7 @@ import type { Installs } from "./agents/installs.ts";
 import { KiroInstall } from "./agents/kiro-install.ts";
 import { agentRowsKept } from "./agents/rows.ts";
 import { claudeWatch } from "./agents/claude-watch.ts";
+import { SAY_TIMEOUT_MS, sayScript, type Said } from "./check-say.ts";
 import { kiroDir } from "../agent/kiro-hook.ts";
 import { ReportWatch, listReports, readReport, writeReport } from "./task-reports.ts";
 import { codeRepos, looksLikeCode } from "./engineering-offer.ts";
@@ -3792,6 +3793,14 @@ function screenshotThenQuit(win: BrowserWindow, file: string) {
         if (menuItem) {
           Menu.getApplicationMenu()?.getMenuItemById(menuItem)?.click();
           await new Promise((r) => setTimeout(r, 400));
+        }
+        // ANUR_SCREENSHOT_SAY sends a message in the chat, waits for the reply to
+        // finish (ANUR_SCREENSHOT_SAY_MS at most) and prints it: `said: <json>`.
+        const say = process.env.ANUR_SCREENSHOT_SAY;
+        if (say) {
+          const ms = Number(process.env.ANUR_SCREENSHOT_SAY_MS) || SAY_TIMEOUT_MS;
+          const said = (await win.webContents.executeJavaScript(sayScript(say, ms))) as Said;
+          console.log(`said: ${JSON.stringify(said)}`);
         }
         // ANUR_SCREENSHOT_PROBE evaluates an expression in the page and prints it.
         const probe = process.env.ANUR_SCREENSHOT_PROBE;
