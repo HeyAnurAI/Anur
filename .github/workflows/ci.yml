@@ -23,6 +23,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      # The helper's tests build Connect's agent host with Bun. GitHub's Ubuntu
+      # computers came with it; the Mac mini doesn't.
+      - uses: oven-sh/setup-bun@v2
       # The PR's description fills the template: its sections and a release note.
       # Read live, not from the event: a re-run after editing the description
       # would otherwise check the text the run started with.
