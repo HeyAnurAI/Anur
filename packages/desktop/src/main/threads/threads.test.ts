@@ -1405,6 +1405,60 @@ describe("Threads", () => {
     expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("Ship in April.");
   });
 
+  it("shows options as they're written, and the landed call keeps a pick made early", async () => {
+    const { threads: t, sent, tell } = await setup();
+    const a = await t.start("plan.md", DOC, risks, "How do we host it?");
+    if (a.kind !== "started") throw new Error(a.reason);
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const fly = { title: "Fly", text: "Run it on Fly." };
+    const render = { title: "Render", text: "Run it on Render." };
+    const draft = (toolUse: string, options: unknown[]) =>
+      tell(a.thread.id, {
+        type: "draft-call",
+        thread: a.thread.id,
+        turn: prompt.turn,
+        toolUse,
+        tool: "anur_offer_options",
+        args: { heading: "Host", options },
+      });
+    const sets = async () =>
+      (await t.list("plan.md", DOC))
+        .find((x) => x.id === a.thread.id)
+        ?.items.flatMap((i) => (i.kind === "options" ? [i] : [])) ?? [];
+    await draft("o1", [fly]);
+    const [early] = await sets();
+    expect(early?.options.map((o) => o.title)).toEqual(["Fly"]);
+    expect(early?.heading).toBe("Host");
+    const flyId = early?.options[0]?.id ?? "";
+    await t.useOption("plan.md", DOC, a.thread.id, flyId, "subsection");
+    await draft("o1", [fly, render]);
+    expect((await sets())[0]?.options.map((o) => o.id)[0]).toBe(flyId);
+    await tool(a.thread.id, "anur_offer_options", { heading: "Host", options: [fly, render] });
+    const landed = await sets();
+    expect(landed).toHaveLength(1);
+    expect(landed[0]?.options.map((o) => o.title)).toEqual(["Fly", "Render"]);
+    expect(landed[0]?.added).toEqual([flyId]);
+    // A call that fails after it was shown: its cards go.
+    await draft("o2", [{ title: "Own box", text: "Run it ourselves." }]);
+    expect(await sets()).toHaveLength(2);
+    await tell(a.thread.id, {
+      type: "tool",
+      thread: a.thread.id,
+      turn: prompt.turn,
+      toolUse: "o2",
+      title: "Offer options",
+      kind: "other",
+      status: "failed",
+      input: {},
+      name: "mcp__anur__anur_offer_options",
+    });
+    expect(await sets()).toHaveLength(1);
+  });
+
   it("offers options so the person keeps any number of them, the agent never choosing one", async () => {
     const { threads: t, reply } = await setup();
     const a = await t.start("plan.md", DOC, risks, "How do we host it?");

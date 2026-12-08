@@ -8,6 +8,7 @@ import {
   defaultIcon,
   marksEdit,
   next,
+  optionsSoFar,
   readOptions,
   readRunReport,
   readThreadName,
@@ -35,7 +36,14 @@ import { connectHelper, readyAgent, type Link } from "./connection.ts";
 import type { AgentInfo } from "@anur/helper/protocol";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
-import { explorePrompt, findOption, optionsItem, viewOf, waitsOnOption } from "./threads.ts";
+import {
+  explorePrompt,
+  findOption,
+  keptOf,
+  optionsItem,
+  viewOf,
+  waitsOnOption,
+} from "./threads.ts";
 
 import {
   markdownSupport,
@@ -281,6 +289,10 @@ export function createSession(
     for (const listen of listeners) listen();
   };
 
+  /** Options sets still being written, by their first option's id: shown till their call lands or the turn ends. */
+  const offering = new Set<string>();
+  const drafted = (i: Item): i is Options =>
+    i.kind === "options" && offering.has(i.options[0]?.id ?? "");
   const saveNow = () => {
     clearTimeout(timer);
     timer = undefined;
@@ -303,7 +315,11 @@ export function createSession(
             marks,
             people,
             pictures,
-            threads: threads.map((t) => ({ ...t, items: t.items.slice(-ITEMS_MAX) })),
+            threads: threads.map((t) => ({
+              ...t,
+              // Options still being written aren't kept: the call lands as its own set.
+              items: t.items.filter((i) => !drafted(i)).slice(-ITEMS_MAX),
+            })),
           };
     write(map, () => {
       show({ saveFailed: true });
@@ -342,6 +358,42 @@ export function createSession(
     if (at < 0) selectedId = TITLE_ID;
     show({ text, tree, boxes, selected: Math.max(0, at), selectedBox: selectedId });
     saveSoon();
+  }
+
+  /** This turn's set still being written whose first option is `title`. */
+  const draftOf = (id: string, turn: string, title: string | undefined) =>
+    threadOf(id)?.items.find(
+      (i): i is Options => drafted(i) && i.turn === turn && i.options[0]?.title === title,
+    );
+  function showOffer(id: string, turn: string, args: Record<string, unknown>) {
+    const t = threadOf(id);
+    const options = optionsSoFar(args.options);
+    if (!t || options.length === 0) return;
+    const choice = typeof args.choice === "string" ? args.choice.trim() || null : null;
+    const was = draftOf(id, turn, options[0]?.title);
+    const next = {
+      ...optionsItem(turn, choice, t.explores?.option ?? null, options),
+      ...keptOf(was, options),
+    };
+    offering.add(next.options[0]?.id ?? "");
+    change(id, (th) => ({
+      items: was ? th.items.map((i) => (i === was ? next : i)) : [...th.items, next],
+    }));
+  }
+  /** The set shown while `item`'s call was written, as the call lands: it keeps its ids and picks. */
+  function landOffer(id: string, turn: string, item: Options): boolean {
+    const was = draftOf(id, turn, item.options[0]?.title);
+    if (!was) return false;
+    offering.delete(was.options[0]?.id ?? "");
+    const next = { ...item, ...keptOf(was, item.options) };
+    change(id, (th) => ({ items: th.items.map((i) => (i === was ? next : i)) }));
+    return true;
+  }
+  function endOffers(id: string, turn: string) {
+    const gone = threadOf(id)?.items.filter((i) => drafted(i) && i.turn === turn) ?? [];
+    if (gone.length === 0) return;
+    for (const i of gone) if (i.kind === "options") offering.delete(i.options[0]?.id ?? "");
+    change(id, (th) => ({ items: th.items.filter((i) => !gone.includes(i)) }));
   }
 
   /** A chat's map changes as it writes them, shown till its change_map lands (map-draft.ts). */
@@ -468,7 +520,8 @@ export function createSession(
           return { ok: false, text: "Each option's text goes without headings." };
         // Exploring, they narrow that option.
         const within = thread.explores?.option ?? null;
-        say(id, optionsItem(turn, choice?.trim() || null, within, options));
+        const item = optionsItem(turn, choice?.trim() || null, within, options);
+        if (!landOffer(id, turn, item)) say(id, item);
         const on = boxes.find((b) => b.id === thread.box)?.path.at(-1);
         return {
           ok: true,
@@ -612,9 +665,17 @@ export function createSession(
         break;
       }
       case "draft": {
+        const { tool, args } = message;
+        if (tool === "offer_options") showOffer(id, turn.id, args);
         // Exploring, nothing reaches the map till the option is kept: its changes don't show either.
         const t = threadOf(id);
-        if (t && !waitsOnOption(shown.threads, t)) showDraft(turn.id, message.changes);
+        if (
+          tool === "change_map" &&
+          t &&
+          !waitsOnOption(shown.threads, t) &&
+          Array.isArray(args.changes)
+        )
+          showDraft(turn.id, args.changes);
         break;
       }
       case "tool": {
@@ -626,6 +687,7 @@ export function createSession(
       }
       case "done":
         endDraft(turn.id);
+        endOffers(id, turn.id);
         track("thread.replied", {
           ok: !message.error && !message.stopped,
           ms: Math.max(0, Date.now() - turn.since),

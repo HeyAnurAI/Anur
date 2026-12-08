@@ -585,20 +585,19 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     expect((await fetch(tools.url, { method: "POST", body: rpc })).status).toBe(404);
   });
 
-  it("passes a map change still being written to the page, each change once it's whole", async () => {
+  it("passes calls still being written to the page, each item once it's whole", async () => {
     const { paired } = await setup("draft");
     const page = await paired();
     page.socket.send(JSON.stringify(ask({ thinking: true })));
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(1);
     }, 10_000);
-    const drafts = page.got.flatMap((m) => (m.type === "draft" ? [m.changes] : []));
+    const drafts = page.got.flatMap((m) => (m.type === "draft" ? [[m.tool, m.args]] : []));
+    const budget = { op: "add", parent: ["Trip"], name: "Budget" };
     expect(drafts).toEqual([
-      [{ op: "add", parent: ["Trip"], name: "Budget" }],
-      [
-        { op: "add", parent: ["Trip"], name: "Budget" },
-        { op: "add", parent: ["Trip"], name: "When" },
-      ],
+      ["change_map", { changes: [budget] }],
+      ["change_map", { changes: [budget, { op: "add", parent: ["Trip"], name: "When" }] }],
+      ["offer_options", { choice: "Stay", options: [{ title: "Inn", text: "Cheap" }] }],
     ]);
   });
 
