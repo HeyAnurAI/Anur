@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import { replyPreview } from "../layout/reply-preview.ts";
-import { formatTokens } from "../layout/tokens.ts";
+import { replyCardPlace } from "../layout/reply-card-place.ts";
 import { ago } from "./thread-time.ts";
 import { withBranches } from "./thread-steps.ts";
 import { countOf } from "./think-parts.tsx";
@@ -123,8 +123,27 @@ export const STATE_WORD = {
 } as const;
 
 /**
+ * Where a row's reply card goes, set as the pointer or the keys reach the row: beside
+ * it, left of the panel (layout/reply-card-place.ts). The card shows by CSS alone.
+ */
+function placeCard(row: HTMLElement) {
+  const card = row.querySelector<HTMLElement>(".think-thread-more");
+  const panel = row.closest("aside");
+  if (!card || !panel) return;
+  const at = replyCardPlace({
+    row: row.getBoundingClientRect(),
+    panel: panel.getBoundingClientRect(),
+    window: { width: window.innerWidth, height: window.innerHeight },
+    height: card.offsetHeight,
+  });
+  card.style.top = `${String(at.top)}px`;
+  card.style.right = `${String(at.right)}px`;
+}
+
+/**
  * Chats as one line each: the box (where it's another) or the chat's name, then its
- * time. The last reply and the counts open under a row on hover or keyboard focus.
+ * time. The last reply, who started it and how long it is open beside a row, left of
+ * the panel, on hover or keyboard focus: never over the rows below.
  */
 export function ThreadList({
   threads,
@@ -148,6 +167,12 @@ export function ThreadList({
             className={`think-thread${needs ? " needs" : ""}${t.branchedFrom && threads.some((x) => x.id === t.branchedFrom?.thread) ? " branch" : ""}`}
             onClick={() => {
               onOpen(t.id);
+            }}
+            onPointerEnter={(e) => {
+              placeCard(e.currentTarget);
+            }}
+            onFocus={(e) => {
+              placeCard(e.currentTarget);
             }}
           >
             <span className="think-thread-top">
@@ -183,9 +208,7 @@ export function ThreadList({
               <span className="think-thread-meta">
                 {t.by ? <span className="think-thread-by">{t.by}</span> : null}
                 {t.by ? " · " : ""}
-                {`${countOf(t.items.filter((i) => i.kind === "message").length, "message")}${
-                  t.tokens ? ` · ${formatTokens(t.tokens.used)} tokens` : ""
-                }`}
+                {countOf(t.items.filter((i) => i.kind === "message").length, "message")}
               </span>
             </span>
           </button>
