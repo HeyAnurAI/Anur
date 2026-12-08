@@ -17,6 +17,8 @@ Engineering work we've decided to do but haven't, by priority. Take an item off 
 - **All 500 LongMemEval questions,** both ways, now that search by meaning has landed. 180 unseen so far: Anur 86%, full context 93%, at a quarter of the new tokens. Needed before any public claim. Done: the run and its page in the vault.
 - **A person's own change replaces their decision from the terminal too.** #574 did it for threads; `claude-skill/terminal.ts` still records it as a dispute. Done: the same rule and test there.
 
+- **Windows: search by meaning needs Microsoft's Visual C++ runtime.** Its ONNX library is packed but doesn't load on a clean Windows (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` are missing); search falls back to words. Ship the three files beside the library, then check on the Windows test computer.
+
 ## P2
 
 - **Agents read too few of the sections they find.** Counting questions fail when the search finds 3–6 sessions and the agent reads one or two, even with several reads in one call (#575). Done: a change that closes the gap on fresh LongMemEval questions.
