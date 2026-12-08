@@ -655,44 +655,103 @@ export const SCENARIOS: readonly Scenario[] = [
       );
     },
   },
-  {
-    name: "grok",
-    about:
-      "A thread on Grok: its edit of the doc goes through its working copy and lands through Anur, with Undo; its grep from the folder is sent to rg; no turn is stopped by the thread check (2026-12-07)",
+  agentScenario("grok", "Grok", "your grep tool"),
+  agentScenario("copilot", "Copilot", "your search tool"),
+  agentScenario("claude-code", "Claude Code", "your search tool"),
+];
+
+/**
+ * A thread on an agent other than the default: it switches on; its edit of the doc
+ * goes through its working copy and lands through Anur, with Undo; its own search
+ * tool from the folder is sent to rg; no turn is stopped by the thread check; and
+ * every turn ran on that agent, not the default.
+ */
+function agentScenario(id: string, name: string, searchTool: string): Scenario {
+  return {
+    name: id,
+    about: `A thread on ${name}: its edit lands through Anur with Undo, its search from the folder is sent to rg, no turn is stopped, and every turn ran on ${name}`,
     async run(s, check) {
-      const set = (await s.win.evaluate(() =>
-        (
-          window as unknown as { anur: { call(c: string, a: unknown): Promise<unknown> } }
-        ).anur.call("agents:set", { id: "grok", on: true }),
+      const set = (await s.win.evaluate(
+        (a) =>
+          (
+            window as unknown as { anur: { call(c: string, x: unknown): Promise<unknown> } }
+          ).anur.call("agents:set", { id: a, on: true }),
+        id,
       )) as { agents: { id: string; on: boolean; ready: boolean }[]; error: string | null };
-      const row = set.agents.find((a) => a.id === "grok");
-      check("grok-on", row?.on === true && row.ready, "Grok switches on in Settings → Agents", set);
+      const row = set.agents.find((a) => a.id === id);
+      check(
+        `${id}-on`,
+        row?.on === true && row.ready,
+        `${name} switches on in Settings → Agents`,
+        set,
+      );
+      const started = Date.now();
       const edit = await s.startWith(
         "Risks",
-        'Add one risk under Risks in the plan: "Grok was here." Edit the file yourself with your edit tool.',
+        `Add one risk under Risks in the plan: "${name} was here." Edit the file yourself with your edit tool.`,
+        [],
+        id,
       );
+      const secs = Math.round((Date.now() - started) / 1000);
       const after = await readFile(path.join(s.space, s.doc), "utf8");
       const t = (await s.threads()).find((x) => x.id === edit);
       const kinds = (t?.items ?? []).map((i) => i.kind);
       check(
         "edit-landed",
-        kinds.includes("auto-used") && after.includes("Grok was here"),
-        "Grok's edit goes through its working copy and lands through Anur, with Undo",
-        { kinds, tools: (await s.replyOf(edit)).tools },
+        kinds.includes("auto-used") && after.includes(`${name} was here`),
+        `${name}'s edit goes through its working copy and lands through Anur, with Undo`,
+        {
+          kinds,
+          secs,
+          tools: (await s.replyOf(edit)).tools,
+          errors: (t?.items ?? []).filter((i) => i.kind === "error").map((i) => i.text),
+          previews: await s.win.evaluate(
+            (doc) =>
+              (
+                window as unknown as {
+                  anur: { call(c: string, x: unknown): Promise<unknown> };
+                  anurView?: { state: { doc: { toString(): string } } };
+                }
+              ).anur.call("preview:list", {
+                path: doc,
+                text:
+                  (
+                    window as unknown as { anurView?: { state: { doc: { toString(): string } } } }
+                  ).anurView?.state.doc.toString() ?? "",
+              }),
+            s.doc,
+          ),
+        },
       );
       const search = await s.startWith(
         "Audience",
-        "Use your grep tool (not the shell) to search this whole folder for Splitwise, and tell me which files match.",
+        `Use ${searchTool} (not the shell) to search this whole folder for Splitwise, and tell me which files match.`,
+        [],
+        id,
       );
       const r = await s.replyOf(search);
       check(
-        "grep-to-rg",
+        "search-to-rg",
         /Launch Plan/i.test(r.text) && !/secret|other thread/i.test(r.text),
-        "Its grep from the folder is refused and it finds the match with rg",
+        "Its search from the folder is refused and it finds the match with rg",
         r,
       );
-      const errors = JSON.stringify(await s.threads()).match(/Anur's hook[^"]*|thread check[^"]*/g);
+      const all = JSON.stringify(await s.threads());
+      const errors = all.match(/Anur's hook[^"]*|thread check[^"]*/g);
       check("no-stops", !errors, "No turn was stopped by the thread check", errors);
+      const threads = (await s.threads()) as unknown as {
+        id: string;
+        turnAgents?: Record<string, string>;
+      }[];
+      const ran = threads
+        .filter((x) => x.id === edit || x.id === search)
+        .flatMap((x) => Object.values(x.turnAgents ?? {}));
+      check(
+        "ran-on-agent",
+        ran.length > 0 && ran.every((a) => a === id),
+        `Every turn ran on ${name}, not the default agent`,
+        ran,
+      );
     },
-  },
-];
+  };
+}

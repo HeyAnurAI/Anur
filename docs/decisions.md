@@ -87,8 +87,17 @@ any Claude Code session, any folder
 - The plugin runs Anur's hook in Grok's form (`--grok`): Grok's tool names are read as Claude Code's, and a call on a doc is pointed at the working copy in the field Grok named it in (`target_file`, `file_path`).
 - Grok reads Claude Code's skills, MCP servers and hooks too. Its threads run with Claude Code's skills off (`GROK_CLAUDE_SKILLS_ENABLED=0`): `/anur` is written for a terminal, and Grok read it at the start of a Deeper run. Switched on, Grok gets its own `anur` skill in `~/.grok/skills` and Anur's MCP server through `grok mcp add` (`main/agents/grok-install.ts`), as Kiro does; Grok's own copies win over Claude Code's of the same name, so the two never clash.
 - Grok's grep tool reads dot folders, `.anur/` included, so it is held to the rule for a recursive grep and the agent is sent to `rg`.
-- Its modes arrive as ACP's older `modes`, which the picker doesn't read yet: Grok threads run in its default Agent mode.
+- Its modes arrive as ACP's older `modes`, which the picker doesn't read yet. Grok's threads run in its auto mode only (`_meta.autoMode`, on opening and resuming; Harshit, 2026-12-08).
 - Connect and the web say "Connected" once any agent is ready; which ones is the agents list (2026-12-07).
+
+## GitHub Copilot CLI runs threads behind a global hook (2026-12-08)
+
+- Copilot runs as `copilot --acp --no-auto-update`, the person's install and sign-in. It reads hooks only from `~/.copilot/hooks/`, for every session, and a scratch `COPILOT_HOME` loses the sign-in, so its guard is one global hook as Kiro's (`agent/global-hook.ts`, shared with Kiro): it acts only in sessions carrying `ANUR_COPILOT`, and finds each session's thread from the file the adapter writes once Copilot names the session.
+- Copilot blocks a call whose hook fails, so the marker is checked in the hook file's own command: the person's sessions never depend on Anur's script being there.
+- Its hooks take Claude Code's event names and get Claude Code's fields. Its Read names its file in `path`; its search tool reads `.anur/`, so it's held to the rule for a recursive grep; its edit is one patch as text, each file in it decided on its own and pointed at its working copy.
+- Its start hook runs with the first prompt, as Kiro's: the check-in is checked with each finished tool call (`startsOnPrompt`).
+- Switched on, Copilot gets the guard, the `anur` skill in `~/.copilot/skills` and Anur's MCP server through `copilot mcp add` (`main/agents/copilot-install.ts`). Connect keeps the guard while Copilot is on there, as for Kiro.
+- Grok's and Copilot's edits to the working copy never ask, whatever their mode: they land only through Anur's preview, with Undo, and the picker can't show these agents' modes (Harshit, 2026-12-08).
 
 ## Threads run the person's own agent, guarded (group 3)
 

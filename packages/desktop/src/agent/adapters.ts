@@ -2,11 +2,11 @@ import { THREAD_SESSION_ENV } from "@anur/system";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { GROK_MIN, KIRO_MIN, type AgentId } from "../shared/agents.ts";
+import { COPILOT_MIN, GROK_MIN, KIRO_MIN, type AgentId } from "../shared/agents.ts";
 import { atLeast } from "../shared/version.ts";
 
 /** Re-exported for the Mac app's callers; Anur Connect reads them from `shared/`. */
-export { atLeast, GROK_MIN, KIRO_MIN };
+export { atLeast, COPILOT_MIN, GROK_MIN, KIRO_MIN };
 /**
  * Each agent Anur can drive, behind one interface. The host speaks ACP to
  * every agent the same way; an adapter says only how to start that agent's
@@ -51,7 +51,9 @@ export interface AgentAdapter {
     more?: { system?: string | null; allow?: readonly string[] | null },
   ): Record<string, unknown>;
   /** The hook's form: Claude Code's, Kiro's (its tool names, one global hook, exit 2), or Grok's (its tool names). */
-  hookFlavor?: "claude" | "kiro" | "grok";
+  hookFlavor?: "claude" | "kiro" | "grok" | "copilot";
+  /** Its start hook runs with the session's first prompt, not when the session opens (Kiro, Copilot). */
+  startsOnPrompt?: boolean;
   /** Extra `clientCapabilities._meta` for initialize, such as Kiro's switch for its hooks. */
   clientMeta?: Record<string, unknown>;
   /** Where the session's start hook checks in, when not the thread's own log. */
@@ -80,6 +82,7 @@ export function kiro(opts: {
     name: "Kiro",
     adapterVersion: "built-in",
     hookFlavor: "kiro",
+    startsOnPrompt: true,
     // Kiro loads hooks over ACP only when the client asks for them (spike, 2026-11-19).
     clientMeta: { kiro: { hooks: { enabled: true, v2: true } } },
     startLog: path.join(opts.dir, "start.jsonl"),
@@ -154,6 +157,8 @@ export function grok(opts: {
       const plugin = grokPlugin(guard);
       return {
         pluginDirs: [plugin],
+        // Grok's threads run in its auto mode only (Harshit, 2026-12-08).
+        autoMode: true,
         ...(more?.system ? { rules: more.system } : {}),
       };
     },
@@ -181,6 +186,77 @@ export function grokPlugin(guard: Guard): string {
     }),
   );
   return dir;
+}
+
+/**
+ * GitHub Copilot CLI, through its own ACP server (`copilot --acp`), run as the
+ * person's install and sign-in. Its guard is one global hook Anur installs in
+ * ~/.copilot/hooks/, as Kiro's: it acts only in sessions carrying ANUR_COPILOT,
+ * and finds each session's thread from the file `bindSession` writes (spike, 2026-12-08).
+ */
+export function copilot(opts: {
+  /** Anur's folder for Copilot: session bindings and the start check-ins. */
+  dir: string;
+  locate: () => Promise<{ copilot: string | null; version: string | null; path: string }>;
+  /** Whether Anur's hook is in Copilot's global hooks, pointing at this app. */
+  hookInstalled: () => Promise<boolean>;
+}): AgentAdapter {
+  return {
+    id: "copilot",
+    name: "Copilot",
+    adapterVersion: "built-in",
+    hookFlavor: "copilot",
+    startsOnPrompt: true,
+    startLog: path.join(opts.dir, "start.jsonl"),
+    async launch() {
+      const found = await opts.locate();
+      if (!found.copilot)
+        return {
+          fail: "GitHub Copilot CLI isn't installed. Install it, sign in once with copilot login, then try again.",
+        };
+      if (!found.version || !atLeast(found.version, COPILOT_MIN))
+        return {
+          fail: `GitHub Copilot CLI ${COPILOT_MIN} or later is needed. Run copilot update.`,
+        };
+      if (!(await opts.hookInstalled()))
+        return { fail: "Anur's hook isn't in Copilot. Turn Copilot on in Settings → Agents." };
+      await mkdir(path.join(opts.dir, "sessions"), { recursive: true });
+      return {
+        command: found.copilot,
+        // Not --assisted-approval, its auto mode: Copilot refuses it over ACP (1.0.122).
+        args: ["--acp", "--no-auto-update"],
+        env: { PATH: found.path, ANUR_COPILOT: opts.dir, [THREAD_SESSION_ENV]: "1" },
+        version: found.version,
+      };
+    },
+    sessionMeta() {
+      return {};
+    },
+    toolTitle: copilotToolTitle,
+    async bindSession(sessionId, guard) {
+      if (!/^[\w.-]+$/.test(sessionId))
+        throw new Error(`Copilot named a session oddly: ${sessionId}`);
+      await writeFile(
+        path.join(opts.dir, "sessions", `${sessionId}.json`),
+        JSON.stringify({ config: guard.config }),
+      );
+    },
+  };
+}
+
+/**
+ * Copilot's step titles ("Viewing notes.md", "apply_patch") as Claude Code's
+ * ("Read notes.md", "Edit notes.md"), which Think's labels read.
+ */
+export function copilotToolTitle(title: string, input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const viewing = /^Viewing (.+)$/.exec(title);
+  if (viewing) return `Read ${typeof i.path === "string" ? i.path : (viewing[1] ?? "")}`;
+  if (title === "apply_patch") {
+    const file = typeof input === "string" ? /\*\*\* \w+ File: (.+)/.exec(input)?.[1] : undefined;
+    return file ? `Edit ${file.trim()}` : "Edit";
+  }
+  return title;
 }
 
 /** Claude Code, through its ACP adapter, run as the person's own install. */

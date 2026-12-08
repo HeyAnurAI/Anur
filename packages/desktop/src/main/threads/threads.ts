@@ -70,6 +70,7 @@ import { searchSections, sectionHitsText } from "../folder/section-search.ts";
 import type { SessionOption, SessionSpec, ToMain } from "../../agent/protocol.ts";
 import {
   DEFAULT_AGENT,
+  autoOnly,
   TERMINAL_EDIT,
   UNSAVED_EDIT,
   runsThreads,
@@ -403,13 +404,19 @@ export class Threads {
   /** The option each thread is exploring this turn: options offered now go within it. */
   private readonly exploring = new Map<string, string>();
 
+  /** Each thread's agent as its last session said it, for what must know it without its lines. */
+  private readonly ranOn = new Map<string, AgentId>();
+
   /** The agent a thread runs on: the one picked for it, else its last session's, else the default. */
   private agentOf(thread: string, lines: KnownThreadLine[]): AgentId {
     const picked = this.picked.get(thread);
     if (picked) return picked;
     for (let i = lines.length - 1; i >= 0; i--) {
       const a = agentOfLine(lines[i] as KnownThreadLine);
-      if (a) return a;
+      if (a) {
+        this.ranOn.set(thread, a);
+        return a;
+      }
     }
     return this.d.defaultAgent();
   }
@@ -1804,6 +1811,9 @@ export class Threads {
    */
   private editsLand(thread: string): boolean {
     if (thread === TERMINAL_EDIT) return true;
+    // An agent whose threads always run in its auto mode lands its edits as auto does.
+    if (autoOnly(this.picked.get(thread) ?? this.ranOn.get(thread) ?? this.d.defaultAgent()))
+      return true;
     return editsLand(
       this.options.get(thread) ??
         this.d.knownOptions?.(this.picked.get(thread) ?? this.d.defaultAgent()),
@@ -1871,6 +1881,7 @@ export class Threads {
           agent: m.agent,
         });
         // The session now says which agent the thread is on.
+        this.ranOn.set(thread, m.agent);
         this.picked.delete(thread);
         return;
       case "text":

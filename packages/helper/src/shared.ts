@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { THINKING_TOOLS } from "../../desktop/src/agent/thinking-tools.ts";
-import { GROK_MIN, KIRO_MIN } from "../../desktop/src/shared/agents.ts";
+import { COPILOT_MIN, GROK_MIN, KIRO_MIN } from "../../desktop/src/shared/agents.ts";
 import { CODE_MS, DEFAULT_PORT, PROTOCOL_VERSION, SUBPROTOCOL, TOOLS } from "./protocol.ts";
 
 export const SYSTEM = `You are working in one thread of Anur's web map, as the person's own Claude Code, with all their tools and connectors. The person is thinking something through on one mind map, and you think it through with them, on the map, and do what they ask, as you would in Claude Code. A thread is one direction on one box: you don't see the other threads' chats, only the map.
@@ -34,6 +34,12 @@ export const AGENTS = [
   AGENT,
   { id: "kiro", name: "Kiro", install: "https://kiro.dev/cli/", min: KIRO_MIN },
   { id: "grok", name: "Grok", install: "https://x.ai/cli", min: GROK_MIN },
+  {
+    id: "copilot",
+    name: "Copilot",
+    install: "https://github.com/features/copilot/cli",
+    min: COPILOT_MIN,
+  },
 ];
 
 /** The map's tools a turn calls on most turns. */

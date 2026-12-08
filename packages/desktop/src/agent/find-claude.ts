@@ -107,3 +107,23 @@ export async function findGrok(pathEnv: string): Promise<string | null> {
 
 /** "grok 2.0.15 (f5c6f2a85b5a, public 1.0.106)" → "2.0.15". */
 export const grokVersion = claudeVersion;
+
+/** Where `copilot` (GitHub Copilot CLI) is, or null when it isn't installed. */
+export async function findCopilot(pathEnv: string): Promise<string | null> {
+  const forced = process.env.ANUR_COPILOT_CLI;
+  if (forced) return (await executable(forced)) ? forced : null;
+  const candidates = [
+    ...pathEnv
+      .split(path.delimiter)
+      .filter(Boolean)
+      .map((d) => path.join(d, "copilot")),
+    path.join(os.homedir(), ".local", "bin", "copilot"),
+    "/opt/homebrew/bin/copilot",
+    "/usr/local/bin/copilot",
+  ];
+  for (const c of candidates) if (await executable(c)) return c;
+  return null;
+}
+
+/** "GitHub Copilot CLI 1.0.122." → "1.0.122". */
+export const copilotVersion = claudeVersion;

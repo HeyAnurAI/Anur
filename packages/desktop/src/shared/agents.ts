@@ -8,7 +8,7 @@
  * its hooks, Gemini CLI for its hooks to run over ACP.
  */
 
-export const AGENT_IDS = ["claude-code", "kiro", "grok", "codex", "gemini-cli"] as const;
+export const AGENT_IDS = ["claude-code", "kiro", "grok", "copilot", "codex", "gemini-cli"] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
 export const DEFAULT_AGENT: AgentId = "claude-code";
@@ -24,7 +24,8 @@ export type Listed = "available" | "soon" | "hidden";
 export const AGENTS = {
   "claude-code": { name: "Claude Code", listed: "available", why: null },
   kiro: { name: "Kiro", listed: "available", why: null },
-  grok: { name: "Grok", listed: "available", why: null },
+  grok: { name: "Grok", listed: "available", why: null, autoOnly: true },
+  copilot: { name: "Copilot", listed: "available", why: null, autoOnly: true },
   codex: {
     name: "Codex",
     listed: "soon",
@@ -35,7 +36,19 @@ export const AGENTS = {
     listed: "hidden",
     why: "Not yet: its adapter has no hook before tool calls, so Anur can't keep other threads out.",
   },
-} as const satisfies Record<AgentId, { name: string; listed: Listed; why: string | null }>;
+} as const satisfies Record<
+  AgentId,
+  {
+    name: string;
+    listed: Listed;
+    why: string | null;
+    /**
+     * Its threads always run in its own auto mode, as the picker can't show its modes:
+     * its edits land as they're made, with Undo, as in Claude Code's auto (2026-12-08).
+     */
+    autoOnly?: boolean;
+  }
+>;
 
 /**
  * The agents that run threads in this release. Each must have Anur set up in
@@ -51,6 +64,13 @@ export const KIRO_MIN = "3.0.0";
 
 /** Grok Build's minimum: its per-session plugin hooks over ACP were spiked on 2.0.15 (2026-12-07). */
 export const GROK_MIN = "2.0.15";
+
+/** GitHub Copilot CLI's minimum: its hooks over ACP were spiked on 1.0.122 (2026-12-08). */
+export const COPILOT_MIN = "1.0.122";
+
+/** Whether an agent's threads always run in its auto mode. */
+export const autoOnly = (id: AgentId): boolean =>
+  (AGENTS[id] as { autoOnly?: boolean }).autoOnly === true;
 
 /** Whether Anur runs threads on this agent in this release. */
 export const runsThreads = (id: AgentId): id is ThreadAgent => AGENTS[id].listed === "available";

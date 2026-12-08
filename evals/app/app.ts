@@ -381,7 +381,13 @@ export class Session {
    * Start a thread on a section with files attached, as the composer's paperclip
    * sends it (a file picker can't be driven), then wait for the reply.
    */
-  async startWith(heading: string, message: string, files: string[] = []): Promise<string> {
+  async startWith(
+    heading: string,
+    message: string,
+    files: string[] = [],
+    /** The agent to run it on; the default agent when left out. */
+    agent?: string,
+  ): Promise<string> {
     const at = await this.sectionRef(heading);
     const r = await this.win.evaluate(
       (a) =>
@@ -398,6 +404,7 @@ export class Session {
         section: { index: at.index, path: at.path },
         message,
         files,
+        ...(agent ? { agent } : {}),
       },
     );
     if (r.kind !== "started" || !r.thread) throw new Error(`thread:start ${r.kind}`);

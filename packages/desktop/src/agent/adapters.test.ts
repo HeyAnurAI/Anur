@@ -134,7 +134,7 @@ describe("the Grok adapter", () => {
       copies: "/c/t1",
     };
     const meta = make("2.0.15").sessionMeta(guard, null, { system: "Be brief." });
-    expect(meta).toEqual({ pluginDirs: [`${config}.grok`], rules: "Be brief." });
+    expect(meta).toEqual({ pluginDirs: [`${config}.grok`], autoMode: true, rules: "Be brief." });
     const hooks = JSON.parse(
       await readFile(path.join(`${config}.grok`, "hooks", "hooks.json"), "utf8"),
     ) as { hooks: Record<string, [{ hooks: [{ args: string[]; failClosed?: boolean }] }]> };
