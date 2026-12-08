@@ -924,7 +924,7 @@ export function MapView({
   const [dropOn, setDropOn] = useState<string | null>(null);
   /**
    * The box the pointer just left, kept raised with its + showing for as long as
-   * the + lingers (app.css), so the way out to the + across the fold circle keeps it.
+   * the + lingers (styles/map.css), so the way out to the + across the fold circle keeps it.
    */
   const [lingering, setLingering] = useState<string | null>(null);
   const lingerTimer = useRef(0);

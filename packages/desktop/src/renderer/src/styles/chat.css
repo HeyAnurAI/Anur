@@ -1,0 +1,2581 @@
+/* The chat panel (Think): threads, messages, the composer, offers, steps, checks, past chats. */
+
+/* An attachment's ending, such as PNG or PDF, after its name, as Obsidian shows it. */
+.file-ext {
+  flex: none;
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--graphite);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+/* The Think panel (3.5): a section's text, its threads, and one thread's chat. */
+.think {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.think-section,
+.think-title {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* A box's name over its text: a step above the text, with room for its **bold** to show. */
+.think-section {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.think-section .md-bold {
+  font-weight: 650;
+}
+
+.think-section .md-italic {
+  font-style: italic;
+}
+
+.think-section .md-code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.think-section .md-strike {
+  text-decoration: line-through;
+}
+
+/* A thread's name: the panel's own text, two lines at most. */
+.think-title {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.think-text {
+  /* Room to type in from the start; its bottom edge drags to give more or less. */
+  flex: none;
+  min-height: 4.5em;
+  cursor: text;
+  overflow: auto;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--slate);
+  font-family: var(--font-doc);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Long text stops short and fades out at the bottom until it's opened or typed in. */
+.think-text.long {
+  max-height: 14em;
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+
+.think-text.open,
+.think-text:focus-within {
+  max-height: none;
+  mask-image: none;
+}
+
+/* The section's text and name are editable in place, with no field drawn around them. */
+.think-text .cm-editor {
+  cursor: text;
+}
+
+.think-section[contenteditable="plaintext-only"] {
+  outline: none;
+  cursor: text;
+}
+
+/* A long name shows two lines, then an ellipsis, until it's clicked to edit. */
+.think-section:not(:focus) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.think-text p,
+.think-message p {
+  margin: 0 0 8px;
+}
+
+.think-text p:last-child,
+.think-message p:last-child {
+  margin-bottom: 0;
+}
+
+.think-more,
+.think-back {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.think-subhead {
+  margin: 8px 0 0;
+  color: var(--graphite);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.think-threads {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.think-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.think-thread:hover {
+  background: var(--hover);
+}
+
+.think-thread-title {
+  font-family: var(--font-ui);
+  font-weight: 500;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.think-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.think-message {
+  max-width: 92%;
+  padding: 8px 12px;
+  border-radius: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.think-message.person {
+  align-self: flex-end;
+  background: var(--ink);
+  color: var(--sheet);
+  white-space: pre-wrap;
+}
+
+.think-message.agent {
+  align-self: flex-start;
+  background: var(--paper);
+  font-family: var(--font-doc);
+  font-size: 14px;
+}
+
+.think-message .md-bold,
+.think-text .md-bold {
+  font-weight: 600;
+}
+
+.think-message .md-italic,
+.think-text .md-italic {
+  font-style: italic;
+}
+
+.think-message .md-code,
+.think-text .md-code {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--hover);
+  font-family: ui-monospace, "SF Mono", monospace;
+  font-size: 0.85em;
+}
+
+.think-message .md-strike,
+.think-text .md-strike {
+  text-decoration: line-through;
+}
+
+.think-list {
+  margin: 0 0 8px;
+  padding-left: 18px;
+}
+
+.think-heading {
+  font-weight: 600;
+}
+
+.think-tool {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 2px 8px;
+  border-left: 2px solid var(--rule);
+  color: var(--graphite);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.think-tool.failed {
+  border-left-color: var(--amber);
+}
+
+.think-error,
+.think-banner {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--amber-wash);
+  color: var(--ink);
+}
+
+.think-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.think-banner p {
+  margin: 0;
+}
+
+.think-ask {
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+.think-ask p {
+  margin: 0 0 8px;
+}
+
+.think-ask-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.think-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.think-input {
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.think-input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.think-button {
+  align-self: flex-end;
+  padding: 6px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.think-button.primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.think-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.think-working {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--graphite);
+  font-size: 13.5px;
+}
+
+.think-working-mark {
+  display: inline-flex;
+  animation: think-working-pulse 1.6s ease-in-out infinite;
+}
+
+.think-working-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.think-working-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes think-working-pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .think-working-mark {
+    animation: none;
+  }
+}
+
+.think-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.think-option {
+  display: flex;
+  flex: 1 1 120px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.think-option select:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.think-agent-note {
+  margin: 0;
+  font-size: 12px;
+}
+
+.think-thread-where {
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.think-where {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent-wash);
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.think-signin {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+}
+
+.think-signin p {
+  margin: 0;
+}
+
+.think-signin-title {
+  font-weight: 600;
+}
+
+.think-signin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.think-signin-actions .think-button {
+  align-self: auto;
+}
+
+/*
+ * What a thread did to the docs (Used as it landed, Used all, Proposed, Made):
+ * plain text in the thread, like its replies. Amber is for what waits on the
+ * person; these are done, so they carry no bar and no wash (30.34).
+ */
+.think-changed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+/* Tables in Think and the map's hover text. */
+.think-table-wrap {
+  margin: 0 0 8px;
+  overflow-x: auto;
+}
+
+.think-table {
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.think-table th,
+.think-table td {
+  padding: 4px 8px;
+  border: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+  min-width: 80px;
+}
+
+.think-table th {
+  background: var(--hover);
+  font-weight: 600;
+}
+
+/* Options a thread offered: each a card, picked with Use this. */
+.think-offers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.think-offer {
+  padding: 10px 12px;
+  border: 1px dashed var(--slate);
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.think-offer.used {
+  border: 1px solid var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+
+.think-offer-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+/* A run action's title opens its Build, quietly: it reads as the title. */
+.think-action-run {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.think-action-run:hover {
+  color: var(--accent);
+}
+
+.think-offer-text {
+  max-height: 9em;
+  overflow: hidden;
+  color: var(--slate);
+  font-family: var(--font-doc);
+  font-size: 14px;
+  line-height: 1.5;
+  mask-image: linear-gradient(to bottom, #000 75%, transparent);
+}
+
+/* Opened by a click on the text, never by hover: hovering moved the buttons below it (30.30). */
+.think-offer-text.open,
+.think-offer.used .think-offer-text {
+  max-height: none;
+  mask-image: none;
+}
+
+.think-offer-text p {
+  margin: 0 0 6px;
+}
+
+.think-offer:not(.used) .think-offer-text {
+  cursor: pointer;
+}
+
+.think-offer-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.think-offer.explored {
+  border-color: var(--accent);
+}
+
+/* The links beside Use this sit on its middle, not at the top as elsewhere in Think. */
+.think-offer-actions .think-more {
+  align-self: center;
+}
+
+.think-offers-within {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* A proposed edit sits among the options, in the same card. */
+.think-offer.edit {
+  border-color: var(--amber);
+}
+
+.think-offer-actions {
+  flex-wrap: wrap;
+}
+
+.think-offer-actions button {
+  white-space: nowrap;
+}
+
+/*
+ * Agent, mode and model: on the send button's line, as in the Claude app.
+ * Each shows its current value as text; its menu lies over it, unseen.
+ */
+.think-composer-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.think-composer-foot > .think-button {
+  flex: none;
+  margin-left: auto;
+  padding-left: 12px;
+  padding-right: 12px;
+}
+
+.think-pickers {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  margin-left: -4px;
+}
+
+/* Send, as in the Claude app: a round arrow; its name is in its tooltip. */
+.think-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  border: none;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--sheet);
+  cursor: pointer;
+}
+
+.think-send:disabled {
+  background: var(--rule);
+  color: var(--graphite);
+  cursor: default;
+}
+
+/* One line, always: in a narrow panel the agent's name shortens with "…" first. */
+.think-pickers .think-option {
+  position: relative;
+  flex: 0 0 auto;
+  display: block;
+  min-width: 0;
+}
+
+.think-pickers .think-option:first-child {
+  flex: 0 1 auto;
+  min-width: 34px;
+}
+
+.think-pick {
+  display: block;
+  padding: 3px 13px 3px 4px;
+  border-radius: 5px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat right 3px center;
+  color: var(--slate);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.think-pickers .think-option:hover .think-pick {
+  background-color: var(--hover);
+  color: var(--ink);
+}
+
+.think-pickers .think-option select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.think-pickers .think-option select:disabled {
+  cursor: default;
+}
+
+.think-pickers .think-option:has(select:disabled) .think-pick {
+  opacity: 0.6;
+}
+
+/* The size meter (4.9): tokens used, and how full the context is. */
+.think-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: -4px;
+  font-size: 12px;
+}
+
+.think-meter-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.think-meter-bar {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--rule);
+  overflow: hidden;
+}
+
+.think-meter-bar i {
+  display: block;
+  height: 100%;
+  background: var(--slate);
+}
+
+.think-meter-bar i.full {
+  background: var(--amber);
+}
+
+.think-meter-note {
+  margin: 0;
+  color: var(--ink);
+}
+
+.think-meter-note .think-more {
+  display: inline;
+}
+
+/* Inputs a section's new threads receive (4.4): a quiet, folded list. */
+.think-inputs summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.think-inputs-note {
+  margin: 4px 0;
+  font-size: 12px;
+}
+
+.think-inputs ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.think-inputs li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.think-input-source {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--slate);
+  font-size: 11px;
+}
+
+.think-input-remove {
+  flex: none;
+  margin-left: auto;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--graphite);
+  cursor: pointer;
+}
+
+.think-input-remove:hover {
+  color: var(--red);
+}
+
+.skill-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 340px;
+  padding: 16px 18px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 10px 30px var(--shadow);
+  font: 13px/1.5 var(--font-ui);
+  color: var(--ink);
+}
+
+.skill-card p,
+.skill-card ul {
+  margin: 0;
+}
+
+.skill-card ul {
+  padding-left: 18px;
+}
+
+.skill-card code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--hover);
+  font-size: 12px;
+}
+
+.skill-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.skill-card-error {
+  color: var(--red);
+}
+
+.skill-card-actions .think-more {
+  align-self: center;
+}
+
+.think-title[contenteditable="plaintext-only"] {
+  outline: none;
+  cursor: text;
+  border-radius: 4px;
+}
+
+.think-title[contenteditable="plaintext-only"]:hover {
+  background: var(--hover);
+}
+
+/* Threads grouped by what they need (Needs you, Running, Done folded); other sections' folded. */
+.think-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.think-done summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.think-needs-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 6px 1px 0;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+/* Group 11: closing and deleting threads, and the orphaned list. */
+.think-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.think-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.think-more.danger,
+.think-button.danger {
+  color: var(--red);
+}
+
+.think-more:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A faint option opened in the panel: what it is, under its name (31.12). */
+.think-option-where {
+  margin: -4px 0 8px;
+  font-size: 13px;
+}
+
+/* A faint option opened in the panel: its why, under its name (31.12). */
+.think-option-why {
+  margin: 0 0 12px;
+  color: var(--graphite);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.think-closed-toggle {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.think-plan {
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.think-plan-head,
+.think-check-head {
+  margin: 0 0 6px;
+}
+
+.think-plan-text {
+  max-height: 320px;
+  overflow: auto;
+  margin-bottom: 8px;
+}
+
+.think-check {
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.think-check ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.think-claim {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.think-claim-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.think-claim-line .think-verdict {
+  flex: none;
+}
+
+.think-claim-note {
+  padding-left: 2px;
+  font-size: 12.5px;
+}
+
+.think-check-fine {
+  margin-top: 8px;
+}
+
+.think-check-fine > summary {
+  cursor: pointer;
+}
+
+.think-check-fine ul {
+  margin-top: 8px;
+}
+
+.think-check-fix {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.think-verdict {
+  justify-self: start;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.think-claim.holds .think-verdict {
+  background: var(--green-wash, var(--accent-wash));
+  color: var(--green);
+}
+
+.think-claim.wrong .think-verdict {
+  background: var(--red-wash);
+  color: var(--red);
+}
+
+.think-claim.unsupported .think-verdict,
+.think-claim.missing .think-verdict {
+  background: var(--amber-wash);
+  color: var(--amber);
+}
+
+/* A problem settled since the check: its fix landed, or its line was fixed by hand (31.9). */
+.think-claim.fixed .think-verdict {
+  background: var(--green-wash, var(--accent-wash));
+  color: var(--green);
+}
+
+.think-claim.fixed .think-claim-line > span:last-child {
+  color: var(--graphite);
+  text-decoration: line-through;
+}
+
+.think-source {
+  font-style: normal;
+  text-decoration: underline dotted;
+  cursor: help;
+}
+
+.think-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.thread-tag {
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* A run of tool calls, folded into one line (as in Claude's apps). */
+.think-steps {
+  align-self: stretch;
+  min-width: 0;
+}
+
+.think-steps > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 8px;
+  border-left: 2px solid var(--rule);
+  color: var(--graphite);
+  font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.think-steps > summary::-webkit-details-marker {
+  display: none;
+}
+
+.think-steps > summary::before {
+  content: "▸";
+  flex: none;
+  font-size: 10px;
+}
+
+.think-steps[open] > summary::before {
+  content: "▾";
+}
+
+.think-steps > summary:hover {
+  color: var(--ink);
+}
+
+.think-steps-count {
+  flex: none;
+  font-weight: 600;
+}
+
+.think-steps-last {
+  min-width: 0;
+  opacity: 0.85;
+}
+
+.think-steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 2px 10px;
+}
+
+/* A section's links (8.3): where they go, and what links here. */
+.think-links ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.think-links .think-link {
+  text-align: left;
+  text-decoration: none;
+}
+
+.think-links .think-link:hover {
+  text-decoration: underline;
+}
+
+.think-link-broken {
+  color: var(--graphite);
+  opacity: 0.7;
+}
+
+.think-changed.compact {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.think-earlier {
+  align-self: flex-start;
+  font-size: 11px;
+}
+
+/* Says when agents' edits apply as they land, above the reply box. */
+.think-state {
+  margin: 0;
+  font-size: 11px;
+  color: var(--graphite);
+}
+
+/* Quotes and Obsidian callouts in Think and the map's hover, drawn as on the page. */
+.md-quote {
+  margin: 4px 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--rule);
+  color: var(--graphite);
+}
+
+.md-callout {
+  margin: 4px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent-wash);
+}
+
+.md-callout-title {
+  margin-bottom: 2px;
+  color: var(--ink);
+}
+
+.md-callout-type {
+  margin-right: 8px;
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.md-callout.green {
+  border-left-color: var(--green);
+  background: var(--green-wash, var(--accent-wash));
+}
+
+.md-callout.green .md-callout-type {
+  color: var(--green);
+}
+
+.md-callout.amber {
+  border-left-color: var(--amber);
+  background: var(--amber-wash);
+}
+
+.md-callout.amber .md-callout-type {
+  color: var(--amber);
+}
+
+.md-callout.red {
+  border-left-color: var(--red);
+  background: var(--red-wash);
+}
+
+.md-callout.red .md-callout-type {
+  color: var(--red);
+}
+
+.md-callout.grey {
+  border-left-color: var(--slate);
+  background: var(--hover);
+}
+
+.md-callout.grey .md-callout-type {
+  color: var(--graphite);
+}
+
+.md-callout p:last-child,
+.md-quote p:last-child {
+  margin-bottom: 0;
+}
+
+/* How full a thread's context is (as in Claude's apps): a ring by the pickers. */
+.think-ring {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  cursor: default;
+}
+
+.think-ring-track {
+  fill: none;
+  stroke: var(--rule);
+  stroke-width: 2.5;
+}
+
+.think-ring-fill {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+/* Branch from a reply (10.5): a small link under it, shown on hover. */
+.think-message-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.think-message-wrap.person {
+  align-items: flex-end;
+}
+
+.think-branch {
+  align-self: flex-start;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--slate);
+  font: 12px var(--font-ui);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.think-message-wrap:hover .think-branch,
+.think-branch:focus-visible {
+  opacity: 1;
+}
+
+.think-branch:hover {
+  color: var(--accent);
+}
+
+.think.think-drop {
+  outline: 2px dashed var(--accent);
+  outline-offset: -6px;
+  border-radius: 10px;
+}
+
+/* Attachments in the composer (10.4): chips above the text, a paperclip by the pickers. */
+.think-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.think-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 12.5px var(--font-ui);
+}
+
+.think-chip button {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--slate);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.think-attach {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-right: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.think-attach:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* An attachment as sent, above the person's message in the chat. */
+.think-sent-attachment {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: 3px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--slate);
+  font: 12.5px var(--font-ui);
+}
+
+/* Findings (16.1): what a thread established, kept or dropped by a person. */
+.think-finding {
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--green);
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.think-finding.proposed {
+  border-left-color: var(--accent);
+}
+
+.think-finding.dropped {
+  opacity: 0.6;
+  border-left-color: var(--rule);
+}
+
+.think-finding-label {
+  margin-right: 6px;
+  color: var(--graphite);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.think-finding.proposed .think-finding-label {
+  margin-bottom: 2px;
+  color: var(--accent);
+}
+
+.think-finding-edit {
+  width: 100%;
+  margin: 4px 0;
+}
+
+.think-kept {
+  color: var(--green);
+}
+
+/* ── Think as a chat (mockup: Think chat) ─────────────────────────────── */
+
+/* One header line: back, the thread's name, its section. */
+.think-head {
+  display: flex;
+  flex-wrap: wrap;
+  /* The title, section and actions share a baseline; the way back sits above. */
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+/* The way back, on its own line above the title, like a breadcrumb: a long box name
+   cuts off there instead of squeezing the title into a narrow column. */
+.think-head .think-back {
+  display: flex;
+  /* The 6px outdent is added back, or the title fits beside it at no width. */
+  flex: none;
+  width: calc(100% + 6px);
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+  margin-left: -6px;
+  padding: 0 6px 2px;
+  border-radius: 6px;
+  color: var(--slate);
+  font-size: 18px;
+  line-height: 1.4;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.think-head .think-back-to {
+  min-width: 0;
+  margin-left: 4px;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.think-head .think-head-main {
+  flex: 1;
+}
+
+.think-head .think-back:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.think-head-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.think-head .think-title {
+  margin: 0;
+  font-size: 15px;
+}
+
+.think-head .think-where {
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+}
+
+/* Close and Delete as icons (×, a bin), each with its name on hover. */
+.think-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.think-icon:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.think-icon.danger:hover:not(:disabled) {
+  color: var(--red);
+}
+
+.think-icon:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.think-head .think-back,
+.think-head .think-more,
+.think-head .think-where {
+  align-self: auto;
+}
+
+/* Close and Delete at the far right, apart from the section's name. */
+.think-head .think-top-actions {
+  flex: none;
+  /* Centred on the title's first line, with the back arrow and the rail's mark. */
+  align-self: flex-start;
+  margin-left: auto;
+  padding-left: 8px;
+}
+
+/* Both sides read as chat: a light bubble for the person, plain sans text for the reply. */
+.think-message.person {
+  align-self: flex-end;
+  max-width: 86%;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--accent-wash);
+  color: var(--ink);
+}
+
+.think-reply {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+}
+
+.think-message.agent {
+  max-width: 100%;
+  padding: 0;
+  background: none;
+  /* Replies read in the page's font, as Claude's do in its own. */
+  font-family: var(--font-doc);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.think-message.agent p,
+.think-message.agent ul,
+.think-message.agent ol {
+  margin: 0 0 10px;
+}
+
+.think-message.agent li {
+  margin-bottom: 4px;
+}
+
+.think-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+.agent-mark {
+  flex: none;
+}
+
+.agent-mark-letter {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--rule);
+  color: var(--ink);
+  font: 600 10px var(--font-ui);
+}
+
+/* Copy, Branch from here, Use in doc: under a reply, on hover. */
+.think-reply-actions {
+  display: flex;
+  gap: 2px;
+  margin-top: 2px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.think-reply:hover .think-reply-actions,
+.think-reply-actions:focus-within {
+  opacity: 1;
+}
+
+.think-reply-actions button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.think-reply-actions button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* A step in words: ✓ done, ● going, × failed. */
+.think-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--slate);
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.think-step-mark {
+  color: var(--accent);
+}
+
+.think-step.completed .think-step-mark {
+  color: var(--green);
+}
+
+.think-step.failed .think-step-mark {
+  color: var(--red);
+}
+
+/* Files as cards: their type and name. */
+.file-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 5px 8px 5px 5px;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: var(--sheet);
+}
+
+.file-card-type {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--accent-wash);
+  color: var(--accent);
+  font: 600 9px var(--font-ui);
+}
+
+.file-card-name {
+  min-width: 0;
+  max-width: 220px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 12.5px var(--font-ui);
+  text-align: left;
+}
+
+button.file-card-name {
+  cursor: pointer;
+}
+
+button.file-card-name:hover {
+  text-decoration: underline;
+}
+
+.file-card-x {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--graphite);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+/* An attached image is its picture: the card's border around it, Remove on its corner. */
+.file-card-picture {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+}
+
+.file-card-picture > button:not(.file-card-x) {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.file-card-picture img {
+  display: block;
+  height: 64px;
+  min-width: 48px;
+  max-width: 160px;
+  object-fit: cover;
+}
+
+.file-card-picture .file-card-x {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: var(--sheet);
+  line-height: 1;
+}
+
+.think-sent-attachment {
+  align-self: flex-end;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.think-attachments li {
+  display: contents;
+}
+
+/* The thread list: name, when, the last line; counts on hover; branches indented. */
+.think-thread-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.think-thread-title {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.think-thread-when {
+  flex: none;
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+.think-thread-last {
+  overflow: hidden;
+  color: var(--slate);
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.think-thread-meta {
+  display: none;
+  color: var(--graphite);
+  font-size: 11.5px;
+}
+
+.think-thread:hover .think-thread-meta {
+  display: block;
+}
+
+.think-thread.branch {
+  position: relative;
+  width: calc(100% - 18px);
+  margin-left: 18px;
+}
+
+.think-thread.branch::before {
+  content: "↳";
+  position: absolute;
+  left: -16px;
+  top: 8px;
+  color: var(--pencil);
+}
+
+.think-running-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+}
+
+/* The composer as one box that grows: no handle; send turns blue once there's text. */
+.think-composer {
+  gap: 4px;
+  padding: 8px 8px 6px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--sheet);
+}
+
+.think-composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+
+.think-composer .think-input {
+  min-height: 24px;
+  max-height: 220px;
+  padding: 2px 0 4px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  outline: none;
+  resize: none;
+}
+
+.think-send {
+  background: var(--rule);
+}
+
+.think-send.ready {
+  background: var(--accent);
+}
+
+/* Stop, while a reply runs: a square, as in Claude's apps. */
+.think-send.think-stop {
+  background: transparent;
+  color: var(--ink2);
+}
+
+.think-send.think-stop:hover {
+  background: var(--paper);
+}
+
+/* Steps as one quiet line, like a single step. */
+.think-steps summary {
+  color: var(--slate);
+  font-size: 12.5px;
+}
+
+/* Room for the pickers beside the paperclip. */
+.think-composer .think-pickers {
+  gap: 0;
+  min-width: 0;
+}
+
+/* Who wrote it, on others' threads and messages only. */
+.think-by {
+  margin: 0 4px 2px;
+  color: var(--graphite);
+  font-size: 11px;
+}
+
+.think-started-by {
+  margin-left: 6px;
+}
+
+.think-thread-by {
+  color: var(--ink);
+}
+
+/* A finished turn's reply leads; the cards it made follow under this. */
+.think-from-answer {
+  margin: 10px 0 -2px;
+  font-size: 12px;
+}
+
+/* Decisions: a person's call, in their words. Settled, one quiet line with Undo. */
+.think-decided {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 4px 0;
+  color: var(--ink2);
+  font-size: 12.5px;
+}
+
+/* The decision shares the first line with its mark; the picker wraps below. */
+.think-decided > span:not(.think-decided-mark) {
+  flex: 1;
+  min-width: 0;
+}
+
+.think-decided.undone {
+  color: var(--graphite);
+  text-decoration: line-through;
+}
+
+.think-decided-mark {
+  color: var(--green);
+}
+
+.think-decided .think-more {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.think-decided-quote {
+  margin: 2px 0 4px;
+  color: var(--graphite);
+  font-style: italic;
+}
+
+.think-decided-tag {
+  margin-right: 6px;
+  color: var(--green);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+/* The doc's threads are still being read (an offloaded iCloud file can take a while). */
+.think-loading {
+  color: var(--graphite);
+}
+
+/* A decision that no longer carries until someone keeps it (18.2). */
+.think-lapsed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  width: 100%;
+  font-size: 12px;
+}
+
+.think-lapsed-why {
+  color: var(--amber);
+}
+
+/* Two decisions that disagree, side by side in Think (18.4, 29.9). */
+.think-disagree {
+  border: 1.5px solid var(--amber);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 8px 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.think-disagree-tag {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--amber);
+  background: var(--amber-wash);
+  border-radius: 9px;
+  padding: 1px 8px;
+}
+
+.think-disagree-side {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+  font-size: 12.5px;
+}
+
+.think-disagree-words {
+  font-family: var(--font-doc);
+  font-size: 14px;
+}
+
+.think-disagree-note {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* An option picked on the map, marked in its thread for a moment. */
+.think-offer.flash,
+.think-proposed-action.flash {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  transition: outline-color 0.4s;
+}
+
+/* A proposed action in a thread: a card with ▶ Run. */
+.think-proposed-action {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--rule);
+  border-left: 4px solid var(--slate);
+  border-radius: 8px;
+}
+
+.think-action-tag {
+  margin-right: 6px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--hover);
+  color: var(--graphite);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+/*
+ * Mock 11 in the thread panel: the same three looks as the map.
+ * A choice (an option or a proposed edit) is a dashed blue card until it's in the doc.
+ */
+.think-offer {
+  border: 1.5px dashed var(--accent);
+  border-radius: 12px;
+  background: var(--accent-wash);
+}
+
+.think-offer.used {
+  border-style: solid;
+  background: var(--sheet);
+}
+
+.think-offer.explored {
+  border-style: solid;
+}
+
+/* A proposed action: a pill-like card, its state as an icon. */
+.think-proposed-action {
+  border: none;
+  border-radius: 14px;
+  background: var(--hover);
+}
+
+/* An action thread's state in a thread list: an icon, the word on hover. */
+.thread-state {
+  display: inline-block;
+  width: 14px;
+  margin-right: 6px;
+  color: var(--graphite);
+  font-weight: 700;
+  text-align: center;
+}
+
+.thread-state.running {
+  color: var(--accent);
+}
+
+.thread-state.needs {
+  color: var(--amber);
+}
+
+.thread-state.failed {
+  color: var(--red);
+}
+
+.think-branch-path {
+  padding-left: 0;
+  background: transparent;
+  color: var(--graphite);
+}
+
+/* What a new thread is about: a chip above the box, and its menu (Mock: Think scope). */
+.think-composer:has(.think-scope-pick) {
+  position: relative;
+}
+
+.think-scope-row {
+  display: flex;
+  margin: 0 0 4px;
+}
+
+.think-scope-pick {
+  min-width: 0;
+}
+
+.think-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent-wash);
+  color: var(--accent);
+  font: 500 12.5px/1.5 var(--font-ui);
+  cursor: pointer;
+}
+
+.think-scope-chip.open,
+.think-scope-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.think-scope-chip:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Under the chip, as wide as the box, so it never runs off a narrow panel. */
+.think-scope-menu {
+  position: absolute;
+  top: 36px;
+  right: 8px;
+  left: 8px;
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 10px 28px var(--shadow);
+}
+
+.think-scope-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: 13.5px/1.4 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.think-scope-item:hover:not(:disabled),
+.think-scope-item.on {
+  background: var(--hover);
+}
+
+.think-scope-item.on {
+  font-weight: 600;
+}
+
+.think-scope-item:disabled {
+  color: var(--pencil);
+  cursor: default;
+}
+
+.think-scope-detail {
+  min-width: 0;
+  color: var(--graphite);
+  font-weight: 400;
+}
+
+/* Every thread in the folder, newest first, under the section's own. */
+/* Recent sits one even gap below whatever is above it. */
+.think-recent {
+  margin-top: 4px;
+}
+
+.think-recent > .think-subhead {
+  margin-top: 0;
+}
+
+.think-recent-where {
+  color: var(--accent);
+}
+
+/* Messages sent while the agent works: dashed, above the box, edit or remove on hover. */
+.think-queue {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.think-queued {
+  position: relative;
+  max-width: 85%;
+  padding: 7px 12px;
+  border: 1.5px dashed var(--rule);
+  border-radius: 12px;
+  color: var(--ink2);
+  font: 14px/1.45 var(--font-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.think-queued:hover,
+.think-queued:focus-within {
+  border-color: var(--graphite);
+}
+
+.think-queued-files {
+  display: block;
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+.think-queued-actions {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  display: flex;
+  gap: 2px;
+  padding-right: 4px;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 0.12s;
+}
+
+.think-queued:hover .think-queued-actions,
+.think-queued-actions:focus-within {
+  opacity: 1;
+}
+
+.think-queued-actions button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.think-queued-actions button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* Under my message, on hover: when, and Copy (as in Claude chat). */
+.think-mine-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 2px;
+  color: var(--graphite);
+  font: 12px var(--font-ui);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.think-message-wrap.person:hover .think-mine-actions,
+.think-mine-actions:focus-within {
+  opacity: 1;
+}
+
+.think-mine-actions button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.think-mine-actions button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* A section's view reads as a chat: what's here above, Build, Check and the box at the foot. */
+.think-home {
+  min-height: 100%;
+}
+
+/* A thread's reply box stays at the panel's foot as the thread scrolls under it, as the list's does. */
+.think-reply-foot {
+  position: sticky;
+  z-index: var(--z-raised);
+  bottom: -16px;
+  margin: auto -16px -16px;
+  padding: 8px 16px 16px;
+  background: var(--sheet);
+}
+
+.think-foot {
+  position: sticky;
+  bottom: -16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: auto -16px -16px;
+  padding: 8px 16px 16px;
+  background: var(--sheet);
+}
+
+.think-about {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.think-about:empty {
+  display: none;
+}
+
+/* The panel's three folded rows read alike, and so do their lists. */
+.think-about summary.think-subhead {
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.think-linked-from ul {
+  font-size: 12px;
+}
+
+/* Decided here: the decision, with Undo at the end of its first line. */
+.think-follows li {
+  align-items: baseline;
+}
+
+.think-follows-undo {
+  flex: none;
+  margin-left: auto;
+}
+
+.notes-name {
+  overflow: hidden;
+  max-width: 220px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-detail {
+  color: var(--slate);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.notes-reading {
+  padding-right: 8px;
+}
+
+.notes-bar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--blue);
+  transition: width 0.2s ease;
+}
+
+.notes-bar.busy {
+  width: 30%;
+  animation: notes-busy 1.1s ease-in-out infinite;
+}
+
+@keyframes notes-busy {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notes-bar.busy {
+    width: 100%;
+    opacity: 0.4;
+    animation: none;
+  }
+}
+
+/* No agent switched on: where the chat box would be, the way to turn one on. */
+.think-no-agent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+}
+
+.think-no-agent p {
+  margin: 0;
+  color: var(--graphite);
+  font-size: 13px;
+}
+
+/* The agent's mark in the picker: the size of its name's letters, on its line, a small gap after. */
+.think-pick .agent-mark {
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+/* The agent picker sizes to its mark and name, so "Claude" is never cut. */
+.think-pickers .think-option:has(select[aria-label="Agent"]) {
+  flex: none;
+}
+
+/* A part the person skipped: one quiet line in its set, with Undo. */
+.think-offer-skipped {
+  margin: 6px 0;
+  font-size: 13px;
+}
+
+/*
+ * An option in a thread, closed (30.44): one line, its name and then Use and
+ * Explore this. Its name opens its text; the map's box and hover card show it too.
+ */
+.think-offer.compact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 8px 14px;
+}
+
+.think-offer.compact .think-offer-head {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+/* "In the doc" or "Explored" beside a name stays on one line; the name gives way. */
+.think-offer.compact .think-offer-head > .quiet {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* A long name ends in …; it opens in full on a click. */
+.think-offer.compact .think-offer-name {
+  overflow: hidden;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.think-offer.compact .think-offer-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  margin: 0;
+}
+
+/* A part's Skip: an × in the row's corner, on the row the pointer is over or by keyboard; it takes no room. */
+.think-offer:has(.think-skip) {
+  position: relative;
+}
+
+.think-skip {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  width: 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--graphite);
+  font: 14px/16px var(--font-ui);
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.think-offer:hover .think-skip,
+.think-skip:focus-visible {
+  visibility: visible;
+}
+
+.think-skip:hover {
+  color: var(--ink);
+}
+
+.think-offer-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.think-offer-name:hover {
+  text-decoration: underline;
+}
+
+/* A fenced code block in an answer: each line as written, in a monospace face. */
+.md-codeblock {
+  overflow-x: auto;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--hover);
+  font-family: ui-monospace, "SF Mono", monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: pre;
+}
+
+.think-finding-undo {
+  float: right;
+  margin-left: 8px;
+}
+
+/* Bring in a past chat (R-D35BYR): the palette's look, with a heading row and a foot. */
+.past-chats-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.past-chats-seg {
+  display: flex;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+
+.past-chats-seg button {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--graphite);
+  font: 12px var(--font-ui);
+  cursor: pointer;
+}
+
+.past-chats-seg button[aria-pressed="true"] {
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 1px 2px var(--shadow);
+}
+
+.past-chat-agent {
+  flex: none;
+  width: 92px;
+  color: var(--graphite);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.past-chat-agent::before {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  content: "";
+}
+
+.past-chat-agent.claude-code::before {
+  background: #d97757;
+}
+
+.past-chat-agent.kiro::before {
+  background: #7b61ff;
+}
+
+.past-chat > .truncate:not(.quiet) {
+  flex: 1;
+  color: var(--ink);
+  text-align: left;
+}
+
+.past-chats-paste {
+  display: block;
+  width: calc(100% - 36px);
+  height: 220px;
+  margin: 14px 18px 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: 13px/1.5 var(--font-ui);
+  resize: none;
+  outline: none;
+}
+
+.past-chats-hint,
+.past-chats-empty p {
+  margin: 0 18px;
+  font-size: 12px;
+}
+
+.past-chats-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px 0 4px 18px;
+}
+
+.past-chats-empty p {
+  margin: 0;
+}
+
+.past-chats-error {
+  margin: 8px 18px 0;
+  color: var(--red, #c0392b);
+  font-size: 12px;
+}
+
+.past-chats-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--rule);
+}
+
+.past-chat > .past-chat-folder {
+  flex-shrink: 1;
+  max-width: 34%;
+}
+
+.past-chat > .past-chat-day {
+  flex-shrink: 0;
+  min-width: 64px;
+  text-align: right;
+}
+
+/* An option dropped on the map, in its chat's one line (31.1). */
+.think-offer-name-inline.dropped {
+  text-decoration: line-through;
+}
