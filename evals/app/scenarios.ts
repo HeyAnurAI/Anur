@@ -55,6 +55,31 @@ const section = (doc: string, name: string) =>
 
 export const SCENARIOS: readonly Scenario[] = [
   {
+    name: "no-unasked-cards",
+    about: "An open question gets a reply and no options; settling a point offers that one point",
+    async run(s, check) {
+      await s.select("Risks");
+      await s.ask("What is the biggest risk to the March launch?");
+      await s.shot("question");
+      const asked = await s.optionRows();
+      check(
+        "question-no-cards",
+        asked.length === 0,
+        "An open question gets its answer in the reply, with no options",
+        asked.map((r) => r.text),
+      );
+      await s.ask("Let's go with bank linking slipping as the main risk.");
+      await s.shot("settled");
+      const settled = await s.optionRows();
+      check(
+        "settled-one-card",
+        settled.length === 1,
+        "Settling a point offers that one point as one option",
+        settled.map((r) => r.text),
+      );
+    },
+  },
+  {
     name: "gestures",
     about:
       "One meaning per gesture (Design - Smart Map): / and right-click list the same commands, a task's without Deeper; ⌘-click opens a box in the panel; the right button never moves the map (found 2026-12-03)",

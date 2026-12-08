@@ -28,17 +28,15 @@ export const OfferedOption = z.object({
   why: z.string().max(WHY_MAX).describe("One short line, under eight words, on what sets it apart"),
 });
 export type OfferedOption = z.infer<typeof OfferedOption>;
-export const OfferedOptions = z.array(OfferedOption).min(2).max(OPTIONS_MAX);
+export const OfferedOptions = z.array(OfferedOption).min(1).max(OPTIONS_MAX);
 
 /**
  * The options as an agent sent them, read leniently: the ones with text, trimmed
- * to the limits above, up to OPTIONS_MAX. Fewer than two is an error.
+ * to the limits above, up to OPTIONS_MAX. None is an error.
  */
 export function readOptions(raw: unknown): OfferedOption[] | { error: string } {
   const options = optionsSoFar(raw);
-  return options.length < 2
-    ? { error: "Offer at least two options, each with its text." }
-    : options;
+  return options.length < 1 ? { error: "Offer at least one option, with its text." } : options;
 }
 
 /** As readOptions, without the least: the options of a call still being written. */
