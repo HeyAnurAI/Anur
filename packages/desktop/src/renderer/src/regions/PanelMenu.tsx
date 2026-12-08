@@ -30,13 +30,18 @@ export function PanelMenu({
   const host = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!open) return;
+    // A list a row opened beside the menu is drawn on the page, outside this host: its
+    // items are the menu's too, after the menu's own.
+    const BESIDE = "[data-panel-menu-beside]";
     const items = () => [
       ...(host.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? []),
+      ...document.querySelectorAll<HTMLElement>(`${BESIDE} [role^="menuitem"]:not(:disabled)`),
     ];
     // The one picked first, as a menu on the Mac opens on it.
     (items().find((i) => i.getAttribute("aria-checked") === "true") ?? items()[0])?.focus();
     const away = (e: PointerEvent) => {
-      if (!host.current?.contains(e.target as Node)) setOpen(false);
+      const at = e.target as Element | null;
+      if (!host.current?.contains(at) && !at?.closest(BESIDE)) setOpen(false);
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {

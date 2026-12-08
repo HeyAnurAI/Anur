@@ -1,5 +1,5 @@
 import { DRAFTED, draftCall, draftWrite } from "./draft-write.ts";
-import { latestModels } from "./latest-models.ts";
+import { latestModels, modelName, newestOfIds } from "./latest-models.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { Readable, Writable } from "node:stream";
@@ -115,6 +115,8 @@ export class AgentHost {
   private readonly probeWaits = new Map<string, (raw: unknown) => void>();
   /** Choices said of a session no thread holds yet, as of a probe's before its answer. */
   private readonly unclaimed = new Map<string, unknown>();
+  /** Each session's choices as it last said them itself: newer than what opening it answered. */
+  private readonly said = new Map<string, unknown>();
   /** Spare sessions still opening. */
   private readonly warming = new Set<string>();
   /** Each session's hook log, to match its tool calls against. */
@@ -551,8 +553,10 @@ export class AgentHost {
     this.hookLogs.set(sessionId, spec.hookLog);
     // Kiro connects MCP servers after the session opens: Anur's tools must be there first.
     if (later && spec.mcp) await this.mcpReady(sessionId, "anur");
-    let current = optionsOf(options);
-    let raw = options;
+    // Kiro opens with a lone "Auto" and lists its models a moment later, often while its
+    // MCP servers were still connecting above: that list is the newer word, not the "Auto".
+    let raw = newestChoices(options, this.said.get(sessionId));
+    let current = optionsOf(raw);
     for (const [id, value] of this.chosen.get(spec.thread) ?? []) {
       // Only a choice this agent offers: a chat moved from Claude Code to Kiro keeps none of Claude's.
       if (!offers(raw, id, value)) continue;
@@ -828,6 +832,9 @@ export class AgentHost {
   private onUpdate(agent: AgentId, params: acp.SessionNotification): void {
     const u = params.update;
     if (u.sessionUpdate === "config_option_update") {
+      this.said.set(params.sessionId, u.configOptions);
+      // A few at most: only a session still being opened reads its own back.
+      for (const old of [...this.said.keys()].slice(0, -16)) this.said.delete(old);
       const wait = this.probeWaits.get(params.sessionId);
       if (wait) wait(u.configOptions);
       else if (![...this.sessions.values()].some((l) => l.id === params.sessionId)) {
@@ -1013,7 +1020,10 @@ const sessionGone = (e: unknown) =>
 function agentsOwnMode(c: Record<string, unknown>): boolean {
   if (typeof c.value !== "string" || c.value.startsWith(".")) return false;
   const source = (c._meta as { kiro?: { source?: unknown } } | undefined)?.kiro?.source;
-  return source === undefined || source === "bundled";
+  if (source !== undefined && source !== "bundled") return false;
+  // One Kiro ships without a name of its own ("semantic_reviewer") is its inner
+  // working, run by its other modes: not one a person picks.
+  return source === undefined || c.name !== c.value;
 }
 
 /** A model menu of one choice at most: the agent hasn't listed its models yet. */
@@ -1021,6 +1031,16 @@ export function provisional(raw: unknown): boolean {
   if (!Array.isArray(raw)) return false;
   const model = (raw as Record<string, unknown>[]).find((o) => o.category === "model");
   return !!model && (!Array.isArray(model.options) || model.options.length <= 1);
+}
+
+/**
+ * A session's choices as it opens: what it has said itself since then is newer than
+ * what opening it answered, so it wins; but a list of models is never given up for a
+ * lone one.
+ */
+export function newestChoices(opened: unknown, said: unknown): unknown {
+  if (said === undefined) return opened;
+  return provisional(said) && !provisional(opened) ? opened : said;
 }
 
 /**
@@ -1037,10 +1057,14 @@ export function offers(raw: unknown, id: string, value: string): boolean {
 export function optionsOf(raw: unknown): SessionOption[] {
   if (!Array.isArray(raw)) return [];
   return (raw as Record<string, unknown>[]).flatMap((o) => {
-    // Its mode, model and effort (ACP's thought_level), where the agent offers them.
+    // Its mode, model, effort (ACP's thought_level) and speed (Claude's Fast mode, an
+    // off/on select), where the agent offers them.
     if (
       o.type !== "select" ||
-      (o.category !== "mode" && o.category !== "model" && o.category !== "thought_level")
+      (o.category !== "mode" &&
+        o.category !== "model" &&
+        o.category !== "thought_level" &&
+        o.category !== "speed")
     )
       return [];
     const choices = Array.isArray(o.options)
@@ -1069,8 +1093,15 @@ export function optionsOf(raw: unknown): SessionOption[] {
             id: o.id,
             name: typeof o.name === "string" ? o.name : o.id,
             current: o.currentValue,
-            // Only the newest model of each family; the current one always stays.
-            choices: o.category === "model" ? latestModels(choices, o.currentValue) : choices,
+            // Only the newest model of each family; the current one always stays. Then a
+            // model named only by its id (Kiro's) reads as a name.
+            choices:
+              o.category === "model"
+                ? newestOfIds(latestModels(choices, o.currentValue), o.currentValue).map((c) => ({
+                    ...c,
+                    name: modelName(c.value, c.name),
+                  }))
+                : choices,
           },
         ]
       : [];
