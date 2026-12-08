@@ -76,7 +76,7 @@ export function selfTest(
           session_id: "check",
           tool_name: name,
           tool_input: file_path === undefined ? rest : { ...rest, [key]: file_path },
-          tool_use_id: `check-${tool_name}\nfc_check`,
+          tool_use_id: `check-${tool_name}`,
           cwd: folder,
         };
       }

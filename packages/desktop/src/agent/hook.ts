@@ -97,12 +97,7 @@ function main(): void {
   const input: HookInput = kiro
     ? { ...raw, ...asClaudeCall(call) }
     : grok
-      ? {
-          ...raw,
-          ...grokAsClaude(call),
-          // Grok's id is the ACP call's, then its own on a second line.
-          ...(raw.tool_use_id ? { tool_use_id: raw.tool_use_id.split("\n")[0] ?? "" } : {}),
-        }
+      ? { ...raw, ...grokAsClaude(call) }
       : raw;
   const log = (entry: Record<string, unknown>) => {
     appendFileSync(

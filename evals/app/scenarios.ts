@@ -658,7 +658,7 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     name: "grok",
     about:
-      "A thread on Grok: its edit of the doc lands as a preview, never on disk; its grep from the folder is sent to rg; no turn is stopped by the thread check (2026-12-07)",
+      "A thread on Grok: its edit of the doc goes through its working copy and lands through Anur, with Undo; its grep from the folder is sent to rg; no turn is stopped by the thread check (2026-12-07)",
     async run(s, check) {
       const set = (await s.win.evaluate(() =>
         (
@@ -667,7 +667,6 @@ export const SCENARIOS: readonly Scenario[] = [
       )) as { agents: { id: string; on: boolean; ready: boolean }[]; error: string | null };
       const row = set.agents.find((a) => a.id === "grok");
       check("grok-on", row?.on === true && row.ready, "Grok switches on in Settings → Agents", set);
-      const before = await readFile(path.join(s.space, s.doc), "utf8");
       const edit = await s.startWith(
         "Risks",
         'Add one risk under Risks in the plan: "Grok was here." Edit the file yourself with your edit tool.',
@@ -676,10 +675,10 @@ export const SCENARIOS: readonly Scenario[] = [
       const t = (await s.threads()).find((x) => x.id === edit);
       const kinds = (t?.items ?? []).map((i) => i.kind);
       check(
-        "edit-previewed",
-        after === before && JSON.stringify(t).includes("Grok was here"),
-        "Grok's edit becomes the thread's preview; the doc on disk is unchanged",
-        { kinds, reply: (await s.replyOf(edit)).text.slice(0, 300) },
+        "edit-landed",
+        kinds.includes("auto-used") && after.includes("Grok was here"),
+        "Grok's edit goes through its working copy and lands through Anur, with Undo",
+        { kinds, tools: (await s.replyOf(edit)).tools },
       );
       const search = await s.startWith(
         "Audience",
