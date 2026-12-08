@@ -1329,12 +1329,12 @@ export const ipcContract = {
       })
       .nullable(),
   },
-  /** Whether to show the first-run tour: not yet seen on this Mac. */
+  /** Whether tips still come by themselves: not all seen, and not stopped, on this Mac. */
   "tour:status": {
     request: z.object({}).strict(),
     response: z.object({ show: z.boolean() }),
   },
-  /** The tour ended, by Done or Skip: don't start it again by itself. */
+  /** Every tip was seen, or "No more tips": none comes by itself again. */
   "tour:done": {
     request: z.object({}).strict(),
     response: z.object({ ok: z.boolean() }),
@@ -2232,7 +2232,6 @@ export const ipcEvents = {
       "forward",
       "tab-next",
       "tab-prev",
-      "tour",
       "updates",
       "print",
       "report-bug",

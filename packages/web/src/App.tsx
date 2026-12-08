@@ -67,7 +67,6 @@ const TOUR_DONE = "anur.tourDone";
 /** The web map has no page to read it as. */
 const NO_PAGE = ["page"] as const;
 const noShown = () => {};
-const noStep = () => {};
 
 function download(text: string, title: string) {
   track("map.exported", {});
@@ -487,7 +486,6 @@ export function App({ session, history }: { session: Session; history: History }
   const { tip: tipNow, gotIt: gotTip } = useTips({
     on: tipsOn,
     ready: shown.tree !== null,
-    replay: false,
     ideas: shown.threads.some((t) => t.items.some((i) => i.kind === "options")),
     answered: shown.threads.some((t) =>
       t.items.some((i) => i.kind === "message" && i.role === "agent"),
@@ -764,12 +762,9 @@ export function App({ session, history }: { session: Session; history: History }
         <Tour
           key={tipNow}
           step={TOUR.findIndex((t) => t.id === tipNow)}
-          replay={false}
           running={shown.turns.length > 0}
-          boxWill={false}
           onGotIt={gotTip}
           onShown={noShown}
-          onStep={noStep}
           onEnd={endTips}
         />
       ) : null}

@@ -116,7 +116,7 @@ import { withNotes } from "./layout/notes-file.ts";
 import { docHtml, docTitle, printable, shareableMarkdown } from "./regions/map-share.ts";
 import { welcomeDone, welcomeWaits } from "./layout/welcome.ts";
 import { loadDraft, saveDraft, saveOpenThread } from "./regions/think-memory.ts";
-import { TOUR, TOUR_NEEDS_MAP } from "./layout/tour.ts";
+import { TOUR } from "./layout/tour.ts";
 import { useTips } from "./layout/use-tips.ts";
 import { BlankMap, BlankPage } from "./regions/BlankMap.tsx";
 import { loadDocView, useDocView } from "./regions/doc-view-pref.ts";
@@ -213,13 +213,10 @@ export function App() {
   const [centerView, setCenterView] = useState<"page" | "map">(() =>
     loadDocView(window.localStorage, folder?.path ?? null),
   );
-  /** The tour's step while it runs (null otherwise), and Help → Show the Tour Again. */
-  const [tourStep, setTourStep] = useState<number | null>(null);
   /** Tips come at their moments (layout/tour.ts) until all are seen or "No more tips". */
   const [tipsOn, setTipsOn] = useState(false);
   /** The person picked a box on the map, other than its title. */
   const [pickedBox, setPickedBox] = useState(false);
-  const [tourAsked, setTourAsked] = useState(0);
   /** Help ▸ Report a Bug… (⌥⌘B) is open. */
   const [reporting, setReporting] = useState(false);
   const tourChecked = useRef(false);
@@ -1518,62 +1515,31 @@ export function App() {
     return loadDocView(window.localStorage, folderPath) === "map" ? { ...o, left: false } : o;
   });
   const docReady = doc !== null && sections !== null;
-  // The tour waits from the first doc until each tip's target is there, once, unless seen.
+  // Tips are for someone who hasn't had them all, or said "No more tips", on this Mac.
   useEffect(() => {
-    if (docReady) setSpaceNotice((said) => (said === TOUR_NEEDS_MAP ? null : said));
     if (!docReady || tourChecked.current) return;
     tourChecked.current = true;
     void anur.call("tour:status", {}).then((t) => {
       if (t.show) setTipsOn(true);
     });
   }, [docReady]);
-  useEffect(() => {
-    if (tourAsked === 0) return;
-    if (docReady) replayTour();
-    // Above the map: the files panel, where `tell` speaks, is shut at first.
-    else setSpaceNotice(TOUR_NEEDS_MAP);
-    // Only a new ask: a doc opening later doesn't start it.
-  }, [tourAsked]);
-  /** Shown again from Settings or Help, so it points at something whatever is open. */
-  const [tourReplay, setTourReplay] = useState(false);
   /** A tip is on screen, rather than waiting for what it points at. */
   const [tipShown, setTipShown] = useState(false);
-  // Shown again, each step opens the panel it points into and its view; at its moment a tip changes nothing.
-  useEffect(() => {
-    const s = tourStep === null || !tourReplay ? null : TOUR[tourStep];
-    if (!s) return;
-    if (s.view) setCenterView(s.view);
-    const side = s.panel;
-    if (side)
-      setOpen((o) => {
-        if (o[side]) return o;
-        const next = { ...o, [side]: true };
-        saveOpen(window.localStorage, next);
-        return next;
-      });
-  }, [tourStep, tourReplay]);
-  const replayTour = useCallback(() => {
-    setTourReplay(true);
-    setTourStep(0);
-  }, []);
   const endTour = useCallback(() => {
-    setTourStep(null);
-    setTourReplay(false);
     setTipsOn(false);
     void anur.call("tour:done", {});
   }, []);
-  /** The tip whose moment has come (layout/use-tips.ts), unless the tour is being shown again. */
+  /** The tip whose moment has come (layout/use-tips.ts). */
   const { tip: tipNow, gotIt: gotTip } = useTips({
     on: tipsOn,
     ready: docReady,
-    replay: tourReplay,
     ideas: docThreads?.options === true,
     answered: docThreads?.answered === true,
     pickedBox,
     onPage: centerView === "page",
     onAllSeen: endTour,
   });
-  const tipStep = tourReplay ? tourStep : tipNow ? TOUR.findIndex((t) => t.id === tipNow) : null;
+  const tipStep = tipNow ? TOUR.findIndex((t) => t.id === tipNow) : null;
   /** The new map, until its first answer is in and the agent has named it. */
   const [naming, setNaming] = useState<
     readonly { path: string; prompt: string; thread: string; startedAs: string }[]
@@ -1814,7 +1780,6 @@ export function App() {
       else if (command === "tab-close") setTabs((t) => (t.active ? close(t, t.active) : t));
       else if (command === "back") setTabs(back);
       else if (command === "forward") setTabs(forward);
-      else if (command === "tour") setTourAsked((n) => n + 1);
       else if (command === "report-bug") setReporting(true);
       else if (command.startsWith("map-"))
         window.dispatchEvent(new CustomEvent("anur:map-key", { detail: command }));
@@ -2466,20 +2431,14 @@ export function App() {
           // One tip, then another: each starts afresh.
           key={tipStep}
           step={tipStep}
-          replay={tourReplay}
           // A new map waits for its name too: naming draws it again.
           running={(docThreads?.running ?? false) || naming.some((n) => n.path === selected)}
-          boxWill={tourReplay && docThreads?.answered === true && !docThreads.options}
           onGotIt={gotTip}
           onShown={setTipShown}
-          onStep={(n) => {
-            if (n >= TOUR.length) endTour();
-            else setTourStep(Math.max(0, n));
-          }}
           onEnd={endTour}
         />
       ) : null}
-      {/* The offer cards wait until the tour is over. */}
+      {/* The offer cards wait while a tip shows. */}
       {tipShown || (asking && welcome) ? null : <Offers />}
       <CommandPalette
         open={paletteOpen}
@@ -2525,14 +2484,6 @@ export function App() {
           onClose={closeSettings}
           folder={folder}
           onOpenFolder={openFolder}
-          onTour={
-            docReady
-              ? () => {
-                  closeSettings();
-                  replayTour();
-                }
-              : null
-          }
         />
       ) : null}
     </div>

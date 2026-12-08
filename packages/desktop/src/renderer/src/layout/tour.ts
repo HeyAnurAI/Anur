@@ -2,7 +2,7 @@
  * The tour (30.51): four tips, none at the start. Each waits for the moment the
  * person does the thing that makes it useful (`tipDue`), points at that thing alone,
  * shows once, and never shows to someone who has already done what it teaches.
- * Nothing is dimmed or blocked. Help → Show the Tour Again plays them in turn.
+ * Nothing is dimmed or blocked, and there is no tour to play in a row: the tips are it.
  *
  * Keeping it true: every tip is here, with what it points at and its words; an
  * action's name comes from `ACTION_NAME`, so a rename reaches the tip. `src/tour-targets.test.ts`
@@ -27,16 +27,8 @@ export type TourStep = {
   targets: readonly string[];
   /** What those hang off, for a window too small to show even part of one. */
   near?: string;
-  /** An answer with no options, or the tour shown again: what to point at, and say, instead. */
-  otherwise?: { title: string; text: string; targets: readonly string[] };
   /** The sides to try, the best first. */
   sides: readonly Side[];
-  /** The view it needs, for the tour shown again. */
-  view?: "page" | "map";
-  /** A side panel it points into, opened for it. */
-  panel?: "left" | "right";
-  /** Using an option is the step itself: the next tip follows. */
-  doneOnUse?: boolean;
 };
 
 export const TOUR: readonly TourStep[] = [
@@ -47,14 +39,7 @@ export const TOUR: readonly TourStep[] = [
     // A faint option on the map, never a planned step; too small to show one, the thread it hangs off.
     targets: [".map-option:not(.not-picked):not(.edit):not(.map-step)"],
     near: ".map-thread",
-    otherwise: {
-      title: "Start from a box",
-      text: "Pick any box to go deeper on it.",
-      targets: [".map-box:not(.title)", ".map-box"],
-    },
     sides: ["above", "below", "left", "right"],
-    view: "map",
-    doneOnUse: true,
   },
   {
     id: "actions",
@@ -64,19 +49,9 @@ export const TOUR: readonly TourStep[] = [
       .join(
         ", ",
       )} or ${ACTION_NAME[MENU_ORDER.at(-1) ?? "build"]}. Each one lands back on your map.`,
-    // The box the person picked; shown again with none picked, any box will do.
+    // The box the person picked.
     targets: [".map-box.selected:not(.title)"],
-    otherwise: {
-      title: "Press / on a box for what your agent can do",
-      text: `${MENU_ORDER.slice(0, -1)
-        .map((r) => ACTION_NAME[r])
-        .join(
-          ", ",
-        )} or ${ACTION_NAME[MENU_ORDER.at(-1) ?? "build"]}. Each one lands back on your map.`,
-      targets: [".map-box:not(.title)", ".map-box"],
-    },
     sides: ["above", "below", "right", "left"],
-    view: "map",
   },
   {
     id: "ask",
@@ -85,7 +60,6 @@ export const TOUR: readonly TourStep[] = [
     // The Mac's right panel, or the web map's.
     targets: [".right-sidebar .think-composer", ".web-chat .think-composer"],
     sides: ["left", "above"],
-    panel: "right",
   },
   {
     id: "page",
@@ -159,9 +133,6 @@ export function saveTips(storage: Pick<Storage, "setItem"> | undefined, kept: Ti
     // Storage blocked: a tip may show once more, nothing worse.
   }
 }
-
-/** Said where the tour is asked for with no map open. */
-export const TOUR_NEEDS_MAP = "Start or open a map first. The tour shows you around it.";
 
 export type Rect = { left: number; top: number; width: number; height: number };
 

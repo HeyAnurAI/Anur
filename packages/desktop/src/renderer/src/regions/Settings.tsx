@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { TOUR_NEEDS_MAP } from "../layout/tour.ts";
 import type { AgentRow, FolderState, UpdateState } from "../../../shared/ipc-contract.ts";
 import type { AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
@@ -674,15 +673,12 @@ export function Settings({
   onClose,
   folder,
   onOpenFolder,
-  onTour,
 }: {
   section: SettingsSection;
   onSection: (s: SettingsSection) => void;
   onClose: () => void;
   folder: FolderState | null;
   onOpenFolder: () => void;
-  /** Show the tour again; null while no doc is open for it to point at. */
-  onTour: (() => void) | null;
 }) {
   const [main, setMain] = useState<MainSettings | null>(null);
   const features = useFeatures();
@@ -795,23 +791,6 @@ export function Settings({
               />
             </Row>
             <OpenerRow />
-            <Row
-              title="Tour"
-              detail={
-                onTour
-                  ? "Three quick tips on your map: pick what fits, ask what's next, read it as a page."
-                  : TOUR_NEEDS_MAP
-              }
-            >
-              <button
-                type="button"
-                className="settings-button"
-                disabled={!onTour}
-                onClick={onTour ?? undefined}
-              >
-                Show the tour
-              </button>
-            </Row>
             <Row
               title="Commit Anur's data with git"
               detail={
