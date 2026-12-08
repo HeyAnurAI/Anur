@@ -5,6 +5,7 @@ import type {
   SectionPriority,
   SectionStatus,
 } from "../map/marks.ts";
+import { linearIssueId } from "../map/marks.ts";
 import type { TextEdit } from "./bullets.ts";
 import { BULLET_LINE, isBullet, type SectionNode } from "./tree.ts";
 
@@ -64,6 +65,13 @@ const SIGNS = [
 const DUE_AT_END = /(^|\s)📅\uFE0F?\s*(\d{4}-\d{2}-\d{2})$/u;
 export const DUE_SIGN = "📅";
 
+/**
+ * A linked Linear issue at the end, as a Markdown link named by its number:
+ * `[PIC-128](https://linear.app/team/issue/PIC-128/...)` (Duy, 2026-12-08).
+ */
+const LINEAR_AT_END =
+  /(^|\s)\[([A-Z0-9]+-\d+)\]\((https:\/\/linear\.app\/[\w-]+\/issue\/[A-Z0-9]+-\d+(?:\/[\w%-]*)?)\)$/u;
+
 /** `@handle` at the end; a name with spaces is written with `_` (handles never have one). */
 const OWNER_AT_END = /(^|\s)@([\p{L}\p{N}][\p{L}\p{N}._-]*)$/u;
 
@@ -94,6 +102,12 @@ export function splitMarks(words: string): { words: string; end: number; marks: 
       rest = rest.slice(0, due.index).replace(/\s+$/, "");
       continue;
     }
+    const linear = LINEAR_AT_END.exec(rest);
+    if (linear?.[3] && !marks.linear) {
+      marks.linear = linear[3];
+      rest = rest.slice(0, linear.index).replace(/\s+$/, "");
+      continue;
+    }
     const owner = OWNER_AT_END.exec(rest);
     if (owner?.[2] && !marks.owner) {
       marks.owner = owner[2].replace(/_/g, " ");
@@ -119,6 +133,7 @@ export function marksText(marks: SectionMarks): string {
     marks.owner ? `@${marks.owner.trim().replace(/\s+/g, "_")}` : undefined,
     marks.priority ? PRIORITY_SIGN[marks.priority] : undefined,
     marks.color ? COLOR_SIGN[marks.color] : undefined,
+    marks.linear ? `[${linearIssueId(marks.linear) ?? "Linear"}](${marks.linear})` : undefined,
     marks.due ? `${DUE_SIGN} ${marks.due}` : undefined,
   ]
     .filter(Boolean)
@@ -185,11 +200,13 @@ export function marksEdit(text: string, s: SectionNode, patch: MarksPatch): Text
   const priority = pick("priority");
   const due = pick("due");
   const color = pick("color");
+  const linear = pick("linear");
   const next: SectionMarks = {
     ...(status ? { status } : {}),
     ...(owner ? { owner } : {}),
     ...(priority ? { priority } : {}),
     ...(color ? { color } : {}),
+    ...(linear ? { linear } : {}),
     ...(due ? { due } : {}),
   };
   const written = marksText(next);

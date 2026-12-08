@@ -101,6 +101,8 @@ import {
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, readImage, saveImage, savePasted } from "./folder/images.ts";
 import { MapInk } from "./folder/map-ink.ts";
 import { MapMarks } from "./folder/map-marks.ts";
+import { Linear } from "./linear/linear.ts";
+import { fakeLinear, type LinearLike } from "./linear/linear-fake.ts";
 import { marksById, writeHeadingMarks } from "./folder/heading-marks.ts";
 import { MapLayouts } from "./folder/map-layout.ts";
 import { writeFileAtomic } from "../vault/anur-folder.ts";
@@ -232,6 +234,11 @@ import { Threads } from "./threads/threads.ts";
 const here = import.meta.dirname;
 const devUrl = process.env.ELECTRON_RENDERER_URL;
 const isCheck = Boolean(process.env.ANUR_SCREENSHOT);
+/** The Mac's Linear connection, made on first use; a check run may ask for the one in memory. */
+let linearOne: LinearLike | null = null;
+const linear = (): LinearLike =>
+  (linearOne ??=
+    isCheck && process.env.ANUR_LINEAR_FAKE ? fakeLinear() : Linear.in(app.getPath("userData")));
 /** A check run that asks, as a person's open does, before a folder inside a space opens. */
 const checkAsks = isCheck && process.env.ANUR_CHECK_ASK === "1";
 /** Windows reopen at launch as they were; checks opt in with ANUR_CHECK_RESTORE. */
@@ -2356,6 +2363,29 @@ const handlers: { [C in Channel]: Handler<C> } = {
     }
     return { docs, links, skipped };
   },
+  "linear:state": () => linear().state(),
+  "linear:connect": () => linear().connect(),
+  "linear:disconnect": async () => {
+    await linear().disconnect();
+    return { ok: true };
+  },
+  "linear:create": async ({ title, team }) => ({
+    url: await linear()
+      .create(title, team)
+      .catch(() => null),
+  }),
+  "linear:issues": async ({ ids }) => {
+    try {
+      return { connected: true, issues: [...(await linear().issues(ids)).values()] };
+    } catch {
+      return { connected: false, issues: [] };
+    }
+  },
+  "linear:set-status": async ({ id, status }) => ({
+    ok: await linear()
+      .setStatus(id, status)
+      .catch(() => false),
+  }),
   "link:open-external": async ({ url }) => {
     // The web, mail, Claude and Obsidian: a link in a doc never runs anything on this Mac.
     if (!opensOutside(url)) return { ok: false };

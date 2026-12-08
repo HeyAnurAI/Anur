@@ -97,4 +97,20 @@ describe("marks at the end of a heading", () => {
     text = apply(text, marksEdit(text, sec(text, 1), { color: null }));
     expect(text).toBe("# Plan\n\n## Launch email ◌ 📅 2027-04-14\n");
   });
+
+  it("reads and writes a linked Linear issue as a link named by its number (Duy, 2026-12-08)", () => {
+    const url = "https://linear.app/anur-linear/issue/PIC-128/logos";
+    expect(splitMarks(`Logos ✅ [PIC-128](${url})`)).toMatchObject({
+      words: "Logos",
+      marks: { status: "done", linear: url },
+    });
+    // Any other link at the end is the heading's words.
+    expect(splitMarks("Logos [site](https://example.com)").marks).toEqual({});
+    let text = "# Plan\n\n## Logos ✅ @duy\n";
+    text = apply(text, marksEdit(text, sec(text, 1), { linear: url }));
+    expect(text).toBe(`# Plan\n\n## Logos ✅ @duy [PIC-128](${url})\n`);
+    expect(tree(text).sections[1]?.path.at(-1)).toBe("Logos");
+    text = apply(text, marksEdit(text, sec(text, 1), { linear: null }));
+    expect(text).toBe("# Plan\n\n## Logos ✅ @duy\n");
+  });
 });

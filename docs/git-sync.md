@@ -14,7 +14,7 @@ What syncs by itself waits until the person has paused: no changed file written 
 
 ## Conflicts
 
-A conflict left by a merge shows on the page with its bar, and on the map as a badge on its box (`docs/maps.md`). The Git panel, while one is open, offers **Keep all mine** and **Keep all theirs**, which settle only the conflicting lines of every file (`keepSide`), so the rest of the merge stays, then finish the merge and sync; and **Undo this pull** (`git merge --abort`), which goes back to before that pull, keeps the person's changes and stops syncing by itself until Sync now.
+Conflicts inside `.anur/` are never shown: the plugin settles them itself, keeping both sides' lines of a log and never losing a file (`docs/anur-folder.md`, "Nobody is asked to merge `.anur/`"). A conflict left by a merge in a doc shows on the page with its bar, and on the map as a badge on its box (`docs/maps.md`). The Git panel, while one is open, offers **Keep all mine** and **Keep all theirs**, which settle only the conflicting lines of every file (`keepSide`), so the rest of the merge stays, then finish the merge and sync; and **Undo this pull** (`git merge --abort`), which goes back to before that pull, keeps the person's changes and stops syncing by itself until Sync now.
 
 ## One syncer per repo
 
@@ -38,6 +38,8 @@ So the plugin gives every repo it syncs Anur's own merge for Markdown, as git's 
 Checked on 8,850 random two-sided edits of the vault's real docs (adds, edits, deletes, moves): no line either side added was ever lost; where git also merged cleanly, the result was git's own text in all but 10 (two headings added at the same place, kept in the other order); it merged cleanly in 8,503 where git did in 5,135.
 
 ## History
+
+- 2026-12-08: conflicts in `.anur/` are settled by Anur, never put to a person. A teammate kept getting conflicts in `.anur/` while working in other folders than everyone else, on files named by IDs, with no way to tell which side to keep; Keep all mine or Keep all theirs would have dropped one side's lines of a log.
 
 - 2026-12-04: Pull now; syncing waits for a pause and runs when you pause by default; Keep all mine, Keep all theirs and Undo this pull in the panel; a note when Obsidian Git also syncs. Harshit's list after the Team Mindmap day.
 - 2026-12-04: Markdown merges by section, Harshit's call after three people's edits to the Team Mindmap clashed in sections none of them shared.

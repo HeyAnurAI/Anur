@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readdir, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, rm, rmdir } from "node:fs/promises";
 import path from "node:path";
 import {
   ANUR_DIR,
@@ -285,14 +285,22 @@ export class SectionVersions {
     );
   }
 
-  /** Delete an orphan's history (11.2): every device's versions of it, at once. */
+  /**
+   * Delete an orphan's history (11.2): this device's versions of it. Another
+   * device's file is that device's to remove, when its own tidy runs: deleting
+   * it here clashed in git with the lines that device was still adding.
+   */
   forget(rel: string, orphan: SectionId): Promise<void> {
     return this.run(async () => {
       this.loaded ??= this.docIds.load();
       await this.loaded;
       const doc = await this.docIds.idFor(rel);
       if (!(await this.sectionIds.orphaned(doc)).some((r) => r.id === orphan)) return;
-      await rm(this.historyDir(doc, orphan), { recursive: true, force: true });
+      await rm(path.join(this.anurDir, anurPaths.history(doc, orphan, this.device)), {
+        force: true,
+      });
+      // The folder too, once no device has anything in it.
+      await rmdir(this.historyDir(doc, orphan)).catch(() => undefined);
     });
   }
 
