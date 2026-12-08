@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { TOUR, bubbleAt, inSight, partInSight, type Rect } from "./tour.ts";
+import {
+  TOUR,
+  bubbleAt,
+  inSight,
+  loadTips,
+  partInSight,
+  saveTips,
+  tipDue,
+  type Rect,
+  type TipFacts,
+} from "./tour.ts";
 
 const bubble = { width: 300, height: 150 };
 const apart = (a: Rect, b: Rect) =>
@@ -9,8 +19,8 @@ const apart = (a: Rect, b: Rect) =>
   b.top + b.height <= a.top;
 
 describe("the tour", () => {
-  it("is three short tips, and never calls a pick a decision", () => {
-    expect(TOUR).toHaveLength(3);
+  it("is four short tips, and never calls a pick a decision", () => {
+    expect(TOUR).toHaveLength(4);
     for (const s of TOUR) {
       expect(s.title.length).toBeLessThan(40);
       expect(s.text.split(/[.:] /).length).toBeLessThanOrEqual(2);
@@ -27,8 +37,9 @@ describe("the tour", () => {
     const targets: [number, Rect][] = [
       [0, { left: 330, top: 260, width: 180, height: 60 }],
       [0, { left: 60, top: 50, width: 180, height: 60 }],
-      [1, { left: 615, top: 440, width: 267, height: 122 }],
-      [2, { left: 690, top: 6, width: 120, height: 32 }],
+      [1, { left: 520, top: 300, width: 120, height: 34 }],
+      [2, { left: 615, top: 440, width: 267, height: 122 }],
+      [3, { left: 690, top: 6, width: 120, height: 32 }],
     ];
     for (const [step, target] of targets) {
       const at = { ...bubbleAt(target, TOUR[step]?.sides ?? [], bubble, win), ...bubble };
@@ -73,5 +84,66 @@ describe("the tour", () => {
     const frame = { left: 48, top: 88, width: 500, height: 400 };
     expect(inSight({ left: 60, top: 100, width: 100, height: 50 }, frame)).toBe(true);
     expect(inSight({ left: 500, top: 100, width: 100, height: 50 }, frame)).toBe(false);
+  });
+});
+
+const nothing: TipFacts = {
+  ideas: false,
+  kept: false,
+  pickedBox: false,
+  foundActions: false,
+  answered: false,
+  openedPage: false,
+};
+const none = new Set<never>();
+
+describe("a tip comes at its moment", () => {
+  it("shows nothing at the start, before the person has done anything", () => {
+    expect(tipDue(nothing, none)).toBeNull();
+  });
+
+  it("waits for what each one is about", () => {
+    expect(tipDue({ ...nothing, ideas: true }, none)).toBe("pick");
+    expect(tipDue({ ...nothing, pickedBox: true }, none)).toBe("actions");
+    expect(tipDue({ ...nothing, answered: true }, none)).toBe("ask");
+    expect(tipDue({ ...nothing, kept: true }, none)).toBe("page");
+  });
+
+  it("never teaches what the person already did", () => {
+    expect(tipDue({ ...nothing, ideas: true, kept: true, openedPage: true }, none)).toBeNull();
+    expect(tipDue({ ...nothing, pickedBox: true, foundActions: true }, none)).toBeNull();
+    expect(tipDue({ ...nothing, kept: true, openedPage: true }, none)).toBeNull();
+  });
+
+  it("shows each once, then the next that is due, in the tour's order", () => {
+    const all = { ...nothing, ideas: true, pickedBox: true, answered: true };
+    expect(tipDue(all, none)).toBe("pick");
+    expect(tipDue(all, new Set(["pick"] as const))).toBe("actions");
+    expect(tipDue(all, new Set(["pick", "actions"] as const))).toBe("ask");
+    expect(tipDue(all, new Set(["pick", "actions", "ask"] as const))).toBeNull();
+  });
+
+  it("keeps what was seen and done, and reads nonsense as nothing", () => {
+    const m = new Map<string, string>();
+    const store = {
+      getItem: (k: string) => m.get(k) ?? null,
+      setItem: (k: string, v: string) => void m.set(k, v),
+    };
+    saveTips(store, { seen: ["ask"], kept: true, foundActions: false, openedPage: true });
+    expect(loadTips(store)).toEqual({
+      seen: ["ask"],
+      kept: true,
+      foundActions: false,
+      openedPage: true,
+    });
+    m.set("anur.tips", '{"seen":["gone","pick"],"kept":"yes"}');
+    expect(loadTips(store)).toEqual({
+      seen: ["pick"],
+      kept: false,
+      foundActions: false,
+      openedPage: false,
+    });
+    m.set("anur.tips", "not json");
+    expect(loadTips(store).seen).toEqual([]);
   });
 });

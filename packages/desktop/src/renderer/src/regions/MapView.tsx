@@ -88,6 +88,7 @@ import {
   typingCommand,
   commandWord,
   type NameCommand,
+  ACTION_NAME,
 } from "../layout/name-command.ts";
 import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
@@ -210,10 +211,10 @@ export type BoxMenuExtras = { items: MenuEntry[]; pick: (id: string) => void };
  * in its pill, the `/` list, the right-click menu and its chat (docs/ux.md).
  */
 const COMMAND: Record<NameCommand, { name: string; tip: string }> = {
-  build: { name: "Execute", tip: EXECUTE_TIP },
-  check: { name: "Fact-check", tip: FACT_TIP },
-  deeper: { name: "Go deeper", tip: "Break it into smaller ideas" },
-  plan: { name: "Plan", tip: "List the tasks to get it done" },
+  build: { name: ACTION_NAME.build, tip: EXECUTE_TIP },
+  check: { name: ACTION_NAME.check, tip: FACT_TIP },
+  deeper: { name: ACTION_NAME.deeper, tip: "Break it into smaller ideas" },
+  plan: { name: ACTION_NAME.plan, tip: "List the tasks to get it done" },
 };
 
 /** No command offered: one list for every render, so the state holds still. */

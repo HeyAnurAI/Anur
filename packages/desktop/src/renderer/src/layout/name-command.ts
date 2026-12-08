@@ -84,7 +84,15 @@ export function sentCommand(message: string): NameCommand | null {
 }
 
 /** The order the list on a box offers them: what reads first, what acts outside Anur last. */
-const MENU_ORDER: readonly NameCommand[] = ["deeper", "check", "plan", "build"];
+export const MENU_ORDER: readonly NameCommand[] = ["deeper", "check", "plan", "build"];
+
+/** What each action is called wherever it shows: its pill, the lists, its chat, the tour (docs/ux.md). */
+export const ACTION_NAME: Record<NameCommand, string> = {
+  deeper: "Go deeper",
+  check: "Fact-check",
+  plan: "Plan",
+  build: "Execute",
+};
 
 /** `/` pressed on a picked box, then what's typed after it: the commands it could be. */
 export function commandsFor(typed: string): NameCommand[] {

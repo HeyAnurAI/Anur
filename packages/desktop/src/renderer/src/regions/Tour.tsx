@@ -47,6 +47,7 @@ export function Tour({
   replay,
   running,
   boxWill,
+  onGotIt,
   onStep,
   onEnd,
   onShown,
@@ -54,6 +55,8 @@ export function Tour({
   step: number;
   /** Shown again on purpose: points at something even with no option about. */
   replay: boolean;
+  /** Not shown again: this one tip, whose moment has come. Got it, or a click elsewhere, puts it away. */
+  onGotIt: () => void;
   /** A thread here is still answering: options and text are moving, so a tip waits. */
   running: boolean;
   /** An answer is in with no options in it: a box will do for the first tip. */
@@ -137,8 +140,25 @@ export function Tour({
     [onShown],
   );
 
+  // A tip come at its moment has been read or passed over once the person clicks elsewhere.
   useEffect(() => {
-    if (!s?.doneOnUse) return;
+    if (replay || !showing) return;
+    const away = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement).closest(".tour-bubble")) onGotIt();
+    };
+    // Not the click that brought it: a moment first.
+    const t = window.setTimeout(() => {
+      window.addEventListener("pointerdown", away, true);
+    }, 800);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("pointerdown", away, true);
+    };
+  }, [replay, showing, onGotIt]);
+
+  useEffect(() => {
+    // Shown again, using an option is the step; at its moment, the app notes what was done.
+    if (!replay || !s?.doneOnUse) return;
     const used = () => {
       onStep(step + 1);
     };
@@ -173,30 +193,43 @@ export function Tour({
       >
         <h4>{tip.title}</h4>
         <p>{tip.text}</p>
-        <div className="tour-foot">
-          <span className="tour-count">{`${String(step + 1)} of ${String(TOUR.length)}`}</span>
-          <span className="tour-dots" aria-hidden="true">
-            {TOUR.map((_, i) => (
-              <i key={i} className={i === step ? "on" : ""} />
-            ))}
-          </span>
-          <span className="tour-grow" />
-          {last ? null : (
-            <button type="button" className="tour-skip" onClick={onEnd}>
-              Skip
+        {replay ? (
+          <div className="tour-foot">
+            <span className="tour-count">{`${String(step + 1)} of ${String(TOUR.length)}`}</span>
+            <span className="tour-dots" aria-hidden="true">
+              {TOUR.map((_, i) => (
+                <i key={i} className={i === step ? "on" : ""} />
+              ))}
+            </span>
+            <span className="tour-grow" />
+            {last ? null : (
+              <button type="button" className="tour-skip" onClick={onEnd}>
+                Skip
+              </button>
+            )}
+            <button
+              type="button"
+              className="tour-next"
+              onClick={() => {
+                if (last) onEnd();
+                else onStep(step + 1);
+              }}
+            >
+              {last ? "Done" : "Next"}
             </button>
-          )}
-          <button
-            type="button"
-            className="tour-next"
-            onClick={() => {
-              if (last) onEnd();
-              else onStep(step + 1);
-            }}
-          >
-            {last ? "Done" : "Next"}
-          </button>
-        </div>
+          </div>
+        ) : (
+          // At its moment a tip stands alone: no count, no next.
+          <div className="tour-foot">
+            <button type="button" className="tour-skip" onClick={onEnd}>
+              No more tips
+            </button>
+            <span className="tour-grow" />
+            <button type="button" className="tour-next" onClick={onGotIt}>
+              Got it
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
