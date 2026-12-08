@@ -4488,6 +4488,26 @@ export function MapView({
                         </button>
                       </div>
                     ) : null}
+                    {/* Status, then owner, then priority, as Linear reads a row. */}
+                    {marks !== null && b.side !== 0 ? (
+                      b.marks?.status ? (
+                        <button
+                          type="button"
+                          className="map-mark status"
+                          aria-label={`Status: ${statusLabel(b.marks.status)}`}
+                          title={statusLabel(b.marks.status)}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMarkPick({ kind: "status", id: b.id });
+                          }}
+                        >
+                          <StatusIcon status={b.marks.status} />
+                        </button>
+                      ) : null
+                    ) : null}
                     {marks !== null && b.side !== 0 ? (
                       b.marks?.owner ? (
                         <button
@@ -4506,25 +4526,6 @@ export function MapView({
                             icon={ownerOf(b.marks.owner, people).icon}
                             title={ownerOf(b.marks.owner, people).name}
                           />
-                        </button>
-                      ) : null
-                    ) : null}
-                    {marks !== null && b.side !== 0 ? (
-                      b.marks?.status ? (
-                        <button
-                          type="button"
-                          className="map-mark status"
-                          aria-label={`Status: ${statusLabel(b.marks.status)}`}
-                          title={statusLabel(b.marks.status)}
-                          onPointerDown={(e) => {
-                            e.stopPropagation();
-                          }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setMarkPick({ kind: "status", id: b.id });
-                          }}
-                        >
-                          <StatusIcon status={b.marks.status} />
                         </button>
                       ) : null
                     ) : null}
