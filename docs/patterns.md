@@ -152,6 +152,12 @@ Who gets Anur: approval emails the app's downloads and a link into the map on th
 - `packages/web/src/gate.ts` runs before anything else in `main.tsx`, when on: it reads `#invite=<token>` from the address, keeps it in localStorage (`anur.invite`), and asks the server on every load. `Waitlist.tsx` is what everyone else sees.
 - A change to the gate is tried against the real backend code on this Mac: see "Who gets in" in `packages/web/README.md`.
 
+## Styles
+
+- `renderer/src/app.css` only imports, in order: `brand/tokens.css`, `layers.css`, then one file per area in `renderer/src/styles/` (base, frame, files, page, settings, chat, system, map, map-marks, start, map-present, map-hand). The Mac app and the web map both load it. Each file's first comment says what it holds.
+- A new rule goes in its area's file, next to that component's other rules. Two rules of equal weight: the later one wins, so a rule that changes another area's look (a mark recolouring a box, the first question restyling the map) goes in the later file and says what it beats. A rule shared by two areas goes in the earlier file.
+- Moving rules between files can change what wins. After a move, check computed styles before and after in the built app (`ANUR_SCREENSHOT_PROBE`), not just by eye: the split into these files (2026-12-07) was checked that way, state by state.
+
 ## Gotchas found the hard way
 
 - Enter in a numbered list is `insertNewlineContinueNumbering` (`editor/list-numbering.ts`), not Markdown's own command: it also renumbers a later list that picks up where this one ended (a paragraph splits a list in Markdown, so the stock command left those numbers behind and 9 and 10 showed twice). It is one undo step. A later list that starts anywhere else, or at 1, is left alone.
@@ -172,7 +178,7 @@ Who gets Anur: approval emails the app's downloads and a link into the map on th
 
 `pnpm check:ui` builds the app and opens it on `evals/ui/fixture/`, a real Anur folder with its chats already made (ideas, planned tasks, kept tasks in every status, a check), at a wide and a narrow window. It measures what a CSS or placement change can break elsewhere without a test failing: hover cards whole on the map, Keep · Drop and the `/` list inside the map, a chat's title not squeezed (with the Style tab on and off), ideas and tasks told apart, kept tasks' status colours. No agent runs, so it costs nothing and takes a few minutes; it runs on your Mac, not in CI.
 
-- Run it after a change to `app.css`, the map's or the panel's layout, or anything under `layout/` that places things.
+- Run it after a change to the styles (`renderer/src/styles/`), the map's or the panel's layout, or anything under `layout/` that places things.
 - A layout bug, when fixed, gets a check here in the same PR, measured as a person would see it.
 - The fixture is made by running /deeper, /plan and /check on `Launch.md` in Anur Dev; remake it if the folder format changes, with names and home paths replaced.
 

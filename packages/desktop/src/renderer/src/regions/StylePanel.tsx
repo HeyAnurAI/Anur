@@ -151,7 +151,7 @@ export function StylePanel({
         className={`style-choice${text ? " labelled" : ""}`}
         aria-pressed={on}
         aria-label={label}
-        // Its name on hover, drawn by app.css: a title shows no tooltip in the Mac app.
+        // Its name on hover, drawn by styles/map-marks.css: a title shows no tooltip in the Mac app.
         data-tip={text ? undefined : label}
         onClick={() => {
           onSet({ [k]: on ? null : value });
