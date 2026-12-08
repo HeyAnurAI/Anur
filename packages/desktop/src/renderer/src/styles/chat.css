@@ -2128,10 +2128,6 @@ button.file-card-name:hover {
   margin-top: 0;
 }
 
-.think-recent-where {
-  color: var(--accent);
-}
-
 /* Messages sent while the agent works: dashed, above the box, edit or remove on hover. */
 .think-queue {
   display: flex;

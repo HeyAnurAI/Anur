@@ -254,6 +254,11 @@ export type RecentThread = {
   at: string;
   /** The agent's last words, shortened. */
   last: string | null;
+  /** The agent it started on, for its mark on the row, as a box's own chats show it. */
+  agent: AgentId;
+  /** Who started it, when it wasn't this person, and how many messages it has: said beside its row. */
+  by: string | null;
+  messages: number;
 };
 
 type Live = {
@@ -652,6 +657,7 @@ export class Threads {
    */
   async recent(limit = 60): Promise<RecentThread[]> {
     const out: RecentThread[] = [];
+    const who = await this.whoIs();
     const texts = new Map<string, Promise<Located | null>>();
     const locate = (rel: string) => {
       let at = texts.get(rel);
@@ -699,6 +705,14 @@ export class Threads {
             where,
             at: lines.reduce((m, l) => (l.at > m ? l.at : m), start.at),
             last: said?.kind === "message" ? said.text.replace(/\s+/g, " ").slice(0, 140) : null,
+            agent:
+              lines.flatMap((l) =>
+                l.kind === "turn" && l.event === "start" && l.agent && isAgentId(l.agent.name)
+                  ? [l.agent.name]
+                  : [],
+              )[0] ?? this.agentOf(thread, lines),
+            by: who(start.dev),
+            messages: lines.filter((l) => l.kind === "message").length,
           });
         }
       }

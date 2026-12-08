@@ -2922,7 +2922,11 @@ describe("a thread on the whole folder, and every thread newest first", () => {
       path: FOLDER_DOC,
       where: { kind: "folder" },
       last: "Two docs.",
+      // For its row: nobody else started it, and it has the question and the reply.
+      by: null,
+      messages: 2,
     });
+    expect(recent[0]?.agent).toBe(recent[1]?.agent);
     expect(recent[1]).toMatchObject({
       path: "plan.md",
       title: "Risky?",
