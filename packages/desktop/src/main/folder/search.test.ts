@@ -39,6 +39,28 @@ describe("searching the folder", () => {
     expect(r.skipped).toBe(1);
   });
 
+  it("finds an HTML page by the words it shows, never by its tags, scripts or styles", async () => {
+    const f = folder();
+    mkdirSync(path.join(f.path, "mocks"));
+    writeFileSync(
+      path.join(f.path, "mocks", "Mock.html"),
+      `<html><head><style>.monday { color: red }</style></head><body>
+       <h1>Breadth parity</h1><p class="lane">Weeks run across, each branch is a <b>lane</b>.</p>
+       <script>const monday = "not shown";</script></body></html>`,
+    );
+    const withPage = { ...f, files: ["mocks/Mock.html", "mocks/shot.png"] };
+    const r = await searchFolder(withPage, "branch lane");
+    expect(r.matches.map((m) => m.path)).toEqual(["mocks/Mock.html"]);
+    expect(r.matches[0]?.text).toBe("Weeks run across, each branch is a lane.");
+    // A word only in its style and script isn't one it shows: the docs still match, the page doesn't.
+    const monday = await searchFolder(withPage, "monday");
+    expect(monday.matches.map((m) => m.path)).toEqual(["Ideas/Gift.md", "Plan.md"]);
+    // A tag's own name is not a word of the page.
+    expect((await searchFolder(withPage, "class")).matches).toEqual([]);
+    // Another kind of file beside it is never read.
+    expect((await searchFolder(withPage, "shot")).matches).toEqual([]);
+  });
+
   it("stops at the limit and says so", async () => {
     const r = await searchFolder(folder(), "#", 1);
     expect(r.matches).toHaveLength(1);

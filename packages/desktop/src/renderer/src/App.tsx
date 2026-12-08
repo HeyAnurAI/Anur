@@ -888,7 +888,8 @@ export function App() {
   } | null>(null);
   const openLine = useCallback(
     (path: string, line: number, column: number, length: number) => {
-      setPendingLine({ path, line, column, length });
+      // A page has no line to go to: its frame is its own, and it opens at its top.
+      if (!isWebPage(path)) setPendingLine({ path, line, column, length });
       openDoc(path, false);
     },
     [openDoc],
