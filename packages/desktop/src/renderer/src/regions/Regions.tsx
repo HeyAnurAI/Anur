@@ -10,6 +10,7 @@ import type { AgentRow, AgentStatus, FolderState } from "../../../shared/ipc-con
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { AgentMark } from "./AgentMark.tsx";
+import { setPanelFace, usePanelFace, type PanelFace } from "../layout/panel-face.ts";
 import { FileTree, type FileActions, type MakeRequest } from "./FileTree.tsx";
 import { OpenFromButtons, PluginStatusItem, usePluginStatuses } from "./PluginUI.tsx";
 import { SpaceList, SpaceSwitcher } from "./Spaces.tsx";
@@ -27,6 +28,8 @@ import {
   NewDocIcon,
   NewFolderIcon,
   SortIcon,
+  StyleIcon,
+  ViewIcon,
   PluginsIcon,
   SystemIcon,
   SearchIcon,
@@ -931,6 +934,7 @@ export function RightRail({
   peek,
   onToggle,
   onHover,
+  faces = [],
 }: {
   /** Docked: the panel stays open beside the page. */
   open: boolean;
@@ -938,8 +942,38 @@ export function RightRail({
   peek: boolean;
   onToggle: () => void;
   onHover: (over: boolean) => void;
+  /** What the panel can show here besides the chat, each an icon under the agent's: Style on a map. */
+  faces?: readonly Exclude<PanelFace, "chat">[];
 }) {
   const agent = useShownAgent();
+  const picked = usePanelFace();
+  // A face not offered here (Style, away from the map) shows as the chat.
+  const face: PanelFace = picked !== "chat" && faces.includes(picked) ? picked : "chat";
+  /** An icon pressed: its face shows; pressed again while it shows, the panel hides. */
+  const pick = (f: PanelFace) => {
+    if (open && face === f) {
+      onToggle();
+      return;
+    }
+    setPanelFace(f);
+    if (!open) onToggle();
+  };
+  const FACES = {
+    style: { name: "Style", icon: <StyleIcon /> },
+    view: { name: "View", icon: <ViewIcon /> },
+  } as const;
+  // How many marks the open map is filtered by, told by the map: View's icon says so,
+  // so a map with faded boxes explains itself whatever the panel shows.
+  const [filtered, setFiltered] = useState(0);
+  useEffect(() => {
+    const on = (e: Event) => {
+      setFiltered((e as CustomEvent<{ count: number }>).detail.count);
+    };
+    window.addEventListener("anur:map-filter", on);
+    return () => {
+      window.removeEventListener("anur:map-filter", on);
+    };
+  }, []);
   return (
     <nav
       className={`right-rail${open || peek ? " joined" : ""}`}
@@ -952,17 +986,46 @@ export function RightRail({
       }}
     >
       <button
-        className={`ribbon-button${open ? " pressed" : peek ? " peeking" : ""}`}
+        className={`ribbon-button${open && face === "chat" ? " pressed" : peek && face === "chat" ? " peeking" : ""}`}
         type="button"
-        aria-label={open ? "Hide the section panel" : "Keep the section panel open"}
-        aria-pressed={open}
+        aria-label={
+          open && face === "chat" ? "Hide the section panel" : "Keep the section panel open"
+        }
+        aria-pressed={open && face === "chat"}
         title={keyLabel(
-          open ? "Hide the section panel (⌥⌘\\)" : "Keep the section panel open (⌥⌘\\)",
+          open && face === "chat"
+            ? "Hide the section panel (⌥⌘\\)"
+            : "Keep the section panel open (⌥⌘\\)",
         )}
-        onClick={onToggle}
+        onClick={() => {
+          pick("chat");
+        }}
       >
         {agent ? <AgentMark agent={agent} /> : null}
       </button>
+      {faces.map((f) => (
+        <button
+          key={f}
+          className={`ribbon-button${open && face === f ? " pressed" : peek && face === f ? " peeking" : ""}`}
+          type="button"
+          aria-label={FACES[f].name}
+          aria-pressed={open && face === f}
+          data-face={f}
+          data-filtered={f === "view" && filtered > 0 ? String(filtered) : undefined}
+          title={
+            f === "view" && filtered > 0
+              ? `View: filtered by ${String(filtered)} ${filtered === 1 ? "mark" : "marks"}`
+              : open && face === f
+                ? `Hide ${FACES[f].name}`
+                : FACES[f].name
+          }
+          onClick={() => {
+            pick(f);
+          }}
+        >
+          {FACES[f].icon}
+        </button>
+      ))}
     </nav>
   );
 }

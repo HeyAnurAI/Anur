@@ -14,7 +14,10 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { MapStyle, type StyleOpen } from "./StyleBar.tsx";
+import { StylePanel } from "./StylePanel.tsx";
+import { ViewPanel } from "./ViewPanel.tsx";
+import { filterCount, filtering, shownBy } from "../layout/map-filter.ts";
+import { panelSlot } from "../layout/panel-face.ts";
 import { BoxPicture, PictureFull } from "./BoxPicture.tsx";
 import { newDrawing, openDrawing } from "../editor/drawings/new-drawing.ts";
 import { pictureEmbed } from "../layout/box-picture.ts";
@@ -78,7 +81,7 @@ import { cardPlace, type Rect } from "../layout/card-place.ts";
 import { MapCard } from "./MapCard.tsx";
 import { KINDS, kindOf } from "../layout/map-kinds.ts";
 import { deletable, deleteAct, nextSuggestion } from "../layout/map-delete.ts";
-import { useMapViewSet } from "../layout/map-view-state.ts";
+import { useMapFilter, useMapViewSet } from "../layout/map-view-state.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import {
@@ -429,6 +432,15 @@ export function MapView({
   // Folds of made choices opened, and branches folded: this person's view (map-view-state.ts).
   const [unfolded, setUnfolded] = useMapViewSet("unfolded", docPath);
   const [folded, setFolded] = useMapViewSet("folded", docPath);
+  const [filter, setFilter] = useMapFilter(docPath);
+  // View's icon on the rail says how many marks the map is filtered by.
+  const filteredBy = filterCount(filter);
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("anur:map-filter", { detail: { count: filteredBy } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent("anur:map-filter", { detail: { count: 0 } }));
+    };
+  }, [filteredBy]);
   const fold = (next: ReadonlySet<string>) => {
     noteAction(next.size > folded.size ? "Fold a branch" : "Open a branch");
     setFolded(next);
@@ -717,7 +729,7 @@ export function MapView({
   } | null>(null);
   /**
    * No box picked (as a click on empty map or Escape leaves it, as on Miro or Figma): the
-   * picked box's highlight goes, the Style bar goes with it and a box's
+   * picked box's highlight goes, Style shows the map's own look and a box's
    * keys wait, while the chat beside it stays on the section it was on. A click on a box,
    * an arrow key or a section picked from elsewhere picks again.
    */
@@ -1548,7 +1560,8 @@ export function MapView({
    * the map. The button would keep them, and the next Enter or Space the map doesn't take
    * would press it again: a fold opening while the person is on another box. Heard once
    * at the root, so a new button needs nothing; a part that takes its own keys says
-   * `data-own-keys`.
+   * `data-own-keys`, and a part of the map drawn outside it (Style, in the right
+   * panel) says `data-map-keys`, so a mark set there leaves Tab and Return with the map.
    */
   const keysBackToMap = (e: React.MouseEvent) => {
     // A click made with the keys (Tab to a tool, then Return) keeps its place.
@@ -1556,7 +1569,9 @@ export function MapView({
     queueMicrotask(() => {
       const el = host.current;
       const at = document.activeElement;
-      if (!el || !(at instanceof HTMLElement) || at === el || !el.contains(at)) return;
+      if (!el || !(at instanceof HTMLElement) || at === el) return;
+      // On the map, or in a part of it drawn elsewhere, as Style is in the right panel.
+      if (!el.contains(at) && !at.closest("[data-map-keys]")) return;
       if (at.matches("input, textarea, select, [contenteditable]")) return;
       if (at.closest("[data-own-keys]")) return;
       el.focus({ preventScroll: true });
@@ -2140,8 +2155,20 @@ export function MapView({
     open();
   };
 
-  // What is open above the map's tools: one mark's choices, or the map's Look (StyleBar.tsx).
-  const [styleOpen, setStyleOpen] = useState<StyleOpen | null>(null);
+  // Style and View, in the right-hand panel: each filled through a portal while it shows (panel-face.ts).
+  const [styleSlot, setStyleSlot] = useState<HTMLElement | null>(null);
+  const [viewSlot, setViewSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const find = () => {
+      setStyleSlot(document.getElementById(panelSlot("style")));
+      setViewSlot(document.getElementById(panelSlot("view")));
+    };
+    find();
+    window.addEventListener("anur:panel-tab", find);
+    return () => {
+      window.removeEventListener("anur:panel-tab", find);
+    };
+  }, []);
 
   // Help > Map Shortcuts: a click does what its key does on the map.
   useEffect(() => {
@@ -3051,27 +3078,10 @@ export function MapView({
           }))
       : [];
     if (seen.length || ownPops.current.key !== peek) ownPops.current = { key: peek, rects: seen };
-    // And the Style bar, with what is open above it: a card keeps clear of it as of a box.
-    const style = host.current?.querySelector(".map-style")?.getBoundingClientRect();
-    const styleAt =
-      r && style?.width
-        ? [
-            {
-              left: style.left - r.left,
-              top: style.top - r.top,
-              right: style.right - r.left,
-              bottom: style.bottom - r.top,
-            },
-          ]
-        : [];
     return cardPlace({
       box: onScreen(b),
       side: b.side === -1 ? -1 : b.side === 0 ? 0 : 1,
-      others: [
-        ...boxes.filter((x) => x.id !== b.id).map(onScreen),
-        ...ownPops.current.rects,
-        ...styleAt,
-      ],
+      others: [...boxes.filter((x) => x.id !== b.id).map(onScreen), ...ownPops.current.rects],
       width: r?.width ?? 1200,
       height: r?.height ?? 800,
       w,
@@ -3415,12 +3425,6 @@ export function MapView({
       e.preventDefault();
       if (peekHeld.current) closeCard();
       else showCard(selected);
-      return;
-    }
-    // Escape shuts what Style has open above the map's tools, before it lets go of the box.
-    if (e.key === "Escape" && styleOpen !== null) {
-      e.preventDefault();
-      setStyleOpen(null);
       return;
     }
     if (e.key === "Escape" && pen !== "off") {
@@ -3812,7 +3816,15 @@ export function MapView({
   /** Whether a section box shows as picked: one map, one thing picked at a time. */
   const shownPicked = (b: Box) =>
     group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked && !otherPicked;
-  /** The boxes the Style bar styles: those picked together, else the picked one; never the title. */
+  // View (map-filter.ts): what this person asked to see; the rest fades, nothing moves.
+  const tasksOnMap = laid.filter((b) => b.kind === "section" && !!b.marks?.status);
+  // A box the filter doesn't ask for; with a mark picked, ideas and chats' labels too,
+  // so only the tasks asked for stand.
+  const fades = (b: Box) =>
+    b.kind === "section"
+      ? filtering(filter) && b.side !== 0 && !shownBy(filter, b.marks)
+      : filtering(filter);
+  /** The boxes Style styles: those picked together, else the picked one; never the title. */
   const styled = laid.filter(
     (b) => b.kind === "section" && b.side !== 0 && !b.id.startsWith("new:") && shownPicked(b),
   );
@@ -3991,6 +4003,7 @@ export function MapView({
                 (focusBox === b.id || optPick === b.id ? " selected" : "") +
                 (group.size > 1 && group.has(b.id) ? " selected grouped" : "") +
                 (boxMenu?.option === b.id ? " menu-open" : "") +
+                (fades(b) ? " filtered-out" : "") +
                 (find ? " find-dim" : "")
               }
               // No browser tooltip: its card says what it is, as a box's does.
@@ -4201,7 +4214,7 @@ export function MapView({
             <button
               key={b.id}
               type="button"
-              className={`map-thread${workingOnMap(b.thread) ? " busy" : ""}${focusBox === b.id || (group.size > 1 && group.has(b.id)) ? " selected" : ""}`}
+              className={`map-thread${workingOnMap(b.thread) ? " busy" : ""}${focusBox === b.id || (group.size > 1 && group.has(b.id)) ? " selected" : ""}${fades(b) ? " filtered-out" : ""}`}
               style={{
                 left: b.x - b.w / 2 - b.side * LABEL_TOWARD_BOX,
                 top: b.y - b.h / 2,
@@ -4239,7 +4252,7 @@ export function MapView({
               aria-pressed={shownPicked(b)}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -5458,10 +5471,7 @@ export function MapView({
         );
       })()}
       {writable && keysShown ? (
-        <KeyBar
-          chats={boxes.some((b) => b.kind === "thread" || !!b.chats?.length)}
-          tasks={marks !== null && boxes.some((b) => !!b.marks?.status)}
-        />
+        <KeyBar chats={boxes.some((b) => b.kind === "thread" || !!b.chats?.length)} />
       ) : null}
       {lineTip ? (
         <div className="map-line-tip" style={{ left: lineTip.x, top: lineTip.y }}>
@@ -5638,19 +5648,6 @@ export function MapView({
             Erase
           </button>
         ) : null}
-        {!step ? (
-          <button
-            type="button"
-            className={`map-tool map-look-button${styleOpen === "look" ? " on" : ""}`}
-            title="The map's canvas, its dots and how it is drawn"
-            aria-expanded={styleOpen === "look"}
-            onClick={() => {
-              setStyleOpen(styleOpen === "look" ? null : "look");
-            }}
-          >
-            Look
-          </button>
-        ) : null}
         <span className="map-zoom quiet">{Math.round(v.z * 100)}%</span>
       </div>
       {bigPicture ? (
@@ -5691,39 +5688,50 @@ export function MapView({
             document.body,
           )
         : null}
-      {!step ? (
-        <MapStyle
-          open={styleOpen}
-          onOpen={setStyleOpen}
-          marks={marks !== null && writable ? styled.map((b) => marks[b.id] ?? {}) : []}
-          people={people}
-          onSet={(patch) => {
-            setMarksOn(
-              styled.map((b) => b.id),
-              patch,
-            );
-          }}
-          onAdd={(name, icon) => {
-            const known = people.find(
-              (p) =>
-                p.name.toLowerCase() === name.toLowerCase() ||
-                p.handle?.toLowerCase() === name.toLowerCase(),
-            );
-            if (!known) {
-              setPeople((ps) => [...ps, { handle: null, name, icon }]);
-              void anur.call("people:set", { key: name, icon });
-            }
-            setMarksOn(
-              styled.map((b) => b.id),
-              { owner: known ? personKey(known) : name },
-            );
-          }}
-          onEdit={editPerson}
-          onDone={() => {
-            host.current?.focus();
-          }}
-        />
-      ) : null}
+      {styleSlot && marks !== null && writable
+        ? createPortal(
+            <StylePanel
+              names={styled.map((b) => tree.sections[b.index]?.path.at(-1) ?? "")}
+              marks={styled.map((b) => marks[b.id] ?? {})}
+              people={people}
+              onSet={(patch) => {
+                setMarksOn(
+                  styled.map((b) => b.id),
+                  patch,
+                );
+              }}
+              onAdd={(name, icon) => {
+                const known = people.find(
+                  (p) =>
+                    p.name.toLowerCase() === name.toLowerCase() ||
+                    p.handle?.toLowerCase() === name.toLowerCase(),
+                );
+                if (!known) {
+                  setPeople((ps) => [...ps, { handle: null, name, icon }]);
+                  void anur.call("people:set", { key: name, icon });
+                }
+                setMarksOn(
+                  styled.map((b) => b.id),
+                  { owner: known ? personKey(known) : name },
+                );
+              }}
+              onEdit={editPerson}
+            />,
+            styleSlot,
+          )
+        : null}
+      {viewSlot
+        ? createPortal(
+            <ViewPanel
+              filter={filter}
+              people={people}
+              shown={tasksOnMap.filter((b) => shownBy(filter, b.marks)).length}
+              tasks={tasksOnMap.length}
+              onChange={setFilter}
+            />,
+            viewSlot,
+          )
+        : null}
     </div>
   );
 }
@@ -5809,10 +5817,10 @@ function PeekEditor({
 }
 
 /** The map's keys, in the strip on every map (⋯ → Show Shortcuts turns it off): those the map has a use for (layout/map-keys.ts). */
-function KeyBar({ chats, tasks }: { chats: boolean; tasks: boolean }) {
+function KeyBar({ chats }: { chats: boolean }) {
   return (
     <div className="map-keys" aria-label="Map keys">
-      {mapKeys({ chats, tasks }).map(([k, what]) => (
+      {mapKeys({ chats }).map(([k, what]) => (
         <span key={k}>
           <kbd>{keyLabel(k)}</kbd>
           <span className="map-keys-what">{what}</span>

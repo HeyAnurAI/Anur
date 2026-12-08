@@ -219,21 +219,26 @@
   }
 }
 
-/* The right rail: the section panel's edge, left out when it closes; it slides out from under it. */
+/* The right rail: a column of icons down the window's right edge, one under the other as
+   the ribbon's are down its left, one for each thing the section panel shows (the
+   agent's for the chat, and on a map Style and View) (Harshit, 2026-12-08). */
 .right-rail {
   grid-area: rail;
   position: relative;
   z-index: var(--z-rail);
+  /* White, as the panel is: one surface with it (Harshit, 2026-12-08). */
   background: var(--sheet);
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* Its mark sits on the line of Think's title. */
-  padding: 16px 0 10px;
+  gap: 6px;
+  padding: 10px 0;
   border-left: 1px solid var(--rule);
 }
 
-/* Open, the panel runs under the rail: only its mark shows, over the corner. */
+/* Open, the panel runs under the rail, one white surface with it: only the icons show,
+   down its edge. What the panel shows keeps clear of them (its padding, below), and what
+   sits at its foot, the reply box, runs under them to the edge. */
 .right-rail.joined {
   border-left: 0;
   background: transparent;
@@ -242,13 +247,6 @@
 
 .right-rail.joined .ribbon-button {
   pointer-events: auto;
-}
-
-/* The size of the buttons on Think's title line. */
-.right-rail .ribbon-button {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
 }
 
 /* A floating panel's divider sits over it, above the page. */
@@ -283,7 +281,7 @@
 
 .right-sidebar {
   grid-area: right;
-  /* Out to the window's edge: the rail's mark sits over its corner. */
+  /* Out to the window's edge, under the rail's icons. */
   grid-column: right-start / rail-end;
   border-left: 1px solid var(--rule);
   /* White like the page: the chat is read and written, the files panel only navigated. */
@@ -919,7 +917,9 @@ body.resizing * {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 16px;
+  /* Its text stops short of the rail's icons, down its right edge; the reply box at its
+     foot runs under their column (chat.css). */
+  padding: 16px calc(16px + var(--rail)) 16px 16px;
 }
 
 .right-footer-body {
@@ -1043,18 +1043,6 @@ body.resizing-rows * {
   background: var(--sheet);
 }
 
-/* The rail's mark sits on the header's line, so the header's one line (the way back,
-   the chat's name, its menu) stops short of it. */
-.right-main .think-head {
-  padding-right: 44px;
-}
-
-.right-main .think-home > .think-section:first-child {
-  /* On the line of the mark, as a thread's title is. */
-  margin-top: 2px;
-  padding-right: 28px;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .left-sidebar.peek,
   .right-sidebar.peek {
@@ -1068,4 +1056,9 @@ body.resizing-rows * {
   position: relative;
   z-index: var(--z-overlay);
   height: 0;
+}
+
+/* Style showing: the chat stays mounted under it, so a draft or an open chat is there on the way back. */
+.panel-face ~ .think {
+  display: none;
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { NO_FILTER, filterFrom, filtering, type MapFilter } from "./map-filter.ts";
 
 /**
  * How one person has a map arranged: which branches are folded, which chips are
@@ -55,4 +56,29 @@ export function useMapViewSet(
     });
   };
   return [ids, set];
+}
+
+const filterKey = (docPath: string) => `anur.map-filter:${docPath}`;
+
+export function keptFilter(docPath: string, store: Storage = localStorage): MapFilter {
+  try {
+    return filterFrom(JSON.parse(store.getItem(filterKey(docPath)) ?? "null"));
+  } catch {
+    return NO_FILTER;
+  }
+}
+
+/** The map's View filter for this doc (map-filter.ts), kept as it changes, as the folds are. */
+export function useMapFilter(docPath: string): [MapFilter, (next: MapFilter) => void] {
+  const [filter, setFilter] = useState(() => keptFilter(docPath));
+  const set = (next: MapFilter) => {
+    setFilter(next);
+    try {
+      if (filtering(next)) localStorage.setItem(filterKey(docPath), JSON.stringify(next));
+      else localStorage.removeItem(filterKey(docPath));
+    } catch {
+      // A remembered view is a nicety.
+    }
+  };
+  return [filter, set];
 }

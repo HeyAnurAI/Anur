@@ -415,8 +415,9 @@ for (const [w, h] of SIZES) {
     await page.keyboard.press("Escape");
   }
 
-  // Style: a bar above Fit and Tidy while a box is picked, its choices opening above it,
-  // and Look beside Fit. Whole inside the map, over none of its tools; no box, no bar.
+  // Style: an icon on the panel's rail under the agent's. It shows every mark for the picked
+  // box at once, each with its key, in the right panel; picking a box never switches the
+  // panel, and a mark set there leaves the keys with the map.
   {
     await away();
     const read = () =>
@@ -427,16 +428,33 @@ for (const [w, h] of SIZES) {
           return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
         };
         return {
-          bar: rect(document.querySelector(".map-style-bar")),
-          pop: rect(document.querySelector(".map-style-pop")),
-          items: [...document.querySelectorAll(".map-style-bar .map-tool")].map(
-            (e) => e.textContent,
+          panel: rect(document.querySelector("aside.right-sidebar")),
+          style: rect(document.querySelector("#map-style-panel .style-panel")),
+          icons: [...document.querySelectorAll(".right-rail .ribbon-button")].map((e) => ({
+            face: e.getAttribute("data-face") ?? "chat",
+            pressed: e.classList.contains("pressed"),
+            rect: rect(e),
+          })),
+          // The words of its first line, not the line's box, which runs under the icons.
+          target: (() => {
+            const e = document.querySelector(".style-target");
+            if (!e?.firstChild) return null;
+            const words = document.createRange();
+            words.selectNodeContents(e);
+            const r = words.getBoundingClientRect();
+            return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+          })(),
+          says: document.querySelector(".style-target")?.textContent ?? null,
+          parts: [...document.querySelectorAll(".style-panel h3")].map((h) =>
+            h.textContent.replace(/\s+/g, " ").trim(),
           ),
-          choices: document.querySelectorAll(".map-style-pop .style-choice").length,
-          parts: [...document.querySelectorAll(".map-style-pop h3")].map((h) => h.textContent),
+          statuses: document.querySelectorAll('.style-row[aria-label="Status"] .style-choice')
+            .length,
           chat: !!document.querySelector("aside.right-sidebar .think")?.checkVisibility(),
-          tools: rect(document.querySelector(".map > .map-tools:not(.map-history)")),
-          history: rect(document.querySelector(".map > .map-history")),
+          bar: !!document.querySelector(".map-style-bar, .map-look-button"),
+          strip: [...document.querySelectorAll(".map-keys kbd")].map((k) => k.textContent),
+          keysOn: document.activeElement?.className.toString().split(" ")[0] ?? "",
+          done: !!document.querySelector(".map-box.selected.status-done"),
         };
       });
     const press = async (q: string, n = 0) => {
@@ -448,13 +466,18 @@ for (const [w, h] of SIZES) {
       );
       await page.waitForTimeout(400);
     };
-    const clear = (r: Rect | null, o: Awaited<ReturnType<typeof read>>) =>
-      !!r &&
-      inside(r, map) &&
-      !!o.tools &&
-      !overlaps(r, o.tools) &&
-      (!o.history || !overlaps(r, o.history));
-    const none = await read();
+    /** A real click on the status "Done": the pointer, so where the keys go after is the app's doing. */
+    const clickDone = async () => {
+      const r = await page.evaluate(() => {
+        const e = document.querySelector('.style-row[aria-label="Status"] [aria-label="Done"]');
+        const b = e?.getBoundingClientRect();
+        return b ? { x: b.left + b.width / 2, y: b.top + b.height / 2 } : null;
+      });
+      if (r) await page.mouse.click(r.x, r.y);
+      await page.waitForTimeout(600);
+    };
+    const chatFirst = await read();
+    await press('.right-rail [data-face="style"]');
     const title = things.find((t) => t.kind === "title");
     if (title) await page.mouse.click(centre(title.rect).x, centre(title.rect).y);
     await page.waitForTimeout(500);
@@ -463,33 +486,135 @@ for (const [w, h] of SIZES) {
     if (box) await page.mouse.click(centre(box.rect).x, centre(box.rect).y);
     await page.waitForTimeout(500);
     const picked = await read();
-    await press(".map-style-bar .map-tool", 1);
-    const status = await read();
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(300);
-    const shut = await read();
-    await press(".map-look-button");
-    const look = await read();
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(300);
-    const lookShut = await read();
+    await clickDone();
+    const set = await read();
+    // Off again: the fixture's boxes stay as the other checks expect them.
+    await clickDone();
+    const unset = await read();
+    await press(".right-rail .ribbon-button", 0);
+    const back = await read();
+    const icon = (o: typeof picked, face: string) => o.icons.find((x) => x.face === face);
+    /** Each below the one before, on one line down. */
+    const stacked = (rects: (Rect | null)[]) =>
+      rects.every(
+        (r, i) =>
+          !!r &&
+          (i === 0 ||
+            (r.top >= (rects[i - 1]?.bottom ?? 0) &&
+              Math.abs(r.left - (rects[i - 1]?.left ?? 0)) < 1)),
+      );
     check(
-      "style-bar",
-      !none.bar &&
-        !onTitle.bar &&
-        clear(picked.bar, picked) &&
-        picked.items.slice(0, 4).join(" ") === "Person Status Priority Color" &&
-        !picked.pop &&
-        picked.chat &&
-        clear(status.pop, status) &&
-        status.choices === 5 &&
-        !!shut.bar &&
-        !shut.pop &&
-        clear(look.pop, look) &&
-        look.parts.join(" ") === "Canvas Drawn" &&
-        !lookShut.pop,
-      "Style is a bar above the map's tools while a box is picked, its choices and Look open whole above it, and Escape shuts them",
-      { none, onTitle, picked, status, shut, look, lookShut },
+      "style-panel",
+      chatFirst.chat &&
+        !chatFirst.style &&
+        chatFirst.icons.map((x) => x.face).join(" ") === "chat style view" &&
+        // A column down the window's edge, as the left ribbon is: one under the other, beside the panel.
+        stacked(chatFirst.icons.map((x) => x.rect)) &&
+        !!chatFirst.panel &&
+        chatFirst.icons.every((x) => !!x.rect && !overlaps(x.rect, chatFirst.panel as Rect)) &&
+        !!icon(chatFirst, "chat")?.pressed &&
+        // Nothing to style: the map's own look, and a line saying so.
+        !!onTitle.style &&
+        !onTitle.chat &&
+        !!icon(onTitle, "style")?.pressed &&
+        onTitle.parts.join(" | ") === "Canvas | Drawn" &&
+        // A box picked: the panel stays on Style, with every mark and its key.
+        !!picked.style &&
+        !!picked.panel &&
+        inside(picked.style, picked.panel) &&
+        picked.says === "Pricing" &&
+        picked.parts.slice(0, 4).join(" | ") ===
+          "Person (⌘A) | Status (⌘S) | Priority (⌘⇧P) | Color" &&
+        picked.statuses === 5 &&
+        stacked(picked.icons.map((x) => x.rect)) &&
+        // One click sets a mark, and the keys are the map's again.
+        set.done &&
+        set.keysOn === "map" &&
+        !unset.done &&
+        // No bar on the map, and no mark keys in its strip.
+        !picked.bar &&
+        !picked.strip.includes("⌘S") &&
+        // The agent's icon: the chat again.
+        back.chat &&
+        !back.style,
+      "Style is an icon on the panel's rail: every mark with its key for the picked box, one click to set one, the keys left with the map",
+      { chatFirst, onTitle, picked, set, unset, back },
+    );
+  }
+
+  // View: the rail's third icon. A status picked there fades every box that doesn't match,
+  // where it is: nothing hides, nothing moves, and the icon says the map is filtered.
+  {
+    await away();
+    const read = () =>
+      page.evaluate(() => {
+        const name = (e: Element) => (e.querySelector(".map-box-name")?.textContent ?? "").trim();
+        const boxes = [...document.querySelectorAll<HTMLElement>(".map-box")];
+        return {
+          panel: !!document.querySelector("#map-view-panel .view-panel"),
+          says: document.querySelector(".view-panel .style-target")?.textContent ?? null,
+          standing: boxes
+            .filter((e) => !e.classList.contains("filtered-out") && !e.classList.contains("title"))
+            .map(name),
+          faded: boxes.filter((e) => e.classList.contains("filtered-out")).length,
+          dim: Math.max(
+            0,
+            ...boxes
+              .filter((e) => e.classList.contains("filtered-out"))
+              .map((e) => Number(getComputedStyle(e).opacity)),
+          ),
+          title: boxes.some(
+            (e) => e.classList.contains("title") && !e.classList.contains("filtered-out"),
+          ),
+          places: boxes
+            .map((e) => {
+              const r = e.getBoundingClientRect();
+              return `${name(e)}@${String(Math.round(r.left))},${String(Math.round(r.top))}`;
+            })
+            .join("|"),
+          icon: document
+            .querySelector('.right-rail [data-face="view"]')
+            ?.hasAttribute("data-filtered"),
+          chat: !!document.querySelector("aside.right-sidebar .think")?.checkVisibility(),
+        };
+      });
+    const press = async (q: string) => {
+      await page.evaluate((q) => {
+        document.querySelector<HTMLElement>(q)?.click();
+      }, q);
+      await page.waitForTimeout(500);
+    };
+    await press('.right-rail [data-face="view"]');
+    const open = await read();
+    await press('.view-panel .style-row[aria-label="Status"] [aria-label="Done"]');
+    const done = await read();
+    await press(".right-rail .ribbon-button");
+    const onChat = await read();
+    await press('.right-rail [data-face="view"]');
+    await press(".view-panel .view-clear");
+    const cleared = await read();
+    await press(".right-rail .ribbon-button");
+    check(
+      "view-filter",
+      open.panel &&
+        open.faded === 0 &&
+        open.icon === false &&
+        // Only the done task stands; every other box is there, faded, where it was.
+        done.standing.join("|") === "Email the alpha testers" &&
+        done.faded > 5 &&
+        done.dim < 0.5 &&
+        done.title &&
+        done.places === open.places &&
+        done.icon === true &&
+        /^Showing 1 of \d+ tasks$/.test(done.says ?? "") &&
+        // Back on the chat the map is still filtered, and the icon still says so.
+        onChat.chat &&
+        onChat.faded === done.faded &&
+        onChat.icon === true &&
+        cleared.faded === 0 &&
+        cleared.icon === false,
+      "View fades the boxes its filter doesn't ask for, moves none, and its icon says the map is filtered",
+      { open, done, onChat, cleared },
     );
   }
 
