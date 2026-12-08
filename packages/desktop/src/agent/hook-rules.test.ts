@@ -5,7 +5,11 @@ import {
   MESSAGES,
   asClaudeCall,
   decide,
+  copilotAsClaude,
+  copilotRedirected,
   grokAsClaude,
+  patchFiles,
+  patchRedirected,
   grokRedirected,
   toCopy,
   type HookConfig,
@@ -259,5 +263,49 @@ describe("Grok's tools, read as Claude Code's", () => {
       file_path: "/c/plan.md",
       old_string: "a",
     });
+  });
+});
+
+describe("Copilot's tools, read as Claude Code's", () => {
+  const copilot = (tool_name: string, tool_input: Record<string, unknown>) =>
+    decide(copilotAsClaude({ tool_name, tool_input, cwd: config.folder }), config, resolve);
+
+  it("holds Read to the file rules by its path, and points it at the working copy there", () => {
+    expect(copilot("Read", { path: ".anur/docs/x.jsonl" })?.reason).toBe(MESSAGES.anur);
+    expect(copilot("Read", { path: "plan.md" })?.copy?.to).toBe(
+      path.join(config.copies, "plan.md"),
+    );
+    expect(copilotRedirected({ path: "/f/plan.md", view_range: [1, 3] }, "/c/plan.md")).toEqual({
+      path: "/c/plan.md",
+      view_range: [1, 3],
+    });
+  });
+
+  it("holds its search tool to the rule for a recursive grep", () => {
+    expect(copilot("Grep", { pattern: "x", paths: [config.folder] })?.reason).toBe(
+      MESSAGES.recursive,
+    );
+    expect(copilot("Grep", { pattern: "x", paths: [path.join(config.folder, "src")] })).toBeNull();
+  });
+
+  it("reads a patch's files, and points only the ones asked at new paths", () => {
+    const patch = [
+      "*** Begin Patch",
+      "*** Update File: plan.md",
+      "@@",
+      "-a",
+      "+b",
+      "*** Add File: src/new.ts",
+      "+x",
+      "*** End Patch",
+    ].join("\n");
+    expect(patchFiles(patch)).toEqual([
+      { kind: "Update File", file: "plan.md" },
+      { kind: "Add File", file: "src/new.ts" },
+    ]);
+    const to = new Map([["plan.md", "/c/plan.md"]]);
+    expect(patchRedirected(patch, to)).toBe(
+      patch.replace("Update File: plan.md", "Update File: /c/plan.md"),
+    );
   });
 });

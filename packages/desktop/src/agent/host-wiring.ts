@@ -1,9 +1,12 @@
 import path from "node:path";
 import adapterPackage from "@agentclientprotocol/claude-agent-acp/package.json" with { type: "json" };
-import { claudeCode, grok, kiro } from "./adapters.ts";
+import { claudeCode, copilot, grok, kiro } from "./adapters.ts";
+import { copilotDir, copilotGuarded } from "./copilot-hook.ts";
 import {
   claudeVersion,
+  copilotVersion,
   findClaude,
+  findCopilot,
   findGrok,
   findKiro,
   grokVersion,
@@ -63,6 +66,26 @@ export function wiredHost(
         // The guard runs the hook as this host does: Electron's way in the app, Bun's in Connect.
         hookInstalled: () =>
           kiroGuarded(kiroFolder, at.appExec ?? at.node, hook, at.release, at.nodeEnv),
+      }),
+      copilot: copilot({
+        dir: copilotDir(at.userData),
+        locate: async () => {
+          const pathEnv = await loginPath();
+          const found = await findCopilot(pathEnv);
+          return {
+            copilot: found,
+            version: found ? await copilotVersion(found) : null,
+            path: pathEnv,
+          };
+        },
+        hookInstalled: () =>
+          copilotGuarded(
+            copilotDir(at.userData),
+            at.appExec ?? at.node,
+            hook,
+            at.release,
+            at.nodeEnv,
+          ),
       }),
       grok: grok({
         locate: async () => {

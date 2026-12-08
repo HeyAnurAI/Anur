@@ -1,7 +1,9 @@
-import { atLeast, GROK_MIN, KIRO_MIN } from "../../agent/adapters.ts";
+import { atLeast, COPILOT_MIN, GROK_MIN, KIRO_MIN } from "../../agent/adapters.ts";
 import {
   claudeVersion,
   findClaude,
+  copilotVersion,
+  findCopilot,
   findGrok,
   findKiro,
   grokVersion,
@@ -30,6 +32,25 @@ export async function agentRows(on: readonly AgentId[]): Promise<AgentRow[]> {
           ready: false,
           version,
           fix: `Needs Kiro CLI ${KIRO_MIN} or later. Run kiro-cli update`,
+        };
+      return { ...base, ready: true, version, fix: null };
+    }
+    if (id === "copilot") {
+      const copilot = await findCopilot(pathEnv);
+      const version = copilot ? await copilotVersion(copilot) : null;
+      if (!copilot)
+        return {
+          ...base,
+          ready: false,
+          version,
+          fix: "Install GitHub Copilot CLI, then run copilot login",
+        };
+      if (!version || !atLeast(version, COPILOT_MIN))
+        return {
+          ...base,
+          ready: false,
+          version,
+          fix: `Needs GitHub Copilot CLI ${COPILOT_MIN} or later. Run copilot update`,
         };
       return { ...base, ready: true, version, fix: null };
     }

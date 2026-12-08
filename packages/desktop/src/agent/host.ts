@@ -3,9 +3,11 @@ import { latestModels, modelName, newestOfIds } from "./latest-models.ts";
 import { kiroContext } from "./kiro-context.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-import { AGENTS, type AgentId } from "../shared/agents.ts";
+import { AGENTS, autoOnly, type AgentId } from "../shared/agents.ts";
+import { patchFiles } from "./hook-rules.ts";
 import type { AgentAdapter } from "./adapters.ts";
 import { checkedIn, hookSaw, toolsSeen } from "./check-log.ts";
 import type { Launch } from "./adapters.ts";
@@ -124,6 +126,8 @@ export class AgentHost {
   private readonly warming = new Set<string>();
   /** Each session's hook log, to match its tool calls against. */
   private readonly hookLogs = new Map<string, string>();
+  /** Each session's working copies, and whether its agent's copies never ask (Grok, Copilot). */
+  private readonly copiesOf = new Map<string, { dir: string; never: boolean }>();
   /** Each Kiro session's MCP servers and their state, as Kiro last reported them. */
   private readonly mcpStates = new Map<string, Map<string, string>>();
   /** Tool calls each Kiro session finished, matched by count against the hook log. */
@@ -538,9 +542,9 @@ export class AgentHost {
   ): Promise<void> {
     const adapter = this.env.adapters[spec.agent];
     await adapter?.bindSession?.(sessionId, spec.guard);
-    // Kiro runs its start hook with the session's first prompt, not before: its
-    // check-in is checked with each finished tool call instead (matchCall).
-    const later = adapter?.hookFlavor === "kiro";
+    // Kiro and Copilot run their start hook with the session's first prompt, not
+    // before: its check-in is checked with each finished tool call instead (matchCall).
+    const later = adapter?.startsOnPrompt === true;
     if (!later && !(await checkedIn(adapter?.startLog ?? spec.hookLog, sessionId))) {
       await conn.agent
         .request(acp.methods.agent.session.close, { sessionId })
@@ -554,8 +558,9 @@ export class AgentHost {
     this.report();
     void this.trim();
     this.hookLogs.set(sessionId, spec.hookLog);
+    this.copiesOf.set(sessionId, { dir: spec.guard.copies, never: autoOnly(spec.agent) });
     // Kiro connects MCP servers after the session opens: Anur's tools must be there first.
-    if (later && spec.mcp) await this.mcpReady(sessionId, "anur");
+    if (spec.agent === "kiro" && spec.mcp) await this.mcpReady(sessionId, "anur");
     // Kiro opens with a lone "Auto" and lists its models a moment later, often while its
     // MCP servers were still connecting above: that list is the newer word, not the "Auto".
     let raw = newestChoices(options, this.said.get(sessionId));
@@ -937,7 +942,11 @@ export class AgentHost {
       const start = adapter.startLog;
       const started = !start || (await checkedIn(start, sessionId, 2000));
       if (started && (await toolsSeen(log, sessionId)) >= done) return;
-    } else if (await hookSaw(log, toolUse)) return;
+    } else {
+      const start = adapter?.startsOnPrompt ? adapter.startLog : undefined;
+      const started = !start || (await checkedIn(start, sessionId, 2000));
+      if (started && (await hookSaw(log, toolUse))) return;
+    }
     const reason =
       "A tool call ran without passing through Anur's hook, so the turn stopped and threads are off until the check passes again.";
     const c = this.connected(agent);
@@ -964,7 +973,12 @@ export class AgentHost {
     const allow =
       params.options.find((o) => o.kind === "allow_once") ??
       params.options.find((o) => o.kind.startsWith("allow"));
-    if (own && allow)
+    // An edit only of this thread's working copies lands through Anur, with Undo: an
+    // agent whose threads run in its auto mode isn't held up by its own ask (Copilot asks
+    // even when Anur's hook allows it).
+    const copies = this.copiesOf.get(params.sessionId);
+    const onlyCopies = copies?.never === true && onlyIn(copies.dir, touched(params.toolCall));
+    if ((own || onlyCopies) && allow)
       return Promise.resolve({ outcome: { outcome: "selected", optionId: allow.optionId } });
     const request = `${t.thread}:${randomBytes(6).toString("hex")}`;
     return new Promise((resolve) => {
@@ -991,6 +1005,28 @@ export class AgentHost {
 }
 
 class ResumeFailed extends Error {}
+
+/** The files a tool call names: its locations, a file field of its input, or a patch's files. */
+export function touched(call: {
+  locations?: { path: string }[] | null;
+  rawInput?: unknown;
+}): string[] {
+  const at = (call.locations ?? []).map((l) => l.path);
+  const raw = call.rawInput;
+  if (typeof raw === "string") return [...at, ...patchFiles(raw).map((f) => f.file)];
+  const input = (raw ?? {}) as Record<string, unknown>;
+  const named = ["path", "file_path", "filePath", "target_file"]
+    .map((k) => input[k])
+    .filter((v): v is string => typeof v === "string");
+  return [...at, ...named];
+}
+
+/** Whether every one of `files` (at least one) is an absolute path inside `dir`. */
+export const onlyIn = (dir: string, files: readonly string[]) =>
+  files.length > 0 &&
+  files.every(
+    (f) => path.isAbsolute(f) && path.resolve(f).startsWith(path.resolve(dir) + path.sep),
+  );
 
 /** Anur's own MCP server for the session, when it has one. */
 export const mcpOf = (spec: SessionSpec): acp.McpServer[] =>

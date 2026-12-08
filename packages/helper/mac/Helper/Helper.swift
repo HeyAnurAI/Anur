@@ -219,8 +219,8 @@ final class Helper {
     agent = ClaudeCode(dir: dir, model: model, shared: shared)
     host = HostAgent(dir: dir, shared: shared)
     switches = AgentSwitches(dir, first: shared.agent["id"] ?? "claude-code")
-    // Kiro's guard back in place if Kiro was left on (34.5).
-    if switches.on.contains("kiro") { host.guardKiro(true) }
+    // Kiro's and Copilot's guards back in place if they were left on (34.5).
+    for id in HostAgent.globalGuards where switches.on.contains(id) { host.guardAgent(id, true) }
     pairing = Pairing(token: token, origin: origin, subprotocol: shared.subprotocol, codeMs: shared.codeMs)
     sessions = OwnSessions(dir)
     turnFiles = TurnFiles(dir: dir)
@@ -283,7 +283,7 @@ final class Helper {
   private func status() { onStatus(Status(pages: pageCount, agent: lastAgent)) }
 
   /// The agents Connect can run chats on, through the Mac app's agent host (34.11, 34.5).
-  private let runnable = ["claude-code", "kiro", "grok"]
+  private let runnable = ["claude-code", "kiro", "grok", "copilot"]
 
   /// The agents as the page lists them: every one, and the one new chats start on.
   private func agentMessage(_ agent: [String: Any], _ agents: [[String: Any]]) -> [String: Any] {
@@ -473,8 +473,8 @@ final class Helper {
       case .setAgent(let id, let on):
         // Only an agent Connect can run chats on is switched; the others wait for it (34.5).
         if self.runnable.contains(id) { self.switches.set(id, on) }
-        // Kiro runs a chat only with Anur's guard in its hooks: kept while it's on.
-        if id == "kiro" { self.host.guardKiro(self.switches.on.contains("kiro")) }
+        // Kiro and Copilot run a chat only with Anur's guard in their hooks: kept while on.
+        self.host.guardAgent(id, self.switches.on.contains(id))
         self.readAgent { send(self.agentMessage($0, $1)) }
       case .probe(let agent, let picks, let request):
         self.host.choices(agent, picks: picks) { options in
