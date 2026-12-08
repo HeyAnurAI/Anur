@@ -10,7 +10,7 @@
  * /deeper ideas, /plan tasks, a /check and kept tasks in every status. Each
  * check runs at a wide and a narrow window. A failure names what it measured.
  */
-import { cp, mkdir } from "node:fs/promises";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { tempDir } from "../temp.ts";
@@ -24,7 +24,7 @@ interface Page {
     down(): Promise<void>;
     up(): Promise<void>;
   };
-  keyboard: { press(key: string): Promise<void> };
+  keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
   waitForTimeout(ms: number): Promise<void>;
 }
 interface ElectronApp {
@@ -610,6 +610,120 @@ for (const [w, h] of SIZES) {
       { rest, picked },
     );
     await away();
+  }
+}
+
+// The map moves only when the person moves it (docs/maps.md). Through what they do on it
+// (a drop that lands nowhere, Escape, a new box, a fold) it holds still, and an edit from
+// elsewhere moves it around the picked box. Last of all: these change the doc.
+size = "holds still";
+console.log("\nholds still");
+{
+  const doc = path.join(space, "Launch.md");
+  const at = async (name: string) => {
+    const r = (await drawn()).find((t) => t.name.startsWith(name))?.rect;
+    if (!r) throw new Error(`no box named ${name}`);
+    return r;
+  };
+  const spot = (r: Rect) => `${String(Math.round(r.left))},${String(Math.round(r.top))}`;
+  const titleAt = async () => {
+    const t = (await drawn()).find((x) => x.kind === "title");
+    return t ? spot(t.rect) : "";
+  };
+  /** `act` is something the person does on the map: the title is where it was after it. */
+  const still = async (id: string, says: string, act: () => Promise<void>) => {
+    const was = await titleAt();
+    await act();
+    await page.waitForTimeout(900);
+    const now = await titleAt();
+    check(id, was !== "" && now === was, says, { was, now });
+  };
+  const hold = async (name: string) => {
+    const r = await at(name);
+    await page.mouse.move(r.left + 20, centre(r).y);
+    await page.mouse.down();
+  };
+  const press = async (label: RegExp) => {
+    const r = await page.evaluate((src) => {
+      const e = [...document.querySelectorAll("button")].find((b) =>
+        new RegExp(src).test(b.textContent.trim()),
+      );
+      const x = e?.getBoundingClientRect();
+      return x ? { left: x.left, top: x.top, right: x.right, bottom: x.bottom } : null;
+    }, label.source);
+    if (!r) throw new Error(`no button ${label.source}`);
+    await page.mouse.click(centre(r).x, centre(r).y);
+  };
+  const headings = async () =>
+    (await readFile(doc, "utf8")).split("\n").filter((l) => l.startsWith("#"));
+
+  // A wide window, all of the map in it: nothing is out of sight for the map to go to.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1440, 900));
+  await page.waitForTimeout(1200);
+  await press(/^Fit$/);
+  await away();
+  await still("hold-miss", "A drop that lands nowhere leaves the map where it was", async () => {
+    const title = await at("Launch");
+    await hold("Write the run sheet");
+    // Against the title's bottom edge, off it: no landing, and the box goes back.
+    await page.mouse.move(centre(title).x, title.bottom + 8, { steps: 10 });
+    await page.mouse.up();
+  });
+  await still("hold-escape", "Escape mid-drag leaves the map where it was", async () => {
+    const to = await at("Competitors");
+    await hold("Write the run sheet");
+    await page.mouse.move(centre(to).x, centre(to).y, { steps: 10 });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+  });
+  await still("hold-drop", "A drop that lands leaves the map where it was", async () => {
+    const title = await at("Launch");
+    await hold("Write the run sheet");
+    // The title's lower edge, right of its middle: all of the title takes a drop.
+    await page.mouse.move(title.left + (title.right - title.left) * 0.7, title.bottom - 4, {
+      steps: 10,
+    });
+    await page.mouse.up();
+  });
+  await page.waitForTimeout(1500);
+  const heads = await headings();
+  check(
+    "drop-title",
+    heads.includes("## Write the run sheet ◌"),
+    "A box dropped on the title's lower edge goes under the title",
+    heads,
+  );
+  await still("hold-add", "A box added with Tab leaves the map where it was", async () => {
+    const r = await at("Pricing");
+    await page.mouse.click(r.left + 14, centre(r).y);
+    await page.waitForTimeout(300);
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(300);
+    await page.keyboard.type("Tiers");
+    await page.keyboard.press("Enter");
+  });
+  await still("hold-fold", "Collapse all leaves the map where it was", async () => {
+    await press(/^Collapse all$/);
+  });
+  await still("hold-unfold", "Expand all leaves the map where it was", async () => {
+    await press(/^(Expand all|Collapse all)$/);
+  });
+  // The other way round: an edit from elsewhere moves the map, never the picked box.
+  {
+    const r = await at("Audience");
+    await page.mouse.click(r.left + 14, centre(r).y);
+    await page.waitForTimeout(1500);
+    const was = { title: await titleAt(), picked: spot(await at("Audience")) };
+    const text = await readFile(doc, "utf8");
+    await writeFile(doc, text.replace("## Pricing", "## Zero\n\n### One\n\n### Two\n\n## Pricing"));
+    await page.waitForTimeout(2500);
+    const now = { title: await titleAt(), picked: spot(await at("Audience")) };
+    check(
+      "hold-picked",
+      now.picked === was.picked && now.title !== was.title,
+      "An edit from elsewhere moves the map around the picked box",
+      { was, now },
+    );
   }
 }
 

@@ -69,6 +69,31 @@ describe("where a dragged section lands", () => {
     expect(landingAt(boxes, "g1", 0, 50)).toBeNull();
   });
 
+  it("goes under the title anywhere on its box, not only its middle", () => {
+    // Near the title's bottom edge, where another box would read it as beside.
+    expect(landingAt(boxes, "g1", 30, 18)).toMatchObject({ parent: "t", onto: true, side: 1 });
+    expect(landingAt(boxes, "g1", -30, -18)).toMatchObject({ parent: "t", side: -1 });
+    // One already under the title has nowhere to go on it.
+    expect(landingAt(boxes, "risks", 30, 18)).toBeNull();
+  });
+
+  it("keeps a box that is taking it until the drag leaves that box", () => {
+    const on = landingAt(boxes, "g1", 300, 0);
+    expect(on).toMatchObject({ parent: "pricing", onto: true });
+    // Pricing's lower edge: beside it for a drag that comes in there, still under it for one already on it.
+    expect(landingAt(boxes, "g1", 300, 16)).toMatchObject({ parent: "t", onto: false });
+    expect(landingAt(boxes, "g1", 300, 16, 1, on)?.parent).toBe("pricing");
+    // Off the box, it lets go.
+    expect(landingAt(boxes, "g1", 300, 26, 1, on)).toMatchObject({ parent: "t", onto: false });
+    expect(landingAt(boxes, "g1", 300 + 60, 16, 1, on)).toMatchObject({ parent: "t", onto: false });
+    // Another box's hold, or a place beside this box's children, holds nothing here.
+    const onRisks = landingAt(boxes, "g1", 300, 60);
+    expect(landingAt(boxes, "g1", 300, 16, 1, onRisks)?.parent).toBe("t");
+    const besideG2 = landingAt(boxes, "risks", 520, -45);
+    expect(besideG2).toMatchObject({ parent: "growth", onto: false });
+    expect(landingAt(boxes, "risks", 300, -60 + 16, 1, besideG2)?.parent).toBe("t");
+  });
+
   it("goes beside a section when just above or below it", () => {
     // Above Pricing: between Growth and Pricing.
     expect(landingAt(boxes, "risks", 300, -15)).toMatchObject({

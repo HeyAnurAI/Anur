@@ -1474,8 +1474,12 @@ export function MapView({
   // or renamed, the box the person has selected stays where it is on screen:
   // the map moves around it, never it under the pointer (30.40).
   const anchorAt = useRef<{ id: string; x: number; y: number } | null>(null);
-  /** Until when the layout moves because of the person's own drag, Tidy or undo: the view holds still. */
+  /** Until when the layout moves because of what the person just did: the view holds still. */
   const ownMoveUntil = useRef(0);
+  /** A press or a key on the map, heard once at its root: no feature has to say so itself. */
+  const acted = () => {
+    ownMoveUntil.current = Math.max(ownMoveUntil.current, Date.now() + 800);
+  };
 
   // Presenting the map (36.2): the whole map, then each branch of the title, framed
   // in turn with the rest faded, full screen; nothing is edited meanwhile.
@@ -1586,9 +1590,11 @@ export function MapView({
   useLayoutEffect(() => {
     const id = idOf(selected);
     const b = boxes.find((x) => x.id === id) ?? boxes.find((x) => x.side === 0);
+    // A box held in a drag is not where it lives: let go with nothing changed, the map stays put.
+    if (drag) return;
     const was = anchorAt.current;
     anchorAt.current = b ? { id: b.id, x: b.x, y: b.y } : null;
-    if (!b || !was || was.id !== b.id || drag || held || Date.now() < ownMoveUntil.current) return;
+    if (!b || !was || was.id !== b.id || held || Date.now() < ownMoveUntil.current) return;
     const dx = b.x - was.x;
     const dy = b.y - was.y;
     if (dx === 0 && dy === 0) return;
@@ -2326,7 +2332,8 @@ export function MapView({
       last = { clientX: ev.clientX, clientY: ev.clientY };
       const at = toWorld(ev.clientX, ev.clientY);
       dropAt = { x: at.x + off.x, y: at.y + off.y };
-      landing = landingAt(field, lead.id, at.x, at.y, viewNow.current?.z ?? z);
+      // Read at the pointer across and the held box's own row down: the row is what is lined up by eye.
+      landing = landingAt(field, lead.id, at.x, at.y + off.y, viewNow.current?.z ?? z, landing);
       // One box moves live, with all under it and its lines; several follow as one copy.
       if (movers.length === 1) setDrag({ id: b.id, dx: at.x - grab.x, dy: at.y - grab.y });
       setCarry({ id: b.id, ids, x: at.x + off.x, y: at.y + off.y, landing });
@@ -2342,6 +2349,8 @@ export function MapView({
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", end);
       window.removeEventListener("keydown", esc, true);
+      // The person's own drag: the view holds still while the box slides back or to its new place.
+      ownMoveUntil.current = Date.now() + 800;
       setCarry(null);
       setDrag(null);
     };
@@ -3556,6 +3565,9 @@ export function MapView({
       tabIndex={0}
       role="application"
       aria-label="Map of the doc's sections"
+      onPointerDownCapture={acted}
+      onPointerUpCapture={acted}
+      onKeyDownCapture={acted}
       onPointerDown={(e) => {
         setOptPick(null);
         onBackgroundDown(e);
