@@ -21,7 +21,7 @@ export const DEFAULT_AGENT: AgentId = "claude-code";
  */
 export type Listed = "available" | "soon" | "hidden";
 
-export const AGENTS: Record<AgentId, { name: string; listed: Listed; why: string | null }> = {
+export const AGENTS = {
   "claude-code": { name: "Claude Code", listed: "available", why: null },
   kiro: { name: "Kiro", listed: "available", why: null },
   grok: { name: "Grok", listed: "available", why: null },
@@ -35,7 +35,16 @@ export const AGENTS: Record<AgentId, { name: string; listed: Listed; why: string
     listed: "hidden",
     why: "Not yet: its adapter has no hook before tool calls, so Anur can't keep other threads out.",
   },
-};
+} as const satisfies Record<AgentId, { name: string; listed: Listed; why: string | null }>;
+
+/**
+ * The agents that run threads in this release. Each must have Anur set up in
+ * it when switched on (`main/agents/installs.ts`): an install is keyed by this
+ * type, so listing an agent "available" without one doesn't build.
+ */
+export type ThreadAgent = {
+  [K in AgentId]: (typeof AGENTS)[K]["listed"] extends "available" ? K : never;
+}[AgentId];
 
 /** Kiro CLI's minimum: hooks in ~/.kiro/hooks/ run in V3, from 3.0 (spike, 2026-11-19). */
 export const KIRO_MIN = "3.0.0";
@@ -44,7 +53,7 @@ export const KIRO_MIN = "3.0.0";
 export const GROK_MIN = "2.0.15";
 
 /** Whether Anur runs threads on this agent in this release. */
-export const runsThreads = (id: AgentId) => AGENTS[id].listed === "available";
+export const runsThreads = (id: AgentId): id is ThreadAgent => AGENTS[id].listed === "available";
 
 export const isAgentId = (v: unknown): v is AgentId =>
   typeof v === "string" && (AGENT_IDS as readonly string[]).includes(v);
