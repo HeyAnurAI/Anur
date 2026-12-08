@@ -437,6 +437,13 @@ export const PreviewView = z.object({
   /** The thread's question, which names the preview. */
   title: z.string(),
   parts: z.array(PreviewPart),
+  /**
+   * Its chat's edits land as they come (Auto, accept edits): the open page puts it in
+   * itself, so no view offers it to the person while that happens (`layout/waiting-edits.ts`).
+   */
+  lands: z.boolean().optional(),
+  /** When it was last written. */
+  at: z.string().optional(),
 });
 export type PreviewView = z.infer<typeof PreviewView>;
 

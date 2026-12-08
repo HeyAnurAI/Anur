@@ -32,6 +32,8 @@ Thread    italic text on a line, or 💬 N on a box
 | Link mark on a box        | Links to outside addresses (web, mail, Claude, Obsidian) in that section's own text; ⌥⌘K adds or edits one, Remove link takes it out | Hover shows each description and URL; a click opens it         |
 | A box from another doc    | A section another doc links to, drawn with its doc's name                                                                            | Opens that doc                                                 |
 
+A proposed edit to a section's text is drawn as a check's fix is (2026-12-08): a line in amber with the words it replaces struck, then the new ones, and Keep · Drop on hover. It was a card with Use and Drop inside, which crowded its name once options and fixes had become lines. An edit from a chat whose edits land as they come (Auto, accept edits) isn't offered while the open page puts it in: every view holds it back for 3 s, and offers one still there after that, as it didn't land (`layout/waiting-edits.ts`; main says which edits land).
+
 - Each choice hangs off the subsection of its name when the doc has one, else under a label of its name.
 - A choice raised by a running action hangs under its own label, never loose round the section.
 - Fit frames the sections and the choices waiting at the top level, never below 60% (`FIT_MIN`), centred on what it frames (30.27). Opening a map centres on the title at 75% or more (`READABLE`), once its threads and proposals are in, so nothing shifts it after. A map returned to, from another tab or the Page, is where it was left: zoom, pan, folds and sides (2026-11-22; it used to frame itself again on each return, and shift as its options loaded).

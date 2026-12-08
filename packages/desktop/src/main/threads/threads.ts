@@ -2112,6 +2112,8 @@ export class Threads {
         const start = (await this.linesOf(at.doc, p.thread)).find((l) => l.kind === "thread");
         return {
           thread: p.thread,
+          lands: p.thread !== UNSAVED_EDIT && this.editsLand(p.thread),
+          at: p.at,
           title:
             p.thread === UNSAVED_EDIT
               ? "Your unsaved edit"
