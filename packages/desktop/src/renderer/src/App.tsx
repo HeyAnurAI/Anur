@@ -89,6 +89,7 @@ import { Think } from "./regions/Think.tsx";
 import { SCOPE_EVENT, type Scope } from "./regions/ThinkScope.tsx";
 import { setPeople } from "./layout/people.ts";
 import { Settings, type SettingsSection } from "./regions/Settings.tsx";
+import { ConnectWindow } from "./regions/ConnectWindow.tsx";
 import { newDocPath } from "./layout/new-doc.ts";
 import {
   Center,
@@ -134,6 +135,7 @@ const RAIL = 48;
 import { redoStep as redoEdit, undoStep as undoEdit } from "./editor/map-history.ts";
 import { loadAhead } from "./editor/drawings/drawing-widget.ts";
 import { startupMark, watchLongTasks } from "./startup.ts";
+import { keyLabel } from "./keys.ts";
 
 /** After an answer ends, before its map takes the agent's name. */
 const NAME_AFTER_MS = 1500;
@@ -160,6 +162,22 @@ export function App() {
     window.addEventListener("anur:open-settings", onOpen);
     return () => {
       window.removeEventListener("anur:open-settings", onOpen);
+    };
+  }, []);
+  /** Whether the Connect window is open: setting up Claude Code in steps. */
+  const [connect, setConnect] = useState(false);
+  const closeConnect = useCallback(() => {
+    setConnect(false);
+  }, []);
+  // From the chat, a new doc, Settings → Agents or the status bar; it takes Settings' place.
+  useEffect(() => {
+    const onOpen = () => {
+      setSettings(null);
+      setConnect(true);
+    };
+    window.addEventListener("anur:open-connect", onOpen);
+    return () => {
+      window.removeEventListener("anur:open-connect", onOpen);
     };
   }, []);
   const [version, setVersion] = useState<string | null>(null);
@@ -1017,7 +1035,7 @@ export function App() {
               ]
             : []),
           { separator: true },
-          { id: "source", label: "Show Source (⌘E)", checked: source },
+          { id: "source", label: keyLabel("Show Source (⌘E)"), checked: source },
           // The map's less used tools live here, off the canvas (30.44).
           ...(centerView === "map"
             ? [
@@ -2439,6 +2457,7 @@ export function App() {
           onOpenFolder={openFolder}
         />
       ) : null}
+      {connect ? <ConnectWindow onClose={closeConnect} /> : null}
     </div>
   );
 }

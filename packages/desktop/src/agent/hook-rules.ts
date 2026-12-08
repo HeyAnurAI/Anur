@@ -197,8 +197,33 @@ const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 /** Resolve a path the way the design asks: absolute, symlinks followed where they exist. */
 export type Resolver = (p: string, cwd: string) => string;
 
+const WINDOWS = path.sep === "\\";
+
+/**
+ * A path as Windows names it, from the form Git's bash gives it there:
+ * `/c/Users/ana` is `C:\Users\ana`. Any other path is returned as it is.
+ */
+export function fromBash(p: string, windows = WINDOWS): string {
+  if (!windows) return p;
+  const drive = /^\/([a-zA-Z])(?:\/(.*))?$/.exec(p);
+  return drive?.[1] ? `${drive[1].toUpperCase()}:\\${(drive[2] ?? "").replace(/\//g, "\\")}` : p;
+}
+
+/**
+ * Text in one form to search for a path in: lower case, and on Windows "/"
+ * between parts and `c:` for a drive, however bash or Windows wrote it.
+ */
+export function oneForm(text: string, windows = WINDOWS): string {
+  const t = text.toLowerCase();
+  if (!windows) return t;
+  return t.replace(/\\+/g, "/").replace(/(^|[\s'"=:;(])\/([a-z])(?=\/|[\s'"]|$)/g, "$1$2:");
+}
+
+/** Whether a word in a command can be a path: bash writes one with "/", Windows also with a backslash. */
+const pathLike = (w: string) => w === "." || w.includes("/") || (WINDOWS && w.includes("\\"));
+
 const lower = (p: string) => p.toLowerCase();
-/** Inside `dir`, ignoring letter case, as macOS's default file system does. */
+/** Inside `dir`, ignoring letter case, as the default file systems of macOS and Windows do. */
 export const inside = (p: string, dir: string) =>
   lower(p) === lower(dir) || lower(p).startsWith(lower(dir) + path.sep);
 
@@ -228,6 +253,8 @@ export const MESSAGES = {
     "Anur: a search from there would read other threads' working copies. Search a folder below it, such as the project you're working in.",
   removeDoc: (rel: string) =>
     `Anur: remove ${rel} with Anur's anur_remove_doc tool instead: it goes to the Trash, and the person can bring it back from the thread. Repoint any links to it first.`,
+  powershell:
+    "Anur: in a thread, run commands with the Bash tool, which Anur checks before they run. PowerShell is off.",
   ownRule: (rule: string, rel: string) =>
     `Your own settings deny this (${rule}), and that holds for the working copy of ${rel} too.`,
 } as const;
@@ -265,7 +292,7 @@ export function decide(call: ToolCall, config: HookConfig, resolve: Resolver): D
 
   // The agent's own file tools.
   if (typeof filePath === "string") {
-    const abs = resolve(filePath, cwd);
+    const abs = resolve(fromBash(filePath), cwd);
     if (inAnur(abs, config)) return refuse(MESSAGES.anur);
     if (inside(abs, config.copiesRoot) && !inside(abs, config.copies))
       return refuse(MESSAGES.otherCopy);
@@ -286,9 +313,13 @@ export function decide(call: ToolCall, config: HookConfig, resolve: Resolver): D
 
   // Shell commands, where every search runs: Claude Code has no Grep or Glob tool.
   if (call.tool_name === "Bash" && typeof input.command === "string") {
-    const reason = decideShell(input.command, config, (p) => resolve(p, cwd));
+    const reason = decideShell(input.command, config, (p) => resolve(fromBash(p), cwd));
     return reason ? refuse(reason) : null;
   }
+
+  // Windows' other shell, which a thread starts with turned off: the rules
+  // above read a command as bash does, and would miss what PowerShell means.
+  if (call.tool_name === "PowerShell") return refuse(MESSAGES.powershell);
 
   // Any other tool, MCP tools included: a string argument pointing into .anur/.
   for (const value of strings(input)) {
@@ -349,7 +380,7 @@ export function decideShell(
   if (searches) {
     const roots = plain
       .split(/[\s;|&<>()'"`]+/)
-      .filter((w) => !w.startsWith("-") && (w === "." || w.includes("/")))
+      .filter((w) => !w.startsWith("-") && pathLike(w))
       .map(resolve);
     // The disk's root holds everything, the copies too.
     const holds = (r: string) => r === path.parse(r).root || inside(config.copiesRoot, r);
@@ -367,7 +398,7 @@ export function decideShell(
   const findReads =
     /\bfind\b[^|;&]*(\|\s*xargs\s+\S+|-exec\s+(cat|grep|head|tail|less|sed|awk))/.test(cmd);
   if ((recursiveGrep || rgNoIgnore || findReads) && !excludesAnur) {
-    const roots = words.filter((w) => !w.startsWith("-") && (w === "." || w.includes("/")));
+    const roots = words.filter((w) => !w.startsWith("-") && pathLike(w));
     const fromHere = roots.length === 0 ? [resolve(".")] : roots.map(resolve);
     if (fromHere.some((r) => anurDirsOf(config).some((d) => inside(d, r))))
       return MESSAGES.recursive;
@@ -383,11 +414,11 @@ export function decideShell(
  * copies folder itself, or a thread's folder in it that isn't this one's.
  */
 function namesOtherCopy(cmd: string, config: HookConfig): boolean {
-  const root = config.copiesRoot.replace(/\/+$/, "").toLowerCase();
+  const root = oneForm(config.copiesRoot).replace(/\/+$/, "");
   const own = (
     path.relative(config.copiesRoot, config.copies).split(path.sep)[0] ?? ""
   ).toLowerCase();
-  const text = cmd.toLowerCase();
+  const text = oneForm(cmd);
   for (let at = text.indexOf(root); at >= 0; at = text.indexOf(root, at + root.length)) {
     const rest = text.slice(at + root.length);
     const thread = /^\/([^/\s'"]+)/.exec(rest)?.[1];

@@ -7,6 +7,7 @@ import {
   copilotVersion,
   findClaude,
   findCopilot,
+  findGitBash,
   findOpencode,
   opencodeVersion,
   findGrok,
@@ -57,6 +58,7 @@ export function wiredHost(
           const claude = await findClaude(pathEnv);
           return { claude, version: claude ? await claudeVersion(claude) : null, path: pathEnv };
         },
+        gitBash: findGitBash,
       }),
       kiro: kiro({
         dir: kiroFolder,

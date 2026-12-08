@@ -25,6 +25,24 @@ xcrun notarytool store-credentials anur-notary --apple-id <Apple ID> --team-id D
 aws sso login --profile aws-anur
 ```
 
+## Windows
+
+Windows lives on the branch `windows`; `main` is the Mac app only and has none of its code. To bring `main`'s newer work in: `git switch windows && git merge origin/main`, settle what conflicts, run the tests on a Windows PC, then release.
+
+Windows is released apart from the Mac, by its own command, from a checkout of `windows` with no changes, on a Mac or on Windows:
+
+```bash
+pnpm --filter @anur/desktop release:win 0.1.0
+```
+
+It builds the installer, unsigned, and uploads it to the bucket behind `apps.heyanur.ai` that the Mac release uses (`anur-releases`, CloudFront `EVKBSGJARHF1U`), under `windows/`:
+
+- `AnurSetup.exe`: always the newest; the link heyanur.ai gives out.
+- `Anur-Setup-<version>.exe` and its `.blockmap`: that version, kept.
+- `latest.yml`: the feed a Windows app checks, on the same schedule as the Mac's. An update installs when Anur quits, or on Restart to update.
+
+Once per computer, first: `aws sso login --profile aws-anur` (`ANUR_WIN_AWS_PROFILE` names another profile). `--build-only` builds into `packages/desktop/dist/` and uploads nothing. It makes no tag and no GitHub release: use the version the Mac release has, so both read the same.
+
 ## Plugins
 
 - `pnpm release` checks Anur's plugins first (`pnpm plugins:check`): a plugin whose code changed without a new `version` in its `manifest.json` stops the release before the long build. After the app is up, it publishes the plugins newer than the live feed (`pnpm plugins:publish`); the rest are left as they are.

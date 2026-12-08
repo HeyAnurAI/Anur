@@ -33,6 +33,7 @@ import {
   PlusIcon,
   AnurIcon,
 } from "./Icons.tsx";
+import { keyLabel } from "../keys.ts";
 
 const COLOR_NAMES: Record<Group["color"], string> = {
   blue: "Blue",
@@ -317,7 +318,7 @@ export function TabBar({
                         type="button"
                         className="tab-close"
                         aria-label={`Close ${title}`}
-                        title="Close tab (⌘W)"
+                        title={keyLabel("Close tab (⌘W)")}
                         onClick={() => {
                           onChange((x) => close(x, t.id));
                         }}
@@ -336,7 +337,7 @@ export function TabBar({
           className="icon-button"
           type="button"
           aria-label="New tab"
-          title="New tab (⌘T)"
+          title={keyLabel("New tab (⌘T)")}
           onClick={onNewTab}
         >
           <PlusIcon />
@@ -374,8 +375,8 @@ export function TabBar({
                 v === "page" && mapOnly
                   ? "The system has no page: it's a map"
                   : v === "page"
-                    ? "Page (⇧⌘M)"
-                    : "Map (⇧⌘M)"
+                    ? keyLabel("Page (⇧⌘M)")
+                    : keyLabel("Map (⇧⌘M)")
               }
               onClick={() => {
                 onView(v);

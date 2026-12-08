@@ -21,6 +21,7 @@ import {
 } from "@anur/core";
 import { RecentThreads, ScopeChip, type ScopeChoice } from "./ThinkScope.tsx";
 import type {
+  AgentRow,
   AgentSignIn,
   SessionOption,
   AgentStatus,
@@ -92,6 +93,8 @@ import { withSent } from "./thread-events.ts";
 import { useDevMode } from "./dev-mode-pref.ts";
 import { Disagreements } from "./Disagreements.tsx";
 import { EditCard, ChangeRow } from "./OfferRows.tsx";
+import { openConnect } from "./ConnectWindow.tsx";
+import { keyLabel } from "../keys.ts";
 import { waitingEdits } from "../layout/waiting-edits.ts";
 
 /**
@@ -340,6 +343,8 @@ export function Think({
   const [newAgent, setNewAgent] = useState<AgentId>("claude-code");
   /** The agents switched on in Settings → Agents; null until read. */
   const [agentsOn, setAgentsOn] = useState<AgentId[] | null>(null);
+  /** The agent to install, when none is on and none is on this computer to switch on. */
+  const [toInstall, setToInstall] = useState<AgentRow | null>(null);
   /** A new thread's mode and model: the agent's choices, as last seen, with the person's picks. */
   const [newChoices, setNewChoices] = useState<SessionOption[]>([]);
   /** Each agent's sign-in, as main last reported it (3.16). */
@@ -364,7 +369,15 @@ export function Think({
   /** The sign-in view, in place of the message box, while the agent isn't signed in. */
   const signedOut = (agent: AgentId) => {
     const e = signIns[agent];
-    return e?.auth.state === "unauthenticated" ? <SignInCard e={e} /> : null;
+    if (e?.auth.state !== "unauthenticated") return null;
+    // Claude Code signs in as step 2 of the Connect window, like its install.
+    return agent === "claude-code" ? (
+      <div className="think-no-agent think-no-agent-connect" role="group" aria-label="No agent">
+        <ConnectPrompt />
+      </div>
+    ) : (
+      <SignInCard e={e} />
+    );
   };
   useEffect(() => {
     let current = true;
@@ -533,13 +546,16 @@ export function Think({
         ([a, s]) => {
           const on = a.agents.filter((r) => r.on).map((r) => r.id);
           setAgentsOn(on);
+          setToInstall(
+            a.agents.some((r) => r.ready) ? null : (a.agents.find((r) => r.install) ?? null),
+          );
           setNewAgent(on.includes(s.defaultAgent) ? s.defaultAgent : (on[0] ?? s.defaultAgent));
         },
       );
     };
     read();
     window.addEventListener("anur:settings-changed", read);
-    // One removed or installed meanwhile, in a terminal: seen on coming back (main keeps 30 s).
+    // One removed or installed meanwhile, in a terminal or a browser: seen on coming back (main keeps 30 s).
     window.addEventListener("focus", read);
     const off = anur.on("agents:changed", read);
     return () => {
@@ -1335,15 +1351,23 @@ export function Think({
     );
   };
 
-  /** No agent on and found on this Mac: in place of a message box, the way to turn one on. */
-  const noAgent = (says: string) => (
-    <div className="think-no-agent" role="group" aria-label="No agent">
-      <p>{says}</p>
-      <button type="button" className="think-button" onClick={openAgents}>
-        Turn on an agent
-      </button>
-    </div>
-  );
+  /**
+   * No agent on: in place of a message box, the way to turn one on, or, when none
+   * is on this computer to switch on, the Connect window's steps to install one.
+   */
+  const noAgent = (says: string) =>
+    toInstall ? (
+      <div className="think-no-agent think-no-agent-connect" role="group" aria-label="No agent">
+        <ConnectPrompt />
+      </div>
+    ) : (
+      <div className="think-no-agent" role="group" aria-label="No agent">
+        <p>{says}</p>
+        <button type="button" className="think-button" onClick={openAgents}>
+          Turn on an agent
+        </button>
+      </div>
+    );
 
   /** A new chat's agent, mode and model: the same under a box and under an option. */
   const newPickers = (
@@ -1823,8 +1847,8 @@ export function Think({
                       Undo
                     </button>
                   ) : !item.undone && item.doc === docPath ? (
-                    <span className="quiet" title="⌘Z on the page takes it back">
-                      ⌘Z
+                    <span className="quiet" title={keyLabel("⌘Z on the page takes it back")}>
+                      {keyLabel("⌘Z")}
                     </span>
                   ) : null}
                 </ChangeRow>
@@ -2686,6 +2710,18 @@ const linkLabel = (doc: string, heading: string | null) =>
   [doc.replace(/\.md$/i, "").split("/").pop() ?? doc, ...(heading ? heading.split("#") : [])].join(
     " › ",
   );
+
+/** Claude Code isn't connected: one line, and the button that opens the Connect window. */
+function ConnectPrompt() {
+  return (
+    <>
+      <p>Claude Code isn't connected yet.</p>
+      <button type="button" className="think-button primary" onClick={openConnect}>
+        Connect Claude Code
+      </button>
+    </>
+  );
+}
 
 /** Dev mode: copies the chat's session info, to paste into Claude when something goes wrong. */
 function CopySessionInfo({ thread, path }: { thread: string; path: string | null }) {

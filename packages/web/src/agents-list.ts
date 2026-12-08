@@ -33,6 +33,7 @@ export function agentRows(link: Link): AgentRow[] {
         ready: false,
         version: null,
         fix: null,
+        install: null,
         soon: false,
       },
     ];
@@ -42,7 +43,16 @@ export function agentRows(link: Link): AgentRow[] {
     const ready = a.state === "ready";
     const on = (a.on ?? a.id === link.agent.id) && ready;
     return [
-      { id: a.id, name: a.name, on, ready, version: a.version ?? null, fix: null, soon: false },
+      {
+        id: a.id,
+        name: a.name,
+        on,
+        ready,
+        version: a.version ?? null,
+        fix: null,
+        install: null,
+        soon: false,
+      },
     ];
   });
 }

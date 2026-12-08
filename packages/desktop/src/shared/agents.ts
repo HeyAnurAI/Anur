@@ -30,26 +30,48 @@ export const DEFAULT_AGENT: AgentId = "claude-code";
 export type Listed = "available" | "soon" | "hidden";
 
 export const AGENTS = {
-  "claude-code": { name: "Claude Code", listed: "available", why: null },
-  kiro: { name: "Kiro", listed: "available", why: null },
-  grok: { name: "Grok", listed: "available", why: null, autoOnly: true, copiesNeverAsk: true },
+  "claude-code": {
+    name: "Claude Code",
+    listed: "available",
+    why: null,
+    // The page for a first install: its first step is the one line to run, per system.
+    install: "https://code.claude.com/docs/en/quickstart",
+  },
+  kiro: { name: "Kiro", listed: "available", why: null, install: null },
+  grok: {
+    name: "Grok",
+    listed: "available",
+    why: null,
+    install: null,
+    autoOnly: true,
+    copiesNeverAsk: true,
+  },
   copilot: {
     name: "Copilot",
     listed: "available",
     why: null,
+    install: null,
     autoOnly: true,
     copiesNeverAsk: true,
   },
-  opencode: { name: "OpenCode", listed: "available", why: null, copiesNeverAsk: true },
+  opencode: {
+    name: "OpenCode",
+    listed: "available",
+    why: null,
+    install: null,
+    copiesNeverAsk: true,
+  },
   codex: {
     name: "Codex",
     listed: "soon",
     why: "Not yet: its ACP adapter is too old to run its hooks, so Anur can't keep other threads out.",
+    install: null,
   },
   "gemini-cli": {
     name: "Gemini CLI",
     listed: "hidden",
     why: "Not yet: its adapter has no hook before tool calls, so Anur can't keep other threads out.",
+    install: null,
   },
 } as const satisfies Record<
   AgentId,
@@ -57,6 +79,8 @@ export const AGENTS = {
     name: string;
     listed: Listed;
     why: string | null;
+    /** The maker's own page that installs it, offered when it isn't on this computer. */
+    install: string | null;
     /**
      * Its threads always run in its own auto mode, as the picker can't show its modes:
      * its edits land as they're made, with Undo, as in Claude Code's auto (2026-12-08).
@@ -113,3 +137,9 @@ export const isAgentId = (v: unknown): v is AgentId =>
 export const UNSAVED_EDIT = "unsaved";
 /** An edit an agent in a terminal made through `anur_propose_preview` (6.6): it lands at once. */
 export const TERMINAL_EDIT = "terminal";
+
+/**
+ * Claude Code's install on Windows, the line its Quickstart gives first: pasted
+ * into PowerShell, it needs no admin rights and keeps itself up to date.
+ */
+export const CLAUDE_POWERSHELL_INSTALL = "irm https://claude.ai/install.ps1 | iex";

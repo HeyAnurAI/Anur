@@ -77,6 +77,28 @@ mac:
             - markdown
           public.mime-type:
             - text/markdown
+# Windows: one installer that needs no administrator, into the person's own
+# account. `pnpm package:win` builds it unsigned; Windows warns before running one.
+win:
+  icon: build/icon.png
+  # pdf.js brings a canvas library for every system (11 of them, ~290 MB), because the
+  # Windows build installs every system's packages on a Mac. Only this one's is packed.
+  files:
+    - "!node_modules/@napi-rs/canvas-android-*"
+    - "!node_modules/@napi-rs/canvas-darwin-*"
+    - "!node_modules/@napi-rs/canvas-linux-*"
+    - "!node_modules/@napi-rs/canvas-win32-arm64-*"
+  target:
+    - target: nsis
+      arch: x64
+  # Windows' updates are published beside its installer (scripts/release-win.mjs).
+  publish:
+    provider: generic
+    url: https://apps.heyanur.ai/windows/
+nsis:
+  oneClick: true
+  perMachine: false
+  artifactName: Anur-Setup-${version}.${ext}
 # Anur links (Copy Anur link): their page at spaces.heyanur.ai hands them to the app as anur://open.
 protocols:
   - name: Anur link

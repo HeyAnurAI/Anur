@@ -1,7 +1,7 @@
 import { atLeast, COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN } from "../../agent/adapters.ts";
 import {
+  type ClaudeLook,
   claudeVersion,
-  findClaude,
   copilotVersion,
   findCopilot,
   findGrok,
@@ -11,18 +11,23 @@ import {
   grokVersion,
   kiroVersion,
   loginPath,
+  lookForClaude,
 } from "../../agent/find-claude.ts";
-import { AGENT_IDS, AGENTS, type AgentId } from "../../shared/agents.ts";
+import { AGENT_IDS, AGENTS, CLAUDE_POWERSHELL_INSTALL, type AgentId } from "../../shared/agents.ts";
 import type { AgentRow } from "../../shared/ipc-contract.ts";
 
 /**
  * Settings → Agents: every agent that can run threads, found on this Mac or
  * not, with its version and, when it can't run, the one thing to do about it.
  */
-export async function agentRows(on: readonly AgentId[]): Promise<AgentRow[]> {
+export async function agentRows(
+  on: readonly AgentId[],
+  /** Told what each look for Claude Code found, so the caller can log it. */
+  note?: (look: ClaudeLook) => void,
+): Promise<AgentRow[]> {
   const pathEnv = await loginPath();
   const rows = AGENT_IDS.filter((id) => AGENTS[id].listed === "available").map(async (id) => {
-    const base = { id, name: AGENTS[id].name, on: on.includes(id), soon: false };
+    const base = { id, name: AGENTS[id].name, on: on.includes(id), soon: false, install: null };
     if (id === "kiro") {
       const kiro = await findKiro(pathEnv);
       const version = kiro ? await kiroVersion(kiro) : null;
@@ -83,15 +88,20 @@ export async function agentRows(on: readonly AgentId[]): Promise<AgentRow[]> {
         };
       return { ...base, ready: true, version, fix: null };
     }
-    const claude = await findClaude(pathEnv);
-    const version = claude ? await claudeVersion(claude) : null;
-    return claude
+    const look = await lookForClaude(pathEnv);
+    note?.(look);
+    const version = look.claude ? await claudeVersion(look.claude) : null;
+    return look.claude
       ? { ...base, ready: true, version, fix: null }
       : {
           ...base,
           ready: false,
           version,
-          fix: "Install Claude Code, then sign in once in a terminal",
+          fix: look.npm
+            ? "Anur can't run Claude Code installed with npm."
+            : "You don't have Claude Code installed.",
+          install: AGENTS[id].install,
+          command: process.platform === "win32" ? CLAUDE_POWERSHELL_INSTALL : null,
         };
   });
   // Switched on but not here to run, such as Claude Code before it's installed: off, with its fix.
@@ -106,6 +116,7 @@ export async function agentRows(on: readonly AgentId[]): Promise<AgentRow[]> {
       soon: true,
       version: null,
       fix: null,
+      install: null,
     })),
   ];
 }
@@ -122,10 +133,15 @@ let found: { at: number; key: string; rows: Promise<AgentRow[]> } | null = null;
  * can ask each time it comes back and see one removed or installed meanwhile.
  * `fresh` looks now, as after a switch.
  */
-export function agentRowsKept(on: readonly AgentId[], fresh = false): Promise<AgentRow[]> {
+export function agentRowsKept(
+  on: readonly AgentId[],
+  fresh = false,
+  /** Told what each look for Claude Code found (`agentRows`). */
+  note?: (look: ClaudeLook) => void,
+): Promise<AgentRow[]> {
   const key = on.join(",");
   if (!fresh && found && found.key === key && Date.now() - found.at < FOUND_MS) return found.rows;
-  const rows = agentRows(on);
+  const rows = agentRows(on, note);
   found = { at: Date.now(), key, rows };
   // A look that failed is never kept.
   rows.catch(() => {

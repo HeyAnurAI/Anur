@@ -82,6 +82,7 @@ import { ClaudeSkill, claudeHome } from "./claude-skill/install.ts";
 import { terminalHandler, writeTerminalFile } from "./claude-skill/terminal.ts";
 import { threadsTools } from "./claude-skill/threads-tools.ts";
 import {
+  type ClaudeLook,
   findClaude,
   findCopilot,
   findGrok,
@@ -603,7 +604,10 @@ async function startClaudeSkill(): Promise<void> {
       add: async () => {
         if (!claudeSkill || !taskHooks || !(await claudeSkill.status()).claude) return;
         if (!(await claudeSkill.state()).added) await claudeSkill.add();
-        if (!(await taskHooks.status()).added) await taskHooks.add();
+        // The task hooks are a shell script Claude Code runs itself, and on Windows
+        // it has no shell they can count on, so they stay off there.
+        if (process.platform !== "win32" && !(await taskHooks.status()).added)
+          await taskHooks.add();
       },
       remove: async () => {
         await claudeSkill?.remove();
@@ -733,6 +737,37 @@ async function startClaudeSkill(): Promise<void> {
       if (fixed.length > 0)
         logLine("info", "agents", `${AGENTS[id].name} brought up to date: ${fixed.join(", ")}`);
     }
+}
+
+/** What the last look for Claude Code found: the log says it once per change. */
+let claudeLooked: string | null = null;
+/** Whether that look found it; null before the first. */
+let claudeHere: boolean | null = null;
+
+/**
+ * Every look for Claude Code passes through here. The log names where it was
+ * found, or every place looked, so a bug report can tell "not installed" from
+ * "installed where Anur doesn't look". One installed while Anur is open gets
+ * what a launch would have given it: Anur put into it, and a fresh connection
+ * in place of the one that failed for want of it.
+ */
+function noteClaude(look: ClaudeLook): void {
+  const line = look.claude
+    ? `Claude Code found at ${look.claude}`
+    : `Claude Code not found${look.npm ? `; an npm copy Anur can't start is at ${look.npm}` : ""}; looked in ${look.looked.join("; ")}`;
+  if (line !== claudeLooked) logLine("info", "agents", line);
+  claudeLooked = line;
+  const was = claudeHere;
+  claudeHere = look.claude !== null;
+  // Installed or removed since the last look, such as while the Connect window
+  // watches: every window's chat card and status bar read it again.
+  if (was !== null && was !== claudeHere)
+    for (const win of windows.values()) send(win, "agents:changed", {});
+  if (was !== false || !claudeHere || !appSettings.get().agents.includes("claude-code")) return;
+  void syncAgent("claude-code", true).catch((e: unknown) => {
+    logLine("warn", "agents", `Claude Code: ${(e as Error).message}`);
+  });
+  if (hub.status("claude-code").connected === false) void hub.connect("claude-code");
 }
 
 /**
@@ -1651,11 +1686,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder) return { kind: "failed", reason: "No folder is open." };
     return readEmbeddedBase(folder, target, from);
   },
-  "agents:list": async () => ({ agents: await agentRowsKept(appSettings.get().agents) }),
+  "agents:list": async () => ({
+    agents: await agentRowsKept(appSettings.get().agents, false, noteClaude),
+  }),
   "agents:set": async ({ id, on }) => {
     let error: string | null = null;
     const was = appSettings.get().agents;
-    const rows = await agentRowsKept(was, true);
+    const rows = await agentRowsKept(was, true, noteClaude);
     if (on && !rows.find((r) => r.id === id)?.ready) error = "This agent can't run here yet.";
     else {
       try {
@@ -1674,7 +1711,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       }
     }
     for (const win of windows.values()) send(win, "agents:changed", {});
-    return { agents: await agentRowsKept(appSettings.get().agents, true), error };
+    return { agents: await agentRowsKept(appSettings.get().agents, true, noteClaude), error };
   },
   "settings:get": async (_request, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -4012,7 +4049,12 @@ app.on("will-quit", (event) => {
       console.error("Anur couldn't finish cleaning up before quitting:", e);
     })
     .finally(() => {
-      if (throwawayProfile) rmSync(throwawayProfile, { recursive: true, force: true });
+      // Windows won't remove a folder this process still holds open; the exit comes either way.
+      try {
+        if (throwawayProfile) rmSync(throwawayProfile, { recursive: true, force: true });
+      } catch {
+        // Left in the temp folder, which the system clears.
+      }
       app.exit(0);
     });
 });
