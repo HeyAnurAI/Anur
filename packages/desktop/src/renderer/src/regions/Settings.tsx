@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { AgentRow, FolderState, UpdateState } from "../../../shared/ipc-contract.ts";
 import type { AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { FEATURES } from "../../../shared/features.ts";
+import { connectLinear, disconnectLinear, useLinearState } from "./LinearOnMap.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { CloseIcon } from "./Icons.tsx";
 import { Switch } from "./Switch.tsx";
@@ -36,6 +37,91 @@ type MainSettings = {
   shareUsage: boolean;
   name: string;
 };
+
+/** The team ⌘L files into, as the map remembers it. */
+const TEAM_KEY = "anur.linear-team";
+
+/**
+ * Under the Linear switch: connect this Mac to Linear, or sign it out, and the
+ * team a new issue goes to when there are several.
+ */
+function LinearRows() {
+  const state = useLinearState(true);
+  const [busy, setBusy] = useState(false);
+  const [team, setTeam] = useState(() => {
+    try {
+      return localStorage.getItem(TEAM_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  if (!state) return null;
+  if (!state.ready)
+    return (
+      <Row title="Linear account" detail="Anur’s Linear sign-in isn’t set up in this build." />
+    );
+  if (!state.connected)
+    return (
+      <Row title="Linear account" detail="Not connected. Linear’s sign-in opens in your browser.">
+        <button
+          type="button"
+          className="settings-button primary"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void connectLinear().finally(() => {
+              setBusy(false);
+            });
+          }}
+        >
+          {busy ? "Waiting for Linear…" : "Connect Linear"}
+        </button>
+      </Row>
+    );
+  const names = state.teams.map((t) => t.name).join(", ");
+  return (
+    <>
+      <Row title="Linear account" detail={`Connected. Teams: ${names || "none"}.`}>
+        <button
+          type="button"
+          className="settings-button"
+          onClick={() => {
+            void disconnectLinear();
+          }}
+        >
+          Disconnect
+        </button>
+      </Row>
+      {state.teams.length > 1 ? (
+        <Row
+          title="New issues go to"
+          detail="The team ⌘L uses. A box’s menu still offers every team."
+        >
+          <select
+            className="settings-select"
+            aria-label="Team for new Linear issues"
+            value={state.teams.some((t) => t.id === team) ? team : ""}
+            onChange={(e) => {
+              setTeam(e.target.value);
+              try {
+                localStorage.setItem(TEAM_KEY, e.target.value);
+              } catch {
+                // Remembering the team is a convenience.
+              }
+            }}
+          >
+            <option value="">Ask each time</option>
+            {state.teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name} ({t.key})
+              </option>
+            ))}
+          </select>
+        </Row>
+      ) : null}
+    </>
+  );
+}
 
 function Row({
   title,
@@ -896,15 +982,18 @@ export function Settings({
                   <span className="settings-status">Always on</span>
                 </Row>
               ) : (
-                <Row key={f.id} title={f.name} detail={f.what}>
-                  <Switch
-                    on={features[f.id]}
-                    label={f.name}
-                    onChange={(on) => {
-                      void anur.call("features:set", { id: f.id, on });
-                    }}
-                  />
-                </Row>
+                <Fragment key={f.id}>
+                  <Row title={f.name} detail={f.what}>
+                    <Switch
+                      on={features[f.id]}
+                      label={f.name}
+                      onChange={(on) => {
+                        void anur.call("features:set", { id: f.id, on });
+                      }}
+                    />
+                  </Row>
+                  {f.id === "linear" && features.linear ? <LinearRows /> : null}
+                </Fragment>
               ),
             )}
           </>

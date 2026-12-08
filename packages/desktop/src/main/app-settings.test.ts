@@ -13,14 +13,16 @@ describe("settings main acts on", () => {
       links: true,
       history: true,
       actions: true,
+      linear: false,
     });
     const store = new AppSettingsStore(d);
     await store.load();
-    await store.set({ features: { links: true, history: false, actions: false } });
+    await store.set({ features: { links: true, history: false, actions: false, linear: true } });
     expect((await new AppSettingsStore(d).load()).features).toEqual({
       links: true,
       history: false,
       actions: false,
+      linear: true,
     });
   });
 
