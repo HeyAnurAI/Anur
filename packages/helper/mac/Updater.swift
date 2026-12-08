@@ -12,8 +12,9 @@ let UPDATE_REQUIREMENT =
 let UPDATE_WAIT_S = 60.0
 /// How often a running app asks again, so one left open for days still updates.
 let UPDATE_EVERY_S = 6 * 60 * 60.0
-/// Each download's folder in the temporary folder, removed once it's swapped in or fails.
-let DOWNLOAD_PREFIX = "Anur Connect update "
+/// Downloads go in this one folder in the temporary folder, each in its own, removed once
+/// it's swapped in or fails; the folder itself goes at launch.
+let DOWNLOADS = "Anur Connect updates"
 
 struct Release: Decodable {
   let version: String
@@ -69,6 +70,8 @@ final class Updater {
   private let feed: URL
   /// A newer version is downloaded and waiting to go in: no more checks.
   private var found = false
+  /// Every step of an update, whoever started it (the schedule or the page): the menu bar shows it.
+  var onPhase: (UpdatePhase, String?) -> Void = { _, _ in }
 
   init(idle: @escaping () -> Bool) {
     current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -86,18 +89,17 @@ final class Updater {
 
   /// A minute after launch, then every six hours. An app it can't replace never checks.
   func start() {
-    clearDownloads()
+    // Off the main queue: it must never hold up the menu bar's icon or the page (2026-12-08).
+    DispatchQueue.global(qos: .utility).async { Updater.clearDownloads() }
     guard canUpdate else { return }
     DispatchQueue.main.asyncAfter(deadline: .now() + UPDATE_WAIT_S) { self.scheduled() }
   }
 
-  /// Downloads an earlier version left behind, as one from before they were removed.
-  private func clearDownloads() {
-    let fm = FileManager.default
-    let tmp = fm.temporaryDirectory
-    for name in (try? fm.contentsOfDirectory(atPath: tmp.path)) ?? [] where name.hasPrefix(DOWNLOAD_PREFIX) {
-      try? fm.removeItem(at: tmp.appendingPathComponent(name))
-    }
+  /// Downloads an earlier version left behind. Only their own folder is removed: the
+  /// temporary folder itself was listed once, and with 177,000 entries in it that held
+  /// the app for 5 to 15 seconds at launch.
+  private static func clearDownloads() {
+    try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent(DOWNLOADS))
   }
 
   private func scheduled() {
@@ -119,7 +121,11 @@ final class Updater {
   /// A newer version the feed named, once a check has seen one: the page's agents list says it's ready (34.3).
   private(set) var available: String?
 
-  private func check(tell: @escaping (UpdatePhase, String?) -> Void, wait: Double) {
+  private func check(tell asked: @escaping (UpdatePhase, String?) -> Void, wait: Double) {
+    let tell = { [weak self] (phase: UpdatePhase, version: String?) in
+      self?.onPhase(phase, version)
+      asked(phase, version)
+    }
     tell(.checking, nil)
     let request = URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
     URLSession.shared.dataTask(with: request) { data, response, _ in
@@ -140,7 +146,7 @@ final class Updater {
   private func download(_ url: URL, version: String, tell: @escaping (UpdatePhase, String?) -> Void, wait: Double) {
     URLSession.shared.downloadTask(with: url) { file, response, _ in
       let fm = FileManager.default
-      let dir = fm.temporaryDirectory.appendingPathComponent("\(DOWNLOAD_PREFIX)\(UUID().uuidString)")
+      let dir = fm.temporaryDirectory.appendingPathComponent(DOWNLOADS).appendingPathComponent(UUID().uuidString)
       let failed = {
         try? fm.removeItem(at: dir)
         DispatchQueue.main.async { tell(.failed, version) }
