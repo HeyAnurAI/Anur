@@ -10081,11 +10081,15 @@ body.resizing-rows * {
   vertical-align: middle;
 }
 
-/* A line of text or a task on a colored branch: its underline, the line run on
-   under its words, takes the branch's color too; a task's status shows in its icon. */
-.map .map-box.textual.tinted,
-.map .map-box.textual.tinted[class*="status-"] {
+/* A line of text or a task not started on a colored branch: its underline, the line
+   run on under its words, takes the branch's color too. A task's own status beats
+   the branch's color, as a box's own color beats its parent's (Harshit, 2026-12-07). */
+.map .map-box.textual.tinted:not([class*="status-"]) {
   border-bottom: 1.1px solid var(--tint-line);
+}
+
+.map .map-box.textual.tinted.status-pending {
+  border-bottom-color: var(--tint-line);
 }
 
 /* Presenting a map (36.2): the map alone, full screen; the step's branch drawn
@@ -10408,7 +10412,7 @@ body.resizing-rows * {
   --sketch: var(--mark-cancelled);
 }
 
-.map[data-style="hand"] .map-box.textual.tinted {
+.map[data-style="hand"] .map-box.textual.tinted:is(:not([class*="status-"]), .status-pending) {
   --sketch: var(--tint-line);
 }
 
