@@ -15,6 +15,9 @@ describe("FolderWatch", () => {
   it("tells once about a burst of new files, and not about hidden ones", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "anur-watch-"));
     mkdirSync(path.join(root, ".anur"));
+    // A Mac can still report the new folder itself being made, as a rename,
+    // to a watch started right after; the Mac mini that runs CI always does.
+    await wait(300);
     const told: number[] = [];
     watch = new FolderWatch((id) => told.push(id), 100);
     watch.start(1, root);

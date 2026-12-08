@@ -1,0 +1,217 @@
+/* Presenting a map, and a box's pictures. */
+
+/* Presenting a map (36.2): the map alone, full screen; the step's branch drawn
+   in full, the rest faded; a dark bar at the foot says where the walk is. */
+.map.presenting {
+  outline: none;
+}
+
+.map.presenting .map-box {
+  pointer-events: none;
+  transition: opacity 300ms ease;
+}
+
+.map.presenting .map-box.dimmed,
+.map.presenting .map-edge.dimmed {
+  opacity: 0.18;
+}
+
+.map.presenting .map-edge {
+  transition: opacity 300ms ease;
+}
+
+/* Chats, choices, handles and the map's own tools stay off a presented map. */
+.map.presenting .map-thread,
+.map.presenting .map-option,
+.map.presenting .map-edge.thread,
+.map.presenting .map-edge-hit,
+.map.presenting .map-handle,
+.map.presenting .map-tools,
+.map.presenting .map-keys,
+.map.presenting .map-legend,
+.map.presenting .map-ask-hint {
+  display: none;
+}
+
+.map-present-bar {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  z-index: var(--z-map-popover);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 8px 8px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--sheet);
+  font: 13px var(--font-ui);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  box-shadow: 0 10px 30px var(--shadow);
+}
+
+.map-present-bar button {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: color-mix(in oklab, var(--sheet) 14%, transparent);
+  color: inherit;
+  font: 15px var(--font-ui);
+  cursor: pointer;
+}
+
+.map-present-bar button:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--sheet) 24%, transparent);
+}
+
+.map-present-bar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.map-present-bar .map-present-end {
+  font-size: 12.5px;
+}
+
+.map-present-count {
+  color: color-mix(in oklab, var(--sheet) 65%, transparent);
+}
+
+.map-present-name {
+  max-width: 320px;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.map-present-dots {
+  display: flex;
+  gap: 5px;
+}
+
+.map-present-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--sheet) 30%, transparent);
+}
+
+.map-present-dots i.on {
+  background: var(--sheet);
+}
+
+/* Where full screen is refused, presenting still has the window to itself. */
+.map.presenting:not(:fullscreen) {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-map-presenting);
+}
+
+.map-present-card {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  z-index: var(--z-map-popover);
+  box-sizing: border-box;
+  width: 360px;
+  max-height: calc(100% - 140px);
+  overflow-y: auto;
+  padding: 16px 18px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+  color: var(--ink2, var(--ink));
+  box-shadow: 0 10px 30px var(--shadow);
+  animation: style-tip-in 200ms ease-out both;
+}
+
+.map-present-card h4 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font: 600 15px var(--font-ui);
+}
+
+.map-present-card p {
+  margin: 0 0 8px;
+  font: 14px/1.55 var(--font-doc);
+}
+
+.map-present-card p.li {
+  position: relative;
+  margin-bottom: 4px;
+  padding-left: 14px;
+}
+
+.map-present-card p.li::before {
+  content: "•";
+  position: absolute;
+  left: 2px;
+  color: var(--graphite);
+}
+
+.map-present-card h5 {
+  margin: 12px 0 4px;
+  color: var(--ink);
+  font: 600 13px var(--font-ui);
+}
+
+.map-picture-full {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-fullscreen);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgb(0 0 0 / 0.72);
+  outline: none;
+  cursor: zoom-out;
+}
+
+.map-picture-full img {
+  max-width: 90vw;
+  max-height: 84vh;
+  border-radius: 6px;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.5);
+}
+
+.map-picture-full span {
+  color: #fff;
+  font: 13px var(--font-ui);
+}
+
+.map-picture-full img {
+  cursor: default;
+}
+
+.map-picture-step {
+  position: fixed;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.16);
+  color: #fff;
+  font: 26px/1 var(--font-ui);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.map-picture-step:hover {
+  background: rgb(255 255 255 / 0.28);
+}
+
+.map-picture-step.back {
+  left: 28px;
+}
+
+.map-picture-step.next {
+  right: 28px;
+}

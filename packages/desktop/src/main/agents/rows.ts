@@ -1,8 +1,14 @@
-import { atLeast, KIRO_MIN } from "../../agent/adapters.ts";
+import { atLeast, COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN } from "../../agent/adapters.ts";
 import {
   claudeVersion,
   findClaude,
+  copilotVersion,
+  findCopilot,
+  findGrok,
   findKiro,
+  findOpencode,
+  opencodeVersion,
+  grokVersion,
   kiroVersion,
   loginPath,
 } from "../../agent/find-claude.ts";
@@ -28,6 +34,52 @@ export async function agentRows(on: readonly AgentId[]): Promise<AgentRow[]> {
           ready: false,
           version,
           fix: `Needs Kiro CLI ${KIRO_MIN} or later. Run kiro-cli update`,
+        };
+      return { ...base, ready: true, version, fix: null };
+    }
+    if (id === "opencode") {
+      const opencode = await findOpencode(pathEnv);
+      const version = opencode ? await opencodeVersion(opencode) : null;
+      if (!opencode) return { ...base, ready: false, version, fix: "Install OpenCode" };
+      if (!version || !atLeast(version, OPENCODE_MIN))
+        return {
+          ...base,
+          ready: false,
+          version,
+          fix: `Needs OpenCode ${OPENCODE_MIN} or later. Run opencode upgrade`,
+        };
+      return { ...base, ready: true, version, fix: null };
+    }
+    if (id === "copilot") {
+      const copilot = await findCopilot(pathEnv);
+      const version = copilot ? await copilotVersion(copilot) : null;
+      if (!copilot)
+        return {
+          ...base,
+          ready: false,
+          version,
+          fix: "Install GitHub Copilot CLI, then run copilot login",
+        };
+      if (!version || !atLeast(version, COPILOT_MIN))
+        return {
+          ...base,
+          ready: false,
+          version,
+          fix: `Needs GitHub Copilot CLI ${COPILOT_MIN} or later. Run copilot update`,
+        };
+      return { ...base, ready: true, version, fix: null };
+    }
+    if (id === "grok") {
+      const grok = await findGrok(pathEnv);
+      const version = grok ? await grokVersion(grok) : null;
+      if (!grok)
+        return { ...base, ready: false, version, fix: "Install Grok, then run grok login" };
+      if (!version || !atLeast(version, GROK_MIN))
+        return {
+          ...base,
+          ready: false,
+          version,
+          fix: `Needs Grok ${GROK_MIN} or later. Run grok update`,
         };
       return { ...base, ready: true, version, fix: null };
     }
@@ -60,3 +112,24 @@ export async function agentRows(on: readonly AgentId[]): Promise<AgentRow[]> {
 
 /** Agents listed as coming (shared/agents.ts says which). */
 const SOON = AGENT_IDS.filter((id) => AGENTS[id].listed === "soon");
+
+/** How long what was found of each agent is kept: each look runs every agent's --version. */
+const FOUND_MS = 30_000;
+let found: { at: number; key: string; rows: Promise<AgentRow[]> } | null = null;
+
+/**
+ * The agents as Settings lists them, looked for again at most every 30 s, so a window
+ * can ask each time it comes back and see one removed or installed meanwhile.
+ * `fresh` looks now, as after a switch.
+ */
+export function agentRowsKept(on: readonly AgentId[], fresh = false): Promise<AgentRow[]> {
+  const key = on.join(",");
+  if (!fresh && found && found.key === key && Date.now() - found.at < FOUND_MS) return found.rows;
+  const rows = agentRows(on);
+  found = { at: Date.now(), key, rows };
+  // A look that failed is never kept.
+  rows.catch(() => {
+    if (found?.rows === rows) found = null;
+  });
+  return rows;
+}

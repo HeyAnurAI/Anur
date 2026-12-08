@@ -41,6 +41,7 @@ export function TemplateChips({
   disabled,
   onChoose,
   moves = true,
+  onExample,
 }: {
   builtIn: readonly MapTemplate[];
   team: readonly MapTemplate[];
@@ -51,6 +52,8 @@ export function TemplateChips({
   onChoose: (t: MapTemplate) => void;
   /** Whether templates say their first move: not where no agent will make it (Map it myself). */
   moves?: boolean;
+  /** Fills the box with a whole request to send as it is; shown until a first map is made. */
+  onExample?: (() => void) | undefined;
 }) {
   const [shown, setShown] = useState<string | null>(null);
   const [all, setAll] = useState(false);
@@ -66,6 +69,11 @@ export function TemplateChips({
   };
   return (
     <div className="first-question-starters">
+      {onExample ? (
+        <button type="button" className="template-try" disabled={disabled} onClick={onExample}>
+          Try an example
+        </button>
+      ) : null}
       {row.map((t) => (
         <button
           key={t.id}

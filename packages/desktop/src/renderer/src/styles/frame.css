@@ -1,0 +1,1071 @@
+/* The window's frame: the seven regions, rails, sidebars and dividers, tabs and segmented switches, the path and breadcrumbs, notices, dialogs, the command palette. */
+
+/* The seven regions, on one grid. */
+.shell {
+  --rail: 48px;
+  /* A heading's status on the map (map marks). */
+  position: relative;
+  display: grid;
+  grid-template-columns: 48px 260px minmax(0, 1fr) 300px 48px;
+  grid-template-rows: 44px minmax(0, 1fr) 28px;
+  grid-template-areas:
+    "tabs tabs tabs tabs tabs"
+    "ribbon left center right rail"
+    "status status status status status";
+  height: 100%;
+}
+
+/* 3. Tab bar; on macOS the window's own buttons sit at its left end. */
+.tab-bar {
+  grid-area: tabs;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px 0 80px;
+  border-bottom: 1px solid var(--rule);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.tab-bar button {
+  -webkit-app-region: no-drag;
+}
+
+/* No space open: the strip keeps its room so the right-hand buttons stay put. */
+.tabs[hidden] {
+  visibility: hidden;
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.segmented {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--rule);
+}
+
+/* In a sidebar the tabs share the width equally and shrink before they truncate. */
+.segmented.wide {
+  display: flex;
+}
+
+.segmented.wide .segment {
+  flex: 1 1 0;
+  padding: 4px 6px;
+}
+
+.segment {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 14px;
+  background: transparent;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.segment.selected {
+  background: var(--sheet);
+  color: var(--ink);
+}
+
+.segment:disabled {
+  cursor: default;
+}
+
+/* Map or Page in the tab bar: the side showing is a white chip raised on a grey track, as
+   macOS draws a two-way switch. Grey on grey went unnoticed (Duy, 2026-11-24); the dark pill
+   was too loud (Harshit, 2026-11-25). */
+.view-switch {
+  padding: 2px;
+  background: var(--rule);
+}
+
+.view-switch .segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  color: var(--slate);
+  font-weight: 500;
+}
+
+.view-switch .segment.selected {
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 12%),
+    0 1px 2px rgb(0 0 0 / 10%);
+}
+
+.ask-button {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 4px 14px;
+  background: var(--sheet);
+  cursor: pointer;
+}
+
+.ask-button:disabled {
+  color: var(--graphite);
+  cursor: default;
+}
+
+/* 1. Ribbon. */
+.ribbon {
+  grid-area: ribbon;
+  /* Above the files when they slide out from under it. */
+  position: relative;
+  z-index: var(--z-rail);
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  border-right: 1px solid var(--rule);
+}
+
+.ribbon-spacer {
+  flex: 1;
+}
+
+.ribbon-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.ribbon-button:hover,
+.ribbon-button.active,
+.ribbon-button.peeking {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* Docked files: held down, like a selected toggle. */
+.ribbon-button.pressed {
+  background: var(--pressed);
+  color: var(--ink);
+  box-shadow: inset 0 1px 2px var(--scrim);
+}
+
+/* Undocked files float over the page while hovered (from the folder or this edge). */
+/* Kept in the files column, which is 0 wide: it spills over the page. */
+.left-sidebar.peek {
+  position: relative;
+  z-index: var(--z-panel);
+  background: var(--paper);
+  box-shadow: 4px 0 14px var(--scrim);
+  transition: transform 180ms ease-out;
+  animation: peek-in 180ms ease-out;
+}
+
+/* Slides away under the rail; a hover meanwhile slides it back. */
+.left-sidebar.peek.leaving {
+  transform: translateX(-100%);
+  transition-timing-function: ease-in;
+}
+
+@keyframes peek-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+/* The window's left edge, while the files are collapsed: a hover slides them out. */
+.peek-edge {
+  grid-area: left;
+  position: relative;
+  width: 6px;
+  z-index: var(--z-peek-edge);
+}
+
+/* The same for the section panel, from under the right rail. */
+.right-sidebar.peek {
+  position: relative;
+  z-index: var(--z-panel);
+  box-shadow: -4px 0 14px var(--scrim);
+  transition: transform 180ms ease-out;
+  animation: peek-in-right 180ms ease-out;
+}
+
+.right-sidebar.peek.leaving {
+  transform: translateX(100%);
+  transition-timing-function: ease-in;
+}
+
+@keyframes peek-in-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+/* The right rail: the section panel's edge, left out when it closes; it slides out from under it. */
+.right-rail {
+  grid-area: rail;
+  position: relative;
+  z-index: var(--z-rail);
+  background: var(--sheet);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* Its mark sits on the line of Think's title. */
+  padding: 16px 0 10px;
+  border-left: 1px solid var(--rule);
+}
+
+/* Open, the panel runs under the rail: only its mark shows, over the corner. */
+.right-rail.joined {
+  border-left: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.right-rail.joined .ribbon-button {
+  pointer-events: auto;
+}
+
+/* The size of the buttons on Think's title line. */
+.right-rail .ribbon-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+
+/* A floating panel's divider sits over it, above the page. */
+.resizer.peek {
+  z-index: var(--z-rail);
+}
+
+/* 2. Left and 5. right sidebars. */
+.left-sidebar,
+.right-sidebar {
+  overflow: auto;
+  padding: 16px;
+}
+
+.left-sidebar[hidden],
+.right-sidebar[hidden] {
+  display: none;
+}
+
+.left-sidebar {
+  grid-area: left;
+  border-right: 1px solid var(--rule);
+}
+
+/* The tree fills the panel, so the space under it takes drops and right-clicks. */
+.left-sidebar:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  /* The files scroll in their own area, so the outline below stays whole. */
+  overflow: hidden;
+}
+
+.right-sidebar {
+  grid-area: right;
+  /* Out to the window's edge: the rail's mark sits over its corner. */
+  grid-column: right-start / rail-end;
+  border-left: 1px solid var(--rule);
+  /* White like the page: the chat is read and written, the files panel only navigated. */
+  background: var(--sheet);
+}
+
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: -4px 0 4px;
+}
+
+.sidebar-head .sidebar-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.sidebar-title {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+.left-sidebar .quiet,
+.right-sidebar .quiet {
+  font-size: 13px;
+}
+
+/* 4. Center: the page. */
+.center {
+  grid-area: center;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--sheet);
+}
+
+.path-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.path {
+  margin-left: 8px;
+}
+
+.path-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+/* Preview or Source, a switch named on both sides beside the header's icon buttons. */
+.path-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--graphite);
+  font: 12px var(--font-ui);
+  cursor: pointer;
+}
+
+.path-switch:hover {
+  background: var(--hover);
+}
+
+/* The side showing now. */
+.path-switch .on {
+  color: var(--ink);
+}
+
+.path-switch-track {
+  position: relative;
+  width: 24px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--ink);
+}
+
+.path-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--sheet);
+  transition: transform 120ms ease;
+}
+
+.path-switch[aria-checked="true"] .path-switch-knob {
+  transform: translateX(10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .path-switch-knob {
+    transition: none;
+  }
+}
+
+/* The page's column: a comfortable line, without wasting the width. */
+.center {
+  --page-width: 760px;
+}
+
+/* 7. Command palette. */
+/* Above every layer of the page, so nothing under a dialog takes the mouse. */
+.palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-palette);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 120px;
+  background: var(--scrim);
+}
+
+.palette {
+  width: min(640px, 100% - 48px);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+  box-shadow: 0 18px 48px var(--shadow);
+  overflow: hidden;
+}
+
+.palette-input {
+  width: 100%;
+  padding: 16px 18px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+
+.palette-input::placeholder {
+  color: var(--graphite);
+}
+
+.palette-list {
+  max-height: min(440px, 60vh);
+  margin: 0;
+  padding: 6px 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.palette-group {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.palette-heading {
+  padding: 10px 18px 4px;
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+.palette-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 18px;
+  color: var(--slate);
+}
+
+.palette-item > .quiet {
+  flex-shrink: 0;
+  max-width: 45%;
+}
+
+.palette-line {
+  color: var(--ink);
+}
+
+.palette-action mark {
+  border-radius: 2px;
+  background: var(--amber-wash);
+  color: inherit;
+}
+
+.palette-line .md-bold {
+  font-weight: 600;
+}
+
+.palette-line .md-italic {
+  font-style: italic;
+}
+
+.palette-line .md-strike {
+  text-decoration: line-through;
+}
+
+.palette-line .md-code {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--hover);
+  font-family: ui-monospace, "SF Mono", monospace;
+  font-size: 0.9em;
+}
+
+.palette-line .md-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--pencil);
+}
+
+.palette-line .md-highlight {
+  background: var(--amber-wash);
+}
+
+.palette-note {
+  margin: 0;
+  padding: 10px 18px;
+  border-top: 1px solid var(--rule);
+  font-size: 12px;
+}
+
+/* Dividers between the sidebars and the page. */
+.resizer {
+  position: absolute;
+  top: 44px;
+  bottom: 28px;
+  width: 6px;
+  cursor: col-resize;
+  z-index: var(--z-raised);
+}
+
+.resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background 120ms;
+}
+
+.resizer:hover::after,
+.resizer:focus-visible::after,
+body.resizing .resizer::after {
+  background: var(--accent);
+}
+
+.resizer:focus-visible {
+  outline: none;
+}
+
+body.resizing,
+body.resizing * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+/* In the left panel a long name runs its full length, and the list scrolls sideways
+   only when one doesn't fit. */
+.left-sidebar .tree-row {
+  width: max-content;
+  min-width: 100%;
+}
+
+.left-sidebar .tree-row > .truncate {
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* The one bar above the page (NoticeBar): info or warn, actions and a close icon on the right. */
+.notice-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 16px 0;
+  padding: 6px 6px 6px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.notice-bar.info {
+  background: var(--accent-wash);
+  color: var(--ink2);
+}
+
+.notice-bar.warn {
+  background: var(--amber-wash);
+  color: var(--amber);
+}
+
+.notice-bar-text {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+}
+
+.notice-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.notice-bar .icon-button {
+  color: inherit;
+}
+
+.tab-panel {
+  margin-top: 12px;
+}
+
+/* Tabs (2.15): each shrinks to fit, down to a minimum; past that, ⌄ lists them. */
+.tab-strip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  flex: 0 1 180px;
+  min-width: 96px;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border-radius: 7px;
+  color: var(--slate);
+  -webkit-app-region: no-drag;
+}
+
+.tab:hover {
+  background: var(--hover);
+}
+
+.tab.active {
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.tab-title {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.tab-close {
+  visibility: hidden;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  padding: 0;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.tab-close .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.tab:hover .tab-close,
+.tab.active .tab-close {
+  visibility: visible;
+}
+
+.tab-close:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* Tabs move by dragging; the line shows where one will land. */
+.tab {
+  position: relative;
+}
+
+.tab.dragging {
+  z-index: var(--z-raised);
+  background: var(--sheet);
+  box-shadow:
+    0 4px 14px var(--shadow),
+    inset 0 0 0 1px var(--rule);
+}
+
+.tab.drop-before::before,
+.drop-end {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: -2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+/* Pinned: the doc icon alone, at the left, without ×. */
+.tab.pinned {
+  flex: 0 0 32px;
+  min-width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+
+.tab.pinned .tab-title {
+  position: absolute;
+  inset: 0;
+}
+
+/* Groups: a coloured name, then its tabs underlined in the same colour. */
+.group-blue {
+  --group: var(--blue);
+  --group-wash: var(--blue-wash);
+}
+
+.group-green {
+  --group: var(--green);
+  --group-wash: var(--green-wash);
+}
+
+.group-amber {
+  --group: var(--amber);
+  --group-wash: var(--amber-wash);
+}
+
+.group-red {
+  --group: var(--red);
+  --group-wash: var(--red-wash);
+}
+
+.group-slate {
+  --group: var(--graphite);
+  --group-wash: var(--hover);
+}
+
+.tab.in-group::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 0;
+  bottom: 1px;
+  height: 2px;
+  background: var(--group);
+}
+
+.tab.in-group.group-end::after {
+  right: 4px;
+  border-radius: 0 1px 1px 0;
+}
+
+.group-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  max-width: 140px;
+  margin: 0 2px 0 6px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--group-wash);
+  color: var(--group);
+  font: 600 12px var(--font-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+  -webkit-app-region: no-drag;
+}
+
+.group-chip.unnamed:not(.naming) {
+  width: 14px;
+  padding: 0;
+}
+
+.group-chip.unnamed.folded {
+  width: auto;
+  padding: 0 7px;
+}
+
+.group-chip.naming {
+  max-width: none;
+  outline: 1.5px solid var(--group);
+  cursor: text;
+}
+
+.group-chip.drop-target {
+  outline: 1.5px solid var(--group);
+  outline-offset: 1px;
+}
+
+.group-count {
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+/* What the link button copied: a small bubble under the buttons, over the page. */
+.path-actions {
+  position: relative;
+}
+
+.segmented {
+  flex: none;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.segmented-option {
+  padding: 5px 12px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--graphite);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.segmented-option[aria-checked="true"] {
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 1px 2px var(--shadow);
+}
+
+.switch:focus-visible,
+.segmented-option:focus-visible,
+.settings-nav-item:focus-visible,
+.settings-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Search, in the left sidebar (2.26). */
+.palette-action {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.palette-action {
+  color: var(--ink);
+}
+
+.palette-action.active {
+  background: var(--hover);
+}
+
+/* On Map, bars above it sit on the map's paper, not the page's white. */
+.center:has(> .map) {
+  background: var(--canvas);
+}
+
+.center:has(> .map) > .path-row {
+  background: var(--sheet);
+}
+
+/* The whole-doc thread (4.8), Anur's mark beside Page and Map. */
+.tab-ask {
+  margin-left: 6px;
+}
+
+/* The outline, folded under the files: it stays in view as the tree scrolls. */
+.left-outline {
+  position: relative;
+  flex: none;
+  margin: 0 -16px -16px;
+  padding: 8px 16px 12px;
+  max-height: 45vh;
+  overflow: auto;
+  background: var(--paper);
+}
+
+.left-outline-head {
+  padding: 2px 0 4px;
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+/* The first-launch card for Claude Code (6.1). */
+.corner-cards {
+  position: fixed;
+  right: 20px;
+  bottom: 40px;
+  z-index: var(--z-toast);
+}
+
+/* The right panel: Think scrolls; a section's context and history fold at its foot. */
+.right-sidebar:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.right-main {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+
+.right-footer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  font-size: 13px;
+}
+
+.path-actions[hidden] {
+  display: none;
+}
+
+/* Bookmarks, above the switcher: their names in line with the top-level docs'. */
+.left-bookmarks {
+  position: relative;
+  flex: none;
+  max-height: 30vh;
+  margin: 0 -16px 0;
+  padding: 8px 8px 10px;
+  overflow: auto;
+  background: var(--paper);
+}
+
+/* The bar above Outline or Bookmarks: its line, dragged up or down, gives the section
+   below more or less of the panel. The section's heading stays at its top as it scrolls. */
+.left-divider {
+  position: relative;
+  /* Above the section it overlaps, so all of it takes the press. */
+  z-index: var(--z-sticky);
+  flex: none;
+  height: 9px;
+  margin: 4px -16px -4px;
+  cursor: row-resize;
+}
+
+.left-divider::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 1px;
+  background: var(--rule);
+}
+
+.left-divider:hover::before,
+.left-divider.dragging::before {
+  top: 3px;
+  height: 3px;
+  background: var(--blue);
+}
+
+.left-outline-head,
+.left-bookmarks-head {
+  position: sticky;
+  top: -8px;
+  left: 0;
+  z-index: var(--z-raised);
+  background: var(--paper);
+  /* Covers the section's left padding too, so rows scrolled sideways don't show beside it. */
+  box-shadow: -16px 0 0 var(--paper);
+}
+
+body.resizing-rows,
+body.resizing-rows * {
+  cursor: row-resize !important;
+  user-select: none;
+}
+
+/* Its arrow and name sit as the Outline's do. */
+.left-bookmarks-head {
+  padding: 2px 8px 4px;
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.left-bookmarks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.left-bookmarks li {
+  position: relative;
+}
+
+.left-bookmarks li:hover .bookmark-row,
+.left-bookmarks li:focus-within .bookmark-row {
+  padding-right: 28px;
+  background: var(--hover);
+}
+
+.left-bookmarks li:hover .bookmark-remove,
+.left-bookmarks li:focus-within .bookmark-remove {
+  opacity: 1;
+}
+
+/* Above the switcher, the outline stops at it instead of running to the panel's edge. */
+.left-outline:has(+ .left-divider),
+.left-outline:has(+ .space-switcher) {
+  margin-bottom: 0;
+}
+
+/* A short thread's reply box sits at the panel's foot, as the home view's does. */
+.right-main > .think {
+  min-height: 100%;
+}
+
+/* A thread's header stays at the top of Think while its chat scrolls under it. */
+.right-main .think-head {
+  position: sticky;
+  top: -16px;
+  z-index: var(--z-sticky-head);
+  margin: -16px -16px 6px;
+  padding: 16px 16px 8px;
+  background: var(--sheet);
+}
+
+/* The rail's mark sits on the header's line, so the header's one line (the way back,
+   the chat's name, its menu) stops short of it. */
+.right-main .think-head {
+  padding-right: 44px;
+}
+
+.right-main .think-home > .think-section:first-child {
+  /* On the line of the mark, as a thread's title is. */
+  margin-top: 2px;
+  padding-right: 28px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .left-sidebar.peek,
+  .right-sidebar.peek {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* ⌘F (find mock): a bar at the top right of the page or the map. */
+.center-overlay {
+  position: relative;
+  z-index: var(--z-overlay);
+  height: 0;
+}

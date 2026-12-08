@@ -487,9 +487,24 @@ export function Page({
       const at = partOf(e);
       if (at) void applyPreviewPart(at.thread, at.part);
     };
+    /** A proposal set aside, all of it or one fix: in the page's history, so ⌘Z brings it back. */
+    const setAside = (thread: string, key: string, leave: PreviewPart | null) => {
+      const before = editor.state.field(previewState).previews.find((p) => p.thread === thread);
+      const after = withPart(thread, key, leave);
+      editor.dispatch({
+        effects: chatDid({
+          type: "preview",
+          thread,
+          path: doc.path,
+          before: before?.parts ?? [],
+          after,
+        }),
+      });
+      void savePreview(thread, after);
+    };
     const onDropPreview = (e: Event) => {
       const at = partOf(e);
-      if (at) void savePreview(at.thread, withPart(at.thread, sectionKey(at.part.path), null));
+      if (at) setAside(at.thread, sectionKey(at.part.path), null);
     };
     /** One of a check's fixes kept on the map (31.9): that change used, the others still waiting. */
     const fixOf = (e: Event) => {
@@ -508,7 +523,7 @@ export function Page({
     };
     const onDropHunk = (e: Event) => {
       const at = fixOf(e);
-      if (at) void savePreview(at.thread, withPart(at.thread, sectionKey(at.part.path), at.rest));
+      if (at) setAside(at.thread, sectionKey(at.part.path), at.rest);
     };
     // Restore from History (5.3): one version back into its section only, as one change ⌘Z undoes.
     const onRestore = (e: Event) => {

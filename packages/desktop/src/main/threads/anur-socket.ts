@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { rmSync } from "node:fs";
 import { chmod, mkdir, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import path from "node:path";
@@ -93,5 +94,7 @@ export class AnurSocket {
   close(): void {
     this.server?.close();
     this.server = null;
+    // Its folder goes with it: one was left in the temporary folder every launch.
+    rmSync(this.dir, { recursive: true, force: true });
   }
 }

@@ -32,7 +32,6 @@ export function buildMenu(actions: {
       | "forward"
       | "tab-next"
       | "tab-prev"
-      | "tour"
       | "updates"
       | "print"
       | "report-bug"
@@ -206,12 +205,6 @@ export function buildMenu(actions: {
     {
       role: "help",
       submenu: [
-        {
-          label: "Show the Tour Again",
-          click: () => {
-            actions.command("tour");
-          },
-        },
         {
           label: "Map Shortcuts",
           submenu: [

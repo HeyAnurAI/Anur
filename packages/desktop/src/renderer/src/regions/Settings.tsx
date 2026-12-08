@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { TOUR_NEEDS_MAP } from "../layout/tour.ts";
 import type { AgentRow, FolderState, Response, UpdateState } from "../../../shared/ipc-contract.ts";
 import type { AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
@@ -11,7 +10,6 @@ import { Switch } from "./Switch.tsx";
 import { type ThemePref, applyTheme, loadTheme, saveTheme } from "./theme-pref.ts";
 import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font-pref.ts";
 import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
-import { loadStyleTab, saveStyleTab } from "./style-tab-pref.ts";
 import { loadDevMode, saveDevMode } from "./dev-mode-pref.ts";
 
 /**
@@ -726,15 +724,12 @@ export function Settings({
   onClose,
   folder,
   onOpenFolder,
-  onTour,
 }: {
   section: SettingsSection;
   onSection: (s: SettingsSection) => void;
   onClose: () => void;
   folder: FolderState | null;
   onOpenFolder: () => void;
-  /** Show the tour again; null while no doc is open for it to point at. */
-  onTour: (() => void) | null;
 }) {
   const [main, setMain] = useState<MainSettings | null>(null);
   const features = useFeatures();
@@ -762,7 +757,6 @@ export function Settings({
     });
   };
   const [pageFont, setPageFont] = useState<PageFont>(() => loadPageFont(window.localStorage));
-  const [styleTab, setStyleTab] = useState(() => loadStyleTab(window.localStorage));
   const [devMode, setDevMode] = useState(() => loadDevMode(window.localStorage));
   const [docView, setDocView] = useState<DocView>(() =>
     loadDocView(window.localStorage, folder?.path ?? null),
@@ -849,23 +843,6 @@ export function Settings({
             </Row>
             <OpenerRow />
             <Row
-              title="Tour"
-              detail={
-                onTour
-                  ? "Three quick tips on your map: pick what fits, ask what's next, read it as a page."
-                  : TOUR_NEEDS_MAP
-              }
-            >
-              <button
-                type="button"
-                className="settings-button"
-                disabled={!onTour}
-                onClick={onTour ?? undefined}
-              >
-                Show the tour
-              </button>
-            </Row>
-            <Row
               title="Commit Anur's data with git"
               detail={
                 folder?.mode === "writable"
@@ -946,19 +923,6 @@ export function Settings({
                   </button>
                 ))}
               </div>
-            </Row>
-            <Row
-              title="Style tab"
-              detail="Beside the agent's tab in the panel on the map: a box's person, status and priority, for one box or several picked together."
-            >
-              <Switch
-                on={styleTab}
-                label="Style tab"
-                onChange={(on) => {
-                  setStyleTab(on);
-                  saveStyleTab(window.localStorage, on);
-                }}
-              />
             </Row>
           </>
         );

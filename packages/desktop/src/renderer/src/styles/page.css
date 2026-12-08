@@ -1,0 +1,520 @@
+/* The page: CodeMirror, live preview, images, tables, outline, find, printing. */
+
+/* Scrolls on its own, across the column, so a long list of spaces never runs off the window. */
+.page-empty {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 56px max(32px, calc((100% - var(--page-width)) / 2)) 40px;
+}
+
+.page-empty h1 {
+  margin: 0 0 12px;
+  font-family: var(--font-doc);
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.page-empty p {
+  margin: 0;
+  font-family: var(--font-doc);
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--ink2);
+}
+
+.page-empty p + p {
+  margin-top: 12px;
+}
+
+.caret {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid var(--graphite);
+  transition: transform 120ms;
+}
+
+.caret.open {
+  transform: rotate(90deg);
+}
+
+.page-empty-buttons {
+  display: flex;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.page-empty-buttons .primary-button {
+  margin-top: 0;
+}
+
+/* The page: CodeMirror fills the center under the path row. */
+.page {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.page .cm-editor {
+  height: 100%;
+}
+
+.outline {
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+}
+
+/* A short notice on the page, with an optional action. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  color: var(--ink);
+  z-index: var(--z-toast);
+}
+
+.toast-action {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.toast-action:hover {
+  background: var(--accent-wash);
+}
+
+/* An image's or embed's path, in a pop-up under its chip (2.14). */
+.cm-lp-path-editor {
+  position: fixed;
+  z-index: var(--z-panel);
+  padding: 6px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: var(--shadow);
+}
+
+.cm-lp-path-editor input {
+  width: 320px;
+  padding: 5px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  outline: none;
+}
+
+/* Typing kept from a clash with an outside change (2.18). */
+.kept-text {
+  color: var(--ink);
+}
+
+.toast-action:disabled {
+  color: var(--pencil);
+  cursor: default;
+  background: none;
+}
+
+/* The breadcrumb above the page: each part opens a menu of its folder. */
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.crumb {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 260px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  padding: 2px 6px;
+  font: inherit;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.crumb:last-child {
+  color: var(--ink2);
+}
+
+.crumb:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.crumb-sep {
+  color: var(--pencil);
+}
+
+.copied {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: var(--z-toast);
+  display: flex;
+  gap: 4px;
+  max-width: 360px;
+  padding: 5px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--sheet);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  color: var(--slate);
+  white-space: nowrap;
+}
+
+.copied-link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink);
+}
+
+/* An image opened in a tab from the files panel. */
+.image-view {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 32px;
+  overflow: auto;
+}
+
+.image-view img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 6px;
+  box-shadow: 0 2px 12px var(--shadow);
+}
+
+/* The map (task 7): the doc's sections as boxes on a whiteboard. */
+.page:has(~ .map) {
+  display: none;
+}
+
+/* A section's history (group 5). */
+.think-history ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.think-history-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.think-history-row:hover,
+.think-history li.open .think-history-row {
+  background: var(--accent-wash);
+}
+
+.think-history-when {
+  flex: none;
+  width: 72px;
+  color: var(--graphite);
+}
+
+.think-history-cause {
+  flex: none;
+  font-weight: 600;
+}
+
+.think-history-summary {
+  min-width: 0;
+  color: var(--graphite);
+}
+
+.think-history-body {
+  margin: 4px 0 8px 4px;
+}
+
+.think-history-text {
+  max-height: 260px;
+  overflow: auto;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  font: 12.5px/1.5 var(--font-ui);
+  white-space: pre-wrap;
+}
+
+.think-history-text .differs {
+  background: var(--amber-wash);
+}
+
+.think-history-text .gone {
+  color: var(--graphite);
+  text-decoration: line-through;
+}
+
+.think-history-key {
+  display: flex;
+  gap: 12px;
+  margin: -4px 0 8px;
+  font-size: 11.5px;
+}
+
+.think-history-key .differs {
+  padding: 0 4px;
+  background: var(--amber-wash);
+}
+
+.think-history-key .gone {
+  text-decoration: line-through;
+}
+
+/* A thread's change set (9.3): one bar at the foot of the chat, above the reply box. */
+.think-changeset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px dashed var(--amber);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.think-changeset-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.think-changeset-text .quiet {
+  color: var(--graphite);
+}
+
+/* An Excalidraw drawing in its own tab: the editor fills the page. */
+.drawing-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.drawing-view.quiet {
+  padding: 40px;
+}
+
+.drawing-note {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: var(--z-map-carried);
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--red-wash);
+  color: var(--red);
+  font-size: 12px;
+}
+
+/*
+ * A choice Claude sent back reads as not kept yet (31.1): in italics, on its
+ * dashed line, in its usual blue; lighter was too faint to read (Harshit,
+ * 2026-12-03). Hovered or picked, it shows Keep · Drop.
+ */
+.map .map-option:not(.map-step, .edit) {
+  font-style: italic;
+}
+
+/* Explored in its own chat is still not kept: dashed, as solid means in the doc (Harshit, 2026-12-03). */
+.map .map-option.explored:not(.map-step, .edit) {
+  border-style: dashed;
+}
+
+.map .map-option:not(.map-step, .edit) .map-acts {
+  font-style: normal;
+}
+
+/* Printing (⌘P): only what's being printed, set apart from the app. */
+.print-root {
+  display: none;
+}
+
+@media print {
+  .print-root {
+    display: block;
+    color: black;
+  }
+
+  .print-page {
+    font-family: var(--font-doc);
+    font-size: 12pt;
+    line-height: 1.5;
+  }
+
+  .print-page h1,
+  .print-page h2,
+  .print-page h3,
+  .print-page h4,
+  .print-page h5,
+  .print-page h6 {
+    break-after: avoid;
+    margin: 1.1em 0 0.4em;
+  }
+
+  .print-map {
+    position: relative;
+    overflow: hidden;
+    margin: 0 auto;
+  }
+
+  .print-map .map-world {
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+}
+
+.find-bar {
+  position: absolute;
+  top: 10px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px 5px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+  font: 13px var(--font-ui);
+}
+
+.find-bar input {
+  width: 200px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  outline: none;
+}
+
+.find-count {
+  min-width: 58px;
+  color: var(--graphite);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.find-count.none {
+  color: var(--red, #c0392b);
+}
+
+.find-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--rule);
+}
+
+.find-bar button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.find-bar button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.find-bar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Every match yellow, the one on now orange: on the page, and a name on the map. */
+.cm-find-hit {
+  border-radius: 2px;
+  background: #ffe58f;
+  color: #1d1b18;
+}
+
+.cm-find-now {
+  border-radius: 2px;
+  background: #ffb020;
+  color: #1d1b18;
+  box-shadow: 0 0 0 2px #ffb020;
+}
+
+.map .find-dim {
+  opacity: 0.32;
+}
+
+/* The Outline's fold arrows (outline-fold.ts): a heading's own button, left of its name. */
+.outline-item {
+  position: relative;
+}
+
+.outline-fold {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  place-items: center;
+  background: transparent;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.outline-fold:hover {
+  background: var(--hover);
+}

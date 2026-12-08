@@ -20,7 +20,10 @@ import {
   ReportBug,
   Resizer,
   RightRail,
+  Tour,
+  TOUR,
   usePeek,
+  useTips,
 } from "./shared-ui.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
 import { useMapLook } from "../../desktop/src/renderer/src/regions/map-background-pref.ts";
@@ -29,14 +32,13 @@ import { setShareUsage, shareUsage } from "./usage.ts";
 function status(link: Link): string {
   switch (link.kind) {
     case "on": {
-      // Every agent chats can run on, as the agents list beneath it shows them.
-      const ready = link.agents.filter(
+      // Which agents is the agents list beneath it: this stays one word however many there are.
+      const ready = link.agents.some(
         (a) => a.on !== false && a.runs !== false && a.state === "ready",
       );
-      if (ready.length > 2) return `${String(ready.length)} agents connected`;
-      if (ready.length > 0) return `${ready.map((a) => a.name).join(" and ")} connected`;
+      if (ready) return "Connected";
       return link.agent.state === "ready"
-        ? `${link.agent.name} connected`
+        ? "Connected"
         : link.agent.state === "missing"
           ? "No agent"
           : "Not signed in";
@@ -58,6 +60,12 @@ function status(link: Link): string {
       return "Not connected";
   }
 }
+
+/** Where this browser keeps that the tour is over. */
+const TOUR_DONE = "anur.tourDone";
+/** The web map has no page to read it as. */
+const NO_PAGE = ["page"] as const;
+const noShown = () => {};
 
 function download(text: string, title: string) {
   track("map.exported", {});
@@ -465,9 +473,27 @@ function MapHistory({
 }
 
 export function App({ session, history }: { session: Session; history: History }) {
-  // Dots and the canvas color behind the map, as the Style tab sets them, read from the page's root as on the Mac.
+  // Dots and the canvas color behind the map, as the map's Look sets them, read from the page's root as on the Mac.
   useMapLook();
   const shown = useSyncExternalStore(session.subscribe, session.get);
+  /** The tour's tips, until all are seen or "No more tips", kept in this browser. */
+  const [tipsOn, setTipsOn] = useState(() => kept(TOUR_DONE) !== "1");
+  const endTips = useCallback(() => {
+    keep(TOUR_DONE, "1");
+    setTipsOn(false);
+  }, []);
+  const { tip: tipNow, gotIt: gotTip } = useTips({
+    on: tipsOn,
+    ready: shown.tree !== null,
+    ideas: shown.threads.some((t) => t.items.some((i) => i.kind === "options")),
+    answered: shown.threads.some((t) =>
+      t.items.some((i) => i.kind === "message" && i.role === "agent"),
+    ),
+    pickedBox: shown.selected > 0,
+    onPage: false,
+    skip: NO_PAGE,
+    onAllSeen: endTips,
+  });
   /** Earlier maps (map-history.ts), and whether their list is open. */
   const maps = useSyncExternalStore(history.subscribe, history.list);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -729,6 +755,17 @@ export function App({ session, history }: { session: Session; history: History }
         <p className="web-notice" role="status">
           {notice}
         </p>
+      ) : null}
+      {tipNow ? (
+        // The Mac's tour, tip by tip at its moment (layout/tour.ts); the page tip has nothing here to point at.
+        <Tour
+          key={tipNow}
+          step={TOUR.findIndex((t) => t.id === tipNow)}
+          running={shown.turns.length > 0}
+          onGotIt={gotTip}
+          onShown={noShown}
+          onEnd={endTips}
+        />
       ) : null}
       {historyOpen ? (
         <MapHistory

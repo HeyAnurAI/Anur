@@ -139,3 +139,24 @@ export function optionsItem(
     skipped: [],
   };
 }
+
+/**
+ * A set shown while its call was written, carried onto `options` as more come or
+ * the call lands: an option the same by title keeps its id, so a pick made early holds.
+ */
+export function keptOf(
+  was: Options | undefined,
+  options: readonly { title: string; text: string; why?: string | undefined }[],
+): Partial<Options> {
+  if (!was) return {};
+  return {
+    options: options.map((o, i) => {
+      const old = was.options[i];
+      return { ...o, id: old?.title === o.title ? old.id : crypto.randomUUID() };
+    }),
+    used: was.used,
+    explored: was.explored,
+    added: was.added,
+    skipped: was.skipped,
+  };
+}

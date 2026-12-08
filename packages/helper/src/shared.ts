@@ -3,7 +3,8 @@
  * the protocol have one source: `node scripts/shared.ts` writes it as JSON.
  */
 import { z } from "zod";
-import { KIRO_MIN } from "../../desktop/src/shared/agents.ts";
+import { THINKING_TOOLS } from "../../desktop/src/agent/thinking-tools.ts";
+import { COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN } from "../../desktop/src/shared/agents.ts";
 import { CODE_MS, DEFAULT_PORT, PROTOCOL_VERSION, SUBPROTOCOL, TOOLS } from "./protocol.ts";
 
 export const SYSTEM = `You are working in one thread of Anur's web map, as the person's own Claude Code, with all their tools and connectors. The person is thinking something through on one mind map, and you think it through with them, on the map, and do what they ask, as you would in Claude Code. A thread is one direction on one box: you don't see the other threads' chats, only the map.
@@ -32,7 +33,18 @@ export const AGENT = {
 export const AGENTS = [
   AGENT,
   { id: "kiro", name: "Kiro", install: "https://kiro.dev/cli/", min: KIRO_MIN },
+  { id: "grok", name: "Grok", install: "https://x.ai/cli", min: GROK_MIN },
+  {
+    id: "copilot",
+    name: "Copilot",
+    install: "https://github.com/features/copilot/cli",
+    min: COPILOT_MIN,
+  },
+  { id: "opencode", name: "OpenCode", install: "https://opencode.ai", min: OPENCODE_MIN },
 ];
+
+/** The map's tools a turn calls on most turns. */
+const UP_FRONT = new Set(["read_map", "change_map", "offer_options", "name_thread"]);
 
 export function shared() {
   return {
@@ -48,6 +60,9 @@ export function shared() {
       name,
       description,
       inputSchema: z.toJSONSchema(input, { io: "input" }),
+      // Called on most turns: in the prompt, not a tool search away, as the Mac's are.
+      ...(UP_FRONT.has(name) ? { _meta: { "anthropic/alwaysLoad": true } } : {}),
     })),
+    thinkingTools: THINKING_TOOLS,
   };
 }

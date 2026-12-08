@@ -98,7 +98,6 @@ import {
   RightRail,
   RightSidebar,
   StatusBar,
-  useShownAgent,
 } from "./regions/Regions.tsx";
 import { TabBar } from "./regions/TabBar.tsx";
 import { Tour } from "./regions/Tour.tsx";
@@ -116,7 +115,8 @@ import { withNotes } from "./layout/notes-file.ts";
 import { docHtml, docTitle, printable, shareableMarkdown } from "./regions/map-share.ts";
 import { welcomeDone, welcomeWaits } from "./layout/welcome.ts";
 import { loadDraft, saveDraft, saveOpenThread } from "./regions/think-memory.ts";
-import { TOUR, TOUR_NEEDS_MAP } from "./layout/tour.ts";
+import { TOUR } from "./layout/tour.ts";
+import { useTips } from "./layout/use-tips.ts";
 import { BlankMap, BlankPage } from "./regions/BlankMap.tsx";
 import { loadDocView, useDocView } from "./regions/doc-view-pref.ts";
 import { MapView, type BoxMenuExtras } from "./regions/MapView.tsx";
@@ -126,10 +126,8 @@ import { endFind, findOnPage } from "./editor/find/find.ts";
 import { mapMatches, stepHit } from "./layout/map-find.ts";
 import { Offers } from "./regions/Offers.tsx";
 import { keepSame } from "./layout/keep-same.ts";
-import { useStyleTab } from "./regions/style-tab-pref.ts";
 import { useMapLook } from "./regions/map-background-pref.ts";
 import { usePeek } from "./layout/use-peek.ts";
-import { AGENTS } from "../../shared/agents.ts";
 
 /** The right rail: the section panel's edge, still there when the panel closes. */
 const RAIL = 48;
@@ -212,9 +210,10 @@ export function App() {
   const [centerView, setCenterView] = useState<"page" | "map">(() =>
     loadDocView(window.localStorage, folder?.path ?? null),
   );
-  /** The tour's step while it runs (null otherwise), and Help → Show the Tour Again. */
-  const [tourStep, setTourStep] = useState<number | null>(null);
-  const [tourAsked, setTourAsked] = useState(0);
+  /** Tips come at their moments (layout/tour.ts) until all are seen or "No more tips". */
+  const [tipsOn, setTipsOn] = useState(false);
+  /** The person picked a box on the map, other than its title. */
+  const [pickedBox, setPickedBox] = useState(false);
   /** Help ▸ Report a Bug… (⌥⌘B) is open. */
   const [reporting, setReporting] = useState(false);
   const tourChecked = useRef(false);
@@ -223,19 +222,8 @@ export function App() {
   useEffect(() => {
     track("view.shown", { view: centerView });
   }, [centerView]);
-  /** On the map, the right-hand panel's tab: Claude (the box's text and chats) or Style (its marks). */
-  const [panelTab, setPanelTab] = useState<"claude" | "style">("claude");
-  /** Settings → Appearance can turn the Style tab off; then the panel is Claude alone. */
-  const styleTab = useStyleTab();
-  /** The panel's first tab is named for the agent Think shows (Claude, Kiro, …). */
-  const shownAgent = useShownAgent();
-  const styleShown = styleTab && centerView === "map";
-  // The Style tab's canvas and dots: both maps read them from the page's root.
+  // The map's Look, its canvas and dots: both maps read them from the page's root.
   useMapLook();
-  // The map finds the Style tab's slot when it shows, and fills it.
-  useEffect(() => {
-    window.dispatchEvent(new Event("anur:panel-tab"));
-  }, [panelTab, styleShown]);
   const sectionsNow = useRef(sections);
   sectionsNow.current = sections;
   const onCursor = useCallback((pos: number) => {
@@ -1106,6 +1094,7 @@ export function App() {
    */
   const pickOnMap = useCallback(
     (index: number) => {
+      setPickedBox(index > 0);
       setCursorSection(index);
       setOutlineAt(index);
       const target = sections?.sections[index]?.headingRange;
@@ -1512,49 +1501,31 @@ export function App() {
     return loadDocView(window.localStorage, folderPath) === "map" ? { ...o, left: false } : o;
   });
   const docReady = doc !== null && sections !== null;
-  // The tour waits from the first doc until each tip's target is there, once, unless seen.
+  // Tips are for someone who hasn't had them all, or said "No more tips", on this Mac.
   useEffect(() => {
-    if (docReady) setSpaceNotice((said) => (said === TOUR_NEEDS_MAP ? null : said));
     if (!docReady || tourChecked.current) return;
     tourChecked.current = true;
     void anur.call("tour:status", {}).then((t) => {
-      if (t.show) setTourStep(0);
+      if (t.show) setTipsOn(true);
     });
   }, [docReady]);
-  useEffect(() => {
-    if (tourAsked === 0) return;
-    if (docReady) replayTour();
-    // Above the map: the files panel, where `tell` speaks, is shut at first.
-    else setSpaceNotice(TOUR_NEEDS_MAP);
-    // Only a new ask: a doc opening later doesn't start it.
-  }, [tourAsked]);
-  /** Shown again from Settings or Help, so it points at something whatever is open. */
-  const [tourReplay, setTourReplay] = useState(false);
   /** A tip is on screen, rather than waiting for what it points at. */
   const [tipShown, setTipShown] = useState(false);
-  // Each step opens the panel it points into; only the tour shown again changes the view.
-  useEffect(() => {
-    const s = tourStep === null ? null : TOUR[tourStep];
-    if (!s) return;
-    if (tourReplay && s.view) setCenterView(s.view);
-    const side = s.panel;
-    if (side)
-      setOpen((o) => {
-        if (o[side]) return o;
-        const next = { ...o, [side]: true };
-        saveOpen(window.localStorage, next);
-        return next;
-      });
-  }, [tourStep, tourReplay]);
-  const replayTour = useCallback(() => {
-    setTourReplay(true);
-    setTourStep(0);
-  }, []);
   const endTour = useCallback(() => {
-    setTourStep(null);
-    setTourReplay(false);
+    setTipsOn(false);
     void anur.call("tour:done", {});
   }, []);
+  /** The tip whose moment has come (layout/use-tips.ts). */
+  const { tip: tipNow, gotIt: gotTip } = useTips({
+    on: tipsOn,
+    ready: docReady,
+    ideas: docThreads?.options === true,
+    answered: docThreads?.answered === true,
+    pickedBox,
+    onPage: centerView === "page",
+    onAllSeen: endTour,
+  });
+  const tipStep = tipNow ? TOUR.findIndex((t) => t.id === tipNow) : null;
   /** The new map, until its first answer is in and the agent has named it. */
   const [naming, setNaming] = useState<
     readonly { path: string; prompt: string; thread: string; startedAs: string }[]
@@ -1792,7 +1763,6 @@ export function App() {
       else if (command === "tab-close") setTabs((t) => (t.active ? close(t, t.active) : t));
       else if (command === "back") setTabs(back);
       else if (command === "forward") setTabs(forward);
-      else if (command === "tour") setTourAsked((n) => n + 1);
       else if (command === "report-bug") setReporting(true);
       else if (command.startsWith("map-"))
         window.dispatchEvent(new CustomEvent("anur:map-key", { detail: command }));
@@ -2325,36 +2295,6 @@ export function App() {
             <div id="system-panel" className="system-panel" />
           ) : (
             <>
-              {styleShown && doc && !wholeFolder ? (
-                <div
-                  className={`panel-tabs${panelTab === "style" ? " style-on" : ""}`}
-                  role="tablist"
-                  aria-label="Panel"
-                >
-                  {(["claude", "style"] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      role="tab"
-                      aria-selected={panelTab === t}
-                      onClick={() => {
-                        setPanelTab(t);
-                      }}
-                    >
-                      {t === "style"
-                        ? "Style"
-                        : shownAgent === "claude-code"
-                          ? "Claude"
-                          : shownAgent
-                            ? AGENTS[shownAgent].name
-                            : "Agent"}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {styleShown && doc && !wholeFolder && panelTab === "style" ? (
-                <div id="map-style-panel" role="tabpanel" aria-label="Style" />
-              ) : null}
               <Think
                 key={wholeFolder ? "folder" : "doc"}
                 space={folder?.path ?? ""}
@@ -2439,22 +2379,19 @@ export function App() {
           }}
         />
       ) : null}
-      {tourStep !== null && !settings && !paletteOpen ? (
+      {tipStep !== null && tipStep >= 0 && !settings && !paletteOpen ? (
         <Tour
-          step={tourStep}
-          replay={tourReplay}
+          // One tip, then another: each starts afresh.
+          key={tipStep}
+          step={tipStep}
           // A new map waits for its name too: naming draws it again.
           running={(docThreads?.running ?? false) || naming.some((n) => n.path === selected)}
-          boxWill={docThreads?.answered === true && !docThreads.options}
+          onGotIt={gotTip}
           onShown={setTipShown}
-          onStep={(n) => {
-            if (n >= TOUR.length) endTour();
-            else setTourStep(Math.max(0, n));
-          }}
           onEnd={endTour}
         />
       ) : null}
-      {/* The offer cards wait until the tour is over. */}
+      {/* The offer cards wait while a tip shows. */}
       {tipShown || (asking && welcome) ? null : <Offers />}
       <CommandPalette
         open={paletteOpen}
@@ -2500,14 +2437,6 @@ export function App() {
           onClose={closeSettings}
           folder={folder}
           onOpenFolder={openFolder}
-          onTour={
-            docReady
-              ? () => {
-                  closeSettings();
-                  replayTour();
-                }
-              : null
-          }
         />
       ) : null}
     </div>

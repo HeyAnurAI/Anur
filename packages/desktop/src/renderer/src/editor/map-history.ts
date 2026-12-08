@@ -107,7 +107,9 @@ export type ChatAct =
     }
   | { type: "preview"; thread: string; path: string; before: unknown[]; after: unknown[] }
   | { type: "landed"; thread: string; path: string; section: string[] }
-  | { type: "step-off"; thread: string; path: string; action: string; off: boolean };
+  | { type: "step-off"; thread: string; path: string; action: string; off: boolean }
+  /** A chat closed from the map by Delete (map-delete.ts): ⌘Z opens it again. */
+  | { type: "closed"; thread: string; path: string };
 
 /** A chat act, done (as it first was) or undone. */
 type ChatStep = { act: ChatAct; done: boolean };

@@ -6,10 +6,16 @@
 import Foundation
 
 enum TurnEvent {
-  case message, text(String), step(id: String, title: String, status: String)
+  case message, text(String)
+  /// One of the agent's steps; a finished one carries its tool's own name, input and output.
+  case step(id: String, title: String, status: String, done: Finished? = nil)
   /// The session's own choices as they stand, as the agent host reports them (34.5).
   case options([[String: Any]])
+  /// A call's input so far, for the calls the host streams: the page shows them as they come.
+  case draft(String, [String: Any])
 }
+/// A finished step's tool, as the agent host reported it: what the page keeps as an input.
+struct Finished { let name: String; let input: [String: Any]; let output: Any }
 enum TurnEnd { case done, stopped, noSession, error(String) }
 
 private let SIGN_IN_S = 5.0 * 60

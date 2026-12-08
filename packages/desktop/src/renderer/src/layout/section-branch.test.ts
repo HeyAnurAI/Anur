@@ -212,6 +212,14 @@ describe("past the sixth level, where a section is a bullet", () => {
     expect(out).toContain("### Seven\n\n#### Eight\n");
   });
 
+  it("keeps each box's marks when its branch turns into bullets or back", () => {
+    const marked = `${SIX}\n## Week 48 ✅\n\n### GTM ✅ @duy 🔺\n\n#### Logos ✅ 📅 2026-12-01\n`;
+    const down = move(marked, "Week 48", "E");
+    expect(down).toContain("- Week 48 ✅\n  - GTM ✅ @duy 🔺\n    - Logos ✅ 📅 2026-12-01\n");
+    const up = move(down, "Week 48", "A");
+    expect(up).toContain("### Week 48 ✅\n\n#### GTM ✅ @duy 🔺\n\n##### Logos ✅ 📅 2026-12-01\n");
+  });
+
   it("moves a bullet under another bullet, set in behind it", () => {
     const out = move(deep, "Other", "Eight");
     expect(out).toContain("- Seven\n  - Eight\n    - Other\n\n## X");

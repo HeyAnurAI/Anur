@@ -96,7 +96,33 @@ any Claude Code session, any folder
 
 - The agent host speaks ACP to every agent the same way. An `AgentAdapter` (`src/agent/adapters.ts`) says only how to start that agent's ACP adapter and how to put Anur's guard into that agent's own settings. Claude Code is the only adapter.
 - A thread belongs to Anur, not its agent: its section, bundle and every message are kept in `.anur/`. Each session line records its agent. Moving a thread to another agent starts a new session there, rebuilt from the bundle and the chat.
-- Codex and Gemini CLI are listed but can't run threads until their ACP adapters offer a hook before tool calls, since Anur's guard depends on one.
+- Codex and Gemini CLI can't run threads yet, since Anur's guard depends on a hook before tool calls. Codex's ACP adapter (codex-acp 0.16.0) is pinned to Codex 0.137, older than its hooks, and can't run current models. Codex's own app-server runs them, but it isn't ACP. Gemini CLI's hooks don't run over ACP (google-gemini/gemini-cli#30005). Spike, 2026-12-07.
+
+## Grok runs threads with a guard of its session's own (2026-12-07)
+
+- Grok Build runs as `grok agent --no-leader stdio`, the person's install and sign-in. Its guard is a plugin given in `session/new`'s `_meta.pluginDirs`: Grok trusts a plugin its client names, for that session only, so nothing is written to `~/.grok`.
+- The plugin runs Anur's hook in Grok's form (`--grok`): Grok's tool names are read as Claude Code's, and a call on a doc is pointed at the working copy in the field Grok named it in (`target_file`, `file_path`).
+- Grok reads Claude Code's skills, MCP servers and hooks too. Its threads run with Claude Code's skills off (`GROK_CLAUDE_SKILLS_ENABLED=0`): `/anur` is written for a terminal, and Grok read it at the start of a Deeper run. Switched on, Grok gets its own `anur` skill in `~/.grok/skills` and Anur's MCP server through `grok mcp add` (`main/agents/grok-install.ts`), as Kiro does; Grok's own copies win over Claude Code's of the same name, so the two never clash.
+- Grok's grep tool reads dot folders, `.anur/` included, so it is held to the rule for a recursive grep and the agent is sent to `rg`.
+- Its modes arrive as ACP's older `modes`, which the picker doesn't read yet. Grok's threads run in its auto mode only (`_meta.autoMode`, on opening and resuming; Harshit, 2026-12-08).
+- Connect and the web say "Connected" once any agent is ready; which ones is the agents list (2026-12-07).
+
+## GitHub Copilot CLI runs threads behind a global hook (2026-12-08)
+
+- Copilot runs as `copilot --acp --no-auto-update`, the person's install and sign-in. It reads hooks only from `~/.copilot/hooks/`, for every session, and a scratch `COPILOT_HOME` loses the sign-in, so its guard is one global hook as Kiro's (`agent/global-hook.ts`, shared with Kiro): it acts only in sessions carrying `ANUR_COPILOT`, and finds each session's thread from the file the adapter writes once Copilot names the session.
+- Copilot blocks a call whose hook fails, so the marker is checked in the hook file's own command: the person's sessions never depend on Anur's script being there.
+- Its hooks take Claude Code's event names and get Claude Code's fields. Its Read names its file in `path`; its search tool reads `.anur/`, so it's held to the rule for a recursive grep; its edit is one patch as text, each file in it decided on its own and pointed at its working copy.
+- Its start hook runs with the first prompt, as Kiro's: the check-in is checked with each finished tool call (`startsOnPrompt`).
+- Switched on, Copilot gets the guard, the `anur` skill in `~/.copilot/skills` and Anur's MCP server through `copilot mcp add` (`main/agents/copilot-install.ts`). Connect keeps the guard while Copilot is on there, as for Kiro.
+- Grok's and Copilot's edits to the working copy never ask, whatever their mode: they land only through Anur's preview, with Undo, and the picker can't show these agents' modes (Harshit, 2026-12-08).
+
+## OpenCode runs threads, guarded by a plugin of Anur's own (2026-12-08)
+
+- OpenCode runs as `opencode acp`, the person's install and providers; its free models need no sign-in. `OPENCODE_CONFIG_DIR` names a config folder of Anur's own, which OpenCode loads on top of the person's: Anur's guard is a plugin there (`agent/opencode-plugin.ts`), and nothing goes into the person's config for threads.
+- Before each tool call the plugin runs Anur's hook program with OpenCode's own call (`--opencode`), finding the session's thread and hook from the file the adapter writes once OpenCode names the session; a session it can't place is refused. It refuses by throwing and redirects by changing the call's arguments. Its `session.created` event is the start check-in.
+- Its read, edit and write name their file in `filePath`. Its grep reads `.anur/`, so it's held to the recursive-grep rule and sent to `rg`.
+- Its modes come as a normal config option (`build`, `plan`), so the picker shows them; `build` lands edits as Claude Code's auto does. Its edits to working copies never ask: Anur's config allows OpenCode outside the project only into the Mac app's copies folder.
+- Its threads don't load Claude Code's skills (`OPENCODE_DISABLE_CLAUDE_CODE_SKILLS`). Switched on, OpenCode gets the `anur` skill in its skills folder and Anur's MCP server through `opencode mcp add`; OpenCode has no command to take one out, so switching off edits its config, only one that reads as plain JSON, and says so for one with comments.
 
 ## Threads run the person's own agent, guarded (group 3)
 
@@ -169,7 +195,7 @@ any Claude Code session, any folder
 
 ## Options, not edits (trial, not merged)
 
-- A thread brainstorms; it doesn't edit by default. When the agent has alternatives for its section it offers them with Anur's `anur_offer_options` tool, each a title and the section's whole new text. It edits the working copy only when the person asks.
+- A thread brainstorms; it doesn't edit by default. It answers in its reply and leaves the map as it is. It offers options with Anur's `anur_offer_options` tool only when the person asks for options or to break something down (two or more, each a title and its text), or when the person settles a point (one option for that point). Alternatives the agent thought of itself stay in its reply. It edits the working copy only when the person asks. Duy, 2026-11-28: an answer that turned into eight cards and eight grey boxes was "too proactive".
 - Options live in the thread's record (`options`, `option-used` lines), never in the file: cards in Think, dashed boxes off the section on the map.
 - "Use this" replaces the section's own text through the page (one ⌘Z takes it back); "Add as subsection" puts it under the section with its title as the heading. The thread remembers the pick, and the map drops that set of options.
 - Claude uses its judgment: it answers questions, offers options when there's a real choice (even unasked, as for "make this sharper"), and edits when asked or when the change is clear. It says an edit is ready to use, never that the doc is updated.
@@ -238,7 +264,7 @@ any Claude Code session, any folder
 - Anur keeps one Claude Code session open ahead, on the default agent, under a thread ID it reserves. The next thread (a message, Build or Check) takes it and skips the session's start, about a third of a second; a new spare opens behind it. An untaken spare is closed with the folder.
 - The rest of the wait before a first action, one to two seconds, is the model's, as in Claude Code.
 - A running turn shows "Thinking…" for ten seconds, then how long it has been working ("Working for 4 min 12 s…"), so a long build doesn't read as stuck.
-- A thread's mode and model pickers show their values, as a new thread's do.
+- A thread's mode and model pickers show their values, as a new thread's do. Since 2026-12-07 they are one picker whose button names the values: `docs/ux.md`. A session that opens before its agent has listed its models (Kiro answers with a lone "Auto", the list following a moment later) takes the list once it has come, and a lone model never replaces a list already known for the agent: an opened Kiro chat had left every picker with "Auto" alone (`newestChoices` in `agent/host.ts`, `replacesKnown` in `main/threads/agent-choices.ts`). A chat or a draft moved to another agent reads that agent's choices at once, as a new chat does, and takes its models when they are read a moment later; it was left with none, so its picker went. An agent known only by a lone model is asked for its models again when its choices are next wanted. Kiro names its models only by their ids, so the menu reads them as names ("claude-opus-5.5" as "Claude Opus 5.5"), drops a model that has a newer version of the very same family, as Claude's menu does, and leaves out a mode Kiro ships without a name of its own (`agent/latest-models.ts`, `agentsOwnMode`). No model is left out for who makes it.
 - Effort is offered beside the model wherever the agent offers it (ACP's `thought_level`; Claude Code's `--effort` on the web), on a new page and in a chat; a model without effort levels shows none. The new page picks the agent as a side chat does (Harshit, 2026-12-04).
 - A new map or chat starts with the person's last picks for that agent (mode, model and effort), in the app per agent and on the web per browser; before any mode is picked it starts in Auto, where the agent offers it (Harshit, 2026-12-05).
 - A chat working on a section spins in that section's box for its whole run, even once its parts are drawn; only a chat hung off another chat spins on its own label (Harshit, 2026-12-04).
@@ -260,12 +286,12 @@ any Claude Code session, any folder
 - A link index in main parses every doc's wiki links, by modified time, so a doc is parsed again only when it changes; the open doc's links come from its page. Docs still in iCloud are never read. (The design put this in an index process; main is enough at today's folder sizes.)
 - Only the links in a section's own text count, not its subsections' (each has its own threads), so a doc's title doesn't gather every link in the doc, "Related" lists included. Each link is taken once. There's no count cap: the budget bounds the size.
 - A thread's bundle carries the sections its section links to in other docs, one link deep: a heading link brings that section with its subsections, a doc link brings the doc. What doesn't fit the budget left after the doc is named with its path; links that go nowhere are named as broken. Links within the doc aren't repeated: the bundle has the doc.
-- Think lists a section's links ("A new thread here reads these too") and, folded, the sections that link to it, each once, each opening where it is. `anur_links` gives threads and terminal agents the same, as paths.
+- Think lists a section's links ("A new thread here reads these too") and, folded, the sections that link to it, each once, each opening where it is. Since 2026-12-07 the fold is a word on the box's grey line ("1 link here"), with what agents follow, the sources and History: `docs/ux.md`. `anur_links` gives threads and terminal agents the same, as paths.
 - A link to a missing doc is faded on the page and in Think, as in Obsidian. On the map, a link to another doc's section is a small box under its section that opens it.
 
 ## History and Restore (group 5)
 
-- Think shows a section's History, folded: its versions newest first, from every device, each with when, its cause (typed, from a thread, changed outside, restored, first seen) and a one-line summary read from the change itself ("Changed “£4” to “£3”", "Added 2 lines").
+- Think shows a section's History, folded (since 2026-12-07 behind "History" on the box's grey line): its versions newest first, from every device, each with when, its cause (typed, from a thread, changed outside, restored, first seen) and a one-line summary read from the change itself ("Changed “£4” to “£3”", "Added 2 lines").
 - In a git repo, the commits that changed that section are listed too, each with the section's text then; reading them never writes.
 - A version opens to its text against now: amber for what only it has, struck through for what only now has. Restore puts it back into that section only, as one change ⌘Z undoes, recorded as a "restore" version; anything typed before it is recorded first, so no text is lost. A version from a thread opens that thread.
 
@@ -325,7 +351,7 @@ any Claude Code session, any folder
 
 From a first-run walkthrough on real Claude (Ask, Check and Build on a launch plan):
 
-- A finished turn's reply leads it. The agent writes its answer last, after the findings and options it made, so Think moves the reply above the turn's first card and the cards follow under "From this answer". A running turn stays in the order it arrives. This is display only; no prompt asks the agent to answer first, which it couldn't do reliably before reading.
+- A finished turn's reply leads it. The agent writes its answer last, after the findings and options it made, so Think moves the reply above the turn's first card and the cards follow under "From this answer". The heading shows only when a card to decide on (a finding) follows: ideas, parts and tasks became one line saying they are on the map, and a heading over that one line said nothing more (2026-12-07). A running turn stays in the order it arrives. This is display only; no prompt asks the agent to answer first, which it couldn't do reliably before reading.
 - Steps read as what they did ("Read competitors.txt, beta.csv and 1 more", "Searched the folder"), never the raw command with the folder's full path. The summary doesn't say "failed": the agent usually recovers, and a failed step still shows × when the steps are opened. A turn that failed shows its own error.
 - Steps a card stands for (proposing a finding, offering options, reporting a check) are hidden; the card is the record.
 - The start page and the tour's second tip say why in one line: a thread builds on what's already on the map.
@@ -340,7 +366,7 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - What's typed, a line or a whole brief, makes a map at the space's top and starts a thread on its title, sent as typed. The map is "New map" until that answer ends, then takes the name the agent gave the thread (the prompt's first line when it gave none); the person can rename it as any map.
 - Its words fit any exercise, so none speak of notes. A starter begins a sentence and can't be sent until it's finished.
 - There's no example space: the person's own first map is the example. With no agent, the screen asks to connect one.
-- The tour is three tips (pick an option, ask next, Map and Page), starting after the first answer, on a box when it had no options, each shown when its target is in sight and pointing at it alone. It dims and blocks nothing, replacing the five-step overlay that lit whole regions and pointed away from what it named. Tab and Enter stay in the map's hint bar; Execute and Fact-check explain themselves on hover; `/anur map` is a line under the first question.
+- Since 2026-12-07 the tour is four tips that each come at their own moment, with one for the map's actions: `docs/ux.md`. Before that: the tour is three tips (pick an option, ask next, Map and Page), starting after the first answer, on a box when it had no options, each shown when its target is in sight and pointing at it alone. It dims and blocks nothing, replacing the five-step overlay that lit whole regions and pointed away from what it named. Tab and Enter stay in the map's hint bar; Execute and Fact-check explain themselves on hover; `/anur map` is a line under the first question.
 - File → Open Recent lists the last ten spaces. The start screen doesn't list other apps' vaults: Harshit dropped that.
 
 ## Decisions: a finding a person stands behind

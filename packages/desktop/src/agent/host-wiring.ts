@@ -1,7 +1,20 @@
 import path from "node:path";
 import adapterPackage from "@agentclientprotocol/claude-agent-acp/package.json" with { type: "json" };
-import { claudeCode, kiro } from "./adapters.ts";
-import { claudeVersion, findClaude, findKiro, kiroVersion, loginPath } from "./find-claude.ts";
+import { claudeCode, copilot, grok, kiro, opencode } from "./adapters.ts";
+import { copilotDir, copilotGuarded } from "./copilot-hook.ts";
+import {
+  claudeVersion,
+  copilotVersion,
+  findClaude,
+  findCopilot,
+  findOpencode,
+  opencodeVersion,
+  findGrok,
+  findKiro,
+  grokVersion,
+  kiroVersion,
+  loginPath,
+} from "./find-claude.ts";
 import { kiroDir, kiroGuarded } from "./kiro-hook.ts";
 import { AgentHost } from "./host.ts";
 import type { ToMain } from "./protocol.ts";
@@ -55,6 +68,47 @@ export function wiredHost(
         // The guard runs the hook as this host does: Electron's way in the app, Bun's in Connect.
         hookInstalled: () =>
           kiroGuarded(kiroFolder, at.appExec ?? at.node, hook, at.release, at.nodeEnv),
+      }),
+      copilot: copilot({
+        dir: copilotDir(at.userData),
+        locate: async () => {
+          const pathEnv = await loginPath();
+          const found = await findCopilot(pathEnv);
+          return {
+            copilot: found,
+            version: found ? await copilotVersion(found) : null,
+            path: pathEnv,
+          };
+        },
+        hookInstalled: () =>
+          copilotGuarded(
+            copilotDir(at.userData),
+            at.appExec ?? at.node,
+            hook,
+            at.release,
+            at.nodeEnv,
+          ),
+      }),
+      opencode: opencode({
+        dir: path.join(at.userData, "opencode"),
+        // The Mac app's copies are in its data (threads.ts); Connect's are inside the folder.
+        copiesRoot: path.join(at.userData, "agent", "copies"),
+        locate: async () => {
+          const pathEnv = await loginPath();
+          const found = await findOpencode(pathEnv);
+          return {
+            opencode: found,
+            version: found ? await opencodeVersion(found) : null,
+            path: pathEnv,
+          };
+        },
+      }),
+      grok: grok({
+        locate: async () => {
+          const pathEnv = await loginPath();
+          const found = await findGrok(pathEnv);
+          return { grok: found, version: found ? await grokVersion(found) : null, path: pathEnv };
+        },
       }),
     },
   });

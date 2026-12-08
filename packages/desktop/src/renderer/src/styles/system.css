@@ -1,0 +1,949 @@
+/* The system map and system view: its boxes, lines, side panel and repo chooser. */
+
+/* The system as a map (24.4): repos as frames, lines from code. */
+/* The system map is the whole tab, a whiteboard like a page's map. */
+.system-view.whole {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.system-view.whole > :not(.system-map) {
+  margin: 12px 24px 0;
+}
+
+.system-view.whole > .system-trail {
+  margin-bottom: 8px;
+}
+
+.system-map {
+  border-top: 1px solid var(--rule);
+}
+
+.system-map-lines {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.map-line {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.map-line-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+}
+
+.map-line-path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.8;
+}
+
+.map-line.stub .map-line-path {
+  stroke: var(--graphite);
+  stroke-dasharray: 6 5;
+}
+
+.map-line.guessed .map-line-path {
+  stroke: var(--pencil);
+  stroke-dasharray: 3 4;
+}
+
+.map-line.guessed .map-line-label {
+  fill: var(--graphite);
+  font-weight: 400;
+}
+
+.map-line:hover .map-line-path {
+  stroke: var(--accent);
+  stroke-width: 2.4;
+}
+
+.map-line.grey {
+  opacity: 0.25;
+}
+
+/* Pointing at a box: its lines stay, the others step back. */
+.map-line.faded {
+  opacity: 0.12;
+}
+
+.map-line-label.grey {
+  opacity: 0.25;
+}
+
+.map-line-label.faded {
+  opacity: 0.12;
+}
+
+.map-line-label.guessed {
+  fill: var(--graphite);
+  font-weight: 400;
+}
+
+.map-line-label {
+  fill: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--sheet);
+  stroke-width: 4px;
+}
+
+.map-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  text-align: left;
+  overflow: hidden;
+}
+
+.map-node.opens {
+  cursor: pointer;
+}
+
+.map-node.opens:hover,
+.map-node.opens:focus-visible {
+  border-color: var(--accent);
+}
+
+.map-node.part {
+  border-width: 1.5px;
+  border-color: var(--slate);
+}
+
+.map-node.group {
+  border-width: 1.5px;
+}
+
+.map-node.open {
+  border: 1.5px solid var(--rule);
+  background: var(--hover);
+  justify-content: flex-start;
+}
+
+.map-node.open .map-node-name {
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.map-node.stub {
+  border: 2px dashed var(--rule);
+  background: transparent;
+}
+
+/* A box with a name only sits it in the middle. */
+.map-node.stub:not(:has(.map-node-line)) {
+  justify-content: center;
+}
+
+.map-node.grey {
+  opacity: 0.4;
+}
+
+.map-node-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-node-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.sys-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.map-node.open .sys-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.sys-pkg svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--slate);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.sys-icon-repo {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: var(--ink);
+}
+
+.map-node.open .sys-icon-repo {
+  fill: var(--slate);
+}
+
+.map-node-line {
+  overflow: hidden;
+  color: var(--graphite);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Choosing the repos in a folder's system. */
+.repo-chooser {
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  font-size: 13px;
+}
+
+.repo-chooser p {
+  margin: 0 0 8px;
+}
+
+.repo-chooser ul {
+  columns: 3 180px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.repo-chooser li {
+  padding: 2px 0;
+  break-inside: avoid;
+}
+
+/* Lines between repos (group 22). */
+.system-edges {
+  margin-top: 28px;
+}
+
+.system-edges h2 {
+  margin: 0 0 8px;
+  color: var(--graphite);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.edge-group {
+  margin-bottom: 6px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+}
+
+.edge-head {
+  display: flex;
+  width: 100%;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.edge-arrow {
+  color: var(--graphite);
+}
+
+.edge-stub {
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+.edge-rows {
+  margin: 0;
+  padding: 0 12px 8px;
+  list-style: none;
+}
+
+.edge-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) 2fr auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 6px 0;
+  border-top: 1px solid var(--rule);
+  font-size: 12px;
+}
+
+.edge-row.hidden {
+  opacity: 0.55;
+}
+
+.edge-label {
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.edge-where {
+  overflow-wrap: anywhere;
+  color: var(--slate);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 11px;
+}
+
+.edge-acts {
+  display: flex;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.edge-acts button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.edge-guessed {
+  color: var(--graphite);
+}
+
+.edge-acts .edge-more {
+  color: var(--graphite);
+  opacity: 0;
+}
+
+.edge-row:hover .edge-more,
+.edge-more:focus-visible {
+  opacity: 1;
+}
+
+.edge-ok {
+  color: var(--green);
+}
+
+.system-misses {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+/* Recent tasks atop the system tab. */
+.system-tasks {
+  margin-bottom: 20px;
+}
+
+.system-tasks h2 {
+  margin: 0 0 8px;
+  color: var(--graphite);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.system-task {
+  display: flex;
+  width: 100%;
+  gap: 12px;
+  align-items: baseline;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  margin-bottom: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.system-task:hover,
+.system-task:focus-visible {
+  border-color: var(--accent);
+}
+
+.system-task .quiet {
+  margin-left: auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* The system tab (group 20): repos, then groups, then parts, one level per click. */
+.system-view {
+  height: 100%;
+  overflow: auto;
+  padding: 24px 32px;
+  font-family: var(--font-ui);
+}
+
+.system-trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.system-trail button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.system-trail [aria-current] {
+  font-weight: 600;
+}
+
+.system-step {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.system-sep {
+  color: var(--graphite);
+}
+
+.system-actions {
+  display: inline-flex;
+  gap: 14px;
+  margin-left: auto;
+}
+
+.system-trail .system-actions button {
+  color: var(--slate);
+}
+
+.system-note {
+  margin: -6px 0 14px;
+  font-size: 13px;
+}
+
+.system-asking {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: -6px 0 14px;
+  font-size: 13px;
+}
+
+.system-bar {
+  position: relative;
+  height: 3px;
+  max-width: 320px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--accent-wash);
+}
+
+.system-bar span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: system-bar 1.4s ease-in-out infinite;
+}
+
+@keyframes system-bar {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .system-bar span {
+    animation: none;
+    width: 100%;
+    opacity: 0.4;
+  }
+}
+
+.system-inline {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.system-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  align-items: start;
+  gap: 10px;
+}
+
+.system-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.system-box {
+  position: relative;
+}
+
+.system-open {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: -10px -12px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.system-box.opens:has(.system-open:hover),
+.system-box.opens:has(.system-open:focus-visible) {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+
+.system-unseen {
+  color: var(--amber);
+}
+
+.system-tag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--amber-wash);
+  color: var(--amber);
+  font-size: 11px;
+}
+
+.system-proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.system-proposal-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.system-proposal-actions button,
+.system-rename-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.system-rename-link {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  opacity: 0;
+}
+
+.system-box:hover .system-rename-link,
+.system-rename-link:focus-visible {
+  opacity: 1;
+}
+
+.system-rename {
+  margin: -2px 0;
+  padding: 1px 4px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+}
+
+.system-box.part {
+  background: transparent;
+}
+
+.system-box.empty {
+  border-style: dashed;
+  background: transparent;
+  opacity: 0.7;
+}
+
+.system-name {
+  overflow-wrap: anywhere;
+}
+
+.system-line {
+  color: var(--graphite);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.map-legend,
+.map-tools {
+  position: absolute;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  font: 12px var(--font-ui);
+  color: var(--graphite);
+  cursor: default;
+}
+
+.map-tools {
+  right: 12px;
+}
+
+/* Undo and redo, in the middle under the map: the arrows alone, their keys said on hover. */
+.map-tools.map-history {
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 2px;
+  padding: 4px 6px;
+}
+
+.map-tool {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.map-tool:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.map-tool:disabled {
+  color: var(--graphite);
+  opacity: 0.5;
+  cursor: default;
+}
+
+.map-tool.on {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+/* The tools and legend stay above the pen's drawing layer, so Pen can be put down. */
+.map-tools,
+.map-legend {
+  z-index: var(--z-map-moving);
+}
+
+.map-node.resource {
+  border-width: 1px;
+  border-color: var(--slate);
+  border-radius: 8px;
+}
+
+/* The system's details in the right sidebar: tasks, a line's calls, its repos. */
+.system-panel {
+  height: 100%;
+  overflow: auto;
+}
+
+.system-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 2px 16px;
+  font-family: var(--font-ui);
+}
+
+.system-side .system-edges {
+  margin-top: 12px;
+}
+
+.system-side .edge-row {
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+}
+
+.system-side .edge-where {
+  grid-column: 1 / -1;
+}
+
+.system-side .edge-head {
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+
+.system-side .repo-chooser ul {
+  columns: 1;
+}
+
+/* Lined up with the file tree's rows, which sit 8px out to the panel's edge. */
+.system-row {
+  width: auto;
+  margin: 2px -8px 6px;
+  padding-left: 8px;
+  font-weight: 500;
+}
+
+.system-row svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+/* Repos: a caret that shows the repos, and the name that opens the map. */
+.system-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.system-caret,
+.system-open-map {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.system-caret {
+  align-self: stretch;
+}
+
+.system-open-map {
+  flex: 1;
+  min-width: 0;
+}
+
+.system-count {
+  margin-left: auto;
+  padding-right: 6px;
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+/* The repos, one step in from Repos, as a folder's children are. */
+.system-repos {
+  margin-bottom: 6px;
+  padding-left: 14px;
+}
+
+.system-side .edge-label,
+.system-side .edge-where {
+  font-size: 11.5px;
+}
+
+/* Recent task reports under System in the files panel. */
+.system-tasks-tree {
+  margin: -4px 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.system-side-note {
+  margin: 4px 2px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* A line's calls, in a card beside it on the map. */
+.line-card {
+  position: absolute;
+  z-index: var(--z-map-carried);
+  width: 380px;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 10px 30px var(--shadow);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+}
+
+/* The hidden lines, above the map's tools. */
+.line-card.hidden-lines {
+  right: 12px;
+  bottom: 56px;
+}
+
+.line-card-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--sheet);
+  font-weight: 600;
+}
+
+.line-card-close,
+.line-card-hide {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--graphite);
+  font: inherit;
+  cursor: pointer;
+}
+
+.line-card ul {
+  margin: 0;
+  padding: 4px 12px 8px;
+  list-style: none;
+}
+
+.line-card li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.line-card li:first-child {
+  border-top: none;
+}
+
+.line-card .edge-where {
+  grid-column: 1 / -1;
+  font-size: 11px;
+}
+
+.line-card-hide {
+  color: var(--accent);
+}
+
+/* What people decided on a call, from the repos at both its ends (23.10). */
+.line-card .edge-decisions {
+  grid-column: 1 / -1;
+  padding: 2px 0 0;
+}
+
+.line-card .edge-decision {
+  display: block;
+  padding: 4px 0 4px 10px;
+  border-top: none;
+  border-left: 2px solid var(--accent);
+  font-size: 12px;
+}
+
+.line-card .edge-decision.finding {
+  border-left-color: var(--rule);
+}
+
+/* The box Think follows, picked on the map (29.1). */
+.map-node.selected {
+  box-shadow:
+    0 0 0 3px var(--accent-wash),
+    0 0 0 5px var(--accent);
+}
+
+.system-call-decided {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Decisions on a box or a line of the system map (29.9). */
+.map-node-decided {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-wash);
+  border-radius: 9px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.map-node-decided.disagree {
+  color: var(--amber);
+  background: var(--amber-wash);
+}
+
+.map-line-decided {
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--accent);
+}
+
+.map-line-decided.faded {
+  opacity: 0.3;
+}
+
+/* A thread's name beside the pointer on its line: shown at once, not after the system's delay. */
+.map-line-tip {
+  position: absolute;
+  z-index: var(--z-map-tip);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--sheet);
+  font: 12px var(--font-ui);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(10px, 14px);
+}

@@ -7,7 +7,22 @@ import {
   realpathSync,
 } from "node:fs";
 import path from "node:path";
-import { asClaudeCall, copyAllowed, decide, redirected, type HookConfig } from "./hook-rules.ts";
+import {
+  asClaudeCall,
+  copilotAsClaude,
+  copilotRedirected,
+  copyAllowed,
+  decide,
+  grokAsClaude,
+  grokRedirected,
+  opencodeAsClaude,
+  opencodeRedirected,
+  MESSAGES,
+  patchFiles,
+  patchRedirected,
+  redirected,
+  type HookConfig,
+} from "./hook-rules.ts";
 
 /**
  * Anur's hook program. Claude Code runs it for SessionStart and before every
@@ -19,6 +34,9 @@ import { asClaudeCall, copyAllowed, decide, redirected, type HookConfig } from "
  * A read or edit of a doc runs on the thread's working copy instead, made
  * first from the doc as it is on disk (3.6): Claude Code's call is pointed
  * there, and Kiro, which can't be, is told to use that path.
+ *
+ * Grok runs it from a plugin loaded for its session only, given `--grok`
+ * after the config: its tool names, and its calls pointed in its own fields.
  */
 
 type HookInput = {
@@ -46,11 +64,11 @@ function resolveReal(p: string, cwd: string): string {
 }
 
 /**
- * Kiro runs one global hook for every session (its V3 hooks in ~/.kiro/hooks/),
- * so Anur's thread is found by the session: the agent host writes each
- * session's config path under `$ANUR_KIRO/sessions/` once Kiro names it.
+ * Kiro and Copilot run one global hook for every session (global-hook.ts), so
+ * Anur's thread is found by the session: the agent host writes each session's
+ * config path under the marker's `sessions/` once the agent names it.
  */
-function kiroConfig(dir: string, session: string | undefined): string | null {
+function sessionConfig(dir: string, session: string | undefined): string | null {
   if (!session || !/^[\w.-]+$/.test(session)) return null;
   const file = path.join(dir, "sessions", `${session}.json`);
   if (!existsSync(file)) return null;
@@ -59,20 +77,25 @@ function kiroConfig(dir: string, session: string | undefined): string | null {
 
 function main(): void {
   const kiro = process.argv[2] === "--kiro";
+  const copilot = process.argv[2] === "--copilot";
+  const grok = process.argv[3] === "--grok";
+  // OpenCode's plugin runs this with its own call, as Grok's does (opencode-plugin.ts).
+  const opencode = process.argv[3] === "--opencode";
   const raw = JSON.parse(readFileSync(0, "utf8")) as HookInput;
-  const kiroDir = process.env.ANUR_KIRO;
-  if (kiro) {
-    // Not one of Anur's sessions: the person's own Kiro, left alone.
-    if (!kiroDir) return;
+  // The global hooks' marker: set only in Anur's own agent process, naming Anur's folder for it.
+  const marked = kiro ? process.env.ANUR_KIRO : copilot ? process.env.ANUR_COPILOT : undefined;
+  if (kiro || copilot) {
+    // Not one of Anur's sessions: the person's own Kiro or Copilot, left alone.
+    if (!marked) return;
     if (raw.hook_event_name === "SessionStart" && raw.session_id) {
       appendFileSync(
-        path.join(kiroDir, "start.jsonl"),
+        path.join(marked, "start.jsonl"),
         `${JSON.stringify({ at: new Date().toISOString(), session: raw.session_id, event: "start" })}\n`,
       );
       return;
     }
   }
-  const configPath = kiro && kiroDir ? kiroConfig(kiroDir, raw.session_id) : process.argv[2];
+  const configPath = marked ? sessionConfig(marked, raw.session_id) : process.argv[2];
   if (!configPath) {
     if (raw.hook_event_name !== "PreToolUse") return;
     // A session Anur can't place, such as a sub-agent's: refused rather than unguarded.
@@ -80,12 +103,22 @@ function main(): void {
     process.exit(2);
   }
   const config = JSON.parse(readFileSync(configPath, "utf8")) as HookConfig;
+  // Copilot's edit is one patch, as text: each file it names is decided on its own.
+  const given: unknown = raw.tool_input;
+  if (copilot && raw.hook_event_name === "PreToolUse" && typeof given === "string") {
+    patch(raw, given, config);
+    return;
+  }
+  const call = { tool_name: raw.tool_name ?? "", tool_input: raw.tool_input ?? {} };
   const input: HookInput = kiro
-    ? {
-        ...raw,
-        ...asClaudeCall({ tool_name: raw.tool_name ?? "", tool_input: raw.tool_input ?? {} }),
-      }
-    : raw;
+    ? { ...raw, ...asClaudeCall(call) }
+    : grok
+      ? { ...raw, ...grokAsClaude(call) }
+      : copilot
+        ? { ...raw, ...copilotAsClaude(call) }
+        : opencode
+          ? { ...raw, ...opencodeAsClaude(call) }
+          : raw;
   const log = (entry: Record<string, unknown>) => {
     appendFileSync(
       config.log,
@@ -99,7 +132,7 @@ function main(): void {
   }
   if (input.hook_event_name !== "PreToolUse" || !input.tool_name) return;
 
-  const decision = decide(
+  const decided = decide(
     {
       tool_name: input.tool_name,
       tool_input: input.tool_input ?? {},
@@ -108,6 +141,13 @@ function main(): void {
     config,
     resolveReal,
   );
+  // An agent's own search tool, refused where it would read .anur/, is sent to rg.
+  const searchTool =
+    ((grok || opencode) && raw.tool_name === "grep") || (copilot && raw.tool_name === "Grep");
+  const decision =
+    searchTool && decided?.reason === MESSAGES.recursive
+      ? { ...decided, reason: MESSAGES.searchTool }
+      : decided;
   // Claude Code's call on a doc is pointed at the working copy; anything else decided is refused.
   const redirect = decision?.copy && !kiro ? decision.copy.to : null;
   log({
@@ -134,8 +174,17 @@ function main(): void {
       JSON.stringify({
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
-          updatedInput: redirected(input.tool_input ?? {}, redirect),
-          ...(copyAllowed(input.permission_mode) ? { permissionDecision: "allow" } : {}),
+          updatedInput: grok
+            ? grokRedirected(raw.tool_input ?? {}, redirect)
+            : copilot
+              ? copilotRedirected(raw.tool_input ?? {}, redirect)
+              : opencode
+                ? opencodeRedirected(raw.tool_input ?? {}, redirect)
+                : redirected(input.tool_input ?? {}, redirect),
+          // Grok and Copilot, whose modes the picker can't show, never ask for it (Harshit, 2026-12-08).
+          ...(grok || copilot || opencode || copyAllowed(input.permission_mode)
+            ? { permissionDecision: "allow" }
+            : {}),
         },
       }),
     );
@@ -152,6 +201,63 @@ function main(): void {
       }),
     );
   }
+}
+
+/**
+ * A patch (Copilot's edit): every file it names is decided as an edit, or a
+ * write for one it adds. One refused refuses the patch; docs are pointed at
+ * their working copies, made first, and the rest of the patch is unchanged.
+ */
+function patch(raw: HookInput, text: string, config: HookConfig): void {
+  const cwd = raw.cwd ?? config.folder;
+  const files = patchFiles(text);
+  const decided = files.map((f) =>
+    decide(
+      {
+        tool_name: f.kind === "Add File" ? "Write" : "Edit",
+        tool_input: { file_path: f.file },
+        cwd,
+      },
+      config,
+      resolveReal,
+    ),
+  );
+  const refused = decided.find((d) => d && !d.copy) ?? null;
+  const to = new Map<string, string>();
+  if (!refused)
+    for (const [i, d] of decided.entries()) {
+      const f = files[i];
+      if (!d?.copy || !f) continue;
+      to.set(f.file, d.copy.to);
+      if (!existsSync(d.copy.to)) {
+        mkdirSync(path.dirname(d.copy.to), { recursive: true });
+        if (existsSync(d.copy.from)) copyFileSync(d.copy.from, d.copy.to);
+      }
+    }
+  appendFileSync(
+    config.log,
+    `${JSON.stringify({
+      at: new Date().toISOString(),
+      session: raw.session_id ?? null,
+      event: "tool",
+      toolUse: raw.tool_use_id ?? null,
+      tool: raw.tool_name ?? "Edit",
+      refused: refused?.reason ?? null,
+      ...(to.size > 0 ? { redirected: [...to.values()][0] } : {}),
+    })}\n`,
+  );
+  if (refused || to.size > 0)
+    process.stdout.write(
+      JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          ...(refused
+            ? { permissionDecision: "deny", permissionDecisionReason: refused.reason }
+            : // Its copies land only through Anur, as any agent's in auto: never asked.
+              { permissionDecision: "allow", updatedInput: patchRedirected(text, to) }),
+        },
+      }),
+    );
 }
 
 try {

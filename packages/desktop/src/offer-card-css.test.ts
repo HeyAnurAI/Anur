@@ -1,10 +1,10 @@
 // 30.30: a choice card's text used to open on hover, which pushed Use, Add as subsection and
 // Explore this down from under the pointer, so the first click missed. The text opens on a
 // click now, and nothing in the card may change size on hover.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { appCssText } from "./app-css-text.ts";
 
-const css = readFileSync(new URL("./renderer/src/app.css", import.meta.url), "utf8");
+const css = appCssText();
 
 describe("a choice card in the thread panel", () => {
   it("does not open its text on hover", () => {

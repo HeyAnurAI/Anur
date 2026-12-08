@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftOver, draftWrite } from "./draft-write.ts";
+import { draftCall, draftOver, draftWrite } from "./draft-write.ts";
 
 describe("a file's text while the agent is still writing it", () => {
   it("a Write cut mid-line gives its whole lines", () => {
@@ -51,5 +51,35 @@ describe("a doc part-way through being rewritten", () => {
           ?.text ?? "",
       ),
     ).toBe("# Launch\n\n## Goal\n\n200 users by March.\n\n## Timeline\n\n## Risks\n");
+  });
+});
+
+describe("a call still being written", () => {
+  it("gives each change it has finished, none part-written", () => {
+    const json =
+      '{"changes": [{"op": "add", "under": [], "name": "Goal", "text": "200 users, {soon}"}, {"op": "add", "under": ["Go';
+    expect(draftCall(json, "changes")).toEqual({
+      changes: [{ op: "add", under: [], name: "Goal", text: "200 users, {soon}" }],
+    });
+  });
+  it("nothing before the list has begun, and every item once it's closed", () => {
+    expect(draftCall('{"chan', "changes")).toEqual({ changes: [] });
+    expect(
+      draftCall('{"changes": [{"op": "remove", "box": ["A"]}]}', "changes").changes,
+    ).toHaveLength(1);
+  });
+  it("keeps the strings it has finished, and no key taken for a value", () => {
+    const opts = '{"title": "A \\"q\\" [x]", "text": "t"}';
+    expect(
+      draftCall(`{"heading": "Launch date", "options": [${opts}, {"title": "B`, "options"),
+    ).toEqual({
+      heading: "Launch date",
+      options: [{ title: 'A "q" [x]', text: "t" }],
+    });
+    expect(draftCall('{"heading": "Launch", "options"', "options")).toEqual({
+      heading: "Launch",
+      options: [],
+    });
+    expect(draftCall('{"heading": "Laun', "options")).toEqual({ options: [] });
   });
 });
