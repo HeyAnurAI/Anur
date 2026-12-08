@@ -76,3 +76,24 @@ export async function agentRows(on: readonly AgentId[]): Promise<AgentRow[]> {
 
 /** Agents listed as coming (shared/agents.ts says which). */
 const SOON = AGENT_IDS.filter((id) => AGENTS[id].listed === "soon");
+
+/** How long what was found of each agent is kept: each look runs every agent's --version. */
+const FOUND_MS = 30_000;
+let found: { at: number; key: string; rows: Promise<AgentRow[]> } | null = null;
+
+/**
+ * The agents as Settings lists them, looked for again at most every 30 s, so a window
+ * can ask each time it comes back and see one removed or installed meanwhile.
+ * `fresh` looks now, as after a switch.
+ */
+export function agentRowsKept(on: readonly AgentId[], fresh = false): Promise<AgentRow[]> {
+  const key = on.join(",");
+  if (!fresh && found && found.key === key && Date.now() - found.at < FOUND_MS) return found.rows;
+  const rows = agentRows(on);
+  found = { at: Date.now(), key, rows };
+  // A look that failed is never kept.
+  rows.catch(() => {
+    if (found?.rows === rows) found = null;
+  });
+  return rows;
+}
