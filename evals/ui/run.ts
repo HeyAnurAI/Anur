@@ -208,6 +208,43 @@ for (const [w, h] of SIZES) {
     tried > 0 ? dragged : "no card with more text than it shows",
   );
 
+  // A picked box's panel: its name, one grey line, then its chats. What agents follow,
+  // the sources and its history stay behind their words until one is clicked.
+  const pricing = things.find((t) => t.kind === "box" && t.name === "Pricing");
+  if (pricing) {
+    await away();
+    await page.mouse.click(pricing.rect.left + 6, centre(pricing.rect).y);
+    await page.waitForTimeout(1500);
+    const panel = () =>
+      page.evaluate(() => {
+        const p = document.querySelector("aside.right-sidebar");
+        return {
+          words: [...(p?.querySelectorAll(".think-about-line button") ?? [])].map(
+            (b) => b.textContent,
+          ),
+          listed: p?.querySelectorAll(".think-about-open li, details.think-inputs li").length ?? 0,
+        };
+      });
+    const calm = await panel();
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>(".think-about-line button")?.click();
+    });
+    await page.waitForTimeout(500);
+    const opened = await panel();
+    await page.evaluate(() => {
+      document
+        .querySelector<HTMLElement>('.think-about-line button[aria-expanded="true"]')
+        ?.click();
+    });
+    await page.waitForTimeout(300);
+    check(
+      "panel-line",
+      calm.words.length > 0 && calm.listed === 0 && opened.listed > 0,
+      "A box's panel names what it has on one line, and lists it only when a word is clicked",
+      { calm, opened },
+    );
+  }
+
   // Keep · Drop on each faint line: whole, inside the map, over no other line.
   const bars: Record<string, string> = {};
   for (const o of things.filter((t) => t.kind === "option")) {

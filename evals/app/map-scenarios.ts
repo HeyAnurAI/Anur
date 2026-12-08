@@ -2600,7 +2600,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       const seen = (sel: string) =>
         s.win.evaluate((q) => document.querySelector(q)?.checkVisibility() ?? false, sel);
       const linkedFrom = async () => {
-        await s.click(".think-linked-from > summary", /links? here/);
+        await s.click(".think-about-line button", /links? here/);
         await s.click(".think-linked-from .think-link", /./);
         await s.win.waitForTimeout(2000);
         await off();
@@ -2621,10 +2621,10 @@ export const MAP_SCENARIOS: Scenario[] = [
       await s.shot("map-words");
       check(
         "map-words",
-        /1 map links here/.test(onMap.said) &&
-          /Changes to this box/.test(onMap.said) &&
-          !/page links here|this section/.test(onMap.said),
-        "On the map: 1 map links here, Changes to this box",
+        /1 link here/.test(onMap.said) &&
+          /History/.test(onMap.said) &&
+          !/this section/.test(onMap.said),
+        "On the map: the grey line names 1 link here and History, and nothing says section",
         onMap.said,
       );
       const toMap = await linkedFrom();
@@ -2643,10 +2643,10 @@ export const MAP_SCENARIOS: Scenario[] = [
       await s.shot("page-words");
       check(
         "page-words",
-        /1 page links here/.test(onPage.said) &&
-          /Changes to this section/.test(onPage.said) &&
-          !/map links here|this box/.test(onPage.said),
-        "On the page: 1 page links here, Changes to this section",
+        /1 link here/.test(onPage.said) &&
+          /History/.test(onPage.said) &&
+          !/this box/.test(onPage.said),
+        "On the page: the grey line names 1 link here and History, and nothing says box",
         onPage.said,
       );
       const toPage = await linkedFrom();
@@ -2821,7 +2821,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       await off();
       const panel = await s.win.evaluate(() => {
         const p = document.querySelector<HTMLElement>("aside.right-sidebar");
-        const first = p?.querySelector(".think-follows");
+        const first = p?.querySelector(".think-about-line");
         const threads = p?.querySelector(".think-groups");
         const said = p?.innerText ?? "";
         return {
@@ -2836,17 +2836,19 @@ export const MAP_SCENARIOS: Scenario[] = [
       check(
         "decided-first",
         panel.decidedFirst,
-        "What agents follow comes first, above the threads",
+        "What agents follow is named first, on the grey line above the chats",
         panel,
       );
       check(
         "panel-names",
         !/Context and history|^Links$|Inputs \(/m.test(panel.said) &&
-          /Changes to this box \(\d+\)/.test(panel.said) &&
-          /1 map links here/.test(panel.said),
-        "No wrapper or Links list; changes counted while folded; who links here is one line",
+          /History/.test(panel.said) &&
+          /1 link here/.test(panel.said),
+        "No wrapper or Links list; History and who links here are on the grey line",
         panel.said,
       );
+      // What agents follow is behind its word on the grey line.
+      await s.click("aside.right-sidebar .think-about-line button", /decisions?$/);
       const follows = s.win.locator("aside.right-sidebar .think-follows");
       const before = await follows.count();
       if (before > 0) await s.click("aside.right-sidebar .think-follows-undo", /^Undo$/);

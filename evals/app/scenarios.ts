@@ -629,8 +629,10 @@ export const SCENARIOS: readonly Scenario[] = [
       );
       check(
         "history",
-        (await s.win.locator("aside.right-sidebar .think-history").count()) > 0,
-        "The section's History shows under it",
+        (await s.win
+          .locator("aside.right-sidebar .think-about-line button", { hasText: /^History$/ })
+          .count()) > 0,
+        "The section's History is on its grey line",
       );
       await s.newThread("Risks");
       await s.ask("Reply with the single word: ok.");

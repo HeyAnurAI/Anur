@@ -2295,6 +2295,41 @@ button.file-card-name:hover {
   background: var(--sheet);
 }
 
+/* What a box has besides its chats, on one grey line under its name: each word opens its list. */
+.think-about-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  /* Its row is kept when empty, so a count read a moment later moves nothing. */
+  min-height: 18px;
+  margin: -4px 0 0;
+  color: var(--graphite);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.think-about-line button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.think-about-line button:hover,
+.think-about-line button[aria-expanded="true"] {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+/* The list a word opens, between two rules, above the chats. */
+.think-about-open {
+  padding: 6px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+
 .think-about {
   display: flex;
   flex-direction: column;
