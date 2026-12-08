@@ -11,7 +11,7 @@
 //   no-session  can't load a session it made, as one gone from the Mac
 //   gate        waits for $ANUR_FAKE/release before ending
 //   hang        never ends a turn until it's cancelled
-//   draft       writes a change_map call bit by bit, as the patched adapter sends it
+//   draft       writes a change_map call bit by bit, as the patched adapter sends it, then part of an offer_options
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -142,6 +142,16 @@ async function prompt(m, sessionId, s, text) {
         toolCallId: "toolu_map",
         _meta: { anur: { partialInput: partial, tool: "mcp__anur__change_map" } },
       });
+    notify(sessionId, {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "toolu_offer",
+      _meta: {
+        anur: {
+          partialInput: '{"choice": "Stay", "options": [{"title": "Inn", "text": "Cheap"}, {"ti',
+          tool: "mcp__anur__offer_options",
+        },
+      },
+    });
   }
   if (mode === "steps")
     await step(sessionId, s, "s1", "mcp__claude_ai_Gmail__send_email", { to: "a@example.com" });

@@ -51,6 +51,7 @@ import {
   type KnownThreadLine,
   type SectionId,
   bulletBodyEdit,
+  optionsSoFar,
   readOptions,
   readRunReport,
   readThreadName,
@@ -283,6 +284,8 @@ type Live = {
   merged: Map<string, string>;
   /** The Write whose text so far the page shows, and when it was last sent. */
   drafting?: { toolUse: string; at: number };
+  /** Options calls still being written, by tool use: shown, never saved, till the call lands. */
+  offering?: Map<string, OptionsDraft>;
   /** Docs this thread made (15.6): each one's undo id, revised in place while it's as made. */
   created?: Map<string, string>;
   /** New docs its shell wrote this turn, kept as made: linked from its section when the turn ends. */
@@ -741,7 +744,8 @@ export class Threads {
   }
 
   private async view(at: Located, rel: string, text: string, thread: string) {
-    const lines = await this.linesOf(at.doc, thread);
+    const offering = new Set<KnownThreadLine>(this.live.get(thread)?.offering?.values() ?? []);
+    const lines = [...(await this.linesOf(at.doc, thread)), ...offering];
     const start = lines.find((l) => l.kind === "thread");
     if (!start) return null;
     const who = await this.whoIs();
@@ -898,6 +902,7 @@ export class Threads {
           within: l.within ?? null,
           heading: l.heading ?? null,
           several: l.several ?? false,
+          ...(offering.has(l) ? { drafting: true } : {}),
           // A set of parts: every one added. A choice: those added beside its pick.
           added: l.options
             .filter((o) => (l.several ? used.has(o.id) : used.get(o.id) === "also"))
@@ -1881,6 +1886,8 @@ export class Threads {
           live.written.add(m.toolUse);
           // The Write is done or failed: the page goes back to the doc, and its edit lands as any does.
           if (live.drafting?.toolUse === m.toolUse) this.endDraft(thread, live);
+          // An options call that failed: its cards go.
+          if (live.offering?.delete(m.toolUse)) await this.refresh(live.rel, live.docText, thread);
           // What it brought in from outside the bundle is an input (4.3).
           const captured =
             m.status === "completed"
@@ -1966,6 +1973,32 @@ export class Threads {
         this.d.draftChanged(live.rel, thread, text);
         return;
       }
+      case "draft-call": {
+        if (m.tool !== "anur_offer_options" || m.turn !== live.turn) return;
+        const options = optionsSoFar(m.args.options).map(({ why, ...o }) => ({
+          ...o,
+          ...(why ? { why } : {}),
+        }));
+        if (options.length === 0) return;
+        const was = live.offering?.get(m.toolUse);
+        (live.offering ??= new Map()).set(m.toolUse, {
+          id: `draft${m.toolUse}`.slice(0, 64),
+          at: new Date().toISOString(),
+          dev: this.d.device,
+          seq: 0,
+          kind: "options",
+          turn: m.turn,
+          options: options.map((o, i) => ({
+            ...o,
+            id: was?.options[i]?.title === o.title ? was.options[i].id : optionId(),
+          })),
+          within: this.exploring.get(thread) ?? null,
+          heading: headingOf(m.args.heading),
+          several: true,
+        });
+        await this.refresh(live.rel, live.docText, thread);
+        return;
+      }
       case "permission": {
         const allow =
           m.options.find((o) => o.kind === "allow_once") ??
@@ -1986,6 +2019,7 @@ export class Threads {
       }
       case "turn-end":
         if (live.drafting) this.endDraft(thread, live);
+        live.offering?.clear();
         await this.endTurn(thread, live, m.stopReason, m.usage);
         return;
       case "context": {
@@ -3046,18 +3080,16 @@ export class Threads {
     const live = this.live.get(thread);
     if (!live?.turn) return { error: "Options can only be offered during a turn." };
     const raw = (args ?? {}) as { options?: unknown; heading?: unknown };
-    const heading =
-      typeof raw.heading === "string" && raw.heading.trim()
-        ? raw.heading
-            .trim()
-            .replace(/^#+\s*/, "")
-            .replace(/\s+/g, " ")
-            .slice(0, 80)
-        : null;
+    const heading = headingOf(raw.heading);
     const read = readOptions(raw.options);
     if ("error" in read) return read;
-    const options = read.map(({ why, ...o }) => ({
-      id: `o${randomBytes(5).toString("hex")}`,
+    // The cards shown while it was written keep their ids, so one kept early stays kept.
+    const drafted = [...(live.offering ?? [])].find(
+      ([, d]) => d.options[0]?.title === read[0]?.title,
+    );
+    if (drafted) live.offering?.delete(drafted[0]);
+    const options = read.map(({ why, ...o }, i) => ({
+      id: drafted?.[1].options[i]?.title === o.title ? drafted[1].options[i].id : optionId(),
       ...o,
       ...(why ? { why } : {}),
     }));
@@ -4641,4 +4673,19 @@ export class Threads {
 export function isNewMap(text: string): boolean {
   const body = text.replace(/^---\n[\s\S]*?\n---\n/, "");
   return body.split("\n").every((l) => l.trim() === "" || /^#{1,6}\s/.test(l));
+}
+
+type OptionsDraft = Extract<KnownThreadLine, { kind: "options" }>;
+
+const optionId = () => `o${randomBytes(5).toString("hex")}`;
+
+/** An options call's `heading`, as a subsection name; null without one. */
+function headingOf(raw: unknown): string | null {
+  return typeof raw === "string" && raw.trim()
+    ? raw
+        .trim()
+        .replace(/^#+\s*/, "")
+        .replace(/\s+/g, " ")
+        .slice(0, 80)
+    : null;
 }

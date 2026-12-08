@@ -1,4 +1,4 @@
-import { draftChanges, draftWrite } from "./draft-write.ts";
+import { DRAFTED, draftCall, draftWrite } from "./draft-write.ts";
 import { latestModels } from "./latest-models.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -850,10 +850,13 @@ export class AgentHost {
       this.send({ type: "text", ...t, text: u.content.text });
     } else if (u.sessionUpdate === "tool_call_update" && partialOf(u) !== null) {
       const partial = partialOf(u) ?? "";
-      if (toolOf(u)?.endsWith("__change_map")) {
-        const changes = draftChanges(partial);
-        if (changes.length > 0)
-          this.send({ type: "draft-map", ...t, toolUse: u.toolCallId, changes });
+      // A call listed in DRAFTED shows its finished items as they come.
+      const tool = toolOf(u)?.split("__").at(-1) ?? "";
+      const list = DRAFTED[tool];
+      if (list) {
+        const args = draftCall(partial, list);
+        if ((args[list] as unknown[]).length > 0)
+          this.send({ type: "draft-call", ...t, toolUse: u.toolCallId, tool, args });
         return;
       }
       const draft = draftWrite(partial);

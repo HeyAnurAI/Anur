@@ -31,6 +31,16 @@ describe("a chat's spinner on the map ends when its result lands, not its closin
     expect(workingOnMap(t)).toBe(false);
   });
 
+  it("keeps working while the options are still being written, more to come", () => {
+    const t = thread({
+      items: [
+        { kind: "message", turn: "u2", role: "person", text: "/plan" },
+        { ...options("u2"), drafting: true },
+      ],
+    } as Partial<ThreadView>);
+    expect(workingOnMap(t)).toBe(true);
+  });
+
   it("keeps working when the options are from an earlier turn", () => {
     const t = thread({
       items: [

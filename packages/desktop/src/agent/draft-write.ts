@@ -67,42 +67,62 @@ export function draftOver(start: string, draft: string): string {
   return tail.trim() === "" ? draft : `${draft}${draft.endsWith("\n\n") ? "" : "\n"}${tail}`;
 }
 
+/** Calls shown while they're written, by the tool's own name: the list in their input that grows. */
+export const DRAFTED: Readonly<Record<string, string>> = {
+  change_map: "changes",
+  offer_options: "options",
+  anur_offer_options: "options",
+};
+
 /**
- * The changes a `change_map` call has finished writing so far, from its input
- * cut short: each whole `{…}` in its `changes` list, none part-written.
+ * A call's input so far, from its JSON cut short: the top-level strings it has
+ * finished, and each whole `{…}` of its `list`, none part-written.
  */
-export function draftChanges(json: string): unknown[] {
-  const at = /"changes"\s*:\s*\[/.exec(json);
-  if (!at) return [];
-  const done: unknown[] = [];
+export function draftCall(json: string, list: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const items: unknown[] = [];
   let depth = 0;
   let start = -1;
+  let key: string | null = null;
+  let str = -1;
   let inString = false;
   let escaped = false;
-  for (let i = at.index + at[0].length; i < json.length; i++) {
+  for (let i = 0; i < json.length; i++) {
     const c = json[i];
     if (inString) {
       if (escaped) escaped = false;
       else if (c === "\\") escaped = true;
-      else if (c === '"') inString = false;
+      else if (c === '"') {
+        inString = false;
+        if (depth === 1) {
+          const text = JSON.parse(json.slice(str, i + 1)) as string;
+          // A key is followed by a colon; anything else at the top is a finished value.
+          const rest = json.slice(i + 1);
+          if (rest.trim() === "") break; // Key or value: not yet known.
+          if (/^\s*:/.test(rest)) key = text;
+          else if (key !== null) out[key] = text;
+        }
+      }
       continue;
     }
-    if (c === '"') inString = true;
-    else if (c === "{" || c === "[") {
-      if (depth === 0) start = i;
+    if (c === '"') {
+      inString = true;
+      str = i;
+    } else if (c === "{" || c === "[") {
+      if (depth === 2 && key === list) start = i;
       depth++;
     } else if (c === "}" || c === "]") {
-      if (depth === 0) break; // The list's own end.
       depth--;
-      if (depth === 0 && start >= 0) {
+      if (depth === 2 && key === list && start >= 0) {
         try {
-          done.push(JSON.parse(json.slice(start, i + 1)));
+          items.push(JSON.parse(json.slice(start, i + 1)));
         } catch {
-          return done;
+          break;
         }
         start = -1;
       }
+      if (depth <= 0) break;
     }
   }
-  return done;
+  return { ...out, [list]: items };
 }

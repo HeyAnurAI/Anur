@@ -35,8 +35,16 @@ export const OfferedOptions = z.array(OfferedOption).min(2).max(OPTIONS_MAX);
  * to the limits above, up to OPTIONS_MAX. Fewer than two is an error.
  */
 export function readOptions(raw: unknown): OfferedOption[] | { error: string } {
+  const options = optionsSoFar(raw);
+  return options.length < 2
+    ? { error: "Offer at least two options, each with its text." }
+    : options;
+}
+
+/** As readOptions, without the least: the options of a call still being written. */
+export function optionsSoFar(raw: unknown): OfferedOption[] {
   const list = Array.isArray(raw) ? (raw as unknown[]) : [];
-  const options = list
+  return list
     .map((o) => (o ?? {}) as { title?: unknown; text?: unknown; why?: unknown })
     .filter((o) => typeof o.text === "string" && o.text.trim() !== "")
     .slice(0, OPTIONS_MAX)
@@ -48,9 +56,6 @@ export function readOptions(raw: unknown): OfferedOption[] | { error: string } {
       text: (o.text as string).trim(),
       why: typeof o.why === "string" ? oneLine(o.why).slice(0, WHY_MAX) : "",
     }));
-  return options.length < 2
-    ? { error: "Offer at least two options, each with its text." }
-    : options;
 }
 
 export const REPORT_RUN_DESCRIPTION =
