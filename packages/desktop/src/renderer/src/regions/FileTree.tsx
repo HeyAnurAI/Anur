@@ -16,7 +16,7 @@ import {
   docCount,
   dropTarget,
   folderOf,
-  isViewable,
+  opensInTab,
   rangeBetween,
   renamed,
   topmost,
@@ -217,7 +217,7 @@ export function FileTree({
   };
   /** A doc or an image opens in a tab; any other file in its default app. */
   const openNode = (node: TreeNode, inNewTab: boolean) => {
-    if (node.kind === "doc" || (node.kind === "file" && isViewable(node.path)))
+    if (node.kind === "doc" || (node.kind === "file" && opensInTab(node.path)))
       onSelect(node.path, inNewTab);
     else if (node.kind === "file")
       void anur.call("doc:reveal", { path: node.path, how: "default-app" });
@@ -350,7 +350,7 @@ export function FileTree({
             { id: "trash", label: "Move to Trash", enabled: editable },
           ]
         : [
-            ...(node.kind === "doc" || isViewable(node.path)
+            ...(node.kind === "doc" || opensInTab(node.path)
               ? [{ id: "open-tab", label: "Open in new tab" }]
               : []),
             ...(node.kind === "file" ? [{ id: "open-app", label: "Open in default app" }] : []),
@@ -542,7 +542,7 @@ export function FileTree({
       anchor.current = n.path;
       setFocused(n.path);
       scrollPending.current = true;
-      if (n.kind === "doc" || (n.kind === "file" && isViewable(n.path))) onSelect(n.path, false);
+      if (n.kind === "doc" || (n.kind === "file" && opensInTab(n.path))) onSelect(n.path, false);
     };
     if (e.key === "ArrowDown") go(at < 0 ? rows[0] : rows[at + 1]);
     else if (e.key === "ArrowUp") go(rows[at - 1]);

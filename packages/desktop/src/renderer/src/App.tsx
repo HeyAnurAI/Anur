@@ -30,8 +30,9 @@ import {
 } from "./layout/map-edits.ts";
 import type { FileActions } from "./regions/FileTree.tsx";
 import type { FileNotice } from "./regions/Regions.tsx";
-import { isDrawing, isViewable } from "./layout/file-tree.ts";
+import { isDrawing, isViewable, isWebPage, opensInTab } from "./layout/file-tree.ts";
 import { DrawingView } from "./regions/DrawingView.tsx";
+import { WebPageView } from "./regions/WebPageView.tsx";
 import {
   FileHistory,
   moveLabel,
@@ -244,21 +245,34 @@ export function App() {
   useMapLook();
   const sectionsNow = useRef(sections);
   sectionsNow.current = sections;
-  const onCursor = useCallback((pos: number) => {
+  /** The text changed under the cursor: its section is worked out once the sections are read again. */
+  const placeOnceRead = useRef(false);
+  const onCursor = useCallback((pos: number, edited: boolean) => {
+    // Never against the sections as they were before the edit: a heading added before the
+    // cursor puts it, by their count, in a section further on, which was picked for a
+    // moment, and a folded branch it sat in opened (evals/ui/run.ts, "folds hold").
+    if (edited) {
+      placeOnceRead.current = true;
+      return;
+    }
     const tree = sectionsNow.current;
     const at = tree ? (sectionAt(tree, pos)?.index ?? 0) : 0;
     setCursorSection((i) => (i === at ? i : at));
     setOutlineAt(at);
     markedAt.current = Date.now();
   }, []);
-  // The cursor was placed against the sections as they were; once they're
-  // read again (a heading renamed or added), it's placed again, so the
-  // section in focus is never one a longer or shorter heading pushed it into.
+  // The sections read again (a heading renamed or added, any edit): the cursor is
+  // placed against them, so the section in focus is the one it is really in.
   useEffect(() => {
     const v = view.current;
     if (!sections || !v) return;
     const at = sectionAt(sections, v.state.selection.main.head)?.index ?? 0;
     setCursorSection((i) => (i === at ? i : at));
+    // After an edit, the outline marks it too, as a move of the cursor does.
+    if (!placeOnceRead.current) return;
+    placeOnceRead.current = false;
+    setOutlineAt(at);
+    markedAt.current = Date.now();
   }, [sections]);
   const [source, setSource] = useState(false);
   /** The outline's lines on the page, past the third heading level: off unless turned on, and remembered. */
@@ -334,10 +348,10 @@ export function App() {
     setDoc(null);
     setSections(null);
     setDocError(null);
-    // An image shows in its own view, not on the page.
+    // An image or an HTML page shows in its own view, not on the page.
     if (
       !selected ||
-      isViewable(selected) ||
+      opensInTab(selected) ||
       isDrawing(selected) ||
       selected === SYSTEM_TAB ||
       taskIdOf(selected)
@@ -2166,6 +2180,8 @@ export function App() {
             <TaskView id={taskIdOf(selected) ?? ""} onSystem={openSystem} />
           ) : selected && isViewable(selected) ? (
             <ImageView path={selected} />
+          ) : selected && isWebPage(selected) ? (
+            <WebPageView path={selected} />
           ) : selected && isDrawing(selected) ? (
             <DrawingView key={selected} path={selected} />
           ) : doc && !holding && doc.path === selected ? (

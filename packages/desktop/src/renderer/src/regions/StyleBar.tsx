@@ -341,6 +341,8 @@ export function MapStyle({
     // key typed in one of its fields is that field's own.
     <div
       className="map-style"
+      // Escape here shuts its choices: its buttons keep the keys (MapView, keysBackToMap).
+      data-own-keys=""
       onPointerDown={(e) => {
         e.stopPropagation();
       }}

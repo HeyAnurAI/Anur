@@ -89,6 +89,22 @@ describe("listing docs", () => {
     ]);
   });
 
+  it("lists HTML pages among the files beside docs, never code or hidden ones", async () => {
+    touch("a.md");
+    touch("mocks/Mock.html", "<h1>Mock</h1>");
+    touch("deck/cover.HTM", "<h1>Deck</h1>");
+    touch("img.png", "x");
+    touch("src/app.js", "x");
+    touch("src/style.css", "x");
+    touch(".obsidian/plugin.html", "x");
+    const listed = await listDocs(vault);
+    expect(listed.files).toEqual(["deck/cover.HTM", "img.png", "mocks/Mock.html"]);
+    expect(listed.docs).toEqual(["a.md"]);
+    // A folder holding only a page shows, as one holding only an image does.
+    expect(listed.folders).toEqual(expect.arrayContaining(["mocks", "deck"]));
+    expect(listed.folders).not.toContain("src");
+  });
+
   it("skips what git ignores, in the folder and in a repo inside it, but never a tracked file (18.16)", async () => {
     const git = (dir: string, ...args: string[]) =>
       execFileSync("git", ["-C", dir, ...args], { stdio: "ignore" });

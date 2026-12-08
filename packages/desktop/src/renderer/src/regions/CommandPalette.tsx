@@ -4,7 +4,7 @@ import { anur } from "../bridge.ts";
 import { inlineRuns, splitMatches } from "../layout/inline-markdown.ts";
 import { findDocs } from "../layout/find-docs.ts";
 import { keyLabel } from "../keys.ts";
-import { isViewable } from "../layout/file-tree.ts";
+import { opensInTab } from "../layout/file-tree.ts";
 
 /**
  * 7. Command palette, from the magnifier or ⌘K. Typing searches the folder:
@@ -156,8 +156,8 @@ export function CommandPalette({
 
   const run = (it: Item | undefined, newTab: boolean) => {
     if (!it) return;
-    // A doc or an image opens in a tab; any other file in its default app, as from the file list.
-    if (it.kind === "doc" && (/\.md$/i.test(it.path) || isViewable(it.path)))
+    // A doc, an image or a page opens in a tab; any other file in its default app, as from the file list.
+    if (it.kind === "doc" && (/\.md$/i.test(it.path) || opensInTab(it.path)))
       onOpen(it.path, newTab);
     else if (it.kind === "doc") void anur.call("doc:reveal", { path: it.path, how: "default-app" });
     else if (it.kind === "line") onOpenLine(it.path, it.line, it.column, it.length ?? q.length);

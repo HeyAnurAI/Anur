@@ -1543,6 +1543,25 @@ export function MapView({
   const anchorAt = useRef<{ id: string; x: number; y: number } | null>(null);
   /** Until when the layout moves because of what the person just did: the view holds still. */
   const ownMoveUntil = useRef(0);
+  /**
+   * A click on one of the map's own buttons (a fold circle, a tool) leaves the keys with
+   * the map. The button would keep them, and the next Enter or Space the map doesn't take
+   * would press it again: a fold opening while the person is on another box. Heard once
+   * at the root, so a new button needs nothing; a part that takes its own keys says
+   * `data-own-keys`.
+   */
+  const keysBackToMap = (e: React.MouseEvent) => {
+    // A click made with the keys (Tab to a tool, then Return) keeps its place.
+    if (e.detail === 0) return;
+    queueMicrotask(() => {
+      const el = host.current;
+      const at = document.activeElement;
+      if (!el || !(at instanceof HTMLElement) || at === el || !el.contains(at)) return;
+      if (at.matches("input, textarea, select, [contenteditable]")) return;
+      if (at.closest("[data-own-keys]")) return;
+      el.focus({ preventScroll: true });
+    });
+  };
   /** A press or a key on the map, heard once at its root: no feature has to say so itself. */
   const acted = () => {
     ownMoveUntil.current = Math.max(ownMoveUntil.current, Date.now() + 800);
@@ -3810,6 +3829,7 @@ export function MapView({
       onPointerDownCapture={acted}
       onPointerUpCapture={acted}
       onKeyDownCapture={acted}
+      onClickCapture={keysBackToMap}
       onPointerDown={(e) => {
         setOptPick(null);
         onBackgroundDown(e);

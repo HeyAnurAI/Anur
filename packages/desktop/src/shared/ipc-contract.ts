@@ -657,6 +657,14 @@ export const ipcContract = {
       z.object({ kind: z.literal("failed"), reason: z.string() }),
     ]),
   },
+  /** An HTML file in the folder, to show as a page: the address its frame loads, and when it last changed. */
+  "page:open": {
+    request: z.object({ path: z.string().max(4096) }).strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("page"), url: z.string(), changed: z.number() }),
+      z.object({ kind: z.literal("failed"), reason: z.string() }),
+    ]),
+  },
   /** An Excalidraw drawing, by an embed's name or a path: its scene as JSON. */
   "drawing:read": {
     request: z.object({ target: z.string().max(1024), from: z.string().max(4096) }).strict(),
@@ -2355,6 +2363,8 @@ export const ipcEvents = {
   "preview:changed": z.object({ path: z.string() }),
   /** A new map's text while a chat's Write of it is still coming; null when the Write ends. */
   "preview:draft": z.object({ path: z.string(), thread: z.string(), text: z.string().nullable() }),
+  /** A folder's page tried to leave for a website and was stopped: its frame shows it again. */
+  "page:left": z.object({}),
   /** A doc's map marks changed outside the window, as when an agent set a status. */
   "map:marks-changed": z.object({ path: z.string() }),
   /**
