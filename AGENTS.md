@@ -27,7 +27,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 - [`docs/what-anur-reads.md`](docs/what-anur-reads.md): every language, framework and file the engineering plugin reads, and what it doesn't yet; check it before calling a miss a bug.
 - Before changing what gets kept as a decision, read "What counts as a decision" in `docs/decisions.md`: a decision is what a person said should hold, or their correction of the agent; never a pick (the page holds it) or the agent's own assumption.
 - A PR that makes a decision or a pattern, or changes one, updates these files in the same PR.
-- A PR that renames, moves or removes anything the tour points at or names (a box, the message box, the Map · Page switch, an action's name) updates the tip in `packages/desktop/src/renderer/src/layout/tour.ts` in the same PR. `packages/desktop/src/tour-targets.test.ts` fails and names the tip when what it points at is gone from the code; `pnpm check:ui` plays the tips in the built app.
+- A PR that renames, moves or removes anything a tip points at or names (a box, the message box, the Map · Page switch, an action's name) updates the tip in `packages/desktop/src/renderer/src/layout/tour.ts` in the same PR. `packages/desktop/src/tour-targets.test.ts` fails and names the tip when what it points at is gone from the code; `pnpm check:ui` plays the tips in the built app.
 
 ## Source of truth
 

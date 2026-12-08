@@ -3,7 +3,7 @@
  * Recent, and the welcome for someone with no agent.
  */
 import type { Session } from "./app.ts";
-import type { Check, Scenario } from "./scenarios.ts";
+import type { Scenario } from "./scenarios.ts";
 
 const NOTES = {
   "Research/Interviews.md":
@@ -67,46 +67,15 @@ const LINE = "aside.right-sidebar .think-offers-line";
 const COMPOSER = ".right-sidebar .think-composer";
 const SWITCH = '.segmented[aria-label="View"]';
 
-/** Each tip at the usual size, the smallest window and in dark. */
-async function tipEverywhere(s: Session, named: string | null, shot: string) {
-  const out = [];
-  await s.size(1440, 849);
+/**
+ * A tip as it stands, at the usual size. Not at other sizes too, as it was while tips
+ * stayed until Next: a click elsewhere (on Fit, to resize) now puts a tip away for good.
+ */
+async function tipShown(s: Session, named: string | null, shot: string) {
   await s.win.waitForTimeout(700);
-  out.push(await tipNow(s, named));
+  const t = await tipNow(s, named);
   await s.shot(shot);
-  await s.size(900, 600);
-  // As the person would in a window made small: Fit.
-  await s.click(".map button", /^Fit$/);
-  await s.win.mouse.move(450, 8);
-  await s.win.waitForTimeout(1200);
-  out.push(await tipNow(s, named));
-  await s.shot(`${shot}-small`);
-  await s.colours("dark");
-  out.push(await tipNow(s, named));
-  await s.shot(`${shot}-small-dark`);
-  await s.colours("light");
-  await s.size(1440, 849);
-  await s.win.waitForTimeout(700);
-  return out;
-}
-
-/** Settings → Show the tour, from the Page: the map comes back with a tip on it. */
-async function tourAgain(s: Session, check: Check) {
-  // Help's item needs the window in front, which an eval's needn't be.
-  await s.click('[aria-label="Settings"]', /^/);
-  await s.click(".settings-button", "Show the tour");
-  await s.win.waitForTimeout(1500);
-  const again = await tipNow(s, null);
-  await s.shot("tour-again");
-  check(
-    "tour-again",
-    !!again &&
-      ["Pick what fits", "Start from a box"].includes(again.title) &&
-      again.clear &&
-      again.inside,
-    "The tour shown again starts on the map, pointing at an option or a box",
-    again,
-  );
+  return [t];
 }
 
 export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
@@ -311,11 +280,11 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
         named,
       );
 
-      const one = await tipEverywhere(s, PICK, "tip-1");
+      const one = await tipShown(s, PICK, "tip-1");
       check(
         "tip-pick",
         one.every((t) => good(t, "Pick what fits")),
-        "Pick what fits is on an option and clear of it: usual, smallest and dark",
+        "Pick what fits is on an option and clear of it",
         one,
       );
       // Keep on a faint option, as a person uses one now (31.1): hover it, press Keep.
@@ -334,7 +303,7 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
       await s.win.waitForTimeout(2500);
       await s.win.mouse.move(700, 8);
       await s.win.waitForTimeout(1500);
-      const two = await tipEverywhere(s, COMPOSER, "tip-2");
+      const two = await tipShown(s, COMPOSER, "tip-2");
       check(
         "tip-ask",
         two.every((t) => good(t, "Ask the next question here")),
@@ -370,12 +339,13 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
           ).length + document.querySelectorAll(".think-finding.kept").length,
       );
       check("pick-no-decision", decided === 0, "Using an option decides nothing", decided);
-      await s.click(".tour-next", "Next");
-      const three = await tipEverywhere(s, SWITCH, "tip-3");
+      await s.click(".tour-next", "Got it");
+      // Something was kept, so the page's tip is due next.
+      const three = await tipShown(s, SWITCH, "tip-3");
       check(
         "tip-files",
         three.every((t) => good(t, "Read it as a page")),
-        "Read it as a page is on Map and Page",
+        "Got it on one tip brings the next that is due: Read it as a page, on the switch",
         three,
       );
       await s.click('[role="radio"]', /^Page$/);
@@ -390,12 +360,19 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
         { kept, ticked: onPage.ticked, page },
       );
       const live = await s.win.evaluate(
-        () => !document.querySelector(".map") && !!document.querySelector(".tour-bubble"),
+        () => !document.querySelector(".map") && !document.querySelector(".tour-bubble"),
       );
-      check("tips-block-nothing", live, "What a tip points at still works under it", live);
-      await s.click(".tour-next", "Done");
-      check("tips-end", (await s.win.locator(".tour-bubble").count()) === 0, "Done ends the tips");
-      await tourAgain(s, check);
+      check(
+        "tips-block-nothing",
+        live,
+        "What a tip points at still works under it, and opening the page puts its tip away",
+        live,
+      );
+      check(
+        "tips-end",
+        (await s.win.locator(".tour-bubble").count()) === 0,
+        "With each tip seen or made needless, no tip is left",
+      );
       const recent = await s.menuBar(["File", "Open Recent"]);
       check(
         "open-recent",

@@ -29,7 +29,7 @@ describe("the tour", () => {
   });
 
   it("suits any exercise: no talk of notes", () => {
-    for (const s of TOUR) expect(`${s.text} ${s.otherwise?.text ?? ""}`).not.toMatch(/\bnotes?\b/i);
+    for (const s of TOUR) expect(s.text).not.toMatch(/\bnotes?\b/i);
   });
 
   it("never covers what it points at, in the smallest window", () => {

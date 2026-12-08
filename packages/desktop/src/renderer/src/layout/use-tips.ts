@@ -14,8 +14,6 @@ export function useTips(o: {
   on: boolean;
   /** A map is open. */
   ready: boolean;
-  /** The tour is being shown again, in turn: no tip comes by itself meanwhile. */
-  replay: boolean;
   /** An answer has put ideas on the map. */
   ideas: boolean;
   /** An agent's answer has ended here. */
@@ -77,7 +75,7 @@ export function useTips(o: {
   // By its words, so a list written afresh each render is still the same list.
   const skipped = (o.skip ?? []).join(" ");
   const tip =
-    o.on && !quiet && !o.replay
+    o.on && !quiet
       ? tipDue(
           {
             ideas: o.ideas,

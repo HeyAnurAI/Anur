@@ -28,11 +28,7 @@ describe("every tip still points at something the app draws", () => {
   const drawn = (word: string) => new RegExp(`(^|[^\\w-])${word}([^\\w-]|$)`, "m").test(code);
 
   for (const tip of TOUR) {
-    const selectors = [
-      ...tip.targets,
-      ...(tip.near ? [tip.near] : []),
-      ...(tip.otherwise?.targets ?? []),
-    ];
+    const selectors = [...tip.targets, ...(tip.near ? [tip.near] : [])];
     it(`"${tip.title}"`, () => {
       for (const selector of selectors) {
         for (const [, cls] of selector.matchAll(/\.([a-z][\w-]*)/g))
