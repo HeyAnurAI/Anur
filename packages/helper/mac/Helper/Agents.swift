@@ -63,12 +63,28 @@ func findCopilot(_ pathEnv: String) -> String? {
   return candidates.first { fm.isExecutableFile(atPath: $0) }
 }
 
+/// Where `opencode` is, or nil, looked for as the Mac app does (`findOpencode`).
+func findOpencode(_ pathEnv: String) -> String? {
+  let fm = FileManager.default
+  if let forced = ProcessInfo.processInfo.environment["ANUR_OPENCODE_CLI"] {
+    return fm.isExecutableFile(atPath: forced) ? forced : nil
+  }
+  let home = fm.homeDirectoryForCurrentUser.path
+  let candidates =
+    pathEnv.split(separator: ":").map { "\($0)/opencode" } + [
+      "\(home)/.opencode/bin/opencode", "\(home)/.local/bin/opencode",
+      "/opt/homebrew/bin/opencode", "/usr/local/bin/opencode",
+    ]
+  return candidates.first { fm.isExecutableFile(atPath: $0) }
+}
+
 /// An agent's name as the page shows it.
 func agentName(_ id: String) -> String {
   switch id {
   case "kiro": return "Kiro"
   case "grok": return "Grok"
   case "copilot": return "Copilot"
+  case "opencode": return "OpenCode"
   default: return "Claude Code"
   }
 }
@@ -79,7 +95,9 @@ func otherAgents(_ shared: Shared, running: String) -> [[String: Any]] {
   let env = agentEnv(ProcessInfo.processInfo.environment, path: path)
   return shared.agents.filter { $0["id"] != running }.map { entry in
     var info: [String: Any] = ["id": entry["id"] ?? "", "name": entry["name"] ?? "", "install": entry["install"] ?? ""]
-    let finders: [String: (String) -> String?] = ["kiro": findKiro, "grok": findGrok, "copilot": findCopilot]
+    let finders: [String: (String) -> String?] = [
+      "kiro": findKiro, "grok": findGrok, "copilot": findCopilot, "opencode": findOpencode,
+    ]
     let command = finders[entry["id"] ?? ""]?(path)
     guard let command else {
       info["state"] = "missing"

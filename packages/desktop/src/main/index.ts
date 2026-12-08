@@ -81,7 +81,14 @@ import { listDocs } from "./folder/list-docs.ts";
 import { ClaudeSkill, claudeHome } from "./claude-skill/install.ts";
 import { terminalHandler, writeTerminalFile } from "./claude-skill/terminal.ts";
 import { threadsTools } from "./claude-skill/threads-tools.ts";
-import { findClaude, findCopilot, findGrok, findKiro, loginPath } from "../agent/find-claude.ts";
+import {
+  findClaude,
+  findCopilot,
+  findGrok,
+  findKiro,
+  findOpencode,
+  loginPath,
+} from "../agent/find-claude.ts";
 import { copilotDir } from "../agent/copilot-hook.ts";
 import { SKILL_FILES } from "./claude-skill/skill-files.ts";
 import {
@@ -188,6 +195,7 @@ import type { FolderRead } from "./index-process/protocol.ts";
 import { loadRead, saveRead } from "./system-saved.ts";
 import { TaskHooks } from "./claude-plugin/task-hooks.ts";
 import { CopilotInstall } from "./agents/copilot-install.ts";
+import { OpencodeInstall } from "./agents/opencode-install.ts";
 import { GrokInstall } from "./agents/grok-install.ts";
 import type { Installs } from "./agents/installs.ts";
 import { KiroInstall } from "./agents/kiro-install.ts";
@@ -621,6 +629,20 @@ async function startClaudeSkill(): Promise<void> {
       },
       skillFiles: SKILL_FILES,
       release: isRelease,
+    }),
+    opencode: new OpencodeInstall({
+      opencode: async () => findOpencode(await loginPath()),
+      mcp: {
+        type: "stdio",
+        command: process.execPath,
+        args: [path.join(here, "mcp-server.js")],
+        env: { ELECTRON_RUN_AS_NODE: "1", ANUR_TERMINAL: terminalFile },
+      },
+      skillFiles: SKILL_FILES,
+      release: isRelease,
+      warn: (m) => {
+        logLine("warn", "agents", m);
+      },
     }),
     grok: new GrokInstall({
       grok: async () => findGrok(await loginPath()),

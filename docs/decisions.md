@@ -99,6 +99,14 @@ any Claude Code session, any folder
 - Switched on, Copilot gets the guard, the `anur` skill in `~/.copilot/skills` and Anur's MCP server through `copilot mcp add` (`main/agents/copilot-install.ts`). Connect keeps the guard while Copilot is on there, as for Kiro.
 - Grok's and Copilot's edits to the working copy never ask, whatever their mode: they land only through Anur's preview, with Undo, and the picker can't show these agents' modes (Harshit, 2026-12-08).
 
+## OpenCode runs threads, guarded by a plugin of Anur's own (2026-12-08)
+
+- OpenCode runs as `opencode acp`, the person's install and providers; its free models need no sign-in. `OPENCODE_CONFIG_DIR` names a config folder of Anur's own, which OpenCode loads on top of the person's: Anur's guard is a plugin there (`agent/opencode-plugin.ts`), and nothing goes into the person's config for threads.
+- Before each tool call the plugin runs Anur's hook program with OpenCode's own call (`--opencode`), finding the session's thread and hook from the file the adapter writes once OpenCode names the session; a session it can't place is refused. It refuses by throwing and redirects by changing the call's arguments. Its `session.created` event is the start check-in.
+- Its read, edit and write name their file in `filePath`. Its grep reads `.anur/`, so it's held to the recursive-grep rule and sent to `rg`.
+- Its modes come as a normal config option (`build`, `plan`), so the picker shows them; `build` lands edits as Claude Code's auto does. Its edits to working copies never ask: Anur's config allows OpenCode outside the project only into the Mac app's copies folder.
+- Its threads don't load Claude Code's skills (`OPENCODE_DISABLE_CLAUDE_CODE_SKILLS`). Switched on, OpenCode gets the `anur` skill in its skills folder and Anur's MCP server through `opencode mcp add`; OpenCode has no command to take one out, so switching off edits its config, only one that reads as plain JSON, and says so for one with comments.
+
 ## Threads run the person's own agent, guarded (group 3)
 
 - The agent host runs in its own `utilityProcess`, an ACP client of the person's own install; `CLAUDE_CODE_EXECUTABLE` is always set, or the adapter runs the copy bundled in its SDK.

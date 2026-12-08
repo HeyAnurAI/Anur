@@ -127,3 +127,24 @@ export async function findCopilot(pathEnv: string): Promise<string | null> {
 
 /** "GitHub Copilot CLI 1.0.122." → "1.0.122". */
 export const copilotVersion = claudeVersion;
+
+/** Where `opencode` is, or null when it isn't installed. */
+export async function findOpencode(pathEnv: string): Promise<string | null> {
+  const forced = process.env.ANUR_OPENCODE_CLI;
+  if (forced) return (await executable(forced)) ? forced : null;
+  const candidates = [
+    ...pathEnv
+      .split(path.delimiter)
+      .filter(Boolean)
+      .map((d) => path.join(d, "opencode")),
+    path.join(os.homedir(), ".opencode", "bin", "opencode"),
+    path.join(os.homedir(), ".local", "bin", "opencode"),
+    "/opt/homebrew/bin/opencode",
+    "/usr/local/bin/opencode",
+  ];
+  for (const c of candidates) if (await executable(c)) return c;
+  return null;
+}
+
+/** "1.19.6" → "1.19.6". */
+export const opencodeVersion = claudeVersion;

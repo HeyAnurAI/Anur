@@ -15,6 +15,8 @@ import {
   decide,
   grokAsClaude,
   grokRedirected,
+  opencodeAsClaude,
+  opencodeRedirected,
   MESSAGES,
   patchFiles,
   patchRedirected,
@@ -77,6 +79,8 @@ function main(): void {
   const kiro = process.argv[2] === "--kiro";
   const copilot = process.argv[2] === "--copilot";
   const grok = process.argv[3] === "--grok";
+  // OpenCode's plugin runs this with its own call, as Grok's does (opencode-plugin.ts).
+  const opencode = process.argv[3] === "--opencode";
   const raw = JSON.parse(readFileSync(0, "utf8")) as HookInput;
   // The global hooks' marker: set only in Anur's own agent process, naming Anur's folder for it.
   const marked = kiro ? process.env.ANUR_KIRO : copilot ? process.env.ANUR_COPILOT : undefined;
@@ -112,7 +116,9 @@ function main(): void {
       ? { ...raw, ...grokAsClaude(call) }
       : copilot
         ? { ...raw, ...copilotAsClaude(call) }
-        : raw;
+        : opencode
+          ? { ...raw, ...opencodeAsClaude(call) }
+          : raw;
   const log = (entry: Record<string, unknown>) => {
     appendFileSync(
       config.log,
@@ -136,7 +142,8 @@ function main(): void {
     resolveReal,
   );
   // An agent's own search tool, refused where it would read .anur/, is sent to rg.
-  const searchTool = (grok && raw.tool_name === "grep") || (copilot && raw.tool_name === "Grep");
+  const searchTool =
+    ((grok || opencode) && raw.tool_name === "grep") || (copilot && raw.tool_name === "Grep");
   const decision =
     searchTool && decided?.reason === MESSAGES.recursive
       ? { ...decided, reason: MESSAGES.searchTool }
@@ -171,9 +178,11 @@ function main(): void {
             ? grokRedirected(raw.tool_input ?? {}, redirect)
             : copilot
               ? copilotRedirected(raw.tool_input ?? {}, redirect)
-              : redirected(input.tool_input ?? {}, redirect),
+              : opencode
+                ? opencodeRedirected(raw.tool_input ?? {}, redirect)
+                : redirected(input.tool_input ?? {}, redirect),
           // Grok and Copilot, whose modes the picker can't show, never ask for it (Harshit, 2026-12-08).
-          ...(grok || copilot || copyAllowed(input.permission_mode)
+          ...(grok || copilot || opencode || copyAllowed(input.permission_mode)
             ? { permissionDecision: "allow" }
             : {}),
         },

@@ -2,11 +2,12 @@ import { THREAD_SESSION_ENV } from "@anur/system";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { COPILOT_MIN, GROK_MIN, KIRO_MIN, type AgentId } from "../shared/agents.ts";
+import { COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN, type AgentId } from "../shared/agents.ts";
+import { writeOpencodePlugin } from "./opencode-plugin.ts";
 import { atLeast } from "../shared/version.ts";
 
 /** Re-exported for the Mac app's callers; Anur Connect reads them from `shared/`. */
-export { atLeast, COPILOT_MIN, GROK_MIN, KIRO_MIN };
+export { atLeast, COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN };
 /**
  * Each agent Anur can drive, behind one interface. The host speaks ACP to
  * every agent the same way; an adapter says only how to start that agent's
@@ -51,7 +52,7 @@ export interface AgentAdapter {
     more?: { system?: string | null; allow?: readonly string[] | null },
   ): Record<string, unknown>;
   /** The hook's form: Claude Code's, Kiro's (its tool names, one global hook, exit 2), or Grok's (its tool names). */
-  hookFlavor?: "claude" | "kiro" | "grok" | "copilot";
+  hookFlavor?: "claude" | "kiro" | "grok" | "copilot" | "opencode";
   /** Its start hook runs with the session's first prompt, not when the session opens (Kiro, Copilot). */
   startsOnPrompt?: boolean;
   /** Extra `clientCapabilities._meta` for initialize, such as Kiro's switch for its hooks. */
@@ -256,6 +257,71 @@ export function copilotToolTitle(title: string, input: unknown): string {
     const file = typeof input === "string" ? /\*\*\* \w+ File: (.+)/.exec(input)?.[1] : undefined;
     return file ? `Edit ${file.trim()}` : "Edit";
   }
+  return title;
+}
+
+/**
+ * OpenCode, through its own ACP server (`opencode acp`), run as the person's
+ * install and providers. Its guard is a plugin in a config folder of Anur's own,
+ * which OpenCode loads on top of the person's (opencode-plugin.ts).
+ */
+export function opencode(opts: {
+  /** Anur's folder for OpenCode: its plugin, session bindings and the start check-ins. */
+  dir: string;
+  /** Where the app keeps every thread's working copies, when outside the folder (the Mac app's). */
+  copiesRoot?: string;
+  locate: () => Promise<{ opencode: string | null; version: string | null; path: string }>;
+}): AgentAdapter {
+  return {
+    id: "opencode",
+    name: "OpenCode",
+    adapterVersion: "built-in",
+    hookFlavor: "opencode",
+    startsOnPrompt: true,
+    startLog: path.join(opts.dir, "start.jsonl"),
+    async launch() {
+      const found = await opts.locate();
+      if (!found.opencode) return { fail: "OpenCode isn't installed. Install it, then try again." };
+      if (!found.version || !atLeast(found.version, OPENCODE_MIN))
+        return { fail: `OpenCode ${OPENCODE_MIN} or later is needed. Run opencode upgrade.` };
+      const config = await writeOpencodePlugin(opts.dir, opts.copiesRoot ?? null);
+      return {
+        command: found.opencode,
+        args: ["acp"],
+        env: {
+          PATH: found.path,
+          OPENCODE_CONFIG_DIR: config,
+          ANUR_OPENCODE: opts.dir,
+          OPENCODE_DISABLE_AUTOUPDATE: "1",
+          // Claude Code's skills are written for it, /anur's for a terminal: not a thread's.
+          OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "1",
+          [THREAD_SESSION_ENV]: "1",
+        },
+        version: found.version,
+      };
+    },
+    sessionMeta() {
+      return {};
+    },
+    toolTitle: opencodeToolTitle,
+    async bindSession(sessionId, guard) {
+      if (!/^[\w.-]+$/.test(sessionId))
+        throw new Error(`OpenCode named a session oddly: ${sessionId}`);
+      await writeFile(
+        path.join(opts.dir, "sessions", `${sessionId}.json`),
+        JSON.stringify({ config: guard.config, hook: guard.hook }),
+      );
+    },
+  };
+}
+
+/** OpenCode's step titles (its tool's name, or a command) as Claude Code's, which Think's labels read. */
+export function opencodeToolTitle(title: string, input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const file = typeof i.filePath === "string" ? i.filePath : null;
+  if (title === "read" && file) return `Read ${file}`;
+  if ((title === "edit" || title === "write") && file) return `Edit ${file}`;
+  if (title.startsWith("anur_")) return `mcp__anur__${title}`;
   return title;
 }
 

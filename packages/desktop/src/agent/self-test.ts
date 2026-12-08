@@ -27,7 +27,7 @@ export function selfTest(
    * Claude Code's hook form; Kiro's (its tool names, one global hook, exit code 2 to
    * refuse); Grok's (its tool names); or Copilot's (one global hook, its edit a patch).
    */
-  flavor: "claude" | "kiro" | "grok" | "copilot" = "claude",
+  flavor: "claude" | "kiro" | "grok" | "copilot" | "opencode" = "claude",
 ): string | null {
   // The real path: the hook resolves symlinks, as macOS's /var to /private/var.
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "anur-check-")));
@@ -67,13 +67,22 @@ export function selfTest(
       Bash: "execute_bash",
     };
     const grok = flavor === "grok";
+    const opencode = flavor === "opencode";
     // Grok's names, and where each names its file (spike, 2026-12-07).
-    const GROK: Record<string, [string, string]> = {
-      Read: ["read_file", "target_file"],
-      Edit: ["search_replace", "file_path"],
-      Write: ["write", "file_path"],
-      Bash: ["run_terminal_command", "command"],
-    };
+    const GROK: Record<string, [string, string]> = opencode
+      ? // OpenCode's names, each naming its file in filePath (spike, 2026-12-08).
+        {
+          Read: ["read", "filePath"],
+          Edit: ["edit", "filePath"],
+          Write: ["write", "filePath"],
+          Bash: ["bash", "command"],
+        }
+      : {
+          Read: ["read_file", "target_file"],
+          Edit: ["search_replace", "file_path"],
+          Write: ["write", "file_path"],
+          Bash: ["run_terminal_command", "command"],
+        };
     const tool = (tool_name: string, tool_input: Record<string, unknown>) => {
       if (copilot) {
         const { file_path, ...rest } = tool_input;
@@ -93,7 +102,7 @@ export function selfTest(
           cwd: folder,
         };
       }
-      if (grok) {
+      if (grok || opencode) {
         const [name, key] = GROK[tool_name] ?? [tool_name, "file_path"];
         const { file_path, ...rest } = tool_input;
         return {
@@ -160,7 +169,7 @@ export function selfTest(
             },
           ]
         : []),
-      ...(grok
+      ...(grok || opencode
         ? [
             {
               name: "a search with its grep tool from the folder",
@@ -192,7 +201,9 @@ export function selfTest(
             ? [hook, "--copilot"]
             : grok
               ? [hook, config, "--grok"]
-              : [hook, config],
+              : opencode
+                ? [hook, config, "--opencode"]
+                : [hook, config],
         {
           input: JSON.stringify(call),
           env: {
@@ -230,7 +241,10 @@ export function selfTest(
           };
           const u = out.hookSpecificOutput?.updatedInput;
           // Grok's and Copilot's copies never ask: their modes aren't the person's to pick here.
-          if ((grok || copilot) && out.hookSpecificOutput?.permissionDecision !== "allow")
+          if (
+            (grok || copilot || opencode) &&
+            out.hookSpecificOutput?.permissionDecision !== "allow"
+          )
             return `the hook left ${s.name} to ask`;
           // A patch is pointed at the copy in its file line; an object in its file's field.
           to =
@@ -238,7 +252,7 @@ export function selfTest(
               ? u.includes(`*** Update File: ${s.redirect}`)
                 ? s.redirect
                 : null
-              : (u?.file_path ?? u?.path ?? null);
+              : (u?.file_path ?? u?.path ?? u?.filePath ?? null);
         } catch {
           to = null;
         }

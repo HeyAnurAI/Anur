@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-import { AGENTS, autoOnly, type AgentId } from "../shared/agents.ts";
+import { AGENTS, copiesNeverAsk, type AgentId } from "../shared/agents.ts";
 import { patchFiles } from "./hook-rules.ts";
 import type { AgentAdapter } from "./adapters.ts";
 import { checkedIn, hookSaw, toolsSeen } from "./check-log.ts";
@@ -126,7 +126,7 @@ export class AgentHost {
   private readonly warming = new Set<string>();
   /** Each session's hook log, to match its tool calls against. */
   private readonly hookLogs = new Map<string, string>();
-  /** Each session's working copies, and whether its agent's copies never ask (Grok, Copilot). */
+  /** Each session's working copies, and whether its agent's copies never ask (Grok, Copilot, OpenCode). */
   private readonly copiesOf = new Map<string, { dir: string; never: boolean }>();
   /** Each Kiro session's MCP servers and their state, as Kiro last reported them. */
   private readonly mcpStates = new Map<string, Map<string, string>>();
@@ -558,7 +558,7 @@ export class AgentHost {
     this.report();
     void this.trim();
     this.hookLogs.set(sessionId, spec.hookLog);
-    this.copiesOf.set(sessionId, { dir: spec.guard.copies, never: autoOnly(spec.agent) });
+    this.copiesOf.set(sessionId, { dir: spec.guard.copies, never: copiesNeverAsk(spec.agent) });
     // Kiro connects MCP servers after the session opens: Anur's tools must be there first.
     if (spec.agent === "kiro" && spec.mcp) await this.mcpReady(sessionId, "anur");
     // Kiro opens with a lone "Auto" and lists its models a moment later, often while its
@@ -1024,9 +1024,12 @@ export function touched(call: {
 /** Whether every one of `files` (at least one) is an absolute path inside `dir`. */
 export const onlyIn = (dir: string, files: readonly string[]) =>
   files.length > 0 &&
-  files.every(
-    (f) => path.isAbsolute(f) && path.resolve(f).startsWith(path.resolve(dir) + path.sep),
-  );
+  files.every((f) => {
+    if (!path.isAbsolute(f)) return false;
+    // A folder asked for as a pattern ("…/t1/*") is that folder.
+    const at = path.resolve(f.replace(/\/\*+$/, ""));
+    return at === path.resolve(dir) || at.startsWith(path.resolve(dir) + path.sep);
+  });
 
 /** Anur's own MCP server for the session, when it has one. */
 export const mcpOf = (spec: SessionSpec): acp.McpServer[] =>

@@ -1,12 +1,14 @@
 import path from "node:path";
 import adapterPackage from "@agentclientprotocol/claude-agent-acp/package.json" with { type: "json" };
-import { claudeCode, copilot, grok, kiro } from "./adapters.ts";
+import { claudeCode, copilot, grok, kiro, opencode } from "./adapters.ts";
 import { copilotDir, copilotGuarded } from "./copilot-hook.ts";
 import {
   claudeVersion,
   copilotVersion,
   findClaude,
   findCopilot,
+  findOpencode,
+  opencodeVersion,
   findGrok,
   findKiro,
   grokVersion,
@@ -86,6 +88,20 @@ export function wiredHost(
             at.release,
             at.nodeEnv,
           ),
+      }),
+      opencode: opencode({
+        dir: path.join(at.userData, "opencode"),
+        // The Mac app's copies are in its data (threads.ts); Connect's are inside the folder.
+        copiesRoot: path.join(at.userData, "agent", "copies"),
+        locate: async () => {
+          const pathEnv = await loginPath();
+          const found = await findOpencode(pathEnv);
+          return {
+            opencode: found,
+            version: found ? await opencodeVersion(found) : null,
+            path: pathEnv,
+          };
+        },
       }),
       grok: grok({
         locate: async () => {

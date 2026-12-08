@@ -18,5 +18,9 @@ describe("a permission asked only for a thread's working copies", () => {
     expect(onlyIn("/c/t1", ["/c/t1/../t2/plan.md"])).toBe(false);
     expect(onlyIn("/c/t1", ["plan.md"])).toBe(false);
     expect(onlyIn("/c/t1", [])).toBe(false);
+    // The thread's own folder, as OpenCode asks for it, alone or as a pattern.
+    expect(onlyIn("/c/t1", ["/c/t1"])).toBe(true);
+    expect(onlyIn("/c/t1", ["/c/t1/*"])).toBe(true);
+    expect(onlyIn("/c/t1", ["/c/*"])).toBe(false);
   });
 });
