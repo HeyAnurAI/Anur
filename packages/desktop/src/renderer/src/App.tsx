@@ -1658,6 +1658,8 @@ export function App() {
     const onThread = (e: Event) => {
       const { thread } = (e as CustomEvent<{ thread: string }>).detail;
       setThreadRequest((r) => ({ thread, n: (r?.n ?? 0) + 1 }));
+      // A chat shows in the Claude tab, even with Style showing.
+      setPanelTab("claude");
       setOpen((o) => {
         if (o.right) return o;
         const next = { ...o, right: true };
@@ -1669,6 +1671,7 @@ export function App() {
     // ⌘-click on a box: the panel opens on its chats.
     const onPanel = (e: Event) => {
       (e as CustomEvent<{ handled: boolean }>).detail.handled = true;
+      setPanelTab("claude");
       setOpen((o) => {
         if (o.right) return o;
         const next = { ...o, right: true };
