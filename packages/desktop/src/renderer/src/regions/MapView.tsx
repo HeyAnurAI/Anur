@@ -76,7 +76,7 @@ import { sourceLabel } from "../layout/check-fixes.ts";
 import { cardPlace, type Rect } from "../layout/card-place.ts";
 import { MapCard } from "./MapCard.tsx";
 import { KINDS, kindOf } from "../layout/map-kinds.ts";
-import { deleteAct, nextSuggestion } from "../layout/map-delete.ts";
+import { deletable, deleteAct, nextSuggestion } from "../layout/map-delete.ts";
 import { useMapViewSet } from "../layout/map-view-state.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
@@ -91,7 +91,7 @@ import {
 } from "../layout/name-command.ts";
 import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
-import { between, branches, pickAfter, tops, touched } from "../layout/map-group.ts";
+import { branches, pickAfter, shiftClicked, tops, touched } from "../layout/map-group.ts";
 import { landingAt, type Landing } from "../layout/map-landing.ts";
 import {
   keysOf,
@@ -656,7 +656,7 @@ export function MapView({
   useEffect(() => {
     setUnpicked(false);
   }, [selected]);
-  /** Sections picked together, by box id, with a box dragged out on empty map: they move and go together. */
+  /** Things picked together, by box id, with a box dragged out on empty map: they go together, and the sections among them move together. */
   const [group, setGroup] = useState<ReadonlySet<string>>(() => new Set());
   /**
    * Let go of everything picked, whatever kind of box: a section, a group, a choice or an
@@ -671,8 +671,6 @@ export function MapView({
     setToolsOn(null);
     picked.current = null;
   };
-  /** The section a run of Shift-clicks counts from: the one picked before the first. */
-  const shiftFrom = useRef<string | null>(null);
   /** That box while it is dragged out, in the map's own units. */
   const [marquee, setMarquee] = useState<{
     x0: number;
@@ -1855,6 +1853,28 @@ export function MapView({
     return laid.find((b) => b.kind === "section" && b.index === selected) ?? null;
   };
 
+  /** A proposed edit set aside: a check's fix, that one change; any other, the whole proposal. */
+  const dropEdit = (b: Box, path: readonly string[]) => {
+    if (!b.thread) return;
+    window.dispatchEvent(
+      b.fix
+        ? new CustomEvent("anur:drop-hunk", {
+            detail: { thread: b.thread.id, path, hunk: b.fix.hunk },
+          })
+        : new CustomEvent("anur:drop-preview", { detail: { thread: b.thread.id, path } }),
+    );
+  };
+  /** A chat closes, in the page's history so ⌘Z opens it again. */
+  const closeChat = (thread: ThreadView) => {
+    page()?.dispatch({ effects: chatDid({ type: "closed", thread: thread.id, path: docPath }) });
+    void anur
+      .call("thread:close", { thread: thread.id, path: docPath, text: docText(), closed: true })
+      .then((r) => {
+        if (!r.ok) setNote("That chat couldn't be closed.");
+      });
+    setThreads((ts) => ts.filter((t) => t.id !== thread.id));
+  };
+
   /** Delete, from the key or a menu: what it does is map-delete.ts's one rule. */
   const deleteNow = (pick: Box | null) => {
     const act = deleteAct(laid, group, pick);
@@ -1863,6 +1883,42 @@ export function MapView({
       return;
     }
     noteAction("Delete");
+    if (act.kind === "many") {
+      const back = tree.sections[act.boxes[0]?.index ?? 0]?.parent ?? 0;
+      const next = act.boxes.length
+        ? pickAfter(
+            laid,
+            act.boxes.map((m) => m.id),
+          )
+        : null;
+      // Where each edit's section is, read before any section goes; a later change of one proposal first.
+      const edits = act.drops
+        .filter((b) => b.kind === "edit")
+        .map((b) => ({ b, path: tree.sections[b.index]?.path }))
+        .sort((x, y) => (y.b.fix?.hunk ?? 0) - (x.b.fix?.hunk ?? 0));
+      let gone = 0;
+      // Every kind in one step: ⌘Z brings them all back.
+      asOneStep(page(), () => {
+        for (const m of [...act.boxes].reverse()) if (onDelete(m.index) === "deleted") gone++;
+        for (const b of act.drops)
+          if (b.kind === "option" && b.thread && b.option)
+            window.dispatchEvent(
+              new CustomEvent("anur:map-choice", {
+                detail: { thread: b.thread.id, option: b.option.id, act: "skip" },
+              }),
+            );
+        for (const e of edits) if (e.path) dropEdit(e.b, e.path);
+        for (const t of act.chats) closeChat(t);
+      });
+      setGroup(new Set());
+      setOptPick(null);
+      setFocusBox(null);
+      picked.current = null;
+      if (gone) pickOnceGone(next, back);
+      if (act.why) setNote(act.why);
+      host.current?.focus();
+      return;
+    }
     if (act.kind === "remove") {
       const back = tree.sections[act.boxes[0]?.index ?? 0]?.parent ?? 0;
       const next = pickAfter(
@@ -1889,33 +1945,19 @@ export function MapView({
         // A check's fix: that one change; any other edit: the whole proposal, set aside.
         const next = nextSuggestion(laid, b);
         setFocusBox(next?.id ?? null);
-        window.dispatchEvent(
-          b.fix
-            ? new CustomEvent("anur:drop-hunk", {
-                detail: { thread: b.thread.id, path, hunk: b.fix.hunk },
-              })
-            : new CustomEvent("anur:drop-preview", { detail: { thread: b.thread.id, path } }),
-        );
+        dropEdit(b, path);
       } else mapChoice(b, "skip");
       host.current?.focus();
       return;
     }
-    // A chat closes, in the page's history so ⌘Z opens it again.
-    const thread = act.thread;
-    page()?.dispatch({ effects: chatDid({ type: "closed", thread: thread.id, path: docPath }) });
-    void anur
-      .call("thread:close", { thread: thread.id, path: docPath, text: docText(), closed: true })
-      .then((r) => {
-        if (!r.ok) setNote("That chat couldn't be closed.");
-      });
+    closeChat(act.thread);
     picked.current = null;
     setFocusBox(null);
-    setThreads((ts) => ts.filter((t) => t.id !== thread.id));
     host.current?.focus();
   };
 
-  // Empty map: a drag draws a selection box, and the sections it touches are
-  // picked together (as on Living Map). The map itself moves with the trackpad,
+  // Empty map: a drag draws a selection box, and what it touches that Delete can act on
+  // (sections, ideas, proposed edits, chats' labels) is picked together (as on Living Map). The map itself moves with the trackpad,
   // or with a drag while Space is held.
   const onBackgroundDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || e.target !== e.currentTarget || !view) return;
@@ -1955,7 +1997,7 @@ export function MapView({
       far = true;
       const to = toWorld(ev.clientX, ev.clientY);
       const box = { x0: from.x, y0: from.y, x1: to.x, y1: to.y };
-      hit = touched(boxes, box);
+      hit = touched(boxes.filter(deletable), box);
       setMarquee(box);
       setGroup(new Set(hit));
     };
@@ -1970,9 +2012,15 @@ export function MapView({
       if (!far || hit.length === 0) letGo();
       else setUnpicked(false);
       if (far && one) {
-        picked.current = null;
         clickedAt.current = Date.now();
-        onSelect(one.index);
+        if (one.kind === "section") {
+          picked.current = null;
+          onSelect(one.index);
+        } else {
+          // An idea, an edit or a chat's label: picked as a click picks it, for Delete.
+          picked.current = one.kind === "thread" ? (one.thread?.id ?? null) : null;
+          setFocusBox(one.id);
+        }
       }
       if (!far || hit.length < 2) setGroup(new Set());
     };
@@ -2169,22 +2217,36 @@ export function MapView({
       if (!ask.handled) showCard(b.index);
       return;
     }
-    // Shift-click a section: it and every section between it and the one picked
-    // first are picked, as in Finder; never a drag. Never the title, as with the selection box.
-    if (e.shiftKey && b.kind === "section" && b.parent !== null) {
-      picked.current = null;
+    // Shift-click: this one thing joins those picked, or leaves them, as on Miro and Figma;
+    // never a drag. Anything Delete can act on, so never the title.
+    if (e.shiftKey && deletable(b)) {
       closeCard();
       setToolsOn(null);
-      const was = laid.find((o) => o.index === selected && o.kind === "section");
-      const from =
-        group.size > 1 && shiftFrom.current && group.has(shiftFrom.current)
-          ? shiftFrom.current
-          : was && was.parent !== null
-            ? was.id
-            : b.id;
-      shiftFrom.current = from;
-      setGroup(new Set(between(laid, from, b.id)));
-      onSelect(b.index);
+      const lone = group.size > 1 ? null : shownPick();
+      const now = shiftClicked(
+        group.size > 1 ? group : lone && deletable(lone) ? [lone.id] : [],
+        b.id,
+      );
+      picked.current = null;
+      setOptPick(null);
+      if (now.size > 1) {
+        setGroup(now);
+        setFocusBox(null);
+        if (b.kind === "section" && now.has(b.id)) onSelect(b.index);
+        return;
+      }
+      // One left, or none: picked as a click picks it, or nothing picked.
+      setGroup(new Set());
+      const one = laid.find((o) => now.has(o.id));
+      if (!one) letGo();
+      else if (one.kind === "section") {
+        setFocusBox(null);
+        setUnpicked(false);
+        onSelect(one.index);
+      } else {
+        picked.current = one.kind === "thread" ? (one.thread?.id ?? null) : null;
+        setFocusBox(one.id);
+      }
       return;
     }
     closeCard();
@@ -2242,6 +2304,8 @@ export function MapView({
         following.current = null;
         setDrag(null);
         if (!moving) {
+          // A click on one thing lets go of those picked together.
+          if (group.size) setGroup(new Set());
           // A click on a choice picks it, for Keep · Drop and `/`; ⌘-click opens it in the
           // panel, its chats and a box to ask about it, as on a box (31.12).
           const spec = KINDS[kindOf(b)];
@@ -3727,6 +3791,7 @@ export function MapView({
                 (b.side === -1 ? " left" : "") +
                 (barBeside(b) ? " beside" : "") +
                 (focusBox === b.id || optPick === b.id ? " selected" : "") +
+                (group.size > 1 && group.has(b.id) ? " selected grouped" : "") +
                 (boxMenu?.option === b.id ? " menu-open" : "") +
                 (find ? " find-dim" : "")
               }
@@ -3938,7 +4003,7 @@ export function MapView({
             <button
               key={b.id}
               type="button"
-              className={`map-thread${workingOnMap(b.thread) ? " busy" : ""}`}
+              className={`map-thread${workingOnMap(b.thread) ? " busy" : ""}${focusBox === b.id || (group.size > 1 && group.has(b.id)) ? " selected" : ""}`}
               style={{
                 left: b.x - b.w / 2 - b.side * LABEL_TOWARD_BOX,
                 top: b.y - b.h / 2,

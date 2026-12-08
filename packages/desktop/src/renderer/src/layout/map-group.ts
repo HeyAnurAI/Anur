@@ -1,7 +1,7 @@
 /**
- * Several sections picked together on the map (as Living Map does it): a box
- * dragged out on empty map picks every section it touches, and what is picked
- * moves and is deleted together.
+ * Several things picked together on the map (as Living Map does it): a box
+ * dragged out on empty map picks every one it touches, and what is picked is
+ * deleted together; the sections among them move together.
  */
 type B = {
   id: string;
@@ -14,7 +14,7 @@ type B = {
   h: number;
 };
 
-/** The sections the selection box touches, by id: never the title, which stays where it is. */
+/** What the selection box touches of `boxes`, by id: never the title, which stays where it is. */
 export function touched(
   boxes: readonly B[],
   box: { x0: number; y0: number; x1: number; y1: number },
@@ -26,7 +26,6 @@ export function touched(
   return boxes
     .filter(
       (b) =>
-        b.kind === "section" &&
         b.parent !== null &&
         b.x + b.w / 2 >= left &&
         b.x - b.w / 2 <= right &&
@@ -37,27 +36,13 @@ export function touched(
 }
 
 /**
- * The sections a Shift-click picks, from the one picked first to the one
- * clicked, as in Finder: between two sections under one box, those beside
- * them; else every section the page has between them. Never the title.
+ * What is picked after a Shift-click on `id`: it joins those picked, or leaves
+ * them if it was one of them, as on Miro and Figma (2026-12-08).
  */
-export function between(boxes: readonly B[], from: string, to: string): string[] {
-  const a = boxes.find((b) => b.id === from);
-  const z = boxes.find((b) => b.id === to);
-  if (!a || !z) return z ? [z.id] : [];
-  const lo = Math.min(a.index, z.index);
-  const hi = Math.max(a.index, z.index);
-  return boxes
-    .filter(
-      (b) =>
-        b.kind === "section" &&
-        b.parent !== null &&
-        b.index >= lo &&
-        b.index <= hi &&
-        (a.parent !== z.parent || b.parent === a.parent),
-    )
-    .sort((x, y) => x.index - y.index)
-    .map((b) => b.id);
+export function shiftClicked(picked: Iterable<string>, id: string): Set<string> {
+  const now = new Set(picked);
+  if (!now.delete(id)) now.add(id);
+  return now;
 }
 
 /** Every box at or under one of `ids`: each section goes with all under it. */

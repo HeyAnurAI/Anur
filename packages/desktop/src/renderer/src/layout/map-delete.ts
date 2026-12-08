@@ -11,10 +11,13 @@
  *
  * Delete acts on what shows as picked, never on a box picked before it. Each
  * kind's Delete is its row of KINDS (map-kinds.ts); add a kind there, not here.
+ *
+ * Several picked together, of any kinds (2026-12-08): each gets its own kind's
+ * Delete, as one step. What Delete can act on is what a selection box picks.
  */
 import type { Box } from "./map-boxes.ts";
 import { KINDS, kindOf } from "./map-kinds.ts";
-import { tops } from "./map-group.ts";
+import { branches, tops } from "./map-group.ts";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 
 export type DeleteAct =
@@ -24,11 +27,29 @@ export type DeleteAct =
   | { kind: "drop"; box: Box }
   /** This chat closes, out of the map. */
   | { kind: "close"; thread: ThreadView }
+  /** Picked together: these sections go, these suggestions drop, these chats close. */
+  | { kind: "many"; boxes: Box[]; drops: Box[]; chats: ThreadView[]; why?: string }
   /** Nothing to delete; `why` when the person should hear it. */
   | { kind: "none"; why?: string };
 
+/** Whether Delete has something to do to this box: what a selection box picks. Never the title. */
+export function deletable(b: Box): boolean {
+  switch (KINDS[kindOf(b)].delete) {
+    case "remove":
+      return b.parent !== null;
+    case "drop":
+      return b.kind === "option" ? !!b.thread && !!b.option && !b.skipped : !!b.thread;
+    case "close":
+      return !!b.thread;
+    default:
+      return false;
+  }
+}
+
+const BUSY = "This chat is still working: stop it, then delete it.";
+
 /**
- * What Delete does, given the boxes on the map, the sections picked together
+ * What Delete does, given the boxes on the map, the things picked together
  * (`group`), and the one thing shown as picked (`picked`).
  */
 export function deleteAct(
@@ -38,22 +59,37 @@ export function deleteAct(
 ): DeleteAct {
   if (group.size > 1) {
     const boxes = tops(laid, group);
-    return boxes.length > 0 ? { kind: "remove", boxes } : { kind: "none" };
+    // What hangs off a section that goes, goes with it.
+    const going = branches(
+      laid,
+      boxes.map((b) => b.id),
+    );
+    const rest = laid.filter(
+      (b) => group.has(b.id) && b.kind !== "section" && !going.has(b.id) && deletable(b),
+    );
+    const labels = rest.filter((b) => KINDS[kindOf(b)].delete === "close");
+    // A chat still working stays, and the person hears why.
+    const busy = labels.some((b) => b.thread?.busy);
+    const chats = new Map<string, ThreadView>();
+    for (const b of labels) if (b.thread && !b.thread.busy) chats.set(b.thread.id, b.thread);
+    // A closing chat takes its open suggestions with it.
+    const drops = rest.filter(
+      (b) => KINDS[kindOf(b)].delete === "drop" && !(b.thread && chats.has(b.thread.id)),
+    );
+    const why = busy ? { why: BUSY } : {};
+    if (drops.length + chats.size === 0)
+      return boxes.length > 0 ? { kind: "remove", boxes } : { kind: "none", ...why };
+    return { kind: "many", boxes, drops, chats: [...chats.values()], ...why };
   }
-  if (!picked) return { kind: "none" };
+  if (!picked || !deletable(picked)) return { kind: "none" };
   switch (KINDS[kindOf(picked)].delete) {
     case "remove":
-      // The title is the doc itself.
-      return picked.parent === null ? { kind: "none" } : { kind: "remove", boxes: [picked] };
+      return { kind: "remove", boxes: [picked] };
     case "drop":
-      if (picked.kind === "option" && picked.thread && picked.option && !picked.skipped)
-        return { kind: "drop", box: picked };
-      if (picked.kind === "edit" && picked.thread) return { kind: "drop", box: picked };
-      return { kind: "none" };
+      return { kind: "drop", box: picked };
     case "close":
       if (!picked.thread) return { kind: "none" };
-      if (picked.thread.busy)
-        return { kind: "none", why: "This chat is still working: stop it, then delete it." };
+      if (picked.thread.busy) return { kind: "none", why: BUSY };
       return { kind: "close", thread: picked.thread };
     default:
       return { kind: "none" };
