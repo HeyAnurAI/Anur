@@ -1,11 +1,23 @@
 /**
- * The tour (30.51): three tips, each shown as the person reaches what it's
- * about and pointing at that thing alone. Nothing is dimmed or blocked: the
- * person does the step itself, or presses Next.
+ * The tour (30.51): four tips, none at the start. Each waits for the moment the
+ * person does the thing that makes it useful (`tipDue`), points at that thing alone,
+ * shows once, and never shows to someone who has already done what it teaches.
+ * Nothing is dimmed or blocked. Help → Show the Tour Again plays them in turn.
+ *
+ * Keeping it true: every tip is here, with what it points at and its words; an
+ * action's name comes from `ACTION_NAME`, so a rename reaches the tip. `src/tour-targets.test.ts`
+ * fails, naming the tip, when what a tip points at is no longer in the app's code,
+ * and `pnpm check:ui` plays each moment in the built app. A change to anything a
+ * tip points at or names updates the tip in the same change (AGENTS.md).
  */
+import { ACTION_NAME, MENU_ORDER } from "./name-command.ts";
+
 export type Side = "above" | "below" | "left" | "right";
 
+export type TipId = "pick" | "actions" | "ask" | "page";
+
 export type TourStep = {
+  id: TipId;
   title: string;
   text: string;
   /**
@@ -29,6 +41,7 @@ export type TourStep = {
 
 export const TOUR: readonly TourStep[] = [
   {
+    id: "pick",
     title: "Pick what fits",
     text: "These are ways you could go. Keep the ones you like on your map.",
     // A faint option on the map, never a planned step; too small to show one, the thread it hangs off.
@@ -44,6 +57,29 @@ export const TOUR: readonly TourStep[] = [
     doneOnUse: true,
   },
   {
+    id: "actions",
+    title: "Press / for what your agent can do here",
+    text: `${MENU_ORDER.slice(0, -1)
+      .map((r) => ACTION_NAME[r])
+      .join(
+        ", ",
+      )} or ${ACTION_NAME[MENU_ORDER.at(-1) ?? "build"]}. Each one lands back on your map.`,
+    // The box the person picked; shown again with none picked, any box will do.
+    targets: [".map-box.selected:not(.title)"],
+    otherwise: {
+      title: "Press / on a box for what your agent can do",
+      text: `${MENU_ORDER.slice(0, -1)
+        .map((r) => ACTION_NAME[r])
+        .join(
+          ", ",
+        )} or ${ACTION_NAME[MENU_ORDER.at(-1) ?? "build"]}. Each one lands back on your map.`,
+      targets: [".map-box:not(.title)", ".map-box"],
+    },
+    sides: ["above", "below", "right", "left"],
+    view: "map",
+  },
+  {
+    id: "ask",
     title: "Ask the next question here",
     text: "It builds on what's already on your map.",
     targets: [".right-sidebar .think-composer"],
@@ -51,12 +87,72 @@ export const TOUR: readonly TourStep[] = [
     panel: "right",
   },
   {
+    id: "page",
     title: "Read it as a page",
     text: "The same map, as text. It's saved as a file you own.",
     targets: ['.segmented[aria-label="View"]'],
     sides: ["below", "left"],
   },
 ];
+
+/** What the person has done, as far as the tips care. */
+export type TipFacts = {
+  /** An answer put ideas on the map that are still to keep or drop. */
+  ideas: boolean;
+  /** They kept one of them. */
+  kept: boolean;
+  /** They picked a box on the map, other than its title. */
+  pickedBox: boolean;
+  /** They pressed / on the map or ran one of the four actions. */
+  foundActions: boolean;
+  /** An agent's answer has ended here. */
+  answered: boolean;
+  /** They have looked at the page. */
+  openedPage: boolean;
+};
+
+/**
+ * The tip whose moment has come, if any: the first in the tour's order that is due,
+ * hasn't been seen, and doesn't teach what the person already did.
+ */
+export function tipDue(f: TipFacts, seen: ReadonlySet<TipId>): TipId | null {
+  const due: Record<TipId, boolean> = {
+    pick: f.ideas && !f.kept,
+    actions: f.pickedBox && !f.foundActions,
+    ask: f.answered,
+    page: f.kept && !f.openedPage,
+  };
+  return TOUR.find((t) => due[t.id] && !seen.has(t.id))?.id ?? null;
+}
+
+/** What is kept about the tips on this Mac: those seen, and what the person has already done. */
+export type TipsKept = { seen: TipId[]; kept: boolean; foundActions: boolean; openedPage: boolean };
+
+const TIPS_KEY = "anur.tips";
+const NOTHING: TipsKept = { seen: [], kept: false, foundActions: false, openedPage: false };
+
+export function loadTips(storage: Pick<Storage, "getItem"> | undefined): TipsKept {
+  try {
+    const raw = JSON.parse(storage?.getItem(TIPS_KEY) ?? "null") as Partial<TipsKept> | null;
+    const ids = new Set(TOUR.map((t) => t.id));
+    return {
+      seen: Array.isArray(raw?.seen) ? raw.seen.filter((id) => ids.has(id)) : [],
+      kept: raw?.kept === true,
+      foundActions: raw?.foundActions === true,
+      openedPage: raw?.openedPage === true,
+    };
+  } catch {
+    return NOTHING;
+  }
+}
+
+export function saveTips(storage: Pick<Storage, "setItem"> | undefined, kept: TipsKept): void {
+  try {
+    storage?.setItem(TIPS_KEY, JSON.stringify(kept));
+  } catch {
+    // Storage blocked: a tip may show once more, nothing worse.
+  }
+}
 
 /** Said where the tour is asked for with no map open. */
 export const TOUR_NEEDS_MAP = "Start or open a map first. The tour shows you around it.";

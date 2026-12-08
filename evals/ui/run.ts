@@ -76,6 +76,8 @@ const app = await _electron.launch({
     ANUR_OPEN_FOLDER: space,
     ANUR_CHECK_OPEN_FILE: path.join(space, "Launch.md"),
     ANUR_SCREENSHOT: path.join(root, "exit.png"),
+    // Checks don't see the tour unless they ask; this one plays it first, then it is over.
+    ANUR_CHECK_TOUR: "1",
     ANUR_SCREENSHOT_PROBE: "new Promise((r) => setTimeout(r, 3600000))",
   },
 });
@@ -110,6 +112,81 @@ const away = async () => {
   await page.mouse.move(2, 2);
   await page.waitForTimeout(700);
 };
+
+// The tour: none of it at the start of a window, then each tip at its moment, pointing
+// at what it is about and never over it. Once per run: a tip seen doesn't come back.
+size = "tour";
+console.log("\ntour");
+{
+  const tip = () =>
+    page.evaluate(() => {
+      const b = document.querySelector<HTMLElement>(".tour-bubble");
+      const r = document.querySelector(".tour-ring");
+      if (!b || !r || b.style.visibility === "hidden") return null;
+      const rect = (e: Element) => {
+        const x = e.getBoundingClientRect();
+        return { left: x.left, top: x.top, right: x.right, bottom: x.bottom };
+      };
+      return { title: b.querySelector("h4")?.textContent ?? "", bubble: rect(b), ring: rect(r) };
+    });
+  const win = await page.evaluate(() => ({
+    left: 0,
+    top: 0,
+    right: window.innerWidth,
+    bottom: window.innerHeight,
+  }));
+  const good = (t: Awaited<ReturnType<typeof tip>>, title: RegExp) =>
+    !!t && title.test(t.title) && inside(t.bubble, win) && !overlaps(t.bubble, t.ring);
+  const gotIt = async () => {
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>(".tour-bubble .tour-next")?.click();
+    });
+    await page.waitForTimeout(700);
+  };
+  // The fixture's answers left ideas on the map, so the first moment has already come.
+  const first = await tip();
+  check(
+    "tip-pick",
+    good(first, /^Pick what fits/),
+    "Ideas on the map bring “Pick what fits”",
+    first,
+  );
+  await gotIt();
+  // An answer has ended here: the next question's tip.
+  const second = await tip();
+  check(
+    "tip-ask",
+    good(second, /^Ask the next question/),
+    "An answer ended brings “Ask the next question here”",
+    second,
+  );
+  await gotIt();
+  const none = await tip();
+  // A box picked brings the actions' tip, on that box; pressing / is what it teaches.
+  const box = (await drawn()).find((t) => t.kind === "box" && t.name === "Competitors");
+  if (box) {
+    await page.mouse.click(box.rect.left + 6, centre(box.rect).y);
+    await page.waitForTimeout(1200);
+    const third = await tip();
+    check(
+      "tip-actions",
+      none === null && good(third, /^Press \//) && !!third && overlaps(third.ring, box.rect),
+      "A box picked brings “Press / for what your agent can do here”, on that box",
+      { none, third },
+    );
+    await page.keyboard.press("/");
+    await page.waitForTimeout(700);
+    const gone = await tip();
+    await page.keyboard.press("Escape");
+    check(
+      "tip-done",
+      gone === null,
+      "Pressing / puts that tip away: it taught what was just done",
+      gone,
+    );
+  }
+  await away();
+}
 
 const SIZES: [number, number][] = [
   [1440, 900],
