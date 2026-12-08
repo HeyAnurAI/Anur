@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   NO_FILTER,
+  byBranch,
   filterCount,
   filterFrom,
   filtering,
@@ -50,6 +51,24 @@ describe("the map's View filter", () => {
     expect(toggled(one, "priority", "low").priority).toEqual(["high", "low"]);
     expect(filterCount(NO_FILTER)).toBe(0);
     expect(filterCount(f({ priority: ["high", "low"], owner: ["sam"] }))).toBe(2);
+  });
+
+  it("lists tasks under the first-level box each sits in, in the page's order", () => {
+    const rows = [
+      { id: "a", branch: "Launch day" },
+      { id: "b", branch: "Launch day" },
+      { id: "c", branch: "Channels" },
+      { id: "d", branch: "" },
+      { id: "e", branch: "Launch day" },
+    ];
+    expect(byBranch(rows).map((g) => [g.branch, g.rows.map((r) => r.id).join("")])).toEqual([
+      ["Launch day", "ab"],
+      ["Channels", "c"],
+      ["", "d"],
+      // Not gathered with the first run: the page's order is kept.
+      ["Launch day", "e"],
+    ]);
+    expect(byBranch([])).toEqual([]);
   });
 
   it("reads back only what a filter is", () => {

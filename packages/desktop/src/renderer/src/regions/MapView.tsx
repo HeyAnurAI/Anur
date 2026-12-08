@@ -15,7 +15,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { StylePanel } from "./StylePanel.tsx";
-import { ViewPanel } from "./ViewPanel.tsx";
+import { ViewPanel, type TaskRow } from "./ViewPanel.tsx";
 import { filterCount, filtering, shownBy } from "../layout/map-filter.ts";
 import { panelSlot } from "../layout/panel-face.ts";
 import { BoxPicture, PictureFull } from "./BoxPicture.tsx";
@@ -3818,6 +3818,63 @@ export function MapView({
     group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked && !otherPicked;
   // View (map-filter.ts): what this person asked to see; the rest fades, nothing moves.
   const tasksOnMap = laid.filter((b) => b.kind === "section" && !!b.marks?.status);
+  // The tasks the filter shows, for View's list: each row is its box, in the page's order.
+  const taskRows: TaskRow[] = filtering(filter)
+    ? tasksOnMap
+        .filter((b) => shownBy(filter, b.marks))
+        .sort((a, b) => a.index - b.index)
+        .map((b) => {
+          const path = tree.sections[b.index]?.path ?? [];
+          return {
+            id: b.id,
+            name: path.at(-1) ?? b.heading,
+            // The first-level box it sits in: the second name on its path, unless that is itself.
+            branch: path.length > 2 ? (path[1] ?? "") : "",
+            marks: b.marks ?? {},
+            picked: shownPicked(b),
+            run:
+              b.run && runMark(b.run) ? (
+                <RunMark
+                  state={b.run.purpose === "check" && b.run.issues > 0 ? "needs" : b.run.state}
+                  title={runSays(b.run)}
+                  onOpen={() => {
+                    const t = b.run?.thread.id;
+                    if (t)
+                      window.dispatchEvent(
+                        new CustomEvent("anur:open-thread", { detail: { thread: t } }),
+                      );
+                  }}
+                />
+              ) : null,
+          };
+        })
+    : [];
+  /** The task whose row in View's list the pointer is on: its box is marked on the map. */
+  const [listHover, setListHover] = useState<string | null>(null);
+  // The list gone (the filter cleared, another face shown), nothing is hovered.
+  useEffect(() => {
+    if (!viewSlot || !filtering(filter)) setListHover(null);
+  }, [viewSlot, filter]);
+  /** A task picked from View's list: as a click on its box picks it, its bar showing on the box. */
+  const pickFromList = (b: Box) => {
+    setGroup(new Set());
+    setOptPick(null);
+    setFocusBox(null);
+    picked.current = null;
+    setUnpicked(false);
+    onSelect(b.index);
+    setToolsOn(b.id);
+    // The keys are the map's, so Tab, Return and the marks' keys act on the box just picked.
+    host.current?.focus({ preventScroll: true });
+    // A branch it is folded in opens, so the picked box is there to see.
+    const shut: string[] = [];
+    for (let at = tree.sections[b.index]?.parent ?? null; at !== null;) {
+      const id = idOf(at);
+      if (folded.has(id)) shut.push(id);
+      at = tree.sections[at]?.parent ?? null;
+    }
+    if (shut.length) fold(new Set([...folded].filter((id) => !shut.includes(id))));
+  };
   // A box the filter doesn't ask for; with a mark picked, ideas and chats' labels too,
   // so only the tasks asked for stand.
   const fades = (b: Box) =>
@@ -4252,7 +4309,7 @@ export function MapView({
               aria-pressed={shownPicked(b)}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id ? " list-hover" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -5725,9 +5782,33 @@ export function MapView({
             <ViewPanel
               filter={filter}
               people={people}
-              shown={tasksOnMap.filter((b) => shownBy(filter, b.marks)).length}
+              rows={taskRows}
               tasks={tasksOnMap.length}
               onChange={setFilter}
+              onPick={(id, e) => {
+                const b = laid.find((x) => x.id === id);
+                if (!b) return;
+                // ⌘-click: its chats, as on the box; a click: picked, with its Execute · Done bar on the box.
+                if (modHeld(e)) {
+                  onSelect(b.index);
+                  window.dispatchEvent(
+                    new CustomEvent("anur:open-panel", { detail: { handled: false } }),
+                  );
+                  return;
+                }
+                pickFromList(b);
+              }}
+              onStatus={(id) => {
+                const b = laid.find((x) => x.id === id);
+                if (!b) return;
+                pickFromList(b);
+                setMarkPick({ kind: "status", id });
+              }}
+              onMenu={(id, e) => {
+                const b = laid.find((x) => x.id === id);
+                if (b) onItemMenu(e, b);
+              }}
+              onHover={setListHover}
             />,
             viewSlot,
           )
