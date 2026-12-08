@@ -949,6 +949,24 @@ export function RightRail({
   const picked = usePanelFace();
   // A face not offered here (Style, away from the map) shows as the chat.
   const face: PanelFace = picked !== "chat" && faces.includes(picked) ? picked : "chat";
+  // Shut, the panel floats in while the rail is hovered: it shows the face of the icon the
+  // pointer is on, and goes back to the one it had once the float ends without a press.
+  const before = useRef<PanelFace | null>(null);
+  const hoverFace = (f: PanelFace) => {
+    if (open) return;
+    before.current ??= picked;
+    setPanelFace(f);
+  };
+  const putBack = () => {
+    if (before.current === null) return;
+    setPanelFace(before.current);
+    before.current = null;
+  };
+  useEffect(() => {
+    // Kept open: the face it floated in with is the one picked.
+    if (open) before.current = null;
+    else if (!peek) putBack();
+  }, [open, peek]);
   /** An icon pressed: its face shows; pressed again while it shows, the panel hides. */
   const pick = (f: PanelFace) => {
     if (open && face === f) {
@@ -983,10 +1001,15 @@ export function RightRail({
       }}
       onMouseLeave={() => {
         onHover(false);
+        // Left before the panel floated in: nothing was shown, so nothing changes.
+        if (!open && !peek) putBack();
       }}
     >
       <button
         className={`ribbon-button${open && face === "chat" ? " pressed" : peek && face === "chat" ? " peeking" : ""}`}
+        onMouseEnter={() => {
+          hoverFace("chat");
+        }}
         type="button"
         aria-label={
           open && face === "chat" ? "Hide the section panel" : "Keep the section panel open"
@@ -1011,6 +1034,9 @@ export function RightRail({
           aria-label={FACES[f].name}
           aria-pressed={open && face === f}
           data-face={f}
+          onMouseEnter={() => {
+            hoverFace(f);
+          }}
           data-filtered={f === "view" && filtered > 0 ? String(filtered) : undefined}
           title={
             f === "view" && filtered > 0

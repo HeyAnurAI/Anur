@@ -508,10 +508,10 @@ for (const [w, h] of SIZES) {
       chatFirst.chat &&
         !chatFirst.style &&
         chatFirst.icons.map((x) => x.face).join(" ") === "chat style view" &&
-        // A column down the window's edge, as the left ribbon is: one under the other, beside the panel.
+        // A column down the window's edge, one under the other, over the open panel's corner.
         stacked(chatFirst.icons.map((x) => x.rect)) &&
         !!chatFirst.panel &&
-        chatFirst.icons.every((x) => !!x.rect && !overlaps(x.rect, chatFirst.panel as Rect)) &&
+        chatFirst.icons.every((x) => !!x.rect && inside(x.rect, chatFirst.panel as Rect)) &&
         !!icon(chatFirst, "chat")?.pressed &&
         // Nothing to style: the map's own look, and a line saying so.
         !!onTitle.style &&
@@ -527,6 +527,8 @@ for (const [w, h] of SIZES) {
           "Person (⌘A) | Status (⌘S) | Priority (⌘⇧P) | Color" &&
         picked.statuses === 5 &&
         stacked(picked.icons.map((x) => x.rect)) &&
+        // What the panel shows stops short of the icons' column: nothing runs under them.
+        picked.icons.every((x) => !!x.rect && (picked.style?.right ?? Infinity) <= x.rect.left) &&
         // One click sets a mark, and the keys are the map's again.
         set.done &&
         set.keysOn === "map" &&
@@ -539,6 +541,73 @@ for (const [w, h] of SIZES) {
         !back.style,
       "Style is an icon on the panel's rail: every mark with its key for the picked box, one click to set one, the keys left with the map",
       { chatFirst, onTitle, picked, set, unset, back },
+    );
+  }
+
+  // Shut, the panel leaves the rail no column: the map runs to the window's edge and the icons
+  // float over its corner, where they were, so one pressed again is still under the pointer.
+  {
+    await away();
+    const read = () =>
+      page.evaluate(() => {
+        const rect = (e: Element | null) => {
+          if (!e) return null;
+          const r = e.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        };
+        return {
+          window: window.innerWidth,
+          map: rect(document.querySelector(".map")),
+          panel: !!document.querySelector("aside.right-sidebar:not([hidden])"),
+          icons: [...document.querySelectorAll(".right-rail .ribbon-button")].map((e) => rect(e)),
+          header: rect([...document.querySelectorAll(".path-row > *")].at(-1) ?? null),
+          styleShown: !!document.querySelector("#map-style-panel .style-panel"),
+        };
+      });
+    const spot = (o: Awaited<ReturnType<typeof read>>) =>
+      o.icons
+        .map((r) => (r ? `${String(Math.round(r.left))},${String(Math.round(r.top))}` : ""))
+        .join(" ");
+    /** A real press on a rail icon, by its place: the pointer stays where it pressed. */
+    const pressAt = async (r: Rect | null) => {
+      if (!r) return;
+      await page.mouse.click(centre(r).x, centre(r).y);
+      await page.waitForTimeout(700);
+    };
+    const open = await read();
+    await pressAt(open.icons[0] ?? null);
+    await page.mouse.move(map.left + 200, map.top + 300);
+    await page.waitForTimeout(1500);
+    const shut = await read();
+    // Style pressed, and pressed again without moving the pointer: opens on Style, then shuts.
+    await pressAt(shut.icons[1] ?? null);
+    const onStyle = await read();
+    await page.mouse.click(centre(shut.icons[1] as Rect).x, centre(shut.icons[1] as Rect).y);
+    await page.waitForTimeout(700);
+    await page.mouse.move(map.left + 200, map.top + 300);
+    await page.waitForTimeout(1500);
+    const shutAgain = await read();
+    await pressAt(shutAgain.icons[0] ?? null);
+    const back = await read();
+    check(
+      "rail-floats",
+      open.panel &&
+        !shut.panel &&
+        // The map takes the width the rail had, and the icons haven't moved.
+        Math.round(shut.map?.right ?? 0) === shut.window &&
+        spot(shut) === spot(open) &&
+        // The header's own buttons end before the agent's icon.
+        !!shut.header &&
+        !!shut.icons[0] &&
+        shut.header.right <= shut.icons[0].left &&
+        onStyle.panel &&
+        onStyle.styleShown &&
+        spot(onStyle) === spot(open) &&
+        !shutAgain.panel &&
+        back.panel &&
+        !back.styleShown,
+      "Shut, the panel leaves the map the whole width and the rail's icons float where they were",
+      { open, shut, onStyle, shutAgain, back },
     );
   }
 
