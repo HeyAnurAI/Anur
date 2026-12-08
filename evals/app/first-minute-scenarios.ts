@@ -275,8 +275,8 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
       );
       check(
         "renamed-in-place",
-        named.view === "map" && named.chat && named.options >= 2 && named.line,
-        "Named, it's still on the map, its options faint on it and its thread open beside it",
+        named.view === "map" && named.chat && named.options >= 2 && !named.line,
+        "Named, it's still on the map, its options faint on it (the chat doesn't repeat them) and its thread open beside it",
         named,
       );
 
@@ -324,11 +324,8 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
       const onMap = await said("aside.right-sidebar");
       check(
         "used-says-map",
-        !!kept &&
-          /on the map/.test(onMap.line) &&
-          onMap.ticked.some((t) => t.includes(kept)) &&
-          !/In the doc|its own section|under this section/.test(onMap.words),
-        "On the map, the thread's line ticks the kept option, in boxes rather than sections",
+        !!kept && !onMap.line && !/In the doc|its own section|under this section/.test(onMap.words),
+        "On the map, the thread doesn't repeat what the map shows, and speaks of boxes rather than sections",
         { kept, ...onMap },
       );
       const decided = await s.win.evaluate(
