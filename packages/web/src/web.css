@@ -75,13 +75,14 @@
   bottom: 0;
 }
 
-/* The Mac app's right rail: the agent's mark docks the chat; hovered, the chat floats over the map. */
+/* The Mac app's right rail, a column of icons down the edge: the agent's docks the chat, Style
+   and View show theirs; hovered, the panel floats over the map. */
 .web-main > .right-rail {
   flex: none;
   width: 48px;
 }
 
-/* Docked or floating, the chat runs to the edge and the mark sits over its corner, as on the Mac. */
+/* Docked or floating, the panel runs to the edge under the icons, as on the Mac. */
 .web-main > .right-rail.joined {
   position: absolute;
   top: 0;
@@ -134,7 +135,8 @@
   flex: none;
   width: var(--chat-w, 340px);
   min-height: 0;
-  padding: 16px;
+  /* Its text stops short of the rail's icons, down its right edge. */
+  padding: 16px 64px 16px 16px;
   overflow-y: auto;
   border-left: 1px solid var(--rule);
   background: var(--sheet);
@@ -146,14 +148,6 @@
 
 .web-chat > .web-connect {
   margin-bottom: 12px;
-}
-
-/* The rail's mark sits over the panel's top right corner, where the tabs' line was:
-   what is on that line stops short of it. */
-.web-chat > .web-connect:first-child,
-.web-chat > .think:first-child .think-head,
-.web-chat > .think-home:first-child > .think-section:first-child {
-  padding-right: 28px;
 }
 
 .web-banner {
@@ -589,6 +583,11 @@ a.settings-button {
   margin-top: 10px;
 }
 
+/* Under Style, the chat and what connecting needs stay mounted but out of sight, as on the Mac. */
+.panel-face ~ .web-connect {
+  display: none;
+}
+
 /* A tool's key, at the menu's right edge, as the Mac's menus show it. */
 .web-more-key {
   margin-left: auto;
@@ -697,4 +696,10 @@ a.settings-button {
   color: inherit;
   font: 600 13px var(--font-ui);
   cursor: pointer;
+}
+
+/* The reply box, below the rail's icons, runs under their column to the panel's edge, as on the Mac. */
+.web-chat .think-reply-foot,
+.web-chat .think-foot {
+  margin-right: -64px;
 }

@@ -181,7 +181,7 @@ Who gets Anur: approval emails the app's downloads and a link into the map on th
 
 ## Layout checks
 
-`pnpm check:ui` builds the app and opens it on `evals/ui/fixture/`, a real Anur folder with its chats already made (ideas, planned tasks, kept tasks in every status, a check), at a wide and a narrow window. It measures what a CSS or placement change can break elsewhere without a test failing: hover cards whole on the map, Keep · Drop and the `/` list inside the map, the Style bar and what opens above it, a chat's title not squeezed, ideas and tasks told apart, kept tasks' status colours. No agent runs, so it costs nothing and takes a few minutes; it runs on your Mac, not in CI.
+`pnpm check:ui` builds the app and opens it on `evals/ui/fixture/`, a real Anur folder with its chats already made (ideas, planned tasks, kept tasks in every status, a check), at a wide and a narrow window. It measures what a CSS or placement change can break elsewhere without a test failing: hover cards whole on the map, Keep · Drop and the `/` list inside the map, Style on the panel's rail and what it shows, a chat's title not squeezed, ideas and tasks told apart, kept tasks' status colours. No agent runs, so it costs nothing and takes a few minutes; it runs on your Mac, not in CI.
 
 - Run it after a change to the styles (`renderer/src/styles/`), the map's or the panel's layout, or anything under `layout/` that places things.
 - A layout bug, when fixed, gets a check here in the same PR, measured as a person would see it.

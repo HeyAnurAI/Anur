@@ -128,6 +128,7 @@ import { endFind, findOnPage } from "./editor/find/find.ts";
 import { mapMatches, stepHit } from "./layout/map-find.ts";
 import { Offers } from "./regions/Offers.tsx";
 import { keepSame } from "./layout/keep-same.ts";
+import { panelSlot, setPanelFace, usePanelFace } from "./layout/panel-face.ts";
 import { useMapLook } from "./regions/map-background-pref.ts";
 import { usePeek } from "./layout/use-peek.ts";
 
@@ -241,8 +242,15 @@ export function App() {
   useEffect(() => {
     track("view.shown", { view: centerView });
   }, [centerView]);
-  // The map's Look, its canvas and dots: both maps read them from the page's root.
+  /** What the right-hand panel shows: the chat, or on a map its Style (layout/panel-face.ts). */
+  const panelFace = usePanelFace();
+  const styleShown = centerView === "map";
+  // Style's canvas and dots: both maps read them from the page's root.
   useMapLook();
+  // The map finds Style's slot when it shows, and fills it.
+  useEffect(() => {
+    window.dispatchEvent(new Event("anur:panel-tab"));
+  }, [panelFace, styleShown]);
   const sectionsNow = useRef(sections);
   sectionsNow.current = sections;
   /** The text changed under the cursor: its section is worked out once the sections are read again. */
@@ -1661,6 +1669,8 @@ export function App() {
     const onThread = (e: Event) => {
       const { thread } = (e as CustomEvent<{ thread: string }>).detail;
       setThreadRequest((r) => ({ thread, n: (r?.n ?? 0) + 1 }));
+      // A chat shows in the Claude tab, even with Style showing.
+      setPanelFace("chat");
       setOpen((o) => {
         if (o.right) return o;
         const next = { ...o, right: true };
@@ -1672,6 +1682,7 @@ export function App() {
     // ⌘-click on a box: the panel opens on its chats.
     const onPanel = (e: Event) => {
       (e as CustomEvent<{ handled: boolean }>).detail.handled = true;
+      setPanelFace("chat");
       setOpen((o) => {
         if (o.right) return o;
         const next = { ...o, right: true };
@@ -2309,6 +2320,9 @@ export function App() {
           peek={rightPeek.state === "on" && !rightOpen}
           onToggle={toggleRight}
           onHover={rightPeek.onHover}
+          faces={
+            styleShown && doc && !wholeFolder && selected !== SYSTEM_TAB ? ["style", "view"] : []
+          }
         />
       ) : null}
       <RightSidebar
@@ -2329,6 +2343,14 @@ export function App() {
             <div id="system-panel" className="system-panel" />
           ) : (
             <>
+              {styleShown && doc && !wholeFolder && panelFace !== "chat" ? (
+                <div
+                  id={panelSlot(panelFace)}
+                  className="panel-face"
+                  role="region"
+                  aria-label={panelFace === "style" ? "Style" : "View"}
+                />
+              ) : null}
               <Think
                 key={wholeFolder ? "folder" : "doc"}
                 space={folder?.path ?? ""}

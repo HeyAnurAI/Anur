@@ -473,7 +473,7 @@ function MapHistory({
 }
 
 export function App({ session, history }: { session: Session; history: History }) {
-  // Dots and the canvas color behind the map, as the map's Look sets them, read from the page's root as on the Mac.
+  // Dots and the canvas color behind the map, as Style sets them, read from the page's root as on the Mac.
   useMapLook();
   const shown = useSyncExternalStore(session.subscribe, session.get);
   /** The tour's tips, until all are seen or "No more tips", kept in this browser. */
@@ -747,6 +747,7 @@ export function App({ session, history }: { session: Session; history: History }
                 });
               }}
               onHover={peek.onHover}
+              faces={["style", "view"]}
             />
           </>
         )}

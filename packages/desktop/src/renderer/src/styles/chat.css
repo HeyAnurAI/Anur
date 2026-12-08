@@ -2306,6 +2306,13 @@ button.file-card-name:hover {
   background: var(--sheet);
 }
 
+/* In the right panel the reply box is below the rail's icons, so it runs to the panel's edge
+   under their column: as wide as the panel, not as narrow as the text above it. */
+.right-main .think-reply-foot,
+.right-main .think-foot {
+  margin-right: calc(-16px - var(--rail));
+}
+
 /* What a box has besides its chats, on one grey line under its name: each word opens its list. */
 .think-about-line {
   display: flex;
