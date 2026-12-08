@@ -131,10 +131,10 @@ for (const [w, h] of SIZES) {
     const c = centre(b.rect);
     await page.mouse.move(c.x, c.y);
     await page.waitForTimeout(900);
-    // This box's card, by its title: the one before may still be fading out.
+    // This box's card, by its label: the one before may still be fading out.
     const card = await page.evaluate((name) => {
       const e = [...document.querySelectorAll(".map-peek")].find((p) =>
-        p.textContent.trim().startsWith(name),
+        (p.getAttribute("aria-label") ?? "").startsWith(`${name}:`),
       );
       if (!e) return null;
       const r = e.getBoundingClientRect();

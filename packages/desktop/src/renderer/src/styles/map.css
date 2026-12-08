@@ -768,15 +768,60 @@
 /* A section's text in its hover card: a faint tint says it can be typed in; a ring while it is. */
 /* Room for a few lines from the start; its bottom edge drags to give more or less. */
 .map-peek-edit {
-  /* Three lines when empty, more as it fills. */
-  min-height: 4.5em;
-  max-height: 18em;
+  /* One line when empty, three at most until it's pressed; its corner drags it taller. */
+  max-height: 4.5em;
   overflow: auto;
   resize: vertical;
   margin: 0 -6px;
-  padding: 4px 6px;
+  padding: 1px 6px;
   border-radius: 6px;
   cursor: text;
+}
+.map-peek-edit.held {
+  max-height: 18em;
+}
+/* A section's card: the size of what it holds, its name being on its box. */
+.map-peek-small {
+  width: 244px;
+  padding: 6px 12px 7px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+/* New chat sits in the top right corner; the first line of what follows runs up to it. */
+.map-peek-small > .map-peek-new {
+  position: relative;
+  z-index: var(--z-raised);
+  float: right;
+  height: 1.5em;
+  margin-left: 6px;
+  padding-left: 6px;
+  /* Over the text once it scrolls under it. */
+  background: var(--sheet);
+  line-height: 1.5em;
+}
+.map-peek-small .map-peek-edit:hover {
+  background: none;
+}
+/* The text's own editor can't run beside a float, so its first line leaves the room itself. */
+.map-peek-small:not(:has(.map-peek-run)) > .map-peek-new:has(~ .map-peek-edit) {
+  margin-bottom: -1.5em;
+}
+.map-peek-small:not(:has(.map-peek-run)) .map-peek-edit .cm-content::before {
+  float: right;
+  width: 62px;
+  height: 1.5em;
+  content: "";
+}
+.map-peek-small .map-peek-run {
+  column-gap: 12px;
+  margin: 0 0 2px;
+}
+/* It wraps in a card this narrow, and a dot would start the second line. */
+.map-peek-small .map-peek-run .link + .link::before {
+  content: none;
+}
+.map-peek-small .map-peek-waits {
+  clear: both;
 }
 
 .map-peek-edit:hover {
