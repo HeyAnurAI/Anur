@@ -116,7 +116,8 @@ import { withNotes } from "./layout/notes-file.ts";
 import { docHtml, docTitle, printable, shareableMarkdown } from "./regions/map-share.ts";
 import { welcomeDone, welcomeWaits } from "./layout/welcome.ts";
 import { loadDraft, saveDraft, saveOpenThread } from "./regions/think-memory.ts";
-import { loadTips, saveTips, tipDue, TOUR, TOUR_NEEDS_MAP, type TipsKept } from "./layout/tour.ts";
+import { TOUR, TOUR_NEEDS_MAP } from "./layout/tour.ts";
+import { useTips } from "./layout/use-tips.ts";
 import { BlankMap, BlankPage } from "./regions/BlankMap.tsx";
 import { loadDocView, useDocView } from "./regions/doc-view-pref.ts";
 import { MapView, type BoxMenuExtras } from "./regions/MapView.tsx";
@@ -216,7 +217,6 @@ export function App() {
   const [tourStep, setTourStep] = useState<number | null>(null);
   /** Tips come at their moments (layout/tour.ts) until all are seen or "No more tips". */
   const [tipsOn, setTipsOn] = useState(false);
-  const [tips, setTips] = useState<TipsKept>(() => loadTips(window.localStorage));
   /** The person picked a box on the map, other than its title. */
   const [pickedBox, setPickedBox] = useState(false);
   const [tourAsked, setTourAsked] = useState(0);
@@ -1527,51 +1527,6 @@ export function App() {
       if (t.show) setTipsOn(true);
     });
   }, [docReady]);
-  // No tip in a window's first seconds.
-  const [tipsReady, setTipsReady] = useState(false);
-  useEffect(() => {
-    if (!docReady) return;
-    const t = window.setTimeout(() => {
-      setTipsReady(true);
-    }, 4000);
-    return () => {
-      window.clearTimeout(t);
-    };
-  }, [docReady]);
-  // What the person does that a tip waits for, or that makes one needless.
-  const noteTips = useCallback((change: (k: TipsKept) => TipsKept) => {
-    setTips((k) => {
-      const next = change(k);
-      saveTips(window.localStorage, next);
-      return next;
-    });
-  }, []);
-  useEffect(() => {
-    if (!tipsOn) return;
-    const kept = () => {
-      noteTips((k) =>
-        k.kept ? k : { ...k, kept: true, seen: [...new Set([...k.seen, "pick" as const])] },
-      );
-    };
-    const found = () => {
-      noteTips((k) => (k.foundActions ? k : { ...k, foundActions: true }));
-    };
-    const slash = (e: KeyboardEvent) => {
-      if (e.key === "/" && (e.target as HTMLElement).closest(".map")) found();
-    };
-    window.addEventListener("anur:option-used", kept);
-    window.addEventListener("anur:map-section-action", found);
-    window.addEventListener("keydown", slash, true);
-    return () => {
-      window.removeEventListener("anur:option-used", kept);
-      window.removeEventListener("anur:map-section-action", found);
-      window.removeEventListener("keydown", slash, true);
-    };
-  }, [tipsOn, noteTips]);
-  useEffect(() => {
-    if (tipsOn && docReady && centerView === "page")
-      noteTips((k) => (k.openedPage ? k : { ...k, openedPage: true }));
-  }, [tipsOn, docReady, centerView, noteTips]);
   useEffect(() => {
     if (tourAsked === 0) return;
     if (docReady) replayTour();
@@ -1607,28 +1562,17 @@ export function App() {
     setTipsOn(false);
     void anur.call("tour:done", {});
   }, []);
-  /** The tip whose moment has come (layout/tour.ts), unless the tour is being shown again. */
-  const tipNow =
-    tipsOn && tipsReady && !tourReplay
-      ? tipDue(
-          {
-            ideas: docThreads?.options === true,
-            kept: tips.kept,
-            pickedBox: pickedBox && centerView === "map",
-            foundActions: tips.foundActions,
-            answered: docThreads?.answered === true,
-            openedPage: tips.openedPage,
-          },
-          new Set(tips.seen),
-        )
-      : null;
-  const gotTip = useCallback(() => {
-    if (!tipNow) return;
-    const seen = [...new Set([...tips.seen, tipNow])];
-    noteTips((k) => ({ ...k, seen }));
-    // The last one seen: the tour is over, as Done ends it.
-    if (seen.length >= TOUR.length) endTour();
-  }, [tipNow, tips.seen, noteTips, endTour]);
+  /** The tip whose moment has come (layout/use-tips.ts), unless the tour is being shown again. */
+  const { tip: tipNow, gotIt: gotTip } = useTips({
+    on: tipsOn,
+    ready: docReady,
+    replay: tourReplay,
+    ideas: docThreads?.options === true,
+    answered: docThreads?.answered === true,
+    pickedBox,
+    onPage: centerView === "page",
+    onAllSeen: endTour,
+  });
   const tipStep = tourReplay ? tourStep : tipNow ? TOUR.findIndex((t) => t.id === tipNow) : null;
   /** The new map, until its first answer is in and the agent has named it. */
   const [naming, setNaming] = useState<

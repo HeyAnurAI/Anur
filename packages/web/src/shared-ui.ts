@@ -12,3 +12,6 @@ export { RightRail } from "../../desktop/src/renderer/src/regions/Regions.tsx";
 export { usePeek } from "../../desktop/src/renderer/src/layout/use-peek.ts";
 export { ReportBug } from "../../desktop/src/renderer/src/regions/ReportBug.tsx";
 export { FindBar } from "../../desktop/src/renderer/src/regions/FindBar.tsx";
+export { Tour } from "../../desktop/src/renderer/src/regions/Tour.tsx";
+export { TOUR } from "../../desktop/src/renderer/src/layout/tour.ts";
+export { useTips } from "../../desktop/src/renderer/src/layout/use-tips.ts";

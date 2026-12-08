@@ -27,7 +27,8 @@ function visible(selector: string, cut = false): Rect | null {
   const all = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
   for (const el of document.querySelectorAll(selector)) {
     if (!el.checkVisibility({ checkVisibilityCSS: true })) continue;
-    const frame = el.closest(".map, .right-sidebar");
+    // The map, the Mac's right panel, or the web map's.
+    const frame = el.closest(".map, .right-sidebar, .web-chat");
     const r = rectOf(el);
     const within = frame ? rectOf(frame) : all;
     const shown = cut ? partInSight(r, within) : inSight(r, within) ? r : null;
