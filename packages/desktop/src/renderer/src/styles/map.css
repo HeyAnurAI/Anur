@@ -792,19 +792,22 @@
   position: relative;
   z-index: var(--z-raised);
   float: right;
-  height: 1.5em;
+  /* One line of the card's text (12.5px at 1.5), a pixel down as the text's own edge is. */
+  height: 18.75px;
+  margin-top: 1px;
   margin-left: 6px;
   padding-left: 6px;
   /* Over the text once it scrolls under it. */
   background: var(--sheet);
-  line-height: 1.5em;
+  line-height: 18.75px;
 }
 .map-peek-small .map-peek-edit:hover {
   background: none;
 }
 /* The text's own editor can't run beside a float, so its first line leaves the room itself. */
 .map-peek-small:not(:has(.map-peek-run)) > .map-peek-new:has(~ .map-peek-edit) {
-  margin-bottom: -1.5em;
+  /* Its height and its pixel down, taken back: it takes no room of its own. */
+  margin-bottom: -19.75px;
 }
 .map-peek-small:not(:has(.map-peek-run)) .map-peek-edit .cm-content::before {
   float: right;

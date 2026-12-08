@@ -208,6 +208,20 @@ describe("live preview", () => {
     expect(gaps(doc.indexOf("Para two") - 1)).toEqual([4, 10]);
   });
 
+  it("keeps an empty text's one line at full height, so its placeholder sits level", () => {
+    // Not focused, as a card's text is when it opens: no line counts as under the cursor.
+    const gaps = (doc: string) => {
+      let n = 0;
+      buildLivePreview(stateOf(doc), false).between(0, doc.length, (_from, _to, deco) => {
+        if ((deco.spec as { class?: unknown }).class === "cm-lp-gap") n++;
+      });
+      return n;
+    };
+    expect(gaps("")).toBe(0);
+    // A blank line with text around it is still a gap.
+    expect(gaps("a\n\nb")).toBe(1);
+  });
+
   it("draws a mermaid block as its diagram, and its source over a live diagram with the cursor in it", () => {
     const doc = "Intro.\n\n```mermaid\ngraph TD\n  A --> B\n```\n\nend";
     expect(widgetOf(doc, MermaidWidget)?.source).toBe("graph TD\n  A --> B");
