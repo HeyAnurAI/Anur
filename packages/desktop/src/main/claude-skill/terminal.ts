@@ -79,9 +79,10 @@ export type TerminalDeps = {
   open: (webContentsId: number, rel: string, section: string | null, view?: "map") => boolean;
   /**
    * Show a Markdown file outside the front window's folder, or reached through a
-   * link into it, as Finder's Open With does; false when nothing can, as with Anur closed.
+   * link into it, as Finder's Open With does: null once shown, else why not.
+   * Absent with Anur closed.
    */
-  openFile?: (file: string, section: string | null) => boolean;
+  openFile?: (file: string, section: string | null) => Promise<string | null>;
   /** The front window's folder and the doc it shows; null when no window is open. */
   shown?: () => { folder: string; doc: string | null } | null;
   /** A section named by heading, as its heading path; null when there's none. */
@@ -257,10 +258,16 @@ export function terminalHandler(d: TerminalDeps) {
       const given = str(args.doc);
       const at = str(args.section);
       const file = given ? await fileOutside(front, given, str(args._cwd)) : null;
-      if (file)
-        return d.openFile?.(file, at)
-          ? { text: `Opened ${file} in Anur${at ? `, at "${at}"` : ""}.` }
-          : { error: "Anur is closed, so it can't show the doc. Ask the person to open Anur." };
+      if (file) {
+        if (!d.openFile)
+          return {
+            error: "Anur is closed, so it can't show the doc. Ask the person to open Anur.",
+          };
+        const why = await d.openFile(file, at);
+        return why
+          ? { error: `Anur couldn't open ${file}: ${why}` }
+          : { text: `Opened ${file} in Anur${at ? `, at "${at}"` : ""}.` };
+      }
     }
     if (!front)
       return { error: "Anur has no folder open. Ask the person to open one, then try again." };

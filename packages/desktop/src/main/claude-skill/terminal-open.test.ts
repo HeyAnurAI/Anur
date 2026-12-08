@@ -9,7 +9,7 @@ import { terminalHandler, type TerminalDeps } from "./terminal.ts";
  * docs the folder's list doesn't hold (2026-12-08: a vault reached through a
  * symlink couldn't be opened).
  */
-function setup(over: Partial<TerminalDeps> = {}) {
+function setup(over: Partial<TerminalDeps> = {}, { closed = false } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), "anur-term-open-"));
   writeFileSync(path.join(folder, "plan.md"), "# Plan\n\n## Risks\n");
   const vault = mkdtempSync(path.join(tmpdir(), "anur-term-vault-"));
@@ -26,11 +26,12 @@ function setup(over: Partial<TerminalDeps> = {}) {
     },
     openFile: (file: string, section: string | null) => {
       files.push({ file, section });
-      return true;
+      return Promise.resolve(null);
     },
     ...over,
-  } as unknown as TerminalDeps;
-  return { call: terminalHandler(deps), folder, vault, opened, files };
+  } as Record<string, unknown>;
+  if (closed) delete deps.openFile;
+  return { call: terminalHandler(deps as unknown as TerminalDeps), folder, vault, opened, files };
 }
 
 describe("anur_open", () => {
@@ -70,8 +71,17 @@ describe("anur_open", () => {
     expect(files).toEqual([]);
   });
 
+  it("says why when Anur can't open the file's folder", async () => {
+    const held = "Another Anur on this Mac has it open.";
+    const { call, vault } = setup({ openFile: () => Promise.resolve(held) });
+    const file = path.join(vault, "fundraising", "Checklist.md");
+    expect(await call("anur_open", { doc: file })).toEqual({
+      error: `Anur couldn't open ${file}: ${held}`,
+    });
+  });
+
   it("says Anur is closed when nothing can show the file", async () => {
-    const { call, vault } = setup({ openFile: () => false });
+    const { call, vault } = setup({}, { closed: true });
     const r = await call("anur_open", { doc: path.join(vault, "fundraising", "Checklist.md") });
     expect("error" in r && r.error).toMatch(/Anur is closed/);
   });
