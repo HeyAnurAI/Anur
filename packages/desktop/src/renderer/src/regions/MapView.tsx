@@ -81,9 +81,8 @@ import { useMapViewSet } from "../layout/map-view-state.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import {
-  finishCommand,
-  pillStays,
-  takeCommand,
+  cutCommand,
+  dropUnfinished,
   commandsFor,
   typingCommand,
   commandWord,
@@ -1006,8 +1005,10 @@ export function MapView({
   /** ⌘S or ⌘A pressed while naming: the picker to open once the name has landed. */
   const nextPick = useRef<{ kind: "status" | "owner"; until: number } | null>(null);
   const [freshIndex, setFreshIndex] = useState<number | null>(null);
-  /** A command typed in the name being edited: it shows as a pill, and the name's Enter runs it. */
+  /** A command typed in full in the line being edited: it stays as typed, tinted, and the line's Enter runs it. */
   const [runNamed, setRunNamed] = useState<NameCommand | null>(null);
+  /** That line as it stands, while it holds a command: for its tint and the line under the box. */
+  const [typedNow, setTypedNow] = useState("");
   /** `/` or the start of a command is at the caret in that name: the commands a list under the box offers. */
   const [runOffer, setRunOffer] = useState<readonly NameCommand[]>(NO_COMMANDS);
   /** The one of them Enter or Tab picks; the arrows move it. */
@@ -1015,12 +1016,10 @@ export function MapView({
   /** Escape closed that list: it stays closed until the slash word is gone. */
   const runOfferOff = useRef(false);
   const nameBox = useRef<HTMLInputElement>(null);
-  /** The name as it stood before the last edit, so the pill knows if its command was still in it. */
-  const nameBefore = useRef("");
-  /** Bumped when a command leaves the name for the pill, so the pill shows even if the command was already set. */
-  const [, setPillDrawn] = useState(0);
-  /** What to run on a box once its new name is in the doc. */
-  const runAfter = useRef<{ at: number; run: NameCommand; until: number } | null>(null);
+  /** What to run on a box once its new name is in the doc, with the note typed after the command. */
+  const runAfter = useRef<{ at: number; run: NameCommand; note: string; until: number } | null>(
+    null,
+  );
   /** `/` on a picked box: its commands, what's typed after the slash, and the one picked. */
   const [boxMenu, setBoxMenu] = useState<{
     index: number;
@@ -1029,7 +1028,7 @@ export function MapView({
     /** On a faint option: only Deeper, which explores it in its own chat. */
     option?: string;
   } | null>(null);
-  /** A command's note being written (31.20): ⇥ on it in the `/` list, or a space after its name. */
+  /** A command's note on the title (31.20), whose line is the file's name: ⇥ on it in the `/` list. A section's is typed in its line. */
   const [noting, setNoting] = useState<{ index: number; run: NameCommand; text: string } | null>(
     null,
   );
@@ -2863,9 +2862,13 @@ export function MapView({
         ? typingCommand(el.value, el.selectionStart ?? el.value.length)
         : null;
     if (!typing) runOfferOff.current = false;
-    const offers = typing && !runOfferOff.current ? typing.offers : NO_COMMANDS;
+    // What this kind of box takes, in the order every list has them.
+    const offers =
+      typing && !runOfferOff.current
+        ? runsFor("", { index }).filter((r) => typing.offers.includes(r))
+        : NO_COMMANDS;
     if (offers.length === 0) setRunPick(0);
-    setRunOffer(offers);
+    setRunOffer(offers.length ? offers : NO_COMMANDS);
   };
   const closeOffer = () => {
     setRunOffer(NO_COMMANDS);
@@ -2873,18 +2876,55 @@ export function MapView({
   };
   /** The one the list has picked now. */
   const offered = runOffer[Math.min(runPick, runOffer.length - 1)];
-  /** A command picked in that list: what was typed of it becomes the pill. */
-  const pickRun = (run: NameCommand | undefined) => {
+  /**
+   * A command picked in that list: its word is finished where it was being typed, and
+   * stays there. `go` runs it at once (Enter, a click); else the typing goes on after it.
+   */
+  const pickRun = (run: NameCommand | undefined, go: boolean) => {
     const el = nameBox.current;
     if (!el || !run) return;
     const at = typingCommand(el.value, el.selectionStart ?? el.value.length);
     if (!at) return;
-    const rest = finishCommand(el.value, at, run);
-    // On a line just made, the command alone is shown as typed, not as a pill (31.5).
-    el.value = rest === "" && freshIndex === renaming ? commandWord(run) : rest;
-    nameBefore.current = el.value;
+    const head = el.value.slice(0, at.from) + commandWord(run);
+    const rest = el.value.slice(at.to).trimStart();
+    el.value = go && !rest ? head : `${head} ${rest}`;
+    const caret = head.length + (go ? 0 : 1);
+    el.setSelectionRange(caret, caret);
     setRunNamed(run);
+    setTypedNow(el.value);
     closeOffer();
+    if (go) el.blur();
+  };
+  /** A command's note, asked for on a picked box: its line opens, name then command, to type on after. */
+  const openNote = (index: number, run: NameCommand) => {
+    const line = `${tree.sections[index]?.path.at(-1) ?? ""} ${commandWord(run)} `;
+    typedFirst.current = line;
+    setRunNamed(run);
+    setTypedNow(line);
+    setRenaming(index);
+  };
+  // The line's tint goes with the naming.
+  useEffect(() => {
+    if (renaming === null) setTypedNow("");
+  }, [renaming]);
+  /** What Enter will run from the line being typed, and on what: said under the box. */
+  const lineSays = (b: Box) => {
+    const cut = cutCommand(typedNow);
+    if (!cut.run) return null;
+    const above = !cut.before && !cut.after && freshIndex === b.index;
+    return {
+      run: cut.run,
+      on: above
+        ? (tree.sections[tree.sections[b.index]?.parent ?? 0]?.path.at(-1) ?? "")
+        : cut.before || cut.after || b.heading,
+      more: above
+        ? " · or type a name for a new box"
+        : !cut.before
+          ? ""
+          : cut.after
+            ? ", with your note"
+            : " · or type a note first",
+    };
   };
   /** Execute or Fact-check on a section's box, as its chat's own does. */
   const runOn = (
@@ -2933,12 +2973,6 @@ export function MapView({
       );
     }, 0);
   };
-  /** A line just made whose text is only a command (31.5): shown as typed, run on the box above. */
-  const onlyCommand = (index: number, typed: string): NameCommand | null => {
-    if (freshIndex !== index) return null;
-    const took = takeCommand(typed.trim());
-    return took.run && took.name === "" ? took.run : null;
-  };
   /** A command typed alone on a line just made (31.5): it runs on the box above, and the line goes. */
   const runFromLine = (index: number, run: NameCommand) => {
     const parent = tree.sections[tree.sections[index]?.parent ?? 0];
@@ -2955,7 +2989,7 @@ export function MapView({
     const run = runAfter.current;
     if (!run) return;
     runAfter.current = null;
-    if (Date.now() < run.until) runOn(tree.sections[run.at], run.run);
+    if (Date.now() < run.until) runOn(tree.sections[run.at], run.run, run.note);
   }, [tree]);
 
   // The list `/` opened, or a command's note, goes when another box is picked.
@@ -3044,7 +3078,7 @@ export function MapView({
         setBoxMenu({ ...boxMenu, pick: (at + step + runs.length) % Math.max(runs.length, 1) });
         return;
       }
-      // Tab or →, or a space once one command is left: its note, before it runs (31.20). Not on an option.
+      // Tab or →, or a space once one command is left: its note, typed on in the box's line before it runs (31.20). Not on an option.
       if (
         !boxMenu.option &&
         runs[at] &&
@@ -3054,7 +3088,8 @@ export function MapView({
       ) {
         e.preventDefault();
         setBoxMenu(null);
-        setNoting({ index: boxMenu.index, run: runs[at], text: "" });
+        if (boxMenu.index === 0) setNoting({ index: 0, run: runs[at], text: "" });
+        else openNote(boxMenu.index, runs[at]);
         return;
       }
       if (e.key === "Enter" || e.key === "Tab") {
@@ -4079,259 +4114,256 @@ export function MapView({
                   ) : null}
                 </MapPopover>
               ) : null}
-              {/* A new line holding only a command: where Return runs it (31.5). */}
-              {renaming === b.index &&
-              runNamed &&
-              onlyCommand(b.index, nameBox.current?.value ?? "") ? (
-                <span className="map-ask-hint" aria-hidden="true">
-                  <kbd>↵</kbd> {COMMAND[runNamed].name} on “
-                  {tree.sections[tree.sections[b.index]?.parent ?? 0]?.path.at(-1) ?? ""}”
-                </span>
-              ) : null}
+              {/* What Return will run from the line being typed, and on what: the box itself,
+                  or the box above a new line holding only a command (31.5). */}
+              {renaming === b.index && lineSays(b)
+                ? ((says) => (
+                    <span className="map-ask-hint" aria-hidden="true">
+                      <kbd>↵</kbd> {COMMAND[says.run].name} on “{says.on}”{says.more}
+                    </span>
+                  ))(lineSays(b) ?? { run: "plan" as const, on: "", more: "" })
+                : null}
               <div className="map-box-head">
                 {renaming === b.index ? (
-                  <input
-                    autoComplete="off"
-                    ref={nameBox}
-                    className="map-rename"
-                    aria-label="Section name"
-                    defaultValue={typedFirst.current ?? b.heading}
-                    autoFocus
-                    onFocus={(e) => {
-                      // Opened by typing: the caret after that key. Otherwise the whole name, to replace.
-                      if (typedFirst.current === null) e.currentTarget.select();
-                      else {
-                        const end = e.currentTarget.value.length;
-                        e.currentTarget.setSelectionRange(end, end);
-                        // Opened by typing “/”: its commands list once the name has settled (31.5);
-                        // set during focus itself, the re-render takes the focus away.
-                        const el = e.currentTarget;
-                        requestAnimationFrame(() => {
-                          if (document.activeElement === el) offerRun(el, b.index);
-                        });
-                      }
-                    }}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                    }}
-                    onInput={(e) => {
-                      // A command typed in full becomes the pill beside the name.
-                      if (!canRunNamed || b.index === 0) return;
-                      const before = nameBefore.current;
-                      const took = takeCommand(e.currentTarget.value);
-                      if (!took.run) {
-                        nameBefore.current = e.currentTarget.value;
-                        if (!pillStays(before)) setRunNamed(null);
+                  // The line as typed, with its command tinted where it sits: nothing typed moves.
+                  <span className={`map-rename-line${runNamed && typedNow ? " has-run" : ""}`}>
+                    {runNamed && typedNow
+                      ? ((cut) => (
+                          <span className="map-rename-tint" aria-hidden="true">
+                            {typedNow.slice(0, cut.from)}
+                            <span className="run">{typedNow.slice(cut.from, cut.to)}</span>
+                            <span className={cut.before ? "note" : ""}>
+                              {typedNow.slice(cut.to)}
+                            </span>
+                          </span>
+                        ))(cutCommand(typedNow))
+                      : null}
+                    <input
+                      autoComplete="off"
+                      ref={nameBox}
+                      className="map-rename"
+                      aria-label="Section name"
+                      defaultValue={typedFirst.current ?? b.heading}
+                      autoFocus
+                      onFocus={(e) => {
+                        // Opened by typing: the caret after that key. Otherwise the whole name, to replace.
+                        if (typedFirst.current === null) e.currentTarget.select();
+                        else {
+                          const end = e.currentTarget.value.length;
+                          e.currentTarget.setSelectionRange(end, end);
+                          // Opened by typing “/”: its commands list once the name has settled (31.5);
+                          // set during focus itself, the re-render takes the focus away.
+                          const el = e.currentTarget;
+                          requestAnimationFrame(() => {
+                            if (document.activeElement === el) offerRun(el, b.index);
+                          });
+                        }
+                      }}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                      }}
+                      onInput={(e) => {
+                        // A command typed in full stays where it is typed, tinted: nothing moves.
+                        if (!canRunNamed || b.index === 0) return;
+                        const cut = cutCommand(e.currentTarget.value);
+                        if (!cut.run) {
+                          if (runNamed) setRunNamed(null);
+                          if (typedNow) setTypedNow("");
+                          offerRun(e.currentTarget, b.index);
+                          return;
+                        }
+                        setRunNamed(cut.run);
+                        setTypedNow(e.currentTarget.value);
+                        closeOffer();
+                      }}
+                      // The caret moved into or out of a slash word.
+                      onKeyUp={(e) => {
+                        if (
+                          e.key === "ArrowLeft" ||
+                          e.key === "ArrowRight" ||
+                          /^(Home|End)$/.test(e.key)
+                        )
+                          offerRun(e.currentTarget, b.index);
+                      }}
+                      onClick={(e) => {
                         offerRun(e.currentTarget, b.index);
-                        return;
-                      }
-                      // A line just made holding only the command keeps it as typed, caret at its end (31.5).
-                      if (!onlyCommand(b.index, e.currentTarget.value))
-                        e.currentTarget.value = took.name;
-                      nameBefore.current = e.currentTarget.value;
-                      setRunNamed(took.run);
-                      setPillDrawn((n) => n + 1);
-                      closeOffer();
-                    }}
-                    // The caret moved into or out of a slash word.
-                    onKeyUp={(e) => {
-                      if (
-                        e.key === "ArrowLeft" ||
-                        e.key === "ArrowRight" ||
-                        /^(Home|End)$/.test(e.key)
-                      )
-                        offerRun(e.currentTarget, b.index);
-                    }}
-                    onClick={(e) => {
-                      offerRun(e.currentTarget, b.index);
-                    }}
-                    onKeyDown={(e) => {
-                      e.stopPropagation();
-                      // The list is open: the arrows move through it, Enter or Tab picks, Escape closes the list alone.
-                      const open = runOffer.length > 0;
-                      if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-                        e.preventDefault();
-                        const n = runOffer.length;
-                        setRunPick(
-                          (i) => (Math.min(i, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n,
-                        );
-                        return;
-                      }
-                      if (open && (e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
-                        e.preventDefault();
-                        pickRun(offered);
-                        return;
-                      }
-                      if (open && e.key === "Escape") {
-                        e.preventDefault();
-                        runOfferOff.current = true;
-                        closeOffer();
-                        return;
-                      }
-                      // Backspace at the name's end takes the pill back off.
-                      const el = e.currentTarget;
-                      if (
-                        runNamed &&
-                        e.key === "Backspace" &&
-                        el.selectionStart === el.value.length &&
-                        el.selectionEnd === el.value.length
-                      ) {
-                        e.preventDefault();
-                        setRunNamed(null);
-                        return;
-                      }
-                      // ⌘S or ⌘A keeps the name and opens the Status or Owner list.
-                      const pickKey = e.key.toLowerCase();
-                      if (
-                        (e.metaKey || e.ctrlKey) &&
-                        (pickKey === "s" || pickKey === "a") &&
-                        !e.shiftKey &&
-                        !e.altKey &&
-                        marks !== null &&
-                        b.index !== 0
-                      ) {
-                        e.preventDefault();
-                        nextPick.current = {
-                          kind: pickKey === "s" ? "status" : "owner",
-                          until: Date.now() + 3000,
-                        };
-                        e.currentTarget.blur();
-                        return;
-                      }
-                      // Enter keeps the name and nothing more; Tab keeps it and goes on to a child.
-                      // With the pill on, either names it and runs it, adding nothing.
-                      if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
-                        e.preventDefault();
-                        if (e.key === "Tab" && !runNamed)
-                          nextAdd.current = { key: "Tab", at: b.index, wait: false };
-                        e.currentTarget.blur();
-                        return;
-                      }
-                      // ⌘Z in a name not changed yet undoes on the map (a box just added
-                      // goes, and ⇧⌘Z brings it back); once typed in, it undoes the typing.
-                      const untouched =
-                        (e.metaKey || e.ctrlKey) &&
-                        e.key.toLowerCase() === "z" &&
-                        !e.shiftKey &&
-                        e.currentTarget.value === b.heading;
-                      if (untouched) {
-                        e.preventDefault();
-                        cancelRename.current = true;
+                      }}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        // The list is open: the arrows move through it, Enter or Tab picks, Escape closes the list alone.
+                        const open = runOffer.length > 0;
+                        if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                          e.preventDefault();
+                          const n = runOffer.length;
+                          setRunPick(
+                            (i) => (Math.min(i, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n,
+                          );
+                          return;
+                        }
+                        // Enter runs the one picked at once; Tab, or a space once one is left,
+                        // finishes its word and the typing goes on, as in the `/` list on a picked box.
+                        if (
+                          open &&
+                          !e.shiftKey &&
+                          (e.key === "Enter" ||
+                            e.key === "Tab" ||
+                            (e.key === " " && runOffer.length === 1))
+                        ) {
+                          e.preventDefault();
+                          pickRun(offered, e.key === "Enter");
+                          return;
+                        }
+                        if (open && e.key === "Escape") {
+                          e.preventDefault();
+                          runOfferOff.current = true;
+                          closeOffer();
+                          return;
+                        }
+                        // ⌘S or ⌘A keeps the name and opens the Status or Owner list.
+                        const pickKey = e.key.toLowerCase();
+                        if (
+                          (e.metaKey || e.ctrlKey) &&
+                          (pickKey === "s" || pickKey === "a") &&
+                          !e.shiftKey &&
+                          !e.altKey &&
+                          marks !== null &&
+                          b.index !== 0
+                        ) {
+                          e.preventDefault();
+                          nextPick.current = {
+                            kind: pickKey === "s" ? "status" : "owner",
+                            until: Date.now() + 3000,
+                          };
+                          e.currentTarget.blur();
+                          return;
+                        }
+                        // Enter keeps the name and nothing more; Tab keeps it and goes on to a child.
+                        // With a command in the line, either names it and runs it, adding nothing.
+                        if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
+                          e.preventDefault();
+                          if (e.key === "Tab" && !runNamed)
+                            nextAdd.current = { key: "Tab", at: b.index, wait: false };
+                          e.currentTarget.blur();
+                          return;
+                        }
+                        // ⌘Z in a name not changed yet undoes on the map (a box just added
+                        // goes, and ⇧⌘Z brings it back); once typed in, it undoes the typing.
+                        const untouched =
+                          (e.metaKey || e.ctrlKey) &&
+                          e.key.toLowerCase() === "z" &&
+                          !e.shiftKey &&
+                          e.currentTarget.value === b.heading;
+                        if (untouched) {
+                          e.preventDefault();
+                          cancelRename.current = true;
+                          setRenaming(null);
+                          setFreshIndex(null);
+                          setRunNamed(null);
+                          closeOffer();
+                          host.current?.focus();
+                          undo();
+                          return;
+                        }
+                        // Opened by typing, the field's own undo stops short of the key that
+                        // opened it; ⌘Z there takes that key back too, leaving the name as it was
+                        // (a box that key made goes, as in a name not changed yet).
+                        const backToKey =
+                          (e.metaKey || e.ctrlKey) &&
+                          e.key.toLowerCase() === "z" &&
+                          !e.shiftKey &&
+                          typedFirst.current !== null &&
+                          e.currentTarget.value === typedFirst.current;
+                        if (backToKey) {
+                          e.preventDefault();
+                          const fresh = freshIndex === b.index;
+                          cancelRename.current = true;
+                          setRenaming(null);
+                          setFreshIndex(null);
+                          setRunNamed(null);
+                          closeOffer();
+                          host.current?.focus();
+                          if (fresh) undo();
+                          return;
+                        }
+                        if (e.key === "Escape") {
+                          const fresh = freshIndex === b.index;
+                          cancelRename.current = true;
+                          setRenaming(null);
+                          setFreshIndex(null);
+                          setRunNamed(null);
+                          closeOffer();
+                          // A section a key just made, left as it was: taken back out.
+                          if (fresh) noteAction("Delete");
+                          if (fresh && onDelete(b.index) === "deleted") {
+                            onSelect(tree.sections[b.index]?.parent ?? 0);
+                          }
+                          host.current?.focus();
+                        }
+                      }}
+                      onBlur={(e) => {
+                        if (cancelRename.current) {
+                          cancelRename.current = false;
+                          return;
+                        }
+                        // The line as typed: the words before its command are the name and the words
+                        // after it a note; with none before, the words after are the name. A slash
+                        // word left unfinished is neither.
+                        const cut =
+                          canRunNamed && b.index !== 0
+                            ? cutCommand(e.currentTarget.value)
+                            : { before: e.currentTarget.value.trim(), after: "", run: null };
+                        const typedName = cut.run
+                          ? cut.before || cut.after
+                          : canRunNamed && b.index !== 0
+                            ? dropUnfinished(cut.before)
+                            : cut.before;
+                        const note = cut.run && cut.before ? cut.after : "";
+                        // A line just made, holding only a command: it runs on the box above (31.5).
+                        const lineRun = typedName === "" && freshIndex === b.index ? cut.run : null;
+                        // On a box that has a name, a command alone runs on it as it is named.
+                        const name = typedName || (cut.run ? b.heading : "");
+                        if (lineRun) {
+                          const only = lineRun;
+                          setRenaming(null);
+                          setFreshIndex(null);
+                          setRunNamed(null);
+                          closeOffer();
+                          runFromLine(b.index, only);
+                          host.current?.focus();
+                          return;
+                        }
+                        const run = name !== "" ? cut.run : null;
                         setRenaming(null);
                         setFreshIndex(null);
                         setRunNamed(null);
                         closeOffer();
-                        host.current?.focus();
-                        undo();
-                        return;
-                      }
-                      // Opened by typing, the field's own undo stops short of the key that
-                      // opened it; ⌘Z there takes that key back too, leaving the name as it was
-                      // (a box that key made goes, as in a name not changed yet).
-                      const backToKey =
-                        (e.metaKey || e.ctrlKey) &&
-                        e.key.toLowerCase() === "z" &&
-                        !e.shiftKey &&
-                        typedFirst.current !== null &&
-                        e.currentTarget.value === typedFirst.current;
-                      if (backToKey) {
-                        e.preventDefault();
-                        const fresh = freshIndex === b.index;
-                        cancelRename.current = true;
-                        setRenaming(null);
-                        setFreshIndex(null);
-                        setRunNamed(null);
-                        closeOffer();
-                        host.current?.focus();
-                        if (fresh) undo();
-                        return;
-                      }
-                      if (e.key === "Escape") {
-                        const fresh = freshIndex === b.index;
-                        cancelRename.current = true;
-                        setRenaming(null);
-                        setFreshIndex(null);
-                        setRunNamed(null);
-                        closeOffer();
-                        // A section a key just made, left as it was: taken back out.
-                        if (fresh) noteAction("Delete");
-                        if (fresh && onDelete(b.index) === "deleted") {
-                          onSelect(tree.sections[b.index]?.parent ?? 0);
+                        runOfferOff.current = false;
+                        const next = nextAdd.current;
+                        if (name && name !== b.heading) {
+                          noteAction("Rename");
+                          // `/execute` on a line just made names a task: it gets ◌ with its name, one ⌘Z.
+                          const id = b.id;
+                          if (run === "build" && freshIndex === b.index && !id.startsWith("new:"))
+                            asOneStep(page(), () => {
+                              onRename(b.index, name);
+                              setMark(id, { status: "pending" });
+                            });
+                          else onRename(b.index, name);
+                          // The next one goes in once the new name is in the doc.
+                          if (next) next.wait = true;
+                          // So does what its pill runs.
+                          if (run)
+                            runAfter.current = { at: b.index, run, note, until: Date.now() + 2000 };
+                        } else if (run) {
+                          runOn(tree.sections[b.index], run, note);
+                        } else if (next) {
+                          nextAdd.current = null;
+                          addFrom(next.key, next.at);
                         }
                         host.current?.focus();
-                      }
-                    }}
-                    onBlur={(e) => {
-                      if (cancelRename.current) {
-                        cancelRename.current = false;
-                        return;
-                      }
-                      const name = e.currentTarget.value.trim();
-                      // A line just made, holding only a command: it runs on the box above (31.5).
-                      const lineRun =
-                        onlyCommand(b.index, name) ??
-                        (name === "" && freshIndex === b.index ? runNamed : null);
-                      if (lineRun) {
-                        const only = lineRun;
-                        setRenaming(null);
-                        setFreshIndex(null);
-                        setRunNamed(null);
-                        closeOffer();
-                        runFromLine(b.index, only);
-                        host.current?.focus();
-                        return;
-                      }
-                      const run = name !== "" ? runNamed : null;
-                      setRenaming(null);
-                      setFreshIndex(null);
-                      setRunNamed(null);
-                      closeOffer();
-                      runOfferOff.current = false;
-                      const next = nextAdd.current;
-                      if (name && name !== b.heading) {
-                        noteAction("Rename");
-                        // `/execute` on a line just made names a task: it gets ◌ with its name, one ⌘Z.
-                        const id = b.id;
-                        if (run === "build" && freshIndex === b.index && !id.startsWith("new:"))
-                          asOneStep(page(), () => {
-                            onRename(b.index, name);
-                            setMark(id, { status: "pending" });
-                          });
-                        else onRename(b.index, name);
-                        // The next one goes in once the new name is in the doc.
-                        if (next) next.wait = true;
-                        // So does what its pill runs.
-                        if (run) runAfter.current = { at: b.index, run, until: Date.now() + 2000 };
-                      } else if (run) {
-                        runOn(tree.sections[b.index], run);
-                      } else if (next) {
-                        nextAdd.current = null;
-                        addFrom(next.key, next.at);
-                      }
-                      host.current?.focus();
-                    }}
-                  />
-                ) : null}
-                {renaming === b.index &&
-                runNamed &&
-                !onlyCommand(b.index, nameBox.current?.value ?? "") ? (
-                  <button
-                    type="button"
-                    className="map-run-pill"
-                    tabIndex={-1}
-                    title="Remove"
-                    onPointerDown={(e) => {
-                      // The name keeps the caret.
-                      e.preventDefault();
-                      e.stopPropagation();
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setRunNamed(null);
-                    }}
-                  >
-                    {COMMAND[runNamed].name}
-                  </button>
+                      }}
+                    />
+                  </span>
                 ) : null}
                 {boxMenu?.index === b.index &&
                 !boxMenu.option &&
@@ -4453,11 +4485,19 @@ export function MapView({
                         }}
                         onClick={(e) => {
                           e.stopPropagation();
-                          pickRun(run);
+                          pickRun(run, true);
                         }}
                       >
                         <span>{COMMAND[run].name}</span>
-                        <span className="map-run-offer-detail">{COMMAND[run].tip}</span>
+                        {/* The highlighted one only: Tab finishes its word, to type a name or a note on after it. */}
+                        {run === offered ? (
+                          <span className="map-run-offer-key">tab to keep typing</span>
+                        ) : null}
+                        <span className="map-run-offer-detail">
+                          {run === "build" && freshIndex !== b.index
+                            ? executeSays(b)
+                            : COMMAND[run].tip}
+                        </span>
                       </button>
                     ))}
                   </MapPopover>

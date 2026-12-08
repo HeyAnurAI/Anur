@@ -1,8 +1,9 @@
 /**
  * A command typed in a box's name on the map, `/execute`, `/check` (or `/fact-check`)
  * or `/deeper` (smart map 31.5): it
- * leaves the name and shows as a pill in the box, so Enter names the box and
- * runs it. From the slash on, a list under the box offers what it could be.
+ * stays in the box's line as typed, tinted, and Enter names the box and runs it.
+ * From the slash on, a list under the box offers what it could be. Words before
+ * the command are the name; words after it are a note for the run.
  */
 export type NameCommand = "build" | "check" | "deeper" | "plan";
 
@@ -29,6 +30,38 @@ export function takeCommand(typed: string): { name: string; run: NameCommand | n
     };
   }
   return { name: typed, run: null };
+}
+
+/**
+ * A box's line with a command typed in full, cut at the command: the words before it
+ * are the box's name, the words after it a note for the run (name, action, note). The
+ * line stays as typed; `from` and `to` are where the command sits in it. A box with
+ * no words before the command has no name yet: MapView gives it the words after.
+ */
+export function cutCommand(typed: string): {
+  before: string;
+  after: string;
+  run: NameCommand | null;
+  from: number;
+  to: number;
+} {
+  for (const { word, run } of WORDS) {
+    const at = new RegExp(`(^|\\s)${word}(\\s|$)`, "i").exec(typed);
+    if (!at) continue;
+    const from = at.index + (at[1]?.length ?? 0);
+    const to = from + word.length;
+    return { before: typed.slice(0, from).trim(), after: typed.slice(to).trim(), run, from, to };
+  }
+  return { before: typed.trim(), after: "", run: null, from: -1, to: -1 };
+}
+
+/**
+ * A line kept with a slash word left unfinished at its end ("Pricing /", "Tiers /pl"):
+ * that word was the start of a command, not part of the name, so it goes.
+ */
+export function dropUnfinished(typed: string): string {
+  const at = typingCommand(typed, typed.length);
+  return (at ? typed.slice(0, at.from) : typed).trim();
 }
 
 /**

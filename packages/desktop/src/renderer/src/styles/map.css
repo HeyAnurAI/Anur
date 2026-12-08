@@ -331,17 +331,48 @@
   z-index: var(--z-map-moving);
 }
 
-/* A command typed in a box's name: a pill beside the name, run by the name's Enter. */
-.map-run-pill {
-  flex: none;
-  align-self: center;
-  padding: 0 8px;
-  border: none;
-  border-radius: 999px;
-  background: var(--accent-wash);
-  color: var(--accent);
-  font: 500 12px/1.6 var(--font-ui);
-  cursor: pointer;
+/* A box's line being typed: the field is as wide as the line, and the wrapper only
+   carries the tint over it. */
+.map-box .map-rename-line {
+  position: relative;
+  display: inline-flex;
+  flex: 1 0 auto;
+  min-width: 0;
+}
+
+/* A command typed in a box's line stays where it is typed. The line is drawn again
+   over the field, letter for letter, with the command tinted and a note after it
+   quieter; the field under it keeps the caret and shows no text of its own. */
+.map-box .map-rename-tint {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.map .map-box.textual .map-rename-tint {
+  font-weight: 500;
+}
+
+.map-rename-tint .run {
+  border-radius: 4px;
+  background: var(--blue-wash);
+  box-shadow: 0 0 0 2px var(--blue-wash);
+  color: var(--blue);
+}
+
+.map-rename-tint .note {
+  color: var(--slate);
+}
+
+.map-box .map-rename-line.has-run .map-rename {
+  color: transparent;
+  caret-color: var(--ink);
 }
 
 /* "/" typed in a box's name: the commands, under the box, the first one picked by Enter or Tab. */
