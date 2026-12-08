@@ -45,7 +45,8 @@ function shift(text: string, base: number, heads: readonly SectionNode[], by: nu
     const line = out.slice(from, to);
     const atx = /^(\s{0,3})(#{1,6})(?=\s|$)/.exec(line);
     const level = s.level + by;
-    const name = s.path.at(-1) ?? "";
+    // Its words as written, marks and all: a setext heading's first line.
+    const name = line.split("\n")[0]?.trim() || (s.path.at(-1) ?? "");
     const next = atx
       ? `${atx[1] ?? ""}${"#".repeat(level)}${line.slice(atx[0].length)}`
       : // A heading underlined with === or ---: written as # from here on.

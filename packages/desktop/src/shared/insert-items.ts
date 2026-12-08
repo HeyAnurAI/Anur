@@ -5,6 +5,7 @@
  */
 export const INSERT_ITEMS = [
   { id: "table", label: "Table", slash: "/table", detail: "3 × 3" },
+  { id: "drawing", label: "Drawing", slash: "/draw", detail: "Excalidraw" },
   { id: "h1", label: "Heading 1", slash: "/h1", accelerator: "CmdOrCtrl+Alt+1", keys: "⌘⌥1" },
   { id: "h2", label: "Heading 2", slash: "/h2", accelerator: "CmdOrCtrl+Alt+2", keys: "⌘⌥2" },
   { id: "h3", label: "Heading 3", slash: "/h3", accelerator: "CmdOrCtrl+Alt+3", keys: "⌘⌥3" },

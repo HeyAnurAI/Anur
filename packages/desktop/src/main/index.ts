@@ -27,8 +27,9 @@ import { readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { FORMAT_VERSION, PreviewPart, docsBefore } from "@anur/core";
-import { runsThreads, type AgentId } from "../shared/agents.ts";
+import { FORMAT_VERSION, PreviewPart, docsBefore, readAnurLink } from "@anur/core";
+import { AGENTS, runsThreads, type AgentId } from "../shared/agents.ts";
+import { TEMPLATE_FOLDER, TEMPLATES_MAX } from "../shared/templates.ts";
 import type { SessionOption } from "../agent/protocol.ts";
 import {
   BrowserWindow,
@@ -56,21 +57,44 @@ import {
 } from "../shared/ipc-contract.ts";
 import { AppSettingsStore, commitsAnur, setCommitsAnur } from "./app-settings.ts";
 import { startUsage, type Usage } from "./usage.ts";
+import { devVersion } from "./dev-version.ts";
 import { fetchOffloaded } from "./folder/offloaded.ts";
 import { keepAnurCopiesIn } from "../vault/anur-copy.ts";
 import { settleConflicts } from "./folder/conflicts.ts";
 import { FolderService, type OpenOutcome } from "./folder/folder-service.ts";
 import { readEmbeddedBase } from "./folder/bases.ts";
 import { emptyDrawing, findDrawing, sceneOf, withScene } from "./drawings/drawing-file.ts";
+import { textMenuItems } from "./text-menu.ts";
+import {
+  chatAt,
+  isInside,
+  keepTranscript,
+  listClaudeCode,
+  listKiro,
+  titleFrom,
+  transcript,
+  turnsOf,
+  type ChatAgent,
+} from "./past-chats/past-chats.ts";
+import { readExport, type ExportChat } from "./past-chats/claude-export.ts";
 import { listDocs } from "./folder/list-docs.ts";
 import { ClaudeSkill, claudeHome } from "./claude-skill/install.ts";
 import { terminalHandler, writeTerminalFile } from "./claude-skill/terminal.ts";
-import { findClaude, findKiro, loginPath } from "../agent/find-claude.ts";
+import { threadsTools } from "./claude-skill/threads-tools.ts";
+import {
+  findClaude,
+  findCopilot,
+  findGrok,
+  findKiro,
+  findOpencode,
+  loginPath,
+} from "../agent/find-claude.ts";
+import { copilotDir } from "../agent/copilot-hook.ts";
 import { SKILL_FILES } from "./claude-skill/skill-files.ts";
 import {
   baseAsMarkdown,
+  opensOutside,
   today,
-  withCreatedProperties,
   type CreatedProperties,
   type FeedPlugin,
 } from "@anur/core";
@@ -79,6 +103,7 @@ import { MapInk } from "./folder/map-ink.ts";
 import { MapMarks } from "./folder/map-marks.ts";
 import { Linear } from "./linear/linear.ts";
 import { fakeLinear, type LinearLike } from "./linear/linear-fake.ts";
+import { marksById, writeHeadingMarks } from "./folder/heading-marks.ts";
 import { MapLayouts } from "./folder/map-layout.ts";
 import { writeFileAtomic } from "../vault/anur-folder.ts";
 import { createDoc, searchFolder } from "./folder/search.ts";
@@ -141,7 +166,7 @@ import { LAUNCH_MS, slowCall, startupMark } from "./startup-marks.ts";
 import { SessionWatch, heartbeat, poolProbe, watchDns } from "./session-watch.ts";
 import { memoryLogger, swapNow, totalGb } from "./memory-now.ts";
 import { profileStartup } from "./startup-profile.ts";
-import { onGitHub, spacesIn } from "./folder/spaces.ts";
+import { onGitHub, spaceAbove, spacesIn } from "./folder/spaces.ts";
 import { makeStartFolder } from "./folder/new-folder.ts";
 import { guarded, trustedSenders, type Handler } from "./ipc.ts";
 import { buildMenu } from "./menu.ts";
@@ -157,21 +182,26 @@ import {
   download,
   restartQuietly,
   restartToUpdate,
-  setAuto,
   startUpdates,
   showForCheck,
   updateState,
 } from "./updater.ts";
+import { findLinked, linkTo } from "./folder/anur-links.ts";
 import { folderFor } from "./open-file.ts";
 import { anurHomeOf, docsIn } from "./folder/carry-doc.ts";
 import { offerMoveToApplications } from "./move-to-applications.ts";
 import { AgentHub, hookEntry, hostEntry } from "./threads/hub.ts";
 import { IndexProcess, indexEntry } from "./index-process/client.ts";
+import { MeaningProcess, meaningEntry } from "./meaning/client.ts";
 import type { FolderRead } from "./index-process/protocol.ts";
 import { loadRead, saveRead } from "./system-saved.ts";
 import { TaskHooks } from "./claude-plugin/task-hooks.ts";
+import { CopilotInstall } from "./agents/copilot-install.ts";
+import { OpencodeInstall } from "./agents/opencode-install.ts";
+import { GrokInstall } from "./agents/grok-install.ts";
+import type { Installs } from "./agents/installs.ts";
 import { KiroInstall } from "./agents/kiro-install.ts";
-import { agentRows } from "./agents/rows.ts";
+import { agentRowsKept } from "./agents/rows.ts";
 import { kiroDir } from "../agent/kiro-hook.ts";
 import { ReportWatch, listReports, readReport, writeReport } from "./task-reports.ts";
 import { codeRepos, looksLikeCode } from "./engineering-offer.ts";
@@ -190,7 +220,7 @@ import {
   type AgainstFound,
   type InScope,
 } from "@anur/system";
-import { AgentChoices } from "./threads/agent-choices.ts";
+import { AgentChoices, lone, replacesKnown } from "./threads/agent-choices.ts";
 import { AnurSocket } from "./threads/anur-socket.ts";
 import { Threads } from "./threads/threads.ts";
 
@@ -207,6 +237,8 @@ let linearOne: LinearLike | null = null;
 const linear = (): LinearLike =>
   (linearOne ??=
     isCheck && process.env.ANUR_LINEAR_FAKE ? fakeLinear() : Linear.in(app.getPath("userData")));
+/** A check run that asks, as a person's open does, before a folder inside a space opens. */
+const checkAsks = isCheck && process.env.ANUR_CHECK_ASK === "1";
 /** Windows reopen at launch as they were; checks opt in with ANUR_CHECK_RESTORE. */
 const restoresWindows = !isCheck || Boolean(process.env.ANUR_CHECK_RESTORE);
 const rendererUrl = () =>
@@ -346,6 +378,23 @@ const systemChanged = (changed: string) => {
   systemNotify(changed);
 };
 const indexProcess = new IndexProcess(indexEntry(here), systemChanged);
+/** Search by meaning: the model and its files ship beside the app, not in its bundle. */
+const meaningFiles = app.isPackaged
+  ? path.join(process.resourcesPath, "meaning")
+  : path.join(app.getAppPath(), "build", "meaning");
+/** The model, its runtime and this Mac's index: also read by `/anur` with Anur closed. */
+const meaningAt = {
+  model: path.join(meaningFiles, "model"),
+  onnx: app.isPackaged
+    ? path.join(meaningFiles, "node_modules", "onnxruntime-node")
+    : path.join(app.getAppPath(), "node_modules", "onnxruntime-node"),
+  store: path.join(app.getPath("userData"), "meaning"),
+};
+const meaning = new MeaningProcess(
+  meaningEntry(here),
+  { model: meaningAt.model, onnx: meaningAt.onnx },
+  meaningAt.store,
+);
 /** New task reports in a folder reach its windows (group 21). */
 const reportWatch = new ReportWatch((changed) => {
   for (const win of windows.values())
@@ -451,7 +500,13 @@ const hub = new AgentHub(
 );
 /** An agent's choices changed: keep them, and tell every window. */
 function rememberChoices(agent: AgentId, options: SessionOption[]) {
-  if (options.length === 0) return;
+  // None read, as from an agent not signed in yet: the next ask reads them again.
+  if (options.length === 0) {
+    probed.delete(agent);
+    return;
+  }
+  // A lone model from a session that opened early never replaces the list already known.
+  if (!replacesKnown(choices.get(agent), options)) return;
   void choices.set(agent, options);
   for (const win of windows.values()) send(win, "agent:options", { agent, options });
 }
@@ -459,6 +514,16 @@ function rememberChoices(agent: AgentId, options: SessionOption[]) {
 const anurSocket = new AnurSocket(mkdtempSync(path.join(tmpdir(), "anur-")));
 /** Copied images pasted into a message wait here until it is sent; removed on quit. */
 const pastedImages = mkdtempSync(path.join(tmpdir(), "anur-pasted-"));
+/** Past chats written out to attach; each is copied into the folder when sent. */
+const pastedChats = mkdtempSync(path.join(tmpdir(), "anur-chats-"));
+/** Where each agent keeps its chats on this Mac. */
+const chatHomes = (): Record<ChatAgent, string> => ({
+  "claude-code": claudeHome().claudeDir,
+  kiro: path.join(homedir(), ".kiro"),
+});
+const AGENT_NAME: Record<ChatAgent, string> = { "claude-code": "Claude Code", kiro: "Kiro" };
+/** The Claude export last opened, read once, so picking from it is quick. */
+let openExport: { zip: string; chats: ExportChat[] } | null = null;
 void anurSocket.start().catch((e: unknown) => {
   console.error("Anur's tool socket didn't start; threads run without Anur's tools:", e);
 });
@@ -466,6 +531,8 @@ void anurSocket.start().catch((e: unknown) => {
 let claudeSkill: ClaudeSkill | null = null;
 /** Anur in the person's Kiro: hook, skill and MCP server, while Kiro is switched on. */
 let kiroInstall: KiroInstall | null = null;
+/** Anur in each agent that runs threads, while it's switched on; set up once the app is ready. */
+let installs: Installs | null = null;
 /** The `anur` Claude Code plugin with the task hooks (group 21). */
 let taskHooks: TaskHooks | null = null;
 /** Whether the person turned down making Anur the opener for Markdown files. */
@@ -529,9 +596,72 @@ async function startClaudeSkill(): Promise<void> {
     node: process.execPath,
     cli: path.join(here, "system-cli.js"),
   });
-  const t = (webContentsId: number) => {
-    const folder = folders.current(webContentsId);
-    return folder ? threadsFor(folder) : null;
+  const kiro = kiroInstall;
+  installs = {
+    "claude-code": {
+      // Not installed yet: nothing to put Anur into; the next launch after it is installed does.
+      add: async () => {
+        if (!claudeSkill || !taskHooks || !(await claudeSkill.status()).claude) return;
+        if (!(await claudeSkill.state()).added) await claudeSkill.add();
+        if (!(await taskHooks.status()).added) await taskHooks.add();
+      },
+      remove: async () => {
+        await claudeSkill?.remove();
+        await taskHooks?.remove();
+      },
+      check: async () => {
+        await installs?.["claude-code"].add();
+        return [];
+      },
+    },
+    kiro: {
+      add: () => kiro.add(),
+      remove: () => kiro.remove(),
+      check: async () => {
+        const fixed = await kiro.check();
+        void kiro.refreshMcp();
+        return fixed;
+      },
+    },
+    copilot: new CopilotInstall({
+      dir: copilotDir(app.getPath("userData")),
+      node: process.execPath,
+      hook: hookEntry(here),
+      copilot: async () => findCopilot(await loginPath()),
+      mcp: {
+        type: "stdio",
+        command: process.execPath,
+        args: [path.join(here, "mcp-server.js")],
+        env: { ELECTRON_RUN_AS_NODE: "1", ANUR_TERMINAL: terminalFile },
+      },
+      skillFiles: SKILL_FILES,
+      release: isRelease,
+    }),
+    opencode: new OpencodeInstall({
+      opencode: async () => findOpencode(await loginPath()),
+      mcp: {
+        type: "stdio",
+        command: process.execPath,
+        args: [path.join(here, "mcp-server.js")],
+        env: { ELECTRON_RUN_AS_NODE: "1", ANUR_TERMINAL: terminalFile },
+      },
+      skillFiles: SKILL_FILES,
+      release: isRelease,
+      warn: (m) => {
+        logLine("warn", "agents", m);
+      },
+    }),
+    grok: new GrokInstall({
+      grok: async () => findGrok(await loginPath()),
+      mcp: {
+        type: "stdio",
+        command: process.execPath,
+        args: [path.join(here, "mcp-server.js")],
+        env: { ELECTRON_RUN_AS_NODE: "1", ANUR_TERMINAL: terminalFile },
+      },
+      skillFiles: SKILL_FILES,
+      release: isRelease,
+    }),
   };
   const token = anurSocket.issue(
     terminalHandler({
@@ -541,87 +671,37 @@ async function startClaudeSkill(): Promise<void> {
           ? { folder: f.folder.path, docs: f.folder.docs, webContentsId: f.win.webContents.id }
           : null;
       },
-      outline: async (_f, rel, text) => {
-        const at = front();
-        return at ? ((await t(at.win.webContents.id)?.outlineOf(rel, text)) ?? null) : null;
-      },
-      mark: async (_f, rel, text, marks) => {
-        const at = front();
-        const paths = at
-          ? ((await t(at.win.webContents.id)?.marksOf(rel, text, marks)) ?? null)
-          : null;
-        // The map shows them at once, all together.
-        if (at && paths?.some(Boolean)) {
-          send(at.win, "map:marks-changed", { path: rel });
-          // An owner new to the folder was added by name.
-          if (marks.some((m) => m.owner)) send(at.win, "people:changed", {});
-        }
-        return paths ?? marks.map(() => null);
-      },
-      bundle: async (_f, rel, text, section) => {
-        const at = front();
-        return at ? ((await t(at.win.webContents.id)?.bundleOf(rel, text, section)) ?? null) : null;
-      },
-      threads: async (_f, rel, text) => {
-        const at = front();
-        return at ? ((await t(at.win.webContents.id)?.threadsOf(rel, text)) ?? null) : null;
-      },
-      search: async (words) => {
-        const at = front();
-        const threads = at ? t(at.win.webContents.id) : null;
-        return threads
-          ? threads.searchSectionsReport(words)
-          : { error: "Anur has no folder open." };
-      },
-      links: async (_f, rel, text, section) => {
-        const at = front();
-        const threads = at ? t(at.win.webContents.id) : null;
-        return threads
-          ? threads.linksReport(rel, text, section)
-          : { error: "Anur has no folder open." };
-      },
-      propose: async (_f, rel, text, section, body, summary) => {
-        const at = front();
-        return at
-          ? ((await t(at.win.webContents.id)?.proposeFromTerminal(
-              rel,
-              text,
-              section,
-              body,
-              summary,
-            )) ?? null)
-          : null;
-      },
-      keepChat: async (_f, rel, text, chat) => {
-        const at = front();
-        return at ? ((await t(at.win.webContents.id)?.keepChat(rel, text, chat)) ?? null) : null;
-      },
-      create: async (webContentsId, name, markdown) => {
-        const folder = folders.current(webContentsId);
-        if (!folder) return { error: "Anur has no folder open." };
-        const made = await createDoc(folder, name);
-        if (made.kind === "failed") return { error: made.reason };
-        const text = withCreatedProperties(markdown, await createdBy(folder.path));
-        await writeFileAtomic(path.join(folder.path, made.path), text);
-        threadsFor(folder)?.ownWrite(made.path, text);
-        const now = await folders.refresh(webContentsId);
-        const win = windows.get(webContentsId);
-        if (win && now) send(win, "folder:changed", now);
-        return { path: made.path };
-      },
-      open: (webContentsId, rel, section, view) => {
-        const win = windows.get(webContentsId);
-        if (!win) return;
-        if (win.isMinimized()) win.restore();
-        win.focus();
-        void openDocIn(win, rel, section, view);
-      },
-      sectionPath: async (_f, rel, text, section) => {
-        const at = front();
-        return at
-          ? ((await t(at.win.webContents.id)?.sectionPathOf(rel, text, section)) ?? null)
-          : null;
-      },
+      // The same tools as with Anur closed (claude-skill/threads-tools.ts), on the front window's folder.
+      ...threadsTools(
+        () => {
+          const at = front();
+          const threads = at ? threadsFor(at.folder) : null;
+          return at && threads ? { folder: at.folder, threads } : null;
+        },
+        {
+          createdBy,
+          // The map shows them at once, all together; an owner new to the folder was added by name.
+          marked: (rel, owners) => {
+            const at = front();
+            if (!at) return;
+            send(at.win, "map:marks-changed", { path: rel });
+            if (owners) send(at.win, "people:changed", {});
+          },
+          created: async () => {
+            const at = front();
+            const now = at ? await folders.refresh(at.win.webContents.id) : null;
+            if (at && now) send(at.win, "folder:changed", now);
+          },
+          open: (rel, section, view) => {
+            const win = front()?.win;
+            if (!win) return false;
+            if (win.isMinimized()) win.restore();
+            win.focus();
+            void openDocIn(win, rel, section, view);
+            return true;
+          },
+        },
+      ),
       committed: (base) => storeFor(base, device ?? "terminal"),
       me: () => {
         const at = front();
@@ -631,7 +711,7 @@ async function startClaudeSkill(): Promise<void> {
   );
   try {
     await anurSocket.start();
-    await writeTerminalFile(terminalFile, anurSocket.path, token);
+    await writeTerminalFile(terminalFile, anurSocket.path, token, meaningAt);
     if (isCheck) console.log(`terminal-file: ${terminalFile}`);
   } catch (e) {
     console.error("Anur couldn't open its tools to a terminal:", e);
@@ -642,42 +722,34 @@ async function startClaudeSkill(): Promise<void> {
   const repaired = await claudeSkill.check().catch(() => []);
   if (repaired.length > 0)
     console.log(`Anur brought its Claude Code skill up to date: ${repaired.join(", ")}.`);
-  // Claude Code switched on has Anur in it: /anur, its tools and the task hooks.
-  if (!isCheck && appSettings.get().agents.includes("claude-code"))
-    await syncAgent("claude-code", true).catch((e: unknown) => {
-      logLine("warn", "agents", `Claude Code: ${(e as Error).message}`);
-    });
-  if (!isCheck && appSettings.get().agents.includes("kiro")) {
-    const fixed = await kiroInstall.check().catch(() => []);
-    if (fixed.length > 0) logLine("info", "agents", `Kiro brought up to date: ${fixed.join(", ")}`);
-    void kiroInstall.refreshMcp();
-  }
+  // Every agent switched on has Anur in it, put back where it no longer matches.
+  if (!isCheck)
+    for (const id of appSettings.get().agents) {
+      if (!runsThreads(id)) continue;
+      const fixed = await installs[id].check().catch((e: unknown) => {
+        logLine("warn", "agents", `${AGENTS[id].name}: ${(e as Error).message}`);
+        return [];
+      });
+      if (fixed.length > 0)
+        logLine("info", "agents", `${AGENTS[id].name} brought up to date: ${fixed.join(", ")}`);
+    }
 }
 
 /**
  * An agent switched on has Anur in it, and one switched off has none of it:
  * Claude Code gets the /anur skill, Anur's tools and the task hooks; Kiro
- * the skill, the tools and the guard that lets it run threads.
+ * the skill, the tools and the guard that lets it run threads; Grok the
+ * skill and the tools (`installs`).
  */
 async function syncAgent(id: AgentId, on: boolean): Promise<void> {
-  if (id === "kiro") {
-    await (on ? kiroInstall?.add() : kiroInstall?.remove());
-    return;
-  }
-  if (id !== "claude-code" || !claudeSkill || !taskHooks) return;
-  if (!on) {
-    await claudeSkill.remove();
-    await taskHooks.remove();
-    return;
-  }
-  // Not installed yet: nothing to put Anur into; the next launch after it is installed does.
-  if (!(await claudeSkill.status()).claude) return;
-  if (!(await claudeSkill.state()).added) await claudeSkill.add();
-  if (!(await taskHooks.status()).added) await taskHooks.add();
+  if (!installs || !runsThreads(id)) return;
+  await (on ? installs[id].add() : installs[id].remove());
 }
 
-/** Agents whose choices were read this run; once per run is enough. */
+/** Agents whose choices were read this run, or are being read; once per run is enough. */
 const probed = new Set<AgentId>();
+/** When each was last asked, so a lone model known is asked about again, not at every call. */
+const probedAt = new Map<AgentId, number>();
 const probeFolder = () => {
   const dir = path.join(app.getPath("userData"), "agent", "empty");
   mkdirSync(dir, { recursive: true });
@@ -927,6 +999,7 @@ function threadsFor(folder: FolderState): Threads | null {
       folder: folder.path,
       device,
       appSupport: app.getPath("userData"),
+      localChats: pastedChats,
       hub,
       hookScript: hookEntry(here),
       node: process.execPath,
@@ -954,6 +1027,7 @@ function threadsFor(folder: FolderState): Threads | null {
         }
       },
       defaultAgent: () => appSettings.get().defaultAgent,
+      namesChats: true,
       rememberOptions: rememberChoices,
       knownOptions: (agent) => choices.get(agent),
       mcp: { socket: anurSocket, script: path.join(here, "mcp-server.js") },
@@ -989,6 +1063,7 @@ function threadsFor(folder: FolderState): Threads | null {
       folderState: () =>
         [...windows.keys()].map((id) => folders.current(id)).find((f) => f?.path === folder.path) ??
         null,
+      meaning: (query, skip, max) => meaning.nearest(folder.path, query, skip, max),
       trash: (full) => shell.trashItem(full),
       filesChanged: () => {
         for (const [id, win] of windows) {
@@ -1034,10 +1109,27 @@ function threadsFor(folder: FolderState): Threads | null {
             send(win, "preview:changed", { path: rel });
         }
       },
-      marksChanged: (rel) => {
+      draftChanged: (rel, thread, text) => {
         for (const [id, win] of windows) {
           if (folders.current(id)?.path === folder.path)
-            send(win, "map:marks-changed", { path: rel });
+            send(win, "preview:draft", { path: rel, thread, text });
+        }
+      },
+      statusToPage: (rel, section, status) => {
+        let shown = false;
+        for (const [id, win] of windows) {
+          if (folders.current(id)?.path !== folder.path || shownDoc.get(id) !== rel) continue;
+          send(win, "map:set-status", { path: rel, section, status });
+          shown = true;
+        }
+        return shown;
+      },
+      marksChanged: (rel, people) => {
+        for (const [id, win] of windows) {
+          if (folders.current(id)?.path !== folder.path) continue;
+          send(win, "map:marks-changed", { path: rel });
+          // An owner new to the folder was added by name.
+          if (people) send(win, "people:changed", {});
         }
       },
     });
@@ -1139,6 +1231,15 @@ function openReport(win: BrowserWindow) {
 
 function send<E extends EventName>(win: BrowserWindow, event: E, payload: EventPayload<E>) {
   if (!win.isDestroyed()) win.webContents.send(event, payload);
+  if (event === "folder:changed") {
+    const f = payload as EventPayload<"folder:changed">;
+    // Docs still in iCloud wait until they're on this Mac, as word search does.
+    if (f)
+      meaning.folder(
+        f.path,
+        f.docs.filter((d) => !f.offloaded.includes(d)),
+      );
+  }
   usage?.fromEvent(event, payload);
 }
 
@@ -1146,7 +1247,49 @@ function send<E extends EventName>(win: BrowserWindow, event: E, payload: EventP
 const openingIn = new Map<number, string>();
 
 /** Open a folder: in its own window if it is open already, in a new window if this one has a folder. */
-async function openFolderIn(win: BrowserWindow, folder: string): Promise<OpenOutcome> {
+/**
+ * Open a folder in `win`, or a new window if it has one. A folder inside a
+ * space asks first: on its own, or as part of that space (`ask: false`
+ * opens the space, as reopening at launch does).
+ */
+async function openFolderIn(
+  win: BrowserWindow,
+  folder: string,
+  { ask = true }: { ask?: boolean } = {},
+): Promise<OpenOutcome> {
+  if (ask && (!isCheck || checkAsks)) {
+    const real = await realpath(folder).catch(() => null);
+    const above = real ? await spaceAbove(real) : null;
+    if (real && above && above !== real) {
+      const name = path.basename(real);
+      const outer = path.basename(above);
+      const { response } = await dialog.showMessageBox(win, {
+        type: "question",
+        message: `“${name}” is in the “${outer}” space`,
+        detail: `Open just “${name}”, or all of “${outer}”? Opening just “${name}” makes “${outer}” a regular folder until you open it again. Nothing is deleted.`,
+        buttons: [`Open Just “${name}”`, `Open All of “${outer}”`, "Cancel"],
+        defaultId: 0,
+        cancelId: 2,
+      });
+      if (response === 2) return { kind: "cancelled" };
+      if (response === 0) {
+        const r = await folders.standAlone(real);
+        if (!r.ok) {
+          const other = r.windowId === undefined ? undefined : windows.get(r.windowId);
+          if (other) {
+            if (other.isMinimized()) other.restore();
+            other.focus();
+          }
+          await dialog.showMessageBox(other ?? win, {
+            type: "info",
+            message: `“${name}” can't open on its own yet`,
+            detail: r.reason,
+          });
+          return { kind: "cancelled" };
+        }
+      }
+    }
+  }
   // iCloud may have offloaded the folder's files; fetch them now, not one by one as they're read.
   void fetchOffloaded(folder).catch(() => undefined);
   let target = win;
@@ -1199,6 +1342,19 @@ async function openFolderIn(win: BrowserWindow, folder: string): Promise<OpenOut
       other.focus();
     }
   }
+  return outcome;
+}
+
+/**
+ * An open as the window that asked hears it: the folder only when it opened
+ * there. A window with a space open opens the next in a new window, which
+ * hears its folder itself; the asker taking it too showed one space's docs
+ * under another's name, read and saved against the wrong folder.
+ */
+function forAsker(outcome: OpenOutcome | { kind: "cancelled" }, asker: number) {
+  if (outcome.kind === "elsewhere") return { kind: "elsewhere" as const };
+  if (outcome.kind === "opened" && folders.windowFor(outcome.folder.path) !== asker)
+    return { kind: "elsewhere" as const };
   return outcome;
 }
 
@@ -1262,14 +1418,12 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "folder:choose": async (_req, { webContentsId }) => {
     const win = windows.get(webContentsId);
     if (!win) return { kind: "cancelled" };
-    const outcome = await chooseFolder(win);
-    return outcome.kind === "elsewhere" ? { kind: "elsewhere" } : outcome;
+    return forAsker(await chooseFolder(win), webContentsId);
   },
   "folder:new": async (_req, { webContentsId }) => {
     const win = windows.get(webContentsId);
     if (!win) return { kind: "cancelled" };
-    const outcome = await newFolder(win);
-    return outcome.kind === "elsewhere" ? { kind: "elsewhere" } : outcome;
+    return forAsker(await newFolder(win), webContentsId);
   },
   "doc:open": async ({ path: requested }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -1497,11 +1651,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder) return { kind: "failed", reason: "No folder is open." };
     return readEmbeddedBase(folder, target, from);
   },
-  "agents:list": async () => ({ agents: await agentRows(appSettings.get().agents) }),
+  "agents:list": async () => ({ agents: await agentRowsKept(appSettings.get().agents) }),
   "agents:set": async ({ id, on }) => {
     let error: string | null = null;
     const was = appSettings.get().agents;
-    const rows = await agentRows(was);
+    const rows = await agentRowsKept(was, true);
     if (on && !rows.find((r) => r.id === id)?.ready) error = "This agent can't run here yet.";
     else {
       try {
@@ -1520,7 +1674,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       }
     }
     for (const win of windows.values()) send(win, "agents:changed", {});
-    return { agents: await agentRows(appSettings.get().agents), error };
+    return { agents: await agentRowsKept(appSettings.get().agents, true), error };
   },
   "settings:get": async (_request, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -1568,6 +1722,24 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "usage:track": ({ name, props }) => {
     usage?.track(name, (props ?? {}) as never);
     return {};
+  },
+  "thread:session-info": async ({ thread, path: rel }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    const dev = devVersion();
+    const info: Record<string, string> = {
+      App: dev
+        ? `${app.getName()} ${String(dev.count)} on ${dev.branch} (${dev.commit})`
+        : `${app.getName()} ${app.getVersion()}`,
+      Folder: folder?.path ?? "none open",
+      ...(rel ? { Page: rel } : {}),
+      ...((t ? await t.sessionInfo(thread) : null) ?? { Chat: `${thread} (not found)` }),
+      Log: logFile,
+    };
+    const text = ["Anur session info", ...Object.entries(info).map(([k, v]) => `${k}: ${v}`)].join(
+      "\n",
+    );
+    return { text };
   },
   "thread:rename": async ({ thread, path: rel, text, title }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -1886,7 +2058,6 @@ const handlers: { [C in Channel]: Handler<C> } = {
       feed,
       installed,
       on: folder ? await plugins.onIn(folder.path) : [],
-      autoUpdate: appSettings.get().autoUpdatePlugins,
       error,
       inICloud: folder ? await inICloud(folder.path) : false,
     };
@@ -1908,8 +2079,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       return { error: e instanceof Error ? e.message : String(e) };
     }
   },
-  "market:set": async ({ id, on, autoUpdate }, { webContentsId }) => {
-    if (autoUpdate !== undefined) await appSettings.set({ autoUpdatePlugins: autoUpdate });
+  "market:set": async ({ id, on }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (id && on !== undefined) {
       if (!folder) return { error: "Open a folder first: plugins are switched on per folder." };
@@ -2005,14 +2175,19 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     return {
       people: folder
-        ? (await peopleIn(folder.path)).map(({ handle, name, icon }) => ({ handle, name, icon }))
+        ? (await peopleIn(folder.path)).map(({ handle, key, name, icon }) => ({
+            handle,
+            key,
+            name,
+            icon,
+          }))
         : [],
     };
   },
-  "people:set": async ({ key, icon }, { webContentsId }) => {
+  "people:set": async ({ key, icon, name }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder || folder.mode !== "writable" || !device) return { ok: false };
-    await setPerson(folder.path, device, key.trim(), icon);
+    await setPerson(folder.path, device, key.trim(), icon, new Date(), name ?? null);
     const win = windows.get(webContentsId);
     if (win) send(win, "people:changed", {});
     return { ok: true };
@@ -2022,10 +2197,24 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder) return { matches: [], truncated: false, skipped: 0 };
     return searchFolder(folder, query);
   },
-  "doc:create": async ({ path: requested }, { webContentsId }) => {
+  "templates:read": async (_request, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder) return { docs: [] };
+    const paths = folder.docs
+      .filter((d) => d.startsWith(TEMPLATE_FOLDER) && d.toLowerCase().endsWith(".md"))
+      .slice(0, TEMPLATES_MAX);
+    const docs = await Promise.all(
+      paths.map(async (p) => {
+        const text = await readFile(path.join(folder.path, p), "utf8").catch(() => null);
+        return text === null ? null : { path: p, text: text.slice(0, 20_000) };
+      }),
+    );
+    return { docs: docs.filter((d) => d !== null) };
+  },
+  "doc:create": async ({ path: requested, body }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder) return { kind: "failed", reason: "No folder is open." };
-    const made = await createDoc(folder, requested, await createdBy(folder.path));
+    const made = await createDoc(folder, requested, await createdBy(folder.path), body);
     if (made.kind === "failed") return made;
     const madeText = await readFile(path.join(folder.path, made.path), "utf8").catch(() => null);
     if (madeText !== null) threadsFor(folder)?.ownWrite(made.path, madeText);
@@ -2160,8 +2349,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
       .catch(() => false),
   }),
   "link:open-external": async ({ url }) => {
-    // Only the web and mail: a link in a doc never runs anything on this Mac.
-    if (!/^(https?:|mailto:)/i.test(url)) return { ok: false };
+    // The web, mail, Claude and Obsidian: a link in a doc never runs anything on this Mac.
+    if (!opensOutside(url)) return { ok: false };
     await shell.openExternal(url);
     return { ok: true };
   },
@@ -2170,6 +2359,24 @@ const handlers: { [C in Channel]: Handler<C> } = {
       if (item.types.includes("text/plain"))
         return { text: await (await item.getType("text/plain")).text() };
     return { text: "" };
+  },
+  "clipboard:read-image": async () => {
+    const items = await systemClipboard.read();
+    // Text or Finder's files on the clipboard win: a file's icon is no picture to paste.
+    if (items.some((i) => i.types.some((t) => t === "text/plain" || t === "text/uri-list")))
+      return { kind: "none" };
+    for (const item of items) {
+      const type = item.types.find((t) => t.startsWith("image/"));
+      if (!type) continue;
+      const blob = await item.getType(type);
+      if (!(blob instanceof Blob)) continue;
+      return {
+        kind: "image",
+        type,
+        data: Buffer.from(await blob.arrayBuffer()).toString("base64"),
+      };
+    }
+    return { kind: "none" };
   },
   "clipboard:read-files": async () => {
     // Finder puts each copied file on the clipboard as an item of its own.
@@ -2236,10 +2443,58 @@ const handlers: { [C in Channel]: Handler<C> } = {
       ? { kind: "copied", paths: copied.paths, folder: now }
       : { kind: "failed", reason: "The folder closed." };
   },
+  "clipboard:write-image": async ({ dataUrl }) => {
+    const png = nativeImage.createFromDataURL(dataUrl).toPNG();
+    if (!png.length) return { ok: false };
+    await systemClipboard.write([
+      new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) }),
+    ]);
+    return { ok: true };
+  },
+  "doc:export-pdf": async ({ name, html }, { webContentsId }) => {
+    const win = BrowserWindow.getAllWindows().find((w) => w.webContents.id === webContentsId);
+    const safe = name.replace(/[\\/:*?"<>|]/g, " ").trim() || "Map";
+    const picked = win
+      ? await dialog.showSaveDialog(win, {
+          title: "Export as PDF",
+          defaultPath: path.join(app.getPath("documents"), `${safe}.pdf`),
+          filters: [{ name: "PDF", extensions: ["pdf"] }],
+        })
+      : { canceled: true, filePath: undefined };
+    if (picked.canceled || !picked.filePath) return { kind: "cancelled" };
+    // A window nobody sees, with no access to Anur, only to print the page it's given.
+    const page = new BrowserWindow({
+      show: false,
+      webPreferences: { sandbox: true, javascript: false, contextIsolation: true },
+    });
+    try {
+      const file = path.join(app.getPath("temp"), `anur-export-${String(Date.now())}.html`);
+      await writeFile(file, html, "utf8");
+      await page.loadFile(file);
+      // The page's own sizes: the map's page landscape, the text's portrait.
+      const pdf = await page.webContents.printToPDF({
+        printBackground: true,
+        preferCSSPageSize: true,
+      });
+      await writeFile(picked.filePath, pdf);
+      await rm(file, { force: true });
+      return { kind: "saved", path: picked.filePath };
+    } catch (e) {
+      return { kind: "failed", reason: (e as Error).message };
+    } finally {
+      page.destroy();
+    }
+  },
   "clipboard:write": async ({ text, html }) => {
     if (html === undefined) await systemClipboard.writeText(text);
     else
       await systemClipboard.write([new ClipboardItem({ "text/plain": text, "text/html": html })]);
+    return { ok: true };
+  },
+  "link:copy": async ({ path: rel, heading }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder) return { ok: false };
+    await systemClipboard.writeText(await linkTo(folder.path, rel, heading));
     return { ok: true };
   },
   "doc:reveal": async ({ path: doc, how }, { webContentsId }) => {
@@ -2262,10 +2517,36 @@ const handlers: { [C in Channel]: Handler<C> } = {
       const at = await ids.locate(doc, text);
       if (!at) return { ids: [], positions: {} };
       const home = homeDir(folder.path, ids, doc);
+      const marks = marksById(at.tree, at.ids);
+      // Marks kept in .anur before they moved to the end of each heading (2026-12-02):
+      // written into the file once, where its heading has none yet, then gone from .anur.
+      const legacy = new MapMarks(home, me);
+      const old = folder.mode === "writable" ? await legacy.read(at.doc) : {};
+      if (Object.keys(old).length) {
+        const changes = Object.entries(old).flatMap(([id, patch]) =>
+          marks[id] ? [] : [{ id, patch }],
+        );
+        const r = await writeHeadingMarks(
+          folder.path,
+          doc,
+          (rel, t) => ids.locate(rel, t),
+          changes,
+        );
+        if (r.text !== null) {
+          void ids.saved(doc, r.text);
+          threadsFor(folder)?.ownWrite(doc, r.text);
+        }
+        changes.forEach((c, i) => {
+          if (r.done[i]) marks[c.id] = { ...c.patch };
+        });
+        // Once the file is read: a mark whose heading is gone goes with it, and none comes back
+        // over a sign someone takes out in Obsidian.
+        if (r.before !== null) await legacy.clear(at.doc);
+      }
       return {
         ids: at.ids,
         positions: await new MapLayouts(home, me).read(at.doc),
-        marks: await new MapMarks(home, me).read(at.doc),
+        marks,
       };
     });
   },
@@ -2274,12 +2555,18 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const ids = folder ? versionsFor(folder) : null;
     if (!folder || folder.mode !== "writable" || !ids || !device || !folder.docs.includes(doc))
       return { ok: false };
-    const me = device;
     return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
       const at = await ids.locate(doc, text);
       if (!at?.ids.some((x) => x === section)) return { ok: false };
-      await new MapMarks(homeDir(folder.path, ids, doc), me).set(at.doc, section, mark);
-      return { ok: true };
+      // At the end of its heading in the file; the page, when it has the doc, writes its own.
+      const r = await writeHeadingMarks(folder.path, doc, (rel, t) => ids.locate(rel, t), [
+        { id: section, patch: mark },
+      ]);
+      if (r.text !== null) {
+        void ids.saved(doc, r.text);
+        threadsFor(folder)?.ownWrite(doc, r.text);
+      }
+      return { ok: r.done[0] ?? false };
     });
   },
   "map:ink": async ({ path: doc, text }, { webContentsId }) => {
@@ -2348,7 +2635,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return {};
   },
   "agent:options": ({ agent }, { webContentsId }) => {
-    if (!probed.has(agent) && runsThreads(agent)) {
+    // Read once a launch; and again while only a lone model is known, as the "Auto" kept
+    // from a Kiro session that opened before its models were listed, at most every 20 s.
+    const stale =
+      lone(choices.get(agent)) &&
+      choices.get(agent).length > 0 &&
+      Date.now() - (probedAt.get(agent) ?? 0) > 20_000;
+    if ((!probed.has(agent) || stale) && runsThreads(agent)) {
+      probedAt.set(agent, Date.now());
       probed.add(agent);
       hub.send({
         type: "probe",
@@ -2358,10 +2652,31 @@ const handlers: { [C in Channel]: Handler<C> } = {
         cwd: folders.current(webContentsId)?.path ?? probeFolder(),
       });
     }
+    const folder = folders.current(webContentsId);
+    if (folder && runsThreads(agent)) threadsFor(folder)?.warm(agent);
     return { options: choices.get(agent) };
   },
+  "agent:options-with": async ({ agent, picks }, { webContentsId }) => {
+    if (!runsThreads(agent)) return { options: [] };
+    const cwd = folders.current(webContentsId)?.path ?? probeFolder();
+    return { options: await hub.choicesWith(agent, cwd, picks) };
+  },
   "thread:start": async (
-    { path: doc, text, section, message, agent, options, purpose, branch, files, fromAction },
+    {
+      path: doc,
+      text,
+      section,
+      message,
+      agent,
+      options,
+      purpose,
+      branch,
+      files,
+      fromAction,
+      asked,
+      plan,
+      earlier,
+    },
     { webContentsId },
   ) => {
     const folder = folders.current(webContentsId);
@@ -2378,6 +2693,10 @@ const handlers: { [C in Channel]: Handler<C> } = {
       purpose,
       branch,
       files ?? [],
+      undefined,
+      asked ?? false,
+      plan ?? false,
+      earlier ?? [],
     );
     // A proposed action run from the map: its box points at the Build now.
     if (fromAction && r.kind === "started")
@@ -2562,6 +2881,75 @@ const handlers: { [C in Channel]: Handler<C> } = {
     });
     return { files: picked.canceled ? [] : picked.filePaths };
   },
+  "pastchats:list": async () => {
+    const on = appSettings.get().agents;
+    const homes = chatHomes();
+    const lists = await Promise.all([
+      on.includes("claude-code") ? listClaudeCode(homes["claude-code"]) : [],
+      on.includes("kiro") ? listKiro(homes.kiro) : [],
+    ]);
+    return { chats: lists.flat().sort((a, b) => b.at.localeCompare(a.at)) };
+  },
+  "pastchats:take": async ({ agent, id }) => {
+    // Only an agent's own chats are read, never another file the page names.
+    if (!isInside(chatHomes()[agent], id))
+      return { kind: "failed", reason: "That chat isn't there." };
+    try {
+      const chat = await chatAt(agent, id);
+      const turns = await turnsOf(agent, id);
+      if (!chat || !turns.length) return { kind: "failed", reason: "That chat has nothing in it." };
+      const md = transcript({
+        title: chat.title,
+        source: AGENT_NAME[agent],
+        agentName: AGENT_NAME[agent],
+        at: chat.at,
+        folder: chat.folder,
+        turns,
+      });
+      return { kind: "saved", path: await keepTranscript(pastedChats, chat.title, md) };
+    } catch (e) {
+      return { kind: "failed", reason: (e as Error).message };
+    }
+  },
+  "pastchats:paste": async ({ text }) => {
+    const title = titleFrom(text) || "Chat from Claude";
+    const md = `# ${title}\n\nA chat from Claude, pasted into Anur.\n\n${text.trim()}\n`;
+    return { kind: "saved", path: await keepTranscript(pastedChats, title, md) };
+  },
+  "pastchats:open-export": async (_req, { webContentsId }) => {
+    const win = windows.get(webContentsId);
+    if (!win) return { kind: "none" };
+    const picked = await dialog.showOpenDialog(win, {
+      title: "Open Claude's export",
+      buttonLabel: "Open",
+      filters: [{ name: "Claude export", extensions: ["zip"] }],
+      properties: ["openFile"],
+    });
+    const zip = picked.filePaths[0];
+    if (picked.canceled || !zip) return { kind: "none" };
+    const chats = await readExport(zip);
+    if (!chats)
+      return {
+        kind: "failed",
+        reason: "That isn't Claude's export: it has no conversations.json.",
+      };
+    openExport = { zip, chats };
+    return { kind: "chats", zip, chats: chats.map(({ id, title, at }) => ({ id, title, at })) };
+  },
+  "pastchats:take-export": async ({ zip, id }) => {
+    const chat = openExport?.zip === zip ? openExport.chats.find((c) => c.id === id) : undefined;
+    if (!chat) return { kind: "failed", reason: "Open the export again." };
+    const title = titleFrom(chat.title);
+    const md = transcript({
+      title,
+      source: "Claude",
+      agentName: "Claude",
+      at: chat.at || null,
+      folder: null,
+      turns: chat.turns,
+    });
+    return { kind: "saved", path: await keepTranscript(pastedChats, title, md) };
+  },
   "inputs:paste-image": ({ type, data }) =>
     savePasted(pastedImages, type, Buffer.from(data, "base64")),
   "inputs:picture": async ({ path: file }, { webContentsId }) => {
@@ -2613,7 +3001,6 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "update:status": () => ({
     state: updateState(),
     version: app.getVersion(),
-    auto: appSettings.get().autoUpdate,
   }),
   "update:check": () => {
     checkNow();
@@ -2622,11 +3009,6 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "update:download": () => {
     download();
     return { ok: updateState().kind === "downloading" };
-  },
-  "update:set-auto": async ({ auto }) => {
-    await appSettings.set({ autoUpdate: auto });
-    setAuto(auto);
-    return { auto };
   },
   "app:whats-new": async ({ seen }) => {
     const file = whatsNewFile();
@@ -2638,6 +3020,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (seen) await rm(file, { force: true });
     return { version: saved.version, notes: saved.notes };
   },
+  "app:dev-version": () => (isRelease ? null : devVersion()),
   "app:print-preview": async ({ title }, { webContentsId }) => {
     const win = windows.get(webContentsId);
     if (!win) return { kind: "failed", reason: "The window closed." };
@@ -2810,12 +3193,15 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder || !t || !threadable(folder, rel)) return { ok: false };
     return { ok: await t.skipOption(rel, text, thread, option, skip) };
   },
-  "thread:explore-option": async ({ thread, path: rel, text, option }, { webContentsId }) => {
+  "thread:explore-option": async (
+    { thread, path: rel, text, option, ask, agent, options, files },
+    { webContentsId },
+  ) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
     if (!folder || !t || !threadable(folder, rel))
       return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
-    return t.exploreOption(rel, text, thread, option);
+    return t.exploreOption(rel, text, thread, option, ask, { agent, options, files });
   },
   "thread:unuse-option": async ({ thread, path: rel, text, option }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -2985,6 +3371,25 @@ function createWindow(): BrowserWindow {
     event.preventDefault();
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // Right-click on text: Electron shows no menu of its own. Places with their own
+  // menu (the map, the file list, tables) stop the event, so this never doubles them.
+  win.webContents.on("context-menu", (_e, params) => {
+    const wc = win.webContents;
+    const items = textMenuItems(params, {
+      replaceMisspelling: (word) => {
+        wc.replaceMisspelling(word);
+      },
+      learnSpelling: (word) => wc.session.addWordToSpellCheckerDictionary(word),
+      lookUp: () => {
+        wc.showDefinitionForSelection();
+      },
+      search: (text) =>
+        void shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(text)}`),
+      openLink: (url) => void shell.openExternal(url),
+      copyLink: (url) => void systemClipboard.writeText(url),
+    });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
   win.once("ready-to-show", () => {
     win.show();
   });
@@ -3027,7 +3432,7 @@ const whenLoaded = (win: BrowserWindow) =>
     : Promise.resolve();
 
 /** A Markdown file opened from Finder: open the folder it belongs to, then the doc. */
-async function openMarkdownFile(chosen: string) {
+async function openMarkdownFile(chosen: string, section: string | null = null) {
   const file = await realpath(chosen).catch(() => chosen);
   // A folder handed over by macOS opens as the folder, in a window of its own
   // unless one already has it.
@@ -3083,7 +3488,67 @@ async function openMarkdownFile(chosen: string) {
   if (target.isMinimized()) target.restore();
   target.focus();
   const rel = path.relative(root, file).split(path.sep).join("/");
-  await openDocIn(target, rel, null);
+  await openDocIn(target, rel, section);
+}
+
+/**
+ * An Anur link clicked anywhere: the doc opens in the copy of its space on
+ * this Mac, wherever that is. With none open or recent, the person can clone
+ * it from GitHub or point at the folder.
+ */
+async function openAnurLink(url: string): Promise<void> {
+  const link = readAnurLink(url);
+  if (!link) return;
+  const open = [...windows.keys()].flatMap((id) => folders.current(id)?.path ?? []);
+  const recent = await readRecent(app.getPath("userData")).catch(() => []);
+  const go = async (at: { home: string; file: string | null }) =>
+    openMarkdownFile(at.file ?? at.home, at.file ? link.heading : null);
+  const here = await findLinked(link, [...open, ...recent]);
+  if (here) return go(here);
+  const win = focusedOrNew();
+  await whenLoaded(win);
+  const doc = (link.file.split("/").pop() ?? link.file).replace(/\.md$/i, "");
+  const repoName = link.repo?.split("/").pop() ?? null;
+  const buttons = [...(link.repo ? ["Open from GitHub"] : []), "Choose Folder…", "Cancel"];
+  const { response } = await dialog.showMessageBox(win, {
+    message: `${repoName ?? "The folder this link is in"} isn't open on this Mac`,
+    detail: `The link is to ${doc} in it.`,
+    buttons,
+    defaultId: 0,
+    cancelId: buttons.length - 1,
+  });
+  const picked = buttons[response];
+  let folder: string | null = null;
+  if (picked === "Open from GitHub" && link.repo) {
+    const base = await dialog.showOpenDialog(win, {
+      title: `Choose where to put ${repoName ?? link.repo}`,
+      buttonLabel: "Clone here",
+      defaultPath: path.join(homedir(), "Anur"),
+      properties: ["openDirectory", "createDirectory"],
+    });
+    const at = base.canceled ? undefined : base.filePaths[0];
+    if (!at) return;
+    const r = await plugins.openFrom("git", link.repo, at);
+    if ("error" in r) {
+      await dialog.showMessageBox(win, { message: "Anur couldn't clone it", detail: r.error });
+      return;
+    }
+    folder = r.folder;
+    await plugins.setOn(folder, "git", true).catch(() => undefined);
+  } else if (picked === "Choose Folder…") {
+    const chosen = await dialog.showOpenDialog(win, {
+      title: `Choose the folder ${doc} is in`,
+      properties: ["openDirectory"],
+    });
+    folder = chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+  }
+  if (!folder) return;
+  const there = await findLinked(link, [folder]);
+  if (there) return go(there);
+  await dialog.showMessageBox(win, {
+    message: `${doc} isn't in that folder`,
+    detail: "Choose the copy of the folder the link was made in.",
+  });
 }
 
 /** Open `rel` on the window's page; a file made a moment ago is listed first, so it opens. */
@@ -3205,6 +3670,13 @@ async function refreshDockMenu(): Promise<void> {
 /** Files macOS asked Anur to open before it was ready, as when a double-click launched it. */
 const filesToOpen: string[] = [];
 let readyForFiles = false;
+/** Anur links clicked before Anur was ready, as when one launched it. */
+const linksToOpen: string[] = [];
+app.on("open-url", (event, url) => {
+  event.preventDefault();
+  if (readyForFiles) void openAnurLink(url);
+  else linksToOpen.push(url);
+});
 app.on("open-file", (event, file) => {
   event.preventDefault();
   if (readyForFiles) void openMarkdownFile(file);
@@ -3347,7 +3819,7 @@ void app.whenReady().then(async () => {
   startupMark("ready", app.getVersion());
   // Checks can set ANUR_CHECK_HOME, so a sample folder can stand in for one in iCloud.
   journal = new Journal(app.getPath("userData"));
-  appSettings = new AppSettingsStore(app.getPath("userData"));
+  appSettings = new AppSettingsStore(app.getPath("userData"), !isRelease);
   choices = new AgentChoices(app.getPath("userData"));
   await choices.load();
   await appSettings.load();
@@ -3359,6 +3831,7 @@ void app.whenReady().then(async () => {
       version: app.getVersion(),
       release: isRelease,
       enabled: () => appSettings.get().shareUsage,
+      personName: () => personName(front()?.folder.path ?? homedir(), appSettings.get().name),
       log: (message) => {
         logLine("warn", "usage", message);
       },
@@ -3412,7 +3885,6 @@ void app.whenReady().then(async () => {
         });
       }
     },
-    autoUpdate: () => appSettings.get().autoUpdatePlugins,
   });
   registerIpc();
   heartbeat(sessionWatch);
@@ -3428,7 +3900,6 @@ void app.whenReady().then(async () => {
   if (isRelease) await offerMoveToApplications();
   if (isRelease)
     startUpdates({
-      auto: appSettings.get().autoUpdate,
       tell: (state) => {
         for (const win of windows.values()) send(win, "app:update-state", state);
       },
@@ -3470,6 +3941,7 @@ void app.whenReady().then(async () => {
   const reopen = reopenAll[0];
   readyForFiles = true;
   for (const file of filesToOpen.splice(0)) await openMarkdownFile(file);
+  for (const url of linksToOpen.splice(0)) void openAnurLink(url);
   // ANUR_CHECK_OPEN_FILE stands in for a double-click in Finder.
   if (process.env.ANUR_CHECK_OPEN_FILE) void openMarkdownFile(process.env.ANUR_CHECK_OPEN_FILE);
   if (reopen) {
@@ -3477,7 +3949,9 @@ void app.whenReady().then(async () => {
       void (async () => {
         // The first in this window; each next in a window of its own, the front one focused last.
         for (const w of reopenAll) {
-          const outcome = await openFolderIn(win, w.folder).catch(() => null);
+          // A check's ANUR_OPEN_FOLDER opens as a person's open would when it asks.
+          const ask = checkAsks && w.folder === process.env.ANUR_OPEN_FOLDER;
+          const outcome = await openFolderIn(win, w.folder, { ask }).catch(() => null);
           const id = outcome?.kind === "opened" ? folders.windowFor(outcome.folder.path) : null;
           const at = id === null ? undefined : windows.get(id);
           if (at && w.bounds && onSomeScreen(w.bounds)) at.setBounds(w.bounds);
@@ -3514,10 +3988,12 @@ app.on("will-quit", (event) => {
     docWatcher.stopAll();
     hub.stop();
     indexProcess.stop();
+    meaning.stop();
     reportWatch.stop();
     anurSocket.close();
     await Promise.all([...threads.values()].map((t) => t.close()));
     await rm(pastedImages, { recursive: true, force: true });
+    await rm(pastedChats, { recursive: true, force: true });
     // Windows close before will-quit: their notes are written by now or soon (11.4).
     await Promise.all(quitNotes);
     await Promise.all(
@@ -3587,7 +4063,6 @@ function watchForQuietRestart() {
     );
     const now = {
       ready: updateState().kind === "ready",
-      auto: appSettings.get().autoUpdate,
       awayMs: awaySince === null ? null : Date.now() - awaySince,
       threadsBusy: [...threads.values()].some((t) => t.busy()),
       windowsQuiet: quiet.every(Boolean),

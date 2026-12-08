@@ -52,7 +52,8 @@ describe("finding an embedded image", () => {
       path: "Ideas/Gift/my photo.png",
       dataUrl: `data:image/png;base64,${Buffer.from("png").toString("base64")}`,
     });
-    expect((await readImage(root, "https://example.com/a.png", "x.md")).kind).toBe("failed");
+    // Web addresses are web-images.test.ts's, against a local server: never the network here.
+    expect((await readImage(root, "ftp://example.com/a.png", "x.md")).kind).toBe("failed");
   });
 });
 

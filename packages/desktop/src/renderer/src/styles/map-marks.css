@@ -1,0 +1,832 @@
+/* Marks on map boxes (status, owner, priority, due), colours and swatches, and the Style panel. After map.css: these beat a box's own look on a tie. */
+
+/* What happened on a box (mock 9), beside its counts. */
+.map-status {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.map-status.blue {
+  background: var(--blue-wash);
+  color: var(--blue);
+}
+
+.map-status.green {
+  background: var(--green-wash);
+  color: var(--green);
+}
+
+.map-status.amber {
+  background: var(--amber-wash);
+  color: var(--amber);
+}
+
+/* The chevron on a folded lane group or a "not picked" chip: down when shut, up when open. */
+.map-chevron {
+  display: inline-flex;
+  vertical-align: middle;
+  color: var(--graphite);
+  transition: transform 0.15s;
+}
+.map-chevron .icon {
+  width: 12px;
+  height: 12px;
+}
+.map-chevron.open {
+  transform: rotate(180deg);
+}
+/* A "not picked" chip opens sideways: right when shut, down when open. */
+.map-chevron.side {
+  transform: rotate(-90deg);
+}
+.map-chevron.side.open {
+  transform: none;
+}
+
+.map-mark {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+/* When a box is due (35.4): its date after its name, red once past. */
+.map-due {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  color: var(--slate);
+  font: 500 10.5px/16px var(--font-ui);
+  white-space: nowrap;
+}
+
+.map-due.late {
+  border-color: color-mix(in srgb, var(--red) 30%, var(--rule));
+  background: var(--red-wash);
+  color: var(--red);
+}
+
+/* Its picker: the days most picked, a month to click a day in, and Remove. */
+.due-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 232px;
+  padding: 6px;
+  font: 12.5px var(--font-ui);
+}
+
+.due-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* Scoped under the mark menu, so its rows' padding and hover don't reach these buttons. */
+.map-mark-pick .due-quick button,
+.map-mark-pick .due-month button,
+.map-mark-pick .due-grid button {
+  justify-content: center;
+  padding: 3px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--sheet);
+  color: var(--ink2);
+  font: inherit;
+}
+
+.map-mark-pick .due-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.map-mark-pick .due-month button {
+  padding: 2px 8px;
+  border-color: transparent;
+}
+
+.map-mark-pick .due-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 28px);
+  justify-content: space-between;
+  row-gap: 2px;
+  text-align: center;
+}
+
+.map-mark-pick .due-weekday {
+  color: var(--graphite);
+  font-size: 10.5px;
+  line-height: 20px;
+}
+
+.map-mark-pick .due-grid button {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border-color: transparent;
+}
+
+.map-mark-pick .due-grid button.today {
+  border-color: var(--rule);
+}
+
+.map-mark-pick .due-quick button:hover,
+.map-mark-pick .due-month button:hover,
+.map-mark-pick .due-grid button:hover {
+  background: var(--hover);
+}
+
+/* The day it's due, picked: dark, and still dark under the pointer. */
+.map-mark-pick .due-quick button.on,
+.map-mark-pick .due-grid button.on,
+.map-mark-pick .due-quick button.on:hover,
+.map-mark-pick .due-grid button.on:hover {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.style-date {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--sheet);
+  color: var(--ink2);
+  font: 12.5px var(--font-ui);
+}
+
+/* A merge conflict from a sync, on the boxes it's in: a click offers what to keep. */
+.map-mark.conflict {
+  /* On the box's top edge, as a badge: it takes no room from the name. */
+  position: absolute;
+  top: -11px;
+  left: -6px;
+  z-index: var(--z-map-hover);
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--amber-wash);
+  color: var(--amber);
+  font: 600 11.5px/16px var(--font-ui);
+}
+
+.map-mark.conflict:hover {
+  filter: brightness(0.96);
+}
+
+.map-owner {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--sheet);
+  font-size: 13px;
+  line-height: 1;
+  place-items: center;
+}
+
+.map-mark-status {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+
+.map-mark-pick {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: var(--z-map-popover);
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+  cursor: default;
+}
+
+.map-mark-pick.up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.map-mark-pick button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.map-mark-pick button:hover,
+.map-mark-pick button.lit {
+  background: var(--hover);
+}
+
+/* What the box has now: in bold, apart from the row ↑↓ are on. */
+.map-mark-pick button[aria-checked="true"] {
+  font-weight: 600;
+}
+
+.map-mark-key {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+/* The owner picker: people on this map, everyone, then Add someone (owners). */
+.map-mark-pick h4 {
+  margin: 6px 8px 2px;
+  color: var(--graphite);
+  font: 600 11px var(--font-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.map-owner-search {
+  margin: 2px 2px 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  outline: none;
+}
+
+.map-owner-search:focus {
+  border-color: var(--accent);
+}
+
+.map-owner-name {
+  overflow: hidden;
+  max-width: 180px;
+  text-overflow: ellipsis;
+}
+
+.map-mark-pick .map-owner-more,
+.map-mark-pick .map-owner-none {
+  color: var(--graphite);
+}
+
+.map-mark-pick .map-owner-more {
+  border-top: 1px solid var(--rule);
+  border-radius: 0 0 5px 5px;
+  margin-top: 4px;
+}
+
+.map-owner-plus {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  border: 1.5px dashed var(--map-line);
+  border-radius: 50%;
+  place-items: center;
+}
+
+.map-owner-add {
+  width: 252px;
+  padding: 2px;
+}
+
+.map-owner-add-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+}
+
+.map-owner-add-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+}
+
+.map-owner-icons {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2px;
+  padding: 4px 6px 6px;
+}
+
+.map-mark-pick .map-owner-icons button {
+  justify-content: center;
+  padding: 4px;
+}
+
+.map-mark-pick .map-owner-icons button.taken {
+  opacity: 0.4;
+}
+
+.map-mark-pick .map-owner-icons button[aria-checked="true"] {
+  background: var(--hover);
+  opacity: 1;
+  outline: 1.5px solid var(--accent);
+}
+
+/* A branch's fold at its outer end: − to fold, the count of what's hidden to open. */
+.map-branch-fold {
+  position: absolute;
+  z-index: var(--z-map-hover);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid var(--map-line);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--graphite);
+  font: 600 10px/14px var(--font-ui);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+}
+
+/* Folded, it is the count of what it hides, filled so a closed branch reads at a glance. */
+.map-branch-fold.shut {
+  min-width: 20px;
+  height: 20px;
+  border-color: var(--ink);
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--sheet);
+  line-height: 18px;
+}
+
+.map-branch-fold:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.map-branch-fold.shut:hover {
+  border-color: var(--graphite);
+  background: var(--graphite);
+  color: var(--sheet);
+}
+
+.map-mark.weblink {
+  color: var(--graphite);
+  border-radius: 4px;
+}
+
+.map-mark.weblink:hover {
+  color: var(--accent);
+}
+
+.map-branch-fold.find-hit {
+  border-color: #e2c15a;
+  background: #ffe58f;
+  color: #6b5300;
+  opacity: 1;
+}
+
+/* A box's priority, a white flag on a disc of its colour, left of its name after its status. */
+.map-look {
+  display: inline-grid;
+  flex: none;
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+}
+
+.map-look svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.map-look.priority {
+  border-radius: 50%;
+  background: var(--look);
+}
+
+.map-look.priority[data-priority="one-thing"] {
+  --look: var(--mark-one-thing);
+}
+
+.map-look.priority[data-priority="high"] {
+  --look: var(--mark-high);
+}
+
+.map-look.priority[data-priority="medium"] {
+  --look: var(--mark-medium);
+}
+
+.map-look.priority[data-priority="low"] {
+  --look: var(--mark-low);
+}
+
+/* In the Status list, the line between progress and Blocked or Cancelled. */
+.map-mark-line {
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+/* The trash row at a mark list's foot: it takes the mark off. */
+.map-mark-pick .map-mark-remove {
+  color: var(--slate);
+}
+
+.map-mark-pick .map-mark-remove .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Style, on the map: a bar above the map's tools while a box is picked, and above
+   it the choices of the mark clicked, or the map's Look (regions/StyleBar.tsx). */
+.map-style {
+  position: absolute;
+  right: 12px;
+  /* Clear of the bar of Fit and Tidy under it. */
+  bottom: 52px;
+  z-index: var(--z-map-controls);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  cursor: auto;
+}
+
+.map-style-bar {
+  position: static;
+  gap: 4px;
+  padding: 4px 6px;
+}
+
+.map-style-pop {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-width: min(320px, 100%);
+  padding: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+}
+
+.map-style-pop h3 {
+  margin: 10px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.map-style-pop h3:first-child {
+  margin-top: 0;
+}
+
+.style-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.style-choice {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 32px;
+  height: 32px;
+  justify-content: center;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.style-choice:hover {
+  background: var(--hover);
+}
+
+.style-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.style-add {
+  color: var(--graphite);
+  font-size: 16px;
+}
+
+.map-style-pop .map-owner-add {
+  width: auto;
+  margin-top: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+.map-style-pop .map-owner-add h4 {
+  margin: 6px 6px 2px;
+}
+
+.map-style-pop .map-owner-icons button {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.map-style-pop .map-owner-icons button.taken {
+  opacity: 0.4;
+}
+
+.person-edit-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 2px 6px 8px;
+}
+
+.person-edit-buttons button {
+  padding: 4px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.person-edit-buttons button.save {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--sheet);
+}
+
+.person-edit-buttons button.save:hover {
+  background: var(--accent);
+}
+
+.person-edit-buttons button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.map-style-pop .map-owner-icons button[aria-checked="true"] {
+  background: var(--hover);
+  opacity: 1;
+  outline: 1.5px solid var(--accent);
+}
+
+/* Style's Color row: each fill as a rounded square, White (no color) first. */
+.style-row.swatches {
+  gap: 6px;
+}
+
+.style-row.swatches .style-choice {
+  min-width: 0;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+}
+
+.style-swatch {
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tint-line, var(--rule)) 50%, var(--rule));
+}
+
+.style-swatch.white {
+  --fill: var(--sheet);
+}
+
+.style-swatch.dots {
+  --fill: var(--sheet);
+  background-image: radial-gradient(var(--slate) 1px, transparent 1.2px);
+  background-size: 6px 6px;
+}
+
+/* A canvas swatch shows its own color, whatever canvas is picked now. */
+.style-swatch[data-canvas] {
+  --fill: var(--swatch);
+}
+
+.style-row .style-divider {
+  width: 1px;
+  margin: 4px 4px;
+  background: var(--rule);
+}
+
+.style-row.swatches .style-choice[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--sheet),
+    0 0 0 3.5px var(--accent);
+}
+
+/* A Style choice's name on hover, drawn here: the Mac app shows no native tooltip. */
+.style-choice {
+  position: relative;
+}
+
+.style-choice[data-tip]:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: var(--z-tooltip);
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--ink);
+  color: var(--sheet);
+  font: 500 11.5px var(--font-ui);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: style-tip-in 120ms ease-out 250ms both;
+}
+
+@keyframes style-tip-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.page-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  vertical-align: middle;
+}
+
+/* Linear on the map: the issue's number after a linked box's name, and its card. */
+.map-linear {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  gap: 4px;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px 0 5px;
+  border: 1px solid var(--map-rule);
+  border-radius: 4px;
+  background: var(--canvas);
+  color: var(--graphite);
+  font: 500 11px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.map-linear:hover,
+.map-linear.open {
+  border-color: var(--map-title-rule);
+  color: var(--ink);
+}
+.map-linear .service-icon,
+.map-linear-card-top .service-icon {
+  margin: 0;
+}
+.map-linear .service-icon {
+  width: 12px;
+  height: 12px;
+}
+.map-linear.offline .service-icon {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.map-linear.gone {
+  border-color: var(--red-wash);
+  background: var(--red-wash);
+  color: var(--red);
+}
+.map-linear.gone span {
+  text-decoration: line-through;
+}
+.map-linear-card {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: var(--z-map-popover);
+  width: 300px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+  color: var(--ink);
+  font: 400 13px/1.4 var(--font-ui);
+  text-align: left;
+  cursor: default;
+}
+.map-linear-card.up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+.map-linear-card-top {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--graphite);
+  font-size: 11px;
+}
+.map-linear-card-top .service-icon {
+  width: 13px;
+  height: 13px;
+}
+.map-linear-card-title {
+  margin: 6px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.map-linear-card-meta {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  gap: 4px 8px;
+  margin: 0;
+}
+.map-linear-card-meta dt {
+  color: var(--graphite);
+  font-size: 11px;
+  line-height: 19px;
+}
+.map-linear-card-meta dd {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  color: var(--ink2);
+}
+.map-linear-card-meta .map-mark-status {
+  width: 14px;
+  height: 14px;
+}
+.map-linear-card-note {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--amber-wash);
+  color: var(--amber);
+}
+.map-linear-card-note.gone {
+  background: var(--red-wash);
+  color: var(--red);
+}
+.map-linear-card-acts {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+.map-linear-card-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 500 13px var(--font-ui);
+  cursor: pointer;
+}
+.map-linear-card-btn:hover {
+  background: var(--hover);
+}
+.map-linear-card-btn.primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+}

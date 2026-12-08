@@ -20,6 +20,21 @@ import { TERMINAL_EDIT, UNSAVED_EDIT } from "../../../shared/agents.ts";
 import { CloseIcon } from "../regions/Icons.tsx";
 import { NoticeBar } from "../regions/NoticeBar.tsx";
 import { Autosaver, type SaveStatus } from "./autosave.ts";
+
+/** Every open page's saver: a run saves them first (saveOpenDocs). */
+const openSavers = new Set<Autosaver>();
+
+/**
+ * Saves what's typed in every open doc, before something else writes the file.
+ * A run sets its box's status on disk as it starts: a name typed just before
+ * (a task written with /execute) must be in the file by then, or the two clash
+ * on one line and the file's side wins (found 2026-12-04).
+ */
+export async function saveOpenDocs(): Promise<void> {
+  await Promise.all(
+    [...openSavers].map((s) => (s.dirty && !s.failed ? s.flush() : Promise.resolve())),
+  );
+}
 import { pagePath } from "./bases/base-widget.ts";
 import { pageUpdates } from "./page-updates.ts";
 import { landedUndo } from "./landed-undo.ts";
@@ -28,6 +43,20 @@ import type { ClickedLink } from "./link-click.ts";
 import { knownDocs, livePreview } from "./live-preview/live-preview.ts";
 import { restoreFolds, sectionFolding } from "./fold/section-fold.ts";
 import { livePreviewTheme } from "./live-preview/style.ts";
+import { pageOutline } from "./live-preview/outline.ts";
+import {
+  type MarkClick,
+  onlyMarksDiffer,
+  pageMarkAt,
+  pageMarks,
+  pageMarksOf,
+  setPageMarks,
+} from "./page-marks.ts";
+import { markPicked, type Marks, ownerMenu, PRIORITIES, statusMenu } from "../layout/marks.tsx";
+import { knownPeople } from "../layout/people.ts";
+import { fixHunks, withFixes } from "../layout/check-fixes.ts";
+import { marksEdit, type MarksPatch } from "@anur/core";
+import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { editorFilter } from "./editor-filter.ts";
 import { changeWithin, diffSpan, mergeOutside, putBack } from "./outside.ts";
 import { settled, track } from "./pending-saves.ts";
@@ -77,13 +106,14 @@ export type OpenDoc = {
  * pauses (task 2.7); a read-only doc, or one over 5 MB shown as plain text,
  * can't be typed into. Markdown renders in place (live preview) unless the
  * person switches to source with ⌘E. Closing the window waits for the last
- * save. A change made outside Anur is folded in at once (2.17), with Undo on
- * a toast, never on the editor's own undo stack.
+ * save. A change made outside Anur is folded in at once and quietly (2.17),
+ * never on the editor's own undo stack.
  */
 export function Page({
   doc,
   docs,
   source,
+  lines = false,
   onSections,
   onCursor,
   onView,
@@ -97,6 +127,8 @@ export function Page({
   /** The folder's docs, for "[[" links. */
   docs: readonly string[];
   source: boolean;
+  /** The page past the third heading level as an outline with lines; off, those are headings. */
+  lines?: boolean;
   onSections: (tree: SectionTree | null) => void;
   /** Where the cursor is, so the Think panel follows the section it's in. */
   onCursor?: (pos: number) => void;
@@ -132,7 +164,20 @@ export function Page({
   // Read when a doc opens; a folder's list changing doesn't reopen the doc.
   const docsNow = useRef(docs);
   docsNow.current = docs;
-  const previewFor = (src: boolean) => (src ? [] : [livePreview, livePreviewTheme]);
+  const linesNow = useRef(lines);
+  linesNow.current = lines;
+  /** A click on a heading's mark, handled by the open doc. */
+  const markClickNow = useRef<(click: MarkClick) => void>(() => undefined);
+  /** The headings' marks read again from the open doc's text. */
+  const loadMarksNow = useRef<() => void>(() => undefined);
+  const marksOn = useRef(
+    pageMarks((click) => {
+      markClickNow.current(click);
+    }),
+  ).current;
+  /** Preview, with the outline past the third heading level only while Lines is on, and the marks. */
+  const previewFor = (src: boolean, withLines = linesNow.current) =>
+    src ? [] : [livePreview, livePreviewTheme, ...(withLines ? [pageOutline] : []), marksOn];
   const [notice, setNotice] = useState<{ text: string; undo: (() => void) | null } | null>(null);
   /** Typing kept from a clash with a change made outside Anur (2.18). */
   const [kept, setKept] = useState<KeptEntry[]>([]);
@@ -178,6 +223,8 @@ export function Page({
     };
     const threadsOn = markdownDoc && editable;
 
+    /** A chat's new map showing as it's written, and the text to go back to when it ends. */
+    let drafting: { thread: string; base: string } | null = null;
     /** The doc's previews from its threads, shown in place (3.8). */
     const loadPreviews = () => {
       if (!threadsOn) return;
@@ -221,7 +268,7 @@ export function Page({
       );
       if (fresh.length === 0) return;
       const { lands } = await anur.call("thread:lands", {
-        threads: [...new Set(fresh.map((f) => f.thread))].filter((t) => t !== TERMINAL_EDIT),
+        threads: [...new Set(fresh.map((f) => f.thread))],
       });
       if (closed) return;
       for (const { thread, part } of fresh.filter((f) => lands.includes(f.thread))) {
@@ -281,6 +328,8 @@ export function Page({
       auto = false,
       /** Part of Use all (9.4): no word of its own; Use all says it once. */
       quiet = false,
+      /** What stays proposed for the section after: the rest of a check's fixes (31.9). */
+      leave: PreviewPart | null = null,
     ): Promise<boolean> => {
       const conflict = () => {
         if (quiet) return;
@@ -324,7 +373,7 @@ export function Page({
         return false;
       }
       const before = editor.state.field(previewState).previews.find((p) => p.thread === thread);
-      const remaining = withPart(thread, sectionKey(part.path), null);
+      const remaining = withPart(thread, sectionKey(part.path), leave);
       editor.dispatch({
         changes: changeWithin(s2.subtreeRange.from, now, again.text) ?? [],
         userEvent: "apply",
@@ -433,9 +482,43 @@ export function Page({
       const at = partOf(e);
       if (at) void applyPreviewPart(at.thread, at.part);
     };
+    /** A proposal set aside, all of it or one fix: in the page's history, so ⌘Z brings it back. */
+    const setAside = (thread: string, key: string, leave: PreviewPart | null) => {
+      const before = editor.state.field(previewState).previews.find((p) => p.thread === thread);
+      const after = withPart(thread, key, leave);
+      editor.dispatch({
+        effects: chatDid({
+          type: "preview",
+          thread,
+          path: doc.path,
+          before: before?.parts ?? [],
+          after,
+        }),
+      });
+      void savePreview(thread, after);
+    };
     const onDropPreview = (e: Event) => {
       const at = partOf(e);
-      if (at) void savePreview(at.thread, withPart(at.thread, sectionKey(at.part.path), null));
+      if (at) setAside(at.thread, sectionKey(at.part.path), null);
+    };
+    /** One of a check's fixes kept on the map (31.9): that change used, the others still waiting. */
+    const fixOf = (e: Event) => {
+      const at = partOf(e);
+      const { hunk } = (e as CustomEvent<{ hunk: number }>).detail;
+      if (!at) return null;
+      const others = fixHunks(at.part)
+        .map((_, i) => i)
+        .filter((i) => i !== hunk);
+      return { ...at, hunk, rest: withFixes(at.part, others) };
+    };
+    const onUseHunk = (e: Event) => {
+      const at = fixOf(e);
+      const one = at ? withFixes(at.part, [at.hunk]) : null;
+      if (at && one) void applyPreviewPart(at.thread, one, false, false, false, at.rest);
+    };
+    const onDropHunk = (e: Event) => {
+      const at = fixOf(e);
+      if (at) setAside(at.thread, sectionKey(at.part.path), at.rest);
     };
     // Restore from History (5.3): one version back into its section only, as one change ⌘Z undoes.
     const onRestore = (e: Event) => {
@@ -507,6 +590,8 @@ export function Page({
     window.addEventListener("anur:restore-section", onRestore);
     window.addEventListener("anur:use-preview", onUsePreview);
     window.addEventListener("anur:drop-preview", onDropPreview);
+    window.addEventListener("anur:use-hunk", onUseHunk);
+    window.addEventListener("anur:drop-hunk", onDropHunk);
     // ⌘Z or ⇧⌘Z on an Apply: its proposal open again, or used again.
     const onChatStep = (e: Event) => {
       const { act, done } = (e as CustomEvent<ChatStepEvent>).detail;
@@ -519,6 +604,25 @@ export function Page({
     listenForChatSteps();
     const offPreviews = anur.on("preview:changed", ({ path }) => {
       if (path === doc.path) loadPreviews();
+    });
+    // A new map shows as its chat writes it: off the undo stack and never saved, the page
+    // held while it shows; when the Write ends the doc goes back, and the edit lands as any does.
+    const offDraft = anur.on("preview:draft", ({ path, thread, text }) => {
+      if (path !== doc.path || closed || !editable) return;
+      if (text === null && drafting?.thread !== thread) return;
+      if (text !== null && drafting && drafting.thread !== thread) return;
+      const now = editor.state.doc.toString();
+      const base = drafting?.base ?? now;
+      drafting ??= { thread, base };
+      const to = text ?? base;
+      const span = diffSpan(now, to);
+      if (span)
+        editor.dispatch({
+          changes: span,
+          annotations: Transaction.addToHistory.of(false),
+          userEvent: "outside.draft",
+        });
+      if (text === null) drafting = null;
     });
     // A Revert from a thread (3.11): the page writes it, so ⌘Z takes it back.
     const offReplace = anur.on("doc:replace", ({ path, text }) => {
@@ -536,6 +640,48 @@ export function Page({
       if (span) editor.dispatch({ changes: span, userEvent: "input.links" });
     });
 
+    /** The headings' marks, read from the text as it is now (they're written at each heading's end). */
+    const loadMarks = () => {
+      if (!markdownDoc || closed) return;
+      editor.dispatch({
+        effects: setPageMarks.of(pageMarksOf(editor.state, sectionsOf(editor.state, fileName))),
+      });
+    };
+    loadMarksNow.current = loadMarks;
+    /** A heading's mark clicked: its list, as on the map, and the pick written into the heading. */
+    markClickNow.current = ({ line, kind }) => {
+      if (!markdownDoc || editor.state.readOnly) return;
+      const now: Marks = pageMarkAt(editor.state, line);
+      const priorities: MenuEntry[] = [
+        { id: "priority:", label: "No priority", checked: !now.priority },
+        ...PRIORITIES.map((p) => ({
+          id: `priority:${p.id}`,
+          label: p.label,
+          checked: now.priority === p.id,
+        })),
+      ];
+      const owners = ownerMenu(now, knownPeople());
+      const items: MenuEntry[] =
+        kind === "status" ? statusMenu(now) : kind === "owner" ? owners : priorities;
+      void anur.call("menu:popup", { items }).then(({ id: picked }) => {
+        if (!picked || closed) return;
+        const patch: MarksPatch | null = picked.startsWith("priority:")
+          ? { priority: (picked.slice(9) || null) as Marks["priority"] | null }
+          : markPicked(picked);
+        if (!patch) return;
+        // The heading on that line now: the menu was open while the text could change.
+        const s = sectionsOf(editor.state, fileName).sections.find(
+          (x, i) =>
+            i > 0 && x.headingRange && editor.state.doc.lineAt(x.headingRange.from).from === line,
+        );
+        const edit = s ? marksEdit(editor.state.doc.toString(), s, patch) : null;
+        if (!edit) return;
+        editor.dispatch({ changes: edit, userEvent: "input.marks" });
+        loadMarks();
+        window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: doc.path } }));
+      });
+    };
+
     const editor = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -543,6 +689,10 @@ export function Page({
         extensions: [
           EditorState.readOnly.of(!editable),
           editorFilter,
+          // While a chat writes a new map, only its text changes the page.
+          EditorState.changeFilter.of(
+            (tr) => !drafting || !tr.docChanged || tr.isUserEvent("outside.draft"),
+          ),
           EditorView.lineWrapping,
           docHistory(),
           ...(markdownDoc
@@ -583,13 +733,16 @@ export function Page({
             : []),
           pagePath.of(doc.path),
           ...(threadsOn ? [previewExtension, previewActions.of(actions)] : []),
-          EditorView.contentAttributes.of({ "aria-label": `Page: ${fileName}` }),
+          EditorView.contentAttributes.of({
+            "aria-label": `Page: ${fileName}`,
+            spellcheck: "true",
+          }),
           EditorView.updateListener.of((u) => {
             for (const listen of pageUpdates) listen(u);
             if (u.selectionSet || u.docChanged) onCursorRef.current?.(u.state.selection.main.head);
             if (!u.docChanged) return;
             topLine = topLine?.map(u.changes) ?? null;
-            saver?.changed();
+            if (!u.transactions.every((t) => t.isUserEvent("outside.draft"))) saver?.changed();
             // The outline follows the text, a moment after typing; at once
             // after an edit from the map or a used option, which wait to show the new box.
             const fromMap = u.transactions.some(
@@ -602,6 +755,7 @@ export function Page({
             sectionsTimer = setTimeout(
               () => {
                 if (markdownDoc) onSections(sectionsOf(editor.state, fileName));
+                loadMarks();
                 setConflicts(conflictsIn(editor.state.doc.toString()).length);
               },
               fromMap ? 0 : 300,
@@ -613,7 +767,7 @@ export function Page({
     if (editable) {
       saver = new Autosaver(doc.hash, {
         save: (text, base) => anur.call("doc:save", { path: doc.path, text, base }),
-        text: () => editor.state.doc.toString(),
+        text: () => drafting?.base ?? editor.state.doc.toString(),
         composing: () => editor.composing,
         onStatus: onSaveStatus,
         onConflict: () => {
@@ -622,6 +776,7 @@ export function Page({
           });
         },
       });
+      openSavers.add(saver);
     }
 
     /** The file is now `text`: fold it in, keeping unsaved typing on other lines. */
@@ -678,18 +833,9 @@ export function Page({
           }
         });
       }
-      const undo = editable
-        ? () => {
-            const back = diffSpan(editor.state.doc.toString(), mine);
-            if (back) editor.dispatch({ changes: back, userEvent: "input.restore" });
-            setNotice(null);
-          }
-        : null;
-      setNotice({ text: "This doc changed outside Anur; the change is in.", undo });
-      clearTimeout(noticeTimer);
-      noticeTimer = setTimeout(() => {
-        setNotice(null);
-      }, 12_000);
+      // Only marks changed (an agent's, or an Execute's status): read them again.
+      // Any other change made outside Anur just lands, with no notice, as in Obsidian.
+      if (onlyMarksDiffer(mine, text)) loadMarks();
     };
     // The page may be rebuilt long after the doc was read, as when the dev
     // server hot-reloads it: read it again, once any save from the page it
@@ -776,6 +922,25 @@ export function Page({
       .then(({ entry }) => {
         if (entry) restore(entry);
       });
+    // A run set its box's status (31.6): written into its heading here, as a status
+    // set on the map is, so the page's text and the file never disagree on it.
+    const offStatus = anur.on("map:set-status", ({ path: at, section, status }) => {
+      if (at !== doc.path || closed) return;
+      const s = sectionsOf(editor.state, fileName).sections.find(
+        (x, i) =>
+          i > 0 && x.path.length === section.length && x.path.every((n, k) => n === section[k]),
+      );
+      const edit = s ? marksEdit(editor.state.doc.toString(), s, { status }) : null;
+      if (!edit) return;
+      // The run's, not the person's: ⌘Z doesn't take it back.
+      editor.dispatch({
+        changes: edit,
+        annotations: Transaction.addToHistory.of(false),
+        userEvent: "input.marks",
+      });
+      loadMarks();
+      window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: doc.path } }));
+    });
     const offOutside = anur.on("doc:changed", (change) => {
       if (change.path !== doc.path) return;
       if (change.kind === "changed") fold(change.text, change.hash);
@@ -826,8 +991,11 @@ export function Page({
     onView(editor);
     startupMark("page shown");
     onSections(markdownDoc ? sectionsOf(editor.state, fileName) : null);
+    loadMarks();
 
     return () => {
+      markClickNow.current = () => undefined;
+      loadMarksNow.current = () => undefined;
       window.removeEventListener("beforeunload", beforeUnload);
       dropHold();
       window.removeEventListener("anur:show-preview", onShowPreview);
@@ -835,11 +1003,15 @@ export function Page({
       window.removeEventListener("anur:restore-section", onRestore);
       window.removeEventListener("anur:use-all", onUseAll);
       window.removeEventListener("anur:drop-preview", onDropPreview);
+      window.removeEventListener("anur:use-hunk", onUseHunk);
+      window.removeEventListener("anur:drop-hunk", onDropHunk);
       window.removeEventListener("anur:chat-step", onChatStep);
       offPreviews();
+      offDraft();
       offReplace();
       offRelink();
       offOutside();
+      offStatus();
       clearTimeout(sectionsTimer);
       clearTimeout(noticeTimer);
       clearInterval(journalTimer);
@@ -848,6 +1020,7 @@ export function Page({
       landedUndo.dropDoc(doc.path);
       if (saver) {
         const s = saver;
+        openSavers.delete(s);
         track(
           s.flush().then(() => {
             if (journaled && !s.dirty) void anur.call("recovery:clear", { path: doc.path });
@@ -869,8 +1042,10 @@ export function Page({
 
   // ⌘E: switch between live preview and source without reopening the doc.
   useEffect(() => {
-    view.current?.dispatch({ effects: preview.current.reconfigure(previewFor(source)) });
-  }, [source]);
+    view.current?.dispatch({ effects: preview.current.reconfigure(previewFor(source, lines)) });
+    // Back from source, the marks are read again.
+    if (!source) loadMarksNow.current();
+  }, [source, lines]);
   useEffect(() => {
     // A doc added, renamed or deleted can mend or break a link: refade them.
     view.current?.dispatch({
@@ -888,6 +1063,8 @@ export function Page({
     if (!next) return;
     editor.dispatch({ selection: { anchor: next.from }, scrollIntoView: true });
     editor.focus();
+    // The map, when it shows, picks the box this conflict is in.
+    window.dispatchEvent(new CustomEvent("anur:conflict-shown", { detail: { from: next.from } }));
   };
 
   return (

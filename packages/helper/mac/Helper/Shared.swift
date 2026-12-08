@@ -9,10 +9,16 @@ struct Shared {
   let codeMs: Double
   let system: String
   let agent: [String: String]
+  /// Every agent Anur supports (34.1): id, name, install, and `min` where Anur needs one.
+  let agents: [[String: String]]
   let server: String
   let tools: [[String: Any]]
+  /// Claude Code's own tools a thinking chat gets, as on the Mac; empty in an older shared.json.
+  let thinkingTools: [String]
 
   var toolNames: [String] { tools.compactMap { $0["name"] as? String } }
+  /// Claude Code's permission prompts come here (32.6): the page answers them.
+  let permissionTool = "ask_permission"
 
   static func load(_ url: URL) throws -> Shared {
     let data = try Data(contentsOf: url)
@@ -23,12 +29,14 @@ struct Shared {
       let codeMs = j["codeMs"] as? Double,
       let system = j["system"] as? String,
       let agent = j["agent"] as? [String: String],
+      let agents = j["agents"] as? [[String: String]],
       let server = j["server"] as? String,
       let tools = j["tools"] as? [[String: Any]]
     else { throw HelperError("shared.json is damaged") }
     return Shared(
       subprotocol: subprotocol, defaultPort: defaultPort, protocolVersion: protocolVersion,
-      codeMs: codeMs, system: system, agent: agent, server: server, tools: tools)
+      codeMs: codeMs, system: system, agent: agent, agents: agents, server: server, tools: tools,
+      thinkingTools: j["thinkingTools"] as? [String] ?? [])
   }
 }
 

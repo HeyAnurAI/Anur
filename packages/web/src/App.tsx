@@ -3,10 +3,13 @@ import appIcon from "../../../brand/app-icon-1024.png";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FILE } from "./agent-changes.ts";
 import { openLink } from "./bridge.ts";
+import { AgentsMenu } from "./Agents.tsx";
 import { Panel } from "./Panel.tsx";
+import type { History } from "./history-store.ts";
+import { whenLabel, type MapEntry } from "./map-history.ts";
 import { ConnectScreen, useConnect } from "./Connect.tsx";
 import { readyAgent, type Link } from "./connection.ts";
-import type { Act, Session, Shown } from "./session.ts";
+import type { Session, Shown } from "./session.ts";
 import * as edits from "./shared.ts";
 import { mapMatches, stepHit } from "../../desktop/src/renderer/src/layout/map-find.ts";
 import {
@@ -17,19 +20,29 @@ import {
   ReportBug,
   Resizer,
   RightRail,
+  Tour,
+  TOUR,
   usePeek,
+  useTips,
 } from "./shared-ui.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
+import { useMapLook } from "../../desktop/src/renderer/src/regions/map-background-pref.ts";
 import { setShareUsage, shareUsage } from "./usage.ts";
 
 function status(link: Link): string {
   switch (link.kind) {
-    case "on":
+    case "on": {
+      // Which agents is the agents list beneath it: this stays one word however many there are.
+      const ready = link.agents.some(
+        (a) => a.on !== false && a.runs !== false && a.state === "ready",
+      );
+      if (ready) return "Connected";
       return link.agent.state === "ready"
-        ? `${link.agent.name} connected`
+        ? "Connected"
         : link.agent.state === "missing"
           ? "No agent"
           : "Not signed in";
+    }
     case "connecting":
       return "Connecting…";
     case "blocked":
@@ -40,11 +53,19 @@ function status(link: Link): string {
       return "Link expired";
     case "old":
       return "Anur Connect needs an update";
+    case "updating":
+      return "Updating Anur Connect…";
     case "unsupported":
     case "none":
       return "Not connected";
   }
 }
+
+/** Where this browser keeps that the tour is over. */
+const TOUR_DONE = "anur.tourDone";
+/** The web map has no page to read it as. */
+const NO_PAGE = ["page"] as const;
+const noShown = () => {};
 
 function download(text: string, title: string) {
   track("map.exported", {});
@@ -203,24 +224,29 @@ function TheMap({
         find={mapFind}
         show={showAt}
         copyLinks={false}
+        drawings={false}
         onMenu={() => {
           // The canvas's right-click: the ⋯ menu's tools.
           void window.anur
             .call("menu:popup", {
-              items: [
-                { id: "legend", label: "Show Legend", checked: edits.mapLegend() },
-                { id: "pen", label: "Draw on the Map" },
-              ],
+              items: mapTools(),
             })
             .then(({ id }) => {
-              if (id === "legend" || id === "pen")
-                window.dispatchEvent(new CustomEvent("anur:map-tool", { detail: { tool: id } }));
+              if (mapTools().some((t) => t.id === id)) mapTool(id as MapToolId);
             });
         }}
       />
     </>
   );
 }
+
+/** What opens the chat beside the map, as on the Mac. */
+const OPENS_CHAT = [
+  "anur:map-section-action",
+  "anur:map-ask",
+  "anur:open-thread",
+  "anur:map-new-thread",
+];
 
 /** The chat beside the map: its width and whether it shows, kept in this browser. */
 const CHAT = { width: "anur-map.chat-width", shown: "anur-map.chat-shown" };
@@ -244,10 +270,40 @@ const RAIL = 48;
 const chatWidth = (w: number) =>
   Math.round(Math.min(edits.PANEL.right.max, Math.max(edits.PANEL.right.min, w)));
 
-/** The map's less used tools, as the Mac app's ⋯ has them, and whether usage data is shared. */
-function MoreMenu({ onReport }: { onReport: () => void }) {
+/** The map's less used tools, as the Mac app's ⋯ has them: one list for the ⋯ and the right-click. */
+type MapToolId =
+  "legend" | "keys" | "present" | "copy-image" | "export-pdf" | "export-md" | "copy-rich";
+const mapTools = (): { id: MapToolId; label: string; checked?: boolean; key?: string }[] => [
+  { id: "legend", label: "Show Legend", checked: edits.mapLegend() },
+  { id: "keys", label: "Show Shortcuts", checked: edits.loadMapKeys(window.localStorage) },
+  // Walk a meeting through the map, a branch at a time (36.2).
+  { id: "present", label: "Present", key: "⌥⌘P" },
+  // For people without Anur (35.3): the map as a picture or a PDF, the doc as rich text.
+  { id: "copy-image", label: "Copy Map as Image" },
+  { id: "export-pdf", label: "Export Map as PDF…" },
+  // The map's own file, which the header's Export button used to save.
+  { id: "export-md", label: "Export as Markdown" },
+  { id: "copy-rich", label: "Copy for Docs or Notion" },
+];
+const mapTool = (tool: MapToolId) => {
+  window.dispatchEvent(new CustomEvent("anur:map-tool", { detail: { tool } }));
+};
+
+/** The map's less used tools, and whether usage data is shared. */
+function MoreMenu({
+  onReport,
+  mapOpen,
+  historyCount,
+  onHistory,
+}: {
+  onReport: () => void;
+  /** A map is open: its tools show. On the new-map screen only history and the rest do. */
+  mapOpen: boolean;
+  /** How many earlier maps this browser keeps: Map history… shows when there are any. */
+  historyCount: number;
+  onHistory: () => void;
+}) {
   const [open, setOpen] = useState(false);
-  const [legend, setLegend] = useState(edits.mapLegend);
   const [sharing, setSharing] = useState(shareUsage);
   useEffect(() => {
     if (!open) return;
@@ -264,11 +320,6 @@ function MoreMenu({ onReport }: { onReport: () => void }) {
       document.removeEventListener("keydown", key);
     };
   }, [open]);
-  const tool = (name: "legend" | "pen") => {
-    setOpen(false);
-    window.dispatchEvent(new CustomEvent("anur:map-tool", { detail: { tool: name } }));
-    if (name === "legend") setLegend((on) => !on);
-  };
   return (
     <div className="web-more">
       <button
@@ -286,27 +337,39 @@ function MoreMenu({ onReport }: { onReport: () => void }) {
       </button>
       {open ? (
         <div className="web-more-menu" role="menu">
-          <button
-            type="button"
-            role="menuitemcheckbox"
-            aria-checked={legend}
-            onClick={() => {
-              tool("legend");
-            }}
-          >
-            <span className="web-more-check">{legend ? "✓" : ""}</span>
-            Show Legend
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              tool("pen");
-            }}
-          >
-            <span className="web-more-check" />
-            Draw on the Map
-          </button>
+          {historyCount > 0 ? (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onHistory();
+                }}
+              >
+                <span className="web-more-check" />
+                Map history…
+                <kbd className="web-more-key">{historyCount}</kbd>
+              </button>
+              <hr className="web-more-rule" />
+            </>
+          ) : null}
+          {(mapOpen ? mapTools() : []).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role={t.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+              aria-checked={t.checked}
+              onClick={() => {
+                setOpen(false);
+                mapTool(t.id);
+              }}
+            >
+              <span className="web-more-check">{t.checked ? "✓" : ""}</span>
+              {t.label}
+              {t.key ? <kbd className="web-more-key">{t.key}</kbd> : null}
+            </button>
+          ))}
           <button
             type="button"
             role="menuitem"
@@ -322,7 +385,7 @@ function MoreMenu({ onReport }: { onReport: () => void }) {
             type="button"
             role="menuitemcheckbox"
             aria-checked={sharing}
-            title="Sends Anur which features you use, never your map or what you type."
+            title="Sends Anur which features you use with your account, never your map or what you type."
             onClick={() => {
               setShareUsage(!sharing);
               setSharing(!sharing);
@@ -338,9 +401,113 @@ function MoreMenu({ onReport }: { onReport: () => void }) {
   );
 }
 
-export function App({ session }: { session: Session }) {
+/** ⋯ → Map history: the maps this browser keeps, newest first; a click opens one, × deletes one. */
+function MapHistory({
+  maps,
+  current,
+  onOpen,
+  onDelete,
+  onClose,
+}: {
+  maps: readonly MapEntry[];
+  /** The title of the map open now, listed first; null on the new-map screen. */
+  current: string | null;
+  onOpen: (id: string) => void;
+  onDelete: (id: string) => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const away = (e: PointerEvent) => {
+      const at = e.target as Element | null;
+      if (!at?.closest(".web-history") && !at?.closest(".web-undo")) onClose();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", key);
+    };
+  }, [onClose]);
+  return (
+    <div className="web-history" role="dialog" aria-label="Maps in this browser">
+      <h4>Maps in this browser</h4>
+      {current !== null ? (
+        <div className="web-history-row current">
+          <span>
+            <span className="name">{current}</span>
+            <span className="open-now"> · open now</span>
+          </span>
+        </div>
+      ) : null}
+      {maps.length === 0 ? <p className="quiet">No earlier maps.</p> : null}
+      {maps.map((m) => (
+        <div key={m.id} className="web-history-row">
+          <button
+            type="button"
+            className="web-history-open"
+            onClick={() => {
+              onOpen(m.id);
+            }}
+          >
+            <span className="name">{m.title}</span>
+            <span className="when">{whenLabel(m.at)}</span>
+          </button>
+          <button
+            type="button"
+            className="web-history-delete"
+            aria-label={`Delete ${m.title}`}
+            title="Delete"
+            onClick={() => {
+              onDelete(m.id);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function App({ session, history }: { session: Session; history: History }) {
+  // Dots and the canvas color behind the map, as the map's Look sets them, read from the page's root as on the Mac.
+  useMapLook();
   const shown = useSyncExternalStore(session.subscribe, session.get);
-  const [replacing, setReplacing] = useState(false);
+  /** The tour's tips, until all are seen or "No more tips", kept in this browser. */
+  const [tipsOn, setTipsOn] = useState(() => kept(TOUR_DONE) !== "1");
+  const endTips = useCallback(() => {
+    keep(TOUR_DONE, "1");
+    setTipsOn(false);
+  }, []);
+  const { tip: tipNow, gotIt: gotTip } = useTips({
+    on: tipsOn,
+    ready: shown.tree !== null,
+    ideas: shown.threads.some((t) => t.items.some((i) => i.kind === "options")),
+    answered: shown.threads.some((t) =>
+      t.items.some((i) => i.kind === "message" && i.role === "agent"),
+    ),
+    pickedBox: shown.selected > 0,
+    onPage: false,
+    skip: NO_PAGE,
+    onAllSeen: endTips,
+  });
+  /** Earlier maps (map-history.ts), and whether their list is open. */
+  const maps = useSyncExternalStore(history.subscribe, history.list);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  /** A map just deleted from the list, kept a moment for Undo. */
+  const [deleted, setDeleted] = useState<MapEntry | null>(null);
+  useEffect(() => {
+    if (!deleted) return;
+    const t = window.setTimeout(() => {
+      setDeleted(null);
+    }, 6000);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [deleted]);
   const [notice, setNotice] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
   const reportText = useCallback(() => session.get().text ?? "", [session]);
@@ -357,60 +524,13 @@ export function App({ session }: { session: Session }) {
     };
   }, [notice]);
 
+  // The side chat starts and opens chats itself, as on the Mac (32.4); here the agent is looked at again.
   useEffect(() => {
-    const focusBox = () => {
-      session.openThread(null);
-      requestAnimationFrame(() => {
-        document.querySelector<HTMLTextAreaElement>(".web-chat .think-input")?.focus();
-      });
-    };
-    const act = (e: Event) => {
-      const { index, purpose } = (e as CustomEvent<{ index: number; purpose: "build" | "check" }>)
-        .detail;
-      session.select(index);
-      const name = session.get().tree?.sections[index]?.path.at(-1) ?? "";
-      const problem =
-        purpose === "build"
-          ? session.askOn(
-              index,
-              `Execute: ${name}`,
-              "Do what this box says, as far as you can on the map.",
-              "build",
-            )
-          : session.askOn(
-              index,
-              `Fact-check: ${name}`,
-              "Fact-check what this box says against the map and what you know, changing nothing.",
-              "check",
-            );
-      if (problem) {
-        // Not started, as with no agent: the chat shows the box pressed, not the last thread.
-        session.openThread(null);
-        setNotice(problem);
-      }
-    };
-    const openThread = (e: Event) => {
-      session.openThread((e as CustomEvent<{ thread: string }>).detail.thread);
-    };
-    const choice = (e: Event) => {
-      const { option, act } = (e as CustomEvent<{ option: string; act: Act }>).detail;
-      const problem = session.choose(option, act);
-      if (problem) setNotice(problem);
-    };
     const check = () => {
       session.checkAgent();
     };
-    // The shared components ask by these events, as on the desktop.
-    window.addEventListener("anur:map-new-thread", focusBox);
-    window.addEventListener("anur:open-thread", openThread);
-    window.addEventListener("anur:map-choice", choice);
-    window.addEventListener("anur:map-section-action", act);
     window.addEventListener("focus", check);
     return () => {
-      window.removeEventListener("anur:map-new-thread", focusBox);
-      window.removeEventListener("anur:open-thread", openThread);
-      window.removeEventListener("anur:map-choice", choice);
-      window.removeEventListener("anur:map-section-action", act);
       window.removeEventListener("focus", check);
     };
   }, [session]);
@@ -419,6 +539,20 @@ export function App({ session }: { session: Session }) {
   useEffect(() => {
     document.title = title ? `${title} · Anur` : "Anur map";
   }, [title]);
+  // Export as Markdown, from the ⋯ menu or the map's right-click: the map's own file.
+  const exportNow = useRef({ text, title });
+  exportNow.current = { text, title };
+  useEffect(() => {
+    const on = (e: Event) => {
+      if ((e as CustomEvent<{ tool: string }>).detail.tool !== "export-md") return;
+      const { text: now, title: name } = exportNow.current;
+      if (now !== null) download(now, name);
+    };
+    window.addEventListener("anur:map-tool", on);
+    return () => {
+      window.removeEventListener("anur:map-tool", on);
+    };
+  }, []);
   const on = readyAgent(link) !== null;
   const [chatW, setChatW] = useState(() => chatWidth(Number(kept(CHAT.width) ?? CHAT_W) || CHAT_W));
   // As on the Mac: the rail's mark docks the chat or puts it away; hovering the rail floats it.
@@ -427,8 +561,6 @@ export function App({ session }: { session: Session }) {
   useEffect(() => {
     const onPanel = (e: Event) => {
       (e as CustomEvent<{ handled: boolean }>).detail.handled = true;
-      // Its own chats, not a chat left open from another box.
-      session.openThread(null);
       keep(CHAT.shown, "1");
       setDocked(true);
     };
@@ -439,19 +571,24 @@ export function App({ session }: { session: Session }) {
   }, []);
   const peek = usePeek(".web-chat-float");
   const floating = !docked && peek.state !== "off";
-  const connect = useConnect(link, () => {
-    session.signIn();
+  const connect = useConnect(link, {
+    signIn: () => {
+      session.signIn();
+    },
+    update: () => {
+      session.updateConnect();
+    },
   });
-  // Execute or Fact-check on a box: the chat opens on the thread it starts, as on the Mac.
+  // Execute, Check, /deeper or /plan on a box, or a chat's label: the chat opens on it, as on the Mac.
   useEffect(() => {
     const open = () => {
       peek.reset();
       setDocked(true);
       keep(CHAT.shown, "1");
     };
-    window.addEventListener("anur:map-section-action", open);
+    for (const e of OPENS_CHAT) window.addEventListener(e, open);
     return () => {
-      window.removeEventListener("anur:map-section-action", open);
+      for (const e of OPENS_CHAT) window.removeEventListener(e, open);
     };
   }, [peek]);
 
@@ -460,37 +597,54 @@ export function App({ session }: { session: Session }) {
       <header className="web-bar">
         <img className="web-mark" src={appIcon} alt="" width={24} height={24} />
         <span className="web-name truncate">{title || "Anur"}</span>
-        <span className="web-status" role="status">
-          <i className={on ? "on" : ""} />
-          {status(link)}
-        </span>
-        {text === null ? null : (
-          <>
-            <button
-              type="button"
-              className="settings-button"
-              onClick={() => {
-                download(text, title);
-              }}
-            >
-              Export
-            </button>
-            <button
-              type="button"
-              className="settings-button"
-              onClick={() => {
-                setReplacing(true);
-              }}
-            >
-              New map
-            </button>
-            <MoreMenu
-              onReport={() => {
-                setReporting(true);
-              }}
-            />
-          </>
+        {link.kind === "on" ? (
+          // Connected: the status opens the agents on this Mac (34.3).
+          <AgentsMenu
+            link={link}
+            label={status(link)}
+            acts={{
+              setAgent: (id, value) => {
+                session.setAgent(id, value);
+              },
+              setDefault: (id) => {
+                session.setDefault(id);
+              },
+              update: () => {
+                session.updateConnect();
+              },
+            }}
+          />
+        ) : (
+          <span className="web-status" role="status">
+            <i className={on ? "on" : ""} />
+            {status(link)}
+          </span>
         )}
+        {text === null ? null : (
+          <button
+            type="button"
+            className="settings-button"
+            onClick={() => {
+              // The map it replaces goes into Map history, so nothing is asked first.
+              void history.keepCurrent().then(() => {
+                session.clear();
+              });
+            }}
+          >
+            New map
+          </button>
+        )}
+        {/* On the new-map screen too: Map history is how an earlier map comes back. */}
+        <MoreMenu
+          mapOpen={text !== null}
+          historyCount={maps.length}
+          onHistory={() => {
+            setHistoryOpen(true);
+          }}
+          onReport={() => {
+            setReporting(true);
+          }}
+        />
       </header>
       {reporting ? (
         <ReportBug
@@ -514,8 +668,8 @@ export function App({ session }: { session: Session }) {
           {text === null && connect ? (
             <ConnectScreen
               step={connect}
-              byHand={() => {
-                session.byHand();
+              byHand={(template) => {
+                session.byHand(template);
               }}
             />
           ) : text === null ? (
@@ -523,10 +677,23 @@ export function App({ session }: { session: Session }) {
               key={shown.map}
               first={false}
               draftKey="web-first"
-              onByHand={() => {
-                session.byHand();
+              onByHand={(template) => {
+                session.byHand(template);
               }}
-              onAsk={({ question }) => Promise.resolve(session.ask(question))}
+              // What the page can't read goes to Connect for the agent, once Connect takes files (35.7).
+              takesUploads={link.kind === "on" && link.files}
+              onAsk={({ question, agent, options, template, notes, uploads }) =>
+                Promise.resolve(
+                  session.ask(
+                    question,
+                    agent,
+                    options.map((o) => ({ id: o.id, value: o.current })),
+                    template,
+                    notes,
+                    uploads,
+                  ),
+                )
+              }
             />
           ) : (
             <TheMap session={session} shown={shown} notify={setNotice} />
@@ -547,21 +714,28 @@ export function App({ session }: { session: Session }) {
                 peek={docked ? null : peek}
               />
             ) : null}
-            {docked ? (
-              <Panel session={session} shown={shown} notify={setNotice} />
-            ) : floating ? (
-              <div
-                className={`web-chat-float${peek.state === "leaving" ? " leaving" : ""}`}
-                onMouseEnter={() => {
-                  peek.onHover(true);
-                }}
-                onMouseLeave={() => {
-                  peek.onHover(false);
-                }}
-              >
-                <Panel session={session} shown={shown} notify={setNotice} />
-              </div>
-            ) : null}
+            {/* One chat, docked, floating or closed, as the Mac's panel is: only its frame
+                changes. Drawn anew on opening, it lost the chat a command had just opened
+                (a /deeper from a closed panel showed the box's list). Closed, it stays
+                mounted out of sight: Keep, Drop and Deeper on a faint option go through it. */}
+            <div
+              className={
+                docked
+                  ? "web-chat-dock"
+                  : floating
+                    ? `web-chat-float${peek.state === "leaving" ? " leaving" : ""}`
+                    : undefined
+              }
+              hidden={!docked && !floating}
+              onMouseEnter={() => {
+                if (floating) peek.onHover(true);
+              }}
+              onMouseLeave={() => {
+                if (floating) peek.onHover(false);
+              }}
+            >
+              <Panel session={session} shown={shown} />
+            </div>
             <RightRail
               open={docked}
               peek={peek.state === "on" && !docked}
@@ -582,50 +756,46 @@ export function App({ session }: { session: Session }) {
           {notice}
         </p>
       ) : null}
-      {replacing && text !== null ? (
-        <dialog
-          className="web-dialog"
-          aria-label="Start a new map"
-          ref={(el) => {
-            if (el && !el.open) el.showModal();
+      {tipNow ? (
+        // The Mac's tour, tip by tip at its moment (layout/tour.ts); the page tip has nothing here to point at.
+        <Tour
+          key={tipNow}
+          step={TOUR.findIndex((t) => t.id === tipNow)}
+          running={shown.turns.length > 0}
+          onGotIt={gotTip}
+          onShown={noShown}
+          onEnd={endTips}
+        />
+      ) : null}
+      {historyOpen ? (
+        <MapHistory
+          maps={maps}
+          current={text === null ? null : title}
+          onOpen={(id) => {
+            setHistoryOpen(false);
+            void history.open(id);
+          }}
+          onDelete={(id) => {
+            setDeleted(history.remove(id));
           }}
           onClose={() => {
-            setReplacing(false);
+            setHistoryOpen(false);
           }}
-        >
-          <h2>Start a new map?</h2>
-          <p>This browser keeps one map. “{title}” and its threads will be deleted.</p>
-          <div className="web-dialog-foot">
-            <button
-              type="button"
-              className="settings-button"
-              onClick={() => {
-                setReplacing(false);
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="settings-button"
-              onClick={() => {
-                download(text, title);
-              }}
-            >
-              Export first
-            </button>
-            <button
-              type="button"
-              className="settings-button primary"
-              onClick={() => {
-                setReplacing(false);
-                session.clear();
-              }}
-            >
-              Start new
-            </button>
-          </div>
-        </dialog>
+        />
+      ) : null}
+      {deleted ? (
+        <p className="web-notice web-undo" role="status">
+          Deleted “{deleted.title}”
+          <button
+            type="button"
+            onClick={() => {
+              history.restore(deleted);
+              setDeleted(null);
+            }}
+          >
+            Undo
+          </button>
+        </p>
       ) : null}
     </div>
   );

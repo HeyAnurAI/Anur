@@ -1,9 +1,13 @@
-import { latestModels } from "./latest-models.ts";
+import { DRAFTED, draftCall, draftWrite } from "./draft-write.ts";
+import { latestModels, modelName, newestOfIds } from "./latest-models.ts";
+import { kiroContext } from "./kiro-context.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-import { AGENTS, type AgentId } from "../shared/agents.ts";
+import { AGENTS, copiesNeverAsk, type AgentId } from "../shared/agents.ts";
+import { patchFiles } from "./hook-rules.ts";
 import type { AgentAdapter } from "./adapters.ts";
 import { checkedIn, hookSaw, toolsSeen } from "./check-log.ts";
 import type { Launch } from "./adapters.ts";
@@ -52,6 +56,10 @@ type Connected = {
   launch: Launch;
   /** The sign-ins its adapter offered at initialize: arguments to its own command. */
   signIns: { id: string; name: string; description: string | null; args: string[] }[];
+  /** Whether the agent deletes a session on request: Kiro keeps every one it opened otherwise. */
+  deletes: boolean;
+  /** Whether the agent reaches an MCP server by URL (34.10). */
+  httpMcp: boolean;
 };
 
 type ConnectionState =
@@ -94,7 +102,7 @@ export class AgentHost {
   /** One connection per agent, started when a thread first needs it. */
   private readonly agents = new Map<AgentId, ConnectionState>();
   /** Each thread's live session, and the agent it runs on. */
-  private readonly sessions = new Map<string, { agent: AgentId; id: string }>();
+  private readonly sessions = new Map<string, { agent: AgentId; id: string; mcp: string }>();
   /** The turn running in each session, so updates reach the right thread. */
   private readonly running = new Map<string, Turn>();
   private readonly permissions = new Map<string, (option: string | null) => void>();
@@ -106,10 +114,20 @@ export class AgentHost {
   private readonly warmed = new Set<string>();
   /** Each session's mode and model as last reported, to repeat when a spare is taken. */
   private readonly lastOptions = new Map<string, SessionOption[]>();
+  /** Probe sessions waiting for the agent's later word on their choices. */
+  private readonly probeWaits = new Map<string, (raw: unknown) => void>();
+  /** Choices said of a session no thread holds yet, as of a probe's before its answer. */
+  private readonly unclaimed = new Map<string, unknown>();
+  /** Each Kiro session's context as it last said it, in or out of a turn. */
+  private readonly contextSaid = new Map<string, { used: number; size: number }>();
+  /** Each session's choices as it last said them itself: newer than what opening it answered. */
+  private readonly said = new Map<string, unknown>();
   /** Spare sessions still opening. */
   private readonly warming = new Set<string>();
   /** Each session's hook log, to match its tool calls against. */
   private readonly hookLogs = new Map<string, string>();
+  /** Each session's working copies, and whether its agent's copies never ask (Grok, Copilot, OpenCode). */
+  private readonly copiesOf = new Map<string, { dir: string; never: boolean }>();
   /** Each Kiro session's MCP servers and their state, as Kiro last reported them. */
   private readonly mcpStates = new Map<string, Map<string, string>>();
   /** Tool calls each Kiro session finished, matched by count against the hook log. */
@@ -129,13 +147,19 @@ export class AgentHost {
     }, 60_000).unref();
   }
 
+  /** Every agent's process ended, as when Anur Connect quits: none is left running alone. */
+  stopAll(): void {
+    for (const id of this.agents.keys()) this.connected(id)?.child.kill();
+    for (const child of this.signingIn.values()) child.kill();
+  }
+
   handle(m: ToHost): void {
     switch (m.type) {
       case "connect":
         void this.connect(m.agent);
         return;
       case "probe":
-        void this.probe(m.agent, m.cwd);
+        void this.probe(m.agent, m.cwd, m.picks ?? [], m.request);
         return;
       case "auth":
         void this.auth(m.agent);
@@ -298,7 +322,18 @@ export class AgentHost {
       agent: launch.version ?? init.agentInfo?.version ?? "unknown",
       adapter: adapter.adapterVersion,
     };
-    this.agents.set(agent, { kind: "connected", conn, child, versions, launch, signIns });
+    const deletes = !!init.agentCapabilities?.sessionCapabilities?.delete;
+    const httpMcp = !!init.agentCapabilities?.mcpCapabilities?.http;
+    this.agents.set(agent, {
+      kind: "connected",
+      conn,
+      child,
+      versions,
+      launch,
+      signIns,
+      deletes,
+      httpMcp,
+    });
     this.send({ type: "status", id: agent, connected: true, reason: null, agent: versions });
     return true;
   }
@@ -330,9 +365,22 @@ export class AgentHost {
     const live = this.sessions.get(thread);
     this.warmed.delete(thread);
     const c = live ? this.connected(live.agent) : null;
-    if (live && c)
+    // Never used: nothing in it to keep, so it leaves the agent's own list of chats too.
+    if (live && c) await this.discard(c, live.id);
+  }
+
+  /**
+   * Close a session no message was ever sent in, and delete it where the
+   * agent can: Kiro saves each one it opens, and would list them as empty
+   * "New Session" chats in its own history.
+   */
+  private async discard(c: Connected, sessionId: string): Promise<void> {
+    await c.conn.agent
+      .request(acp.methods.agent.session.close, { sessionId })
+      .catch(() => undefined);
+    if (c.deletes)
       await c.conn.agent
-        .request(acp.methods.agent.session.close, { sessionId: live.id })
+        .request(acp.methods.agent.session.delete, { sessionId })
         .catch(() => undefined);
   }
 
@@ -401,6 +449,14 @@ export class AgentHost {
     // A spare still opening: wait for it rather than open a second session.
     for (let i = 0; i < 100 && this.warming.has(spec.thread); i++)
       await new Promise((r) => setTimeout(r, 50));
+    const kept = this.sessions.get(spec.thread);
+    // Opened with other tools than this message brings: Anur Connect gives each message its
+    // own pass to the map, and the kept session would call with one it no longer takes.
+    // So it ends, and resumes here with this message's tools.
+    if (kept && mustReopen(kept, spec, this.warmed.has(spec.thread))) {
+      await this.endSession(spec.thread, false);
+      spec = { ...spec, resume: spec.resume ?? kept.id };
+    }
     const live = this.sessions.get(spec.thread);
     if (live?.agent === spec.agent) {
       if (this.warmed.delete(spec.thread))
@@ -419,8 +475,13 @@ export class AgentHost {
     }
     const adapter = this.env.adapters[spec.agent];
     if (!adapter) throw new Error(`${AGENTS[spec.agent].name} can't run threads yet.`);
-    const meta = adapter.sessionMeta(spec.guard);
+    const meta = adapter.sessionMeta(spec.guard, spec.tools ?? null, {
+      system: spec.system ?? null,
+      allow: spec.allow ?? null,
+    });
     const { conn } = c;
+    if (spec.mcp && "url" in spec.mcp && !c.httpMcp)
+      throw new Error(`${AGENTS[spec.agent].name} can't reach Anur's tools by URL.`);
     if (spec.resume) {
       let loaded: unknown;
       try {
@@ -481,9 +542,9 @@ export class AgentHost {
   ): Promise<void> {
     const adapter = this.env.adapters[spec.agent];
     await adapter?.bindSession?.(sessionId, spec.guard);
-    // Kiro runs its start hook with the session's first prompt, not before: its
-    // check-in is checked with each finished tool call instead (matchCall).
-    const later = adapter?.hookFlavor === "kiro";
+    // Kiro and Copilot run their start hook with the session's first prompt, not
+    // before: its check-in is checked with each finished tool call instead (matchCall).
+    const later = adapter?.startsOnPrompt === true;
     if (!later && !(await checkedIn(adapter?.startLog ?? spec.hookLog, sessionId))) {
       await conn.agent
         .request(acp.methods.agent.session.close, { sessionId })
@@ -492,19 +553,28 @@ export class AgentHost {
         "Anur's hook didn't check in when the session started, so the thread can't keep other threads out. A setting may turn hooks off, such as disableAllHooks or allowManagedHooksOnly.",
       );
     }
-    this.sessions.set(spec.thread, { agent: spec.agent, id: sessionId });
+    this.sessions.set(spec.thread, { agent: spec.agent, id: sessionId, mcp: mcpKey(spec) });
     this.lastUsed.set(spec.thread, Date.now());
     this.report();
     void this.trim();
     this.hookLogs.set(sessionId, spec.hookLog);
+    this.copiesOf.set(sessionId, { dir: spec.guard.copies, never: copiesNeverAsk(spec.agent) });
     // Kiro connects MCP servers after the session opens: Anur's tools must be there first.
-    if (later && spec.mcp) await this.mcpReady(sessionId, "anur");
-    let current = optionsOf(options);
+    if (spec.agent === "kiro" && spec.mcp) await this.mcpReady(sessionId, "anur");
+    // Kiro opens with a lone "Auto" and lists its models a moment later, often while its
+    // MCP servers were still connecting above: that list is the newer word, not the "Auto".
+    let raw = newestChoices(options, this.said.get(sessionId));
+    let current = optionsOf(raw);
     for (const [id, value] of this.chosen.get(spec.thread) ?? []) {
+      // Only a choice this agent offers: a chat moved from Claude Code to Kiro keeps none of Claude's.
+      if (!offers(raw, id, value)) continue;
       const res = await conn.agent
         .request(acp.methods.agent.session.setConfigOption, { sessionId, configId: id, value })
         .catch(() => null);
-      if (res) current = optionsOf(res.configOptions);
+      if (res) {
+        raw = res.configOptions;
+        current = optionsOf(raw);
+      }
     }
     this.lastOptions.set(spec.thread, current);
     this.send({ type: "options", thread: spec.thread, options: current });
@@ -515,18 +585,60 @@ export class AgentHost {
    * session is opened and closed again at once. No prompt is sent, so no
    * model runs and no tool can be called.
    */
-  private async probe(agent: AgentId, cwd: string): Promise<void> {
-    if (!(await this.connect(agent))) return;
-    const c = this.connected(agent);
-    if (!c) return;
+  private async probe(
+    agent: AgentId,
+    cwd: string,
+    picks: { id: string; value: string }[] = [],
+    request?: string,
+  ): Promise<void> {
+    const answer = (options: SessionOption[]) => {
+      this.send({ type: "agent-options", agent, options, ...(request ? { request } : {}) });
+    };
+    // None read (not connected, or not signed in yet): said, so the next ask reads again.
+    const c = (await this.connect(agent)) ? this.connected(agent) : null;
+    if (!c) {
+      answer([]);
+      return;
+    }
+    let sessionId: string | null = null;
     try {
+      // Kiro, freshly started, answers before it has listed its models: a lone
+      // "Auto", the full list following as an update. Wait for it, a while.
+      let later: (raw: unknown) => void = () => undefined;
+      const update = new Promise<unknown>((resolve) => {
+        later = resolve;
+      });
       const s = await c.conn.agent.request(acp.methods.agent.session.new, { cwd, mcpServers: [] });
-      await c.conn.agent
-        .request(acp.methods.agent.session.close, { sessionId: s.sessionId })
-        .catch(() => undefined);
-      this.send({ type: "agent-options", agent, options: optionsOf(s.configOptions ?? null) });
+      sessionId = s.sessionId;
+      this.probeWaits.set(s.sessionId, later);
+      let options: unknown = s.configOptions ?? null;
+      const early = this.unclaimed.get(s.sessionId);
+      this.unclaimed.delete(s.sessionId);
+      if (provisional(options) && early !== undefined && !provisional(early)) options = early;
+      if (provisional(options))
+        options =
+          (await Promise.race([update, new Promise((r) => setTimeout(r, 8000))])) ?? options;
+      // Kiro offers effort only once a model other than auto is set: set the picks, read what follows.
+      for (const { id, value } of picks) {
+        if (!offers(options, id, value)) continue;
+        const res = await c.conn.agent
+          .request(acp.methods.agent.session.setConfigOption, {
+            sessionId: s.sessionId,
+            configId: id,
+            value,
+          })
+          .catch(() => null);
+        if (res) options = res.configOptions;
+      }
+      answer(optionsOf(options));
     } catch {
-      // The choices then come with the thread's first session, as before.
+      // Signed out, say: the choices come with the next ask, or the thread's first session.
+      answer([]);
+    } finally {
+      if (sessionId) {
+        this.probeWaits.delete(sessionId);
+        await this.discard(c, sessionId);
+      }
     }
   }
 
@@ -663,6 +775,9 @@ export class AgentHost {
     }
     this.running.set(sessionId, { thread: spec.thread, turn });
     this.lastUsed.set(spec.thread, Date.now());
+    // What the session said of its context while no turn ran, as Kiro does on opening.
+    const said = this.contextSaid.get(sessionId);
+    if (said) this.send({ type: "context", thread: spec.thread, turn, ...said });
     try {
       const res = await c.conn.agent.request(acp.methods.agent.session.prompt, {
         sessionId,
@@ -726,11 +841,54 @@ export class AgentHost {
   }
 
   private onUpdate(agent: AgentId, params: acp.SessionNotification): void {
+    const u = params.update;
+    if (u.sessionUpdate === "config_option_update") {
+      this.said.set(params.sessionId, u.configOptions);
+      // A few at most: only a session still being opened reads its own back.
+      for (const old of [...this.said.keys()].slice(0, -16)) this.said.delete(old);
+      const wait = this.probeWaits.get(params.sessionId);
+      if (wait) wait(u.configOptions);
+      else if (![...this.sessions.values()].some((l) => l.id === params.sessionId)) {
+        this.unclaimed.set(params.sessionId, u.configOptions);
+        // A few at most: spare sessions say theirs too, and are never probed.
+        for (const old of [...this.unclaimed.keys()].slice(0, -8)) this.unclaimed.delete(old);
+      }
+      // A thread's session between turns: its menus still follow (Kiro's models come late).
+      if (!this.running.has(params.sessionId))
+        for (const [thread, live] of this.sessions)
+          if (live.id === params.sessionId && live.agent === agent) {
+            const options = optionsOf(u.configOptions);
+            this.lastOptions.set(thread, options);
+            this.send({ type: "options", thread, options });
+          }
+    }
+    // Kiro says how full its context is its own way (kiro-context.ts), and between turns
+    // as well: kept for the session, and said with the turn under way or the next one.
+    if (agent === "kiro" && (u.sessionUpdate as string) === "session_info_update") {
+      const own = kiroContext(u);
+      if (own) {
+        this.contextSaid.set(params.sessionId, own);
+        const now = this.running.get(params.sessionId);
+        if (now) this.send({ type: "context", ...now, ...own });
+      }
+    }
     const t = this.running.get(params.sessionId);
     if (!t) return;
-    const u = params.update;
     if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text") {
       this.send({ type: "text", ...t, text: u.content.text });
+    } else if (u.sessionUpdate === "tool_call_update" && partialOf(u) !== null) {
+      const partial = partialOf(u) ?? "";
+      // A call listed in DRAFTED shows its finished items as they come.
+      const tool = toolOf(u)?.split("__").at(-1) ?? "";
+      const list = DRAFTED[tool];
+      if (list) {
+        const args = draftCall(partial, list);
+        if ((args[list] as unknown[]).length > 0)
+          this.send({ type: "draft-call", ...t, toolUse: u.toolCallId, tool, args });
+        return;
+      }
+      const draft = draftWrite(partial);
+      if (draft?.text) this.send({ type: "draft", ...t, toolUse: u.toolCallId, ...draft });
     } else if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") {
       this.send({
         type: "tool",
@@ -784,7 +942,11 @@ export class AgentHost {
       const start = adapter.startLog;
       const started = !start || (await checkedIn(start, sessionId, 2000));
       if (started && (await toolsSeen(log, sessionId)) >= done) return;
-    } else if (await hookSaw(log, toolUse)) return;
+    } else {
+      const start = adapter?.startsOnPrompt ? adapter.startLog : undefined;
+      const started = !start || (await checkedIn(start, sessionId, 2000));
+      if (started && (await hookSaw(log, toolUse))) return;
+    }
     const reason =
       "A tool call ran without passing through Anur's hook, so the turn stopped and threads are off until the check passes again.";
     const c = this.connected(agent);
@@ -805,13 +967,18 @@ export class AgentHost {
     if (!t) return Promise.resolve({ outcome: { outcome: "cancelled" } });
     // Anur's own tools are the thread talking to Anur, never something to ask
     // the person about, in any mode (plan mode asks for every MCP tool).
-    // Claude Code names them "mcp__anur__…", Kiro "@anur/…".
+    // Claude Code names them "mcp__anur__…", Kiro "@anur/…", Grok "anur__…".
     const title = params.toolCall.title ?? "";
-    const own = title.startsWith("mcp__anur__") || title.startsWith("@anur/");
+    const own = ["mcp__anur__", "@anur/", "anur__"].some((p) => title.startsWith(p));
     const allow =
       params.options.find((o) => o.kind === "allow_once") ??
       params.options.find((o) => o.kind.startsWith("allow"));
-    if (own && allow)
+    // An edit only of this thread's working copies lands through Anur, with Undo: an
+    // agent whose threads run in its auto mode isn't held up by its own ask (Copilot asks
+    // even when Anur's hook allows it).
+    const copies = this.copiesOf.get(params.sessionId);
+    const onlyCopies = copies?.never === true && onlyIn(copies.dir, touched(params.toolCall));
+    if ((own || onlyCopies) && allow)
       return Promise.resolve({ outcome: { outcome: "selected", optionId: allow.optionId } });
     const request = `${t.thread}:${randomBytes(6).toString("hex")}`;
     return new Promise((resolve) => {
@@ -839,11 +1006,52 @@ export class AgentHost {
 
 class ResumeFailed extends Error {}
 
+/** The files a tool call names: its locations, a file field of its input, or a patch's files. */
+export function touched(call: {
+  locations?: { path: string }[] | null;
+  rawInput?: unknown;
+}): string[] {
+  const at = (call.locations ?? []).map((l) => l.path);
+  const raw = call.rawInput;
+  if (typeof raw === "string") return [...at, ...patchFiles(raw).map((f) => f.file)];
+  const input = (raw ?? {}) as Record<string, unknown>;
+  const named = ["path", "file_path", "filePath", "target_file"]
+    .map((k) => input[k])
+    .filter((v): v is string => typeof v === "string");
+  return [...at, ...named];
+}
+
+/** Whether every one of `files` (at least one) is an absolute path inside `dir`. */
+export const onlyIn = (dir: string, files: readonly string[]) =>
+  files.length > 0 &&
+  files.every((f) => {
+    if (!path.isAbsolute(f)) return false;
+    // A folder asked for as a pattern ("…/t1/*") is that folder.
+    const at = path.resolve(f.replace(/\/\*+$/, ""));
+    return at === path.resolve(dir) || at.startsWith(path.resolve(dir) + path.sep);
+  });
+
 /** Anur's own MCP server for the session, when it has one. */
-const mcpOf = (spec: SessionSpec): acp.McpServer[] =>
-  spec.mcp
-    ? [{ name: "anur", command: spec.mcp.command, args: spec.mcp.args, env: spec.mcp.env }]
-    : [];
+export const mcpOf = (spec: SessionSpec): acp.McpServer[] =>
+  !spec.mcp
+    ? []
+    : "url" in spec.mcp
+      ? [{ type: "http", name: "anur", url: spec.mcp.url, headers: spec.mcp.headers }]
+      : [{ name: "anur", command: spec.mcp.command, args: spec.mcp.args, env: spec.mcp.env }];
+
+/** A session's tools as one string, to tell when a message brings other ones. */
+export const mcpKey = (spec: SessionSpec): string => JSON.stringify(mcpOf(spec));
+
+/**
+ * Whether a thread's kept session must end and resume before this message: it was opened
+ * with other tools, as when Anur Connect gives each message a new pass to the map. A spare
+ * opened ahead for the thread is its first session, kept as it is.
+ */
+export const mustReopen = (
+  kept: { agent: AgentId; mcp: string },
+  spec: SessionSpec,
+  spare: boolean,
+): boolean => kept.agent === spec.agent && !spare && kept.mcp !== mcpKey(spec);
 class SignInRequired extends Error {}
 
 /** ACP's "auth required": the agent isn't signed in. */
@@ -867,13 +1075,53 @@ const sessionGone = (e: unknown) =>
 function agentsOwnMode(c: Record<string, unknown>): boolean {
   if (typeof c.value !== "string" || c.value.startsWith(".")) return false;
   const source = (c._meta as { kiro?: { source?: unknown } } | undefined)?.kiro?.source;
-  return source === undefined || source === "bundled";
+  if (source !== undefined && source !== "bundled") return false;
+  // One Kiro ships without a name of its own ("semantic_reviewer") is its inner
+  // working, run by its other modes: not one a person picks.
+  return source === undefined || c.name !== c.value;
+}
+
+/** A model menu of one choice at most: the agent hasn't listed its models yet. */
+export function provisional(raw: unknown): boolean {
+  if (!Array.isArray(raw)) return false;
+  const model = (raw as Record<string, unknown>[]).find((o) => o.category === "model");
+  return !!model && (!Array.isArray(model.options) || model.options.length <= 1);
+}
+
+/**
+ * A session's choices as it opens: what it has said itself since then is newer than
+ * what opening it answered, so it wins; but a list of models is never given up for a
+ * lone one.
+ */
+export function newestChoices(opened: unknown, said: unknown): unknown {
+  if (said === undefined) return opened;
+  return provisional(said) && !provisional(opened) ? opened : said;
+}
+
+/**
+ * Whether the agent's session offers `value` for its choice `id`. One it doesn't
+ * name, or a model list not yet filled in (Kiro's lone "Auto"), is left to the agent.
+ */
+export function offers(raw: unknown, id: string, value: string): boolean {
+  if (!Array.isArray(raw)) return true;
+  const o = (raw as Record<string, unknown>[]).find((x) => x.id === id);
+  if (!o || !Array.isArray(o.options) || o.options.length <= 1) return true;
+  return (o.options as Record<string, unknown>[]).some((c) => c.value === value);
 }
 
 export function optionsOf(raw: unknown): SessionOption[] {
   if (!Array.isArray(raw)) return [];
   return (raw as Record<string, unknown>[]).flatMap((o) => {
-    if (o.type !== "select" || (o.category !== "mode" && o.category !== "model")) return [];
+    // Its mode, model, effort (ACP's thought_level) and speed (Claude's Fast mode, an
+    // off/on select), where the agent offers them.
+    if (
+      o.type !== "select" ||
+      (o.category !== "mode" &&
+        o.category !== "model" &&
+        o.category !== "thought_level" &&
+        o.category !== "speed")
+    )
+      return [];
     const choices = Array.isArray(o.options)
       ? (o.options as Record<string, unknown>[]).flatMap((c) =>
           typeof c.value === "string" &&
@@ -881,7 +1129,13 @@ export function optionsOf(raw: unknown): SessionOption[] {
             ? [
                 {
                   value: c.value,
-                  name: typeof c.name === "string" ? c.name : c.value,
+                  name:
+                    // Beside the model's name, a bare "Default" would read as the model's.
+                    o.category === "thought_level" && c.value === "default"
+                      ? "Default effort"
+                      : typeof c.name === "string"
+                        ? c.name
+                        : c.value,
                   description: typeof c.description === "string" ? c.description : null,
                 },
               ]
@@ -894,8 +1148,15 @@ export function optionsOf(raw: unknown): SessionOption[] {
             id: o.id,
             name: typeof o.name === "string" ? o.name : o.id,
             current: o.currentValue,
-            // Only the newest model of each family; the current one always stays.
-            choices: o.category === "model" ? latestModels(choices, o.currentValue) : choices,
+            // Only the newest model of each family; the current one always stays. Then a
+            // model named only by its id (Kiro's) reads as a name.
+            choices:
+              o.category === "model"
+                ? newestOfIds(latestModels(choices, o.currentValue), o.currentValue).map((c) => ({
+                    ...c,
+                    name: modelName(c.value, c.name),
+                  }))
+                : choices,
           },
         ]
       : [];
@@ -903,3 +1164,16 @@ export function optionsOf(raw: unknown): SessionOption[] {
 }
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Which tool a half-written input is for, as the adapter names it. */
+function toolOf(u: { _meta?: unknown }): string | null {
+  const t = (u._meta as { anur?: { tool?: unknown } } | null | undefined)?.anur?.tool;
+  return typeof t === "string" ? t : null;
+}
+
+/** The half-written input of a Write, when the adapter sends it along. */
+function partialOf(u: { _meta?: unknown }): string | null {
+  const p = (u._meta as { anur?: { partialInput?: unknown } } | null | undefined)?.anur
+    ?.partialInput;
+  return typeof p === "string" ? p : null;
+}

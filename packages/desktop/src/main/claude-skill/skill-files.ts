@@ -11,7 +11,7 @@ description: Turn this chat into a map in Anur, start a map of headings in Anur,
 
 # Anur
 
-Anur is the person's app for maps: Markdown files thought through section by section, on a page or as a map. It is open on their computer, with a folder of them. Reach it through its MCP tools, whose names start with \`anur_\`. If a tool says Anur isn't open, ask the person to open Anur, then try again. Recording a decision or finding works with Anur closed too.
+Anur is the person's app for maps: Markdown files thought through section by section, on a page or as a map. It is open on their computer, with a folder of them. Reach it through its MCP tools, whose names start with \`anur_\`. With Anur closed they still work, on the repo this session is in; only showing a doc needs Anur open.
 
 ## /anur map
 
@@ -31,15 +31,19 @@ Start a map of headings only. Call \`anur_create_doc\` with a file name and Mark
 
 Open a file in Anur. Call \`anur_open\` with its path, the one being discussed if the person names none, and the heading of the section being discussed, if there is one.
 
+## On the map
+
+In Anur the person works on a map by typing a command on a box: \`/deeper\` for the narrower ideas inside it, \`/plan\` for the tasks that get it done, \`/check\` to test what it claims, and \`/execute\` to do what it says. What comes back shows faint on the map, to keep or drop; a kept task runs with Execute. When the person asks you for one of these on a doc in Anur, tell them to type it on that box.
+
 ## Reading and proposing
 
 While the person works in a doc, these help:
 
 - \`anur_outline\`: a doc's headings, with each section's ID, how many threads it has, and its status, owner and priority when set.
-- \`anur_set_mark\`: set sections' marks, as the map shows them as icons on each box, every section you're marking in one call: status (pending, in_progress, done, blocked, cancelled, or none), owner (a person by name; someone new is added) and priority (one-thing, high, medium, low; or none).
+- \`anur_set_mark\`: set sections' marks, as the map shows them as icons on each box, every section you're marking in one call: status (pending, in_progress, done, blocked, cancelled, or none), owner (a person by name; someone new is added) and priority (one-thing, high, medium, low; or none). Anur writes them at the end of each heading (\`## Risks ✅ @handle 🔺\`): keep them when you change a heading's words.
 - \`anur_section_bundle\`: what a thread on a section starts with: the text above it, the section, and the rest of the doc.
 - \`anur_list_threads\`: how many threads each section has, and whether any is running.
-- \`anur_propose_preview\`: propose new text for a section. It shows in Anur as a proposed edit; the person decides. It never changes the file.
+- \`anur_propose_preview\`: replace a section's text. It changes the doc at once, and the person can undo it in Anur.
 
 ## Decisions and findings
 

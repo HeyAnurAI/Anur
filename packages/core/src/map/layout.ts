@@ -55,6 +55,8 @@ export function boxSize(heading: string, firstLine: string): { w: number; h: num
 const GAP_DEPTH = 52;
 /** Between stacked siblings, in the mind map (2026-11-24, as EdrawMind's; it was 18). */
 const GAP_STACK = 8;
+/** Between siblings when either has children, so one branch never sits on the next (2026-12-02). */
+const GAP_BRANCH = 20;
 
 /**
  * The sides the title's children keep in the next mind map (30.35): each its
@@ -119,12 +121,24 @@ export function mindLayout(
 
   // A subtree's height: its box, or its children stacked, whichever is taller.
   const height = new Map<string, number>();
+  const hasKids = (n: MapNode) => (children.get(n.id)?.length ?? 0) > 0;
+  /** The gap above the `i`th of `kids`: wider where it or the one before is a branch. */
+  const gapAbove = (kids: readonly MapNode[], i: number) => {
+    const prev = kids[i - 1];
+    const k = kids[i];
+    if (!prev || !k) return 0;
+    return hasKids(prev) || hasKids(k) ? GAP_BRANCH : GAP_STACK;
+  };
   const stack = (kids: readonly MapNode[]) =>
-    kids.reduce((sum, k, i) => sum + (height.get(k.id) ?? k.h) + (i > 0 ? GAP_STACK : 0), 0);
+    kids.reduce((sum, k, i) => sum + (height.get(k.id) ?? k.h) + gapAbove(kids, i), 0);
+  /** How far a column of `kids` sits off its parent's middle: it is placed by their lines, not their middles. */
+  const offset = (n: MapNode, kids: readonly MapNode[]) =>
+    kids.length ? (n.line ?? 0) - kids.reduce((sum, k) => sum + (k.line ?? 0), 0) / kids.length : 0;
   const measure = (n: MapNode): void => {
     const kids = children.get(n.id) ?? [];
     for (const k of kids) measure(k);
-    height.set(n.id, Math.max(n.h, stack(kids)));
+    // Room for the column on both sides of the box's middle, so a shifted one never reaches a neighbour.
+    height.set(n.id, Math.max(n.h, stack(kids) + 2 * Math.abs(offset(n, kids))));
   };
   measure(root);
 
@@ -147,31 +161,37 @@ export function mindLayout(
   const column = (kids: readonly MapNode[], side: -1 | 1, edge: number, at: number) => {
     const lines = kids.reduce((sum, k) => sum + (k.line ?? 0), 0) / Math.max(1, kids.length);
     let top = at - lines - stack(kids) / 2;
-    for (const k of kids) {
+    kids.forEach((k, i) => {
+      top += gapAbove(kids, i);
       const h = height.get(k.id) ?? k.h;
       place(k, side, edge, top + h / 2);
-      top += h + GAP_STACK;
-    }
+      top += h;
+    });
   };
 
   placed.set(root.id, { id: root.id, x: 0, y: 0, w: root.w, h: root.h, side: 0 });
   const kids = children.get(root.id) ?? [];
   // Read clockwise, as in XMind: the right side top down, then the left side
-  // bottom up. With few sides kept, right takes children in page order until
-  // it holds half the height, left the rest. Otherwise each keeps its side,
+  // bottom up. With few sides kept, the page is cut in two where the sides'
+  // heights come closest, its start on the right; with two or more, each side
+  // gets at least one (2026-11-28: filling the right to half put a two-section
+  // map all on the right when the first was the smaller). Otherwise each keeps its side,
   // and a new one takes the side of the one before it on the page, so nothing
   // changes side on its own. Fewer than half known means the map lost track
   // of them: following the one before would put them all on one side.
   const sideOf = new Map<string, -1 | 1>();
   if (kids.filter((k) => kept.has(k.id)).length * 2 < kids.length) {
-    const total = stack(kids);
-    let used = 0;
-    let right = true;
-    for (const k of kids) {
-      if (right && sideOf.size > 0 && used >= total / 2) right = false;
-      sideOf.set(k.id, right ? 1 : -1);
-      if (right) used += (height.get(k.id) ?? k.h) + GAP_STACK;
+    // A tie keeps more on the right.
+    let cut = kids.length;
+    let best = Infinity;
+    for (let k = kids.length - 1; k >= 1; k--) {
+      const gap = Math.abs(stack(kids.slice(0, k)) - stack(kids.slice(k)));
+      if (gap < best) {
+        best = gap;
+        cut = k;
+      }
     }
+    kids.forEach((k, i) => sideOf.set(k.id, i < cut ? 1 : -1));
   } else {
     let before: -1 | 1 = 1;
     for (const k of kids) {

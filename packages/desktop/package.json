@@ -19,6 +19,7 @@
     "@codemirror/view": "6.43.15",
     "@excalidraw/excalidraw": "0.18.1",
     "@fontsource-variable/source-serif-4": "5.3.1",
+    "@huggingface/tokenizers": "0.2.0",
     "@lezer/common": "1.5.6",
     "@lezer/highlight": "1.2.5",
     "@lezer/markdown": "1.8.1",
@@ -30,8 +31,11 @@
     "electron-builder": "26.18.1",
     "electron-updater": "^6.8.11",
     "electron-vite": "6.0.0",
+    "katex": "0.18.10",
     "lz-string": "1.5.0",
     "mermaid": "12.3.0",
+    "onnxruntime-common": "1.31.1",
+    "onnxruntime-node": "1.31.1",
     "playwright": "1.65.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -50,5 +54,11 @@
     "release": "node scripts/release.mjs",
     "test:browser": "vitest run --config vitest.browser.config.ts"
   },
-  "productName": "Anur"
+  "productName": "Anur",
+  "dependencies": {
+    "fflate": "0.8.3",
+    "html-to-image": "1.11.13",
+    "marked": "16.4.2",
+    "pdfjs-dist": "6.5.438"
+  }
 }

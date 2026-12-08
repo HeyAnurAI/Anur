@@ -11,11 +11,19 @@ export type Bookmark = {
 
 export const bookmarksKey = (folder: string) => `anur.bookmarks:${folder}`;
 
-/** Bookmarks as stored; anything malformed is left out. */
+/** Bookmarks as stored; anything malformed is left out. A group, from before
+ * 2026-12-02, gives up its bookmarks in its place, so none are lost. */
 export function parseBookmarks(raw: string | null): Bookmark[] {
   try {
     const list: unknown = JSON.parse(raw ?? "[]");
-    return Array.isArray(list) ? list.filter(isBookmark) : [];
+    if (!Array.isArray(list)) return [];
+    return list
+      .flatMap((e: unknown) =>
+        e && typeof e === "object" && Array.isArray((e as { items?: unknown }).items)
+          ? (e as { items: unknown[] }).items
+          : [e],
+      )
+      .filter(isBookmark);
   } catch {
     return [];
   }

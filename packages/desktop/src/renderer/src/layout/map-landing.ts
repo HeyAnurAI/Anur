@@ -1,9 +1,12 @@
 /**
  * Where a dragged section would land (as Living Map's mind map does it): the
- * nearest section within reach of the pointer takes it. Over that section's
- * middle, or out past its end, it goes under it, after what is there; just
- * above or below it, it goes beside it, in that place. Nothing in reach, and
- * it goes back where it was.
+ * nearest section within reach of the pointer takes it. Dropped onto that
+ * section, over its middle, it goes under it, after what is there; anywhere
+ * else near it, above, below or past its end, it goes beside it, in that
+ * place, so reordering never nests by accident (Harshit, 2026-12-04). Once a
+ * section is taking it, it keeps it until the drag leaves that box, and the
+ * title takes it anywhere on its box, so the target isn't a thin band
+ * (2026-12-08). Nothing in reach, and it goes back where it was.
  */
 type B = {
   id: string;
@@ -20,6 +23,8 @@ type B = {
 export type Landing = {
   /** The box it goes under, ringed while the marker shows. */
   parent: string;
+  /** Dropped onto that box, not beside one of its children. */
+  onto: boolean;
   /** Where among that box's children, as the page orders them; null: last. */
   place: { before: number | null; after: number | null } | null;
   /** The side it takes, when it lands under the title. */
@@ -33,8 +38,6 @@ export type Landing = {
 
 /** How near the pointer must be to a section, in screen pixels. */
 const REACH = 120;
-/** How far to either side of a section a drop above or below it still counts. */
-const BESIDE = 48;
 const SLOT_W = 96;
 const SLOT_H = 16;
 /** From a slot to the box it sits after, when nothing is on its other side. */
@@ -45,6 +48,7 @@ const CHILD_GAP = 40;
 /**
  * Where section `id` lands with the pointer at (`px`, `py`), in the map's own
  * units, at zoom `z`; null when nothing is in reach or nothing would change.
+ * `held` is where the same drag was landing a moment ago.
  */
 export function landingAt(
   boxes: readonly B[],
@@ -52,6 +56,7 @@ export function landingAt(
   px: number,
   py: number,
   z = 1,
+  held: Landing | null = null,
 ): Landing | null {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const me = byId.get(id);
@@ -63,9 +68,12 @@ export function landingAt(
   };
   const others = boxes.filter((b) => !under(b, id));
   const sections = others.filter((b) => b.kind === "section");
-  // Just above or below a section, a little to either side of it too; never the title.
-  const beside = (n: B) =>
-    n.parent !== null && Math.abs(px - n.x) <= n.w / 2 + BESIDE / z && Math.abs(py - n.y) > n.h / 4;
+  // Onto a section: over the box, in its middle band. Anywhere else near it is beside it.
+  // The title has no beside, and a box already taking it keeps it: all of the box counts.
+  const whole = (n: B) => n.parent === null || (held?.onto === true && held.parent === n.id);
+  const onto = (n: B) =>
+    Math.abs(px - n.x) <= n.w / 2 && Math.abs(py - n.y) <= (whole(n) ? n.h / 2 : n.h / 4);
+  const beside = (n: B) => n.parent !== null && !onto(n);
   let target: B | null = null;
   let gap = REACH / z;
   for (const n of sections) {
@@ -73,17 +81,16 @@ export function landingAt(
       Math.max(0, Math.abs(px - n.x) - n.w / 2),
       Math.max(0, Math.abs(py - n.y) - n.h / 2),
     );
-    // Already under this one: on it, nothing changes; near it, another in reach may take it.
-    if (n.id === me.parent && !beside(n)) {
-      if (off === 0) return null;
-      continue;
-    }
+    // Already under this one: dropped onto it, nothing changes; near it, it may go beside it.
+    if (n.id === me.parent && onto(n)) return null;
     if (off < gap) {
       gap = off;
       target = n;
     }
   }
   if (!target) return null;
+  // The title takes a section only dropped onto it; near it is nowhere.
+  if (target.parent === null && !onto(target)) return null;
   const column = (parent: B, side: number) =>
     sections
       .filter((b) => b.parent === parent.id && (parent.side !== 0 || b.side === side))
@@ -126,6 +133,7 @@ export function landingAt(
           : target.y + target.h / 2 + SLOT_GAP + h / 2;
     return {
       parent: parent.id,
+      onto: false,
       place,
       ...(parent.side === 0 ? { side } : {}),
       mark: { x: slotX(target, side, w), y, w, h, slot: true },
@@ -147,6 +155,7 @@ export function landingAt(
         : null;
     return {
       parent: target.id,
+      onto: true,
       place,
       ...(onTitle ? { side } : {}),
       mark: {
@@ -184,6 +193,7 @@ export function landingAt(
       : { before: last.index, after: null };
   return {
     parent: target.id,
+    onto: true,
     place,
     ...(onTitle ? { side } : {}),
     mark: { x, y, w, h, slot: true },

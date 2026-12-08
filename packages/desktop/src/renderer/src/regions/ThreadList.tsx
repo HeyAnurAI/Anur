@@ -1,11 +1,16 @@
 /**
  * The list of a section's threads in Think, grouped by what each needs, with each thread's name.
  */
+import type { ReactNode } from "react";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
-import { formatTokens } from "../layout/tokens.ts";
+import { replyPreview } from "../layout/reply-preview.ts";
+import { replyCardPlace } from "../layout/reply-card-place.ts";
 import { ago } from "./thread-time.ts";
 import { withBranches } from "./thread-steps.ts";
 import { countOf } from "./think-parts.tsx";
+import { useKeptOpen } from "./kept-open.ts";
+import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
+import type { AgentId } from "../../../shared/agents.ts";
 
 export type ThreadState = "needs-you" | "running" | "done";
 
@@ -27,28 +32,61 @@ export function GroupedThreads({
   return (
     <div className="think-groups">
       {needs.length > 0 ? (
-        <>
-          <h3 className="think-subhead">
-            <span className="think-needs-dot" aria-hidden="true" />
-            Needs you ({String(needs.length)})
-          </h3>
-          <ThreadList threads={needs} onOpen={onOpen} />
-        </>
+        <ThreadFold
+          name="needs"
+          label={
+            <>
+              <span className="think-needs-dot" aria-hidden="true" />
+              Needs you ({String(needs.length)})
+            </>
+          }
+        >
+          <ThreadList threads={needs} onOpen={onOpen} needs />
+        </ThreadFold>
       ) : null}
       {/* The rest under their own heading, so they never read as needing you too. */}
       {needs.length > 0 && rest.length > 0 ? (
-        <h3 className="think-subhead">Others ({String(rest.length)})</h3>
-      ) : null}
-      <ThreadList threads={withBranches(rest)} onOpen={onOpen} />
+        <ThreadFold name="others" label={`Others (${String(rest.length)})`}>
+          <ThreadList threads={withBranches(rest)} onOpen={onOpen} />
+        </ThreadFold>
+      ) : (
+        <ThreadList threads={withBranches(rest)} onOpen={onOpen} />
+      )}
     </div>
+  );
+}
+
+/** A heading over chats that folds them away; folded or open, it stays so on every box. */
+export function ThreadFold({
+  name,
+  label,
+  children,
+  className,
+}: {
+  name: string;
+  label: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  const [open, setOpen] = useKeptOpen(`anur.think.fold:${name}`);
+  return (
+    <details
+      className={`think-fold${className ? ` ${className}` : ""}`}
+      open={open}
+      onToggle={(e) => {
+        setOpen(e.currentTarget.open);
+      }}
+    >
+      <summary className="think-subhead">{label}</summary>
+      {children}
+    </details>
   );
 }
 
 export const PURPOSE = { build: "Execute", check: "Fact-check" } as const;
 /** What each does, as their tooltips say. */
-export const EXECUTE_TIP = "The agent does what this box says, with its own tools";
-export const FACT_TIP =
-  "Checks what this box says against your notes and sources, changing nothing";
+export const EXECUTE_TIP = "Do what it says";
+export const FACT_TIP = "Check it against its sources";
 
 /** A thread's title, tagged Build or Check when it's an action (15.7). */
 export function ThreadName({ thread }: { thread: ThreadView }) {
@@ -84,14 +122,40 @@ export const STATE_WORD = {
   stopped: "Stopped",
 } as const;
 
+/**
+ * Where a row's reply card goes, set as the pointer or the keys reach the row: beside
+ * it, left of the panel (layout/reply-card-place.ts). The card shows by CSS alone.
+ */
+export function placeCard(row: HTMLElement) {
+  const card = row.querySelector<HTMLElement>(".think-thread-more");
+  const panel = row.closest("aside");
+  if (!card || !panel) return;
+  const at = replyCardPlace({
+    row: row.getBoundingClientRect(),
+    panel: panel.getBoundingClientRect(),
+    window: { width: window.innerWidth, height: window.innerHeight },
+    height: card.offsetHeight,
+  });
+  card.style.top = `${String(at.top)}px`;
+  card.style.right = `${String(at.right)}px`;
+}
+
+/**
+ * Chats as one line each: the box (where it's another) or the chat's name, then its
+ * time. The last reply, who started it and how long it is open beside a row, left of
+ * the panel, on hover or keyboard focus: never over the rows below.
+ */
 export function ThreadList({
   threads,
   onOpen,
   showSection = false,
+  needs = false,
 }: {
   threads: ThreadView[];
   onOpen: (id: string) => void;
   showSection?: boolean;
+  /** Chats waiting on the person: their names stand out. */
+  needs?: boolean;
 }) {
   if (threads.length === 0) return null;
   return (
@@ -100,48 +164,62 @@ export function ThreadList({
         <li key={t.id}>
           <button
             type="button"
-            className={`think-thread${t.branchedFrom && threads.some((x) => x.id === t.branchedFrom?.thread) ? " branch" : ""}`}
+            className={`think-thread${needs ? " needs" : ""}${t.branchedFrom && threads.some((x) => x.id === t.branchedFrom?.thread) ? " branch" : ""}`}
             onClick={() => {
               onOpen(t.id);
             }}
+            onPointerEnter={(e) => {
+              placeCard(e.currentTarget);
+            }}
+            onFocus={(e) => {
+              placeCard(e.currentTarget);
+            }}
           >
             <span className="think-thread-top">
-              <span className="think-thread-title">
-                <ThreadName thread={t} />
+              <span className="think-thread-agent" title={AGENT_SHORT[startedOn(t)]}>
+                <AgentMark agent={startedOn(t)} />
               </span>
-              {t.by || t.lastAt ? (
-                <span className="think-thread-when">
-                  {t.by ? <span className="think-thread-by">{t.by}</span> : null}
-                  {t.by && t.lastAt ? ", " : ""}
-                  {t.lastAt ? ago(t.lastAt) : ""}
-                </span>
-              ) : null}
-            </span>
-            <span className="think-thread-last">
-              {/* On another box: which, before its last line. */}
-              {showSection ? (
-                <span className="think-thread-where">
-                  {t.path ? t.path.at(-1) : "A box that's gone"}
-                  {" · "}
-                </span>
-              ) : null}
+              <span className="think-thread-title">
+                {showSection ? (
+                  <>
+                    {t.path ? t.path.at(-1) : "A box that's gone"}
+                    <span className="think-thread-cmd">
+                      {" "}
+                      <ThreadName thread={t} />
+                    </span>
+                  </>
+                ) : (
+                  <ThreadName thread={t} />
+                )}
+              </span>
               {t.busy ? (
-                <>
+                <span className="think-thread-when">
                   <span className="think-running-dot" aria-hidden="true" />
-                  Running…
-                </>
-              ) : (
-                (t.lastReply ?? "No reply yet")
-              )}
+                  Running
+                </span>
+              ) : t.lastAt ? (
+                <span className="think-thread-when">{ago(t.lastAt)}</span>
+              ) : null}
             </span>
-            <span className="think-thread-meta">
-              {`${countOf(t.items.filter((i) => i.kind === "message").length, "message")}${
-                t.tokens ? ` · ${formatTokens(t.tokens.used)} tokens` : ""
-              }`}
+            <span className="think-thread-more">
+              <span className="think-thread-last">
+                {t.busy ? "Running…" : t.lastReply ? replyPreview(t.lastReply) : "No reply yet"}
+              </span>
+              <span className="think-thread-meta">
+                {t.by ? <span className="think-thread-by">{t.by}</span> : null}
+                {t.by ? " · " : ""}
+                {countOf(t.items.filter((i) => i.kind === "message").length, "message")}
+              </span>
             </span>
           </button>
         </li>
       ))}
     </ul>
   );
+}
+
+/** The agent a chat started on: its first turn's, else the one it runs on. */
+export function startedOn(t: Pick<ThreadView, "agent" | "turnAgents">): AgentId {
+  // In the order the turns started, as the thread's lines list them.
+  return Object.values(t.turnAgents ?? {})[0] ?? t.agent;
 }

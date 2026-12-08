@@ -11,7 +11,6 @@ export type MapPlace = {
   /** The selected section's key: another picked meanwhile is still brought into view. */
   selected: string;
   sides: ReadonlyMap<string, -1 | 1>;
-  unfolded: ReadonlySet<string>;
 };
 
 type View = { x: number; y: number; z: number };

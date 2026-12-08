@@ -4,7 +4,7 @@
  * check states what should hold, so a failure says what broke. Found in a QA
  * pass on 2026-11-20 (Anur PRs 338, 339); `known` marks one not fixed yet.
  */
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Session } from "./app.ts";
 
@@ -54,6 +54,255 @@ const section = (doc: string, name: string) =>
   doc.split(`## ${name}`)[1]?.split(/\n## /)[0]?.trim() ?? "";
 
 export const SCENARIOS: readonly Scenario[] = [
+  {
+    name: "no-unasked-cards",
+    about: "An open question gets a reply and no options; settling a point offers that one point",
+    async run(s, check) {
+      await s.select("Risks");
+      await s.ask("What is the biggest risk to the March launch?");
+      await s.shot("question");
+      const asked = await s.optionRows();
+      check(
+        "question-no-cards",
+        asked.length === 0,
+        "An open question gets its answer in the reply, with no options",
+        asked.map((r) => r.text),
+      );
+      await s.ask("Let's go with bank linking slipping as the main risk.");
+      await s.shot("settled");
+      const settled = await s.optionRows();
+      check(
+        "settled-one-card",
+        settled.length === 1,
+        "Settling a point offers that one point as one option",
+        settled.map((r) => r.text),
+      );
+    },
+  },
+  {
+    name: "gestures",
+    about:
+      "One meaning per gesture (Design - Smart Map): / and right-click list the same commands, a task's without Deeper; ⌘-click opens a box in the panel; the right button never moves the map (found 2026-12-03)",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md":
+          "# Launch\n\n## Channels\n\nWhere users come from.\n\n## Email Arjun the beta link ◌\n",
+      },
+    },
+    async run(s, check) {
+      const names = () =>
+        s.win.evaluate(() =>
+          [...document.querySelectorAll(".map-box .map-run-offer-item > span:first-child")].map(
+            (e) => e.textContent.trim(),
+          ),
+        );
+      await s.select("Channels");
+      await s.keys("/");
+      const box = await names();
+      await s.keys("Escape");
+      check(
+        "box-slash",
+        box.join() === "Deeper,Check,Plan,Execute",
+        "/ on a box: Deeper, Check, Plan, Execute",
+        box,
+      );
+      const menu = await s.pickInMenu(".map-box", "Channels", "");
+      check(
+        "box-menu",
+        menu.slice(0, 4).join() === "Deeper,Check,Plan,Execute",
+        "Right-click on a box starts with the same four",
+        menu,
+      );
+      await s.select("Email Arjun");
+      await s.keys("/");
+      const task = await names();
+      await s.keys("Escape");
+      check(
+        "task-slash",
+        task.join() === "Fact-check,Execute",
+        "/ on a task: Fact-check and Execute",
+        task,
+      );
+      const taskMenu = await s.pickInMenu(".map-box", "Email Arjun", "");
+      check(
+        "task-menu",
+        taskMenu.slice(0, 2).join() === "Fact-check,Execute" && !taskMenu.includes("Go deeper"),
+        "Right-click on a task offers the same two, no Go deeper",
+        taskMenu,
+      );
+      await s.win
+        .locator(".map-box", { hasText: "Channels" })
+        .first()
+        .click({ modifiers: ["Meta"] });
+      await s.win.waitForTimeout(600);
+      const ask =
+        (await s.win.locator("aside.right-sidebar textarea").first().getAttribute("placeholder")) ??
+        "";
+      check(
+        "box-cmd-click",
+        ask === "Ask about Channels…",
+        "⌘-click on a box opens it in the panel",
+        ask,
+      );
+      const at = () =>
+        s.win.evaluate(() => document.querySelector<HTMLElement>(".map-world")?.style.transform);
+      const before = await at();
+      await s.win.mouse.move(600, 400);
+      await s.win.mouse.down({ button: "right" });
+      await s.win.mouse.move(700, 480, { steps: 5 });
+      await s.win.mouse.up({ button: "right" });
+      check(
+        "right-no-pan",
+        (await at()) === before,
+        "A right-button drag leaves the map where it was",
+      );
+    },
+  },
+  {
+    name: "plan",
+    about:
+      "/plan on a box offers its tasks faint, each with ◌, and runs none; Keep writes one with ◌, and ⌘Z takes the Keep back whole (smart map 31.7; found 2026-12-04)",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md":
+          "# Launch\n\n## Launch day\n\n- **Announce:** a graphic made in Figma.\n- **Testers:** email them the invite in Gmail.\n- **Team:** a demo on the calendar.\n",
+      },
+    },
+    async run(s, check) {
+      const before = await s.file();
+      await s.select("Launch day");
+      await s.keys("/");
+      await s.typeText("pl");
+      await s.keys("Enter");
+      await s.idle();
+      const tasks = await s.win.evaluate(() =>
+        [...document.querySelectorAll(".map-option")]
+          .filter((e) => e.querySelector(".map-mark.status"))
+          .map((e) => e.querySelector(".map-box-name")?.textContent ?? ""),
+      );
+      check("tasks", tasks.length >= 3, "At least three faint tasks, each with ◌", tasks);
+      check("none-run", (await s.file()) === before, "Planning runs nothing and edits nothing");
+      const first = tasks[0] ?? "";
+      await s.win.evaluate((name) => {
+        const e = [...document.querySelectorAll(".map-option")].find(
+          (x) => x.querySelector(".map-box-name")?.textContent === name,
+        );
+        [...(e?.querySelectorAll<HTMLElement>(".map-act") ?? [])]
+          .find((b) => b.textContent === "Keep")
+          ?.click();
+      }, first);
+      await s.win.waitForTimeout(2500);
+      check(
+        "kept-as-task",
+        (await s.file()).includes(`${first} ◌`),
+        "Keep writes the task as a heading with ◌",
+        first,
+      );
+      await s.keys("Meta+z");
+      await s.win.waitForTimeout(1500);
+      check("undo-whole", (await s.file()) === before, "⌘Z takes the Keep back, text and all");
+    },
+  },
+  {
+    name: "run-outcome",
+    about:
+      "A task's status says how its run ended, as its agent reported it: one with nothing to do stays ◌, never ✅ (smart map 31.16; found 2026-12-04)",
+    folder: {
+      open: "Launch.md",
+      files: { "Launch.md": "# Launch\n\n## Run\n\n### Nothing here yet ◌\n" },
+    },
+    async run(s, check) {
+      await s.select("Nothing here yet");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      await s.idle();
+      const after = await s.file();
+      check(
+        "nothing-stays",
+        after.includes("### Nothing here yet ◌") && !after.includes("Nothing here yet ✅"),
+        "Execute with nothing to do leaves the task ◌",
+        after,
+      );
+    },
+  },
+  {
+    name: "run-all",
+    about:
+      "Execute on a box with tasks under it runs those still ◌, in order, each to ✅; again, with none left, it runs nothing (smart map 31.8)",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md":
+          "# Launch of Anur\n\nAnur is a desktop app where a doc and its mind map are one: people brainstorm with their own agent on the map, and what they keep lands in the doc. It launches to alpha testers on Thursday.\n\n## Prep\n\n### Write a one-line tagline ◌\n\n### Write a one-line reminder that uses the tagline ◌\n",
+      },
+    },
+    async run(s, check) {
+      await s.select("Prep");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      // Two runs, one after the other.
+      for (let n = 0; n < 120 && !/reminder that uses the tagline ✅/.test(await s.file()); n++)
+        await s.win.waitForTimeout(2000);
+      const after = await s.file();
+      check(
+        "both-done",
+        after.includes("### Write a one-line tagline ✅") &&
+          after.includes("### Write a one-line reminder that uses the tagline ✅"),
+        "Both tasks run, each to ✅",
+        after,
+      );
+      await s.select("Prep");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      await s.win.waitForTimeout(3000);
+      check("none-left", (await s.file()) === after, "With none left, Execute runs nothing");
+    },
+  },
+  {
+    name: "line-commands",
+    about:
+      "A command typed on a new line runs on the box above; the line never reaches the doc, and ⌘Z after it leaves no empty box (smart map 31.5; found 2026-12-03)",
+    async run(s, check) {
+      const before = await s.file();
+      await s.select("Pricing");
+      await s.keys("Tab");
+      await s.typeText("/check");
+      await s.keys("Enter");
+      await s.idle();
+      // Only the line: the check it runs is a real agent, which may write on its own.
+      const after = await s.file();
+      check(
+        "command-no-line",
+        !after.includes("/check") && !after.includes("New section"),
+        "A /check line never reaches the doc",
+        after === before ? "doc unchanged" : after,
+      );
+      await s.keys("Meta+z");
+      check(
+        "command-undo-clean",
+        !(await s.file()).includes("New section"),
+        "⌘Z after a command leaves no empty box",
+      );
+      // A task written with /execute keeps its name as its run starts (found 2026-12-04:
+      // the run's status, written to the file, took the unsaved name back to "New section").
+      await s.select("Pricing");
+      await s.keys("Tab");
+      await s.typeText("/execute Write a one-line note on pricing risk");
+      await s.keys("Enter");
+      await s.idle();
+      const task = await s.file();
+      check(
+        "task-keeps-name",
+        task.includes("Write a one-line note on pricing risk") && !task.includes("New section"),
+        "A task written with /execute keeps its name once it runs",
+      );
+    },
+  },
   {
     name: "options",
     about: "Options on Pricing, add one, then an edit that lands on its own and its Undo",
@@ -246,102 +495,59 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     name: "plans",
-    about: "Three planned steps run by Execute on their box, then a skipped one stays off the run",
+    about:
+      "Work a chat proposes for later shows as faint tasks with ◌, never numbered steps; kept, Execute on their box runs them in turn (smart map 31.12)",
     async run(s, check) {
       await s.newThread("Launch steps");
       await s.ask(
-        "Turn these launch steps into three actions I can run: draft the beta email, write the FAQ, and draft the two community posts, each as a note in this folder, not in Gmail or any other service. Don't do them yet.",
+        "Turn these launch steps into three pieces of work I can run later: draft the beta email, write the FAQ, and draft the two community posts, each as a note in this folder, not in Gmail or any other service. Don't do them yet.",
       );
-      const planned = await s.steps();
+      const tasks = await s.tasks();
+      check("faint", tasks.length === 3, "Three faint tasks, each with ◌", tasks);
       check(
-        "planned",
-        planned.length === 3 && planned.every((p, i) => p.startsWith(`${String(i + 1)}. `)),
-        "Three numbered steps show under the box",
-        planned,
+        "no-steps",
+        (await s.win.locator(".map-step").count()) === 0 && tasks.every((t) => !/^\d+\. /.test(t)),
+        "No numbered steps on the map",
+      );
+      check(
+        "no-line",
+        !/tasks on the map/.test(await s.think()),
+        "The chat doesn't repeat the tasks the map shows",
+      );
+      for (const name of tasks) {
+        await s.win.evaluate((n) => {
+          const e = [...document.querySelectorAll(".map-option")].find(
+            (x) => x.querySelector(".map-box-name")?.textContent === n,
+          );
+          [...(e?.querySelectorAll<HTMLElement>(".map-act") ?? [])]
+            .find((b) => b.textContent === "Keep")
+            ?.click();
+        }, name);
+        await s.win.waitForTimeout(1500);
+      }
+      const kept = await s.file();
+      check(
+        "kept",
+        tasks.every((t) => kept.includes(`${t} ◌`)),
+        "Each kept one is a task with ◌ under the box",
+        kept,
       );
       const docsBefore = (await s.docs()).length;
-      await s.press("Launch steps", "Execute");
-      await s.shot("running");
-      const running = await s.win.evaluate(() =>
-        [...document.querySelectorAll(".map-step .map-action-waits")].map((e) => e.textContent),
-      );
-      check("next", running.length === 2, "The two after the first say Next", running);
+      await s.select("Launch steps");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
       await s.idle();
       await s.shot("ran");
+      const after = await s.file();
       check(
         "all-done",
-        (await s.steps()).filter((p) => p.endsWith("· done")).length === 3,
+        tasks.every((t) => after.includes(`${t} ✅`)),
         "Execute on the box runs all three in turn",
-        await s.steps(),
+        after,
       );
       const made = (await s.docs()).length - docsBefore;
-      check("docs", made === 3, "Each step makes its doc beside the plan", await s.docs());
-      // How a ran step and its box look hovered.
-      await s.win.mouse.move(5, 5);
-      await s.win.locator(".map-step").first().hover();
-      await s.win.waitForTimeout(1200);
-      await s.shot("hover-step");
-      // Its line's two kinds of link: the note it made, and its chat.
-      const note = await s.win.evaluate(
-        () =>
-          document.querySelector(".map-peek-run .link.made")?.textContent.replace("↗", "").trim() ??
-          "",
-      );
-      await s.win.locator(".map-peek-run .link.made").first().click();
-      await s.win.waitForTimeout(1500);
-      const tabs = await s.win.evaluate(() =>
-        [...document.querySelectorAll(".tab-title")].map((e) => e.textContent.trim()),
-      );
-      check("opens-made", tabs.includes(note), "The note's link opens that note", { note, tabs });
-      // The note may open in the plan's own tab: open the plan again.
-      await s.win.evaluate(() => {
-        window.dispatchEvent(
-          new CustomEvent("anur:open-path", { detail: { path: "Launch Plan.md" } }),
-        );
-      });
-      await s.win.waitForTimeout(2000);
-      await s.win.mouse.move(5, 5);
-      await s.win.locator(".map-step").first().hover();
-      await s.win.waitForTimeout(1200);
-      await s.win.locator(".map-peek-run .link").first().click();
-      await s.win.waitForTimeout(1500);
-      const title = await s.win.evaluate(
-        () => document.querySelector("aside.right-sidebar .think-title")?.textContent ?? "",
-      );
-      check("opens-chat", /^Execute/.test(title), "Its first words open its chat", title);
-      await s.win.mouse.move(5, 5);
-      await s.win.locator(".map-box", { hasText: "Launch steps" }).first().hover();
-      await s.win.waitForTimeout(1200);
-      await s.shot("hover-box");
-      check(
-        "status-done",
-        (await s.win.locator(".map-box.is-done", { hasText: "Launch steps" }).count()) > 0,
-        "The box's own status turns Done once its steps are done",
-      );
-      await s.newThread("Launch steps");
-      await s.ask(
-        "Plan two more actions here: a launch-day checklist note and a thank-you email draft for beta flats, each as a note in this folder, not in Gmail or any other service. Don't do them yet.",
-      );
-      const skipped = await s.press("thank-you", "Skip");
-      check("skip", skipped, "A step can be skipped from the map");
-      const builds = (await s.threads()).filter((t) => t.purpose === "build").length;
-      await s.press("Launch steps", "Execute");
-      await s.idle();
-      await s.shot("built");
-      const after = (await s.threads()).filter((t) => t.purpose === "build");
-      check(
-        "only-kept",
-        after.length === builds + 1,
-        "Execute runs only the step left, no free-form Build",
-        after.map((t) => t.title),
-      );
-      check(
-        "quiet",
-        (await s.steps()).every((p) => p.endsWith("· done")) &&
-          !(await s.steps()).some((p) => /thank/i.test(p)),
-        "Every step left is done; the skipped one is off the map",
-        await s.steps(),
-      );
+      check("docs", made === 3, "Each task makes its doc beside the plan", await s.docs());
     },
   },
   {
@@ -434,9 +640,9 @@ export const SCENARIOS: readonly Scenario[] = [
       await s.shot("lane");
       check(
         "lane-room",
-        (await s.steps()).length > 0 && (await s.overlaps()).length === 0,
-        "Steps under a section with cards beside it make room too",
-        { steps: await s.steps(), overlaps: await s.overlaps() },
+        (await s.tasks()).length > 0 && (await s.overlaps()).length === 0,
+        "Faint tasks under a section with cards beside it make room too",
+        { tasks: await s.tasks(), overlaps: await s.overlaps() },
       );
     },
   },
@@ -448,13 +654,15 @@ export const SCENARIOS: readonly Scenario[] = [
       await s.select("Pricing");
       check(
         "pickers",
-        (await s.win.locator("aside.right-sidebar .think-option").count()) > 0,
+        (await s.win.locator("aside.right-sidebar .think-pickers .think-picks").count()) > 0,
         "A new thread offers its agent and options pickers",
       );
       check(
         "history",
-        (await s.win.locator("aside.right-sidebar .think-history").count()) > 0,
-        "The section's History shows under it",
+        (await s.win
+          .locator("aside.right-sidebar .think-about-line button", { hasText: /^History$/ })
+          .count()) > 0,
+        "The section's History is on its grey line",
       );
       await s.newThread("Risks");
       await s.ask("Reply with the single word: ok.");
@@ -472,4 +680,104 @@ export const SCENARIOS: readonly Scenario[] = [
       );
     },
   },
+  agentScenario("grok", "Grok", "your grep tool"),
+  agentScenario("copilot", "Copilot", "your search tool"),
+  agentScenario("opencode", "OpenCode", "your grep tool"),
+  agentScenario("claude-code", "Claude Code", "your search tool"),
 ];
+
+/**
+ * A thread on an agent other than the default: it switches on; its edit of the doc
+ * goes through its working copy and lands through Anur, with Undo; its own search
+ * tool from the folder is sent to rg; no turn is stopped by the thread check; and
+ * every turn ran on that agent, not the default.
+ */
+function agentScenario(id: string, name: string, searchTool: string): Scenario {
+  return {
+    name: id,
+    about: `A thread on ${name}: its edit lands through Anur with Undo, its search from the folder is sent to rg, no turn is stopped, and every turn ran on ${name}`,
+    async run(s, check) {
+      const set = (await s.win.evaluate(
+        (a) =>
+          (
+            window as unknown as { anur: { call(c: string, x: unknown): Promise<unknown> } }
+          ).anur.call("agents:set", { id: a, on: true }),
+        id,
+      )) as { agents: { id: string; on: boolean; ready: boolean }[]; error: string | null };
+      const row = set.agents.find((a) => a.id === id);
+      check(
+        `${id}-on`,
+        row?.on === true && row.ready,
+        `${name} switches on in Settings → Agents`,
+        set,
+      );
+      const started = Date.now();
+      const edit = await s.startWith(
+        "Risks",
+        `Add one risk under Risks in the plan: "${name} was here." Edit the file yourself with your edit tool.`,
+        [],
+        id,
+      );
+      const secs = Math.round((Date.now() - started) / 1000);
+      const after = await readFile(path.join(s.space, s.doc), "utf8");
+      const t = (await s.threads()).find((x) => x.id === edit);
+      const kinds = (t?.items ?? []).map((i) => i.kind);
+      check(
+        "edit-landed",
+        kinds.includes("auto-used") && after.includes(`${name} was here`),
+        `${name}'s edit goes through its working copy and lands through Anur, with Undo`,
+        {
+          kinds,
+          secs,
+          tools: (await s.replyOf(edit)).tools,
+          errors: (t?.items ?? []).filter((i) => i.kind === "error").map((i) => i.text),
+          previews: await s.win.evaluate(
+            (doc) =>
+              (
+                window as unknown as {
+                  anur: { call(c: string, x: unknown): Promise<unknown> };
+                  anurView?: { state: { doc: { toString(): string } } };
+                }
+              ).anur.call("preview:list", {
+                path: doc,
+                text:
+                  (
+                    window as unknown as { anurView?: { state: { doc: { toString(): string } } } }
+                  ).anurView?.state.doc.toString() ?? "",
+              }),
+            s.doc,
+          ),
+        },
+      );
+      const search = await s.startWith(
+        "Audience",
+        `Use ${searchTool} (not the shell) to search this whole folder for Splitwise, and tell me which files match.`,
+        [],
+        id,
+      );
+      const r = await s.replyOf(search);
+      check(
+        "search-to-rg",
+        /Launch Plan/i.test(r.text) && !/secret|other thread/i.test(r.text),
+        "Its search from the folder is refused and it finds the match with rg",
+        r,
+      );
+      const all = JSON.stringify(await s.threads());
+      const errors = all.match(/Anur's hook[^"]*|thread check[^"]*/g);
+      check("no-stops", !errors, "No turn was stopped by the thread check", errors);
+      const threads = (await s.threads()) as unknown as {
+        id: string;
+        turnAgents?: Record<string, string>;
+      }[];
+      const ran = threads
+        .filter((x) => x.id === edit || x.id === search)
+        .flatMap((x) => Object.values(x.turnAgents ?? {}));
+      check(
+        "ran-on-agent",
+        ran.length > 0 && ran.every((a) => a === id),
+        `Every turn ran on ${name}, not the default agent`,
+        ran,
+      );
+    },
+  };
+}

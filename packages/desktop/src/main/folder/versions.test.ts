@@ -1,5 +1,5 @@
 import { mkdtempSync } from "node:fs";
-import { readFile, readdir, rm } from "node:fs/promises";
+import { readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -129,6 +129,60 @@ describe("section versions", () => {
     // Opening it again unchanged records nothing more.
     await new SectionVersions(f, "dev1", undefined, memory).opened("Plan.md", pulled);
     expect((await versionsIn(f)).filter(([, c]) => c === "outside")).toHaveLength(1);
+  });
+
+  it("keeps a section's ID when it was added outside Anur and the doc reopens (31.19)", async () => {
+    const f = folder();
+    const saved = new Map<string, string>();
+    const memory = {
+      read: (rel: string) => Promise.resolve(saved.get(rel) ?? null),
+      write: (rel: string, text: string) => {
+        saved.set(rel, text);
+        return Promise.resolve();
+      },
+    };
+    await new SectionVersions(f, "dev1", undefined, memory).opened("Plan.md", DOC);
+    // A section appended in another editor; a chat starts on it, which gives it an ID.
+    const added = `${DOC}\n## Launch week\n\nWhat the team does, day by day.\n`;
+    const first = await new SectionVersions(f, "dev1", undefined, memory).locate("Plan.md", added);
+    const at = (r: typeof first) =>
+      r?.ids[r.tree.sections.findIndex((x) => x.path.at(-1) === "Launch week")];
+    const id = at(first);
+    expect(id).toBeTruthy();
+    // Anur restarts: the text it last saved is still the one without that section.
+    const again = new SectionVersions(f, "dev1", undefined, memory);
+    await again.opened("Plan.md", added);
+    expect(at(await again.locate("Plan.md", added))).toBe(id);
+    expect(await again.orphansOf("Plan.md")).toEqual([]);
+  });
+
+  it("forgets a gone section's history on this device only, never another device's file", async () => {
+    const f = folder();
+    const one = new SectionVersions(f, "dev1");
+    await one.opened("Plan.md", DOC);
+    const gone = "# Plan\n\nWe ship Monday.\n";
+    await one.opened("Plan.md", gone);
+    const [risks] = await one.orphansOf("Plan.md");
+    expect(risks).toMatchObject({ path: ["Plan", "Risks"], history: true });
+    if (!risks) return;
+    const docs = path.join(f, ".anur", "docs");
+    const [doc] = await readdir(docs);
+    const dir = path.join(docs, doc ?? "", "history", risks.id);
+    // Another device's versions of it, as a pull brings them.
+    const mine = await readFile(path.join(dir, "dev1.jsonl"), "utf8");
+    await writeFile(path.join(dir, "dev2.jsonl"), mine.replaceAll('"dev1"', '"dev2"'));
+    // The first device's tidy takes its own file and leaves the other's.
+    await one.forget("Plan.md", risks.id);
+    expect(await readdir(dir)).toEqual(["dev2.jsonl"]);
+    // A live section's history is never forgotten.
+    const live = (await readdir(path.join(docs, doc ?? "", "history"))).find((s) => s !== risks.id);
+    await one.forget("Plan.md", (live ?? "") as typeof risks.id);
+    expect(await readdir(path.join(docs, doc ?? "", "history", live ?? ""))).not.toEqual([]);
+    // The other device's own tidy takes the last file, and the empty folder with it.
+    const two = new SectionVersions(f, "dev2");
+    await two.opened("Plan.md", gone);
+    await two.forget("Plan.md", risks.id);
+    expect(await readdir(dir).catch(() => "gone")).toBe("gone");
   });
 
   it("store one typing version per editing session, for the sections typed in", async () => {

@@ -40,3 +40,11 @@ describe("doingOf", () => {
     expect(doingOf("Read working copy of Anur.md")).toBe("Read working copy of Anur.md");
   });
 });
+
+describe("the web map's own tools (32.5)", () => {
+  it("read as Anur's, through Anur Connect's server", () => {
+    expect(doingOf("mcp__map__change_map")).toBe("Changing the map");
+    expect(doingOf("mcp__map__offer_options")).toBe("Offering options");
+    expect(doingOf("mcp__map__anur_report_run")).toBe("Reporting how it went");
+  });
+});

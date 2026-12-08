@@ -1,9 +1,5 @@
 import path from "node:path";
-import adapterPackage from "@agentclientprotocol/claude-agent-acp/package.json" with { type: "json" };
-import { claudeCode, kiro } from "./adapters.ts";
-import { claudeVersion, findClaude, findKiro, kiroVersion, loginPath } from "./find-claude.ts";
-import { kiroDir, kiroGuarded } from "./kiro-hook.ts";
-import { AgentHost } from "./host.ts";
+import { wiredHost } from "./host-wiring.ts";
 import type { ToHost, ToMain } from "./protocol.ts";
 
 /**
@@ -14,48 +10,19 @@ import type { ToHost, ToMain } from "./protocol.ts";
  */
 
 const here = import.meta.dirname;
-const node = process.execPath;
-const nodeEnv = { ELECTRON_RUN_AS_NODE: "1" };
 const port = process.parentPort;
-const hook = path.join(here, "hook.js");
-/** Main names the app's data folder: Anur's and Anur Dev's differ. */
-const kiroFolder = kiroDir(process.env.ANUR_USER_DATA ?? path.join(here, ".."));
-const host = new AgentHost(
+const host = wiredHost(
   (m: ToMain) => {
     port.postMessage(m);
   },
   {
-    node,
-    nodeEnv,
-    hook,
-    adapters: {
-      "claude-code": claudeCode({
-        node,
-        nodeEnv,
-        adapter: path.join(here, "acp-adapter.js"),
-        adapterVersion: adapterPackage.version,
-        locate: async () => {
-          const pathEnv = await loginPath();
-          const claude = await findClaude(pathEnv);
-          return { claude, version: claude ? await claudeVersion(claude) : null, path: pathEnv };
-        },
-      }),
-      kiro: kiro({
-        dir: kiroFolder,
-        locate: async () => {
-          const pathEnv = await loginPath();
-          const found = await findKiro(pathEnv);
-          return { kiro: found, version: found ? await kiroVersion(found) : null, path: pathEnv };
-        },
-        hookInstalled: () =>
-          kiroGuarded(
-            kiroFolder,
-            process.env.ANUR_APP_EXEC ?? node,
-            hook,
-            process.env.ANUR_RELEASE === "1",
-          ),
-      }),
-    },
+    dir: here,
+    node: process.execPath,
+    nodeEnv: { ELECTRON_RUN_AS_NODE: "1" },
+    // Main names the app's data folder: Anur's and Anur Dev's differ.
+    userData: process.env.ANUR_USER_DATA ?? path.join(here, ".."),
+    ...(process.env.ANUR_APP_EXEC ? { appExec: process.env.ANUR_APP_EXEC } : {}),
+    release: process.env.ANUR_RELEASE === "1",
   },
 );
 

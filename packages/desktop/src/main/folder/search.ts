@@ -107,6 +107,8 @@ export async function createDoc(
   requested: string,
   /** Who made it and when, as the doc's properties (people); none, as for a test. */
   created: CreatedProperties | null = null,
+  /** What goes under the title: a template's sections (35.1). */
+  body = "",
 ): Promise<{ kind: "created"; path: string } | { kind: "failed"; reason: string }> {
   if (folder.mode !== "writable") return { kind: "failed", reason: "This folder is read-only." };
   let rel: string;
@@ -131,7 +133,7 @@ export async function createDoc(
   const title = path.basename(rel).replace(/\.md$/i, "");
   try {
     await mkdir(path.dirname(full), { recursive: true });
-    const text = `# ${title}\n\n`;
+    const text = `# ${title}\n\n${body}`;
     await writeFile(full, created ? withCreatedProperties(text, created) : text, { flag: "wx" });
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;

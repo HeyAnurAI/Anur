@@ -15,6 +15,7 @@ export function BlankMap({
       <div className="map-box title selected blank-map-box">
         <div className="map-box-head">
           <input
+            autoComplete="off"
             className="map-rename map-box-name"
             aria-label="Map name"
             placeholder="Untitled"
@@ -43,6 +44,7 @@ export function BlankPage({ onName }: { onName: (name: string) => Promise<boolea
   return (
     <div className="page-empty blank-page">
       <input
+        autoComplete="off"
         className="blank-page-title"
         aria-label="Doc name"
         placeholder="Untitled"

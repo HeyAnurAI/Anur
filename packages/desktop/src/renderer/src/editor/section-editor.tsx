@@ -154,7 +154,10 @@ export function SectionEditor({
           pagePath.of(docPath),
           sectionTheme,
           placeholder("Add notes"),
-          EditorView.contentAttributes.of({ "aria-label": "The section's text" }),
+          EditorView.contentAttributes.of({
+            "aria-label": "The section's text",
+            spellcheck: "true",
+          }),
         ],
       }),
       // Each edit here is made on the page, at the section's place.

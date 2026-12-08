@@ -2,7 +2,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { THREAD_SESSION_ENV } from "@anur/system";
-import { atLeast, claudeCode, kiro, kiroToolTitle } from "./adapters.ts";
+import { readFile } from "node:fs/promises";
+import { atLeast, claudeCode, grok, grokToolTitle, kiro, kiroToolTitle } from "./adapters.ts";
 
 describe("the Claude Code adapter", () => {
   it("marks a thread's session in its environment, so the person's task hooks leave it out", async () => {
@@ -17,6 +18,56 @@ describe("the Claude Code adapter", () => {
     if ("fail" in launch) throw new Error(launch.fail);
     expect(launch.env[THREAD_SESSION_ENV]).toBe("1");
     expect(launch.env.CLAUDE_CODE_EXECUTABLE).toBe("/x/claude");
+  });
+
+  it("limits a session to the tools it's given, and leaves them all otherwise", () => {
+    const adapter = claudeCode({
+      node: "/x/node",
+      adapter: "/x/adapter.js",
+      adapterVersion: "0.0.0",
+      nodeEnv: {},
+      locate: () => Promise.resolve({ claude: "/x/claude", version: "2.1.0", path: "/usr/bin" }),
+    });
+    const guard = {
+      hook: { command: "/usr/bin/env", args: [] },
+      config: "/x/c.json",
+      anurDir: "/v/.anur",
+      copies: "/x/copies",
+    };
+    const options = (tools?: readonly string[] | null) =>
+      (adapter.sessionMeta(guard, tools) as { claudeCode: { options: Record<string, unknown> } })
+        .claudeCode.options;
+    expect(options(["Read", "Edit"]).tools).toEqual(["Read", "Edit"]);
+    expect(options(null)).not.toHaveProperty("tools");
+    expect(options()).not.toHaveProperty("tools");
+  });
+
+  it("appends a session's system prompt and lets its own tools run without asking (34.11)", () => {
+    const adapter = claudeCode({
+      node: "/x/node",
+      adapter: "/x/adapter.js",
+      adapterVersion: "0.0.0",
+      nodeEnv: {},
+      locate: () => Promise.resolve({ claude: "/x/claude", version: "2.1.0", path: "/usr/bin" }),
+    });
+    const guard = {
+      hook: { command: "/usr/bin/env", args: [] },
+      config: "/x/c.json",
+      anurDir: "/v/.anur",
+      copies: "/x/copies",
+    };
+    const meta = adapter.sessionMeta(guard, null, {
+      system: "You are working on a map.",
+      allow: ["mcp__map__read_map"],
+    }) as {
+      systemPrompt?: unknown;
+      claudeCode: { options: { settings: { permissions: Record<string, unknown> } } };
+    };
+    expect(meta.systemPrompt).toEqual({ append: "You are working on a map." });
+    expect(meta.claudeCode.options.settings.permissions.allow).toEqual(["mcp__map__read_map"]);
+    const plain = adapter.sessionMeta(guard, null) as typeof meta;
+    expect(plain).not.toHaveProperty("systemPrompt");
+    expect(plain.claudeCode.options.settings.permissions).not.toHaveProperty("allow");
   });
 });
 
@@ -51,6 +102,57 @@ describe("the Kiro adapter", () => {
     expect(launch.args).toEqual(["acp", "--agent-engine", "v3", "--auth-method", "cli"]);
     expect(launch.env.ANUR_KIRO).toBe(dir);
     expect(make("3.5.0").clientMeta).toEqual({ kiro: { hooks: { enabled: true, v2: true } } });
+  });
+});
+
+describe("the Grok adapter", () => {
+  const make = (version: string | null) =>
+    grok({
+      locate: () =>
+        Promise.resolve({ grok: version ? "/x/grok" : null, version, path: "/usr/bin" }),
+    });
+
+  it("needs Grok 2.0.15 or later, and runs its own agent over stdio", async () => {
+    expect(await make(null).launch()).toMatchObject({
+      fail: expect.stringMatching(/isn't installed/) as unknown,
+    });
+    expect(await make("2.0.14").launch()).toMatchObject({
+      fail: expect.stringMatching(/2\.0\.15 or later/) as unknown,
+    });
+    const launch = await make("2.0.15").launch();
+    if ("fail" in launch) throw new Error(launch.fail);
+    expect(launch.args).toEqual(["agent", "--no-leader", "stdio"]);
+    expect(launch.env.GROK_CLAUDE_SKILLS_ENABLED).toBe("0");
+  });
+
+  it("guards each session with a plugin of its own that runs the hook in Grok's form", async () => {
+    const config = path.join(tmpdir(), `anur-grok-${String(process.pid)}.json`);
+    const guard = {
+      hook: { command: "/usr/bin/env", args: ["node", "hook.js", config] },
+      config,
+      anurDir: "/f/.anur",
+      copies: "/c/t1",
+    };
+    const meta = make("2.0.15").sessionMeta(guard, null, { system: "Be brief." });
+    expect(meta).toEqual({ pluginDirs: [`${config}.grok`], autoMode: true, rules: "Be brief." });
+    const hooks = JSON.parse(
+      await readFile(path.join(`${config}.grok`, "hooks", "hooks.json"), "utf8"),
+    ) as { hooks: Record<string, [{ hooks: [{ args: string[]; failClosed?: boolean }] }]> };
+    expect(hooks.hooks.PreToolUse?.[0].hooks[0]).toMatchObject({
+      args: ["node", "hook.js", config, "--grok"],
+      failClosed: true,
+    });
+    expect(hooks.hooks.SessionStart?.[0].hooks[0].args.at(-1)).toBe("--grok");
+  });
+});
+
+describe("Grok's step titles", () => {
+  it("reads as Claude Code's", () => {
+    expect(grokToolTitle("Read `notes.md`", { target_file: "notes.md" })).toBe("Read notes.md");
+    expect(grokToolTitle("Edit `a.ts`", {})).toBe("Edit a.ts");
+    expect(grokToolTitle("Execute `rg retry`", { command: "rg retry" })).toBe("rg retry");
+    expect(grokToolTitle("anur__anur_name_thread", {})).toBe("mcp__anur__anur_name_thread");
+    expect(grokToolTitle("Something New", {})).toBe("Something New");
   });
 });
 

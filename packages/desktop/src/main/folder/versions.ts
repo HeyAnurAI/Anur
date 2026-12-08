@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readdir, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, rm, rmdir } from "node:fs/promises";
 import path from "node:path";
 import {
   ANUR_DIR,
@@ -100,7 +100,9 @@ export class SectionVersions {
     return this.run(async () => {
       const last = await this.memory?.read(rel);
       let before: Known | null = null;
-      if (last && last !== text) before = (await this.assign(rel, last, null)).now;
+      // The text last saved is only matched against: giving it IDs for real would mark
+      // a section added since, by another editor, orphaned, and its chats would lose it (31.19).
+      if (last && last !== text) before = (await this.assign(rel, last, null, false)).now;
       const { doc, now } = await this.assign(rel, text, before);
       if (!now) return;
       if (before)
@@ -283,14 +285,22 @@ export class SectionVersions {
     );
   }
 
-  /** Delete an orphan's history (11.2): every device's versions of it, at once. */
+  /**
+   * Delete an orphan's history (11.2): this device's versions of it. Another
+   * device's file is that device's to remove, when its own tidy runs: deleting
+   * it here clashed in git with the lines that device was still adding.
+   */
   forget(rel: string, orphan: SectionId): Promise<void> {
     return this.run(async () => {
       this.loaded ??= this.docIds.load();
       await this.loaded;
       const doc = await this.docIds.idFor(rel);
       if (!(await this.sectionIds.orphaned(doc)).some((r) => r.id === orphan)) return;
-      await rm(this.historyDir(doc, orphan), { recursive: true, force: true });
+      await rm(path.join(this.anurDir, anurPaths.history(doc, orphan, this.device)), {
+        force: true,
+      });
+      // The folder too, once no device has anything in it.
+      await rmdir(this.historyDir(doc, orphan)).catch(() => undefined);
     });
   }
 
@@ -537,6 +547,8 @@ export class SectionVersions {
     rel: string,
     text: string,
     before: Known | null,
+    /** False for an older text only matched against: its IDs are worked out, never written. */
+    write = true,
   ): Promise<{ doc: DocId; now: Known | null }> {
     this.loaded ??= this.docIds.load();
     await this.loaded;
@@ -555,16 +567,16 @@ export class SectionVersions {
           tree.sections.map((s, i) => ({ path: s.path, body: bodies[i] ?? "" })),
         ).carried
       : tree.sections.map(() => null);
-    const ids = await this.sectionIds.save(
-      doc,
-      tree.sections.map((s, i) => ({
-        path: s.path,
-        ordinal: s.ordinal,
-        carried: carried[i] ?? null,
-      })),
-    );
+    const sections = tree.sections.map((s, i) => ({
+      path: s.path,
+      ordinal: s.ordinal,
+      carried: carried[i] ?? null,
+    }));
+    const ids = write
+      ? await this.sectionIds.save(doc, sections)
+      : await this.sectionIds.peek(doc, sections);
     const now = { text, tree, ids };
-    this.known.set(rel, now);
+    if (write) this.known.set(rel, now);
     return { doc, now };
   }
 

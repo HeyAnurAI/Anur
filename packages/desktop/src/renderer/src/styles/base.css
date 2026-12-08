@@ -1,0 +1,267 @@
+/* The ground every area stands on: the page font, the map marks' colours, buttons, focus, small helpers used everywhere. */
+
+/* Map marks' status colours, on the Mac and the web alike. */
+:root {
+  --mark-progress: #d8a01d;
+  --mark-pending: #8a847a;
+  --mark-blocked: #d6453d;
+  --mark-cancelled: #a9a39a;
+  --mark-done: #2e9b5f;
+  /* Progress from Start to Done, in EdrawMind's blue. */
+  --mark-step: #2f7fe6;
+  /* A priority's dot, as Living Map colours them. */
+  --mark-one-thing: #8246c6;
+  --mark-high: #c52e3b;
+  --mark-medium: #d9a400;
+  --mark-low: #0075af;
+}
+
+/* The page's font (Settings → Appearance): a serif close to Claude's by default. */
+:root,
+:root[data-page-font="serif"] {
+  --font-doc: "Source Serif 4 Variable", "Charter", serif;
+}
+
+:root[data-page-font="sans"] {
+  --font-doc: var(--font-ui);
+}
+
+:root[data-page-font="system"] {
+  --font-doc: -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.quiet {
+  color: var(--graphite);
+}
+
+/* One line, ending in "…" when there's no room; the full text goes in a title. */
+.truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon {
+  display: block;
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.icon-button:disabled {
+  color: var(--pencil);
+  cursor: default;
+}
+
+.view-switch .segment:hover:not(.selected, :disabled) {
+  color: var(--ink);
+}
+
+/* 6. Status bar. */
+.status-bar {
+  grid-area: status;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 0 14px;
+  border-top: 1px solid var(--rule);
+  font-size: 12px;
+  color: var(--slate);
+}
+
+.status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.status-spacer {
+  flex: 1;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+.dot.off {
+  background: var(--pencil);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+
+.primary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 24px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--sheet);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.secondary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 15px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.secondary-button:hover {
+  background: var(--hover);
+}
+
+.kbd {
+  opacity: 0.8;
+  font-size: 12px;
+}
+
+.banner {
+  margin: 12px 16px 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--amber-wash);
+  color: var(--amber);
+  font-size: 13px;
+}
+
+/* A mark on docs still in iCloud. */
+.cloud-mark {
+  margin-left: auto;
+  flex: none;
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+.pin-rule {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--rule);
+}
+
+/* Small icon buttons keep a focus ring for the keyboard, drawn on their own edge. */
+.icon-button:focus-visible {
+  outline-offset: -2px;
+}
+
+.dot.on {
+  background: var(--green);
+}
+
+@media print {
+  body > *:not(.print-root) {
+    display: none !important;
+  }
+
+  /* The app's full-window frame would add an empty sheet. */
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: white;
+  }
+}
+
+/* A box's color (36.3), as Excalidraw colors a shape: its lightest backgrounds as
+   fills, and a stronger shade of each for the branch's lines and the box's border.
+   In dark mode each fill is its line's shade mixed into the dark sheet, so the
+   hue stays clear rather than turning muddy as a plain inversion does. */
+:root {
+  --tint-red: light-dark(#ffe3e3, color-mix(in oklab, #ff8787 28%, #1b1916));
+  --tint-red-line: light-dark(#ff8787, color-mix(in oklab, #ff8787 85%, #1b1916));
+  --tint-orange: light-dark(#ffe8cc, color-mix(in oklab, #ffa94d 28%, #1b1916));
+  --tint-orange-line: light-dark(#ffa94d, color-mix(in oklab, #ffa94d 85%, #1b1916));
+  --tint-yellow: light-dark(#fff3bf, color-mix(in oklab, #fcc419 28%, #1b1916));
+  --tint-yellow-line: light-dark(#fcc419, color-mix(in oklab, #fcc419 85%, #1b1916));
+  --tint-green: light-dark(#d3f9d8, color-mix(in oklab, #69db7c 28%, #1b1916));
+  --tint-green-line: light-dark(#69db7c, color-mix(in oklab, #69db7c 85%, #1b1916));
+  --tint-blue: light-dark(#d0ebff, color-mix(in oklab, #4dabf7 28%, #1b1916));
+  --tint-blue-line: light-dark(#4dabf7, color-mix(in oklab, #4dabf7 85%, #1b1916));
+  --tint-purple: light-dark(#e5dbff, color-mix(in oklab, #9775fa 28%, #1b1916));
+  --tint-purple-line: light-dark(#9775fa, color-mix(in oklab, #9775fa 85%, #1b1916));
+}
+
+/* The map's canvas (36.3), as Excalidraw's canvas backgrounds; paper is Anur's own.
+   Dark mode, each as Excalidraw's dark theme turns it. */
+:root[data-map-canvas="white"] {
+  --canvas: light-dark(#ffffff, #121212);
+}
+
+:root[data-map-canvas="gray"] {
+  --canvas: light-dark(#f8f9fa, #161718);
+}
+
+:root[data-map-canvas="blue"] {
+  --canvas: light-dark(#f5faff, #13171c);
+}
+
+:root[data-map-canvas="yellow"] {
+  --canvas: light-dark(#fffce8, #181605);
+}

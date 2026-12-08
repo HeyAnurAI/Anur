@@ -101,6 +101,7 @@ export function ReportBug({
         <h2>Report a bug</h2>
         <p className="report-sub">What went wrong, in a line, helps us most.</p>
         <input
+          autoComplete="off"
           ref={input}
           className="report-line"
           autoFocus

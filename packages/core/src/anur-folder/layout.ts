@@ -5,7 +5,8 @@ import { FORMAT_VERSION } from "../format.ts";
  * Where everything lives inside `.anur/` (Data Model, "`.anur/` on disk").
  * Paths are relative to `.anur/`, with forward slashes; desktop joins them
  * onto the folder. Every file that changes often has the writing device in
- * its name, so no file ever has two writers.
+ * its name, so no file has two writers (but one Mac with two copies of a
+ * folder: see `docs/anur-folder.md`, "Nobody is asked to merge `.anur/`").
  *
  *   .anur/
  *     format.json                  one format number
@@ -17,7 +18,7 @@ import { FORMAT_VERSION } from "../format.ts";
  *     snapshots/deleted/<device>.jsonl
  *     docs/<doc>/ids/<device>.jsonl
  *     docs/<doc>/layout/<device>.offsets.json
- *     docs/<doc>/marks/<device>.json
+ *     docs/<doc>/marks/<device>.json   (before 2026-12-02 only: marks are in the headings now)
  *     docs/<doc>/threads/<thread>/<device>.jsonl
  *     docs/<doc>/inputs/<device>.jsonl
  *     docs/<doc>/previews/<device>/<preview>.json
@@ -109,7 +110,25 @@ export function gitignoreCommitting(current: string | null, commit: boolean): st
 }
 
 /** `.anur/.gitattributes`: GitHub collapses everything in `.anur/` in a PR's diff (18.12). */
-export const GENERATED_ATTRIBUTES = "** linguist-generated=true\n";
+const GENERATED = "** linguist-generated=true";
+/**
+ * Its logs only grow, a line at a time, and every reader orders lines by time and
+ * counts each once by its ID. So where two copies both added lines, git keeps both
+ * (its own `union` merge, in any git client) instead of asking a person to pick.
+ */
+const LOGS_KEEP_BOTH = "*.jsonl merge=union";
+export const GENERATED_ATTRIBUTES = `${GENERATED}\n${LOGS_KEEP_BOTH}\n`;
+
+/**
+ * `.anur/.gitattributes` as it should be; null when it needs no change. A new
+ * one gets both lines. One already there keeps the person's own lines, and
+ * gains only the logs' merge line: without it, a pull can stop on Anur's files.
+ */
+export function attributesWithAnur(current: string | null): string | null {
+  if (current === null) return GENERATED_ATTRIBUTES;
+  if (current.split("\n").some((r) => r.trim() === LOGS_KEEP_BOTH)) return null;
+  return `${current}${current === "" || current.endsWith("\n") ? "" : "\n"}${LOGS_KEEP_BOTH}\n`;
+}
 
 /**
  * `format.json`. Changes within one format number only add fields, so unknown

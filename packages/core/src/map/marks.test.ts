@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MapMarksFile, linearIssueId, mergeMarks } from "./marks.ts";
+import { dueLabel, linearIssueId, MapMarksFile, mergeMarks, overdue } from "./marks.ts";
 
 const file = (dev: string, sections: MapMarksFile["sections"]): MapMarksFile =>
   MapMarksFile.parse({ v: 1, dev, sections });
@@ -77,5 +77,19 @@ describe("map marks", () => {
     expect(linearIssueId("https://linear.app/anur-linear/issue/PIC-128/build")).toBe("PIC-128");
     expect(linearIssueId("https://linear.app/x")).toBeNull();
     expect(linearIssueId(undefined)).toBeNull();
+  });
+});
+
+describe("a due date on a box (35.4)", () => {
+  it("reads as the month and day, with the year when it isn't this one", () => {
+    const today = new Date(2027, 3, 1);
+    expect(dueLabel("2027-04-14", today)).toBe("Apr 14");
+    expect(dueLabel("2028-01-02", today)).toBe("Jan 2, 2028");
+  });
+
+  it("is overdue from the day after it", () => {
+    const today = new Date(2027, 3, 1);
+    expect(overdue("2027-03-31", today)).toBe(true);
+    expect(overdue("2027-04-01", today)).toBe(false);
   });
 });

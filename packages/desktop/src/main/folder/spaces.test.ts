@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEVICE_ONLY } from "@anur/core";
 import { FolderService } from "./folder-service.ts";
+import { acquireFolderLock } from "./folder-lock.ts";
 import { isSpace, markSpace, spaceAbove } from "./spaces.ts";
 
 const temp = (p: string) => realpathSync(mkdtempSync(path.join(tmpdir(), p)));
@@ -53,6 +54,39 @@ describe("spaces (docs/anur-folder.md)", () => {
     expect(inner.kind === "opened" && inner.folder.path).toBe(root);
     expect(await isSpace(path.join(root, "Launch"))).toBe(false);
     await folders.close(2);
+  });
+
+  it("let a folder inside a space open on its own, the space around it no longer one", async () => {
+    const root = temp("anur-space-alone-");
+    const vault = path.join(root, "Vault");
+    mkdirSync(path.join(vault, ".anur", "decisions"), { recursive: true });
+    writeFileSync(path.join(vault, ".anur", "decisions", "sam.jsonl"), "{}\n");
+    writeFileSync(path.join(vault, "plan.md"), "# Plan\n");
+    const support = temp("anur-space-support-");
+    const folders = new FolderService(support);
+    await markSpace(root);
+    // Not while the space around it is open: two windows would work on the same docs.
+    expect((await folders.open(1, root)).kind).toBe("opened");
+    expect(await folders.standAlone(vault)).toMatchObject({ ok: false, windowId: 1 });
+    expect(await isSpace(root)).toBe(true);
+    await folders.close(1);
+    // Nor while another copy of Anur holds it: a live process of its own.
+    const other = await acquireFolderLock(support, root, { pid: process.ppid });
+    expect(other.ok).toBe(true);
+    expect(await folders.standAlone(vault)).toMatchObject({ ok: false });
+    expect(await isSpace(root)).toBe(true);
+    if (other.ok) await other.release();
+    // Closed everywhere: the space around it goes, and the folder opens as itself.
+    expect(await folders.standAlone(vault)).toEqual({ ok: true });
+    expect(await isSpace(root)).toBe(false);
+    const opened = await folders.open(2, vault);
+    expect(opened.kind === "opened" && opened.folder.path).toBe(vault);
+    expect(await isSpace(vault)).toBe(true);
+    expect(existsSync(path.join(vault, ".anur", "decisions", "sam.jsonl"))).toBe(true);
+    await folders.close(2);
+    // Opening the parent again takes it back in, as before.
+    expect(await markSpace(root)).toEqual(["Vault"]);
+    expect(await isSpace(vault)).toBe(false);
   });
 
   it("open an existing space without walking it again", async () => {

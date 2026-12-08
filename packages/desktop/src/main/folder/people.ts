@@ -48,14 +48,17 @@ export async function personName(folder: string, chosen: string | null): Promise
  */
 export type Person = {
   handle: string | null;
+  /** How an `owner` list stores them: their handle, else the name they were added by. */
+  key: string;
   name: string;
   devices: string[];
   /** The icon they go by (owners): picked, else from their key. */
   icon: PersonIcon;
 };
 
-/** How an `owner` list stores a person: their handle, else their name. */
-export const personKey = (p: { handle: string | null; name: string }) => p.handle ?? p.name;
+/** How an `owner` list stores a person: their handle, else the name they were added by. */
+export const personKey = (p: { key?: string; handle: string | null; name: string }) =>
+  p.key ?? p.handle ?? p.name;
 
 type PersonNote = { device: string; handle: string | null; name: string; at: string };
 
@@ -104,7 +107,13 @@ export async function peopleIn(folder: string): Promise<Person[]> {
     const seen = byKey.get(key);
     if (!seen) {
       byKey.set(key, {
-        person: { handle: n.handle, name: n.name, devices: [n.device], icon: "fox" },
+        person: {
+          handle: n.handle,
+          key: n.handle ?? n.name,
+          name: n.name,
+          devices: [n.device],
+          icon: "fox",
+        },
         at: n.at,
       });
       continue;
@@ -116,13 +125,19 @@ export async function peopleIn(folder: string): Promise<Person[]> {
       seen.at = n.at;
     }
   }
+  const named = new Map([...byKey.values()].map((v) => [v.person, v.at]));
   const people = [...byKey.values()].map((v) => v.person);
-  const { added, icons } = mergePeopleAdded(await addedFiles(folder));
+  const { added, icons, names } = mergePeopleAdded(await addedFiles(folder));
   const known = new Set(people.flatMap((p) => [p.name.toLowerCase(), p.handle?.toLowerCase()]));
   for (const name of added)
     if (!known.has(name.toLowerCase()))
-      people.push({ handle: null, name, devices: [], icon: "fox" });
-  for (const p of people) p.icon = icons.get(personKey(p)) ?? defaultIcon(personKey(p));
+      people.push({ handle: null, key: name, name, devices: [], icon: "fox" });
+  for (const p of people) {
+    p.icon = icons.get(p.key) ?? defaultIcon(p.key);
+    // A name someone edited, unless the person set their own since.
+    const edited = names.get(p.key);
+    if (edited && edited.at > (named.get(p) ?? "")) p.name = edited.name;
+  }
   return people;
 }
 
@@ -142,8 +157,8 @@ async function addedFiles(folder: string): Promise<PeopleAddedFile[]> {
 }
 
 /**
- * Add someone by name, or give a person an icon, from this device (owners).
- * A key nobody in the folder has is added as a person by that name.
+ * Add someone by name, or give a person an icon or a new name, from this
+ * device (owners). A key nobody in the folder has is added as a person by that name.
  */
 export async function setPerson(
   folder: string,
@@ -151,6 +166,7 @@ export async function setPerson(
   key: string,
   icon: PersonIcon | null,
   now = new Date(),
+  name: string | null = null,
 ): Promise<void> {
   const file = path.join(folder, ANUR_DIR, anurPaths.peopleAdded(device));
   const was = await readFile(file, "utf8")
@@ -164,6 +180,7 @@ export async function setPerson(
     dev: device,
     added: { ...(was?.added ?? {}), ...(known ? {} : { [key]: { at } }) },
     icons: { ...(was?.icons ?? {}), ...(icon ? { [key]: { at, icon } } : {}) },
+    names: { ...(was?.names ?? {}), ...(name ? { [key]: { at, name } } : {}) },
   });
   await mkdir(path.dirname(file), { recursive: true });
   await writeFileAtomic(file, `${JSON.stringify(out, null, 1)}\n`);

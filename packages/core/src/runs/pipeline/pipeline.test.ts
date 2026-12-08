@@ -1,0 +1,257 @@
+/**
+ * The run pipeline's stages, held to their contracts, and Anur's prompts held
+ * to the pipeline: a rule code now enforces never comes back as words the
+ * agent must remember, and the prompts never quietly grow.
+ */
+import { describe, expect, it } from "vitest";
+import { buildBundle } from "../../context/bundle.ts";
+import { buildSectionTree } from "../../sections/tree.ts";
+import {
+  findingsInReply,
+  mayHaveBeenBuilt,
+  next,
+  policy,
+  runStart,
+  runState,
+  type RunFacts,
+  type RunKind,
+} from "./index.ts";
+
+const HOSTS = ["doc", "map"] as const;
+const KINDS: RunKind[] = ["build", "check", "plan", "ask", "chat"];
+
+describe("Context: how a run starts", () => {
+  it("asks, shows and names every kind of run on both hosts", () => {
+    for (const host of HOSTS)
+      for (const kind of KINDS) {
+        const s = runStart({ kind, box: "Launch", note: "by Friday", host });
+        expect(s.prompt).toContain(kind === "chat" || kind === "ask" ? "by Friday" : "Launch");
+        expect(s.title === null).toBe(kind !== "build" && kind !== "check");
+      }
+    expect(runStart({ kind: "build", box: "Launch", note: "", host: "doc" }).shown).toBe("Execute");
+    expect(runStart({ kind: "plan", box: "Launch", note: "/plan", host: "map" }).shown).toBe(
+      "/plan",
+    );
+  });
+
+  it("carries a note added to a command into its prompt and its chat (31.20)", () => {
+    const plan = runStart({
+      kind: "plan",
+      box: "Launch week",
+      note: "/plan\nOnly the paid channels",
+      host: "map",
+    });
+    expect(plan.prompt).toContain("The person adds: Only the paid channels");
+    expect(plan.prompt).not.toContain("adds: /plan");
+    expect(plan.shown).toBe("/plan\nOnly the paid channels");
+    const build = runStart({
+      kind: "build",
+      box: "Launch week",
+      note: "Only LinkedIn",
+      host: "map",
+    });
+    expect(build.shown).toBe("Execute: Only LinkedIn");
+    expect(build.prompt).toContain("Only LinkedIn");
+  });
+});
+
+// AGENTS.md, the first rule: "never less able". Policy may ask the person; it never refuses.
+const NEVER_REFUSED = ["mode", "ask"];
+const CALLS = [
+  "Read",
+  "Write",
+  "Edit",
+  "Bash",
+  "WebFetch",
+  "mcp__claude_ai_Gmail__send_email",
+  "mcp__claude_ai_Linear__create_issue",
+  "mcp__anur__anur_set_mark",
+];
+
+describe("Context: an Execute on a box never built", () => {
+  it("leaves out the word on updating an earlier build only when there can't be one", () => {
+    const build = (sectionText?: string) =>
+      runStart({
+        kind: "build",
+        box: "Email Sam",
+        note: "",
+        host: "doc",
+        ...(sectionText === undefined ? {} : { sectionText }),
+      }).prompt;
+    const EARLIER = "Look first for what an earlier Build";
+    expect(build("Send Sam the beta link.")).not.toContain(EARLIER);
+    expect(build("Send it.\n\nBuilt 5 Dec: the note is in [[Welcome Note]].")).toContain(EARLIER);
+    expect(build("See https://beta.example.com")).toContain(EARLIER);
+    // When the host can't say, it stays.
+    expect(build()).toContain(EARLIER);
+    expect(mayHaveBeenBuilt("built: in [the doc](x.md)")).toBe(true);
+    expect(mayHaveBeenBuilt("Email Arjun by Friday.")).toBe(false);
+  });
+});
+
+describe("Context: a step of a plan", () => {
+  it("builds on what the steps before it made, and adds nothing when there were none", () => {
+    const alone = runStart({ kind: "build", box: "Email Sam", note: "", host: "doc" }).prompt;
+    const after = runStart({
+      kind: "build",
+      box: "Email Sam",
+      note: "",
+      host: "doc",
+      earlier: [
+        {
+          task: "File the bug",
+          outcome: "done",
+          note: "Filed WEB-12",
+          reply: "https://linear.app/x/issue/WEB-12",
+        },
+      ],
+    }).prompt;
+    expect(after.startsWith(alone)).toBe(true);
+    expect(after).toContain("File the bug (done): Filed WEB-12");
+    expect(after).toContain("https://linear.app/x/issue/WEB-12");
+  });
+});
+
+describe("Policy: what goes without asking", () => {
+  it.each(CALLS)("never refuses %s, whatever the mode allows", (tool) => {
+    expect(NEVER_REFUSED).toContain(policy.decide({ tool, input: {} }).kind);
+  });
+
+  it("leaves every call to the person's mode, as today", () => {
+    expect(policy.decide({ tool: "mcp__claude_ai_Gmail__send_email", input: {} })).toEqual({
+      kind: "mode",
+    });
+  });
+});
+
+describe("Check: what a run's box shows", () => {
+  const facts = (over: Partial<RunFacts>): RunFacts => ({
+    planWaiting: null,
+    asking: false,
+    busy: false,
+    steps: [],
+    made: 0,
+    outcome: null,
+    ended: null,
+    lastReply: null,
+    ...over,
+  });
+  it("follows its report over any guess", () => {
+    const outcome = { kind: "blocked" as const, note: "No Gmail access", send: null };
+    expect(runState(facts({ outcome, lastReply: "All done!" }))).toMatchObject({
+      state: "failed",
+      detail: "No Gmail access",
+    });
+  });
+  it("is over once it reports, while its closing reply still streams", () => {
+    const outcome = { kind: "done" as const, note: "", send: null };
+    expect(runState(facts({ outcome, busy: true })).state).toBe("done");
+    expect(runState(facts({ outcome, busy: true, asking: true })).state).toBe("needs");
+  });
+  it("waits on a plan before anything else", () => {
+    const planWaiting = { request: "r", option: "o" };
+    expect(runState(facts({ planWaiting, busy: true })).detail).toBe("Plan waiting");
+  });
+  it("counts what it made and did in services when it ends unreported", () => {
+    const steps = [{ title: "mcp__claude_ai_Gmail__send_email", status: "completed" }];
+    expect(runState(facts({ steps, made: 2 })).detail).toBe("2 docs · 1 in services");
+  });
+});
+
+describe("Check: the findings a reply ends with", () => {
+  it("reads each Finding line, with its source, and leaves the rest of the reply", () => {
+    const reply =
+      "Two figures are wrong.\n\nFinding: Splitwise Pro is £2.99 a month. (source: competitors.txt)\n- **Finding:** The beta has 27 flats.";
+    expect(findingsInReply(reply)).toEqual({
+      text: "Two figures are wrong.",
+      findings: [
+        { claim: "Splitwise Pro is £2.99 a month.", source: "competitors.txt" },
+        { claim: "The beta has 27 flats.", source: null },
+      ],
+    });
+    expect(findingsInReply("No findings here.").findings).toEqual([]);
+  });
+});
+
+describe("Next: what a run leaves behind", () => {
+  it("goes on to a plan's next task only after one that ended well", () => {
+    const report = (kind: "done" | "needs_you" | "blocked") => ({ kind, note: "", send: null });
+    expect(next.goesOn({ state: "done", outcome: report("done") })).toBe(true);
+    expect(next.goesOn({ state: "needs", outcome: report("needs_you") })).toBe(false);
+    expect(next.goesOn({ state: "failed", outcome: report("blocked") })).toBe(false);
+    expect(next.goesOn({ state: "stopped" })).toBe(false);
+    expect(next.goesOn({ state: "needs" })).toBe(false);
+  });
+
+  it("sets the box's status from how it ended, and waits for the person", () => {
+    expect(next.after("done", "in_progress")).toEqual({ status: "done", then: { kind: "wait" } });
+    expect(next.after("nothing", "pending").status).toBe("pending");
+    expect(next.after("partial", null).status).toBe("in_progress");
+  });
+});
+
+/**
+ * Rules the pipeline now enforces in code: once one moves out of a prompt,
+ * its wording goes here, and no prompt may say it again.
+ */
+const ENFORCED_IN_CODE: string[] = [
+  // Threads keep a run's, a /plan's, a /deeper's and an explored option's name (threads.ts, session.ts).
+  "Don't rename this chat",
+];
+
+/** Today's prompt sizes, in characters: a prompt may shrink, never grow past these. */
+const BUDGET: Record<string, number> = {
+  "doc build": 2780,
+  /** An Execute on a box never built: no word on an earlier build (33.3). */
+  "doc build, never built": 2172,
+  "doc check": 769,
+  "doc plan": 856,
+  "doc ask": 376,
+  "map build": 1501,
+  "map check": 452,
+  "map plan": 849,
+  "map ask": 367,
+  /**
+   * What every chat on the Mac starts with, around a one-line section. 5634, then 5706 for
+   * "look for its source in the folder's files" (head-to-head's price check went from 1 in 3
+   * right to 8 in 9), then 5747 for "how to write comes from this doc… never from other notes"
+   * (told only to read the folder, an email took other notes' rules: 4 of 9 right, now 7 of 9),
+   * then 5840 for "Anur links each note you make from this section itself" (33.8: the agent
+   * stopped spending two turns on it; head-to-head's email went from ~26 s to 21.8 s),
+   * then 5867 for a box's due date, a mark the agent sets as it sets the others (35.4).
+   */
+  bundle: 5867,
+};
+
+describe("the prompts hold to the pipeline", () => {
+  const doc = "# T\n\n## S\n\nx\n";
+  const prompts: [string, string][] = [
+    ...HOSTS.flatMap((host) =>
+      (["build", "check", "plan", "ask"] as const).map((kind): [string, string] => [
+        `${host} ${kind}`,
+        runStart({ kind, box: "B", note: "", host }).prompt,
+      ]),
+    ),
+    [
+      "doc build, never built",
+      runStart({ kind: "build", box: "B", note: "", host: "doc", sectionText: "Send it." }).prompt,
+    ],
+    [
+      "bundle",
+      buildBundle({
+        text: doc,
+        tree: buildSectionTree(doc, { fileName: "t.md" }),
+        index: 1,
+        docPath: "t.md",
+      }).markdown,
+    ],
+  ];
+
+  it.each(prompts)("%s stays within its budget", (name, text) => {
+    expect(text.length).toBeLessThanOrEqual(BUDGET[name] ?? 0);
+  });
+
+  it.each(prompts)("%s never asks for what code now does", (_, text) => {
+    expect(ENFORCED_IN_CODE.filter((rule) => text.includes(rule))).toEqual([]);
+  });
+});

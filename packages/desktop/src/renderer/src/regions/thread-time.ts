@@ -2,15 +2,22 @@
  * When something in a thread happened, in a few words.
  */
 
-/** "Just now", "5 min ago", then the time today, else the date. */
-export function sentWhen(at: string): string {
-  const d = new Date(at);
-  const ms = Date.now() - d.getTime();
-  if (ms < 60_000) return "Just now";
-  if (ms < 3_600_000) return `${String(Math.round(ms / 60_000))} min ago`;
-  if (d.toDateString() === new Date().toDateString())
-    return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+/**
+ * How long ago a message was sent, in whole units, as Claude's apps say it on hover:
+ * "Just now", "1 minute ago", "3 hours ago", "2 weeks ago". The exact time is its tooltip.
+ */
+export function sentWhen(at: string, now = Date.now()): string {
+  const mins = Math.floor((now - new Date(at).getTime()) / 60_000);
+  if (mins < 1) return "Just now";
+  const ago = (n: number, unit: string) => `${String(n)} ${unit}${n === 1 ? "" : "s"} ago`;
+  if (mins < 60) return ago(mins, "minute");
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return ago(hours, "hour");
+  const days = Math.floor(hours / 24);
+  if (days < 7) return ago(days, "day");
+  if (days < 30) return ago(Math.floor(days / 7), "week");
+  if (days < 365) return ago(Math.floor(days / 30), "month");
+  return ago(Math.floor(days / 365), "year");
 }
 
 /** "4m", "2h", "Yesterday", "14 Nov": short, for a thread card. */

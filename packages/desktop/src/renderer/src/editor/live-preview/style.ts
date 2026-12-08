@@ -22,6 +22,40 @@ const calloutRules: Record<string, Record<string, string>> = Object.fromEntries(
 
 /** Live preview's look, from brand/tokens.css. */
 export const livePreviewTheme = EditorView.theme({
+  // Obsidian's own syntax (obsidian-syntax.ts).
+  ".cm-lp-highlight": {
+    backgroundColor: "var(--amber-wash)",
+    borderRadius: "2px",
+    padding: "0 1px",
+  },
+  ".cm-lp-comment": { color: "var(--ink3)", fontStyle: "italic" },
+  ".cm-lp-math-block": { textAlign: "center", padding: "6px 0", overflowX: "auto" },
+  ".cm-lp-math-source": { fontFamily: "var(--font-mono)", color: "var(--ink2)" },
+  ".cm-lp-footnote-ref": {
+    verticalAlign: "super",
+    fontSize: "0.72em",
+    color: "var(--accent)",
+    padding: "0 1px",
+  },
+  ".cm-lp-footnote-def": { fontSize: "0.9em", color: "var(--ink2)" },
+  ".cm-lp-footnote-label": { color: "var(--ink3)", marginRight: "6px" },
+  ".cm-lp-note-embed": {
+    borderLeft: "3px solid var(--rule)",
+    padding: "6px 14px",
+    margin: "4px 0",
+    backgroundColor: "var(--hover)",
+    borderRadius: "0 6px 6px 0",
+  },
+  ".cm-lp-note-embed-title": {
+    fontSize: "0.85em",
+    color: "var(--ink3)",
+    cursor: "pointer",
+    marginBottom: "4px",
+  },
+  ".cm-lp-note-embed-title:hover": { textDecoration: "underline" },
+  ".cm-lp-note-embed-heading": { fontWeight: "650", marginTop: "4px" },
+  ".cm-lp-note-embed-missing": { color: "var(--ink3)", fontStyle: "italic" },
+  ".cm-lp-note-embed-more": { color: "var(--ink3)" },
   ".cm-lp-link": {
     color: "var(--accent)",
     // A click follows it (2.22).
@@ -47,6 +81,26 @@ export const livePreviewTheme = EditorView.theme({
     padding: "0 12px !important",
   },
   ".cm-lp-bullet": { color: "var(--graphite)", display: "inline-block", width: "1.1em" },
+  // Drawn, not typed: a font's ◦ and ▪ come out bigger or heavier than its •.
+  ".cm-lp-bullet::before": {
+    content: '""',
+    display: "inline-block",
+    boxSizing: "border-box",
+    width: "0.34em",
+    height: "0.34em",
+    borderRadius: "50%",
+    backgroundColor: "currentColor",
+    verticalAlign: "0.2em",
+  },
+  '.cm-lp-bullet[data-mark="ring"]::before': {
+    backgroundColor: "transparent",
+    border: "1.2px solid currentColor",
+  },
+  '.cm-lp-bullet[data-mark="square"]::before': {
+    borderRadius: "0",
+    width: "0.3em",
+    height: "0.3em",
+  },
   ".cm-lp-check": {
     margin: "0 0.45em 0 0",
     verticalAlign: "-1px",
@@ -246,6 +300,23 @@ export const livePreviewTheme = EditorView.theme({
   },
   ".cm-fold-arrow.folded::after": { transform: "translate(-50%, -50%) rotate(-90deg)" },
   ".cm-fold-arrow.shown": { visibility: "visible" },
+  // The level, left of the arrow while the section is hovered, as Quip names it.
+  ".cm-fold-level": {
+    position: "absolute",
+    right: "100%",
+    top: "50%",
+    marginRight: "2px",
+    transform: "translateY(-50%)",
+    color: "var(--graphite)",
+    fontFamily: "var(--font-ui)",
+    fontSize: "11px",
+    fontWeight: "500",
+    fontStyle: "normal",
+    lineHeight: "1",
+    letterSpacing: "0.02em",
+    whiteSpace: "nowrap",
+    pointerEvents: "none",
+  },
   ".cm-fold-arrow:hover::before": { background: "var(--hover)" },
   ".cm-fold-arrow:hover::after": { borderTopColor: "var(--ink)" },
   ".cm-fold-dots": {

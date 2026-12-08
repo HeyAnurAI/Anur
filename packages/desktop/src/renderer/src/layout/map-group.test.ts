@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branches, pickAfter, tops, touched } from "./map-group.ts";
+import { branches, pickAfter, shiftClicked, tops, touched } from "./map-group.ts";
 
 const box = (id: string, index: number, x: number, y: number, parent: string | null = "t") => ({
   id,
@@ -28,12 +28,23 @@ describe("several sections picked together", () => {
     expect(touched(boxes, { x0: 351, y0: -120, x1: 460, y1: 100 })).toEqual([]);
   });
 
-  it("never picks the title, a chat or a choice", () => {
+  it("Shift-click adds the one clicked to those picked, or takes it out, as on Miro and Figma", () => {
+    expect([...shiftClicked(["growth"], "pricing")]).toEqual(["growth", "pricing"]);
+    // Never what lies between: g1 and g2 stay out.
+    expect([...shiftClicked(["growth"], "pricing")]).not.toContain("g1");
+    // One already picked leaves; the rest stay.
+    expect([...shiftClicked(["growth", "pricing", "th"], "pricing")]).toEqual(["growth", "th"]);
+    expect([...shiftClicked([], "th")]).toEqual(["th"]);
+    expect(shiftClicked(["th"], "th").size).toBe(0);
+  });
+
+  it("picks whatever it is given but the title: a chat's label too", () => {
     expect(touched(boxes, { x0: -100, y0: -200, x1: 700, y1: 200 })).toEqual([
       "growth",
       "g1",
       "g2",
       "pricing",
+      "th",
     ]);
   });
 

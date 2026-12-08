@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { optionsOf } from "./host.ts";
+import { newestChoices, offers, optionsOf } from "./host.ts";
 
 describe("an agent's session choices", () => {
   it("lists the agent's own modes, not the person's custom agents or hidden entries", () => {
@@ -37,5 +37,100 @@ describe("an agent's session choices", () => {
       },
     ]);
     expect(mode?.choices).toHaveLength(2);
+  });
+});
+
+describe("an agent's effort", () => {
+  it("is offered beside its model, as Claude Code offers it", () => {
+    const options = optionsOf([
+      {
+        type: "select",
+        id: "model",
+        name: "Model",
+        category: "model",
+        currentValue: "default",
+        options: [{ value: "default", name: "Default (recommended)" }],
+      },
+      {
+        type: "select",
+        id: "effort",
+        name: "Effort",
+        category: "thought_level",
+        currentValue: "default",
+        options: [
+          { value: "default", name: "Default" },
+          { value: "low", name: "Low" },
+          { value: "max", name: "Max" },
+        ],
+      },
+      { type: "boolean", id: "fast", name: "Fast mode", category: "other", currentValue: false },
+    ]);
+    expect(options.map((o) => o.id)).toEqual(["model", "effort"]);
+    expect(options[1]?.choices.map((c) => c.name)).toEqual(["Default effort", "Low", "Max"]);
+  });
+
+  it("sets only a choice the agent offers, so Claude Code's model never reaches Kiro", () => {
+    const kiro = [
+      {
+        type: "select",
+        id: "model",
+        category: "model",
+        currentValue: "auto",
+        options: [{ value: "auto" }, { value: "claude-sonnet-4.5" }],
+      },
+    ];
+    expect(offers(kiro, "model", "sonnet")).toBe(false);
+    expect(offers(kiro, "model", "claude-sonnet-4.5")).toBe(true);
+    // One it doesn't name, or Kiro's lone "Auto" before its models are listed, is left to the agent.
+    expect(offers(kiro, "effort", "high")).toBe(true);
+    expect(offers([{ ...kiro[0], options: [{ value: "auto" }] }], "model", "x")).toBe(true);
+  });
+});
+
+describe("a session's choices as it opens", () => {
+  const model = (...values: string[]) => [
+    {
+      type: "select",
+      id: "model",
+      category: "model",
+      currentValue: values[0],
+      options: values.map((value) => ({ value })),
+    },
+  ];
+  const loneAuto = model("auto");
+  const listed = model("auto", "claude-opus-5.5", "gpt-5.6-terra");
+
+  it("takes the list the session said since, over the lone Auto it opened with (Kiro)", () => {
+    expect(newestChoices(loneAuto, listed)).toBe(listed);
+    expect(optionsOf(newestChoices(loneAuto, listed))[0]?.choices).toHaveLength(3);
+  });
+
+  it("keeps what opening answered when the session has said nothing since", () => {
+    expect(newestChoices(listed, undefined)).toBe(listed);
+    expect(newestChoices(loneAuto, undefined)).toBe(loneAuto);
+  });
+
+  it("never gives a list up for a lone model", () => {
+    expect(newestChoices(listed, loneAuto)).toBe(listed);
+  });
+});
+
+describe("an agent's speed switch", () => {
+  it("is among its choices: Claude's Fast mode, off or on", () => {
+    const [fast] = optionsOf([
+      {
+        type: "select",
+        id: "fast",
+        name: "Fast mode",
+        category: "speed",
+        currentValue: "off",
+        options: [
+          { value: "off", name: "Off" },
+          { value: "on", name: "On" },
+        ],
+      },
+    ]);
+    expect(fast).toMatchObject({ id: "fast", name: "Fast mode", current: "off" });
+    expect(fast?.choices.map((c) => c.value)).toEqual(["off", "on"]);
   });
 });

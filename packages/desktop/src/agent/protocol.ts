@@ -20,8 +20,21 @@ export type SessionSpec = {
   resume: string | null;
   /** The hook's log for this thread, read for the thread check (3.2). */
   hookLog: string;
-  /** Anur's MCP server for this session: the agent starts it, with its token (3.12). */
-  mcp: { command: string; args: string[]; env: { name: string; value: string }[] } | null;
+  /**
+   * Anur's MCP server for this session: one the agent starts, with its token
+   * (3.12), or one already listening, by URL, as Anur Connect serves the
+   * map's tools on loopback (34.10).
+   */
+  mcp:
+    | { command: string; args: string[]; env: { name: string; value: string }[] }
+    | { url: string; headers: { name: string; value: string }[] }
+    | null;
+  /** The agent's own tools this session may use; left out for all of them. */
+  tools?: readonly string[] | null;
+  /** Instructions added to the agent's own system prompt, as Anur Connect gives the map's (34.11). */
+  system?: string | null;
+  /** Tools that never ask the person first, such as the map's own, which ⌘Z takes back (34.11). */
+  allow?: readonly string[] | null;
 };
 
 /** A choice the agent offers for its session, such as its mode or its model (3.5). */
@@ -58,8 +71,11 @@ export type ToMain =
       url: string | null;
       message: string | null;
     }
-  /** An agent's choices, read from a throwaway session: for a thread that has none yet. */
-  | { type: "agent-options"; agent: AgentId; options: SessionOption[] }
+  /**
+   * An agent's choices, read from a throwaway session: for a thread that has
+   * none yet. With a request, they answer that probe, its picks applied.
+   */
+  | { type: "agent-options"; agent: AgentId; options: SessionOption[]; request?: string }
   | { type: "text"; thread: string; turn: string; text: string }
   | {
       type: "tool";
@@ -74,6 +90,25 @@ export type ToMain =
       name?: string | null;
       /** What the tool returned, once it finished (4.3). */
       output?: unknown;
+    }
+  /** A file still being written: its text so far, cut at a whole line; `adds` when it's added to the file's end. */
+  | {
+      type: "draft";
+      thread: string;
+      turn: string;
+      toolUse: string;
+      path: string;
+      text: string;
+      adds: boolean;
+    }
+  /** A DRAFTED call's input so far: its finished strings and the items of its list. */
+  | {
+      type: "draft-call";
+      thread: string;
+      turn: string;
+      toolUse: string;
+      tool: string;
+      args: Record<string, unknown>;
     }
   | {
       type: "permission";
@@ -99,7 +134,17 @@ export type ToMain =
 
 export type ToHost =
   | { type: "connect"; agent: AgentId }
-  | { type: "probe"; agent: AgentId; cwd: string }
+  /**
+   * Read the agent's choices. With picks, they're set first, in order (a model
+   * can bring its own efforts); the answer names the request.
+   */
+  | {
+      type: "probe";
+      agent: AgentId;
+      cwd: string;
+      picks?: { id: string; value: string }[];
+      request?: string;
+    }
   | { type: "auth"; agent: AgentId }
   | { type: "sign-in"; agent: AgentId; method: string }
   | { type: "sign-in-cancel"; agent: AgentId }

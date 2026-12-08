@@ -1,34 +1,47 @@
 # Anur
 
-A local app for writing long docs with AI. The page is a plain Markdown file; each section has its own threads, run by the coding agent you already use, and a thread's work comes back as a preview you apply.
+A map you think and get work done on with your own agent. Each heading in a plain Markdown doc is a box on the map. Ask on a box and the answers come back as faint options you keep or drop; `/plan` turns a box into tasks; Execute runs a task with your own Claude Code and its status lands on the box. The map remembers what you decided, so every run starts knowing what matters.
 
-## Status
+It runs on your Mac, on your files, with the agent you already use: Anur adds the map and the context, never a model of its own.
 
-Work follows the build tasks, group by group:
+## Where it runs
 
-| Group | What                              | Status                      |
-| ----- | --------------------------------- | --------------------------- |
-| 0     | Spike: drive Claude Code over ACP | Done; all seven claims held |
-| 1     | Skeleton and schema               | Done                        |
-| 2     | One page                          | 2.1 to 2.18 and 2.22 done   |
-| 3     | One thread, one section           |                             |
-| 4     | Context per section               |                             |
-
-## Where the design lives
-
-The PRD, the mocks and the low-level design are in the AnurObsidian vault, under `raw/Anur Brainstorming Product/`:
-
-- `PRD v0 - Anur Brainstorming Product.md`
-- `Design/- Index Design.md`, then the pages it lists
-- `Design/Design - Build Tasks.md` for the order of work
-- `Design/Design - Spike Results.md` for what group 0 proved
+- **Anur for Mac**: the Electron app in `packages/desktop`. A folder you open is a space; its docs, maps and chats live in the folder, with Anur's records in `.anur/`.
+- **The map on the web**: `packages/web`, at spaces.heyanur.ai. One map in the browser, driving your agent on your Mac through Anur Connect (`packages/helper`).
 
 ## Repo
 
-- `packages/core` and `packages/desktop`: the two packages; `pnpm check` runs what CI runs.
-- `brand/`: the app icon, the mark, and light and dark colour and type tokens.
-- Node is pinned in `.nvmrc`.
-- How to work in this repo, for people and agents: `AGENTS.md`.
+| Package             | What                                                                       |
+| ------------------- | -------------------------------------------------------------------------- |
+| `packages/core`     | Sections, IDs, context and the run pipeline. No Electron, React or disk.   |
+| `packages/desktop`  | The Mac app: main, preload, renderer, agent host and MCP server.           |
+| `packages/web`      | The map on the web.                                                        |
+| `packages/helper`   | Anur Connect, the web map's helper on your Mac, and its protocol.          |
+| `packages/services` | Backend services shared by the Mac app and the web: AWS, guest API, usage. |
+| `packages/system`   | The system map: repos, parts and IDs read from a folder.                   |
+| `plugins/git`       | The Git plugin: a space on GitHub, kept in sync.                           |
+| `evals/`            | The evals that check runs and context; they spend your own tokens.         |
+| `brand/`            | The app icon, the mark, and light and dark colour and type tokens.         |
+
+## Develop
+
+Node is pinned in `.nvmrc`; use pnpm.
+
+```bash
+pnpm install
+```
+
+```bash
+pnpm dev
+```
+
+```bash
+pnpm check
+```
+
+`pnpm dev` starts the Mac app from source; `pnpm check` runs what CI runs (typecheck, lint, format, tests).
+
+How to work in this repo, for people and agents, starting with the first rule every change is held to: [`AGENTS.md`](AGENTS.md). How things are done here: [`docs/patterns.md`](docs/patterns.md).
 
 ## License
 

@@ -14,6 +14,14 @@ describe("staleFor (30.43)", () => {
     ).toBe("hosted and teams");
   });
 
+  // A run's ✅ on its own heading dropped the page it made as stale (2026-12-05).
+  it("keeps a page when its section only gained a mark", () => {
+    const was = "# Launch\n\n## Write the welcome note\n";
+    const marked = "# Launch\n\n## Write the welcome note ✅ @sam\n";
+    const page = '---\nrelated: ["[[Launch#Write the welcome note]]"]\n---\n# Welcome Note\n';
+    expect(staleFor("Welcome Note.md", page, "Launch.md", was, marked)).toBeNull();
+  });
+
   it("keeps a page whose section is still there, or that no removed section names", () => {
     expect(staleFor("Anur - Vision.md", "[[Anur#Vision]]\n", "Anur.md", before, now)).toBeNull();
     expect(staleFor("Pricing.md", "# Pricing\n", "Anur.md", before, now)).toBeNull();

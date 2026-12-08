@@ -1,7 +1,9 @@
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { markdownParser } from "../markdown/index.ts";
 import { readWikiLink } from "../markdown/wikilink.ts";
+import type { SectionMarks } from "../map/marks.ts";
 import type { Range, Section, SectionId, SectionLink } from "./section.ts";
+import { splitMarks } from "./heading-marks.ts";
 
 /**
  * Builds a doc's section tree from its Markdown (Data Model, "From file to
@@ -50,6 +52,8 @@ export type SectionNode = {
    * list is in the last bullet's range without being part of the bullet.
    */
   itemTo?: number;
+  /** Its status, owner and priority, as written at the end of its heading (heading-marks.ts). */
+  marks?: SectionMarks;
   linksOut: TreeLink[];
 };
 
@@ -62,7 +66,7 @@ export type SectionTree = {
   sections: SectionNode[];
 };
 
-type Heading = { from: number; to: number; level: number; text: string };
+type Heading = { from: number; to: number; level: number; text: string; marks: SectionMarks };
 
 /** The deepest level Markdown has a heading for; a section deeper than this is a bullet. */
 export const DEEPEST_HEADING = 6;
@@ -98,13 +102,11 @@ function topLevelHeadings(
     if (node.name === "Frontmatter") frontmatter = { from: node.from, to: node.to };
     if (node.name === "BulletList") lists.push(node);
     const m = HEADING.exec(node.name);
-    if (m?.[2])
-      headings.push({
-        from: node.from,
-        to: node.to,
-        level: Number(m[2]),
-        text: headingText(doc, node),
-      });
+    if (m?.[2]) {
+      // The marks at its end aren't part of its name.
+      const { words, marks } = splitMarks(headingText(doc, node));
+      headings.push({ from: node.from, to: node.to, level: Number(m[2]), text: words, marks });
+    }
   }
   return { headings, lists, frontmatter };
 }
@@ -148,7 +150,9 @@ function addBullets(
     const subtreeTo = after ? lineStart(doc, after.from) : end;
     const inner = listsIn(doc, item);
     const first = inner[0];
-    const name = (BULLET_LINE.exec(doc.slice(from, headTo))?.[5] ?? "").replace(/\s+/g, " ").trim();
+    const { words: name, marks } = splitMarks(
+      (BULLET_LINE.exec(doc.slice(from, headTo))?.[5] ?? "").replace(/\s+/g, " ").trim(),
+    );
     const siblings = parent.children.map((c) => sections[c]);
     const node: SectionNode = {
       index: sections.length,
@@ -163,6 +167,7 @@ function addBullets(
       ownRange: { from, to: first ? lineStart(doc, first.from) : subtreeTo },
       subtreeRange: { from, to: subtreeTo },
       itemTo: item.to,
+      ...(Object.keys(marks).length ? { marks } : {}),
       linksOut: [],
     };
     parent.children.push(node.index);
@@ -234,6 +239,7 @@ export function buildSectionTree(
       headingRange: { from: h.from, to: h.to },
       ownRange: { from: h.from, to: next?.from ?? doc.length },
       subtreeRange: { from: h.from, to: subtreeEnd },
+      ...(Object.keys(h.marks).length ? { marks: h.marks } : {}),
       linksOut: [],
     };
     parent.children.push(node.index);

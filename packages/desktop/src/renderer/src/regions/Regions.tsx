@@ -1,5 +1,6 @@
 import { UpdatePill, VersionItem } from "./UpdatePill.tsx";
 import { revealRow } from "../layout/reveal-row.ts";
+import { outlineFolds, outlineRows } from "../layout/outline-fold.ts";
 import { useLeftDivider } from "./left-divider.tsx";
 import { Bookmarks } from "./Bookmarks.tsx";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
@@ -294,7 +295,8 @@ export function LeftSidebar({
   return (
     <aside {...aside} aria-label="Files" hidden={hidden}>
       <div className="sidebar-head">
-        {/* No name here: the space's name sits at the foot, in its switcher (Spaces mock). */}
+        {/* The space's name sits at the foot, in its switcher (Spaces mock). */}
+        <span className="sidebar-title" />
         {editable ? (
           <>
             <button
@@ -507,7 +509,7 @@ export function Center({
   folder: FolderState | null;
   selected: string | null;
   /** Live preview or source, beside the link and ⋯: only while the page shows, as only the page has it. */
-  preview?: { source: boolean; onToggle: () => void } | null;
+  preview?: { source: boolean; onToggle: () => void; lines: boolean; onLines: () => void } | null;
   /** A breadcrumb was pressed: show a menu of what the folder it names holds. */
   onCrumb: (folder: string) => void;
   /** Copy a link to the section at the cursor; resolves with it once copied, or null. */
@@ -604,6 +606,23 @@ export function Center({
               <span className="copied" role="status">
                 Copied <span className="copied-link">{copied}</span>
               </span>
+            ) : null}
+            {preview && !preview.source ? (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={preview.lines}
+                aria-label="Nested"
+                className="path-switch"
+                title="Show headings past the third level as plain headings, or nested under each other with lines"
+                onClick={preview.onLines}
+              >
+                <span className={preview.lines ? "" : "on"}>Headings</span>
+                <span className="path-switch-track" aria-hidden="true">
+                  <span className="path-switch-knob" />
+                </span>
+                <span className={preview.lines ? "on" : ""}>Nested</span>
+              </button>
             ) : null}
             {preview ? (
               <button
@@ -772,12 +791,35 @@ function Outline({
   sections,
   current,
   onJump,
+  docKey,
 }: {
   sections: SectionTree;
   current: number;
   onJump: (index: number) => void;
+  docKey: string;
 }) {
   const headed = sections.sections.filter((s) => s.headingRange);
+  // Headings folded in the list only; the page keeps its own folds (outline-fold.ts).
+  const [folded, setFolded] = useState<ReadonlySet<string>>(
+    () => outlineFolds.get(docKey) ?? new Set(),
+  );
+  useEffect(() => {
+    setFolded(outlineFolds.get(docKey) ?? new Set());
+  }, [docKey]);
+  const toggle = (key: string) => {
+    setFolded((was) => {
+      const next = new Set(was);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      outlineFolds.set(docKey, next);
+      return next;
+    });
+  };
+  const rows = outlineRows(
+    headed.map((s) => ({ index: s.index, depth: s.path.length, key: s.path.join("\u0000") })),
+    folded,
+    current,
+  );
   // The section in focus stays in view as the page scrolls.
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -787,22 +829,43 @@ function Outline({
   if (headed.length === 0) return <p className="quiet">This doc has no headings yet.</p>;
   return (
     <ul ref={list} className="outline" aria-label="Outline">
-      {headed.map((s) => (
-        <li key={s.index}>
-          <button
-            type="button"
-            className={s.index === current ? "tree-row selected" : "tree-row"}
-            aria-current={s.index === current}
-            style={{ paddingLeft: 8 + (s.path.length - 1) * 14 }}
-            title={s.path.join(" › ")}
-            onClick={() => {
-              onJump(s.index);
-            }}
-          >
-            <span className="truncate">{s.path.at(-1)}</span>
-          </button>
-        </li>
-      ))}
+      {rows.map((r) => {
+        const s = sections.sections[r.index];
+        if (!s) return null;
+        const name = s.path.at(-1) ?? "";
+        const pad = 22 + (r.depth - 1) * 14;
+        return (
+          <li key={r.index} className="outline-item">
+            {r.parent ? (
+              <button
+                type="button"
+                className="outline-fold"
+                style={{ left: pad - 16 }}
+                aria-label={r.folded ? `Show what's under ${name}` : `Fold ${name}`}
+                aria-expanded={!r.folded}
+                title={r.folded ? "Show the headings under it" : "Fold the headings under it"}
+                onClick={() => {
+                  toggle(r.key);
+                }}
+              >
+                <span className={r.folded ? "caret" : "caret open"} aria-hidden="true" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={r.current ? "tree-row selected" : "tree-row"}
+              aria-current={r.current}
+              style={{ paddingLeft: pad }}
+              title={s.path.join(" › ")}
+              onClick={() => {
+                onJump(s.index);
+              }}
+            >
+              <span className="truncate">{name}</span>
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -815,10 +878,13 @@ export function OutlinePanel({
   sections,
   current,
   onJump,
+  docKey = "",
 }: {
   sections: SectionTree | null;
   current: number;
   onJump: (index: number) => void;
+  /** The open doc, so each doc keeps its own folds in the list. */
+  docKey?: string;
 }) {
   const [open, setOpen] = useState(() => {
     try {
@@ -847,7 +913,7 @@ export function OutlinePanel({
         }}
       >
         <summary className="left-outline-head">Outline</summary>
-        <Outline sections={sections} current={current} onJump={onJump} />
+        <Outline sections={sections} current={current} onJump={onJump} docKey={docKey} />
       </details>
     </>
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { welcomeDone, welcomeWaits } from "./welcome.ts";
+import { exampleWaits, firstMapMade, welcomeDone, welcomeWaits } from "./welcome.ts";
 
 function storeOf(entries: Record<string, string> = {}) {
   const m = new Map(Object.entries(entries));
@@ -31,5 +31,19 @@ describe("the welcome", () => {
 
   it("isn't put off by a space left with nothing opened", () => {
     expect(welcomeWaits(storeOf({ "anur.recent:/work": "[]" }))).toBe(true);
+  });
+});
+
+describe("Try an example", () => {
+  it("shows until a first map is made, then never again", () => {
+    const s = storeOf();
+    expect(exampleWaits(s)).toBe(true);
+    expect(exampleWaits(s)).toBe(true);
+    firstMapMade(s);
+    expect(exampleWaits(s)).toBe(false);
+  });
+
+  it("never shows to someone who used Anur before it", () => {
+    expect(exampleWaits(storeOf({ "anur.recent:/work": '["Plan.md"]' }))).toBe(false);
   });
 });

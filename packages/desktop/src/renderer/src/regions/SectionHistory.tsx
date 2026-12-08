@@ -1,7 +1,7 @@
 /**
  * A section's history in Think: its earlier versions, each against now, with what changed.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { diffLines, type SectionNode } from "@anur/core";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
@@ -49,7 +49,8 @@ export function versusNow(
 /**
  * A section's history (group 5): its versions newest first, and in a git
  * repo the commits that changed it. Each opens to its text, with the lines
- * that differ from now marked, and restores into this section only.
+ * that differ from now marked, and restores into this section only. Its count
+ * is read as the box shows, for the panel's grey line; the list shows when open.
  */
 export function SectionHistory({
   docPath,
@@ -57,10 +58,16 @@ export function SectionHistory({
   section,
   part,
   writable,
+  open,
+  onCount,
   onThread,
 }: {
   /** What it's called in the view beside it. */
   part: "box" | "section";
+  /** Whether its list shows. */
+  open: boolean;
+  /** How many changes it has, once read. */
+  onCount: (n: number) => void;
   docPath: string;
   docText: () => string;
   section: SectionNode;
@@ -69,6 +76,10 @@ export function SectionHistory({
 }) {
   const [list, setList] = useState<HistoryList | null>(null);
   const [shown, setShown] = useState<string | null>(null);
+  const onCountNow = useRef(onCount);
+  useEffect(() => {
+    onCountNow.current = onCount;
+  });
   const load = () => {
     void anur
       .call("history:list", {
@@ -78,7 +89,7 @@ export function SectionHistory({
       })
       .then(setList);
   };
-  // Read once the box has been shown a moment, so its count shows while folded (feedback #15).
+  // Read once the box has been shown a moment, so its count shows on the grey line (feedback #15).
   useEffect(() => {
     const t = window.setTimeout(load, 300);
     return () => {
@@ -105,22 +116,17 @@ export function SectionHistory({
       thread: null,
     })),
   ].sort((a, b) => b.at.localeCompare(a.at));
-  // No changes yet: nothing to show.
-  if (list && rows.length === 0) return null;
+  const count = list ? rows.length : null;
+  useEffect(() => {
+    if (count !== null) onCountNow.current(count);
+  }, [count]);
+  if (!open || rows.length === 0) return null;
   return (
-    <details
-      className="think-history"
-      onToggle={(e) => {
-        if (e.currentTarget.open && !list) load();
-      }}
+    <div
+      className="think-history think-about-open"
+      role="group"
+      aria-label={`History of this ${part}`}
     >
-      <summary className="think-subhead">
-        Changes to this {part}
-        {list ? ` (${String(rows.length)})` : ""}
-      </summary>
-      {list && rows.length === 0 ? (
-        <p className="quiet think-inputs-note">No earlier versions of this {part} yet.</p>
-      ) : null}
       <ul>
         {rows.map((r) => {
           const current = r.text.trimEnd() === now;
@@ -189,7 +195,7 @@ export function SectionHistory({
           );
         })}
       </ul>
-    </details>
+    </div>
   );
 }
 

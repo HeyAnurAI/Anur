@@ -1,4 +1,5 @@
 import { markdownParser } from "../markdown/index.ts";
+import { headingParts } from "./heading-marks.ts";
 import {
   BULLET_LINE,
   DEEPEST_HEADING,
@@ -221,7 +222,8 @@ export function bulletRenameEdit(text: string, s: SectionNode, name: string): Te
   const spaced = /[ \t]$/.test(text.slice(s.headingRange.from, from));
   return {
     from,
-    to: s.headingRange.to,
+    // Its marks after its name stay.
+    to: headingParts(text, s)?.to ?? s.headingRange.to,
     insert: `${spaced ? "" : " "}${name.replace(/\s+/g, " ").trim()}`,
   };
 }
@@ -291,6 +293,12 @@ export function bulletBlock(name: string, body = "", lead = "-"): string {
   return clean ? `${first}${name ? "\n\n" : "\n"}${indentLines(clean, "  ")}` : first;
 }
 
+/** A section's name as its heading writes it, with the marks after it: a move keeps them. */
+function writtenName(text: string, s: SectionNode): string {
+  const parts = headingParts(text, s);
+  return parts ? text.slice(parts.from, parts.marksTo) : (s.path.at(-1) ?? "");
+}
+
 /**
  * The section at `index` with everything under it, written at `level`:
  * headings down to the sixth, bullets past it, flush left. What a move or a
@@ -306,7 +314,7 @@ export function renderBranch(
 ): string {
   const s = tree.sections[index];
   if (!s) return "";
-  const name = s.path.at(-1) ?? "";
+  const name = writtenName(text, s);
   const body = sectionBody(text, s);
   const parts: { bullet: boolean; text: string }[] = [];
   for (const c of s.children) {

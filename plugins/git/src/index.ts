@@ -3,8 +3,9 @@
  * sync, so a teammate who opens the same repo sees the same docs, threads and
  * decisions. It works through the person's own `git` and GitHub CLI (`gh`),
  * never a token of its own. Like Obsidian's Git plugin, a sync pulls, saves
- * what changed as one commit and pushes; a clash leaves Git's conflict
- * markers, which Anur's page already shows with Keep yours or theirs.
+ * what changed as one commit and pushes. Markdown merges by section (merge.ts),
+ * so teammates on different sections never clash; a real clash leaves Git's
+ * conflict markers, which Anur's page shows with Keep yours or theirs.
  */
 import type {
   OpenFrom,
@@ -13,8 +14,24 @@ import type {
   PluginInstance,
 } from "../../../packages/core/src/index.ts";
 
-import { readdir, readFile, realpath, stat, unlink } from "node:fs/promises";
+import { readdir, readFile, realpath, stat, unlink, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { runDriver } from "./driver.ts";
+
+// Run by git as the merge driver: `<Anur> <this file> anur-merge <base> <ours> <theirs>`.
+if (process.argv[2] === "anur-merge") process.exit(runDriver(process.argv.slice(3)));
+
+const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+
+/**
+ * The command git runs to merge a Markdown file: this plugin, run by Anur as Node.
+ * With Anur or the plugin gone, git's own line merge, so a merge never fails for it.
+ */
+export function driverCommand(exec: string, file: string): string {
+  const [e, f] = [quote(exec), quote(file)];
+  return `if [ -x ${e} ] && [ -f ${f} ]; then ELECTRON_RUN_AS_NODE=1 ${e} ${f} anur-merge %O %A %B; else git merge-file -L yours -L base -L theirs %A %O %B; fi`;
+}
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const stamp = (d: Date) =>
@@ -115,6 +132,69 @@ export async function healStaleLocks(
   return healed;
 }
 
+/** A file's conflicts settled as one side throughout, the rest of the merge kept. */
+export function keepSide(text: string, keep: "ours" | "theirs"): string {
+  const out: string[] = [];
+  let at: "outside" | "ours" | "base" | "theirs" = "outside";
+  for (const line of text.split(/(?<=\n)/)) {
+    if (at === "outside" && /^<{7}(\s|$)/.test(line)) at = "ours";
+    else if (at === "ours" && /^\|{7}(\s|$)/.test(line)) at = "base";
+    else if ((at === "ours" || at === "base") && /^={7}\s*$/.test(line)) at = "theirs";
+    else if (at === "theirs" && /^>{7}(\s|$)/.test(line)) at = "outside";
+    else if (at === "outside" || at === keep) out.push(line);
+  }
+  return out.join("");
+}
+
+/**
+ * A log's conflicts settled by keeping both sides' lines, each once. `.anur/`'s
+ * logs only grow and their readers order lines themselves, so both is always right.
+ */
+export function keepBoth(text: string): string {
+  const out: string[] = [];
+  let at: "outside" | "ours" | "base" | "theirs" = "outside";
+  let seen = new Set<string>();
+  for (const line of text.split(/(?<=\n)/)) {
+    if (at === "outside" && /^<{7}(\s|$)/.test(line)) {
+      at = "ours";
+      seen = new Set();
+    } else if (at === "ours" && /^\|{7}(\s|$)/.test(line)) at = "base";
+    else if ((at === "ours" || at === "base") && /^={7}\s*$/.test(line)) at = "theirs";
+    else if (at === "theirs" && /^>{7}(\s|$)/.test(line)) at = "outside";
+    else if (at === "outside") out.push(line);
+    else if (at !== "base" && !seen.has(line.trimEnd())) {
+      seen.add(line.trimEnd());
+      out.push(line.endsWith("\n") ? line : `${line}\n`);
+    }
+  }
+  return out.join("");
+}
+
+/** Whether a path in the repo is inside an `.anur/` folder: Anur's own files, never a person's to merge. */
+export const inAnur = (file: string): boolean => /(^|\/)\.anur\//.test(file);
+
+/** Whether Obsidian's Git plugin is on in this folder: two syncers make twice the merges. */
+export async function obsidianGitOn(folder: string): Promise<boolean> {
+  const list = await readFile(
+    path.join(folder, ".obsidian", "community-plugins.json"),
+    "utf8",
+  ).catch(() => "");
+  return /"obsidian-git"/.test(list);
+}
+
+/** How long, in ms, since a changed file was last written; null when nothing changed. */
+export async function quietFor(folder: string, changed: string[], now = Date.now()) {
+  let newest = 0;
+  for (const f of changed) {
+    const m = await stat(path.join(folder, f)).then(
+      (s) => s.mtimeMs,
+      () => 0,
+    );
+    if (m > newest) newest = m;
+  }
+  return changed.length ? now - newest : null;
+}
+
 /** A remote's page on GitHub, from its URL. */
 export function webOf(remote: string): string | null {
   const m = /github\.com[:/](.+?)(\.git)?$/.exec(remote.trim());
@@ -144,6 +224,11 @@ export function activate(ctx: PluginContext): PluginInstance {
   let stopTimer: (() => void) | null = null;
   let phase: Phase = { kind: "local" };
   let origin: string | null = null;
+  /** After Undo this pull, nothing syncs by itself until Sync now. */
+  let paused = false;
+  let lastCheck = 0;
+  let lastTry = 0;
+  let twoSyncers = false;
   /** The space can't be a repo of its own: it holds repos, or sits inside one. */
   const stuck = (): boolean => ["holds", "inside"].includes(phase.kind);
 
@@ -173,8 +258,64 @@ export function activate(ctx: PluginContext): PluginInstance {
     const r = await git("grep", "-l", "-e", "^<<<<<<< ", "--", ...files);
     return r.stdout.split("\n").filter(Boolean);
   };
-  const waiting = async () =>
-    (await git("status", "--porcelain")).stdout.split("\n").filter(Boolean).length;
+  /**
+   * A merge's conflicts inside `.anur/`, settled without asking: nobody can tell which
+   * side of a file named by IDs to keep, and keeping one side of a log loses the other's
+   * lines. A log keeps both sides' lines; any other file keeps this Mac's; a file one side
+   * deleted and the other changed is kept. What it returns is what is still unmerged elsewhere.
+   */
+  async function settleAnur(): Promise<string[]> {
+    const listed = await git("-c", "core.quotePath=false", "ls-files", "-u");
+    // Each unmerged path with the sides git has of it: 1 the base, 2 ours, 3 theirs.
+    const sides = new Map<string, Set<string>>();
+    for (const row of listed.stdout.split("\n")) {
+      const m = /^\d+ [0-9a-f]+ ([123])\t(.+)$/.exec(row);
+      if (!m?.[1] || !m[2]) continue;
+      sides.set(m[2], (sides.get(m[2]) ?? new Set()).add(m[1]));
+    }
+    for (const [file, has] of sides) {
+      if (!inAnur(file)) continue;
+      const at = path.join(ctx.folder, file);
+      if (has.has("2") && has.has("3")) {
+        // Changed on both sides: the text has git's markers.
+        const text = await readFile(at, "utf8").catch(() => null);
+        if (text !== null)
+          await writeFile(at, file.endsWith(".jsonl") ? keepBoth(text) : keepSide(text, "ours"));
+        await git("add", "--", file);
+      } else if (has.has("3")) {
+        // Deleted here, changed there: theirs is kept.
+        await git("checkout", "--theirs", "--", file);
+        await git("add", "--", file);
+      } else if (has.has("2")) {
+        // Changed here, deleted there: ours is kept.
+        await git("add", "--", file);
+      } else await git("rm", "-q", "--cached", "--ignore-unmatch", "--", file);
+    }
+    return conflicted();
+  }
+  /** Anur's section merge for this repo's Markdown, in its own git settings: nothing in the files. */
+  async function useSectionMerge() {
+    await git("config", "--local", "merge.anur.name", "Anur: merge Markdown by section");
+    await git(
+      "config",
+      "--local",
+      "merge.anur.driver",
+      driverCommand(process.execPath, fileURLToPath(import.meta.url)),
+    );
+    const file = (await git("rev-parse", "--git-path", "info/attributes")).stdout.trim();
+    if (!file) return;
+    const at = path.resolve(ctx.folder, file);
+    const had = await readFile(at, "utf8").catch(() => "");
+    if (/^\*\.md\s+merge=anur\s*$/m.test(had)) return;
+    await mkdir(path.dirname(at), { recursive: true });
+    await writeFile(at, `${had}${had && !had.endsWith("\n") ? "\n" : ""}*.md merge=anur\n`);
+  }
+  const changedFiles = async () =>
+    (await git("status", "--porcelain", "-z")).stdout
+      .split("\0")
+      .filter(Boolean)
+      .map((l) => l.slice(3));
+  const waiting = async () => (await changedFiles()).length;
 
   /** The status bar's item and the panel a click opens. */
   async function report(next?: Phase) {
@@ -197,11 +338,22 @@ export function activate(ctx: PluginContext): PluginInstance {
         label: "Waiting",
         value: `${String(changes)} change${changes === 1 ? "" : "s"}`,
       });
-    const minutes = Number(ctx.setting<string>("syncMinutes"));
+    const every = ctx.setting<string>("syncMinutes");
     lines.push({
       label: "Syncs",
-      value: minutes > 0 ? `every ${String(minutes)} min` : "when you choose",
+      value: paused
+        ? "paused after Undo this pull: Sync now starts again"
+        : every === "auto"
+          ? "when you pause, and checks each minute"
+          : Number(every) > 0
+            ? `every ${every} min, when you pause`
+            : "when you choose",
     });
+    if (twoSyncers)
+      lines.push({
+        label: "Also syncing",
+        value: "Obsidian Git is on here too: two syncers make twice the merges. Turn one off.",
+      });
     if (phase.kind === "conflicts")
       lines.push({ label: "To resolve", value: phase.files.join(", ") });
     if (phase.kind === "failed") lines.push({ label: "Last try", value: phase.why });
@@ -245,15 +397,28 @@ export function activate(ctx: PluginContext): PluginInstance {
             ? "warn"
             : "ok",
       lines,
-      actions: origin
-        ? [{ id: "syncNow", label: "Sync now" }]
-        : [{ id: "createRepo", label: "Create private repo on GitHub" }],
+      actions:
+        phase.kind === "conflicts"
+          ? [
+              { id: "keepMine", label: "Keep all mine" },
+              { id: "keepTheirs", label: "Keep all theirs" },
+              { id: "undoPull", label: "Undo this pull" },
+            ]
+          : origin
+            ? [
+                { id: "syncNow", label: "Sync now" },
+                { id: "pullNow", label: "Pull now" },
+              ]
+            : [{ id: "createRepo", label: "Create private repo on GitHub" }],
     });
   }
 
   /** Makes the folder a repo, on this Mac only, once it may. */
   async function ensureRepo(): Promise<boolean> {
-    if (await isRepo()) return true;
+    if (await isRepo()) {
+      await useSectionMerge();
+      return true;
+    }
     // Never a repo inside a repo, nor over repos (spaces): Git syncs exactly the space.
     const top = await outerRepo();
     if (top) {
@@ -266,13 +431,16 @@ export function activate(ctx: PluginContext): PluginInstance {
     }
     const init = await git("init", "-q", "-b", "main");
     if (init.code !== 0) return false;
+    await useSectionMerge();
     await git("add", "-A");
     await git(...who(), "commit", "-q", "--allow-empty", "-m", "Anur: first version");
     return true;
   }
 
-  async function sync(): Promise<string> {
+  /** Saves what changed, takes teammates' changes and, unless only pulling, sends yours. */
+  async function sync({ push = true }: { push?: boolean } = {}): Promise<string> {
     if (syncing) return "A sync is already running.";
+    lastTry = Date.now();
     if (!(await ensureRepo())) {
       if (phase.kind === "holds") return "This space holds repos, so Git won't make it one.";
       if (phase.kind === "inside") return `This space is inside the repo at ${phase.top}.`;
@@ -291,6 +459,7 @@ export function activate(ctx: PluginContext): PluginInstance {
       // A merge left half-done: finish it once no markers are left.
       const merging = (await git("rev-parse", "-q", "--verify", "MERGE_HEAD")).code === 0;
       if (merging) {
+        await settleAnur();
         const open = await unresolved();
         if (open.length) {
           await report({ kind: "conflicts", files: open });
@@ -328,20 +497,33 @@ export function activate(ctx: PluginContext): PluginInstance {
       if (theirs) {
         const merged = await git(...who(), "merge", "--no-edit", "-q", `origin/${branch}`);
         if (merged.code !== 0) {
-          const open = await conflicted();
+          // Anur's own files never wait on a person: only what clashed in their docs does.
+          const open = await settleAnur();
           ctx.filesChanged();
           if (open.length) {
             await report({ kind: "conflicts", files: open });
             return `A teammate changed the same lines in ${open.join(", ")}. Keep a side in each, then sync again.`;
           }
-          await report({
-            kind: "failed",
-            why: merged.stderr.trim().split("\n")[0] ?? "the pull failed",
-          });
-          return merged.stderr.trim() || "The pull didn't go through.";
+          // Only `.anur/` clashed, and that is settled: the merge finishes here.
+          const midMerge = (await git("rev-parse", "-q", "--verify", "MERGE_HEAD")).code === 0;
+          const finished = midMerge
+            ? await git(...who(), "commit", "--no-edit", "-q")
+            : { code: 1, stderr: merged.stderr };
+          if (finished.code !== 0) {
+            await report({
+              kind: "failed",
+              why: (finished.stderr || merged.stderr).trim().split("\n")[0] ?? "the pull failed",
+            });
+            return (finished.stderr || merged.stderr).trim() || "The pull didn't go through.";
+          }
         }
       }
       if ((await git("rev-parse", "HEAD")).stdout.trim() !== before) ctx.filesChanged();
+      lastCheck = Date.now();
+      if (!push) {
+        await report({ kind: "synced" });
+        return "Pulled from GitHub.";
+      }
       const pushed = await git("push", "-q", "-u", "origin", "HEAD");
       if (pushed.code !== 0) {
         await report({
@@ -386,12 +568,72 @@ export function activate(ctx: PluginContext): PluginInstance {
     return `Created the private repo ${name} on GitHub and pushed this folder.`;
   }
 
+  /**
+   * What syncs by itself: only once the person has paused (no file written for 20 s), so a
+   * half-typed name is never committed and a pull never lands mid-word. On "auto", changes
+   * go 30 s after the pause and teammates' are checked each minute; on N minutes, every N.
+   */
+  async function tick() {
+    if (syncing || paused || !origin || phase.kind === "conflicts") return;
+    const every = ctx.setting<string>("syncMinutes");
+    const quiet = await quietFor(ctx.folder, await changedFiles());
+    if (quiet !== null && quiet < 20_000) return;
+    const now = Date.now();
+    if (every !== "auto") {
+      const minutes = Number(every);
+      if (minutes > 0 && now - lastTry >= minutes * 60_000) await sync();
+      return;
+    }
+    if (quiet !== null && quiet >= 30_000) {
+      await sync();
+      return;
+    }
+    if (now - lastCheck < 60_000) return;
+    lastCheck = now;
+    const branch = (await git("rev-parse", "--abbrev-ref", "HEAD")).stdout.trim() || "main";
+    if ((await git("fetch", "-q", "origin")).code !== 0) return;
+    const count = async (range: string) =>
+      Number((await git("rev-list", "--count", range)).stdout.trim());
+    const [behind, ahead] = await Promise.all([
+      count(`HEAD..origin/${branch}`),
+      count(`origin/${branch}..HEAD`),
+    ]);
+    // Teammates' changes to take, or commits made outside Anur, as by an agent's `git commit`, to send.
+    if (behind > 0 || ahead > 0) await sync();
+    // Nothing to take and nothing to send: this folder matches GitHub as of now.
+    else if (ahead === 0 && quiet === null) {
+      lastSync = now;
+      await report();
+    }
+  }
   const schedule = () => {
     stopTimer?.();
     stopTimer = null;
-    const minutes = Number(ctx.setting<string>("syncMinutes"));
-    if (minutes > 0) stopTimer = ctx.every(minutes * 60_000, () => sync().then(() => undefined));
+    const every = ctx.setting<string>("syncMinutes");
+    if (every === "auto" || Number(every) > 0) stopTimer = ctx.every(15_000, tick);
   };
+
+  /** Every conflict settled as one side, the rest of the merge kept; then the merge finishes and syncs. */
+  async function keepAll(keep: "ours" | "theirs"): Promise<string> {
+    const files = await unresolved();
+    for (const f of files) {
+      const at = path.join(ctx.folder, f);
+      await writeFile(at, keepSide(await readFile(at, "utf8"), keep));
+    }
+    ctx.filesChanged();
+    paused = false;
+    return sync();
+  }
+
+  /** Back to before the pull that clashed; nothing syncs by itself until Sync now. */
+  async function undoPull(): Promise<string> {
+    const r = await git("merge", "--abort");
+    if (r.code !== 0) return r.stderr.trim() || "There's no pull to undo.";
+    ctx.filesChanged();
+    paused = true;
+    await report({ kind: "synced" });
+    return "Back to before that pull. Your changes are kept; Sync now when you're ready to try again.";
+  }
   schedule();
   // The item's "2m ago" stays fresh.
   ctx.every(60_000, () => report());
@@ -399,6 +641,12 @@ export function activate(ctx: PluginContext): PluginInstance {
     if (ctx.setting<boolean>("pushOnQuit") && origin) await sync();
   });
   void (async () => {
+    twoSyncers = await obsidianGitOn(ctx.folder);
+    if (twoSyncers)
+      ctx.notify(
+        "Obsidian Git also syncs this folder. Two syncers make twice the merges: turn one off.",
+        "warn",
+      );
     // On for a folder that isn't a repo: it becomes one, on this Mac only.
     if (!(await ensureRepo()) && stuck()) return;
     const url = await remote();
@@ -409,7 +657,14 @@ export function activate(ctx: PluginContext): PluginInstance {
   return {
     actions: {
       createRepo,
-      syncNow: sync,
+      syncNow: () => {
+        paused = false;
+        return sync();
+      },
+      pullNow: () => sync({ push: false }),
+      keepMine: () => keepAll("ours"),
+      keepTheirs: () => keepAll("theirs"),
+      undoPull,
     },
     settingsChanged: () => {
       schedule();

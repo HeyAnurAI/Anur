@@ -2,7 +2,7 @@ import { z } from "zod";
 import { DeviceId } from "../ids.ts";
 
 /**
- * A section's map marks, kept by section ID in `docs/<doc>/marks/<device>.json`
+ * A section's map marks, written at the end of its heading (heading-marks.ts); before 2026-12-02 kept by section ID in `docs/<doc>/marks/<device>.json`
  * so agents and Linear can read them: its status, its owner, its priority, as on
  * Living Map, and the Linear issue it is linked to. Each mark changes apart: for each, the newest entry on any device wins.
  */
@@ -25,6 +25,14 @@ export type SectionStatus = z.infer<typeof SectionStatus>;
 export const SECTION_PRIORITIES = ["one-thing", "high", "medium", "low"] as const;
 export const SectionPriority = z.enum(SECTION_PRIORITIES);
 export type SectionPriority = z.infer<typeof SectionPriority>;
+
+/** A box's color (36.3): its fill on the map, and the boxes under it that have none of their own. */
+export const SECTION_COLORS = ["red", "orange", "yellow", "green", "blue", "purple"] as const;
+export const SectionColor = z.enum(SECTION_COLORS);
+export type SectionColor = z.infer<typeof SectionColor>;
+
+/** A due date (35.4), as the Obsidian Tasks plugin writes one: `2027-04-14`. */
+export const DueDate = z.iso.date();
 
 const At = z.iso.datetime({ precision: 3 });
 /** A person by their handle, as `people/` names them. */
@@ -54,6 +62,8 @@ export const MapMarksFile = z.object({
         owner: Entry(Handle).optional(),
         priority: Entry(SectionPriority).optional(),
         linear: Entry(LinearIssueUrl).optional(),
+        due: Entry(DueDate).optional(),
+        color: Entry(SectionColor).optional(),
       })
       .strict(),
   ),
@@ -66,10 +76,14 @@ export type SectionMarks = {
   priority?: SectionPriority;
   /** The Linear issue's address. */
   linear?: string;
+  /** When it's due, as `YYYY-MM-DD` (35.4). */
+  due?: string;
+  /** Its color on the map (36.3). */
+  color?: SectionColor;
 };
 
 /** Every mark a section can have, in the order they're kept. */
-export const MARK_KEYS = ["status", "owner", "priority", "linear"] as const;
+export const MARK_KEYS = ["status", "owner", "priority", "linear", "due", "color"] as const;
 export type MarkKey = (typeof MARK_KEYS)[number];
 
 /** Each section's marks across devices' files: for each mark, the newest wins; null clears. */
@@ -100,4 +114,34 @@ export function mergeMarks(files: readonly MapMarksFile[]): Record<string, Secti
     if (Object.keys(m).length) out[id] = m;
   }
   return out;
+}
+
+/** How a due date reads on a box: "Apr 14", with the year when it isn't this one. */
+export function dueLabel(due: string, today: Date = new Date()): string {
+  const [y, m, d] = due.split("-").map(Number);
+  if (!y || !m || !d) return due;
+  const month = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ][m - 1];
+  return y === today.getFullYear()
+    ? `${month ?? ""} ${String(d)}`
+    : `${month ?? ""} ${String(d)}, ${String(y)}`;
+}
+
+/** Whether a due date has passed: before today, on this Mac's calendar. */
+export function overdue(due: string, today: Date = new Date()): boolean {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const t = `${String(today.getFullYear())}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  return due < t;
 }
