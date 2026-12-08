@@ -14,7 +14,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { StylePanel } from "./StylePanel.tsx";
+import { MapStyle, type StyleOpen } from "./StyleBar.tsx";
 import { BoxPicture, PictureFull } from "./BoxPicture.tsx";
 import { newDrawing, openDrawing } from "../editor/drawings/new-drawing.ts";
 import { pictureEmbed } from "../layout/box-picture.ts";
@@ -646,7 +646,7 @@ export function MapView({
   } | null>(null);
   /**
    * No box picked (as a click on empty map or Escape leaves it, as on Miro or Figma): the
-   * picked box's highlight goes, the Style tab shows the map's own settings and a box's
+   * picked box's highlight goes, the Style bar goes with it and a box's
    * keys wait, while the chat beside it stays on the section it was on. A click on a box,
    * an arrow key or a section picked from elsewhere picks again.
    */
@@ -1970,18 +1970,8 @@ export function MapView({
     open();
   };
 
-  // The right-hand panel's Style tab, filled through a portal while it shows.
-  const [styleSlot, setStyleSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    const find = () => {
-      setStyleSlot(document.getElementById("map-style-panel"));
-    };
-    find();
-    window.addEventListener("anur:panel-tab", find);
-    return () => {
-      window.removeEventListener("anur:panel-tab", find);
-    };
-  }, []);
+  // What is open above the map's tools: one mark's choices, or the map's Look (StyleBar.tsx).
+  const [styleOpen, setStyleOpen] = useState<StyleOpen | null>(null);
 
   // Help > Map Shortcuts: a click does what its key does on the map.
   useEffect(() => {
@@ -2790,10 +2780,27 @@ export function MapView({
           }))
       : [];
     if (seen.length || ownPops.current.key !== peek) ownPops.current = { key: peek, rects: seen };
+    // And the Style bar, with what is open above it: a card keeps clear of it as of a box.
+    const style = host.current?.querySelector(".map-style")?.getBoundingClientRect();
+    const styleAt =
+      r && style?.width
+        ? [
+            {
+              left: style.left - r.left,
+              top: style.top - r.top,
+              right: style.right - r.left,
+              bottom: style.bottom - r.top,
+            },
+          ]
+        : [];
     return cardPlace({
       box: onScreen(b),
       side: b.side === -1 ? -1 : b.side === 0 ? 0 : 1,
-      others: [...boxes.filter((x) => x.id !== b.id).map(onScreen), ...ownPops.current.rects],
+      others: [
+        ...boxes.filter((x) => x.id !== b.id).map(onScreen),
+        ...ownPops.current.rects,
+        ...styleAt,
+      ],
       width: r?.width ?? 1200,
       height: r?.height ?? 800,
       w,
@@ -3101,6 +3108,12 @@ export function MapView({
       e.preventDefault();
       if (peekHeld.current) closeCard();
       else showCard(selected);
+      return;
+    }
+    // Escape shuts what Style has open above the map's tools, before it lets go of the box.
+    if (e.key === "Escape" && styleOpen !== null) {
+      e.preventDefault();
+      setStyleOpen(null);
       return;
     }
     if (e.key === "Escape" && pen !== "off") {
@@ -3483,7 +3496,7 @@ export function MapView({
   /** Whether a section box shows as picked: one map, one thing picked at a time. */
   const shownPicked = (b: Box) =>
     group.size > 1 ? group.has(b.id) : b.index === selected && !unpicked && !otherPicked;
-  /** The boxes the Style tab styles: those picked together, else the picked one; never the title. */
+  /** The boxes the Style bar styles: those picked together, else the picked one; never the title. */
   const styled = laid.filter(
     (b) => b.kind === "section" && b.side !== 0 && !b.id.startsWith("new:") && shownPicked(b),
   );
@@ -5265,6 +5278,19 @@ export function MapView({
             Erase
           </button>
         ) : null}
+        {!step ? (
+          <button
+            type="button"
+            className={`map-tool map-look-button${styleOpen === "look" ? " on" : ""}`}
+            title="The map's canvas, its dots and how it is drawn"
+            aria-expanded={styleOpen === "look"}
+            onClick={() => {
+              setStyleOpen(styleOpen === "look" ? null : "look");
+            }}
+          >
+            Look
+          </button>
+        ) : null}
         <span className="map-zoom quiet">{Math.round(v.z * 100)}%</span>
       </div>
       {bigPicture ? (
@@ -5305,38 +5331,39 @@ export function MapView({
             document.body,
           )
         : null}
-      {styleSlot && marks !== null && writable
-        ? createPortal(
-            <StylePanel
-              names={styled.map((b) => tree.sections[b.index]?.path.at(-1) ?? "")}
-              marks={styled.map((b) => marks[b.id] ?? {})}
-              people={people}
-              onSet={(patch) => {
-                setMarksOn(
-                  styled.map((b) => b.id),
-                  patch,
-                );
-              }}
-              onAdd={(name, icon) => {
-                const known = people.find(
-                  (p) =>
-                    p.name.toLowerCase() === name.toLowerCase() ||
-                    p.handle?.toLowerCase() === name.toLowerCase(),
-                );
-                if (!known) {
-                  setPeople((ps) => [...ps, { handle: null, name, icon }]);
-                  void anur.call("people:set", { key: name, icon });
-                }
-                setMarksOn(
-                  styled.map((b) => b.id),
-                  { owner: known ? personKey(known) : name },
-                );
-              }}
-              onEdit={editPerson}
-            />,
-            styleSlot,
-          )
-        : null}
+      {!step ? (
+        <MapStyle
+          open={styleOpen}
+          onOpen={setStyleOpen}
+          marks={marks !== null && writable ? styled.map((b) => marks[b.id] ?? {}) : []}
+          people={people}
+          onSet={(patch) => {
+            setMarksOn(
+              styled.map((b) => b.id),
+              patch,
+            );
+          }}
+          onAdd={(name, icon) => {
+            const known = people.find(
+              (p) =>
+                p.name.toLowerCase() === name.toLowerCase() ||
+                p.handle?.toLowerCase() === name.toLowerCase(),
+            );
+            if (!known) {
+              setPeople((ps) => [...ps, { handle: null, name, icon }]);
+              void anur.call("people:set", { key: name, icon });
+            }
+            setMarksOn(
+              styled.map((b) => b.id),
+              { owner: known ? personKey(known) : name },
+            );
+          }}
+          onEdit={editPerson}
+          onDone={() => {
+            host.current?.focus();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

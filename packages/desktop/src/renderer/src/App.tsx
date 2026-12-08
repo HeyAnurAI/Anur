@@ -98,7 +98,6 @@ import {
   RightRail,
   RightSidebar,
   StatusBar,
-  useShownAgent,
 } from "./regions/Regions.tsx";
 import { TabBar } from "./regions/TabBar.tsx";
 import { Tour } from "./regions/Tour.tsx";
@@ -127,10 +126,8 @@ import { endFind, findOnPage } from "./editor/find/find.ts";
 import { mapMatches, stepHit } from "./layout/map-find.ts";
 import { Offers } from "./regions/Offers.tsx";
 import { keepSame } from "./layout/keep-same.ts";
-import { useStyleTab } from "./regions/style-tab-pref.ts";
 import { useMapLook } from "./regions/map-background-pref.ts";
 import { usePeek } from "./layout/use-peek.ts";
-import { AGENTS } from "../../shared/agents.ts";
 
 /** The right rail: the section panel's edge, still there when the panel closes. */
 const RAIL = 48;
@@ -225,19 +222,8 @@ export function App() {
   useEffect(() => {
     track("view.shown", { view: centerView });
   }, [centerView]);
-  /** On the map, the right-hand panel's tab: Claude (the box's text and chats) or Style (its marks). */
-  const [panelTab, setPanelTab] = useState<"claude" | "style">("claude");
-  /** Settings → Appearance can turn the Style tab off; then the panel is Claude alone. */
-  const styleTab = useStyleTab();
-  /** The panel's first tab is named for the agent Think shows (Claude, Kiro, …). */
-  const shownAgent = useShownAgent();
-  const styleShown = styleTab && centerView === "map";
-  // The Style tab's canvas and dots: both maps read them from the page's root.
+  // The map's Look, its canvas and dots: both maps read them from the page's root.
   useMapLook();
-  // The map finds the Style tab's slot when it shows, and fills it.
-  useEffect(() => {
-    window.dispatchEvent(new Event("anur:panel-tab"));
-  }, [panelTab, styleShown]);
   const sectionsNow = useRef(sections);
   sectionsNow.current = sections;
   const onCursor = useCallback((pos: number) => {
@@ -1643,8 +1629,6 @@ export function App() {
     const onThread = (e: Event) => {
       const { thread } = (e as CustomEvent<{ thread: string }>).detail;
       setThreadRequest((r) => ({ thread, n: (r?.n ?? 0) + 1 }));
-      // A chat shows in the Claude tab, even with Style showing.
-      setPanelTab("claude");
       setOpen((o) => {
         if (o.right) return o;
         const next = { ...o, right: true };
@@ -1656,7 +1640,6 @@ export function App() {
     // ⌘-click on a box: the panel opens on its chats.
     const onPanel = (e: Event) => {
       (e as CustomEvent<{ handled: boolean }>).detail.handled = true;
-      setPanelTab("claude");
       setOpen((o) => {
         if (o.right) return o;
         const next = { ...o, right: true };
@@ -2312,36 +2295,6 @@ export function App() {
             <div id="system-panel" className="system-panel" />
           ) : (
             <>
-              {styleShown && doc && !wholeFolder ? (
-                <div
-                  className={`panel-tabs${panelTab === "style" ? " style-on" : ""}`}
-                  role="tablist"
-                  aria-label="Panel"
-                >
-                  {(["claude", "style"] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      role="tab"
-                      aria-selected={panelTab === t}
-                      onClick={() => {
-                        setPanelTab(t);
-                      }}
-                    >
-                      {t === "style"
-                        ? "Style"
-                        : shownAgent === "claude-code"
-                          ? "Claude"
-                          : shownAgent
-                            ? AGENTS[shownAgent].name
-                            : "Agent"}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {styleShown && doc && !wholeFolder && panelTab === "style" ? (
-                <div id="map-style-panel" role="tabpanel" aria-label="Style" />
-              ) : null}
               <Think
                 key={wholeFolder ? "folder" : "doc"}
                 space={folder?.path ?? ""}

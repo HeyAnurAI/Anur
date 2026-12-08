@@ -50,3 +50,8 @@
 .map[data-style="hand"] .map-box.textual.selected {
   --sketch: var(--accent);
 }
+
+/* A colored one too: picked beats its branch's color. */
+.map[data-style="hand"] .map-box.textual.tinted.selected:not([class*="status-"]) {
+  --sketch: var(--accent);
+}

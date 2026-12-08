@@ -415,15 +415,87 @@ for (const [w, h] of SIZES) {
     await page.keyboard.press("Escape");
   }
 
-  // A chat's header: its title has room, not squeezed beside the way back. With the
-  // panel's Style tab on and off, as the way back sits differently under the tabs.
-  for (const style of ["on", "off"]) {
+  // Style: a bar above Fit and Tidy while a box is picked, its choices opening above it,
+  // and Look beside Fit. Whole inside the map, over none of its tools; no box, no bar.
+  {
     await away();
-    await page.evaluate((v) => {
-      localStorage.setItem("anur.styleTab", v);
-      window.dispatchEvent(new CustomEvent("anur:style-tab"));
-    }, style);
+    const read = () =>
+      page.evaluate(() => {
+        const rect = (e: Element | null) => {
+          if (!e) return null;
+          const r = e.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        };
+        return {
+          bar: rect(document.querySelector(".map-style-bar")),
+          pop: rect(document.querySelector(".map-style-pop")),
+          items: [...document.querySelectorAll(".map-style-bar .map-tool")].map(
+            (e) => e.textContent,
+          ),
+          choices: document.querySelectorAll(".map-style-pop .style-choice").length,
+          parts: [...document.querySelectorAll(".map-style-pop h3")].map((h) => h.textContent),
+          chat: !!document.querySelector("aside.right-sidebar .think")?.checkVisibility(),
+          tools: rect(document.querySelector(".map > .map-tools:not(.map-history)")),
+          history: rect(document.querySelector(".map > .map-history")),
+        };
+      });
+    const press = async (q: string, n = 0) => {
+      await page.evaluate(
+        ([q, n]) => {
+          document.querySelectorAll<HTMLElement>(q)[n]?.click();
+        },
+        [q, n] as [string, number],
+      );
+      await page.waitForTimeout(400);
+    };
+    const clear = (r: Rect | null, o: Awaited<ReturnType<typeof read>>) =>
+      !!r &&
+      inside(r, map) &&
+      !!o.tools &&
+      !overlaps(r, o.tools) &&
+      (!o.history || !overlaps(r, o.history));
+    const none = await read();
+    const title = things.find((t) => t.kind === "title");
+    if (title) await page.mouse.click(centre(title.rect).x, centre(title.rect).y);
     await page.waitForTimeout(500);
+    const onTitle = await read();
+    const box = things.find((t) => t.kind === "box" && t.name === "Pricing");
+    if (box) await page.mouse.click(centre(box.rect).x, centre(box.rect).y);
+    await page.waitForTimeout(500);
+    const picked = await read();
+    await press(".map-style-bar .map-tool", 1);
+    const status = await read();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    const shut = await read();
+    await press(".map-look-button");
+    const look = await read();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    const lookShut = await read();
+    check(
+      "style-bar",
+      !none.bar &&
+        !onTitle.bar &&
+        clear(picked.bar, picked) &&
+        picked.items.slice(0, 4).join(" ") === "Person Status Priority Color" &&
+        !picked.pop &&
+        picked.chat &&
+        clear(status.pop, status) &&
+        status.choices === 5 &&
+        !!shut.bar &&
+        !shut.pop &&
+        clear(look.pop, look) &&
+        look.parts.join(" ") === "Canvas Drawn" &&
+        !lookShut.pop,
+      "Style is a bar above the map's tools while a box is picked, its choices and Look open whole above it, and Escape shuts them",
+      { none, onTitle, picked, status, shut, look, lookShut },
+    );
+  }
+
+  // A chat's header: its title has room, not squeezed beside the way back.
+  {
+    await away();
     // A chat, opened from the panel's list of the title's chats: on screen at any size.
     const title = things.find((t) => t.kind === "title");
     if (title) {
@@ -457,15 +529,15 @@ for (const [w, h] of SIZES) {
       };
     });
     check(
-      `header-${style}`,
+      "header",
       !!head && head.main >= head.think * 0.5,
-      `A chat's title takes at least half the panel's width (Style tab ${style})`,
+      "A chat's title takes at least half the panel's width",
       head,
     );
     check(
-      `header-line-${style}`,
+      "header-line",
       !!head && head.line < 34 && head.menuBeside,
-      `An open chat's header is one line: the way back, its name, its menu (Style tab ${style})`,
+      "An open chat's header is one line: the way back, its name, its menu",
       head,
     );
     // Back to the box's chats, so the next opens afresh.
@@ -509,6 +581,36 @@ for (const [w, h] of SIZES) {
     "Kept tasks' lines take four different status colours",
     lines,
   );
+
+  // A colored line of text, picked, keeps the picked underline: not its color's thin one,
+  // which all but vanished on the picked highlight.
+  {
+    await away();
+    const line = () =>
+      page.evaluate(() => {
+        const e = document.querySelector(".map-box.textual.tinted:not([class*='status-'])");
+        if (!e) return null;
+        const r = e.getBoundingClientRect();
+        const s = getComputedStyle(e);
+        return {
+          x: r.left + 12,
+          y: (r.top + r.bottom) / 2,
+          width: s.borderBottomWidth,
+          color: s.borderBottomColor,
+        };
+      });
+    const rest = await line();
+    if (rest) await page.mouse.click(rest.x, rest.y);
+    await page.waitForTimeout(500);
+    const picked = await line();
+    check(
+      "picked-color",
+      !!rest && !!picked && picked.width === "2px" && picked.color !== rest.color,
+      "A colored line of text, picked, keeps the picked underline",
+      { rest, picked },
+    );
+    await away();
+  }
 }
 
 await app.close();

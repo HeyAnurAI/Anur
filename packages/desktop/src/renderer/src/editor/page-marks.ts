@@ -92,7 +92,7 @@ class MarksWidget extends WidgetType {
       const label = PRIORITIES.find((x) => x.id === priority)?.label ?? priority;
       button("priority", `${label} priority`).append(flag);
     }
-    // Its color (36.3), a dot, as the Style tab shows it; set on the map.
+    // Its color (36.3), a dot, as Style's Color shows it; set on the map.
     if (this.marks.color) {
       const dot = document.createElement("span");
       dot.className = "style-swatch page-swatch";

@@ -461,26 +461,50 @@
   height: 16px;
 }
 
-/* The Style tab: a person, a status and a priority for the picked boxes. */
-.style-panel {
+/* Style, on the map: a bar above the map's tools while a box is picked, and above
+   it the choices of the mark clicked, or the map's Look (regions/StyleBar.tsx). */
+.map-style {
+  position: absolute;
+  right: 12px;
+  /* Clear of the bar of Fit and Tidy under it. */
+  bottom: 52px;
+  z-index: var(--z-map-controls);
   display: flex;
   flex-direction: column;
-  font: 13px var(--font-ui);
-  color: var(--ink);
+  align-items: flex-end;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  cursor: auto;
 }
 
-.style-panel h3 {
-  margin: 14px 0 6px;
+.map-style-bar {
+  position: static;
+  gap: 4px;
+  padding: 4px 6px;
+}
+
+.map-style-pop {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-width: min(320px, 100%);
+  padding: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 6px 18px var(--shadow);
+  color: var(--ink);
+  font: 13px var(--font-ui);
+}
+
+.map-style-pop h3 {
+  margin: 10px 0 6px;
   font-size: 13px;
   font-weight: 600;
 }
 
-.style-target {
-  margin: 4px 0 0;
-  overflow: hidden;
-  color: var(--slate);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.map-style-pop h3:first-child {
+  margin-top: 0;
 }
 
 .style-row {
@@ -520,18 +544,18 @@
   font-size: 16px;
 }
 
-.style-panel .map-owner-add {
+.map-style-pop .map-owner-add {
   width: auto;
   margin-top: 8px;
   border: 1px solid var(--rule);
   border-radius: 8px;
 }
 
-.style-panel .map-owner-add h4 {
+.map-style-pop .map-owner-add h4 {
   margin: 6px 6px 2px;
 }
 
-.style-panel .map-owner-icons button {
+.map-style-pop .map-owner-icons button {
   display: grid;
   place-items: center;
   padding: 4px;
@@ -541,7 +565,7 @@
   cursor: pointer;
 }
 
-.style-panel .map-owner-icons button.taken {
+.map-style-pop .map-owner-icons button.taken {
   opacity: 0.4;
 }
 
@@ -577,13 +601,13 @@
   cursor: default;
 }
 
-.style-panel .map-owner-icons button[aria-checked="true"] {
+.map-style-pop .map-owner-icons button[aria-checked="true"] {
   background: var(--hover);
   opacity: 1;
   outline: 1.5px solid var(--accent);
 }
 
-/* The Style tab's Color row: each fill as a rounded square, White (no color) first. */
+/* Style's Color row: each fill as a rounded square, White (no color) first. */
 .style-row.swatches {
   gap: 6px;
 }
