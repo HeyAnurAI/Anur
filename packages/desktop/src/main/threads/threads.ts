@@ -417,6 +417,8 @@ export class Threads {
     this.picked.set(thread, agent);
     this.options.delete(thread);
     const live = this.live.get(thread);
+    // The last agent's context isn't this one's: its next turn's line must not carry it on.
+    if (live) live.context = null;
     if (live) this.later(this.refresh(live.rel, live.docText, thread));
   }
   readonly previews: PreviewStore;
@@ -992,7 +994,7 @@ export class Threads {
             : [],
         ),
       ),
-      tokens: tokensOf(lines),
+      tokens: tokensOf(lines, this.agentOf(thread, lines)),
       purpose: start.purpose ?? null,
       explores: start.explores ?? null,
       ...(start.plans ? { plans: true } : {}),
@@ -1197,7 +1199,10 @@ export class Threads {
     live.pending = { message, docText: text };
     const agent = this.agentOf(thread, lines);
     live.window =
-      tokensOf(lines.filter((l): l is KnownThreadLine => "kind" in l))?.window ??
+      tokensOf(
+        lines.filter((l): l is KnownThreadLine => "kind" in l),
+        agent,
+      )?.window ??
       this.windows.get(agent) ??
       null;
     void this.runStatus(thread, doc, live.rel, text, "start");

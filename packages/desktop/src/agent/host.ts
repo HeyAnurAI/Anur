@@ -1,5 +1,6 @@
 import { DRAFTED, draftCall, draftWrite } from "./draft-write.ts";
 import { latestModels, modelName, newestOfIds } from "./latest-models.ts";
+import { kiroContext } from "./kiro-context.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { Readable, Writable } from "node:stream";
@@ -115,6 +116,8 @@ export class AgentHost {
   private readonly probeWaits = new Map<string, (raw: unknown) => void>();
   /** Choices said of a session no thread holds yet, as of a probe's before its answer. */
   private readonly unclaimed = new Map<string, unknown>();
+  /** Each Kiro session's context as it last said it, in or out of a turn. */
+  private readonly contextSaid = new Map<string, { used: number; size: number }>();
   /** Each session's choices as it last said them itself: newer than what opening it answered. */
   private readonly said = new Map<string, unknown>();
   /** Spare sessions still opening. */
@@ -767,6 +770,9 @@ export class AgentHost {
     }
     this.running.set(sessionId, { thread: spec.thread, turn });
     this.lastUsed.set(spec.thread, Date.now());
+    // What the session said of its context while no turn ran, as Kiro does on opening.
+    const said = this.contextSaid.get(sessionId);
+    if (said) this.send({ type: "context", thread: spec.thread, turn, ...said });
     try {
       const res = await c.conn.agent.request(acp.methods.agent.session.prompt, {
         sessionId,
@@ -850,6 +856,16 @@ export class AgentHost {
             this.lastOptions.set(thread, options);
             this.send({ type: "options", thread, options });
           }
+    }
+    // Kiro says how full its context is its own way (kiro-context.ts), and between turns
+    // as well: kept for the session, and said with the turn under way or the next one.
+    if (agent === "kiro" && (u.sessionUpdate as string) === "session_info_update") {
+      const own = kiroContext(u);
+      if (own) {
+        this.contextSaid.set(params.sessionId, own);
+        const now = this.running.get(params.sessionId);
+        if (now) this.send({ type: "context", ...now, ...own });
+      }
     }
     const t = this.running.get(params.sessionId);
     if (!t) return;
