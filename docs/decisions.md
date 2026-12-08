@@ -85,6 +85,7 @@ any Claude Code session, any folder
 
 - Grok Build runs as `grok agent --no-leader stdio`, the person's install and sign-in. Its guard is a plugin given in `session/new`'s `_meta.pluginDirs`: Grok trusts a plugin its client names, for that session only, so nothing is written to `~/.grok`.
 - The plugin runs Anur's hook in Grok's form (`--grok`): Grok's tool names are read as Claude Code's, and a call on a doc is pointed at the working copy in the field Grok named it in (`target_file`, `file_path`).
+- Grok reads Claude Code's skills, MCP servers and hooks too. Its threads run with Claude Code's skills off (`GROK_CLAUDE_SKILLS_ENABLED=0`): `/anur` is written for a terminal, and Grok read it at the start of a Deeper run. In a terminal, Grok gets Anur's skill, MCP server and plugin through Claude Code's, while Claude Code is on in Anur; nothing installs them for Grok itself.
 - Grok's grep tool reads dot folders, `.anur/` included, so it is held to the rule for a recursive grep and the agent is sent to `rg`.
 - Its modes arrive as ACP's older `modes`, which the picker doesn't read yet: Grok threads run in its default Agent mode.
 - Connect and the web say "Connected" once any agent is ready; which ones is the agents list (2026-12-07).

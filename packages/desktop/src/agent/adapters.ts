@@ -141,7 +141,12 @@ export function grok(opts: {
         command: found.grok,
         // Its own agent, not a shared leader's: the session's plugin is this process's.
         args: ["agent", "--no-leader", "stdio"],
-        env: { PATH: found.path, [THREAD_SESSION_ENV]: "1" },
+        env: {
+          PATH: found.path,
+          [THREAD_SESSION_ENV]: "1",
+          // Claude Code's skills are written for it, /anur's for a terminal: not a thread's.
+          GROK_CLAUDE_SKILLS_ENABLED: "0",
+        },
         version: found.version,
       };
     },

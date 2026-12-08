@@ -122,6 +122,7 @@ describe("the Grok adapter", () => {
     const launch = await make("2.0.15").launch();
     if ("fail" in launch) throw new Error(launch.fail);
     expect(launch.args).toEqual(["agent", "--no-leader", "stdio"]);
+    expect(launch.env.GROK_CLAUDE_SKILLS_ENABLED).toBe("0");
   });
 
   it("guards each session with a plugin of its own that runs the hook in Grok's form", async () => {
