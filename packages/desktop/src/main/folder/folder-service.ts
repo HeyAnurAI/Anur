@@ -1,21 +1,20 @@
-import { realpath, stat } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { cloudProviderOf, findConflictCopies } from "@anur/core";
 import type { FolderState } from "../../shared/ipc-contract.ts";
 import { openAnurFolder } from "../../vault/anur-folder.ts";
-import { listOffloaded } from "../../vault/icloud.ts";
 import { acquireFolderLock, type LockHolder } from "./folder-lock.ts";
-import { docTimes, listDocs } from "./list-docs.ts";
+import { describeFolder } from "./describe-folder.ts";
 import { rememberFolder } from "./recent.ts";
-import { markSpace, spaceAbove } from "./spaces.ts";
-import { inICloud } from "./icloud.ts";
+import { markSpace, spaceAbove, unmarkSpace } from "./spaces.ts";
 
 export type OpenOutcome =
   /** `inside`: the folder asked for, from the space it's part of, when that space opened instead. */
   | { kind: "opened"; folder: FolderState; inside?: string }
   | { kind: "elsewhere"; windowId: number }
-  | { kind: "refused"; reason: string };
+  | { kind: "refused"; reason: string }
+  /** The person said no, or was told why not, in a dialog already. */
+  | { kind: "cancelled" };
 
 type Open = { state: FolderState; release: () => Promise<void> };
 
@@ -78,32 +77,39 @@ export class FolderService {
     }
   }
 
+  /**
+   * Let `asked`, inside a space, open as a space of its own: the space around
+   * it stops being one, as a space opened around another takes it over. Not
+   * while that space is open in a window or held by another copy of Anur, so
+   * two windows never work on the same docs.
+   */
+  async standAlone(
+    asked: string,
+  ): Promise<{ ok: true } | { ok: false; reason: string; windowId?: number }> {
+    const real = await realpath(asked);
+    const above = await spaceAbove(real);
+    if (!above || above === real) return { ok: true };
+    const name = path.basename(above);
+    const open = this.windowFor(above);
+    if (open !== null)
+      return {
+        ok: false,
+        windowId: open,
+        reason: `Close “${name}” first. It's open in another window, and “${path.basename(real)}” is part of it.`,
+      };
+    const lock = await acquireFolderLock(this.lockDir, above);
+    if (!lock.ok) return { ok: false, reason: heldMessage(lock.heldBy) };
+    try {
+      await unmarkSpace(above);
+    } finally {
+      await lock.release();
+    }
+    return { ok: true };
+  }
+
   /** What the sidebar and banners need to know about a folder, read fresh from disk. */
-  private async describe(folder: string, readOnlyReason: string | null): Promise<FolderState> {
-    const { docs, truncated, folders, files } = await listDocs(folder);
-    const cloud =
-      cloudProviderOf(folder, this.home) ?? ((await inICloud(folder, this.home)) ? "icloud" : null);
-    const gitInCloud =
-      cloud !== null &&
-      (await stat(path.join(folder, ".git")).then(
-        () => true,
-        () => false,
-      ));
-    return {
-      name: path.basename(folder),
-      path: folder,
-      mode: readOnlyReason ? "read-only" : "writable",
-      reason: readOnlyReason,
-      docs,
-      folders,
-      files,
-      times: await docTimes(folder, [...docs, ...files]),
-      truncated,
-      cloud,
-      gitInCloud,
-      offloaded: cloud === "icloud" ? await listOffloaded(folder) : [],
-      conflicts: findConflictCopies(docs, cloud),
-    };
+  private describe(folder: string, readOnlyReason: string | null): Promise<FolderState> {
+    return describeFolder(folder, readOnlyReason, this.home);
   }
 
   /** Read a window's folder again, as after a merge changed its files. */

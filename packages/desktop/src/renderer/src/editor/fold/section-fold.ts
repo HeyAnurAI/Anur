@@ -84,11 +84,23 @@ const hovered = StateField.define<number | null>({
   },
 });
 
+/** A heading's level, 1 to 6, from its line: its #s, or the underline below it. */
+export function headingLevel(state: EditorState, lineStart: number): number {
+  const line = state.doc.lineAt(lineStart);
+  const hashes = /^ {0,3}(#{1,6})(\s|$)/.exec(line.text)?.[1]?.length;
+  if (hashes) return hashes;
+  const next = line.number < state.doc.lines ? state.doc.line(line.number + 1).text : "";
+  return /^ {0,3}=+\s*$/.test(next) ? 1 : 2;
+}
+
 class FoldArrow extends WidgetType {
   constructor(
     readonly lineStart: number,
     readonly folded: boolean,
     readonly shown: boolean,
+    /** The heading's level, named beside the arrow while the pointer is over its section, as Quip does. */
+    readonly level: number,
+    readonly hovered: boolean,
   ) {
     super();
   }
@@ -96,12 +108,21 @@ class FoldArrow extends WidgetType {
     return (
       other.lineStart === this.lineStart &&
       other.folded === this.folded &&
-      other.shown === this.shown
+      other.shown === this.shown &&
+      other.level === this.level &&
+      other.hovered === this.hovered
     );
   }
   toDOM(view: EditorView) {
     const button = document.createElement("span");
     button.className = `cm-fold-arrow${this.folded ? " folded" : ""}${this.shown ? " shown" : ""}`;
+    if (this.hovered) {
+      const label = document.createElement("span");
+      label.className = "cm-fold-level";
+      label.setAttribute("aria-hidden", "true");
+      label.textContent = `H${String(this.level)}`;
+      button.append(label);
+    }
     button.setAttribute("role", "button");
     button.setAttribute("aria-label", this.folded ? "Show this section" : "Fold this section");
     button.title = this.folded ? "Show this section" : "Fold this section";
@@ -154,7 +175,13 @@ const arrows = ViewPlugin.fromClass(
             start,
             start,
             Decoration.widget({
-              widget: new FoldArrow(start, folded, folded || over === start),
+              widget: new FoldArrow(
+                start,
+                folded,
+                folded || over === start,
+                headingLevel(view.state, start),
+                over === start,
+              ),
               side: -1,
             }),
           );

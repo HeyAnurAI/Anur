@@ -16,3 +16,11 @@ export {
   webLinks,
   type WebLink,
 } from "./web.ts";
+export {
+  ANUR_LINK_PAGE,
+  ANUR_SCHEME,
+  anurLink,
+  githubRepoOf,
+  readAnurLink,
+  type AnurLink,
+} from "./anur-link.ts";

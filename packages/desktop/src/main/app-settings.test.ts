@@ -35,6 +35,19 @@ describe("settings main acts on", () => {
     expect((await new AppSettingsStore(d).load()).shareUsage).toBe(true);
   });
 
+  it("in Anur Dev, share no usage data until turned on, whatever the old default saved", async () => {
+    const d = dir();
+    writeFileSync(path.join(d, "app-settings.json"), JSON.stringify({ shareUsage: true }));
+    expect((await new AppSettingsStore(d, true).load()).shareUsage).toBe(false);
+    const store = new AppSettingsStore(d, true);
+    await store.load();
+    await store.set({ shareUsage: true });
+    expect((await new AppSettingsStore(d, true).load()).shareUsage).toBe(true);
+    expect(JSON.parse(readFileSync(path.join(d, "app-settings.json"), "utf8"))).toMatchObject({
+      shareUsageDev: true,
+    });
+  });
+
   it("carry the old history switch over once", async () => {
     const d = dir();
     writeFileSync(path.join(d, "app-settings.json"), JSON.stringify({ sectionHistory: false }));

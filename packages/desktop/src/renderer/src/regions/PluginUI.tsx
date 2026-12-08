@@ -214,6 +214,7 @@ function OpenFromList({ plugin, onClose }: { plugin: string; onClose: () => void
         </button>
       </div>
       <input
+        autoComplete="off"
         className="settings-input open-from-search"
         placeholder="Search your repos…"
         value={query}

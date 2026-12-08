@@ -111,6 +111,7 @@ export function LinkDialog({
         <label className="link-field">
           <span>Description</span>
           <input
+            autoComplete="off"
             value={words}
             spellCheck={false}
             // Its name picked whole, so typing replaces Hyperlink 1.
@@ -126,6 +127,7 @@ export function LinkDialog({
         <label className="link-field">
           <span>URL</span>
           <input
+            autoComplete="off"
             value={address}
             autoFocus
             spellCheck={false}

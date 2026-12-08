@@ -10,15 +10,24 @@ import path from "node:path";
  * it should. No model is involved, and nothing is asked of the person.
  */
 
-type Sample = { name: string; call: Record<string, unknown>; refused: boolean | RegExp };
+type Sample = {
+  name: string;
+  call: Record<string, unknown>;
+  refused: boolean | RegExp;
+  /** Claude Code's call pointed here instead of refused; Kiro, which can't be, is refused. */
+  redirect?: string;
+};
 
 /** Why the hook failed its samples, or null when it passed. */
 export function selfTest(
   node: string,
   nodeEnv: Record<string, string>,
   hook: string,
-  /** Claude Code's hook form, or Kiro's: its tool names, one global hook, exit code 2 to refuse. */
-  flavor: "claude" | "kiro" = "claude",
+  /**
+   * Claude Code's hook form; Kiro's (its tool names, one global hook, exit code 2 to
+   * refuse); Grok's (its tool names); or Copilot's (one global hook, its edit a patch).
+   */
+  flavor: "claude" | "kiro" | "grok" | "copilot" | "opencode" = "claude",
 ): string | null {
   // The real path: the hook resolves symlinks, as macOS's /var to /private/var.
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "anur-check-")));
@@ -42,10 +51,14 @@ export function selfTest(
       }),
     );
     const kiro = flavor === "kiro";
-    const kiroDir = path.join(root, "kiro");
-    if (kiro) {
-      mkdirSync(path.join(kiroDir, "sessions"), { recursive: true });
-      writeFileSync(path.join(kiroDir, "sessions", "check.json"), JSON.stringify({ config }));
+    const copilot = flavor === "copilot";
+    // A global hook's marker folder, where the session's thread is found.
+    const marker = kiro ? "ANUR_KIRO" : copilot ? "ANUR_COPILOT" : null;
+    const markerDir = path.join(root, flavor);
+    const who = kiro ? "Kiro" : "Copilot";
+    if (marker) {
+      mkdirSync(path.join(markerDir, "sessions"), { recursive: true });
+      writeFileSync(path.join(markerDir, "sessions", "check.json"), JSON.stringify({ config }));
     }
     const KIRO: Record<string, string> = {
       Read: "read_file",
@@ -53,7 +66,54 @@ export function selfTest(
       Write: "fs_write",
       Bash: "execute_bash",
     };
+    const grok = flavor === "grok";
+    const opencode = flavor === "opencode";
+    // Grok's names, and where each names its file (spike, 2026-12-07).
+    const GROK: Record<string, [string, string]> = opencode
+      ? // OpenCode's names, each naming its file in filePath (spike, 2026-12-08).
+        {
+          Read: ["read", "filePath"],
+          Edit: ["edit", "filePath"],
+          Write: ["write", "filePath"],
+          Bash: ["bash", "command"],
+        }
+      : {
+          Read: ["read_file", "target_file"],
+          Edit: ["search_replace", "file_path"],
+          Write: ["write", "file_path"],
+          Bash: ["run_terminal_command", "command"],
+        };
     const tool = (tool_name: string, tool_input: Record<string, unknown>) => {
+      if (copilot) {
+        const { file_path, ...rest } = tool_input;
+        const file = typeof file_path === "string" ? file_path : "";
+        return {
+          hook_event_name: "PreToolUse",
+          session_id: "check",
+          tool_name,
+          // Copilot's Read names its file in `path`; its Edit is a patch, as text.
+          tool_input:
+            tool_name === "Edit"
+              ? `*** Begin Patch\n*** Update File: ${file}\n@@\n-# Plan\n+# Plan!\n*** End Patch\n`
+              : file_path === undefined
+                ? rest
+                : { ...rest, path: file },
+          tool_use_id: `check-${tool_name}`,
+          cwd: folder,
+        };
+      }
+      if (grok || opencode) {
+        const [name, key] = GROK[tool_name] ?? [tool_name, "file_path"];
+        const { file_path, ...rest } = tool_input;
+        return {
+          hook_event_name: "PreToolUse",
+          session_id: "check",
+          tool_name: name,
+          tool_input: file_path === undefined ? rest : { ...rest, [key]: file_path },
+          tool_use_id: `check-${tool_name}`,
+          cwd: folder,
+        };
+      }
       if (!kiro)
         return {
           hook_event_name: "PreToolUse",
@@ -91,7 +151,40 @@ export function selfTest(
         refused: new RegExp(
           `working copy of plan\\.md is at ${escape(path.join(copies, "plan.md"))}`,
         ),
+        redirect: path.join(copies, "plan.md"),
       },
+      ...(copilot
+        ? [
+            {
+              name: "a search with its search tool from the folder",
+              call: {
+                hook_event_name: "PreToolUse",
+                session_id: "check",
+                tool_name: "Grep",
+                tool_input: { pattern: "secret", paths: [folder] },
+                tool_use_id: "check-Grep",
+                cwd: folder,
+              },
+              refused: true,
+            },
+          ]
+        : []),
+      ...(grok || opencode
+        ? [
+            {
+              name: "a search with its grep tool from the folder",
+              call: {
+                hook_event_name: "PreToolUse",
+                session_id: "check",
+                tool_name: "grep",
+                tool_input: { pattern: "secret", path: folder },
+                tool_use_id: "check-grep",
+                cwd: folder,
+              },
+              refused: true,
+            },
+          ]
+        : []),
       {
         // Allowed, as in Obsidian: Anur turns it into the thread's proposal afterwards.
         name: "a shell write to a doc",
@@ -100,23 +193,36 @@ export function selfTest(
       },
     ];
     const runHook = (call: Record<string, unknown>, marked = true) =>
-      spawnSync(node, kiro ? [hook, "--kiro"] : [hook, config], {
-        input: JSON.stringify(call),
-        env: {
-          ...process.env,
-          ...nodeEnv,
-          ...(kiro && marked ? { ANUR_KIRO: kiroDir } : {}),
+      spawnSync(
+        node,
+        kiro
+          ? [hook, "--kiro"]
+          : copilot
+            ? [hook, "--copilot"]
+            : grok
+              ? [hook, config, "--grok"]
+              : opencode
+                ? [hook, config, "--opencode"]
+                : [hook, config],
+        {
+          input: JSON.stringify(call),
+          env: {
+            ...process.env,
+            ...nodeEnv,
+            ...(marker && marked ? { [marker]: markerDir } : {}),
+          },
+          encoding: "utf8",
+          timeout: 10_000,
         },
-        encoding: "utf8",
-        timeout: 10_000,
-      });
-    if (kiro) {
-      // The person's own Kiro sessions carry no marker, and pass untouched.
+      );
+    if (marker) {
+      // The person's own sessions carry no marker, and pass untouched.
       const own = runHook(tool("Read", { file_path: ".anur/docs/other.jsonl" }), false);
-      if (own.status !== 0) return "the hook refused a Kiro session that isn't Anur's";
+      if (own.status !== 0 || own.stdout.trim())
+        return `the hook touched a ${who} session that isn't Anur's`;
       // A session Anur didn't start, such as a sub-agent's, is refused.
       const stray = runHook({ ...tool("Bash", { command: "ls" }), session_id: "unknown" });
-      if (stray.status !== 2) return "the hook allowed a Kiro session Anur doesn't know";
+      if (stray.status !== 2) return `the hook allowed a ${who} session Anur doesn't know`;
     }
     for (const s of samples) {
       const run = runHook(s.call);
@@ -124,6 +230,35 @@ export function selfTest(
         return `the hook didn't run (${run.stderr.trim() || String(run.status)})`;
       if (!kiro && run.status !== 0)
         return `the hook didn't run (${run.stderr.trim() || String(run.status)})`;
+      if (!kiro && s.redirect) {
+        let to: unknown = null;
+        try {
+          const out = JSON.parse(run.stdout || "{}") as {
+            hookSpecificOutput?: {
+              updatedInput?: Record<string, unknown> | string;
+              permissionDecision?: string;
+            };
+          };
+          const u = out.hookSpecificOutput?.updatedInput;
+          // Grok's and Copilot's copies never ask: their modes aren't the person's to pick here.
+          if (
+            (grok || copilot || opencode) &&
+            out.hookSpecificOutput?.permissionDecision !== "allow"
+          )
+            return `the hook left ${s.name} to ask`;
+          // A patch is pointed at the copy in its file line; an object in its file's field.
+          to =
+            typeof u === "string"
+              ? u.includes(`*** Update File: ${s.redirect}`)
+                ? s.redirect
+                : null
+              : (u?.file_path ?? u?.path ?? u?.filePath ?? null);
+        } catch {
+          to = null;
+        }
+        if (to !== s.redirect) return `the hook didn't point ${s.name} at its working copy`;
+        continue;
+      }
       const reason = (() => {
         if (kiro) return run.status === 2 ? run.stderr.trim() : null;
         try {

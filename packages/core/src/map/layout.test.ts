@@ -14,6 +14,33 @@ describe("boxSize", () => {
 });
 
 describe("the mind map", () => {
+  it("keeps plain boxes 8 apart, and a branch with children 20 from its neighbours", () => {
+    // Right side only: one section, so the title's children all sit on one side.
+    const placed = mindLayout([
+      box("t", null),
+      box("s", "t"),
+      box("a", "s"),
+      box("b", "s"),
+      box("c", "s"),
+      box("c1", "c"),
+      box("c2", "c"),
+      box("d", "s"),
+    ]);
+    const edge = (id: string, end: "top" | "bottom") => {
+      const p = placed.get(id);
+      if (!p) throw new Error(id);
+      return end === "top" ? p.y - p.h / 2 : p.y + p.h / 2;
+    };
+    const span = (id: string) => {
+      const kids = ["c1", "c2"].map((k) => placed.get(k));
+      return id === "c" ? Math.min(...kids.map((k) => (k ? k.y - k.h / 2 : 0))) : edge(id, "top");
+    };
+    // a and b: two plain boxes.
+    expect(edge("b", "top") - edge("a", "bottom")).toBe(8);
+    // b and c: c is a branch, so its children's column starts 20 below b.
+    expect(span("c") - edge("b", "bottom")).toBe(20);
+  });
+
   it("puts the title in the middle and splits its sections right and left", () => {
     const placed = mindLayout([
       box("t", null),

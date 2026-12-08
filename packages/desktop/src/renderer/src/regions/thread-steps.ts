@@ -20,7 +20,10 @@ export type ToolItem = Extract<ThreadItem, { kind: "tool" }>;
 /** Anur's own bookkeeping, never shown as the agent's work. */
 // Steps a person never needs, and steps a card in the chat already stands for.
 export const HOUSEKEEPING =
-  /^(mcp__anur__anur_(name_thread|list_inputs|propose_finding|offer_options|report_check)|ToolSearch)\b/;
+  /^(mcp__anur__anur_(name_thread|list_inputs|propose_finding|offer_options|report_check|report_run)|mcp__map__(name_thread|offer_options|anur_report_run)|ToolSearch)\b/;
+
+/** Anur's own tools: the Mac's server, and the web map's through Anur Connect (32.5). */
+const OWN_SERVER = /^mcp__(anur|map)__/;
 
 export type Folded = { item: ThreadItem; i: number; steps: ToolItem[] | null; leads?: boolean };
 
@@ -51,11 +54,25 @@ export function foldSteps(items: ThreadItem[], busy?: boolean): Folded[] {
 export const CARD_KINDS = new Set(["finding", "options"]);
 
 /**
+ * Whether a reply that leads its turn is followed there by a card to decide on (a
+ * finding): only then does "From this answer" stand over what follows. Ideas, parts
+ * and tasks are on the map, and follow as one line that says so itself; the heading
+ * over that one line said nothing more (2026-12-07).
+ */
+export function cardFollows(entries: readonly Folded[], at: number): boolean {
+  for (const e of entries.slice(at + 1)) {
+    if (e.item.kind === "message" && e.item.role === "person") return false;
+    if (e.item.kind === "finding") return true;
+  }
+  return false;
+}
+
+/**
  * A finished turn's reply leads it: the agent writes its answer last, after
  * the findings and options it made on the way, but a person reads the
- * answer first. The reply moves above the turn's first card, and the cards
- * follow under "From this answer". A running turn stays in the order it
- * arrives.
+ * answer first. The reply moves above the turn's first card, and cards to
+ * decide on follow under "From this answer" (cardFollows). A running turn stays
+ * in the order it arrives.
  */
 export function answerFirst(entries: Folded[], busy: boolean): Folded[] {
   const out: Folded[] = [];
@@ -109,7 +126,7 @@ export function toolLabel(title: string): string {
 
 /** A finished run in one line: the files it read, then anything else it did. */
 export function stepsSummary(steps: { title: string }[]): string {
-  const all = steps.map((t) => (t.title.startsWith("mcp__anur__") ? null : stepOf(t.title)));
+  const all = steps.map((t) => (OWN_SERVER.test(t.title) ? null : stepOf(t.title)));
   const read = all.flatMap((x) => x?.read ?? []);
   const other = [...new Set(all.flatMap((x) => (x && x.read.length === 0 ? [x.label] : [])))];
   const parts = [...(read.length ? [`Read ${listOf(read)}`] : []), ...other];

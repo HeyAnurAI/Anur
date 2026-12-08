@@ -147,3 +147,31 @@ describe("Obsidian syntax kept as text", () => {
     expect(nodes(doc, "Blockquote")).toHaveLength(1);
   });
 });
+
+// What Obsidian writes that GitHub doesn't: read by the parser, so page and map agree (2026-12-05).
+describe("Obsidian's own syntax", () => {
+  it("reads highlights, tags, comments, math and footnote marks in a line", () => {
+    const doc = "A ==hi== and #tag, $e=mc^2$, %%note%% and a mark[^1].\n";
+    expect(nodes(doc, "Highlight")).toEqual(["==hi=="]);
+    expect(nodes(doc, "Hashtag")).toEqual(["#tag"]);
+    expect(nodes(doc, "InlineMath")).toEqual(["$e=mc^2$"]);
+    expect(nodes(doc, "HiddenComment")).toEqual(["%%note%%"]);
+    expect(nodes(doc, "FootnoteRef")).toEqual(["[^1]"]);
+  });
+
+  it("leaves prices, numbers and code alone", () => {
+    const doc = "It costs $5 and $10, issue #12, `$x$` and a == b.\n";
+    expect(nodes(doc, "InlineMath")).toEqual([]);
+    expect(nodes(doc, "Hashtag")).toEqual([]);
+    expect(nodes(doc, "Highlight")).toEqual([]);
+  });
+
+  it("reads math and comment blocks, footnote text, and never an unclosed block", () => {
+    const doc =
+      "$$\n\\int x\n$$\n\n%%\n# hidden\n%%\n\n[^1]: The note.\n\n$$\nnever closed\n\n## Real\n";
+    expect(nodes(doc, "MathBlock")).toEqual(["$$\n\\int x\n$$"]);
+    expect(nodes(doc, "HiddenCommentBlock")).toEqual(["%%\n# hidden\n%%"]);
+    expect(nodes(doc, "FootnoteDefinition")).toEqual(["[^1]: The note."]);
+    expect(headings(doc)).toEqual(["## Real"]);
+  });
+});

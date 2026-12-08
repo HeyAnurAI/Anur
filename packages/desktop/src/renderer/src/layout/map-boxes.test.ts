@@ -125,6 +125,17 @@ describe("the doc map's boxes", () => {
     expect(w(now, "o:y")).toBe(w(idle, "o:y"));
   });
 
+  it("spins in the section's box for a chat's whole run, its parts drawn or not", () => {
+    const run = (items: Item[]) =>
+      boxes({ threads: [{ ...thread("a", PRICING, items), busy: true }] });
+    for (const bs of [run([]), run([options(["x", "y"], { several: true })])]) {
+      expect(bs.find((b) => b.id === pricing)?.working).toBe(true);
+      expect(bs.some((b) => b.spins)).toBe(false);
+    }
+    const idle = boxes({ threads: [thread("a", PRICING, [options(["x", "y"])])] });
+    expect(idle.find((b) => b.id === pricing)?.working).toBeUndefined();
+  });
+
   it("folds the options passed over once one is used, and opens the fold on request", () => {
     // x used, w added beside it: both are in the doc, so only y and z fold.
     const used = thread("a", PRICING, [options(["w", "x", "y", "z"], { used: "x", added: ["w"] })]);
@@ -138,13 +149,42 @@ describe("the doc map's boxes", () => {
     expect(ids(shown)).toEqual(["o:y", "o:z"]);
   });
 
-  it("shows parts not yet added, and folds the skipped ones", () => {
+  it("leaves a choice dropped while still open off the map, no chip to bring it back", () => {
+    const open = thread("a", PRICING, [options(["x", "y", "z"], { skipped: ["y", "z"] })]);
+    const bs = boxes({ threads: [open] });
+    expect(ids(bs.filter((b) => b.kind === "option"))).toEqual(["o:x"]);
+    expect(bs.some((b) => b.fold)).toBe(false);
+  });
+
+  it("tells each folded option's why, and who set it aside when (31.2)", () => {
+    const set = options(["x", "y", "z"], {
+      used: "x",
+      skipped: ["z"],
+      decided: {
+        x: { at: "2026-12-03T10:00:00Z", by: null },
+        z: { at: "2026-12-02T10:00:00Z", by: "Duy" },
+      },
+    });
+    const bs = boxes({ threads: [thread("a", PRICING, [set])] });
+    expect(bs.find((b) => b.fold)?.fold?.items).toEqual([
+      { title: "Option y", why: null, note: "Not picked: “Option x” kept, by you, 3 Dec" },
+      { title: "Option z", why: null, note: "Dropped, by Duy, 2 Dec" },
+    ]);
+  });
+
+  it("shows parts not yet kept or dropped, and a chat with none left goes to its box's chats", () => {
     const parts = thread("a", PRICING, [
       options(["p", "q", "r"], { several: true, added: ["p"], skipped: ["q"] }),
     ]);
     const bs = boxes({ threads: [parts] });
     expect(ids(bs.filter((b) => b.several))).toEqual(["o:r"]);
-    expect(bs.find((b) => b.fold)?.heading).toBe("1 skipped");
+    expect(bs.some((b) => b.fold)).toBe(false);
+    const done = thread("a", PRICING, [
+      options(["p", "q"], { several: true, added: ["p"], skipped: ["q"] }),
+    ]);
+    const after = boxes({ threads: [done] });
+    expect(after.some((b) => b.kind === "thread")).toBe(false);
+    expect(after.find((b) => b.kind === "section" && b.chats?.length)?.chats?.[0]?.id).toBe("a");
   });
 
   it("lets parts asked again, as a rethink, replace the earlier parts", () => {
@@ -174,31 +214,18 @@ describe("the doc map's boxes", () => {
     expect(bs.find((b) => b.id === pricing)?.chats?.map((t) => t.id)).toEqual(["a"]);
   });
 
-  it("draws planned work as numbered steps under its section, leaving out skipped ones", () => {
-    const planned = (id: string, skipped = false): Item => ({
-      kind: "proposed-action",
-      id,
-      title: `Do ${id}`,
-      what: id,
-      path: null,
-      run: null,
-      ...(skipped ? { skipped: true } : {}),
-    });
-    const bs = boxes({
-      threads: [thread("a", PRICING, [planned("one"), planned("gone", true), planned("two")])],
-    });
-    const steps = bs.filter((b) => b.kind === "action");
-    expect(steps.map((b) => [b.id, b.step, b.parent])).toEqual([
-      ["a:one", 1, pricing],
-      ["a:two", 2, pricing],
-    ]);
-    expect(steps[0]?.act).toMatchObject({
-      state: "planned",
-      proposal: { thread: "a", action: "one" },
-    });
+  it("spins a box while its Check or Execute runs, as for any chat at work on it", () => {
+    const running = {
+      ...thread("r1", PRICING, []),
+      busy: true,
+      purpose: "check" as const,
+      action: { state: "running" as const, detail: "", ask: null },
+    };
+    const bs = boxes({ threads: [running] });
+    expect(bs.find((b) => b.id === pricing)?.working).toBe(true);
   });
 
-  it("shows a step's run as its state, and a section's own run as one mark", () => {
+  it("draws no numbered steps from older chats, and a section's own run as one mark (31.12)", () => {
     const step: Item = {
       kind: "proposed-action",
       id: "one",
@@ -218,7 +245,7 @@ describe("the doc map's boxes", () => {
       action: { state: "done" as const, detail: "", ask: null },
     };
     const bs = boxes({ threads: [thread("a", PRICING, [step]), ran, own] });
-    expect(bs.find((b) => b.id === "a:one")?.act?.state).toBe("running");
+    expect(bs.some((b) => b.id.startsWith("a:") || b.id.startsWith("k:steps:"))).toBe(false);
     expect(bs.find((b) => b.id === pricing)?.run).toMatchObject({
       state: "done",
       purpose: "build",

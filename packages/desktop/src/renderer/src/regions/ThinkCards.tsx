@@ -5,6 +5,7 @@ import { useState } from "react";
 import { anur } from "../bridge.ts";
 import { Markdown } from "./Markdown.tsx";
 import { countOf, type Prompt } from "./think-parts.tsx";
+import type { CheckState } from "../layout/check-state.ts";
 
 export const VERDICT: Record<"holds" | "wrong" | "unsupported" | "missing", string> = {
   holds: "Holds",
@@ -17,8 +18,14 @@ export const VERDICT: Record<"holds" | "wrong" | "unsupported" | "missing", stri
 export function CheckCard({
   claims,
   corrected,
+  state,
   onKeep,
+  section = null,
 }: {
+  /** The box it checked, by name, to say where its fix waits. */
+  section?: string | null;
+  /** Where it stands now (31.9): which problems are settled, and where its fix is. */
+  state: CheckState | null;
   /** Keep what a wrong or missing claim's source says as a finding (16.2). */
   onKeep: ((claim: string, source: string | null) => void) | null;
   claims: {
@@ -42,10 +49,13 @@ export function CheckCard({
       ([v, n]) =>
         `${String(n)} ${n === 1 ? "is" : "are"} ${v === "unsupported" ? "unsupported" : v}`,
     );
+  const fixed = (c: (typeof claims)[number]) =>
+    state?.problems.some((p) => p.fixed && p.claim.claim === c.claim) ?? false;
+  const open = state ? state.open : problems.filter((c) => c.verdict !== "unsupported").length;
   const row = (c: (typeof claims)[number], i: number) => (
-    <li key={i} className={`think-claim ${c.verdict}`}>
+    <li key={i} className={`think-claim ${c.verdict}${fixed(c) ? " fixed" : ""}`}>
       <div className="think-claim-line">
-        <span className="think-verdict">{VERDICT[c.verdict]}</span>
+        <span className="think-verdict">{fixed(c) ? "Fixed" : VERDICT[c.verdict]}</span>
         <span>{c.claim}</span>
       </div>
       <div className="quiet think-claim-note">
@@ -83,7 +93,9 @@ export function CheckCard({
         <strong>
           {problems.length === 0
             ? `All ${countOf(claims.length, "claim")} hold`
-            : `Of ${countOf(claims.length, "claim")}, ${said.join(", ")}`}
+            : `Of ${countOf(claims.length, "claim")}, ${said.join(", ")}${
+                state && state.problems.length > 0 && open === 0 ? ": all fixed" : ""
+              }`}
         </strong>
       </p>
       {problems.length > 0 ? <ul>{problems.map(row)}</ul> : null}
@@ -93,18 +105,21 @@ export function CheckCard({
           <ul>{fine.map(row)}</ul>
         </details>
       ) : null}
-      {corrected ? (
-        <button
-          type="button"
-          className="think-link think-check-fix"
-          onClick={() => {
-            document
-              .querySelector(".think-offer.edit")
-              ?.scrollIntoView({ block: "center", behavior: "smooth" });
-          }}
-        >
-          The corrected text is ready to use, below
-        </button>
+      {/* Where its fix is, as it is now: in the doc, taken back, or waiting to be used. */}
+      {corrected && state?.fix === "applied" ? (
+        <p className="quiet think-check-fix">
+          {open === 0 ? "Fixed in the doc. Undo below takes it back." : "The fix is in the doc."}
+        </p>
+      ) : state && state.problems.length > 0 && open === 0 ? (
+        <p className="quiet think-check-fix">Fixed in the doc.</p>
+      ) : corrected && state?.fix === "undone" ? (
+        <p className="quiet think-check-fix">The fix was taken back.</p>
+      ) : corrected && open > 0 ? (
+        // Faint on the map, one line a change (31.9): kept or dropped there, or all at once below.
+        <p className="quiet think-check-fix">
+          The fix waits on the map{section ? `, under ${section}` : ""}: Keep or Drop each change
+          there, or use it all below.
+        </p>
       ) : null}
     </div>
   );
@@ -188,6 +203,7 @@ export function FindingCard({
       <div className="think-finding-label">Finding</div>
       {editing ? (
         <textarea
+          autoComplete="off"
           className="think-input think-finding-edit"
           value={text}
           rows={2}

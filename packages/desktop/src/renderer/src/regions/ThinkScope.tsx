@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { FOLDER_DOC, type SectionNode } from "@anur/core";
 import type { Response } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
+import { replyPreview } from "../layout/reply-preview.ts";
+import { placeCard } from "./ThreadList.tsx";
+import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
+import { countOf } from "./think-parts.tsx";
 
 /** What a new thread is about (Mock: Think scope and history, option A). */
 export type Scope = "section" | "doc" | "folder";
@@ -198,20 +202,40 @@ export function RecentThreads({
       <ul className="think-threads">
         {list.map((t) => (
           <li key={t.id}>
+            {/* One line, as a box's own chats are (ThreadList): where it lives, then its
+                name; its last reply opens beside the row, never over the rows below. */}
             <button
               type="button"
               className="think-thread"
               onClick={() => {
                 openRecent(t, docPath);
               }}
+              onPointerEnter={(e) => {
+                placeCard(e.currentTarget);
+              }}
+              onFocus={(e) => {
+                placeCard(e.currentTarget);
+              }}
             >
               <span className="think-thread-top">
-                <span className="think-thread-title">{t.title}</span>
+                <span className="think-thread-agent" title={AGENT_SHORT[t.agent]}>
+                  <AgentMark agent={t.agent} />
+                </span>
+                <span className="think-thread-title">
+                  {whereOf(t)}
+                  <span className="think-thread-cmd"> {t.title}</span>
+                </span>
                 <span className="think-thread-when">{ago(t.at)}</span>
               </span>
-              <span className="think-thread-last">
-                <span className="think-recent-where">{whereOf(t)}</span>
-                {t.last ? ` · ${t.last}` : ""}
+              <span className="think-thread-more">
+                <span className="think-thread-last">
+                  {t.last ? replyPreview(t.last) : "No reply yet"}
+                </span>
+                <span className="think-thread-meta">
+                  {t.by ? <span className="think-thread-by">{t.by}</span> : null}
+                  {t.by ? " · " : ""}
+                  {countOf(t.messages, "message")}
+                </span>
               </span>
             </button>
           </li>

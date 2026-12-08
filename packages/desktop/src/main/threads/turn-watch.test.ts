@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rename, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { realpathSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TurnWatch, type DocChange } from "./turn-watch.ts";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -25,7 +25,10 @@ describe("docs written during a turn", () => {
     const { folder, seen, w } = await setup();
     await w.start("t1");
     await writeFile(path.join(folder, "plan.md"), "# Plan\n\nShip in May.\n");
-    await wait(400);
+    // Until the watcher reports it: under a full suite, file events can take well over 400 ms.
+    await vi.waitFor(() => {
+      expect(seen.length).toBeGreaterThan(0);
+    }, 10_000);
     expect(seen).toEqual([
       {
         change: {

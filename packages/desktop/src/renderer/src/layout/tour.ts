@@ -1,11 +1,23 @@
 /**
- * The tour (30.51): three tips, each shown as the person reaches what it's
- * about and pointing at that thing alone. Nothing is dimmed or blocked: the
- * person does the step itself, or presses Next.
+ * The tour (30.51): four tips, none at the start. Each waits for the moment the
+ * person does the thing that makes it useful (`tipDue`), points at that thing alone,
+ * shows once, and never shows to someone who has already done what it teaches.
+ * Nothing is dimmed or blocked, and there is no tour to play in a row: the tips are it.
+ *
+ * Keeping it true: every tip is here, with what it points at and its words; an
+ * action's name comes from `ACTION_NAME`, so a rename reaches the tip. `src/tour-targets.test.ts`
+ * fails, naming the tip, when what a tip points at is no longer in the app's code,
+ * and `pnpm check:ui` plays each moment in the built app. A change to anything a
+ * tip points at or names updates the tip in the same change (AGENTS.md).
  */
+import { ACTION_NAME, MENU_ORDER } from "./name-command.ts";
+
 export type Side = "above" | "below" | "left" | "right";
 
+export type TipId = "pick" | "actions" | "ask" | "page";
+
 export type TourStep = {
+  id: TipId;
   title: string;
   text: string;
   /**
@@ -15,42 +27,42 @@ export type TourStep = {
   targets: readonly string[];
   /** What those hang off, for a window too small to show even part of one. */
   near?: string;
-  /** An answer with no options, or the tour shown again: what to point at, and say, instead. */
-  otherwise?: { title: string; text: string; targets: readonly string[] };
   /** The sides to try, the best first. */
   sides: readonly Side[];
-  /** The view it needs, for the tour shown again. */
-  view?: "page" | "map";
-  /** A side panel it points into, opened for it. */
-  panel?: "left" | "right";
-  /** Using an option is the step itself: the next tip follows. */
-  doneOnUse?: boolean;
 };
 
 export const TOUR: readonly TourStep[] = [
   {
+    id: "pick",
     title: "Pick what fits",
-    text: "These are ways you could go. Add the ones you like to your map.",
-    // On the map; in a window too small to show one, its row in the open thread.
-    targets: [".map-option:not(.not-picked):not(.edit)", ".right-sidebar .think-offer:not(.used)"],
+    text: "These are ways you could go. Keep the ones you like on your map.",
+    // A faint option on the map, never a planned step; too small to show one, the thread it hangs off.
+    targets: [".map-option:not(.not-picked):not(.edit):not(.map-step)"],
     near: ".map-thread",
-    otherwise: {
-      title: "Start from a box",
-      text: "Pick any box to go deeper on it.",
-      targets: [".map-box:not(.title)", ".map-box"],
-    },
     sides: ["above", "below", "left", "right"],
-    view: "map",
-    doneOnUse: true,
   },
   {
+    id: "actions",
+    title: "Press / for what your agent can do here",
+    text: `${MENU_ORDER.slice(0, -1)
+      .map((r) => ACTION_NAME[r])
+      .join(
+        ", ",
+      )} or ${ACTION_NAME[MENU_ORDER.at(-1) ?? "build"]}. Each one lands back on your map.`,
+    // The box the person picked.
+    targets: [".map-box.selected:not(.title)"],
+    sides: ["above", "below", "right", "left"],
+  },
+  {
+    id: "ask",
     title: "Ask the next question here",
     text: "It builds on what's already on your map.",
-    targets: [".right-sidebar .think-composer"],
+    // The Mac's right panel, or the web map's.
+    targets: [".right-sidebar .think-composer", ".web-chat .think-composer"],
     sides: ["left", "above"],
-    panel: "right",
   },
   {
+    id: "page",
     title: "Read it as a page",
     text: "The same map, as text. It's saved as a file you own.",
     targets: ['.segmented[aria-label="View"]'],
@@ -58,8 +70,69 @@ export const TOUR: readonly TourStep[] = [
   },
 ];
 
-/** Said where the tour is asked for with no map open. */
-export const TOUR_NEEDS_MAP = "Start or open a map first. The tour shows you around it.";
+/** What the person has done, as far as the tips care. */
+export type TipFacts = {
+  /** An answer put ideas on the map that are still to keep or drop. */
+  ideas: boolean;
+  /** They kept one of them. */
+  kept: boolean;
+  /** They picked a box on the map, other than its title. */
+  pickedBox: boolean;
+  /** They pressed / on the map or ran one of the four actions. */
+  foundActions: boolean;
+  /** An agent's answer has ended here. */
+  answered: boolean;
+  /** They have looked at the page. */
+  openedPage: boolean;
+};
+
+/**
+ * The tip whose moment has come, if any: the first in the tour's order that is due,
+ * hasn't been seen, and doesn't teach what the person already did.
+ */
+export function tipDue(
+  f: TipFacts,
+  seen: ReadonlySet<TipId>,
+  /** Tips with nothing to point at here, as the web map has no page. */
+  skip: readonly TipId[] = [],
+): TipId | null {
+  const due: Record<TipId, boolean> = {
+    pick: f.ideas && !f.kept,
+    actions: f.pickedBox && !f.foundActions,
+    ask: f.answered,
+    page: f.kept && !f.openedPage,
+  };
+  return TOUR.find((t) => due[t.id] && !seen.has(t.id) && !skip.includes(t.id))?.id ?? null;
+}
+
+/** What is kept about the tips on this Mac: those seen, and what the person has already done. */
+export type TipsKept = { seen: TipId[]; kept: boolean; foundActions: boolean; openedPage: boolean };
+
+const TIPS_KEY = "anur.tips";
+const NOTHING: TipsKept = { seen: [], kept: false, foundActions: false, openedPage: false };
+
+export function loadTips(storage: Pick<Storage, "getItem"> | undefined): TipsKept {
+  try {
+    const raw = JSON.parse(storage?.getItem(TIPS_KEY) ?? "null") as Partial<TipsKept> | null;
+    const ids = new Set(TOUR.map((t) => t.id));
+    return {
+      seen: Array.isArray(raw?.seen) ? raw.seen.filter((id) => ids.has(id)) : [],
+      kept: raw?.kept === true,
+      foundActions: raw?.foundActions === true,
+      openedPage: raw?.openedPage === true,
+    };
+  } catch {
+    return NOTHING;
+  }
+}
+
+export function saveTips(storage: Pick<Storage, "setItem"> | undefined, kept: TipsKept): void {
+  try {
+    storage?.setItem(TIPS_KEY, JSON.stringify(kept));
+  } catch {
+    // Storage blocked: a tip may show once more, nothing worse.
+  }
+}
 
 export type Rect = { left: number; top: number; width: number; height: number };
 

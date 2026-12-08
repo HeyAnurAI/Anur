@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadItem, ThreadView } from "../../../shared/ipc-contract.ts";
 import { withEvent } from "./thread-events.ts";
-import { exploresPath, foldSteps, partParent, runningStep, withBranches } from "./thread-steps.ts";
+import {
+  cardFollows,
+  exploresPath,
+  foldSteps,
+  partParent,
+  runningStep,
+  withBranches,
+} from "./thread-steps.ts";
 
 const person = (turn: string, text = "Q"): ThreadItem => ({
   kind: "message",
@@ -107,6 +114,25 @@ describe("a thread's steps as Think lists them", () => {
     expect(done[1]?.leads).toBe(true);
     const running = foldSteps(items, true);
     expect(running.map((e) => e.item.kind)).toEqual(["message", "options", "message"]);
+  });
+
+  it("heads what follows a leading reply only when a card to decide on follows it", () => {
+    const finding = { kind: "finding", turn: "1" } as unknown as ThreadItem;
+    // Parts, ideas or tasks alone are one line that says so itself: no heading (Go deeper, Plan).
+    const line = foldSteps([person("1"), offer("1", ["x"]), agent("1")], false);
+    expect(line[1]?.leads).toBe(true);
+    expect(cardFollows(line, 1)).toBe(false);
+    // A finding is a card to decide on.
+    const card = foldSteps([person("1"), offer("1", ["x"]), finding, agent("1")], false);
+    expect(card[1]?.leads).toBe(true);
+    expect(cardFollows(card, 1)).toBe(true);
+    // The next turn's card is not this reply's.
+    const later = { kind: "finding", turn: "2" } as unknown as ThreadItem;
+    const next = foldSteps(
+      [person("1"), offer("1", ["x"]), agent("1"), person("2"), later, agent("2")],
+      false,
+    );
+    expect(cardFollows(next, 1)).toBe(false);
   });
 
   it("says what the agent is doing only while its last step runs", () => {

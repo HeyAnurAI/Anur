@@ -16,7 +16,11 @@ Three different things share one folder name. Mixing them up is how a parent fol
 
 ## Opening a folder
 
-- **It's inside a space**, or is one: that space opens, and the page says once "Launch is part of the anur-product space, opened there". Nothing is ever a smaller space inside a bigger one.
+- **It is a space**: it opens.
+- **It's inside a space**: Anur asks first (Harshit, 2026-12-02): "“Launch” is in the “anur-product” space. Open just “Launch”, or all of “anur-product”?", with Open Just “Launch”, Open All of “anur-product”, and Cancel.
+  - On its own, the space around it stops being one (only its marker goes, as when a parent takes a space over) and Launch opens as a space. Not while that space is open in a window, which comes forward with "Close “anur-product” first", or held by another copy of Anur: two windows never work on the same docs.
+  - As part of the space, that space opens and the page says once "Launch is part of the anur-product space, opened there".
+  - Reopening windows at launch never asks: a folder that is now inside a space opens that space.
 - **Anything else** becomes a space (`space.json` written). A space inside it stops being one, with no question asked: only its marker goes. Its `.anur/` stays as it is: its threads and decisions are read by the new space as part of it, its plugin settings sit unused while it's part of the bigger space, and opening it on its own again makes it a space again with everything it had.
 - **No space sits inside another.**
 

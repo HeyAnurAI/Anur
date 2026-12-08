@@ -10,9 +10,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PluginContext, PluginInstance, PluginStatus } from "@anur/core";
-import { activate, message, repoName, webOf } from "../../../../../plugins/git/src/index.ts";
+import {
+  activate,
+  keepSide,
+  message,
+  obsidianGitOn,
+  quietFor,
+  repoName,
+  webOf,
+} from "../../../../../plugins/git/src/index.ts";
 import { runWith } from "./runtime.ts";
 
 const temp = (p: string) => mkdtempSync(path.join(tmpdir(), p));
@@ -30,6 +38,7 @@ function open(folder: string, name: string, values: Record<string, string | bool
     ...values,
   };
   let changed = 0;
+  const timers: (() => void | Promise<void>)[] = [];
   const ctx: PluginContext = {
     folder,
     inICloud: false,
@@ -42,7 +51,10 @@ function open(folder: string, name: string, values: Record<string, string | bool
     run: runWith(() => Promise.resolve(process.env.PATH ?? "")),
     status: (s) => statuses.push(s),
     notify: () => undefined,
-    every: () => () => undefined,
+    every: (_ms, fn) => {
+      timers.push(fn);
+      return () => undefined;
+    },
     onQuit: () => undefined,
     filesChanged: () => {
       changed++;
@@ -50,7 +62,11 @@ function open(folder: string, name: string, values: Record<string, string | bool
   };
   const plugin: PluginInstance = activate(ctx);
   const act = (a: string) => plugin.actions?.[a]?.() ?? Promise.resolve("no action");
-  return { plugin, act, statuses, changed: () => changed, settings };
+  /** Fires the plugin's timers, as the minutes passing would. */
+  const tick = async () => {
+    for (const fn of timers) await fn();
+  };
+  return { plugin, act, statuses, changed: () => changed, settings, tick };
 }
 const settle = () => new Promise((r) => setTimeout(r, 1500));
 /** Waits until `ok` holds, for slow machines and busy test runs; up to 15 s. */
@@ -127,6 +143,176 @@ describe("the Git plugin", () => {
     expect(a.statuses.at(-1)?.lines?.find((l) => l.label === "Last synced")?.value).toBe(
       "just now",
     );
+  }, 60_000);
+
+  it("merges two people's new sections side by side, where git's line merge would clash", async () => {
+    const origin = temp("anur-git-origin-");
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    const sam = temp("anur-git-sam-");
+    writeFileSync(path.join(sam, "map.md"), "### Daily\n\n#### Duy\n\n## Iterations\n");
+    const a = open(sam, "Sam");
+    await settle();
+    git(sam, "remote", "add", "origin", origin);
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    // Anur's merge is set in the repo's own settings, not in its files.
+    expect(git(sam, "config", "merge.anur.driver")).toContain("anur-merge");
+    expect(readFileSync(path.join(sam, ".git", "info", "attributes"), "utf8")).toContain(
+      "*.md merge=anur",
+    );
+    expect(git(sam, "status", "--porcelain")).toBe("");
+    const duy = path.join(temp("anur-git-duy-"), "map");
+    execFileSync("git", ["clone", "-q", origin, duy]);
+    const b = open(duy, "Duy");
+    await settle();
+    // Sam adds a sibling, Duy children: both at the same line of the file.
+    writeFileSync(
+      path.join(sam, "map.md"),
+      "### Daily\n\n#### Duy\n\n#### Sam\n\n##### Make content\n\n## Iterations\n",
+    );
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    writeFileSync(
+      path.join(duy, "map.md"),
+      "### Daily\n\n#### Duy\n\n##### Prep the pitch\n\n## Iterations\n",
+    );
+    expect(await b.act("syncNow")).toBe("Synced with GitHub.");
+    expect(readFileSync(path.join(duy, "map.md"), "utf8")).toBe(
+      "### Daily\n\n#### Duy\n\n##### Prep the pitch\n\n#### Sam\n\n##### Make content\n\n## Iterations\n",
+    );
+  }, 30_000);
+
+  it("settles every conflict as one side, keeping the rest of the merge", () => {
+    const text =
+      "# Plan\n\nKept.\n<<<<<<< yours\nMine.\n=======\nTheirs.\n>>>>>>> theirs\nAfter.\n";
+    expect(keepSide(text, "ours")).toBe("# Plan\n\nKept.\nMine.\nAfter.\n");
+    expect(keepSide(text, "theirs")).toBe("# Plan\n\nKept.\nTheirs.\nAfter.\n");
+  });
+
+  it("knows how long since a changed file was written, and when Obsidian Git also syncs", async () => {
+    const folder = temp("anur-git-quiet-");
+    writeFileSync(path.join(folder, "a.md"), "x");
+    const then = Date.now() / 1000 - 40;
+    utimesSync(path.join(folder, "a.md"), then, then);
+    expect(await quietFor(folder, [])).toBeNull();
+    expect(await quietFor(folder, ["a.md"])).toBeGreaterThanOrEqual(39_000);
+    expect(await obsidianGitOn(folder)).toBe(false);
+    mkdirSync(path.join(folder, ".obsidian"));
+    writeFileSync(path.join(folder, ".obsidian", "community-plugins.json"), '["obsidian-git"]');
+    expect(await obsidianGitOn(folder)).toBe(true);
+  });
+
+  it("pulls without pushing, and settles a clash from the panel or undoes the pull", async () => {
+    const origin = temp("anur-git-origin-");
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    const sam = temp("anur-git-sam-");
+    writeFileSync(path.join(sam, "plan.md"), "# Plan\n\nPrice: £5.\n\n## Notes\n\nOne.\n");
+    const a = open(sam, "Sam");
+    await settle();
+    git(sam, "remote", "add", "origin", origin);
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    const priya = path.join(temp("anur-git-priya-"), "plan");
+    execFileSync("git", ["clone", "-q", origin, priya]);
+    const b = open(priya, "Priya");
+    await settle();
+    // Pull now brings Priya Sam's change and sends nothing of hers.
+    writeFileSync(path.join(sam, "plan.md"), "# Plan\n\nPrice: £5.\n\n## Notes\n\nOne.\nTwo.\n");
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    writeFileSync(path.join(priya, "plan.md"), "# Plan\n\nPrice: £6.\n\n## Notes\n\nOne.\n");
+    expect(await b.act("pullNow")).toBe("Pulled from GitHub.");
+    expect(readFileSync(path.join(priya, "plan.md"), "utf8")).toContain("Two.");
+    expect(git(origin, "log", "-1", "--format=%an")).toBe("Sam");
+    expect(await b.act("syncNow")).toBe("Synced with GitHub.");
+    // A clash on the price: Undo this pull goes back, and nothing syncs by itself.
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    writeFileSync(path.join(sam, "plan.md"), "# Plan\n\nPrice: £4.\n\n## Notes\n\nOne.\nTwo.\n");
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    writeFileSync(
+      path.join(priya, "plan.md"),
+      "# Plan\n\nPrice: £7.\n\n## Notes\n\nOne.\nTwo.\nThree.\n",
+    );
+    expect(await b.act("syncNow")).toMatch(/changed the same lines/);
+    expect(b.statuses.at(-1)?.actions?.map((x) => x.id)).toEqual([
+      "keepMine",
+      "keepTheirs",
+      "undoPull",
+    ]);
+    expect(await b.act("undoPull")).toMatch(/Back to before that pull/);
+    expect(readFileSync(path.join(priya, "plan.md"), "utf8")).toBe(
+      "# Plan\n\nPrice: £7.\n\n## Notes\n\nOne.\nTwo.\nThree.\n",
+    );
+    // Sync now tries again; Keep all theirs settles the price and keeps her Three.
+    expect(await b.act("syncNow")).toMatch(/changed the same lines/);
+    expect(await b.act("keepTheirs")).toBe("Synced with GitHub.");
+    expect(readFileSync(path.join(priya, "plan.md"), "utf8")).toBe(
+      "# Plan\n\nPrice: £4.\n\n## Notes\n\nOne.\nTwo.\nThree.\n",
+    );
+    expect(git(origin, "log", "-1", "--format=%an")).toBe("Priya");
+  }, 60_000);
+
+  it("on When you pause, sends a change only once its file has been still for a while", async () => {
+    const origin = temp("anur-git-origin-");
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    const sam = temp("anur-git-sam-");
+    writeFileSync(path.join(sam, "plan.md"), "# Plan\n");
+    const a = open(sam, "Sam", { syncMinutes: "auto" });
+    await settle();
+    git(sam, "remote", "add", "origin", origin);
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    // Just typed: the timer leaves it.
+    writeFileSync(path.join(sam, "plan.md"), "# Plan\n\nHalf-ty");
+    await a.tick();
+    expect(git(origin, "show", "main:plan.md")).toBe("# Plan");
+    // Still for 40 s: the next tick sends it.
+    const then = Date.now() / 1000 - 40;
+    utimesSync(path.join(sam, "plan.md"), then, then);
+    await a.tick();
+    expect(git(origin, "show", "main:plan.md")).toBe("# Plan\n\nHalf-ty");
+  }, 60_000);
+
+  // "Synced 2h ago" while it checked each minute read as if it had stopped pulling (found 2026-12-04).
+  it("on When you pause, a check that finds nothing to take or send counts as synced", async () => {
+    const origin = temp("anur-git-origin-");
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    const sam = temp("anur-git-sam-");
+    writeFileSync(path.join(sam, "plan.md"), "# Plan\n");
+    const a = open(sam, "Sam");
+    await settle();
+    git(sam, "remote", "add", "origin", origin);
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    const priya = path.join(temp("anur-git-priya-"), "plan");
+    execFileSync("git", ["clone", "-q", origin, priya]);
+    const b = open(priya, "Priya", { syncMinutes: "auto" });
+    await settle();
+    expect(b.statuses.at(-1)?.text).toBe("Ready to sync");
+    await b.tick();
+    expect(b.statuses.at(-1)?.text).toBe("Synced just now");
+    expect(b.statuses.at(-1)?.lines?.find((l) => l.label === "Last synced")?.value).toBe(
+      "just now",
+    );
+  }, 60_000);
+
+  // Commits an agent made with `git commit` sat unpushed for hours, "Synced 4h ago" (found 2026-12-05).
+  it("on When you pause, sends commits made outside Anur, with nothing else changed", async () => {
+    const origin = temp("anur-git-origin-");
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    const sam = temp("anur-git-sam-");
+    writeFileSync(path.join(sam, "plan.md"), "# Plan\n");
+    const a = open(sam, "Sam", { syncMinutes: "auto" });
+    await settle();
+    git(sam, "remote", "add", "origin", origin);
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    // Committed outside Anur: the folder is clean, one commit ahead of GitHub.
+    writeFileSync(path.join(sam, "plan.md"), "# Plan\n\nCommitted outside.\n");
+    git(sam, "add", "-A");
+    git(sam, "-c", "user.name=Agent", "-c", "user.email=a@example.com", "commit", "-qm", "Outside");
+    // A minute on: the plugin checks GitHub at most once a minute.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 61_000 });
+    try {
+      await a.tick();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(git(origin, "show", "main:plan.md")).toBe("# Plan\n\nCommitted outside.");
+    expect(a.statuses.at(-1)?.text).toBe("Synced just now");
   }, 60_000);
 
   it("puts back a branch a cut-off commit left as a stale lock, and says when a commit fails", async () => {

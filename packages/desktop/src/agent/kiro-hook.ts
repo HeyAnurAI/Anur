@@ -1,7 +1,15 @@
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { appRunBy, leftToAnother, unquoted } from "./hookup-owner.ts";
+import {
+  globalHookFiles,
+  globalHookGuarded,
+  globalHookInstalled,
+  globalHookLeft,
+  installGlobalHook,
+  removeGlobalHook,
+  type GlobalHook,
+} from "./global-hook.ts";
+import { ELECTRON_AS_NODE } from "./hookup-owner.ts";
 
 /**
  * Anur's hook in Kiro (spike, 2026-11-19): Kiro V3 runs every file in
@@ -17,93 +25,79 @@ export const kiroHookFile = () => path.join(kiroHooksDir(), "anur.json");
 /** Anur's folder for Kiro, in the app's own data. */
 export const kiroDir = (userData: string) => path.join(userData, "kiro");
 
-const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+/** Kiro's form: V3 hooks, each trigger an entry with an action. */
+export const KIRO_HOOK: GlobalHook = {
+  name: "Kiro",
+  marker: "ANUR_KIRO",
+  flag: "--kiro",
+  file: kiroHookFile,
+  hooks: (command) =>
+    `${JSON.stringify(
+      {
+        version: "v1",
+        hooks: [
+          {
+            name: "anur-thread-start",
+            description:
+              "Anur: marks the start of an Anur thread's session. Does nothing elsewhere.",
+            trigger: "SessionStart",
+            action: { type: "command", command },
+            timeout: 10,
+          },
+          {
+            name: "anur-thread-guard",
+            description: "Anur: keeps an Anur thread out of other threads. Does nothing elsewhere.",
+            trigger: "PreToolUse",
+            matcher: "*",
+            action: { type: "command", command },
+            timeout: 10,
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  commandOf: (text) =>
+    (JSON.parse(text) as { hooks?: { action?: { command?: string } }[] }).hooks?.[0]?.action
+      ?.command ?? null,
+};
+
+type Env = Readonly<Record<string, string>>;
 
 /** The script Kiro runs, and the hook file naming it. */
-export function kiroHookFiles(dir: string, node: string, hook: string) {
-  const script = path.join(dir, "guard.sh");
-  const body = [
-    "#!/bin/sh",
-    "# Anur's guard for Kiro: only Anur's own sessions carry ANUR_KIRO.",
-    '[ -n "$ANUR_KIRO" ] || exit 0',
-    `ELECTRON_RUN_AS_NODE=1 exec ${q(node)} ${q(hook)} --kiro`,
-    "",
-  ].join("\n");
-  const hooks = {
-    version: "v1",
-    hooks: [
-      {
-        name: "anur-thread-start",
-        description: "Anur: marks the start of an Anur thread's session. Does nothing elsewhere.",
-        trigger: "SessionStart",
-        action: { type: "command", command: q(script) },
-        timeout: 10,
-      },
-      {
-        name: "anur-thread-guard",
-        description: "Anur: keeps an Anur thread out of other threads. Does nothing elsewhere.",
-        trigger: "PreToolUse",
-        matcher: "*",
-        action: { type: "command", command: q(script) },
-        timeout: 10,
-      },
-    ],
-  };
-  return { script, body, hooks: `${JSON.stringify(hooks, null, 2)}\n` };
-}
+export const kiroHookFiles = (
+  dir: string,
+  node: string,
+  hook: string,
+  env: Env = ELECTRON_AS_NODE,
+) => globalHookFiles(KIRO_HOOK, dir, node, hook, env);
 
 /** Whether Kiro has Anur's hook, pointing at this app's script as it is now. */
-export async function kiroHookInstalled(dir: string, node: string, hook: string): Promise<boolean> {
-  const want = kiroHookFiles(dir, node, hook);
-  const [hooks, body] = await Promise.all([
-    readFile(kiroHookFile(), "utf8").catch(() => null),
-    readFile(want.script, "utf8").catch(() => null),
-  ]);
-  return hooks === want.hooks && body === want.body;
-}
-
-/** The guard Kiro's hook file names, when it's Anur's whole hook, and the app that guard runs. */
-async function kiroHookOwner(): Promise<{ script: string; app: string | null } | null> {
-  try {
-    const text = await readFile(kiroHookFile(), "utf8");
-    const command = (JSON.parse(text) as { hooks?: { action?: { command?: string } }[] }).hooks?.[0]
-      ?.action?.command;
-    if (!command) return null;
-    const script = unquoted(command.slice(1, -1));
-    // Both triggers, as Anur writes them: anything less guards nothing.
-    if (kiroHookFiles(path.dirname(script), "", "").hooks !== text) return null;
-    return { script, app: appRunBy(await readFile(script, "utf8")) };
-  } catch {
-    return null;
-  }
-}
+export const kiroHookInstalled = (
+  dir: string,
+  node: string,
+  hook: string,
+  env: Env = ELECTRON_AS_NODE,
+) => globalHookInstalled(KIRO_HOOK, dir, node, hook, env);
 
 /** Whether another working Anur has Kiro's hook, so a dev build leaves it. */
-export async function kiroHookLeft(dir: string, node: string, release: boolean): Promise<boolean> {
-  const owner = await kiroHookOwner();
-  if (!owner || owner.script === path.join(dir, "guard.sh")) return false;
-  return leftToAnother(owner.app, node, release);
-}
+export const kiroHookLeft = (dir: string, node: string, release: boolean) =>
+  globalHookLeft(KIRO_HOOK, dir, node, release);
 
 /** Whether Kiro threads are guarded: by this app's hook, or the one a dev build leaves in place. */
-export async function kiroGuarded(
+export const kiroGuarded = (
   dir: string,
   node: string,
   hook: string,
   release: boolean,
-): Promise<boolean> {
-  return (await kiroHookInstalled(dir, node, hook)) || (await kiroHookLeft(dir, node, release));
-}
+  env: Env = ELECTRON_AS_NODE,
+) => globalHookGuarded(KIRO_HOOK, dir, node, hook, release, env);
 
-export async function installKiroHook(dir: string, node: string, hook: string): Promise<void> {
-  const want = kiroHookFiles(dir, node, hook);
-  await mkdir(path.join(dir, "sessions"), { recursive: true });
-  await writeFile(want.script, want.body);
-  await chmod(want.script, 0o755);
-  await mkdir(kiroHooksDir(), { recursive: true });
-  await writeFile(kiroHookFile(), want.hooks);
-}
+export const installKiroHook = (
+  dir: string,
+  node: string,
+  hook: string,
+  env: Env = ELECTRON_AS_NODE,
+) => installGlobalHook(KIRO_HOOK, dir, node, hook, env);
 
-export async function removeKiroHook(): Promise<void> {
-  await rm(kiroHookFile(), { force: true });
-}
+export const removeKiroHook = () => removeGlobalHook(KIRO_HOOK);

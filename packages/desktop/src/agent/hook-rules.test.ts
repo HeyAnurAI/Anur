@@ -1,7 +1,22 @@
 import { homedir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { MESSAGES, asClaudeCall, decide, toCopy, type HookConfig } from "./hook-rules.ts";
+import {
+  MESSAGES,
+  asClaudeCall,
+  decide,
+  copilotAsClaude,
+  copilotRedirected,
+  grokAsClaude,
+  opencodeAsClaude,
+  opencodeRedirected,
+  patchFiles,
+  patchRedirected,
+  grokRedirected,
+  toCopy,
+  type HookConfig,
+  redirected,
+} from "./hook-rules.ts";
 
 const folder = "/Users/p/Vault";
 const config: HookConfig = {
@@ -200,5 +215,122 @@ describe("Kiro's tools, read as Claude Code's", () => {
     expect(kiro("load_resource", { uri: path.join(config.folder, ".anur", "x") })?.reason).toBe(
       MESSAGES.anur,
     );
+  });
+
+  it("points a call on a doc at the working copy, keeping the rest of its input", () => {
+    expect(
+      redirected({ file_path: "/f/plan.md", old_string: "a", new_string: "b" }, "/c/plan.md"),
+    ).toEqual({
+      file_path: "/c/plan.md",
+      old_string: "a",
+      new_string: "b",
+    });
+    expect(redirected({ notebook_path: "/f/n.ipynb", new_source: "x" }, "/c/n.ipynb")).toEqual({
+      notebook_path: "/c/n.ipynb",
+      new_source: "x",
+    });
+  });
+});
+
+describe("Grok's tools, read as Claude Code's", () => {
+  const grok = (tool_name: string, tool_input: Record<string, unknown>) =>
+    decide(grokAsClaude({ tool_name, tool_input, cwd: config.folder }), config, resolve);
+
+  it("holds read_file, write and search_replace to the file rules, in the field each names", () => {
+    expect(grok("read_file", { target_file: ".anur/docs/x.jsonl" })?.reason).toBe(MESSAGES.anur);
+    expect(grok("write", { file_path: "plan.md", content: "x" })?.copy?.to).toBe(
+      path.join(config.copies, "plan.md"),
+    );
+    expect(grok("search_replace", { file_path: "src/app.ts", old_string: "a" })).toBeNull();
+  });
+
+  it("holds its grep to the rule for a recursive grep, and its shell to the shell rules", () => {
+    expect(grok("grep", { pattern: "secret", path: config.folder })?.reason).toBe(
+      MESSAGES.recursive,
+    );
+    expect(grok("grep", { pattern: "it's", path: path.join(config.folder, "src") })).toBeNull();
+    expect(grok("run_terminal_command", { command: "git clean -xfd" })?.reason).toBe(
+      MESSAGES.gitClean,
+    );
+    expect(grok("list_dir", { target_directory: path.join(config.folder, ".anur") })?.reason).toBe(
+      MESSAGES.anur,
+    );
+  });
+
+  it("points its call on a doc at the working copy in its own field", () => {
+    expect(grokRedirected({ target_file: "/f/plan.md" }, "/c/plan.md")).toEqual({
+      target_file: "/c/plan.md",
+    });
+    expect(grokRedirected({ file_path: "/f/plan.md", old_string: "a" }, "/c/plan.md")).toEqual({
+      file_path: "/c/plan.md",
+      old_string: "a",
+    });
+  });
+});
+
+describe("Copilot's tools, read as Claude Code's", () => {
+  const copilot = (tool_name: string, tool_input: Record<string, unknown>) =>
+    decide(copilotAsClaude({ tool_name, tool_input, cwd: config.folder }), config, resolve);
+
+  it("holds Read to the file rules by its path, and points it at the working copy there", () => {
+    expect(copilot("Read", { path: ".anur/docs/x.jsonl" })?.reason).toBe(MESSAGES.anur);
+    expect(copilot("Read", { path: "plan.md" })?.copy?.to).toBe(
+      path.join(config.copies, "plan.md"),
+    );
+    expect(copilotRedirected({ path: "/f/plan.md", view_range: [1, 3] }, "/c/plan.md")).toEqual({
+      path: "/c/plan.md",
+      view_range: [1, 3],
+    });
+  });
+
+  it("holds its search tool to the rule for a recursive grep", () => {
+    expect(copilot("Grep", { pattern: "x", paths: [config.folder] })?.reason).toBe(
+      MESSAGES.recursive,
+    );
+    expect(copilot("Grep", { pattern: "x", paths: [path.join(config.folder, "src")] })).toBeNull();
+  });
+
+  it("reads a patch's files, and points only the ones asked at new paths", () => {
+    const patch = [
+      "*** Begin Patch",
+      "*** Update File: plan.md",
+      "@@",
+      "-a",
+      "+b",
+      "*** Add File: src/new.ts",
+      "+x",
+      "*** End Patch",
+    ].join("\n");
+    expect(patchFiles(patch)).toEqual([
+      { kind: "Update File", file: "plan.md" },
+      { kind: "Add File", file: "src/new.ts" },
+    ]);
+    const to = new Map([["plan.md", "/c/plan.md"]]);
+    expect(patchRedirected(patch, to)).toBe(
+      patch.replace("Update File: plan.md", "Update File: /c/plan.md"),
+    );
+  });
+});
+
+describe("OpenCode's tools, read as Claude Code's", () => {
+  const oc = (tool_name: string, tool_input: Record<string, unknown>) =>
+    decide(opencodeAsClaude({ tool_name, tool_input, cwd: config.folder }), config, resolve);
+
+  it("holds read, edit and write to the file rules by their filePath", () => {
+    expect(oc("read", { filePath: ".anur/docs/x.jsonl" })?.reason).toBe(MESSAGES.anur);
+    expect(oc("edit", { filePath: "plan.md", oldString: "a", newString: "b" })?.copy?.to).toBe(
+      path.join(config.copies, "plan.md"),
+    );
+    expect(oc("write", { filePath: "src/app.ts", content: "x" })).toBeNull();
+    expect(opencodeRedirected({ filePath: "/f/plan.md", oldString: "a" }, "/c/plan.md")).toEqual({
+      filePath: "/c/plan.md",
+      oldString: "a",
+    });
+  });
+
+  it("holds its grep to the rule for a recursive grep, and its bash to the shell rules", () => {
+    expect(oc("grep", { pattern: "x" })?.reason).toBe(MESSAGES.recursive);
+    expect(oc("grep", { pattern: "x", path: path.join(config.folder, "src") })).toBeNull();
+    expect(oc("bash", { command: "git clean -xfd" })?.reason).toBe(MESSAGES.gitClean);
   });
 });

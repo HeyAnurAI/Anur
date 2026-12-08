@@ -100,7 +100,9 @@ export class SectionVersions {
     return this.run(async () => {
       const last = await this.memory?.read(rel);
       let before: Known | null = null;
-      if (last && last !== text) before = (await this.assign(rel, last, null)).now;
+      // The text last saved is only matched against: giving it IDs for real would mark
+      // a section added since, by another editor, orphaned, and its chats would lose it (31.19).
+      if (last && last !== text) before = (await this.assign(rel, last, null, false)).now;
       const { doc, now } = await this.assign(rel, text, before);
       if (!now) return;
       if (before)
@@ -537,6 +539,8 @@ export class SectionVersions {
     rel: string,
     text: string,
     before: Known | null,
+    /** False for an older text only matched against: its IDs are worked out, never written. */
+    write = true,
   ): Promise<{ doc: DocId; now: Known | null }> {
     this.loaded ??= this.docIds.load();
     await this.loaded;
@@ -555,16 +559,16 @@ export class SectionVersions {
           tree.sections.map((s, i) => ({ path: s.path, body: bodies[i] ?? "" })),
         ).carried
       : tree.sections.map(() => null);
-    const ids = await this.sectionIds.save(
-      doc,
-      tree.sections.map((s, i) => ({
-        path: s.path,
-        ordinal: s.ordinal,
-        carried: carried[i] ?? null,
-      })),
-    );
+    const sections = tree.sections.map((s, i) => ({
+      path: s.path,
+      ordinal: s.ordinal,
+      carried: carried[i] ?? null,
+    }));
+    const ids = write
+      ? await this.sectionIds.save(doc, sections)
+      : await this.sectionIds.peek(doc, sections);
     const now = { text, tree, ids };
-    this.known.set(rel, now);
+    if (write) this.known.set(rel, now);
     return { doc, now };
   }
 

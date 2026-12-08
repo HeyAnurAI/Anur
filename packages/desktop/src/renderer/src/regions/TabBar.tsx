@@ -67,7 +67,7 @@ export function TabBar({
   onView,
   mapOnly = false,
   space = true,
-  panel,
+  onAsk,
 }: {
   tabs: Tabs;
   onChange: (change: (t: Tabs) => Tabs) => void;
@@ -81,8 +81,8 @@ export function TabBar({
   /** A space is open: with none, there are no tabs to show or make. */
   space?: boolean;
   onView: (view: "page" | "map") => void;
-  /** The right panel's toggle, Anur's mark beside Page and Map; null with no folder open. */
-  panel: { open: boolean; onToggle: () => void } | null;
+  /** Ask, the whole-doc thread (4.8); null with no doc open. */
+  onAsk: (() => void) | null;
 }) {
   const active = tabs.active;
   // ⌄ shows once the tabs no longer fit.
@@ -391,14 +391,13 @@ export function TabBar({
       {space ? (
         <>
           <button
-            className={`icon-button tab-ask${panel?.open ? " pressed" : ""}`}
+            className="icon-button tab-ask"
             type="button"
-            disabled={!panel}
-            aria-label={panel?.open ? "Hide the section panel" : "Show the section panel"}
-            aria-pressed={panel?.open ?? false}
-            title={panel?.open ? "Hide the section panel (⌥⌘\\)" : "Show the section panel (⌥⌘\\)"}
+            disabled={!onAsk}
+            aria-label="Ask about the whole space"
+            title="Ask about the whole space"
             onClick={() => {
-              panel?.onToggle();
+              onAsk?.();
             }}
           >
             <AnurIcon />
@@ -434,6 +433,7 @@ function GroupChip({
   if (naming) {
     return (
       <input
+        autoComplete="off"
         className={`${className} naming`}
         aria-label="Group name"
         placeholder="Name"

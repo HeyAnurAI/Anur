@@ -79,6 +79,33 @@ export class AgentHub {
     this.send({ type: "close", thread });
   }
 
+  /** Choices asked for with picks, waiting for their answer. */
+  private readonly asked = new Map<string, (options: SessionOption[]) => void>();
+  private nextAsk = 0;
+
+  /**
+   * The agent's choices with these picks set first, as a model of Kiro's
+   * brings its own efforts. Not kept: they answer this ask. None after 30 s.
+   */
+  choicesWith(
+    agent: AgentId,
+    cwd: string,
+    picks: { id: string; value: string }[],
+  ): Promise<SessionOption[]> {
+    const request = `ask-${String(++this.nextAsk)}`;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.asked.delete(request);
+        resolve([]);
+      }, 30_000);
+      this.asked.set(request, (options) => {
+        clearTimeout(timer);
+        resolve(options);
+      });
+      this.send({ type: "probe", agent, cwd, picks, request });
+    });
+  }
+
   send(m: ToHost): void {
     this.process().postMessage(m);
   }
@@ -141,7 +168,10 @@ export class AgentHub {
 
   private receive(m: ToMain): void {
     if (m.type === "agent-options") {
-      this.onChoices(m.agent, m.options);
+      if (m.request) {
+        this.asked.get(m.request)?.(m.options);
+        this.asked.delete(m.request);
+      } else this.onChoices(m.agent, m.options);
       return;
     }
     if (m.type === "auth") {

@@ -83,6 +83,8 @@ export function DrawingView({ path }: { path: string }) {
         saved.current = scene;
         void anur.call("drawing:save", { path, scene }).then((r) => {
           setSaveNote(r.ok ? null : r.reason);
+          // A map box showing this drawing draws it again.
+          if (r.ok) window.dispatchEvent(new CustomEvent("anur:drawing-saved", { detail: path }));
         });
       });
     }, 600);

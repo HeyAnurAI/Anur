@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CommittedDecisions } from "../committed-decisions.ts";
-import { personSaid, terminalHandler, type TerminalDeps } from "./terminal.ts";
+import { conversationIn, personSaid, terminalHandler, type TerminalDeps } from "./terminal.ts";
 
 // Personal decisions live in the home folder: never the real one in a test.
 process.env.HOME = mkdtempSync(path.join(tmpdir(), "anur-test-home-"));
@@ -238,5 +238,66 @@ describe("decisions from a plain Claude Code session (23.4, 23.11)", () => {
       }),
     ].join("\n");
     expect(personSaid(t)).toEqual([{ id: "a", text: "keep it at three" }]);
+  });
+
+  it("counts what the person typed after a slash command as theirs", () => {
+    const t = [
+      JSON.stringify({
+        type: "user",
+        uuid: "s",
+        message: {
+          role: "user",
+          content:
+            "<command-message>anur</command-message>\n<command-name>/anur</command-name>\n<command-args>need not work on open map it's fine</command-args>",
+        },
+      }),
+      JSON.stringify({
+        type: "user",
+        uuid: "m",
+        isMeta: true,
+        message: {
+          role: "user",
+          content: [{ type: "text", text: "Base directory for this skill" }],
+        },
+      }),
+    ].join("\n");
+    expect(personSaid(t)).toEqual([{ id: "s", text: "need not work on open map it's fine" }]);
+  });
+
+  it("reads a long transcript a line at a time, keeping only the conversation's words", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "anur-transcript-"));
+    const file = path.join(dir, "t.jsonl");
+    const big = "x".repeat(200_000);
+    writeFileSync(
+      file,
+      [
+        JSON.stringify({
+          type: "user",
+          uuid: "a",
+          message: { role: "user", content: "keep three retries" },
+        }),
+        JSON.stringify({
+          type: "user",
+          uuid: "b",
+          message: { role: "user", content: [{ type: "tool_result", content: big }] },
+        }),
+        JSON.stringify({
+          type: "assistant",
+          uuid: "c",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "tool_use", input: big },
+              { type: "text", text: "Done." },
+            ],
+          },
+        }),
+        JSON.stringify({ type: "summary", summary: big }),
+      ].join("\n"),
+    );
+    const kept = await conversationIn(file);
+    expect(kept.length).toBeLessThan(1000);
+    expect(personSaid(kept)).toEqual([{ id: "a", text: "keep three retries" }]);
+    expect(kept).toContain("Done.");
   });
 });

@@ -2,6 +2,20 @@
 
 Engineering decisions made while building Anur, newest first, each with why. The product design lives outside this repo; this file keeps what a session working in the code needs to know without it. When a decision changes, edit its entry and say when.
 
+## Search by meaning: bge-small, an index per Mac (2026-12-05)
+
+- **Rule:** `anur_search_sections` adds up to five sections close in meaning that its words didn't find, from bge-small-en-v1.5 (q8, 32 MB) run with the ONNX runtime in its own utilityProcess, the meaning process. Each Mac builds its own index from the docs on it, in the app's data (`meaning/`), never in `.anur/` and never synced: it's derived, and two models' vectors don't compare.
+- **Why bge-small:** on LongMemEval it found the answer's session in the top five as often as models up to 18 times its size (98% of 40 questions; Granite r2 93%, bge-base 95%); Qwen3-Embedding-0.6B was a little better on 12 but 13 times slower to index and 585 MB. Harshit: ~76 MB more in the app is fine, quality first. Numbers: the vault's LongMemEval page, "Which model".
+- **Never slower:** the model never runs in main. A search embeds only its query (about 15 ms on a 375-doc folder) and waits at most a second, else the words answer alone; indexing runs on two threads in the background (about 5 minutes for 375 docs the first time, then only what changes).
+- **Never misinformed:** before scoring, a search reads which files changed, and a piece whose text changed is never offered from its old vector; a new piece is found by its words until it's embedded. Hits under 0.55 are left out, and hits are sections to read, never claims: on LongMemEval no cutoff separates the right session from a near one.
+- The model's files are fetched at build from a pinned revision and checked by hash (`scripts/meaning-model.mjs`); the runtime ships only its macOS arm64 library.
+
+## A person changing their own decision replaces it (2026-12-05)
+
+- **Rule:** when the agent records a decision with `against` naming one the same person made, and the new one settles, the new one is kept and the old one dropped. Only someone else's decision makes a dispute, where neither holds until a person picks (18.4).
+- **Why:** people change their minds ("the price goes up to ₹849; ₹749 is no longer the price"). Held as a dispute, every later thread answered "unsettled: ₹749 or ₹849". On the context benchmark at turn 160, after three such changes, Anur's recall fell to 67% while one long chat kept 100%; with this rule it is 89–100%.
+- A change left waiting (under 0.7 sure) is still held as a dispute until the person keeps one: only a settled change replaces.
+
 ## What counts as a decision (2026-11-19)
 
 Kept short on purpose: every decision reaches every later thread in its reach, so a weak one costs everyone context.
@@ -39,9 +53,9 @@ any Claude Code session, any folder
 ```
 
 - There is no Claude Code hook per repo. Capture is one user-level install, the skill and the MCP server, through `claude mcp add` (`main/claude-skill/install.ts`), and works in every folder.
-- Where it lands: the folder open in Anur when the session is inside it; otherwise the session's own repo. Left unscoped it holds for that repo, or for the part the touched files name (`about`): a system decision. Named on a doc in the folder open in Anur, it's a product decision and holds for that whole doc, a section only when the person says "just this section", as in a thread. It holds everywhere only when the person's words say so. With Anur closed a doc can't be named, so it's the repo's.
+- Where it lands: the folder open in Anur when the session is inside it; otherwise the session's own repo. Left unscoped it holds for that repo, or for the part the touched files name (`about`): a system decision. Named on a doc in the folder open in Anur, it's a product decision and holds for that whole doc, a section only when the person says "just this section", as in a thread. It holds everywhere only when the person's words say so. With Anur closed, the folder is the session's repo, so a doc in it can be named.
 - `main/claude-skill/terminal.ts` runs `settleRule`, `decisionWordingProblem` and `scopeFromWords`, the same as a thread. The skill text in `skill-files.ts` carries the same "what counts" rule, so a session never records a pick, its own assumption or a one-off.
-- With Anur closed, `anur_note_decision`, `anur_propose_finding` and `anur_drop_decision` still work: the MCP program runs the same `terminal.ts` path itself (`main/claude-skill/offline.ts`), loaded only then, into the session's repo found by `git rev-parse --show-toplevel`, with this Mac's device ID, so Anur shows the decision as the person's own when it opens. A doc can't be named while closed, since only Anur knows its folder; the other tools still answer "Anur isn't open".
+- With Anur closed, every `/anur` tool still works (P0.5): the MCP program runs the same `terminal.ts` path itself (`main/claude-skill/offline.ts`), loaded only then, on the session's repo found by `git rev-parse --show-toplevel`, read from disk. The reads and writes go through the same `Threads` code as with Anur open (`main/claude-skill/threads-tools.ts`), with this Mac's device ID, so Anur shows a decision as the person's own when it opens. Search by meaning uses this Mac's index, brought up to date first, from where Anur last said its model is (the terminal file); without it the search is by words and says so. Only `anur_open` needs Anur.
 
 ## What a thread reads (2026-11-17)
 
@@ -65,7 +79,33 @@ any Claude Code session, any folder
 
 - The agent host speaks ACP to every agent the same way. An `AgentAdapter` (`src/agent/adapters.ts`) says only how to start that agent's ACP adapter and how to put Anur's guard into that agent's own settings. Claude Code is the only adapter.
 - A thread belongs to Anur, not its agent: its section, bundle and every message are kept in `.anur/`. Each session line records its agent. Moving a thread to another agent starts a new session there, rebuilt from the bundle and the chat.
-- Codex and Gemini CLI are listed but can't run threads until their ACP adapters offer a hook before tool calls, since Anur's guard depends on one.
+- Codex and Gemini CLI can't run threads yet, since Anur's guard depends on a hook before tool calls. Codex's ACP adapter (codex-acp 0.16.0) is pinned to Codex 0.137, older than its hooks, and can't run current models. Codex's own app-server runs them, but it isn't ACP. Gemini CLI's hooks don't run over ACP (google-gemini/gemini-cli#30005). Spike, 2026-12-07.
+
+## Grok runs threads with a guard of its session's own (2026-12-07)
+
+- Grok Build runs as `grok agent --no-leader stdio`, the person's install and sign-in. Its guard is a plugin given in `session/new`'s `_meta.pluginDirs`: Grok trusts a plugin its client names, for that session only, so nothing is written to `~/.grok`.
+- The plugin runs Anur's hook in Grok's form (`--grok`): Grok's tool names are read as Claude Code's, and a call on a doc is pointed at the working copy in the field Grok named it in (`target_file`, `file_path`).
+- Grok reads Claude Code's skills, MCP servers and hooks too. Its threads run with Claude Code's skills off (`GROK_CLAUDE_SKILLS_ENABLED=0`): `/anur` is written for a terminal, and Grok read it at the start of a Deeper run. Switched on, Grok gets its own `anur` skill in `~/.grok/skills` and Anur's MCP server through `grok mcp add` (`main/agents/grok-install.ts`), as Kiro does; Grok's own copies win over Claude Code's of the same name, so the two never clash.
+- Grok's grep tool reads dot folders, `.anur/` included, so it is held to the rule for a recursive grep and the agent is sent to `rg`.
+- Its modes arrive as ACP's older `modes`, which the picker doesn't read yet. Grok's threads run in its auto mode only (`_meta.autoMode`, on opening and resuming; Harshit, 2026-12-08).
+- Connect and the web say "Connected" once any agent is ready; which ones is the agents list (2026-12-07).
+
+## GitHub Copilot CLI runs threads behind a global hook (2026-12-08)
+
+- Copilot runs as `copilot --acp --no-auto-update`, the person's install and sign-in. It reads hooks only from `~/.copilot/hooks/`, for every session, and a scratch `COPILOT_HOME` loses the sign-in, so its guard is one global hook as Kiro's (`agent/global-hook.ts`, shared with Kiro): it acts only in sessions carrying `ANUR_COPILOT`, and finds each session's thread from the file the adapter writes once Copilot names the session.
+- Copilot blocks a call whose hook fails, so the marker is checked in the hook file's own command: the person's sessions never depend on Anur's script being there.
+- Its hooks take Claude Code's event names and get Claude Code's fields. Its Read names its file in `path`; its search tool reads `.anur/`, so it's held to the rule for a recursive grep; its edit is one patch as text, each file in it decided on its own and pointed at its working copy.
+- Its start hook runs with the first prompt, as Kiro's: the check-in is checked with each finished tool call (`startsOnPrompt`).
+- Switched on, Copilot gets the guard, the `anur` skill in `~/.copilot/skills` and Anur's MCP server through `copilot mcp add` (`main/agents/copilot-install.ts`). Connect keeps the guard while Copilot is on there, as for Kiro.
+- Grok's and Copilot's edits to the working copy never ask, whatever their mode: they land only through Anur's preview, with Undo, and the picker can't show these agents' modes (Harshit, 2026-12-08).
+
+## OpenCode runs threads, guarded by a plugin of Anur's own (2026-12-08)
+
+- OpenCode runs as `opencode acp`, the person's install and providers; its free models need no sign-in. `OPENCODE_CONFIG_DIR` names a config folder of Anur's own, which OpenCode loads on top of the person's: Anur's guard is a plugin there (`agent/opencode-plugin.ts`), and nothing goes into the person's config for threads.
+- Before each tool call the plugin runs Anur's hook program with OpenCode's own call (`--opencode`), finding the session's thread and hook from the file the adapter writes once OpenCode names the session; a session it can't place is refused. It refuses by throwing and redirects by changing the call's arguments. Its `session.created` event is the start check-in.
+- Its read, edit and write name their file in `filePath`. Its grep reads `.anur/`, so it's held to the recursive-grep rule and sent to `rg`.
+- Its modes come as a normal config option (`build`, `plan`), so the picker shows them; `build` lands edits as Claude Code's auto does. Its edits to working copies never ask: Anur's config allows OpenCode outside the project only into the Mac app's copies folder.
+- Its threads don't load Claude Code's skills (`OPENCODE_DISABLE_CLAUDE_CODE_SKILLS`). Switched on, OpenCode gets the `anur` skill in its skills folder and Anur's MCP server through `opencode mcp add`; OpenCode has no command to take one out, so switching off edits its config, only one that reads as plain JSON, and says so for one with comments.
 
 ## Threads run the person's own agent, guarded (group 3)
 
@@ -117,6 +157,18 @@ any Claude Code session, any folder
 - **Tabs.** Obsidian sets nested bullets in with a tab. The Markdown reader here keeps a paragraph after a blank line inside such a bullet only when the bullet's own line is written with spaces, so the first text written into one rewrites that one line with spaces (`bulletBody`'s `fix`). A move keeps a task's checkbox and a bullet's mark.
 - **Left out.** The system map's own doc still sets boxes past six beside their parent (`system-doc.ts`). A page made for a section is not noticed as stale when that section was a bullet (`stale-page.ts` reads headings). The page's ⌘⌥1–6 keys set headings only.
 
+## Heading levels: 1–3 by size, 4–6 by look (2026-12-02)
+
+- Levels 1 to 3 are sizes wide apart, as Notion's and Quip's three: 1.9, 1.5 and 1.25 em, weights 700, 700, 650. Levels 4 to 6 are text size and told apart by look, as Google Docs and Word do past their third: 4 bold in ink, 5 semibold grey, 6 italic grey (`editor/theme.ts`). Sizes are in em, so they follow the page's text size.
+- Why: Obsidian's six sizes (1.618 to 1 em, weights 700 to 600), taken the same morning so levels 4 to 6 stopped reading as one (Duy, #500), still left neighbours about 10% apart, and H3 to H6 hard to tell apart; Harshit compared Quip, where each level is plain, and picked this from a side-by-side mockup.
+- While the pointer is over a section, its heading's level (H1 to H6) shows in small grey type left of its fold arrow, as Quip shows it (Harshit).
+- Duy's Nested view draws levels 4 to 6 with the same look, at text size: its rows were plain, weight 500 in ink, and now each keeps its level's weight, grey and italic, so a level reads the same in both views (Harshit).
+
+## Headings / Nested: the page past the third heading as an outline (2026-12-02)
+
+- A Headings / Nested switch beside Preview / Source, shown only in Preview: off until turned on, and remembered. On, a level 4, 5 or 6 heading is a row with a dot, at text size, set in a step for each level past 4. What is under it is set in a step further, with a thin line from the row's dot to its branch's last line of text (`editor/live-preview/outline.ts`). Off, the page shows the six heading sizes. Asked by Duy: a deep page read as a flat list of bold lines. Named Headings / Nested, not Outline, since the left panel's heading list is already called Outline (Duy chose the name).
+- The file keeps its headings. Only Preview draws them this way; Source, a box's card, Obsidian and GitHub show plain headings. Bullets past the sixth level stay bullets, set in under their level-six row.
+
 ## Writing in Think
 
 - Think's section text is a second CodeMirror view of the page, not a copy: each keystroke is forwarded to the page as an edit at the section's place, so the page stays the only writer of the file, and ⌘Z there undoes in the page's one history.
@@ -126,7 +178,7 @@ any Claude Code session, any folder
 
 ## Options, not edits (trial, not merged)
 
-- A thread brainstorms; it doesn't edit by default. It answers in its reply and leaves the map as it is. It offers cards with Anur's `anur_offer_options` tool only when the person asks for options or to break something down (two or more, each a title and its text), or when the person settles a point (one card for that point). Alternatives the agent thought of itself stay in its reply. It edits the working copy only when the person asks. Duy, 2026-11-28: an answer that turned into eight cards and eight grey boxes was "too proactive".
+- A thread brainstorms; it doesn't edit by default. It answers in its reply and leaves the map as it is. It offers options with Anur's `anur_offer_options` tool only when the person asks for options or to break something down (two or more, each a title and its text), or when the person settles a point (one option for that point). Alternatives the agent thought of itself stay in its reply. It edits the working copy only when the person asks. Duy, 2026-11-28: an answer that turned into eight cards and eight grey boxes was "too proactive".
 - Options live in the thread's record (`options`, `option-used` lines), never in the file: cards in Think, dashed boxes off the section on the map.
 - "Use this" replaces the section's own text through the page (one ⌘Z takes it back); "Add as subsection" puts it under the section with its title as the heading. The thread remembers the pick, and the map drops that set of options.
 - Claude uses its judgment: it answers questions, offers options when there's a real choice (even unasked, as for "make this sharper"), and edits when asked or when the change is clear. It says an edit is ready to use, never that the doc is updated.
@@ -165,7 +217,7 @@ any Claude Code session, any folder
 
 ## Threads, organised
 
-- The whole-doc thread was Anur's mark (the app icon's diamond), not "Ask"; since 2026-11-24 the diamond opens and closes the right panel instead (Duy: "if i click the one up top you should open or close it"), and a chat about the whole doc or space is picked in the chat box's chip. Boxes ask "What should we do with this section?": an agent does things, not only answers.
+- The whole-doc thread is Anur's mark (the app icon's diamond), not "Ask", and boxes ask "What should we do with this section?": an agent does things, not only answers.
 - A thread names itself after its first reply (`anur_name_thread`, two to five words); a name the person gives always wins.
 - A thread reads sections' status, owner and priority with `anur_outline` and sets them with `anur_set_mark`, as an agent in the terminal does: on a box in the folder at once, and on a box or doc it adds in this reply once its edit lands (an edit can land as the reply ends or when the person uses it). An owner may be a handle, a full name, "Name (handle)" as `anur_outline` prints it, or a first name only one person has. When the person says who owns a part, the box gets that owner's icon, never a colored dot or a name typed into the heading. Before 2026-11-28 only the terminal had the tool, so a chat asked "red is me, green is Priyanka" typed 🔴 and 🟢 into the headings.
 - A section's threads group by what they need: Needs you (options to pick, an edit to use, a question waiting), Running, then Done, folded. Other sections' threads fold under "Other threads in this doc", by section. Map boxes and that fold show an amber dot when something needs you.
@@ -195,12 +247,15 @@ any Claude Code session, any folder
 - Anur keeps one Claude Code session open ahead, on the default agent, under a thread ID it reserves. The next thread (a message, Build or Check) takes it and skips the session's start, about a third of a second; a new spare opens behind it. An untaken spare is closed with the folder.
 - The rest of the wait before a first action, one to two seconds, is the model's, as in Claude Code.
 - A running turn shows "Thinking…" for ten seconds, then how long it has been working ("Working for 4 min 12 s…"), so a long build doesn't read as stuck.
-- A thread's mode and model pickers show their values, as a new thread's do.
+- A thread's mode and model pickers show their values, as a new thread's do. Since 2026-12-07 they are one picker whose button names the values: `docs/ux.md`. A session that opens before its agent has listed its models (Kiro answers with a lone "Auto", the list following a moment later) takes the list once it has come, and a lone model never replaces a list already known for the agent: an opened Kiro chat had left every picker with "Auto" alone (`newestChoices` in `agent/host.ts`, `replacesKnown` in `main/threads/agent-choices.ts`). A chat or a draft moved to another agent reads that agent's choices at once, as a new chat does, and takes its models when they are read a moment later; it was left with none, so its picker went. An agent known only by a lone model is asked for its models again when its choices are next wanted. Kiro names its models only by their ids, so the menu reads them as names ("claude-opus-5.5" as "Claude Opus 5.5"), drops a model that has a newer version of the very same family, as Claude's menu does, and leaves out a mode Kiro ships without a name of its own (`agent/latest-models.ts`, `agentsOwnMode`). No model is left out for who makes it.
+- Effort is offered beside the model wherever the agent offers it (ACP's `thought_level`; Claude Code's `--effort` on the web), on a new page and in a chat; a model without effort levels shows none. The new page picks the agent as a side chat does (Harshit, 2026-12-04).
+- A new map or chat starts with the person's last picks for that agent (mode, model and effort), in the app per agent and on the web per browser; before any mode is picked it starts in Auto, where the agent offers it (Harshit, 2026-12-05).
+- A chat working on a section spins in that section's box for its whole run, even once its parts are drawn; only a chat hung off another chat spins on its own label (Harshit, 2026-12-04).
 
 ## Inputs: reads only, and the machine's own stays on it
 
 - Only reads become inputs: files, pages, searches, other MCP servers' answers, and shell commands made only of reading programs (cat, ls, rg, git log…) with nothing written to a file. Commands that write, run, build or test are the agent's own work, and reading back a file the thread wrote brings nothing in.
-- What came from the person's machine outside the folder (a file, a command's output, another MCP server's answer, the chat behind `/anur map`) keeps its content in Anur's local app data, never `.anur/`, which is shared and often committed. The input line keeps its label and hash, marked `local`; another person's agent sees it exists and reads it again itself. Think marks it "kept local".
+- What came from the person's machine outside the folder (a file, a command's output, another MCP server's answer, the chat behind `/anur map`, a past chat attached from the paperclip) keeps its content in Anur's local app data, never `.anur/`, which is shared and often committed. The input line keeps its label and hash, marked `local`; another person's agent sees it exists and reads it again itself. Think marks it "kept local".
 - Build says first, in one line, what it will build and what it relies on, so the person can stop it early. On a section with several steps it builds the first that fits one sitting and lists the rest as next steps.
 
 ## Steps folded, as in Claude's apps
@@ -214,12 +269,12 @@ any Claude Code session, any folder
 - A link index in main parses every doc's wiki links, by modified time, so a doc is parsed again only when it changes; the open doc's links come from its page. Docs still in iCloud are never read. (The design put this in an index process; main is enough at today's folder sizes.)
 - Only the links in a section's own text count, not its subsections' (each has its own threads), so a doc's title doesn't gather every link in the doc, "Related" lists included. Each link is taken once. There's no count cap: the budget bounds the size.
 - A thread's bundle carries the sections its section links to in other docs, one link deep: a heading link brings that section with its subsections, a doc link brings the doc. What doesn't fit the budget left after the doc is named with its path; links that go nowhere are named as broken. Links within the doc aren't repeated: the bundle has the doc.
-- Think lists a section's links ("A new thread here reads these too") and, folded, the sections that link to it, each once, each opening where it is. `anur_links` gives threads and terminal agents the same, as paths.
+- Think lists a section's links ("A new thread here reads these too") and, folded, the sections that link to it, each once, each opening where it is. Since 2026-12-07 the fold is a word on the box's grey line ("1 link here"), with what agents follow, the sources and History: `docs/ux.md`. `anur_links` gives threads and terminal agents the same, as paths.
 - A link to a missing doc is faded on the page and in Think, as in Obsidian. On the map, a link to another doc's section is a small box under its section that opens it.
 
 ## History and Restore (group 5)
 
-- Think shows a section's History, folded: its versions newest first, from every device, each with when, its cause (typed, from a thread, changed outside, restored, first seen) and a one-line summary read from the change itself ("Changed “£4” to “£3”", "Added 2 lines").
+- Think shows a section's History, folded (since 2026-12-07 behind "History" on the box's grey line): its versions newest first, from every device, each with when, its cause (typed, from a thread, changed outside, restored, first seen) and a one-line summary read from the change itself ("Changed “£4” to “£3”", "Added 2 lines").
 - In a git repo, the commits that changed that section are listed too, each with the section's text then; reading them never writes.
 - A version opens to its text against now: amber for what only it has, struck through for what only now has. Restore puts it back into that section only, as one change ⌘Z undoes, recorded as a "restore" version; anything typed before it is recorded first, so no text is lost. A version from a thread opens that thread.
 
@@ -279,7 +334,7 @@ any Claude Code session, any folder
 
 From a first-run walkthrough on real Claude (Ask, Check and Build on a launch plan):
 
-- A finished turn's reply leads it. The agent writes its answer last, after the findings and options it made, so Think moves the reply above the turn's first card and the cards follow under "From this answer". A running turn stays in the order it arrives. This is display only; no prompt asks the agent to answer first, which it couldn't do reliably before reading.
+- A finished turn's reply leads it. The agent writes its answer last, after the findings and options it made, so Think moves the reply above the turn's first card and the cards follow under "From this answer". The heading shows only when a card to decide on (a finding) follows: ideas, parts and tasks became one line saying they are on the map, and a heading over that one line said nothing more (2026-12-07). A running turn stays in the order it arrives. This is display only; no prompt asks the agent to answer first, which it couldn't do reliably before reading.
 - Steps read as what they did ("Read competitors.txt, beta.csv and 1 more", "Searched the folder"), never the raw command with the folder's full path. The summary doesn't say "failed": the agent usually recovers, and a failed step still shows × when the steps are opened. A turn that failed shows its own error.
 - Steps a card stands for (proposing a finding, offering options, reporting a check) are hidden; the card is the record.
 - The start page and the tour's second tip say why in one line: a thread builds on what's already on the map.
@@ -294,7 +349,7 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - What's typed, a line or a whole brief, makes a map at the space's top and starts a thread on its title, sent as typed. The map is "New map" until that answer ends, then takes the name the agent gave the thread (the prompt's first line when it gave none); the person can rename it as any map.
 - Its words fit any exercise, so none speak of notes. A starter begins a sentence and can't be sent until it's finished.
 - There's no example space: the person's own first map is the example. With no agent, the screen asks to connect one.
-- The tour is three tips (pick an option, ask next, Map and Page), starting after the first answer, on a box when it had no options, each shown when its target is in sight and pointing at it alone. It dims and blocks nothing, replacing the five-step overlay that lit whole regions and pointed away from what it named. Tab and Enter stay in the map's hint bar; Execute and Fact-check explain themselves on hover; `/anur map` is a line under the first question.
+- Since 2026-12-07 the tour is four tips that each come at their own moment, with one for the map's actions: `docs/ux.md`. Before that: the tour is three tips (pick an option, ask next, Map and Page), starting after the first answer, on a box when it had no options, each shown when its target is in sight and pointing at it alone. It dims and blocks nothing, replacing the five-step overlay that lit whole regions and pointed away from what it named. Tab and Enter stay in the map's hint bar; Execute and Fact-check explain themselves on hover; `/anur map` is a line under the first question.
 - File → Open Recent lists the last ten spaces. The start screen doesn't list other apps' vaults: Harshit dropped that.
 
 ## Decisions: a finding a person stands behind
@@ -395,7 +450,7 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - A shell guard runs first: outside folders holding `.anur/` (below the home folder) it drains stdin and exits, so prompts elsewhere cost a few milliseconds.
 - The prompt hook adds one line of context asking Claude to end a task with "Choices:" and a bullet per choice nobody asked for; the Stop hook reads that list from the transcript's last reply. Nothing is inferred: no list, no choices. On a real `claude -p` task, Claude listed two.
 - A report's line points at the first added line with words, not a blank one.
-- The System tab lists the five newest reports; one opens in its own tab, `anur:task/<id>`, titled "Task report" in the path row. The tab shows at most three items before "more", ranked data, auth, calls, Claude's choices, UI, other, each with its file and line. With no decisions, it shows the same.
+- The System tab lists the five newest reports; one opens in its own tab, `anur:task/<id>`, titled "Task report" in the path row. The tab shows at most three items before "more", ranked data, auth, calls, the agent's choices, UI, other, each with its file and line. With no decisions, it shows the same.
 - Tried on the team's own `~/workspace` (24 repos) before adding the plugin there. Two fixes came of it. A dirty path that isn't a regular file, such as a linked `node_modules`, is no longer hashed, and a repo git can't read is marked by HEAD alone instead of failing the others. And repos are marked eight at a time, asynchronously: a mark took 2.4 s one repo after another, and 0.42 s in parallel, which matters because Claude Code waits for the prompt hook.
 - While Claude names the groups, the tab shows a thin bar that moves without a percentage, since the answer arrives whole, and the seconds since the ask began, sent from main so a tab opened mid-ask counts right. Reduced motion shows a still bar.
 
@@ -468,13 +523,21 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - "Ready" means the Mac installer holds the update. electron-updater says downloaded earlier, and a restart then would install the older one under the newer one's notes.
 - The installer is given one local feed address per run (`squirrel-feed.ts`). electron-updater gives a new one per download, and Squirrel.Mac then deletes the update it was holding.
 
+## Anur ships for Apple silicon only (2026-12-01)
+
+- The release builds for Apple silicon, not a universal app (Harshit, 2026-12-01): most Macs are Apple silicon now, and a universal app was twice the download. The DMG went from 232 MB to 124 MB, the update zip from 157 MB to 122 MB.
+- The release files are named `-arm64`, so an Intel Mac's updater (electron-updater) finds no file for it and keeps the version it has, rather than installing one it can't run.
+- The DMG is LZFSE (`ULFO`), about 10% smaller than the default zlib; it opens on macOS 10.11 and later.
+- The app's code is minified (`electron.vite.config.ts`): 30 MB down to 18 MB. Stack traces in the logs show short names.
+
 ## The map on the web reuses the desktop's map
 
 - `packages/web` is one map in the browser and `packages/helper` runs the person's own Claude Code on their Mac (2026-11-22, a demo). No account and no server of ours: the page is static.
 - The page imports the map from `packages/desktop` through `src/shared.ts` and `src/shared-ui.ts`, and answers `window.anur` itself. The map's edits are in `layout/map-edits.ts`, used by both. These move to `packages/map` before the web map ships.
 - The page is the only writer of its map: the agent's tools are carried out there, each call one undo step, all of it or none.
 - The helper answers one origin holding a one-time code or the token it was traded for, checks the Host, and resumes only sessions it made. Any website can reach a loopback port.
-- The agent gets the map's tools and no others: no files, shell, web, settings or connectors. A shared link or pasted text must not be able to act on the Mac.
+- The agent works at full power, as on the Mac (Harshit, 2026-12-04; was the map's tools only): the person's own tools, connectors, settings and skills, the map's tools beside them, and the mode picked under the Ask box deciding what asks first, as in Claude Code. Manual's prompts are relayed to the page and answered there, each saying what the tool would do (who an email goes to). Agents act with no approvals beyond the mode picked.
+- The web map runs the desktop's side chat (`Think`), its run logic and its prompts (2026-12-04): the page answers the chat's requests in `bridge.ts` from its own threads, kept in the desktop's `ThreadItem` shapes, and `@anur/core`'s `runs` holds the prompts and what a run's report means for both. What needs a disk (files, past chats, findings, links, history) is answered as nothing and hidden.
 - Threads and options are the desktop's (2026-11-22): the page hands its threads to `MapView` as `ThreadView`s, so options hang on the map as they do in the app. Each thread has its own session.
 - The helper runs the installed `claude` directly, not the Agent SDK, and never reads or passes on a sign-in.
 - The page allows no outside images or requests, so what an agent writes can't send the map anywhere.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branches, pickAfter, tops, touched } from "./map-group.ts";
+import { between, branches, pickAfter, tops, touched } from "./map-group.ts";
 
 const box = (id: string, index: number, x: number, y: number, parent: string | null = "t") => ({
   id,
@@ -26,6 +26,17 @@ describe("several sections picked together", () => {
     expect(touched(boxes, { x0: 600, y0: -5, x1: 345, y1: -120 })).toEqual(["growth", "g1", "g2"]);
     expect(touched(boxes, { x0: 345, y0: -120, x1: 600, y1: -5 })).toEqual(["growth", "g1", "g2"]);
     expect(touched(boxes, { x0: 351, y0: -120, x1: 460, y1: 100 })).toEqual([]);
+  });
+
+  it("Shift-click picks every section between, as in Finder", () => {
+    // Beside each other: those beside them, either way, never what is under them.
+    expect(between(boxes, "growth", "pricing")).toEqual(["growth", "pricing"]);
+    expect(between(boxes, "pricing", "growth")).toEqual(["growth", "pricing"]);
+    // Under different boxes: all the page has between them.
+    expect(between(boxes, "g2", "pricing")).toEqual(["g2", "pricing"]);
+    expect(between(boxes, "g1", "g1")).toEqual(["g1"]);
+    // Never the title.
+    expect(between(boxes, "t", "g1")).toEqual(["growth", "g1"]);
   });
 
   it("never picks the title, a chat or a choice", () => {

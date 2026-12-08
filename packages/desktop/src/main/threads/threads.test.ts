@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +14,7 @@ import { execFileSync } from "node:child_process";
 import type { AgentHub } from "./hub.ts";
 import { markDisputes } from "./findings.ts";
 import { appliesTo, reachOf } from "./scope.ts";
-import { Threads } from "./threads.ts";
+import { isNewMap, Threads } from "./threads.ts";
 import { landingNote, linksIn } from "./turn-notes.ts";
 import { FOLDER_DOC_ID, SYSTEM_DOC_ID, folderLocated, systemLocated } from "./system-doc.ts";
 import { shape as sysShape, boxes as sysBoxes } from "./system-doc.fixture.ts";
@@ -56,6 +57,7 @@ function fakeHub() {
     }),
     route: (t: string, fn: (m: ToMain) => void) => routes.set(t, fn),
     drop: () => undefined,
+    connect: () => Promise.resolve(),
     send: (m: ToHost) => sent.push(m),
   };
   const reply = async (thread: string, text: string, session = "s-1") => {
@@ -120,6 +122,81 @@ describe("Threads", () => {
     expect(prompt?.type === "prompt" && prompt.text).toContain("## Budget\n\nTwo people.");
     expect(prompt?.type === "prompt" && prompt.text).toMatch(/---\n\nIs the host a real risk\?$/);
     expect(prompt?.type === "prompt" && prompt.spec.resume).toBeNull();
+  });
+
+  it("names the folder's other notes, those beside the doc first, so it knows they exist", async () => {
+    const { threads: t, sent } = await setup({
+      folderState: () => ({
+        name: "f",
+        path: "/f",
+        mode: "writable",
+        reason: null,
+        docs: ["other/old.md", "plan.md", "2026-10.md", "2026-09.md"],
+        folders: [],
+        files: [],
+        times: { "2026-10.md": [9, 0], "2026-09.md": [8, 0], "other/old.md": [99, 0] },
+        truncated: false,
+        cloud: null,
+        gitInCloud: false,
+        offloaded: [],
+        conflicts: [],
+      }),
+    });
+    await t.start("plan.md", DOC, risks, "How many?");
+    const prompt = sent.find((m) => m.type === "prompt");
+    expect(prompt?.type === "prompt" && prompt.text).toContain(
+      "## Other notes in this folder\n\n- 2026-10.md\n- 2026-09.md\n- other/old.md",
+    );
+  });
+
+  it("asks /deeper from the map: shown as asked, answered as parts to keep (31.5)", async () => {
+    const { threads: t, sent } = await setup();
+    const r = await t.start(
+      "plan.md",
+      DOC,
+      risks,
+      "Which risk bites first?",
+      undefined,
+      [],
+      undefined,
+      undefined,
+      [],
+      undefined,
+      true,
+    );
+    if (r.kind !== "started") throw new Error(r.reason);
+    const prompt = sent.find((m) => m.type === "prompt");
+    expect(prompt?.type === "prompt" && prompt.text).toContain(
+      "anur_offer_options with no heading",
+    );
+    expect(r.thread.title).toBe("Which risk bites first?");
+    const first = r.thread.items.find((i) => i.kind === "message");
+    expect(first?.kind === "message" && first.text).toBe("Which risk bites first?");
+  });
+
+  it("plans from the map: tasks offered as options, none run, the chat marked as a plan (31.7)", async () => {
+    const { threads: t, sent } = await setup();
+    const r = await t.start(
+      "plan.md",
+      DOC,
+      risks,
+      "/plan",
+      undefined,
+      [],
+      undefined,
+      undefined,
+      [],
+      undefined,
+      false,
+      true,
+    );
+    if (r.kind !== "started") throw new Error(r.reason);
+    const prompt = sent.find((m) => m.type === "prompt");
+    const text = prompt?.type === "prompt" ? prompt.text : "";
+    expect(text).toContain("anur_offer_options with no heading");
+    expect(text).toContain("Don't do any of them");
+    expect(r.thread.title).toBe("/plan");
+    expect(r.thread.plans).toBe(true);
   });
 
   it("follows its doc's new name between turns, never mid-turn", async () => {
@@ -303,6 +380,109 @@ describe("Threads", () => {
         "## Risks\n\nThe host is untested.\n\n",
         "## Risks\n\nThe host has no tests yet.\n\n",
       ],
+    ]);
+  });
+
+  it("shows each saved edit to its own doc while the turn runs; a read of it doesn't", async () => {
+    const { support, threads: t, sent, tell, reply } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Tighten the risk.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const step = (toolUse: string, name: string) =>
+      tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse,
+        title: name,
+        kind: "edit",
+        status: "completed",
+        input: { file_path: copy },
+        name,
+      });
+    await writeFile(copy, DOC.replace("The host is untested.", "The host has no tests yet."));
+    // Written to disk but only read back: nothing shows yet.
+    await step("u1", "Read");
+    expect(await t.listPreviews("plan.md", DOC)).toEqual([]);
+    await step("u2", "Write");
+    const [mid] = await t.listPreviews("plan.md", DOC);
+    expect(mid?.parts.map((p) => p.proposed)).toEqual([
+      "## Risks\n\nThe host has no tests yet.\n\n",
+    ]);
+    // A second edit in the same turn replaces it; the turn's end leaves it as is.
+    await writeFile(copy, DOC.replace("The host is untested.", "The host has no tests, no CI."));
+    await step("u3", "Edit");
+    await reply(r.thread.id, "Done.");
+    const previews = await t.listPreviews("plan.md", DOC);
+    expect(previews).toHaveLength(1);
+    expect(previews[0]?.parts.map((p) => p.proposed)).toEqual([
+      "## Risks\n\nThe host has no tests, no CI.\n\n",
+    ]);
+  });
+
+  it("shows a shell write to its own doc while the turn runs, as a Write's", async () => {
+    const { support, threads: t, sent, tell } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Tighten the risk.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const bash = (toolUse: string, command: string) =>
+      tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse,
+        title: command,
+        kind: "execute",
+        status: "completed",
+        input: { command },
+        name: "Bash",
+      });
+    // A command that changes nothing shows nothing.
+    await bash("u1", "ls");
+    expect(await t.listPreviews("plan.md", DOC)).toEqual([]);
+    await writeFile(copy, DOC.replace("The host is untested.", "The host has no tests yet."));
+    await bash("u2", `cat > "${copy}" <<'EOF'`);
+    const [mid] = await t.listPreviews("plan.md", DOC);
+    expect(mid?.parts.map((p) => p.proposed)).toEqual([
+      "## Risks\n\nThe host has no tests yet.\n\n",
+    ]);
+  });
+
+  it("keeps a second edit to lines its first edit wrote, once the first has landed on the page", async () => {
+    const { support, threads: t, sent, tell, reply } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Tighten the risk.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const step = (toolUse: string) =>
+      tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse,
+        title: "Edit",
+        kind: "edit",
+        status: "completed",
+        input: { file_path: copy },
+        name: "Edit",
+      });
+    const first = DOC.replace("The host is untested.", "The host has no tests yet.");
+    await writeFile(copy, first);
+    await step("u1");
+    // The page uses the edit as it lands, and says the doc's text now.
+    await t.list("plan.md", first);
+    const second = first.replace("no tests yet.", "no tests yet.\n\nNor any CI.");
+    await writeFile(copy, second);
+    await step("u2");
+    await reply(r.thread.id, "Done.");
+    const previews = await t.listPreviews("plan.md", first);
+    expect(previews[0]?.parts.map((p) => p.proposed)).toEqual([
+      "## Risks\n\nThe host has no tests yet.\n\nNor any CI.\n\n",
     ]);
   });
 
@@ -522,6 +702,8 @@ describe("Threads", () => {
     const tool = (
       t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
     ).tool.bind(t);
+    // Marks are written at the end of their headings, in the file on disk.
+    await writeFile(path.join(folder, "plan.md"), DOC);
     const r = await t.start("plan.md", DOC, risks, "Red is me, green is Priyanka.");
     if (r.kind !== "started") throw new Error(r.reason);
     const now = (await tool(r.thread.id, "anur_set_mark", {
@@ -532,8 +714,9 @@ describe("Threads", () => {
     expect(changed).toEqual([["plan.md", true]]);
     const read = (await tool(r.thread.id, "anur_outline", {})) as { text?: string };
     expect(read.text).toMatch(/Risks \[[^\]]*owner: Priyanka/);
-    expect(await t.outlineOf("plan.md", DOC)).toContain("Risks [");
-    expect(await t.outlineOf("plan.md", DOC)).toMatch(/Risks \[[^\]]*owner: Priyanka/);
+    const onDisk = await readFile(path.join(folder, "plan.md"), "utf8");
+    expect(onDisk).toContain("## Risks @Priyanka\n");
+    expect(await t.outlineOf("plan.md", onDisk)).toMatch(/Risks \[[^\]]*owner: Priyanka/);
     // A doc the agent makes this turn is only in its working copy until the turn ends.
     const sprint = "# Sprint\n\n## Customers\n\nFive calls a day.\n";
     const copies = path.join(support, "agent", "copies", r.thread.id);
@@ -562,9 +745,15 @@ describe("Threads", () => {
 
   it("sets owners on boxes a thread's edit adds once the edit lands", async () => {
     const changed: [string, boolean | undefined][] = [];
-    const { support, threads: t } = await setup({
+    const {
+      folder,
+      support,
+      threads: t,
+    } = await setup({
       marksChanged: (rel, people) => changed.push([rel, people]),
     });
+    const file = path.join(folder, "plan.md");
+    await writeFile(file, DOC);
     const tool = (
       t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
     ).tool.bind(t);
@@ -582,11 +771,15 @@ describe("Threads", () => {
     expect(said.text).toContain('Marked "Plan > Risks" in plan.md.');
     expect(said.text).toContain('"Plan > Hiring" is a box your edit adds');
     expect(said.text).toContain('There\'s no section "Nowhere"');
-    expect(await t.outlineOf("plan.md", DOC)).not.toContain("Priyanka");
-    // The page uses the edit: its text now has the box.
-    await t.list("plan.md", withHiring);
+    expect(await readFile(file, "utf8")).not.toContain("Priyanka");
+    // The page uses the edit and saves it: its text now has the box.
+    const saved = `${await readFile(file, "utf8")}\n## Hiring\n\nOne designer.\n`;
+    await writeFile(file, saved);
+    await t.list("plan.md", saved);
     await eventually(async () => {
-      expect(await t.outlineOf("plan.md", withHiring)).toMatch(/Hiring \[[^\]]*owner: Priyanka/);
+      expect(await t.outlineOf("plan.md", await readFile(file, "utf8"))).toMatch(
+        /Hiring \[[^\]]*owner: Priyanka/,
+      );
     });
     expect(changed.at(-1)).toEqual(["plan.md", true]);
   });
@@ -595,15 +788,17 @@ describe("Threads", () => {
     const { folder, threads: t } = await setup();
     await notePerson(folder, "dev1", "Duy Tran", "itduyduc");
     await notePerson(folder, "dev2", "Harshit Khandelwal", "harshit-pi");
+    const file = path.join(folder, "plan.md");
+    await writeFile(file, DOC);
     await t.marksOf("plan.md", DOC, [
       { section: "Risks", owner: "Duy" },
       { section: "Budget", owner: "harshit" },
     ]);
     // As anur_outline prints a person, "Name (handle)".
-    await t.marksOf("plan.md", DOC, [
+    await t.marksOf("plan.md", await readFile(file, "utf8"), [
       { section: "Budget", owner: "Harshit Khandelwal (harshit-pi)" },
     ]);
-    const outline = await t.outlineOf("plan.md", DOC);
+    const outline = await t.outlineOf("plan.md", await readFile(file, "utf8"));
     expect(outline).toMatch(/Risks \[[^\]]*owner: Duy Tran \(itduyduc\)/);
     expect(outline).toMatch(/Budget \[[^\]]*owner: Harshit Khandelwal \(harshit-pi\)/);
     expect((await peopleIn(folder)).map((p) => p.name)).toEqual(["Duy Tran", "Harshit Khandelwal"]);
@@ -668,6 +863,31 @@ describe("Threads", () => {
     expect(spares[1]?.type === "warm" && spares[1].spec.thread).not.toBe(r.thread.id);
   });
 
+  it("opens a session ahead as soon as a box to ask in is up, its copies folder made first", async () => {
+    const { support, threads: t, sent } = await setup();
+    t.warm();
+    let copiesThere = false;
+    await eventually(() => {
+      const warm = sent.find((m) => m.type === "warm");
+      if (warm?.type !== "warm") throw new Error("no spare session was opened");
+      copiesThere = existsSync(path.join(support, "agent", "copies", warm.spec.thread));
+      return Promise.resolve();
+    });
+    expect(copiesThere).toBe(true);
+  });
+
+  it("opens the spare on the agent the box shows, and keeps it there", async () => {
+    const { threads: t, sent } = await setup();
+    t.warm("kiro");
+    await eventually(() => {
+      const warm = sent.find((m) => m.type === "warm");
+      if (warm?.type !== "warm" || warm.spec.agent !== "kiro") throw new Error("no spare on Kiro");
+      return Promise.resolve();
+    });
+    await t.list("Plan.md", "# Plan\n");
+    expect(sent.filter((m) => m.type === "warm")).toHaveLength(1);
+  });
+
   it("says in the thread when its edit lands in another doc", async () => {
     const { folder, support, threads: t, reply } = await setup();
     const other = "# Pricing\n\n## Plans\n\nPaid: £4.\n";
@@ -690,6 +910,181 @@ describe("Threads", () => {
       sections: [["Pricing", "Plans"]],
     });
     expect(await readFile(path.join(folder, "pricing.md"), "utf8")).toBe(other);
+  });
+
+  it("sets an Execute's box by how its agent reports the run: waiting to send stays 🚧 (31.6, 31.16)", async () => {
+    const { folder, threads: t, reply } = await setup();
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const said = (await tool(r.thread.id, "anur_report_run", {
+      outcome: "needs_you",
+      note: "The invite is drafted.",
+      send: "the Gmail draft to Arjun",
+    })) as { text?: string };
+    expect(said.text).toContain("the Gmail draft to Arjun");
+    await reply(r.thread.id, "Drafted it.");
+    const heading = async () =>
+      /## Risks.*$/m.exec(await readFile(path.join(folder, "plan.md"), "utf8"))?.[0];
+    for (let n = 0; n < 50 && (await heading()) !== "## Risks 🚧"; n++)
+      await new Promise((res) => setTimeout(res, 100));
+    expect(await heading()).toBe("## Risks 🚧");
+    const view = (await t.list("plan.md", DOC)).find((x) => x.id === r.thread.id);
+    expect(view?.action).toMatchObject({
+      state: "needs",
+      outcome: { kind: "needs_you", send: "the Gmail draft to Arjun" },
+    });
+  });
+
+  it("names a new chat from its first message beside the reply, with a bare ask", async () => {
+    const { folder, threads: t, sent, tell } = await setup({ namesChats: true });
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "Is the host a real risk for launch?");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const asked = async () => {
+      for (let n = 0; n < 50; n++) {
+        const m = sent.find((x) => x.type === "prompt" && x.spec.thread.startsWith("ask-"));
+        if (m?.type === "prompt") return m;
+        await new Promise((res) => setTimeout(res, 20));
+      }
+      throw new Error("no name was asked for");
+    };
+    const ask = await asked();
+    expect(ask.text).toContain("Is the host a real risk for launch?");
+    expect(ask.spec.tools).toEqual([]);
+    expect(ask.spec.mcp).toBeNull();
+    // Not awaited: tell waits for background work, the naming among it, until the turn ends.
+    void tell(ask.spec.thread, {
+      type: "text",
+      thread: ask.spec.thread,
+      turn: ask.turn,
+      text: '"Host risk at launch."',
+    });
+    await tell(ask.spec.thread, {
+      type: "turn-end",
+      thread: ask.spec.thread,
+      turn: ask.turn,
+      stopReason: "end_turn",
+      usage: null,
+    });
+    for (let n = 0; n < 50; n++) {
+      const view = (await t.list("plan.md", DOC)).find((x) => x.id === r.thread.id);
+      if (view?.title === "Host risk at launch") return;
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    expect((await t.list("plan.md", DOC)).find((x) => x.id === r.thread.id)?.title).toBe(
+      "Host risk at launch",
+    );
+  });
+
+  // "Don't rename this chat" moved from the prompts into code (33.3).
+  it("keeps an Execute's and a /plan chat's names, as they read on the map", async () => {
+    const { folder, threads: t } = await setup();
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const run = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
+    const plan = await t.start(
+      "plan.md",
+      DOC,
+      risks,
+      "/plan",
+      undefined,
+      [],
+      undefined,
+      undefined,
+      [],
+      undefined,
+      false,
+      true,
+    );
+    const chat = await t.start("plan.md", DOC, risks, "What could go wrong?");
+    for (const r of [run, plan, chat]) if (r.kind !== "started") throw new Error(r.reason);
+    const named = async (r: typeof run) =>
+      r.kind === "started"
+        ? ((await tool(r.thread.id, "anur_name_thread", { title: "Launch risks" })) as {
+            text?: string;
+          })
+        : {};
+    expect((await named(run)).text).toMatch(/keeps its name/);
+    expect((await named(plan)).text).toMatch(/keeps its name/);
+    expect((await named(chat)).text).toBe('Named "Launch risks".');
+  });
+
+  it("hands a run's status to the window that has the doc open, never writing the file under it (31.6)", async () => {
+    const given: [string, string[], string | null][] = [];
+    const {
+      folder,
+      threads: t,
+      reply,
+    } = await setup({
+      statusToPage: (rel, section, status) => {
+        given.push([rel, section, status]);
+        return true;
+      },
+    });
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(r.thread.id, "anur_report_run", { outcome: "done", note: "Done." });
+    await reply(r.thread.id, "Done.");
+    for (let n = 0; n < 50 && given.length < 2; n++)
+      await new Promise((res) => setTimeout(res, 100));
+    expect(given).toEqual([
+      ["plan.md", ["Plan", "Risks"], "in_progress"],
+      ["plan.md", ["Plan", "Risks"], "done"],
+    ]);
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toBe(DOC);
+  });
+
+  it("puts a box's status back when its Execute is stopped", async () => {
+    const { folder, threads: t, sent, tell } = await setup();
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const file = () => readFile(path.join(folder, "plan.md"), "utf8");
+    for (let n = 0; n < 50 && !(await file()).includes("## Risks 🚧"); n++)
+      await new Promise((res) => setTimeout(res, 100));
+    expect(await file()).toContain("## Risks 🚧");
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    await tell(r.thread.id, {
+      type: "turn-end",
+      thread: r.thread.id,
+      turn: prompt.turn,
+      stopReason: "cancelled",
+      usage: null,
+    });
+    for (let n = 0; n < 50 && (await file()).includes("🚧"); n++)
+      await new Promise((res) => setTimeout(res, 100));
+    expect(await file()).toBe(DOC);
+  });
+
+  it("leaves a box as it was when its Execute had nothing to do (31.16)", async () => {
+    const { folder, threads: t, reply } = await setup();
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(r.thread.id, "anur_report_run", { outcome: "nothing", note: "Nothing to build." });
+    await reply(r.thread.id, "Nothing to do.");
+    // It went 🚧 as it started; with nothing done it goes back to no status at all.
+    for (
+      let n = 0;
+      n < 50 && (await readFile(path.join(folder, "plan.md"), "utf8")).includes("🚧");
+      n++
+    )
+      await new Promise((res) => setTimeout(res, 100));
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("## Risks\n");
   });
 
   it("marks a check's spelling slips as wording, and anything unmarked as a fact (17.3)", async () => {
@@ -745,7 +1140,7 @@ describe("Threads", () => {
     expect(d).toMatchObject({ claim: "No deploys for this launch.", scope: "doc" });
   });
 
-  it("adds no action a Build proposes, nor one already on the map (30.39)", async () => {
+  it("adds a proposed task faint, but none a Build proposes, nor one already on the map (30.39, 31.12)", async () => {
     const { threads: t } = await setup();
     const tool = (
       t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
@@ -768,10 +1163,16 @@ describe("Threads", () => {
       what: "Check the prices.",
     })) as { text?: string };
     expect(more.text).toMatch(/doesn't plan more work/);
-    const actions = (await t.list("plan.md", DOC)).flatMap((v) =>
-      v.items.flatMap((i) => (i.kind === "proposed-action" ? [i.title] : [])),
+    // A proposed piece of work is a faint task now, kept or dropped as /plan's are (31.12).
+    const tasks = (await t.list("plan.md", DOC)).flatMap((v) =>
+      v.items.flatMap((i) =>
+        i.kind === "options" ? i.options.filter((o) => o.task).map((o) => o.title) : [],
+      ),
     );
-    expect(actions).toEqual(["Draft the Roadmap page"]);
+    expect(tasks).toEqual(["Draft the Roadmap page"]);
+    expect(
+      (await t.list("plan.md", DOC)).some((v) => v.items.some((i) => i.kind === "proposed-action")),
+    ).toBe(false);
   });
 
   it("calls a build that ends on a choice done, not waiting on the person (30.33)", async () => {
@@ -828,6 +1229,132 @@ describe("Threads", () => {
       .find((x) => x.id === e.thread.id)
       ?.items.find((i) => i.kind === "options");
     expect(narrower?.kind === "options" && narrower.within).toBe(part.id);
+  });
+
+  describe("a new map shown as its chat writes it", () => {
+    const NEW = "---\nowner: [a]\n---\n\n# New map\n";
+    const modeIs = (current: string) => () =>
+      [
+        {
+          id: "mode",
+          name: "Mode",
+          current,
+          choices: [{ value: "default" }, { value: "auto" }, { value: "plan" }],
+        },
+      ] as never;
+    const run = async (mode: string, doc: string) => {
+      const drafts: (string | null)[] = [];
+      const {
+        support,
+        threads: t,
+        sent,
+        tell,
+      } = await setup({
+        knownOptions: modeIs(mode),
+        draftChanged: (_rel, _thread, text) => drafts.push(text),
+      });
+      const r = await t.start(
+        "map.md",
+        doc,
+        { index: 0, path: [doc.includes("# Plan") ? "Plan" : "New map"] },
+        "Map it.",
+      );
+      if (r.kind !== "started") throw new Error(r.reason);
+      const copy = path.join(support, "agent", "copies", r.thread.id, "map.md");
+      const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+      if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+      const draft = (text: string) =>
+        tell(r.thread.id, {
+          type: "draft",
+          thread: r.thread.id,
+          turn: prompt.turn,
+          toolUse: "w1",
+          path: copy,
+          text,
+          adds: false,
+        });
+      await draft(`${NEW}\n## Goal\n`);
+      // Sent a few times a second at most: this one waits for the next.
+      await draft(`${NEW}\n## Goal\n\nTwo hundred users.\n`);
+      await new Promise((ok) => setTimeout(ok, 550));
+      await draft(`${NEW}\n## Goal\n\nTwo hundred users.\n\n## Risks\n`);
+      await tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse: "w1",
+        title: "Write",
+        kind: "edit",
+        status: "failed",
+        input: { file_path: copy },
+        name: "Write",
+      });
+      return drafts;
+    };
+
+    it("sends the text so far in Auto, and ends it when the Write does, even a failed one", async () => {
+      expect(await run("auto", NEW)).toEqual([
+        `${NEW}\n## Goal\n`,
+        `${NEW}\n## Goal\n\nTwo hundred users.\n\n## Risks\n`,
+        null,
+      ]);
+    });
+
+    it("lands the finished map, though the page said the draft's text while it showed", async () => {
+      const {
+        support,
+        threads: t,
+        sent,
+        tell,
+      } = await setup({
+        knownOptions: modeIs("auto"),
+        draftChanged: () => undefined,
+      });
+      const r = await t.start("map.md", NEW, { index: 0, path: ["New map"] }, "Map it.");
+      if (r.kind !== "started") throw new Error(r.reason);
+      const copy = path.join(support, "agent", "copies", r.thread.id, "map.md");
+      const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+      if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+      const full = `${NEW}\n## Goal\n\nTwo hundred users.\n\n## Risks\n\nToo few.\n`;
+      const shown = `${NEW}\n## Goal\n\nTwo hundred users.\n`;
+      await tell(r.thread.id, {
+        type: "draft",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse: "w1",
+        path: copy,
+        text: shown,
+        adds: false,
+      });
+      // The page, showing the draft, lists the chats with that text.
+      await t.list("map.md", shown);
+      await writeFile(copy, full);
+      await tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse: "w1",
+        title: "Write",
+        kind: "edit",
+        status: "completed",
+        input: { file_path: copy },
+        name: "Write",
+      });
+      const [preview] = await t.listPreviews("map.md", NEW);
+      expect(preview?.parts.map((p) => p.proposed).join("")).toContain("## Risks\n\nToo few.");
+      expect(preview?.parts.map((p) => p.proposed).join("")).toContain("Two hundred users.");
+    });
+
+    it("sends nothing where edits wait to be used, or for a doc with text of its own", async () => {
+      expect(await run("default", NEW)).toEqual([]);
+      expect(await run("auto", DOC)).toEqual([]);
+    });
+  });
+
+  it("knows a new map: properties and headings only", () => {
+    expect(isNewMap("---\nowner: [a]\n---\n\n# New map\n")).toBe(true);
+    expect(isNewMap("# Launch\n\n## Goal\n\n## Risks\n")).toBe(true);
+    expect(isNewMap(DOC)).toBe(false);
   });
 
   it("lands an explored option's edits in Auto, as a plain thread's, as Claude Code would", async () => {
@@ -888,6 +1415,62 @@ describe("Threads", () => {
     await writeFile(copyB, now.replace("Ship in March.", "Ship in April."));
     await reply(b.thread.id, "Done.");
     expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("Ship in April.");
+  });
+
+  it("shows options as they're written, and the landed call keeps a pick made early", async () => {
+    const { threads: t, sent, tell } = await setup();
+    const a = await t.start("plan.md", DOC, risks, "How do we host it?");
+    if (a.kind !== "started") throw new Error(a.reason);
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const fly = { title: "Fly", text: "Run it on Fly." };
+    const render = { title: "Render", text: "Run it on Render." };
+    const draft = (toolUse: string, options: unknown[]) =>
+      tell(a.thread.id, {
+        type: "draft-call",
+        thread: a.thread.id,
+        turn: prompt.turn,
+        toolUse,
+        tool: "anur_offer_options",
+        args: { heading: "Host", options },
+      });
+    const sets = async () =>
+      (await t.list("plan.md", DOC))
+        .find((x) => x.id === a.thread.id)
+        ?.items.flatMap((i) => (i.kind === "options" ? [i] : [])) ?? [];
+    await draft("o1", [fly]);
+    const [early] = await sets();
+    expect(early?.options.map((o) => o.title)).toEqual(["Fly"]);
+    expect(early?.heading).toBe("Host");
+    expect(early?.drafting).toBe(true);
+    const flyId = early?.options[0]?.id ?? "";
+    await t.useOption("plan.md", DOC, a.thread.id, flyId, "subsection");
+    await draft("o1", [fly, render]);
+    expect((await sets())[0]?.options.map((o) => o.id)[0]).toBe(flyId);
+    await tool(a.thread.id, "anur_offer_options", { heading: "Host", options: [fly, render] });
+    const landed = await sets();
+    expect(landed).toHaveLength(1);
+    expect(landed[0]?.options.map((o) => o.title)).toEqual(["Fly", "Render"]);
+    expect(landed[0]?.added).toEqual([flyId]);
+    expect(landed[0]?.drafting).toBeUndefined();
+    // A call that fails after it was shown: its cards go.
+    await draft("o2", [{ title: "Own box", text: "Run it ourselves." }]);
+    expect(await sets()).toHaveLength(2);
+    await tell(a.thread.id, {
+      type: "tool",
+      thread: a.thread.id,
+      turn: prompt.turn,
+      toolUse: "o2",
+      title: "Offer options",
+      kind: "other",
+      status: "failed",
+      input: {},
+      name: "mcp__anur__anur_offer_options",
+    });
+    expect(await sets()).toHaveLength(1);
   });
 
   it("offers options so the person keeps any number of them, the agent never choosing one", async () => {
@@ -951,8 +1534,33 @@ describe("Threads", () => {
     if (!failure) throw new Error("no options");
     expect(await t.skipOption("plan.md", DOC, a.thread.id, failure.id, true)).toBe(true);
     expect((await offer())?.skipped).toEqual([failure.id]);
+    // Who dropped it and when, this person shown as null (31.2).
+    expect((await offer())?.decided?.[failure.id]).toMatchObject({ by: null });
     await t.skipOption("plan.md", DOC, a.thread.id, failure.id, false);
     expect((await offer())?.skipped).toEqual([]);
+    expect((await offer())?.decided?.[failure.id]).toBeUndefined();
+  });
+
+  // A finding cost the agent a turn of its own before it answered (found 2026-12-05).
+  it("keeps the findings a reply ends with as findings, out of the reply's text", async () => {
+    const { threads: t, reply } = await setup();
+    const a = await t.start("plan.md", DOC, risks, "What does the host cost?");
+    if (a.kind !== "started") throw new Error(a.reason);
+    await reply(
+      a.thread.id,
+      "It costs £40 a month, in Frankfurt.\n\nFinding: The host costs £40 a month. (source: invoice.pdf)\nFinding: The host is in Frankfurt.",
+    );
+    const view = (await t.list("plan.md", DOC)).find((x) => x.id === a.thread.id);
+    const items = view?.items ?? [];
+    expect(
+      items.flatMap((i) => (i.kind === "finding" ? [[i.claim, i.source, i.status]] : [])),
+    ).toEqual([
+      ["The host costs £40 a month.", "invoice.pdf", "proposed"],
+      ["The host is in Frankfurt.", null, "proposed"],
+    ]);
+    expect(items.findLast((i) => i.kind === "message")).toMatchObject({
+      text: "It costs £40 a month, in Frankfurt.",
+    });
   });
 
   it("carries a kept finding to new threads on the section, and never an unkept one", async () => {
@@ -1290,6 +1898,42 @@ describe("Threads", () => {
     );
   });
 
+  it("replaces the person's own decision when they change it, rather than disputing it", async () => {
+    const { threads: t, sent, reply } = await setup();
+    const tool = (
+      t as unknown as {
+        tool: (th: string, n: string, args: unknown) => Promise<{ error?: string; text?: string }>;
+      }
+    ).tool.bind(t);
+    const a = await t.start("plan.md", DOC, risks, "Three retries, not infinite.");
+    if (a.kind !== "started") throw new Error(a.reason);
+    await tool(a.thread.id, "anur_note_decision", {
+      quote: "Three retries, not infinite.",
+      decision: "Three retries, not infinite.",
+      confidence: 0.9,
+    });
+    await reply(a.thread.id, "Noted.");
+    const b = await t.start("plan.md", DOC, risks, "We now retry 5 times, not 3.");
+    if (b.kind !== "started") throw new Error(b.reason);
+    const noted = await tool(b.thread.id, "anur_note_decision", {
+      quote: "We now retry 5 times, not 3.",
+      decision: "Five retries.",
+      against: "Three retries, not infinite.",
+      confidence: 0.9,
+    });
+    expect(noted.text).toContain("in place of the decision you named");
+    await reply(b.thread.id, "Five it is.");
+    const listed = await t.listFindings("plan.md", DOC, risks.index, risks.path);
+    expect(listed.map((f) => [f.claim, f.disputed ?? null])).toEqual([["Five retries.", null]]);
+    const c = await t.start("plan.md", DOC, risks, "Plan the retries.");
+    if (c.kind !== "started") throw new Error(c.reason);
+    const asked = sent.filter((m) => m.type === "prompt").at(-1);
+    const text = asked?.type === "prompt" ? asked.text : "";
+    expect(text).toContain("Five retries.");
+    expect(text).not.toContain("Three retries, not infinite.");
+    expect(text).not.toContain("neither holds");
+  });
+
   it("marks a pair only while both are kept", () => {
     const f = (id: string, against: string | null) => ({
       id,
@@ -1461,6 +2105,51 @@ describe("Threads", () => {
     expect(shown.thread.changeSet?.map((c) => c.doc)).not.toContain("pricing.md");
   });
 
+  it("keeps a new note its shell writes as made, with Undo and a link; leaves one it didn't name", async () => {
+    const { folder, support, threads: t, sent, tell, reply } = await setup();
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "A brief per risk, linked from here.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const command = `cat > "Risk brief.md" <<'EOF'\n# Risk brief\nEOF`;
+    await tell(r.thread.id, {
+      type: "tool",
+      thread: r.thread.id,
+      turn: prompt.turn,
+      toolUse: "u1",
+      title: command,
+      kind: "execute",
+      status: "completed",
+      input: { command },
+      name: "Bash",
+    });
+    await writeFile(path.join(folder, "Risk brief.md"), "# Risk brief\n");
+    // The person's own new note meanwhile, named by no call of the chat's.
+    await writeFile(path.join(folder, "Groceries.md"), "# Groceries\n");
+    const made = async () =>
+      (await t.list("plan.md", DOC))
+        .find((x) => x.id === r.thread.id)
+        ?.items.flatMap((i) => (i.kind === "created" ? [i] : [])) ?? [];
+    await eventually(async () => {
+      expect((await made()).map((i) => i.doc)).toEqual(["Risk brief.md"]);
+    });
+    await reply(r.thread.id, "Wrote the brief.");
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const linked = [
+      await readFile(path.join(folder, "plan.md"), "utf8"),
+      await readFile(copy, "utf8"),
+      ...(await t.listPreviews("plan.md", DOC)).flatMap((p) => p.parts.map((x) => x.proposed)),
+    ].join("\n");
+    expect(linked).toContain("[[Risk brief]]");
+    expect(linked).not.toContain("[[Groceries]]");
+    const [brief] = await made();
+    if (!brief) throw new Error("no created note");
+    expect((await t.undoCreated(r.thread.id, brief.id)).kind).toBe("undone");
+    expect(await readdir(folder)).not.toContain("Risk brief.md");
+    expect(await readdir(folder)).toContain("Groceries.md");
+  }, 15_000);
+
   it("keeps a doc the agent makes, revises it in place, and takes it back on Undo", async () => {
     const { folder, support, threads: t, reply, sent } = await setup();
     const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
@@ -1470,7 +2159,8 @@ describe("Threads", () => {
     // The person sees what they did; the agent gets Anur's whole instruction.
     expect(r.thread.items[0]).toMatchObject({ kind: "message", text: "Execute" });
     const asked = sent.find((m) => m.type === "prompt");
-    expect(asked?.type === "prompt" && asked.text).toContain("never send it yourself");
+    // It sends when the box says to, as Claude Code would; the mode picked decides what asks first.
+    expect(asked?.type === "prompt" && asked.text).toContain("as Claude Code would when asked");
     const copies = path.join(support, "agent", "copies", r.thread.id);
     await writeFile(path.join(copies, "FAQ.md"), "# FAQ\n");
     await reply(r.thread.id, "Made FAQ.md.");
@@ -1741,6 +2431,44 @@ describe("inputs a person adds, and Branch (group 10)", () => {
     const sentText = prompt?.type === "prompt" ? prompt.text : "";
     expect(sentText).toContain("The person attached these to this message");
     expect(sentText).toMatch(/### attachments\/brief\.txt\n```\nHERON\n```/);
+  });
+
+  it("keeps an attached past chat on this device: nothing in the folder, its text still sent", async () => {
+    const chats = await mkdtemp(path.join(tmpdir(), "anur-chats-"));
+    const t = await setup({ localChats: chats });
+    await writeFile(path.join(t.folder, "Plan.md"), DOC);
+    await writeFile(
+      path.join(chats, "Gripper research.md"),
+      "# Gripper research\n\n**You:** HERON",
+    );
+    const s = await t.threads.start(
+      "Plan.md",
+      DOC,
+      risks,
+      "Map this.",
+      undefined,
+      [],
+      undefined,
+      undefined,
+      [path.join(chats, "Gripper research.md")],
+    );
+    if (s.kind !== "started") throw new Error(s.reason);
+    expect(await readdir(t.folder)).not.toContain("attachments");
+    const inputs = await t.threads.listInputs("Plan.md", DOC, risks.index, risks.path);
+    expect(inputs.map((c) => [c.source, c.label, c.local])).toEqual([
+      ["attachment", "Gripper research", true],
+    ]);
+    const prompt = t.sent.filter((m) => m.type === "prompt").at(-1);
+    const sentText = prompt?.type === "prompt" ? prompt.text : "";
+    expect(sentText).toMatch(
+      /### Chat: Gripper research\n```\n# Gripper research\n\n\*\*You:\*\* HERON\n```/,
+    );
+    // Nothing of it in .anur/, which is shared: only the pointer and its hash.
+    const anurFiles = await readdir(path.join(t.folder, ".anur"), { recursive: true });
+    for (const f of anurFiles) {
+      const full = path.join(t.folder, ".anur", f);
+      if ((await stat(full)).isFile()) expect(await readFile(full, "utf8")).not.toContain("HERON");
+    }
   });
 });
 
@@ -2206,7 +2934,11 @@ describe("a thread on the whole folder, and every thread newest first", () => {
       path: FOLDER_DOC,
       where: { kind: "folder" },
       last: "Two docs.",
+      // For its row: nobody else started it, and it has the question and the reply.
+      by: null,
+      messages: 2,
     });
+    expect(recent[0]?.agent).toBe(recent[1]?.agent);
     expect(recent[1]).toMatchObject({
       path: "plan.md",
       title: "Risky?",
@@ -2259,8 +2991,9 @@ describe("landingNote (30.38)", () => {
 describe("marks an agent sets from the person's terminal", () => {
   const text = "# Plan\n\n## Risks\n\nx\n\n## Pricing\n\ny\n";
 
-  it("sets many sections' status, owner and priority together, and the outline lists them", async () => {
-    const { threads: t } = await setup();
+  it("sets many sections' status, owner and priority together, at the end of their headings", async () => {
+    const { threads: t, folder } = await setup();
+    await writeFile(path.join(folder, "plan.md"), text);
     const at = await t.marksOf("plan.md", text, [
       { section: "Risks", status: "in_progress", owner: "Sam", priority: "high" },
       { section: "Plan > Pricing", owner: "sam", priority: "one-thing" },
@@ -2269,17 +3002,24 @@ describe("marks an agent sets from the person's terminal", () => {
       { section: "Plan", status: "done" },
     ]);
     expect(at).toEqual([["Plan", "Risks"], ["Plan", "Pricing"], null, null]);
-    const outline = await t.outlineOf("plan.md", text);
-    expect(outline).toContain("in_progress, owner: Sam, priority: high]");
+    const now = await readFile(path.join(folder, "plan.md"), "utf8");
     // Sam, added by the first row, is the same person in the second.
+    expect(now).toBe("# Plan\n\n## Risks 🚧 @Sam ⏫\n\nx\n\n## Pricing @Sam 🔺\n\ny\n");
+    const outline = await t.outlineOf("plan.md", now);
+    expect(outline).toContain("- Risks [");
+    expect(outline).toContain("in_progress, owner: Sam, priority: high]");
     expect(outline).toContain("owner: Sam, priority: one-thing]");
   });
 
   it("leaves a mark that's left out, and clears one given as null", async () => {
-    const { threads: t } = await setup();
+    const { threads: t, folder } = await setup();
+    const file = path.join(folder, "plan.md");
+    await writeFile(file, text);
     await t.marksOf("plan.md", text, [{ section: "Risks", status: "done", priority: "low" }]);
-    await t.marksOf("plan.md", text, [{ section: "Risks", priority: null }]);
-    const outline = await t.outlineOf("plan.md", text);
+    await t.marksOf("plan.md", await readFile(file, "utf8"), [
+      { section: "Risks", priority: null },
+    ]);
+    const outline = await t.outlineOf("plan.md", await readFile(file, "utf8"));
     expect(outline).toContain(", done]");
     expect(outline).not.toContain("priority");
   });

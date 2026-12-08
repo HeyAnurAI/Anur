@@ -57,6 +57,11 @@ export async function markSpace(
   return takeOver(root);
 }
 
+/** `dir` stops being a space on this Mac: only its marker goes; its `.anur/` stays as it is. */
+export async function unmarkSpace(dir: string): Promise<void> {
+  await rm(marker(dir), { force: true });
+}
+
 /** The spaces inside `root` stop being spaces; a walk of the folder, so it's never waited on when opening. */
 export async function takeOver(root: string): Promise<string[]> {
   const taken: string[] = [];

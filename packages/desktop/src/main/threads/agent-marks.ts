@@ -1,23 +1,30 @@
 import {
+  DueDate,
+  SECTION_COLORS,
   SECTION_PRIORITIES,
   SECTION_STATUSES,
+  type SectionColor,
   type SectionPriority,
   type SectionStatus,
 } from "@anur/core";
 
 /**
- * Sections' marks from an agent (status, owner, priority), read the same way
+ * Sections' marks from an agent (status, owner, priority, due date, color), read the same way
  * for a thread's agent and the person's own terminal.
  */
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
-/** One section's marks from an agent, as the map's Style tab sets them: one left out stays, null clears it. */
+/** One section's marks from an agent, as Style sets them on the map: one left out stays, null clears it. */
 export type AgentMark = {
   section: string;
   status?: SectionStatus | null;
   owner?: string | null;
   priority?: SectionPriority | null;
+  /** When it's due, `YYYY-MM-DD` (35.4). */
+  due?: string | null;
+  /** Its color on the map (36.3). */
+  color?: SectionColor | null;
 };
 
 /**
@@ -31,7 +38,10 @@ export function marksFrom(args: Record<string, unknown>): AgentMark[] | { error:
       ? [args]
       : [];
   if (rows.length === 0)
-    return { error: "Give the marks: one row a section, with its status, owner or priority." };
+    return {
+      error:
+        "Give the marks: one row a section, with its status, owner, priority, due date or color.",
+    };
   const out: AgentMark[] = [];
   for (const row of rows) {
     const r = (row ?? {}) as Record<string, unknown>;
@@ -49,13 +59,35 @@ export function marksFrom(args: Record<string, unknown>): AgentMark[] | { error:
         : SECTION_PRIORITIES.find((x) => x === r.priority);
     if (r.priority !== undefined && priority === undefined)
       return { error: `Priority is one of none, ${SECTION_PRIORITIES.join(", ")}.` };
-    if (status === undefined && r.owner === undefined && priority === undefined)
-      return { error: `Say a status, an owner or a priority for "${section}".` };
+    const due =
+      r.due === null || r.due === "none" || r.due === ""
+        ? null
+        : DueDate.safeParse(r.due).success
+          ? (r.due as string)
+          : undefined;
+    if (r.due !== undefined && due === undefined)
+      return { error: `A due date is written YYYY-MM-DD, such as 2027-04-14, or none.` };
+    const color =
+      r.color === null || r.color === "none" ? null : SECTION_COLORS.find((x) => x === r.color);
+    if (r.color !== undefined && color === undefined)
+      return { error: `Color is one of none, ${SECTION_COLORS.join(", ")}.` };
+    if (
+      status === undefined &&
+      r.owner === undefined &&
+      priority === undefined &&
+      due === undefined &&
+      color === undefined
+    )
+      return {
+        error: `Say a status, an owner, a priority, a due date or a color for "${section}".`,
+      };
     out.push({
       section,
       ...(status !== undefined ? { status } : {}),
       ...(r.owner !== undefined ? { owner: str(r.owner) } : {}),
       ...(priority !== undefined ? { priority } : {}),
+      ...(due !== undefined ? { due } : {}),
+      ...(color !== undefined ? { color } : {}),
     });
   }
   return out;

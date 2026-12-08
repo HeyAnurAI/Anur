@@ -201,6 +201,8 @@ async function dragTo(
   r: Rect,
   dx: number,
   top: number,
+  /** Run while still held, before the let-go. */
+  held?: () => Promise<void>,
 ): Promise<{ x: number; y: number; w: number } | null> {
   const from = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
   await s.win.mouse.move(from.x, from.y);
@@ -217,6 +219,7 @@ async function dragTo(
     const b = e?.getBoundingClientRect();
     return b ? { x: b.x, y: b.y + b.height / 2, w: b.width } : null;
   });
+  await held?.();
   await s.win.mouse.up();
   await s.win.waitForTimeout(1500);
   return line;
@@ -449,7 +452,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       await pageSame(s, check, "page-same", start);
       const docsBefore = await s.docs();
-      await s.press("Launch steps", "Execute");
+      await s.command("Launch steps", "/execute");
       const waiting = await s.win.evaluate(() =>
         [...document.querySelectorAll(".map-action-waits")].map((e) => e.textContent),
       );
@@ -557,8 +560,7 @@ export const MAP_SCENARIOS: Scenario[] = [
     folder: FOLDER,
     async run(s, check) {
       const start = await s.file();
-      await s.select("Risks");
-      await s.click("aside.right-sidebar .think-actions button", "Fact-check");
+      await s.command("Risks", "/check");
       await s.idle();
       await s.shot("checked");
       const claims = (await s.lines("docs"))
@@ -662,8 +664,10 @@ export const MAP_SCENARIOS: Scenario[] = [
         "Can you organize this? Give each part we'll need to dig into its own map, in a folder, so we can go into each one in detail from here.",
       );
       // Planned as actions instead of done: run them, as a person would.
-      if ((await allDocs(s)).length === before.length && (await s.press("Launch Plan", "Execute")))
+      if ((await allDocs(s)).length === before.length) {
+        await s.command("Launch Plan", "/execute");
         await s.idle();
+      }
       await s.shot("organized");
       const docs = await allDocs(s);
       const made = docs.filter((d) => !before.includes(d));
@@ -747,6 +751,62 @@ export const MAP_SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "map-drag-scroll",
+    about:
+      "A box held in a drag stays under the pointer while the map scrolls under it, and lands where it's let go",
+    folder: { open: "Roadmap.md", files: { "Roadmap.md": ROADMAP } },
+    async run(s, check) {
+      const start = await s.file();
+      const last = h2s(start).at(-1) ?? "";
+      // The map can still be settling after it opens: wait until the box holds still.
+      let r: Rect | undefined;
+      for (let i = 0; i < 20; i++) {
+        const was = r;
+        await s.win.waitForTimeout(300);
+        r = (await sectionRects(s)).find((x) => x.name === last);
+        if (r && was && Math.abs(r.x - was.x) < 1 && Math.abs(r.y - was.y) < 1) break;
+      }
+      check("found", !!r, "The last section is on the map", last);
+      if (!r) return;
+      // Out into clear space, then the map scrolls the same way, so the box goes further out.
+      const out = r.x < r.tx ? -300 : 300;
+      const pointer = { x: r.x + r.w / 2 + out, y: r.y + r.h / 2 };
+      const middle = () =>
+        s.win.evaluate((name) => {
+          const b = [...document.querySelectorAll<HTMLElement>(".map-box")].find(
+            (e) => e.querySelector(".map-box-name")?.textContent.trim() === name,
+          );
+          const q = b?.getBoundingClientRect();
+          return q ? { x: q.x + q.width / 2, y: q.y + q.height / 2 } : null;
+        }, last);
+      let held: { x: number; y: number } | null = null;
+      await dragTo(s, r, out, r.y, async () => {
+        await s.win.mouse.wheel(out > 0 ? 150 : -150, 0);
+        await s.win.waitForTimeout(400);
+        held = await middle();
+      });
+      const off = (p: { x: number; y: number } | null) =>
+        p ? Math.round(Math.hypot(p.x - pointer.x, p.y - pointer.y)) : null;
+      const heldOff = off(held);
+      check(
+        "under-pointer",
+        heldOff !== null && heldOff < 4,
+        "While the map scrolls, the held box stays under the pointer",
+        { heldOff, held, pointer },
+      );
+      await s.win.mouse.move(5, 5);
+      await s.win.waitForTimeout(800);
+      const dropOff = off(await middle());
+      check(
+        "lands-there",
+        dropOff !== null && dropOff < 4,
+        "Let go, it stays where the pointer left it",
+        dropOff,
+      );
+      check("page-same", (await s.file()) === start, "The page is unchanged");
+    },
+  },
+  {
     name: "map-reorder",
     about:
       "A section dragged past its siblings on the map moves there in the page, keeps its place and ID, and undoes",
@@ -788,7 +848,20 @@ export const MAP_SCENARIOS: Scenario[] = [
       // Far to the side, past its siblings: a free move, so the page stays and the box with it.
       const lowFree = (await now(low.name)) ?? low;
       const out = lowFree.x < lowFree.tx ? -300 : 300;
-      await dragTo(s, lowFree, out, lowFree.y - lowFree.h * 3);
+      // Held there: lines among the boxes it carries, never one back to the box it was under.
+      let lifted = { boxes: 0, lines: 0 };
+      await dragTo(s, lowFree, out, lowFree.y - lowFree.h * 3, async () => {
+        lifted = await s.win.evaluate(() => ({
+          boxes: document.querySelectorAll(".map-box.dragging").length,
+          lines: document.querySelectorAll(".map-edges.lifted .map-edge:not(.joining)").length,
+        }));
+      });
+      check(
+        "no-old-line",
+        lifted.boxes > 0 && lifted.lines === lifted.boxes - 1,
+        "…drawn without its line back to the box it was under",
+        lifted,
+      );
       await s.win.mouse.move(5, 5);
       await s.win.waitForTimeout(800);
       const freeAt = await now(low.name);
@@ -1702,7 +1775,7 @@ export const MAP_SCENARIOS: Scenario[] = [
   {
     name: "map-first-words",
     about:
-      "The map's actions read Execute and Fact-check, on the box and in Think; Think asks about the box by name",
+      "No Execute or Fact-check button on the box or in Think, as they're typed now (31.12); Think asks about the box by name",
     folder: {
       open: "Launch.md",
       files: { "Launch.md": "# Launch Plan\n\n## Growth\n\nMore signups.\n\n## Pricing\n" },
@@ -1717,37 +1790,43 @@ export const MAP_SCENARIOS: Scenario[] = [
           b.textContent.trim(),
           b.title,
         ]),
-        think: [...document.querySelectorAll<HTMLElement>(".think-actions button")].map((b) => [
-          b.textContent.trim(),
-          b.title,
-        ]),
+        think: [...document.querySelectorAll<HTMLElement>("aside.right-sidebar .think-foot button")]
+          .filter((b) => /^(Execute|Fact-check)$/.test(b.textContent.trim()))
+          .map((b) => [b.textContent.trim(), b.title]),
         ask:
           document.querySelector<HTMLTextAreaElement>("aside.right-sidebar textarea")
             ?.placeholder ?? "",
         hints: document.querySelector(".map-keys")?.textContent ?? "",
         empty: document.querySelector(".map-hint")?.textContent ?? "",
       }));
-      const names = (l: string[][]) => l.map((x) => x[0]);
       check(
-        "pill",
-        seen.pill.length >= 2 &&
-          names(seen.pill).every((n, i) => n === (i % 2 === 0 ? "Execute" : "Fact-check")),
-        "The box's pill reads Execute and Fact-check",
-        seen.pill,
-      );
-      check(
-        "pill-tips",
-        seen.pill.every((x) => (x[1] ?? "").length > 10),
-        "…each with a tooltip",
-        seen.pill,
-      );
-      check(
-        "think",
-        JSON.stringify(names(seen.think)) === '["Execute","Fact-check"]',
-        "Think offers Execute and Fact-check too",
-        seen.think,
+        "no-buttons",
+        seen.pill.length === 0 && seen.think.length === 0,
+        "Neither the box nor Think has Execute or Fact-check",
+        seen,
       );
       check("ask", seen.ask === "Ask about Growth…", "Think asks about the box by name", seen.ask);
+      // `/` on a picked box lists its commands; Escape leaves the box and its name as they were.
+      const before = await s.file();
+      await s.select("Growth");
+      await s.keys("/");
+      const listed = await s.win.evaluate(() =>
+        [...document.querySelectorAll(".map-box .map-run-offer-item > span:first-child")].map((e) =>
+          e.textContent.trim(),
+        ),
+      );
+      check(
+        "slash-lists",
+        JSON.stringify(listed) === '["Go deeper","Fact-check","Execute"]',
+        "/ on a box lists Go deeper, Fact-check and Execute",
+        listed,
+      );
+      await s.keys("Escape");
+      check(
+        "slash-escape",
+        (await s.file()) === before && (await s.win.locator(".map-rename").count()) === 0,
+        "Escape closes it, renaming nothing",
+      );
       check(
         "hints",
         /add under/.test(seen.hints) &&
@@ -1990,7 +2069,9 @@ export const MAP_SCENARIOS: Scenario[] = [
       await pick("Pricing");
       const stayed = await open();
       const back = await s.win.evaluate(
-        () => document.querySelector("aside.right-sidebar .think-back")?.textContent ?? "",
+        () =>
+          document.querySelector("aside.right-sidebar .think-back")?.getAttribute("aria-label") ??
+          "",
       );
       check("stays", stayed === titled, "Clicking another box keeps the thread open", stayed);
       check("names-box", back.includes("Pricing"), "The back arrow names the box you're on", back);
@@ -2521,7 +2602,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       const seen = (sel: string) =>
         s.win.evaluate((q) => document.querySelector(q)?.checkVisibility() ?? false, sel);
       const linkedFrom = async () => {
-        await s.click(".think-linked-from > summary", /links? here/);
+        await s.click(".think-about-line button", /links? here/);
         await s.click(".think-linked-from .think-link", /./);
         await s.win.waitForTimeout(2000);
         await off();
@@ -2542,10 +2623,10 @@ export const MAP_SCENARIOS: Scenario[] = [
       await s.shot("map-words");
       check(
         "map-words",
-        /1 map links here/.test(onMap.said) &&
-          /Changes to this box/.test(onMap.said) &&
-          !/page links here|this section/.test(onMap.said),
-        "On the map: 1 map links here, Changes to this box",
+        /1 link here/.test(onMap.said) &&
+          /History/.test(onMap.said) &&
+          !/this section/.test(onMap.said),
+        "On the map: the grey line names 1 link here and History, and nothing says section",
         onMap.said,
       );
       const toMap = await linkedFrom();
@@ -2564,10 +2645,10 @@ export const MAP_SCENARIOS: Scenario[] = [
       await s.shot("page-words");
       check(
         "page-words",
-        /1 page links here/.test(onPage.said) &&
-          /Changes to this section/.test(onPage.said) &&
-          !/map links here|this box/.test(onPage.said),
-        "On the page: 1 page links here, Changes to this section",
+        /1 link here/.test(onPage.said) &&
+          /History/.test(onPage.said) &&
+          !/this box/.test(onPage.said),
+        "On the page: the grey line names 1 link here and History, and nothing says box",
         onPage.said,
       );
       const toPage = await linkedFrom();
@@ -2700,12 +2781,12 @@ export const MAP_SCENARIOS: Scenario[] = [
           document.querySelector<HTMLElement>(`aside.right-sidebar ${sel}`);
         const back = q(".think-back")?.getBoundingClientRect();
         const title = q(".think-title")?.getBoundingClientRect();
-        const acts = q(".think-top-actions")?.getBoundingClientRect();
+        const acts = q(".think-chat-menu")?.getBoundingClientRect();
         return {
           beside: !!acts && !!title && acts.left >= title.right && acts.top < title.bottom,
           code: !!q("pre.md-codeblock"),
           raw: q(".think-chat")?.innerText.includes("```") ?? false,
-          backAbove: !!back && !!title && back.bottom <= title.top + 2,
+          backBeside: !!back && !!title && back.right <= title.left + 8 && back.top < title.bottom,
           titleWidth: Math.round(title?.width ?? 0),
         };
       });
@@ -2718,8 +2799,8 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       check(
         "long-name-head",
-        chat.backAbove && chat.beside && chat.titleWidth >= 60,
-        "A long box name's way back is on its own line above a readable title, its actions beside",
+        chat.backBeside && chat.beside && chat.titleWidth >= 60,
+        "On a long-named box the header is one line: the way back, a readable title, its menu",
         chat,
       );
 
@@ -2742,7 +2823,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       await off();
       const panel = await s.win.evaluate(() => {
         const p = document.querySelector<HTMLElement>("aside.right-sidebar");
-        const first = p?.querySelector(".think-follows");
+        const first = p?.querySelector(".think-about-line");
         const threads = p?.querySelector(".think-groups");
         const said = p?.innerText ?? "";
         return {
@@ -2757,17 +2838,19 @@ export const MAP_SCENARIOS: Scenario[] = [
       check(
         "decided-first",
         panel.decidedFirst,
-        "What agents follow comes first, above the threads",
+        "What agents follow is named first, on the grey line above the chats",
         panel,
       );
       check(
         "panel-names",
         !/Context and history|^Links$|Inputs \(/m.test(panel.said) &&
-          /Changes to this box \(\d+\)/.test(panel.said) &&
-          /1 map links here/.test(panel.said),
-        "No wrapper or Links list; changes counted while folded; who links here is one line",
+          /History/.test(panel.said) &&
+          /1 link here/.test(panel.said),
+        "No wrapper or Links list; History and who links here are on the grey line",
         panel.said,
       );
+      // What agents follow is behind its word on the grey line.
+      await s.click("aside.right-sidebar .think-about-line button", /decisions?$/);
       const follows = s.win.locator("aside.right-sidebar .think-follows");
       const before = await follows.count();
       if (before > 0) await s.click("aside.right-sidebar .think-follows-undo", /^Undo$/);

@@ -13,7 +13,7 @@
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { usedText } from "../../packages/desktop/src/main/threads/used-list.ts";
+import { usedText } from "../../packages/core/src/threads/used-list.ts";
 import { tempDir } from "../temp.ts";
 
 const args = process.argv.slice(2);

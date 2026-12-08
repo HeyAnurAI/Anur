@@ -47,3 +47,42 @@ export function readSection(
     ].join("\n"),
   };
 }
+
+/** Claude Code cuts a tool answer past ~50 KB to a 2 KB preview, so one answer stays under this. */
+export const MAX_ANSWER_BYTES = 40_000;
+
+/**
+ * Several sections in one answer, each as readSection gives it; one that can't be read says why in its place.
+ * Sections past MAX_ANSWER_BYTES are named, to read in another call.
+ */
+export function readSections(
+  text: string,
+  rel: string,
+  wanted: readonly string[],
+  fromCopy: boolean,
+): ToolAnswer {
+  const names = [...new Set(wanted)];
+  const answers = names.map((w) => readSection(text, rel, w, fromCopy));
+  const [only] = answers;
+  if (answers.length === 1 && only) return only;
+  if (answers.every((a) => "error" in a))
+    return { error: answers.map((a) => ("error" in a ? a.error : "")).join("\n") };
+  const parts: string[] = [];
+  const left: string[] = [];
+  let bytes = 0;
+  answers.forEach((a, i) => {
+    const part = "text" in a ? a.text : `Not read: ${a.error}`;
+    const size = Buffer.byteLength(part) + 7;
+    if (parts.length > 0 && (left.length > 0 || bytes + size > MAX_ANSWER_BYTES)) {
+      left.push(names[i] ?? "");
+      return;
+    }
+    parts.push(part);
+    bytes += size;
+  });
+  if (left.length > 0)
+    parts.push(
+      `Not included, to keep this answer under the size limit (${String(left.length)} of ${String(names.length)}): ${left.join("; ")}. Read them in another call.`,
+    );
+  return { text: parts.join("\n\n---\n\n") };
+}

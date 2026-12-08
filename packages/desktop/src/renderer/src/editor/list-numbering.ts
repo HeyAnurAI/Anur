@@ -1,5 +1,5 @@
 import { insertNewlineContinueMarkup } from "@codemirror/lang-markdown";
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, forceParsing, syntaxTree } from "@codemirror/language";
 import type { ChangeSpec, EditorState, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
@@ -96,6 +96,9 @@ export function continuedNumbers(before: EditorState, tr: Transaction): ChangeSp
  * same undo step.
  */
 export function insertNewlineContinueNumbering(view: EditorView): boolean {
+  // Markdown's command renumbers from the tree parsed so far: in a doc still being
+  // parsed, the items past its end would keep their old numbers.
+  forceParsing(view, view.state.doc.length, 200);
   const made: { tr?: Transaction } = {};
   const ok = insertNewlineContinueMarkup({
     state: view.state,

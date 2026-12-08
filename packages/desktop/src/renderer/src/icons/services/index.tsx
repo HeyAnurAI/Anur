@@ -126,6 +126,19 @@ export function serviceByKey(given: string | null | undefined): Service | null {
   return { key, name, mark };
 }
 
+/**
+ * The tool a task box will act in (smart map 31.3), from its name: a service it
+ * names ("File the Linear issue"), else the plain verbs for mail and calendar
+ * ("Email Arjun", "Invite the team"). Anything else names no tool, so no icon.
+ */
+export function taskService(name: string): Service | null {
+  const named = servicesNamed(name)[0];
+  if (named) return named;
+  if (/\b(e-?mail|mail|message|reply to|write to)\b/i.test(name)) return serviceByKey("gmail");
+  if (/\b(calendar|invite|meeting|event|schedule)\b/i.test(name)) return serviceByKey("calendar");
+  return null;
+}
+
 /** A service's mark, or the plain action mark when it has none. */
 export function ServiceIcon({ service }: { service: Service | null }) {
   const mark = service?.mark;

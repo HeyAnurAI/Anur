@@ -2,7 +2,7 @@ import { foldEffect, foldedRanges } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { markdownSupport } from "../sections.ts";
-import { sectionAt, sectionFolding, sectionRange } from "./section-fold.ts";
+import { headingLevel, sectionAt, sectionFolding, sectionRange } from "./section-fold.ts";
 
 const DOC =
   "# Plan\n\nIntro.\n\n## Risks\n\nHost untested.\n\n### Deep\n\nMore.\n\n## Dates\n\nMonday.\n";
@@ -47,5 +47,18 @@ describe("folding a section", () => {
     if (!range) throw new Error("no range");
     s = s.update({ effects: foldEffect.of(range) }).state;
     expect(s.doc.toString()).toBe(DOC);
+  });
+});
+
+describe("the level shown beside a heading's arrow", () => {
+  it("reads it from the #s, or from the underline of a heading written that way", () => {
+    const doc = "# One\n\n### Three\n\n###### Six\n\nTitle\n=====\n\nSub\n---\n";
+    const state = EditorState.create({ doc });
+    const at = (text: string) => doc.indexOf(text);
+    expect(
+      [at("# One"), at("### Three"), at("###### Six"), at("Title"), at("Sub")].map((p) =>
+        headingLevel(state, p),
+      ),
+    ).toEqual([1, 3, 6, 1, 2]);
   });
 });

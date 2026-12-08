@@ -10,16 +10,15 @@ const set = (o: Partial<OptionSet> = {}): OptionSet => ({
   ...o,
 });
 
-describe("a choice's buttons on the map (30.32)", () => {
-  it("offers Use and Explore, as its card does", () => {
-    expect(choiceActs({})).toEqual({ use: "Pick", explore: true, skip: false });
+describe("a choice's buttons on the map (31.1)", () => {
+  it("offers Keep and Drop, the one gesture for anything faint", () => {
+    expect(choiceActs({})).toEqual({ keep: "Keep", drop: true });
+    expect(choiceActs({ several: true })).toEqual({ keep: "Keep", drop: true });
   });
 
-  it("says Use instead on one passed over, Add on a part, and Explore until explored", () => {
-    expect(choiceActs({ notPicked: true })).toMatchObject({ use: "Pick instead", explore: true });
-    expect(choiceActs({ several: true })).toEqual({ use: "Add", explore: true, skip: true });
-    expect(choiceActs({ several: true, explored: true })).toMatchObject({ explore: false });
-    expect(choiceActs({ explored: true })).toMatchObject({ use: "Pick", explore: false });
+  it("offers only Keep on one already dropped or passed over", () => {
+    expect(choiceActs({ skipped: true })).toEqual({ keep: "Keep", drop: false });
+    expect(choiceActs({ notPicked: true })).toEqual({ keep: "Keep", drop: false });
   });
 
   it("offers nothing while the agent is exploring it", () => {
@@ -36,9 +35,14 @@ describe("pressing one (30.32)", () => {
     });
   });
 
-  it("switches to one passed over, and does nothing for the one already picked", () => {
-    expect(choicePress(set({ used: "a" }), "b", "use")).toMatchObject({ kind: "use" });
+  it("keeps one passed over beside the pick, never in its place, and does nothing for the pick", () => {
+    expect(choicePress(set({ used: "a" }), "b", "use")).toEqual({
+      kind: "use",
+      how: "also",
+      heading: "Retry strategy",
+    });
     expect(choicePress(set({ used: "a" }), "a", "use")).toBeNull();
+    expect(choicePress(set({ used: "a", added: ["b"] }), "b", "use")).toBeNull();
   });
 
   it("adds a part as its own subsection, once", () => {
@@ -66,15 +70,13 @@ describe("pressing one (30.32)", () => {
   });
 });
 
-describe("skipping a part", () => {
-  it("is offered on a part not added or skipped, never on a choice", () => {
+describe("dropping one (31.1)", () => {
+  it("drops a part or a choice not kept or dropped yet", () => {
     const parts = set({ several: true, heading: null });
-    expect(choiceActs({ several: true })?.skip).toBe(true);
-    expect(choiceActs({ several: true, skipped: true })?.skip).toBe(false);
-    expect(choiceActs({})?.skip).toBe(false);
     expect(choicePress(parts, "a", "skip")).toEqual({ kind: "skip" });
+    expect(choicePress(set(), "a", "skip")).toEqual({ kind: "skip" });
     expect(choicePress({ ...parts, added: ["a"] }, "a", "skip")).toBeNull();
     expect(choicePress({ ...parts, skipped: ["a"] }, "a", "skip")).toBeNull();
-    expect(choicePress(set(), "a", "skip")).toBeNull();
+    expect(choicePress(set({ used: "a" }), "a", "skip")).toBeNull();
   });
 });

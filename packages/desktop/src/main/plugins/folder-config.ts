@@ -79,6 +79,21 @@ export async function readFolderPlugins(folder: string): Promise<FolderPlugins> 
   return { on: [...new Set(on)], values };
 }
 
+/** Whether anyone has chosen this folder's plugins yet: `enabled.json` is there. */
+export async function pluginsChosen(folder: string): Promise<boolean> {
+  return stat(path.join(dirOf(folder), "enabled.json")).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** Whether the folder is a repo of its own whose origin is on GitHub. */
+export async function onGitHub(folder: string): Promise<boolean> {
+  const config = await readFile(path.join(folder, ".git", "config"), "utf8").catch(() => "");
+  const origin = /\[remote "origin"\]([^[]*)/.exec(config)?.[1] ?? "";
+  return /^\s*url\s*=\s*\S*github\.com[:/]/m.test(origin);
+}
+
 export async function writeEnabled(folder: string, on: readonly string[]): Promise<void> {
   await mkdir(dirOf(folder), { recursive: true });
   await writeFileAtomic(

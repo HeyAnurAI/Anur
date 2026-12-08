@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FolderWatch } from "./folder-watch.ts";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -15,6 +15,9 @@ describe("FolderWatch", () => {
   it("tells once about a burst of new files, and not about hidden ones", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "anur-watch-"));
     mkdirSync(path.join(root, ".anur"));
+    // A Mac can still report the new folder itself being made, as a rename,
+    // to a watch started right after; the Mac mini that runs CI always does.
+    await wait(300);
     const told: number[] = [];
     watch = new FolderWatch((id) => told.push(id), 100);
     watch.start(1, root);
@@ -24,7 +27,10 @@ describe("FolderWatch", () => {
     expect(told).toEqual([]);
     writeFileSync(path.join(root, "a.md"), "# A\n");
     writeFileSync(path.join(root, "b.md"), "# B\n");
-    await wait(400);
+    // Until it's told: under a full suite, file events can take well over 400 ms.
+    await vi.waitFor(() => {
+      expect(told.length).toBeGreaterThan(0);
+    }, 10_000);
     expect(told).toEqual([1]);
   });
 
@@ -38,8 +44,9 @@ describe("FolderWatch", () => {
       writeFileSync(path.join(root, `${String(i)}.md`), "# A\n");
       await wait(60);
     }
-    await wait(300);
-    expect(told.length).toBeGreaterThanOrEqual(2);
+    await vi.waitFor(() => {
+      expect(told.length).toBeGreaterThanOrEqual(2);
+    }, 10_000);
     expect(told.length).toBeLessThanOrEqual(4);
   });
 

@@ -6,8 +6,13 @@ import { useState, type ReactNode } from "react";
 import { readyAgent, type Link } from "./connection.ts";
 import { helperCommand } from "./helper-command.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
+import type { MapTemplate } from "../../desktop/src/renderer/src/layout/first-question.ts";
+import { ALL_TEMPLATES } from "../../desktop/src/renderer/src/layout/template-catalog.ts";
+import { TemplateChips } from "../../desktop/src/renderer/src/regions/TemplateChips.tsx";
 
 export const DOWNLOAD_URL = "https://apps.heyanur.ai/apps/Anur-Connect.dmg";
+/** Anur for Mac, offered in one line where it helps (34.7). */
+export const MAC_APP_URL = "https://apps.heyanur.ai/apps/Anur.dmg";
 /** Opens Anur Connect; Chrome asks first, and a Mac without it does nothing. */
 export const OPEN_URL = "anur-connect://open";
 
@@ -15,6 +20,8 @@ type Step = {
   why: ReactNode;
   act?: { label: string; href?: string; run?: () => void };
   under?: ReactNode;
+  /** One quieter line below, as the Mac app's offer (34.7). */
+  also?: ReactNode;
   steps?: string[];
 };
 
@@ -26,8 +33,17 @@ const local = () =>
 export function stepFor(
   link: Link,
   downloaded: boolean,
-  on: { download: () => void; signIn: () => void },
+  on: { download: () => void; signIn: () => void; update: () => void; macApp?: () => void },
 ): Step | null {
+  // Anur for Mac, for someone who'd rather have their own folders and every agent (34.7).
+  const macApp = (
+    <>
+      Want your own folders and every agent, without Chrome?{" "}
+      <a className="web-quiet-link" href={MAC_APP_URL} onClick={on.macApp}>
+        Get Anur for Mac
+      </a>
+    </>
+  );
   const open = { label: "Open Anur Connect", href: OPEN_URL };
   const downloadIt = (
     <>
@@ -103,10 +119,68 @@ export function stepFor(
         ),
         act: open,
       };
-    case "old":
+    case "old": {
+      const need =
+        link.need && link.have ? (
+          <>
+            This page needs Anur Connect {link.need} or newer.
+            <br />
+            You have {link.have}.
+          </>
+        ) : (
+          "Anur Connect needs an update to work with this page."
+        );
+      const download = { label: "Update Anur Connect", href: DOWNLOAD_URL, run: on.download };
+      // It updates itself when asked (34.2); the disk image stays as the way that always works.
+      if (link.updates && !link.failed)
+        return {
+          why: need,
+          act: { label: "Update Anur Connect", run: on.update },
+          under: (
+            <>
+              Or{" "}
+              <a className="web-quiet-link" href={DOWNLOAD_URL} onClick={on.download}>
+                download it
+              </a>
+            </>
+          ),
+        };
+      const failed =
+        link.failed === "latest"
+          ? "No newer Anur Connect is out yet."
+          : link.failed === "unsupported"
+            ? "This copy can't update itself."
+            : link.failed === "failed"
+              ? "It couldn't update itself."
+              : null;
       return {
-        why: "Anur Connect needs an update to work with this page.",
-        act: { label: "Update Anur Connect", href: DOWNLOAD_URL },
+        why: failed ? (
+          <>
+            {need}
+            <br />
+            {failed}
+          </>
+        ) : (
+          need
+        ),
+        act: download,
+      };
+    }
+    case "updating":
+      return {
+        why: (
+          <>
+            <strong>Updating Anur Connect{link.version ? ` to ${link.version}` : ""}</strong>
+            <br />
+            {link.phase === "checking"
+              ? "Looking for the newest one."
+              : link.phase === "downloading"
+                ? "Downloading it."
+                : link.phase === "waiting"
+                  ? "It goes in once the chat running now finishes."
+                  : "It restarts, and this page reconnects by itself."}
+          </>
+        ),
       };
     case "unsupported":
       return {
@@ -123,6 +197,7 @@ export function stepFor(
         why: "Open Anur Connect to use your agent here.",
         act: open,
         under: local() ? <code>{helperCommand(location.origin)}</code> : downloadIt,
+        also: macApp,
       };
     case "none":
       if (downloaded)
@@ -157,19 +232,27 @@ export function stepFor(
             </a>
           </>
         ),
+        also: macApp,
       };
   }
 }
 
 /** What Download was clicked for stays across states, as the page waits for the helper. */
-export function useConnect(link: Link, signIn: () => void) {
+export function useConnect(link: Link, acts: { signIn: () => void; update: () => void }) {
   const [downloaded, setDownloaded] = useState(false);
   return stepFor(link, downloaded, {
     download: () => {
       setDownloaded(true);
       track("helper.download_clicked", {});
     },
-    signIn,
+    signIn: acts.signIn,
+    update: () => {
+      track("helper.update_clicked", {});
+      acts.update();
+    },
+    macApp: () => {
+      track("web.mac_app_clicked", { where: "step" });
+    },
   });
 }
 
@@ -186,7 +269,14 @@ function Act({ act, className }: { act: NonNullable<Step["act"]>; className: str
 }
 
 /** On the first screen, under its question. */
-export function ConnectScreen({ step, byHand }: { step: Step; byHand: () => void }) {
+export function ConnectScreen({
+  step,
+  byHand,
+}: {
+  step: Step;
+  /** Map it myself: empty, or from a template picked here, with no agent. */
+  byHand: (template: MapTemplate | null) => void;
+}) {
   return (
     <div className="map first-question">
       <div className="first-question-in">
@@ -203,11 +293,27 @@ export function ConnectScreen({ step, byHand }: { step: Step; byHand: () => void
         ) : null}
         <div className="first-question-actions">
           {step.act ? <Act act={step.act} className="primary-button" /> : null}
-          <button type="button" className="first-question-hand" onClick={byHand}>
+          <button
+            type="button"
+            className="first-question-hand"
+            onClick={() => {
+              byHand(null);
+            }}
+          >
             Map it myself
           </button>
         </div>
+        {/* With no agent yet, a template starts the map by hand. */}
+        <TemplateChips
+          builtIn={ALL_TEMPLATES}
+          team={[]}
+          chosen={null}
+          disabled={false}
+          moves={false}
+          onChoose={byHand}
+        />
         {step.under ? <p className="web-under">{step.under}</p> : null}
+        {step.also ? <p className="web-under web-also">{step.also}</p> : null}
       </div>
     </div>
   );
@@ -220,6 +326,7 @@ export function ConnectPanel({ step }: { step: Step }) {
       <p>{step.why}</p>
       {step.act ? <Act act={step.act} className="settings-button primary" /> : null}
       {step.under ? <p className="web-under">{step.under}</p> : null}
+      {step.also ? <p className="web-under web-also">{step.also}</p> : null}
     </div>
   );
 }

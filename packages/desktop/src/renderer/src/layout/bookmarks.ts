@@ -9,44 +9,24 @@ export type Bookmark = {
   box: { id: string | null; path: string[] } | null;
 };
 
-/** A named group of bookmarks, as Obsidian's (Duy, 2026-11-28); one level deep. */
-export type BookmarkGroup = { group: string; name: string; items: Bookmark[] };
-
-/** What the list holds: bookmarks and groups, in the person's order. */
-export type BookmarkEntry = Bookmark | BookmarkGroup;
-
-export const isGroup = (e: BookmarkEntry): e is BookmarkGroup => "group" in e;
-
 export const bookmarksKey = (folder: string) => `anur.bookmarks:${folder}`;
 
-/** Bookmarks and groups as stored; anything malformed is left out. */
-export function parseBookmarks(raw: string | null): BookmarkEntry[] {
+/** Bookmarks as stored; anything malformed is left out. A group, from before
+ * 2026-12-02, gives up its bookmarks in its place, so none are lost. */
+export function parseBookmarks(raw: string | null): Bookmark[] {
   try {
     const list: unknown = JSON.parse(raw ?? "[]");
     if (!Array.isArray(list)) return [];
-    return list.flatMap((e): BookmarkEntry[] => {
-      if (isBookmark(e)) return [e];
-      if (!e || typeof e !== "object") return [];
-      const { group, name, items } = e as { group?: unknown; name?: unknown; items?: unknown };
-      if (typeof group !== "string" || typeof name !== "string" || !Array.isArray(items)) return [];
-      return [{ group, name, items: items.filter(isBookmark) }];
-    });
+    return list
+      .flatMap((e: unknown) =>
+        e && typeof e === "object" && Array.isArray((e as { items?: unknown }).items)
+          ? (e as { items: unknown[] }).items
+          : [e],
+      )
+      .filter(isBookmark);
   } catch {
     return [];
   }
-}
-
-/** Every bookmark, groups opened out. */
-export function flatBookmarks(list: readonly BookmarkEntry[]): Bookmark[] {
-  return list.flatMap((e) => (isGroup(e) ? e.items : [e]));
-}
-
-/** The same change on every bookmark, in or out of a group. */
-function eachBookmark(
-  list: readonly BookmarkEntry[],
-  f: (b: Bookmark) => Bookmark,
-): BookmarkEntry[] {
-  return list.map((e) => (isGroup(e) ? { ...e, items: e.items.map(f) } : f(e)));
 }
 
 function isBookmark(value: unknown): value is Bookmark {
@@ -71,72 +51,20 @@ export function sameBookmark(a: Bookmark, b: Bookmark): boolean {
   return a.box.path.join("\u0000") === b.box.path.join("\u0000");
 }
 
-/** Taken out wherever it is. */
-export function without(list: readonly BookmarkEntry[], mark: Bookmark): BookmarkEntry[] {
-  return list.flatMap((e): BookmarkEntry[] => {
-    if (isGroup(e)) return [{ ...e, items: e.items.filter((b) => !sameBookmark(b, mark)) }];
-    return sameBookmark(e, mark) ? [] : [e];
-  });
-}
-
-/** Added last, outside any group, or taken out wherever it is. */
-export function toggled(list: readonly BookmarkEntry[], mark: Bookmark): BookmarkEntry[] {
-  return flatBookmarks(list).some((b) => sameBookmark(b, mark))
-    ? without(list, mark)
+/** Added last, or taken out if it's there. */
+export function toggled(list: readonly Bookmark[], mark: Bookmark): Bookmark[] {
+  return list.some((b) => sameBookmark(b, mark))
+    ? list.filter((b) => !sameBookmark(b, mark))
     : [...list, mark];
-}
-
-/** A new, empty group at the end. */
-export function withGroup(list: readonly BookmarkEntry[], group: BookmarkGroup): BookmarkEntry[] {
-  return [...list, group];
-}
-
-export function renamedGroup(
-  list: readonly BookmarkEntry[],
-  group: string,
-  name: string,
-): BookmarkEntry[] {
-  return list.map((e) => (isGroup(e) && e.group === group ? { ...e, name } : e));
-}
-
-/** A group taken away; its bookmarks stay, where the group was. */
-export function ungrouped(list: readonly BookmarkEntry[], group: string): BookmarkEntry[] {
-  return list.flatMap((e) => (isGroup(e) && e.group === group ? e.items : [e]));
-}
-
-/** Where a dragged bookmark lands: into a group, last; or before a bookmark, beside it. */
-export type BookmarkDrop = { into: string } | { before: Bookmark } | { end: true };
-
-/** A bookmark dragged to a new place; dropped on itself, nothing moves. */
-export function movedBookmark(
-  list: readonly BookmarkEntry[],
-  mark: Bookmark,
-  to: BookmarkDrop,
-): BookmarkEntry[] {
-  if ("before" in to && sameBookmark(to.before, mark)) return [...list];
-  const rest = without(list, mark);
-  if ("into" in to)
-    return rest.map((e) =>
-      isGroup(e) && e.group === to.into ? { ...e, items: [...e.items, mark] } : e,
-    );
-  if ("end" in to) return [...rest, mark];
-  const before = to.before;
-  const at = rest.findIndex((e) => !isGroup(e) && sameBookmark(e, before));
-  if (at >= 0) return [...rest.slice(0, at), mark, ...rest.slice(at)];
-  return rest.map((e) => {
-    if (!isGroup(e)) return e;
-    const i = e.items.findIndex((b) => sameBookmark(b, before));
-    return i < 0 ? e : { ...e, items: [...e.items.slice(0, i), mark, ...e.items.slice(i)] };
-  });
 }
 
 /** After docs moved or were renamed in Anur. */
 export function movedDocs(
-  list: readonly BookmarkEntry[],
+  list: readonly Bookmark[],
   moves: readonly { from: string; to: string }[],
-): BookmarkEntry[] {
+): Bookmark[] {
   const to = new Map(moves.map((m) => [m.from, m.to]));
-  return eachBookmark(list, (b) => ({ ...b, path: to.get(b.path) ?? b.path }));
+  return list.map((b) => ({ ...b, path: to.get(b.path) ?? b.path }));
 }
 
 /** Where a bookmarked box is now: by its ID, else by its heading path; -1 when it's gone. */
@@ -153,12 +81,12 @@ export function boxIndex(
 
 /** A doc's bookmarked boxes with their names and IDs as they are now. */
 export function refreshed(
-  list: readonly BookmarkEntry[],
+  list: readonly Bookmark[],
   doc: string,
   sections: readonly { path: string[] }[],
   ids: readonly string[],
-): BookmarkEntry[] {
-  return eachBookmark(list, (b) => {
+): Bookmark[] {
+  return list.map((b) => {
     if (b.path !== doc || !b.box) return b;
     const at = boxIndex(b.box, sections, ids);
     const now = sections[at];

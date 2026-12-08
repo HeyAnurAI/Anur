@@ -35,4 +35,28 @@ describe("findDocs", () => {
     expect(found[0]).toBe("Interview Prep/Companies/Assort Health/Round 7.md");
     expect(findDocs(DOCS, "assort health")[0]).toBe("Job Search/Companies/Assort Health.md");
   });
+
+  // "System Design Watch List.md" found nothing (2026-12-05).
+  it("finds a doc typed with its .md", () => {
+    expect(findDocs(DOCS, "Assort Health.md")[0]).toBe("Job Search/Companies/Assort Health.md");
+    expect(findDocs(DOCS, "round 7.MD")[0]).toBe(
+      "Interview Prep/Companies/Assort Health/Round 7.md",
+    );
+  });
+
+  // "Post and Blog, revised.m" found nothing while the name was half typed (2026-12-07).
+  it("finds a doc while its .md is half typed", () => {
+    for (const q of ["Assort Health.", "Assort Health.m", "Health - What They Ask.m"])
+      expect(findDocs(DOCS, q).length).toBeGreaterThan(0);
+    expect(findDocs(DOCS, "Assort Health.m")[0]).toBe("Job Search/Companies/Assort Health.md");
+  });
+
+  it("finds files by their name with its extension, beside docs", () => {
+    const all = [...DOCS, "Launch/diagram.png", "Launch/Diagram notes.md", "Pitch.pdf"];
+    expect(findDocs(all, "diagram.png")).toEqual(["Launch/diagram.png"]);
+    expect(findDocs(all, "pitch")).toContain("Pitch.pdf");
+    expect(findDocs(all, "diagram")).toEqual(
+      expect.arrayContaining(["Launch/diagram.png", "Launch/Diagram notes.md"]),
+    );
+  });
 });
