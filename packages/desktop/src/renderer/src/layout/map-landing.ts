@@ -3,8 +3,10 @@
  * nearest section within reach of the pointer takes it. Dropped onto that
  * section, over its middle, it goes under it, after what is there; anywhere
  * else near it, above, below or past its end, it goes beside it, in that
- * place, so reordering never nests by accident (Harshit, 2026-12-04). Nothing
- * in reach, and it goes back where it was.
+ * place, so reordering never nests by accident (Harshit, 2026-12-04). Once a
+ * section is taking it, it keeps it until the drag leaves that box, and the
+ * title takes it anywhere on its box, so the target isn't a thin band
+ * (2026-12-08). Nothing in reach, and it goes back where it was.
  */
 type B = {
   id: string;
@@ -21,6 +23,8 @@ type B = {
 export type Landing = {
   /** The box it goes under, ringed while the marker shows. */
   parent: string;
+  /** Dropped onto that box, not beside one of its children. */
+  onto: boolean;
   /** Where among that box's children, as the page orders them; null: last. */
   place: { before: number | null; after: number | null } | null;
   /** The side it takes, when it lands under the title. */
@@ -44,6 +48,7 @@ const CHILD_GAP = 40;
 /**
  * Where section `id` lands with the pointer at (`px`, `py`), in the map's own
  * units, at zoom `z`; null when nothing is in reach or nothing would change.
+ * `held` is where the same drag was landing a moment ago.
  */
 export function landingAt(
   boxes: readonly B[],
@@ -51,6 +56,7 @@ export function landingAt(
   px: number,
   py: number,
   z = 1,
+  held: Landing | null = null,
 ): Landing | null {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const me = byId.get(id);
@@ -63,7 +69,10 @@ export function landingAt(
   const others = boxes.filter((b) => !under(b, id));
   const sections = others.filter((b) => b.kind === "section");
   // Onto a section: over the box, in its middle band. Anywhere else near it is beside it.
-  const onto = (n: B) => Math.abs(px - n.x) <= n.w / 2 && Math.abs(py - n.y) <= n.h / 4;
+  // The title has no beside, and a box already taking it keeps it: all of the box counts.
+  const whole = (n: B) => n.parent === null || (held?.onto === true && held.parent === n.id);
+  const onto = (n: B) =>
+    Math.abs(px - n.x) <= n.w / 2 && Math.abs(py - n.y) <= (whole(n) ? n.h / 2 : n.h / 4);
   const beside = (n: B) => n.parent !== null && !onto(n);
   let target: B | null = null;
   let gap = REACH / z;
@@ -124,6 +133,7 @@ export function landingAt(
           : target.y + target.h / 2 + SLOT_GAP + h / 2;
     return {
       parent: parent.id,
+      onto: false,
       place,
       ...(parent.side === 0 ? { side } : {}),
       mark: { x: slotX(target, side, w), y, w, h, slot: true },
@@ -145,6 +155,7 @@ export function landingAt(
         : null;
     return {
       parent: target.id,
+      onto: true,
       place,
       ...(onTitle ? { side } : {}),
       mark: {
@@ -182,6 +193,7 @@ export function landingAt(
       : { before: last.index, after: null };
   return {
     parent: target.id,
+    onto: true,
     place,
     ...(onTitle ? { side } : {}),
     mark: { x, y, w, h, slot: true },
