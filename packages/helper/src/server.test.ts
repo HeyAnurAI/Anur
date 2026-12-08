@@ -614,6 +614,8 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       "offer_options",
       "anur_report_run",
       "ask_permission",
+      "anur_list_inputs",
+      "anur_read_input",
       "name_thread",
     ]);
     // The ones called on most turns load with the prompt; the rest wait for a tool search.
@@ -658,7 +660,15 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       title: "mcp__claude_ai_Gmail__send_email",
       status: "running",
     });
-    expect(steps.at(-1)).toMatchObject({ id: "s1", status: "completed" });
+    // A finished one carries what the page keeps as an input (4.3).
+    expect(steps.at(-1)).toMatchObject({
+      id: "s1",
+      status: "completed",
+      name: "mcp__claude_ai_Gmail__send_email",
+      input: { to: "a@example.com" },
+      output: "mcp__claude_ai_Gmail__send_email done",
+    });
+    expect(steps[0]).not.toHaveProperty("output");
   });
 
   it("asks the page before a tool runs, and passes its answer back (32.6)", async () => {
@@ -721,12 +731,22 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       }, 10_000);
       const session = page.got.find((m) => m.type === "session");
       page.socket.send(
-        JSON.stringify(ask({ session: session?.type === "session" ? session.session : null })),
+        JSON.stringify(
+          ask({
+            session: session?.type === "session" ? session.session : null,
+            used: "USED-LIST",
+            inputs: "INPUTS-LIST",
+            inputsChanged: false,
+          }),
+        ),
       );
       await vi.waitFor(() => {
         expect(doneOf(page.got)).toHaveLength(2);
       }, 10_000);
       const [, resumed] = turns();
+      // A resumed session has them already; inputs go again only when they changed.
+      expect(resumed?.prompt).not.toContain("USED-LIST");
+      expect(resumed?.prompt).not.toContain("INPUTS-LIST");
       expect(resumed?.resumed).toBe(true);
       expect(resumed?.session).toBe(session?.type === "session" ? session.session : "");
       expect(resumed?.prompt).not.toContain("Somewhere warm");
@@ -742,12 +762,22 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     }, 10_000);
     const session = page.got.find((m) => m.type === "session");
     page.socket.send(
-      JSON.stringify(ask({ session: session?.type === "session" ? session.session : null })),
+      JSON.stringify(
+        ask({
+          session: session?.type === "session" ? session.session : null,
+          used: "USED-LIST",
+          inputs: "INPUTS-LIST",
+          inputsChanged: false,
+        }),
+      ),
     );
     await vi.waitFor(() => {
       expect(doneOf(page.got)).toHaveLength(2);
     }, 10_000);
     const [, again] = turns();
+    // Rebuilt, as on the Mac: what it used and the inputs carried to it.
+    expect(again?.prompt).toContain("USED-LIST");
+    expect(again?.prompt).toContain("INPUTS-LIST");
     expect(again?.resumed).toBe(false);
     expect(again?.prompt).toContain("Somewhere warm");
     expect(again?.prompt).toContain("# Trip");

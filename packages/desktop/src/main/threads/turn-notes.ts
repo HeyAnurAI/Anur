@@ -11,11 +11,7 @@ import {
 } from "@anur/core";
 import type { ThreadItem } from "../../shared/ipc-contract.ts";
 
-/** The web addresses in what a person wrote, without trailing punctuation. */
-export function linksIn(text: string): string[] {
-  const found = text.match(/https?:\/\/[^\s<>()"'`]+/gi) ?? [];
-  return [...new Set(found.map((u) => u.replace(/[.,;:!?)\]]+$/, "")))];
-}
+export { linksIn } from "@anur/core";
 
 /**
  * A Build or Check as its map box shows it (Mock 10): its facts from this

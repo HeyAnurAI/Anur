@@ -71,6 +71,7 @@ async function step(sessionId, s, toolUse, title, input) {
     sessionUpdate: "tool_call_update",
     toolCallId: toolUse,
     status: "completed",
+    rawOutput: `${title} done`,
     _meta: { claudeCode: { toolName: title } },
   });
 }
