@@ -13,8 +13,11 @@ const PAD = 40;
 /** The picture's pixels per map pixel: sharp on a slide or a Retina screen. */
 const RATIO = 2;
 
-/** Everything drawn on the map that isn't the map: menus, bars, cursors, the marquee. */
-const NOT_THE_MAP = [
+/**
+ * Everything drawn on the map that isn't the map: menus, bars, cursors, the marquee.
+ * One list for the picture and for print (print.tsx), so neither shows what the other leaves out.
+ */
+export const NOT_THE_MAP = [
   "map-marquee",
   "map-run-offer",
   "map-hover-bar",
@@ -24,6 +27,10 @@ const NOT_THE_MAP = [
   "map-handle",
   "map-fold",
   "map-branch-fold",
+  "map-acts",
+  "map-note",
+  "ghost",
+  "carried",
 ];
 
 /** The map's background as a colour a canvas can paint: the theme's `--canvas`, resolved. */
@@ -55,8 +62,10 @@ export function boxBounds(
   };
 }
 
-/** The map in `host` as a PNG data URL, cropped to its boxes; null when it has none. */
-export async function mapPicture(host: HTMLElement): Promise<string | null> {
+/** The map's world in `host` and the bounds of all that's drawn on it, in map pixels. */
+export function mapDrawn(
+  host: HTMLElement,
+): { world: HTMLElement; at: { x: number; y: number; width: number; height: number } } | null {
   const world = host.querySelector<HTMLElement>(".map-world");
   if (!world) return null;
   // The world is a point the boxes hang from, scaled by the view's zoom.
@@ -69,7 +78,14 @@ export async function mapPicture(host: HTMLElement): Promise<string | null> {
     .map((el) => el.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.height > 0);
   const at = boxBounds(boxes, w, zoom);
-  if (!at) return null;
+  return at ? { world, at } : null;
+}
+
+/** The map in `host` as a PNG data URL, cropped to its boxes; null when it has none. */
+export async function mapPicture(host: HTMLElement): Promise<string | null> {
+  const drawn = mapDrawn(host);
+  if (!drawn) return null;
+  const { world, at } = drawn;
   const background = canvasColour(host);
   const restore = inlineSvgStyles(world);
   try {

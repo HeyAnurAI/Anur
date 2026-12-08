@@ -8,6 +8,7 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { anur } from "../bridge.ts";
+import { mapDrawn, NOT_THE_MAP } from "./map-share.ts";
 import { Markdown } from "./Markdown.tsx";
 
 /** The doc without its properties block, as Markdown blocks split at each heading. */
@@ -48,42 +49,36 @@ function PrintedPage({ text }: { text: string }) {
 /** A sheet's printable width and height, in CSS pixels: A4 landscape, less margins. */
 const SHEET = { w: 1030, h: 700 };
 
-/** The whole map, fitted to the sheet: a copy of its boxes and lines, without the parts for editing. */
-function mapCopy(world: HTMLElement): HTMLElement | null {
-  const boxes = [...world.querySelectorAll<HTMLElement>(".map-box")];
-  if (boxes.length === 0) return null;
-  let x0 = Infinity;
-  let y0 = Infinity;
-  let x1 = -Infinity;
-  let y1 = -Infinity;
-  for (const b of boxes) {
-    const x = b.offsetLeft;
-    const y = b.offsetTop;
-    x0 = Math.min(x0, x);
-    y0 = Math.min(y0, y);
-    x1 = Math.max(x1, x + b.offsetWidth);
-    y1 = Math.max(y1, y + b.offsetHeight);
-  }
-  const pad = 16;
-  const w = x1 - x0 + 2 * pad;
-  const h = y1 - y0 + 2 * pad;
+/**
+ * The whole map, fitted to the sheet: a copy of all that's drawn, without the parts for
+ * editing. The copy sits in a copy of the map's own element, so every look that hangs off
+ * it (pills or lines, hand-drawn, whatever comes next) prints as it shows.
+ */
+export function mapCopy(host: HTMLElement): HTMLElement | null {
+  const drawn = mapDrawn(host);
+  if (!drawn) return null;
+  const { world, at } = drawn;
   // Fitted to the sheet; a small map grows a little, never past readable.
-  const z = Math.min(1.5, SHEET.w / w, SHEET.h / h);
+  const z = Math.min(1.5, SHEET.w / at.width, SHEET.h / at.height);
   const copy = world.cloneNode(true) as HTMLElement;
-  for (const el of copy.querySelectorAll(
-    ".map-peek, .map-acts, .map-handle, .map-box.ghost, .map-note",
-  ))
-    el.remove();
+  for (const el of copy.querySelectorAll(NOT_THE_MAP.map((c) => `.${c}`).join(", "))) el.remove();
   for (const el of copy.querySelectorAll(".selected, .dragging, .faded, .drop-into, .cut"))
     el.classList.remove("selected", "dragging", "faded", "drop-into", "cut");
-  copy.style.transform = `scale(${String(z)}) translate(${String(pad - x0)}px, ${String(pad - y0)}px)`;
+  copy.style.transform = `scale(${String(z)}) translate(${String(-at.x)}px, ${String(-at.y)}px)`;
   copy.style.transformOrigin = "0 0";
+  copy.style.transition = "none";
   copy.style.visibility = "visible";
+  // The map's element without its children: its classes and data-* are what the looks key on.
+  const shell = host.cloneNode(false) as HTMLElement;
+  shell.removeAttribute("style");
+  shell.removeAttribute("tabindex");
+  shell.classList.remove("presenting", "space-pan");
+  shell.append(copy);
   const frame = document.createElement("div");
   frame.className = "print-map";
-  frame.style.width = `${String(Math.ceil(w * z))}px`;
-  frame.style.height = `${String(Math.ceil(h * z))}px`;
-  frame.append(copy);
+  frame.style.width = `${String(Math.ceil(at.width * z))}px`;
+  frame.style.height = `${String(Math.ceil(at.height * z))}px`;
+  frame.append(shell);
   return frame;
 }
 
@@ -105,8 +100,8 @@ export async function printNow(
       : "@page { size: A4; margin: 18mm; }";
   let react: ReturnType<typeof createRoot> | null = null;
   if (what.kind === "map") {
-    const world = document.querySelector<HTMLElement>(".map-world");
-    const copy = world ? mapCopy(world) : null;
+    const host = document.querySelector<HTMLElement>(".map-world")?.parentElement ?? null;
+    const copy = host ? mapCopy(host) : null;
     if (!copy) return "There's no map to print.";
     root.append(copy);
   } else {

@@ -1023,86 +1023,100 @@ export function App() {
     const { ok } = await anur.call("clipboard:write", { text: link });
     return ok ? link : null;
   }, [folder, selected, sections]);
-  const showMore = useCallback(() => {
-    if (!folder || !selected) return;
-    void anur
-      .call("menu:popup", {
-        items: [
-          { id: "finder", label: "Reveal in Finder" },
-          { separator: true },
-          { id: "copy-path", label: "Copy Path" },
-          { id: "copy-full-path", label: "Copy Full Path" },
-          { id: "copy-doc-link", label: "Copy Link to Doc" },
-          { id: "copy-anur-link", label: "Copy Anur Link" },
-          // For people without Anur (35.3): the map as a picture, or the page as rich text, and a PDF.
-          ...(centerView === "map"
-            ? [
-                // Walk a meeting through the map, a branch at a time (36.2).
-                { id: "map:present", label: "Present", key: "Alt+CmdOrCtrl+P" },
-                { separator: true as const },
-                { id: "map:copy-image", label: "Copy Map as Image" },
-                { id: "map:export-pdf", label: "Export Map as PDF…" },
-              ]
+  /** The doc's ⋯ menu; `short` is a right-click on its name: where the doc is and links to it. */
+  const showMore = useCallback(
+    (short = false) => {
+      if (!folder || !selected) return;
+      const where = [
+        { id: "finder", label: "Reveal in Finder" },
+        { separator: true as const },
+        { id: "copy-path", label: "Copy Path" },
+        { id: "copy-full-path", label: "Copy Full Path" },
+        { id: "copy-doc-link", label: "Copy Link to Doc" },
+        { id: "copy-anur-link", label: "Copy Anur Link" },
+      ];
+      void anur
+        .call("menu:popup", {
+          items: short
+            ? where
             : [
-                { id: "copy-rich", label: "Copy for Docs or Notion" },
-                { id: "export-pdf", label: "Export as PDF…" },
-              ]),
-          ...(folder.docs.includes(selected)
-            ? [
-                {
-                  id: "bookmark",
-                  label: bookmarks.has(folder.path, { path: selected, box: null })
-                    ? "Remove Bookmark"
-                    : "Bookmark This Doc",
-                },
-              ]
-            : []),
-          { separator: true },
-          { id: "source", label: keyLabel("Show Source (⌘E)"), checked: source },
-          // The map's less used tools live here, off the canvas (30.44).
-          ...(centerView === "map"
-            ? [
-                { separator: true as const },
-                { id: "map:legend", label: "Show Legend", checked: mapLegend() },
-                {
-                  id: "map:keys",
-                  label: "Show Shortcuts",
-                  checked: loadMapKeys(window.localStorage),
-                },
-              ]
-            : []),
-        ],
-      })
-      .then(({ id }) => {
-        if (id?.startsWith("map:")) {
-          window.dispatchEvent(new CustomEvent("anur:map-tool", { detail: { tool: id.slice(4) } }));
-          return;
-        }
-        if (id === "finder" || id === "default-app") {
-          void anur.call("doc:reveal", { path: selected, how: id });
-        } else if (id === "copy-path") {
-          // As the files panel's: from the folder; Copy Full Path has the rest.
-          void anur.call("clipboard:write", { text: selected });
-        } else if (id === "copy-full-path") {
-          void anur.call("clipboard:write", { text: `${folder.path}/${selected}` });
-        } else if (id === "copy-doc-link") {
-          void anur.call("clipboard:write", { text: wikiLinkTo(folder.docs, selected, null) });
-        } else if (id === "copy-anur-link") {
-          void anur.call("link:copy", { path: selected, heading: null });
-        } else if (id === "copy-rich") {
-          const text = docText();
-          void anur.call("clipboard:write", { text: shareableMarkdown(text), html: docHtml(text) });
-          track("map.tool_used", { tool: "copy_rich" });
-        } else if (id === "export-pdf") {
-          const text = docText();
-          const title = docTitle(text, selected.replace(/\.md$/i, "").split("/").at(-1) ?? "Doc");
-          void anur.call("doc:export-pdf", { name: title, html: printable(title, text, null) });
-          track("map.tool_used", { tool: "export_pdf" });
-        } else if (id === "bookmark") {
-          bookmarks.toggle(folder.path, { path: selected, box: null });
-        } else if (id === "source") setSource((s) => !s);
-      });
-  }, [folder, selected, source, centerView, docText]);
+                ...where,
+                // For people without Anur (35.3): the map as a picture, or the page as rich text, and a PDF.
+                ...(centerView === "map"
+                  ? [
+                      // Walk a meeting through the map, a branch at a time (36.2).
+                      { id: "map:present", label: "Present", key: "Alt+CmdOrCtrl+P" },
+                      { separator: true as const },
+                      { id: "map:copy-image", label: "Copy Map as Image" },
+                      { id: "map:export-pdf", label: "Export Map as PDF…" },
+                    ]
+                  : [
+                      { id: "copy-rich", label: "Copy for Docs or Notion" },
+                      { id: "export-pdf", label: "Export as PDF…" },
+                    ]),
+                ...(folder.docs.includes(selected)
+                  ? [
+                      {
+                        id: "bookmark",
+                        label: bookmarks.has(folder.path, { path: selected, box: null })
+                          ? "Remove Bookmark"
+                          : "Bookmark This Doc",
+                      },
+                    ]
+                  : []),
+                { separator: true },
+                { id: "source", label: keyLabel("Show Source (⌘E)"), checked: source },
+                // The map's less used tools live here, off the canvas (30.44).
+                ...(centerView === "map"
+                  ? [
+                      { separator: true as const },
+                      { id: "map:legend", label: "Show Legend", checked: mapLegend() },
+                      {
+                        id: "map:keys",
+                        label: "Show Shortcuts",
+                        checked: loadMapKeys(window.localStorage),
+                      },
+                    ]
+                  : []),
+              ],
+        })
+        .then(({ id }) => {
+          if (id?.startsWith("map:")) {
+            window.dispatchEvent(
+              new CustomEvent("anur:map-tool", { detail: { tool: id.slice(4) } }),
+            );
+            return;
+          }
+          if (id === "finder" || id === "default-app") {
+            void anur.call("doc:reveal", { path: selected, how: id });
+          } else if (id === "copy-path") {
+            // As the files panel's: from the folder; Copy Full Path has the rest.
+            void anur.call("clipboard:write", { text: selected });
+          } else if (id === "copy-full-path") {
+            void anur.call("clipboard:write", { text: `${folder.path}/${selected}` });
+          } else if (id === "copy-doc-link") {
+            void anur.call("clipboard:write", { text: wikiLinkTo(folder.docs, selected, null) });
+          } else if (id === "copy-anur-link") {
+            void anur.call("link:copy", { path: selected, heading: null });
+          } else if (id === "copy-rich") {
+            const text = docText();
+            void anur.call("clipboard:write", {
+              text: shareableMarkdown(text),
+              html: docHtml(text),
+            });
+            track("map.tool_used", { tool: "copy_rich" });
+          } else if (id === "export-pdf") {
+            const text = docText();
+            const title = docTitle(text, selected.replace(/\.md$/i, "").split("/").at(-1) ?? "Doc");
+            void anur.call("doc:export-pdf", { name: title, html: printable(title, text, null) });
+            track("map.tool_used", { tool: "export_pdf" });
+          } else if (id === "bookmark") {
+            bookmarks.toggle(folder.path, { path: selected, box: null });
+          } else if (id === "source") setSource((s) => !s);
+        });
+    },
+    [folder, selected, source, centerView, docText],
+  );
   const listTabs = useCallback(() => {
     void anur
       .call("menu:popup", {
@@ -2244,7 +2258,9 @@ export function App() {
               writable={folder?.mode === "writable" && doc.mode === "editable"}
               docs={folder?.docs ?? []}
               childOnOpen={childFor === doc.path}
-              onMenu={showMore}
+              onMenu={() => {
+                showMore();
+              }}
               boxMenuExtras={boxMenuExtras}
               find={mapFind}
               show={showBox?.path === doc.path ? showBox : null}
@@ -2299,7 +2315,12 @@ export function App() {
         onFirstDoc={firstDoc}
         onCrumb={showFolder}
         onCopyLink={copySectionLink}
-        onMore={showMore}
+        onMore={() => {
+          showMore();
+        }}
+        onPathMenu={() => {
+          showMore(true);
+        }}
         onBack={
           canGoBack(tabs)
             ? () => {

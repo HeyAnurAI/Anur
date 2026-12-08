@@ -27,13 +27,16 @@ interface Page {
   keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
   waitForTimeout(ms: number): Promise<void>;
 }
+interface Win {
+  setSize(w: number, h: number): void;
+  getParentWindow(): Win | null;
+  destroy(): void;
+  webContents: { send(channel: string, payload: unknown): void };
+}
 interface ElectronApp {
   firstWindow(): Promise<Page>;
   evaluate<R, A = unknown>(
-    fn: (
-      electron: { BrowserWindow: { getAllWindows(): { setSize(w: number, h: number): void }[] } },
-      a: A,
-    ) => R,
+    fn: (electron: { BrowserWindow: { getAllWindows(): Win[] } }, a: A) => R,
     arg?: A,
   ): Promise<R>;
   close(): Promise<void>;
@@ -870,6 +873,100 @@ for (const [w, h] of SIZES) {
         line.picked.color !== line.rest.color,
       "A colored box, picked, shows it: a pill by its border, a line of text by the picked underline",
       { pill, line },
+    );
+  }
+}
+
+// Printing follows the map: what a look changes on screen, it changes on paper.
+size = "print";
+console.log("\nprint");
+{
+  // Print (⌘P) shows the map as the screen does: the same boxes with the same look, all of
+  // them on the sheet, and none of the parts for editing. A new look has to print too.
+  {
+    await away();
+    const waiting = page.evaluate(
+      () =>
+        new Promise<unknown>((resolve) => {
+          const look = (e: Element) => {
+            const s = getComputedStyle(e);
+            const name = (e.querySelector(".map-box-name")?.textContent ?? e.textContent).trim();
+            return [name, s.borderRadius, s.backgroundColor, s.borderStyle, s.boxShadow, s.color]
+              .concat(s.fontStyle)
+              .join(" | ");
+          };
+          const things = ".map-box:not(.carried), .map-option";
+          // A picked box prints unpicked: its look is left out of the comparison.
+          const picked = [...document.querySelectorAll(".map-world .selected")].map(
+            (e) => look(e).split(" | ")[0],
+          );
+          const rest = (looks: string[]) =>
+            looks.filter((l) => !picked.includes(l.split(" | ")[0])).sort();
+          const shown = rest([...document.querySelectorAll(`.map-world ${things}`)].map(look));
+          const watch = new MutationObserver(() => {
+            const root = document.querySelector<HTMLElement>(".print-root");
+            if (!root?.querySelector(".print-map")) return;
+            watch.disconnect();
+            // Laid out for a moment, to measure: off paper it is not shown.
+            root.style.display = "block";
+            const frame = (root.querySelector(".print-map") as Element).getBoundingClientRect();
+            const printed = [...root.querySelectorAll(things)];
+            const done = (v: unknown) => {
+              root.style.display = "";
+              resolve(v);
+            };
+            done({
+              shown,
+              printed: rest(printed.map(look)),
+              // Past the sheet's frame, a box is cut off.
+              cut: printed.filter((e) => {
+                const r = e.getBoundingClientRect();
+                return (
+                  r.width === 0 ||
+                  r.left < frame.left - 1 ||
+                  r.right > frame.right + 1 ||
+                  r.top < frame.top - 1 ||
+                  r.bottom > frame.bottom + 1
+                );
+              }).length,
+              tools: root.querySelectorAll(".map-branch-fold, .map-fold, .map-handle, .map-peek")
+                .length,
+            });
+          });
+          watch.observe(document.body, { childList: true });
+          setTimeout(() => {
+            watch.disconnect();
+            resolve(null);
+          }, 8000);
+        }),
+    );
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()
+        .find((w) => !w.getParentWindow())
+        ?.webContents.send("app:command", { command: "print" });
+    });
+    const seen = await waiting;
+    // The preview window it opens: shut, so the window under test is the only one again.
+    await page.waitForTimeout(2500);
+    await app.evaluate(({ BrowserWindow }) => {
+      for (const w of BrowserWindow.getAllWindows()) if (w.getParentWindow()) w.destroy();
+    });
+    const p = seen as { shown: string[]; printed: string[]; cut: number; tools: number } | null;
+    check(
+      "print-map",
+      !!p &&
+        p.shown.length > 5 &&
+        p.printed.join("\n") === p.shown.join("\n") &&
+        p.cut === 0 &&
+        p.tools === 0,
+      "The printed map has every box as the screen shows it, none cut off, no parts for editing",
+      p && {
+        cut: p.cut,
+        tools: p.tools,
+        n: [p.shown.length, p.printed.length],
+        differs: p.printed.filter((x, i) => x !== p.shown[i]).slice(0, 3),
+        was: p.shown.filter((x, i) => x !== p.printed[i]).slice(0, 3),
+      },
     );
   }
 }
