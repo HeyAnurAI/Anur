@@ -539,9 +539,12 @@ export function Think({
     };
     read();
     window.addEventListener("anur:settings-changed", read);
+    // One removed or installed meanwhile, in a terminal: seen on coming back (main keeps 30 s).
+    window.addEventListener("focus", read);
     const off = anur.on("agents:changed", read);
     return () => {
       window.removeEventListener("anur:settings-changed", read);
+      window.removeEventListener("focus", read);
       off();
     };
   }, []);
@@ -1332,6 +1335,16 @@ export function Think({
     );
   };
 
+  /** No agent on and found on this Mac: in place of a message box, the way to turn one on. */
+  const noAgent = (says: string) => (
+    <div className="think-no-agent" role="group" aria-label="No agent">
+      <p>{says}</p>
+      <button type="button" className="think-button" onClick={openAgents}>
+        Turn on an agent
+      </button>
+    </div>
+  );
+
   /** A new chat's agent, mode and model: the same under a box and under an option. */
   const newPickers = (
     <>
@@ -1364,29 +1377,22 @@ export function Think({
       {/* No agent on: only the way to turn one on, below. */}
       {agentsOn?.length === 0 ? null : notConnected(newAgent)}
       {error ? <p className="think-error">{error}</p> : null}
-      {agentsOn?.length === 0 ? (
-        <div className="think-no-agent" role="group" aria-label="No agent">
-          <p>Turn on an agent to ask about this.</p>
-          <button type="button" className="think-button" onClick={openAgents}>
-            Turn on an agent
-          </button>
-        </div>
-      ) : (
-        (signedOut(newAgent) ?? (
-          <Composer
-            key={o.id}
-            draftKey={o.draftKey}
-            placeholder={o.placeholder}
-            chip={o.chip}
-            sendLabel="Start chat"
-            {...composerAttach}
-            pickers={newPickers}
-            busy={false}
-            disabled={!writable || !runsThreads(newAgent)}
-            onSend={o.onSend}
-          />
-        ))
-      )}
+      {agentsOn?.length === 0
+        ? noAgent("Turn on an agent to ask about this.")
+        : (signedOut(newAgent) ?? (
+            <Composer
+              key={o.id}
+              draftKey={o.draftKey}
+              placeholder={o.placeholder}
+              chip={o.chip}
+              sendLabel="Start chat"
+              {...composerAttach}
+              pickers={newPickers}
+              busy={false}
+              disabled={!writable || !runsThreads(newAgent)}
+              onSend={o.onSend}
+            />
+          ))}
     </>
   );
 
@@ -2122,127 +2128,144 @@ export function Think({
         ) : null}
         {/* Pinned at the panel's foot, the thread scrolling under it, as the list's box is. */}
         <div className="think-reply-foot">
-          {signedOut(thread.agent) ?? (
-            <Composer
-              key={`thread:${thread.id}`}
-              draftKey={`thread:${thread.id}`}
-              placeholder="Reply in this chat"
-              sendLabel="Send"
-              {...composerAttach}
-              pickers={
-                <>
-                  <AgentPicker
-                    value={thread.agent}
-                    agents={agentsOn ?? []}
-                    disabled={thread.busy}
-                    onChange={(next) => {
-                      // The other agent's own choices, read as a new chat's are: the last
-                      // agent's mean nothing to it, and with none the picker would go.
-                      const read = () =>
-                        anur
-                          .call("agent:options", { agent: next })
-                          .then((r) => keptFor(r.options, next));
-                      const taking = <T extends { agent: AgentId; options: SessionOption[] }>(
-                        t: T,
-                        options: SessionOption[],
-                      ): T => (t.agent === next && t.options.length === 0 ? { ...t, options } : t);
-                      if (isDraft) {
-                        setDraft((d) => (d ? { ...d, agent: next, options: [] } : d));
-                        void read().then((o) => {
-                          setDraft((d) => (d ? taking(d, o) : d));
-                        });
-                        return;
-                      }
+          {agentsOn?.length === 0
+            ? noAgent("Turn on an agent to reply in this chat.")
+            : (signedOut(thread.agent) ?? (
+                <Composer
+                  key={`thread:${thread.id}`}
+                  draftKey={`thread:${thread.id}`}
+                  placeholder="Reply in this chat"
+                  sendLabel="Send"
+                  {...composerAttach}
+                  pickers={
+                    <>
+                      <AgentPicker
+                        value={thread.agent}
+                        agents={agentsOn ?? []}
+                        disabled={thread.busy}
+                        onChange={(next) => {
+                          // The other agent's own choices, read as a new chat's are: the last
+                          // agent's mean nothing to it, and with none the picker would go.
+                          const read = () =>
+                            anur
+                              .call("agent:options", { agent: next })
+                              .then((r) => keptFor(r.options, next));
+                          const taking = <T extends { agent: AgentId; options: SessionOption[] }>(
+                            t: T,
+                            options: SessionOption[],
+                          ): T =>
+                            t.agent === next && t.options.length === 0 ? { ...t, options } : t;
+                          if (isDraft) {
+                            setDraft((d) => (d ? { ...d, agent: next, options: [] } : d));
+                            void read().then((o) => {
+                              setDraft((d) => (d ? taking(d, o) : d));
+                            });
+                            return;
+                          }
+                          setThreads((ts) =>
+                            ts.map((t) =>
+                              t.id === thread.id ? { ...t, agent: next, options: [] } : t,
+                            ),
+                          );
+                          void anur.call("thread:agent", { thread: thread.id, agent: next });
+                          void read().then((o) => {
+                            setThreads((ts) =>
+                              ts.map((t) => (t.id === thread.id ? taking(t, o) : t)),
+                            );
+                          });
+                        }}
+                      />
+                      <OptionsPicker
+                        options={thread.options}
+                        disabled={thread.busy}
+                        onChange={(id, value) => {
+                          keepPick(thread.agent, id, value);
+                          if (isDraft) {
+                            setDraft((d) =>
+                              d
+                                ? {
+                                    ...d,
+                                    options: d.options.map((x) =>
+                                      x.id === id ? { ...x, current: value } : x,
+                                    ),
+                                  }
+                                : d,
+                            );
+                            return;
+                          }
+                          setThreads((ts) =>
+                            ts.map((t) =>
+                              t.id === thread.id
+                                ? {
+                                    ...t,
+                                    options: t.options.map((x) =>
+                                      x.id === id ? { ...x, current: value } : x,
+                                    ),
+                                  }
+                                : t,
+                            ),
+                          );
+                          void anur.call("thread:option", { thread: thread.id, id, value });
+                        }}
+                      />
+                      {thread.tokens ? <ContextRing tokens={thread.tokens} /> : null}
+                    </>
+                  }
+                  busy={thread.busy}
+                  disabled={!writable || thread.path === null}
+                  onStop={() => {
+                    if (!thread.id.startsWith("starting:"))
+                      void anur.call("thread:stop", { thread: thread.id });
+                  }}
+                  queue={queued[thread.id] ?? []}
+                  onQueue={(message) => {
+                    const files = attached;
+                    setAttached([]);
+                    setQueued((q) => ({
+                      ...q,
+                      [thread.id]: [
+                        ...(q[thread.id] ?? []),
+                        { id: ++queuedN.current, text: message, files },
+                      ],
+                    }));
+                  }}
+                  onUnqueue={(i) => {
+                    setQueued((q) => ({
+                      ...q,
+                      [thread.id]: (q[thread.id] ?? []).filter((_, j) => j !== i),
+                    }));
+                  }}
+                  onSendNow={(i) => {
+                    // To the front of the line, and the agent stops what it is doing: the
+                    // message goes as soon as that ends, as the queue sends its next.
+                    setQueued((q) => {
+                      const list = q[thread.id] ?? [];
+                      const now = list[i];
+                      return now
+                        ? { ...q, [thread.id]: [now, ...list.filter((_, j) => j !== i)] }
+                        : q;
+                    });
+                    if (!thread.id.startsWith("starting:"))
+                      void anur.call("thread:stop", { thread: thread.id });
+                  }}
+                  onSend={async (message) => {
+                    if (isDraft) return start(message, undefined, thread);
+                    // Its agent removed or switched off since: the reply runs on the one new chats
+                    // start on, and the chat moves to it, as Anur Connect does for the web.
+                    if (agentsOn && agentsOn.length > 0 && !agentsOn.includes(thread.agent)) {
                       setThreads((ts) =>
                         ts.map((t) =>
-                          t.id === thread.id ? { ...t, agent: next, options: [] } : t,
+                          t.id === thread.id ? { ...t, agent: newAgent, options: [] } : t,
                         ),
                       );
-                      void anur.call("thread:agent", { thread: thread.id, agent: next });
-                      void read().then((o) => {
-                        setThreads((ts) => ts.map((t) => (t.id === thread.id ? taking(t, o) : t)));
-                      });
-                    }}
-                  />
-                  <OptionsPicker
-                    options={thread.options}
-                    disabled={thread.busy}
-                    onChange={(id, value) => {
-                      keepPick(thread.agent, id, value);
-                      if (isDraft) {
-                        setDraft((d) =>
-                          d
-                            ? {
-                                ...d,
-                                options: d.options.map((x) =>
-                                  x.id === id ? { ...x, current: value } : x,
-                                ),
-                              }
-                            : d,
-                        );
-                        return;
-                      }
-                      setThreads((ts) =>
-                        ts.map((t) =>
-                          t.id === thread.id
-                            ? {
-                                ...t,
-                                options: t.options.map((x) =>
-                                  x.id === id ? { ...x, current: value } : x,
-                                ),
-                              }
-                            : t,
-                        ),
-                      );
-                      void anur.call("thread:option", { thread: thread.id, id, value });
-                    }}
-                  />
-                  {thread.tokens ? <ContextRing tokens={thread.tokens} /> : null}
-                </>
-              }
-              busy={thread.busy}
-              disabled={!writable || thread.path === null}
-              onStop={() => {
-                if (!thread.id.startsWith("starting:"))
-                  void anur.call("thread:stop", { thread: thread.id });
-              }}
-              queue={queued[thread.id] ?? []}
-              onQueue={(message) => {
-                const files = attached;
-                setAttached([]);
-                setQueued((q) => ({
-                  ...q,
-                  [thread.id]: [
-                    ...(q[thread.id] ?? []),
-                    { id: ++queuedN.current, text: message, files },
-                  ],
-                }));
-              }}
-              onUnqueue={(i) => {
-                setQueued((q) => ({
-                  ...q,
-                  [thread.id]: (q[thread.id] ?? []).filter((_, j) => j !== i),
-                }));
-              }}
-              onSendNow={(i) => {
-                // To the front of the line, and the agent stops what it is doing: the
-                // message goes as soon as that ends, as the queue sends its next.
-                setQueued((q) => {
-                  const list = q[thread.id] ?? [];
-                  const now = list[i];
-                  return now ? { ...q, [thread.id]: [now, ...list.filter((_, j) => j !== i)] } : q;
-                });
-                if (!thread.id.startsWith("starting:"))
-                  void anur.call("thread:stop", { thread: thread.id });
-              }}
-              onSend={async (message) => {
-                if (isDraft) return start(message, undefined, thread);
-                const ok = await sendReply(thread.id, message, attached);
-                if (ok) setAttached([]);
-                return ok;
-              }}
-            />
-          )}
+                      await anur.call("thread:agent", { thread: thread.id, agent: newAgent });
+                    }
+                    const ok = await sendReply(thread.id, message, attached);
+                    if (ok) setAttached([]);
+                    return ok;
+                  }}
+                />
+              ))}
         </div>
       </div>
     );

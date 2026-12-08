@@ -189,7 +189,7 @@ import { TaskHooks } from "./claude-plugin/task-hooks.ts";
 import { GrokInstall } from "./agents/grok-install.ts";
 import type { Installs } from "./agents/installs.ts";
 import { KiroInstall } from "./agents/kiro-install.ts";
-import { agentRows } from "./agents/rows.ts";
+import { agentRowsKept } from "./agents/rows.ts";
 import { kiroDir } from "../agent/kiro-hook.ts";
 import { ReportWatch, listReports, readReport, writeReport } from "./task-reports.ts";
 import { codeRepos, looksLikeCode } from "./engineering-offer.ts";
@@ -1606,11 +1606,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder) return { kind: "failed", reason: "No folder is open." };
     return readEmbeddedBase(folder, target, from);
   },
-  "agents:list": async () => ({ agents: await agentRows(appSettings.get().agents) }),
+  "agents:list": async () => ({ agents: await agentRowsKept(appSettings.get().agents) }),
   "agents:set": async ({ id, on }) => {
     let error: string | null = null;
     const was = appSettings.get().agents;
-    const rows = await agentRows(was);
+    const rows = await agentRowsKept(was, true);
     if (on && !rows.find((r) => r.id === id)?.ready) error = "This agent can't run here yet.";
     else {
       try {
@@ -1629,7 +1629,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       }
     }
     for (const win of windows.values()) send(win, "agents:changed", {});
-    return { agents: await agentRows(appSettings.get().agents), error };
+    return { agents: await agentRowsKept(appSettings.get().agents, true), error };
   },
   "settings:get": async (_request, { webContentsId }) => {
     const folder = folders.current(webContentsId);
