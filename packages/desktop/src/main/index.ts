@@ -3925,6 +3925,7 @@ app.on("will-quit", (event) => {
     anurSocket.close();
     await Promise.all([...threads.values()].map((t) => t.close()));
     await rm(pastedImages, { recursive: true, force: true });
+    await rm(pastedChats, { recursive: true, force: true });
     // Windows close before will-quit: their notes are written by now or soon (11.4).
     await Promise.all(quitNotes);
     await Promise.all(
