@@ -2552,7 +2552,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       });
     }
     const folder = folders.current(webContentsId);
-    if (folder && runsThreads(agent)) threadsFor(folder)?.warm();
+    if (folder && runsThreads(agent)) threadsFor(folder)?.warm(agent);
     return { options: choices.get(agent) };
   },
   "agent:options-with": async ({ agent, picks }, { webContentsId }) => {

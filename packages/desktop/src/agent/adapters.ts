@@ -247,6 +247,7 @@ export function claudeCode(opts: {
 export function grokToolTitle(title: string, input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
   const str = (k: string) => (typeof i[k] === "string" ? i[k] : null);
+  if (title.startsWith("anur__")) return `mcp__${title}`;
   const named = /^(Read|Edit|Write|Execute) `(.+)`$/s.exec(title);
   if (named?.[1] === "Execute") return str("command") ?? named[2] ?? title;
   if (named) return `${named[1] ?? ""} ${named[2] ?? ""}`;

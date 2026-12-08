@@ -150,6 +150,7 @@ describe("Grok's step titles", () => {
     expect(grokToolTitle("Read `notes.md`", { target_file: "notes.md" })).toBe("Read notes.md");
     expect(grokToolTitle("Edit `a.ts`", {})).toBe("Edit a.ts");
     expect(grokToolTitle("Execute `rg retry`", { command: "rg retry" })).toBe("rg retry");
+    expect(grokToolTitle("anur__anur_name_thread", {})).toBe("mcp__anur__anur_name_thread");
     expect(grokToolTitle("Something New", {})).toBe("Something New");
   });
 });

@@ -958,9 +958,9 @@ export class AgentHost {
     if (!t) return Promise.resolve({ outcome: { outcome: "cancelled" } });
     // Anur's own tools are the thread talking to Anur, never something to ask
     // the person about, in any mode (plan mode asks for every MCP tool).
-    // Claude Code names them "mcp__anur__…", Kiro "@anur/…".
+    // Claude Code names them "mcp__anur__…", Kiro "@anur/…", Grok "anur__…".
     const title = params.toolCall.title ?? "";
-    const own = title.startsWith("mcp__anur__") || title.startsWith("@anur/");
+    const own = ["mcp__anur__", "@anur/", "anur__"].some((p) => title.startsWith(p));
     const allow =
       params.options.find((o) => o.kind === "allow_once") ??
       params.options.find((o) => o.kind.startsWith("allow"));
