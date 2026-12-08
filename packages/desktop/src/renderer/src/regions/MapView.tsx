@@ -120,6 +120,7 @@ import { EXECUTE_TIP, FACT_TIP, PURPOSE, ThreadName } from "./ThreadList.tsx";
 import { startupMark } from "../startup.ts";
 import { when } from "./thread-time.ts";
 import { track } from "../usage.ts";
+import { waitingEdits } from "../layout/waiting-edits.ts";
 
 /**
  * The map (task 7; Mock 3): the doc's sections as boxes, the title in the
@@ -612,6 +613,8 @@ export function MapView({
   /** A faint option clicked: `/` acts on it, not on the box its chat hangs from. */
   const [optPick, setOptPick] = useState<string | null>(null);
   const [previews, setPreviews] = useState<PreviewView[]>([]);
+  /** When to read the proposed edits again, once one landing by itself should be in. */
+  const landingTimer = useRef<number | undefined>(undefined);
   const previewed = useMemo(() => new Set(previews.map((p) => p.thread)), [previews]);
   const [view, setView] = useState<View | null>(null);
   /** The view as last drawn, for a drag already under way: a scroll mid-drag moves the map under it. */
@@ -1117,7 +1120,11 @@ export function MapView({
       });
       void anur.call("preview:list", { path: docPath, text }).then((r) => {
         if (!current) return;
-        setPreviews(r.previews);
+        // Only what waits on the person: an edit landing by itself is held back (waiting-edits.ts).
+        const { shown, recheckIn } = waitingEdits(r.previews);
+        window.clearTimeout(landingTimer.current);
+        if (recheckIn !== null) landingTimer.current = window.setTimeout(load, recheckIn + 50);
+        setPreviews(shown);
         setPreviewsIn(true);
       });
     };
@@ -1136,6 +1143,7 @@ export function MapView({
     });
     return () => {
       current = false;
+      window.clearTimeout(landingTimer.current);
       off();
       offPreviews();
       window.removeEventListener("anur:thread-deleted", onDeleted);
@@ -3690,7 +3698,8 @@ export function MapView({
               tabIndex={-1}
               className={
                 (b.kind === "edit"
-                  ? b.fix
+                  ? // A proposed edit is drawn as a fix: a change to text that's there.
+                    b.fix || b.change
                     ? "map-option edit fix"
                     : "map-option edit"
                   : b.notPicked
@@ -3780,6 +3789,12 @@ export function MapView({
                       <span className="map-fix-source">{sourceLabel(b.fix.source)}</span>
                     ) : null}
                   </>
+                ) : b.change ? (
+                  // A proposed edit: what it replaces struck, then what it puts in.
+                  <span className="map-box-name">
+                    {b.change.was ? <s className="map-fix-was">{b.change.was}</s> : null}
+                    {b.change.now || (b.change.was ? "" : "No change")}
+                  </span>
                 ) : (
                   <span className="map-box-name">{b.option.title}</span>
                 )}
@@ -3793,43 +3808,6 @@ export function MapView({
                       ) : null;
                     })()
                   : null}
-                {b.kind === "edit" && !b.fix && writable && b.thread ? (
-                  <button
-                    type="button"
-                    className="map-use"
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const path = tree.sections[b.index]?.path;
-                      if (!path || !b.thread) return;
-                      window.dispatchEvent(
-                        new CustomEvent("anur:use-preview", {
-                          detail: { thread: b.thread.id, path },
-                        }),
-                      );
-                    }}
-                  >
-                    Use
-                  </button>
-                ) : null}
-                {/* Drop beside it: set aside, as Delete does (map-delete.ts); ⌘Z brings it back. */}
-                {b.kind === "edit" && !b.fix && writable && b.thread ? (
-                  <button
-                    type="button"
-                    className="map-use quiet"
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      deleteNow(b);
-                    }}
-                  >
-                    Drop
-                  </button>
-                ) : null}
               </div>
               {b.sub && !b.textual ? <div className="map-box-sub">{b.sub}</div> : null}
               {/* Keep · Drop on a check's fix (31.9): that one change used, or set aside. */}
@@ -3859,6 +3837,36 @@ export function MapView({
                             label: "Drop",
                             run: () => {
                               send("anur:drop-hunk");
+                            },
+                          },
+                        ]}
+                      />
+                    );
+                  })()
+                : null}
+              {/* Keep · Drop on a proposed edit, as on a fix: it goes in, or is set aside (⌘Z brings it back). */}
+              {b.kind === "edit" && !b.fix && writable && b.thread
+                ? (() => {
+                    const thread = b.thread.id;
+                    const path = tree.sections[b.index]?.path;
+                    return (
+                      <MapActs
+                        place={placeOf(b, 60, actsWidth(["Keep", "Drop"]))}
+                        acts={[
+                          {
+                            label: "Keep",
+                            primary: true,
+                            run: () => {
+                              if (path)
+                                window.dispatchEvent(
+                                  new CustomEvent("anur:use-preview", { detail: { thread, path } }),
+                                );
+                            },
+                          },
+                          {
+                            label: "Drop",
+                            run: () => {
+                              deleteNow(b);
                             },
                           },
                         ]}
@@ -5054,7 +5062,11 @@ export function MapView({
             }
             onNewChat={newChat}
           >
-            {opt ? <p className="map-peek-use quiet">{useSays(opt)}</p> : null}
+            {opt ? (
+              <p className="map-peek-use quiet">
+                {useSays(opt, tree.sections[opt.index]?.path.at(-1))}
+              </p>
+            ) : null}
             {/* Its last Execute or Fact-check, in one line: what it made, and Execute again. */}
             {!opt && s && b.run ? (
               <RunLine
@@ -5659,13 +5671,15 @@ const ACTION_STATE: Record<ActionState, string> = {
 };
 
 /** What Use does with a choice, said before it's pressed (the PM review, 2026-11-19). */
-function useSays(b: Box): string {
-  const section = b.thread?.path?.at(-1) ?? "this section";
+function useSays(b: Box, boxSection?: string): string {
+  // An edit names the section it changes; a choice, the one its chat is on.
+  const section =
+    (b.kind === "edit" ? boxSection : undefined) ?? b.thread?.path?.at(-1) ?? "this section";
   if (b.kind === "edit" && b.fix)
     return b.fix.was
       ? `Keep puts this in § ${section} in place of the struck words; Drop leaves them.`
       : `Keep adds this to § ${section}; Drop leaves it out.`;
-  if (b.kind === "edit") return `Use changes § ${section}'s text to this.`;
+  if (b.kind === "edit") return `Keep changes § ${section}'s text to this; Drop leaves it.`;
   const set = b.thread?.items.find(
     (x) => x.kind === "options" && x.options.some((o) => o.id === b.option?.id),
   );

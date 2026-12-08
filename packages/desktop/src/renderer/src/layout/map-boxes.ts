@@ -21,7 +21,7 @@ import type { BoxStatus } from "./box-status.ts";
 import { checkState } from "./check-state.ts";
 import { checkFixes, sourceLabel, type CheckFix } from "./check-fixes.ts";
 import { taskService } from "../icons/services/index.tsx";
-import { changeSummary } from "./change-summary.ts";
+import { changedWords, changeSummary } from "./change-summary.ts";
 import { offsetsOf } from "./map-moves.ts";
 import { lineY } from "./map-lines.ts";
 import { sidesSeen, withNames } from "./map-sides.ts";
@@ -50,6 +50,8 @@ export type Box = {
   thread?: ThreadView;
   /** One of a check's fixes, waiting (31.9): the change it makes and its source. */
   fix?: CheckFix;
+  /** A proposed edit's change, drawn as a fix is: the words it replaces struck, then the new ones. */
+  change?: { was: string; now: string };
   /** An option a thread offered for this section, not picked yet. */
   option?: {
     id: string;
@@ -621,10 +623,12 @@ export function mapBoxes({
       if (!part || !t) continue;
       const eid = `p:${p.thread}`;
       // The change itself ("£5 → £2.99"), not the section's opening words (17.2).
-      const firstLine = changeSummary(
-        plainText(withoutHeading(docText().slice(s.ownRange.from, s.ownRange.to), s.path.at(-1))),
-        plainText(withoutHeading(part.proposed, s.path.at(-1))),
+      const before = plainText(
+        withoutHeading(docText().slice(s.ownRange.from, s.ownRange.to), s.path.at(-1)),
       );
+      const after = plainText(withoutHeading(part.proposed, s.path.at(-1)));
+      const firstLine = changeSummary(before, after);
+      const change = changedWords(before, after);
       // Under its thread when the thread is on this section; else under the section it edits.
       const under = samePath(t.path, s.path) ? `t:${t.id}` : id;
       // A check's fix waits as one faint line per change, each kept or dropped (31.9).
@@ -647,11 +651,7 @@ export function mapBoxes({
         }
         continue;
       }
-      nodes.push({
-        id: `${eid}:${id}`,
-        parent: under,
-        ...boxSize("Proposed edit   Use", firstLine),
-      });
+      nodes.push({ id: `${eid}:${id}`, parent: under, ...boxSize(firstLine, "") });
       info.set(`${eid}:${id}`, {
         id: `${eid}:${id}`,
         kind: "edit",
@@ -664,6 +664,7 @@ export function mapBoxes({
         },
         heading: "Proposed edit",
         sub: firstLine,
+        change,
         parent: under,
       });
     }
@@ -815,6 +816,22 @@ export function mapBoxes({
       const i = info.get(n.id);
       // An option is text on a dashed line too: its reason shows on hover.
       // A check's fix is text on a dashed line too: the old words struck, then the new, then its source.
+      // A proposed edit too, as a check's fix is drawn (2026-12-08): it was a card with
+      // Use and Drop crowding its name, when options and fixes had become lines.
+      if (i?.kind === "edit" && !i.fix && i.change) {
+        i.textual = true;
+        const c = i.change;
+        return {
+          ...n,
+          w: Math.min(
+            FIX_MAX,
+            (c.was ? textWidth(c.was, 0) : 0) + (c.now ? textWidth(c.now, 0) : 0) ||
+              textWidth("No change", 0),
+          ),
+          h: TEXT_H,
+          line: TEXT_LINE,
+        };
+      }
       if (i?.kind === "edit" && i.fix) {
         i.textual = true;
         const f = i.fix;

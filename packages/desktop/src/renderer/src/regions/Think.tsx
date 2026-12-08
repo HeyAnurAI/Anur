@@ -92,6 +92,7 @@ import { withSent } from "./thread-events.ts";
 import { useDevMode } from "./dev-mode-pref.ts";
 import { Disagreements } from "./Disagreements.tsx";
 import { EditCard, ChangeRow } from "./OfferRows.tsx";
+import { waitingEdits } from "../layout/waiting-edits.ts";
 
 /**
  * The Think panel (task 3.5): the section the cursor is in, its text as it
@@ -499,9 +500,15 @@ export function Think({
     setPreviews([]);
     if (!docPath) return;
     let current = true;
+    let again: number | undefined;
     const load = () => {
       void anur.call("preview:list", { path: docPath, text: textNow.current() }).then((r) => {
-        if (current) setPreviews(r.previews);
+        if (!current) return;
+        // Only what waits on the person: an edit landing by itself is held back (waiting-edits.ts).
+        const { shown, recheckIn } = waitingEdits(r.previews);
+        window.clearTimeout(again);
+        if (recheckIn !== null) again = window.setTimeout(load, recheckIn + 50);
+        setPreviews(shown);
       });
     };
     load();
@@ -510,6 +517,7 @@ export function Think({
     });
     return () => {
       current = false;
+      window.clearTimeout(again);
       off();
     };
   }, [docPath]);
