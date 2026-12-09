@@ -41,7 +41,7 @@ That releases Windows alone, at a version the Mac app already has, from a checko
 
 `pnpm --filter @anur/desktop release:win 0.1.0 --build-only` builds into `packages/desktop/dist/` and uploads nothing. Windows makes no tag and no GitHub release of its own: the Mac's stand for both.
 
-CI runs on Linux and a Mac, never on Windows. Before a release that changes what's switched by system (the hook, paths, finding an agent, the installer), run the tests and open the installed app on the Windows test computer (Google Cloud project `anur-windows-pc`, instance `anur-windows-test`; stop it after).
+CI runs on Linux and a Mac, never on Windows. Before a release that changes what's switched by system (the hook, paths, finding an agent, the installer), run the tests and open the installed app on the Windows test computer (Google Cloud project `anur-prod`, instance `anur-windows-test`; stop it after).
 
 ## Plugins
 
