@@ -6,9 +6,14 @@
  * module only does the work. Headless: types and checks, no I/O.
  */
 import { z } from "zod";
+import type { TaskTracker } from "./tracker.ts";
 
-/** The version of what a downloaded plugin may ask of Anur. */
-export const RUNTIME_API = 1;
+/**
+ * The version of what a downloaded plugin may ask of Anur. 2 added task
+ * trackers: `tracker` in the feed and from `activate`, and the context's
+ * `secret` and `openExternal`.
+ */
+export const RUNTIME_API = 2;
 
 /** A setting Anur draws for a plugin, per folder. */
 export const PluginSetting = z.discriminatedUnion("type", [
@@ -54,6 +59,19 @@ export const FeedPlugin = z.object({
   actions: z.array(z.object({ id: z.string(), label: z.string() })).default([]),
   /** A way to open a folder from elsewhere, such as "Open from GitHub". */
   openFrom: z.object({ label: z.string() }).nullable().default(null),
+  /**
+   * A task tracker it connects (tracker.ts): its name on the map ("Create
+   * Linear issue"), its mark among Anur's service icons, and what it calls
+   * the place a new issue goes ("team", "project").
+   */
+  tracker: z
+    .object({
+      name: z.string().min(1).max(40),
+      icon: z.string().max(40),
+      place: z.string().min(1).max(20),
+    })
+    .nullable()
+    .default(null),
 });
 export type FeedPlugin = z.infer<typeof FeedPlugin>;
 
@@ -97,6 +115,14 @@ export type PluginContext = {
   onQuit(fn: () => Promise<void>): void;
   /** The folder's files changed outside Anur, as a pull does: Anur reads them again. */
   filesChanged(): void;
+  /**
+   * One secret of the plugin's, such as a sign-in's tokens: kept on this Mac,
+   * encrypted with its Keychain, never in the folder. One for the plugin,
+   * whichever folder asks. Null clears it.
+   */
+  secret: { get(): Promise<string | null>; set(value: string | null): Promise<void> };
+  /** Opens a web address in the person's browser, as a sign-in does. */
+  openExternal(url: string): Promise<void>;
 };
 
 /** A plugin's item in the status bar and the panel a click opens. */
@@ -118,6 +144,8 @@ export type PluginInstance = {
   actions?: Record<string, () => Promise<string | undefined>>;
   /** Called when one of its settings changed in this folder. */
   settingsChanged?: () => void;
+  /** The task tracker it connects, when its feed entry declares one. */
+  tracker?: TaskTracker;
   stop?: () => void | Promise<void>;
 };
 

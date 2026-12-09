@@ -3,8 +3,8 @@ import { DeviceId } from "../ids.ts";
 
 /**
  * A section's map marks, written at the end of its heading (heading-marks.ts); before 2026-12-02 kept by section ID in `docs/<doc>/marks/<device>.json`
- * so agents and Linear can read them: its status, its owner, its priority, as on
- * Living Map, and the Linear issue it is linked to. Each mark changes apart: for each, the newest entry on any device wins.
+ * so agents and trackers can read them: its status, its owner, its priority, as on
+ * Living Map, and the tracker issue it is linked to. Each mark changes apart: for each, the newest entry on any device wins.
  */
 /**
  * The statuses Linear and most trackers use. `quarter` and `three_quarters` were set
@@ -53,16 +53,31 @@ export const DueDate = z.iso.date();
 const At = z.iso.datetime({ precision: 3 });
 /** A person by their handle, as `people/` names them. */
 const Handle = z.string().min(1).max(80);
-/** A Linear issue by its web address, which names its number: `https://linear.app/<workspace>/issue/PIC-128/...`. */
-export const LinearIssueUrl = z
+const ISSUE_URL = /^https:\/\/[\w.-]+(?::\d+)?((?:\/[\w%.~-]*)+)$/;
+const ISSUE_KEY = /^[A-Z0-9]+-\d+$/;
+
+/**
+ * An issue's number, such as `PIC-128`, from its address in any task tracker:
+ * the first part of the address shaped like one, as in
+ * `https://linear.app/<workspace>/issue/PIC-128/...` or
+ * `https://<site>.atlassian.net/browse/PROJ-12`. Null for anything else.
+ */
+export function issueKey(url: string | null | undefined): string | null {
+  const path = ISSUE_URL.exec(url ?? "")?.[1];
+  return path?.split("/").find((part) => ISSUE_KEY.test(part)) ?? null;
+}
+
+/** An issue in a task tracker by its web address, which names its number. */
+export const IssueUrl = z
+  .string()
+  .max(500)
+  .refine((url) => issueKey(url) !== null, "not an issue's address");
+
+/** A Linear issue's address, as the marks files kept it before marks moved into headings. */
+const LinearIssueUrl = z
   .string()
   .max(500)
   .regex(/^https:\/\/linear\.app\/[\w-]+\/issue\/[A-Z0-9]+-\d+(\/[\w%-]*)?$/);
-
-/** An issue's number, such as `PIC-128`, from its address; null for anything else. */
-export function linearIssueId(url: string | null | undefined): string | null {
-  return /\/issue\/([A-Z0-9]+-\d+)/.exec(url ?? "")?.[1] ?? null;
-}
 
 const Entry = <T extends z.ZodType>(value: T) =>
   z.object({ at: At, value: value.nullable() }).strict();
@@ -90,8 +105,8 @@ export type SectionMarks = {
   status?: SectionStatus;
   owner?: string;
   priority?: SectionPriority;
-  /** The Linear issue's address. */
-  linear?: string;
+  /** The address of the issue it is linked to, in a task tracker. */
+  issue?: string;
   /** When it's due, as `YYYY-MM-DD` (35.4). */
   due?: string;
   /** Its color on the map (36.3). */
@@ -99,8 +114,10 @@ export type SectionMarks = {
 };
 
 /** Every mark a section can have, in the order they're kept. */
-export const MARK_KEYS = ["status", "owner", "priority", "linear", "due", "color"] as const;
+export const MARK_KEYS = ["status", "owner", "priority", "issue", "due", "color"] as const;
 export type MarkKey = (typeof MARK_KEYS)[number];
+/** The marks as the old files name them: a linked issue was `linear`, the only tracker then. */
+const FILE_KEYS = ["status", "owner", "priority", "linear", "due", "color"] as const;
 
 /** Each section's marks across devices' files: for each mark, the newest wins; null clears. */
 export function mergeMarks(files: readonly MapMarksFile[]): Record<string, SectionMarks> {
@@ -108,8 +125,9 @@ export function mergeMarks(files: readonly MapMarksFile[]): Record<string, Secti
   for (const f of files)
     for (const [id, e] of Object.entries(f.sections)) {
       const had = newest.get(id) ?? {};
-      for (const k of MARK_KEYS) {
-        const entry = e[k];
+      for (const fileKey of FILE_KEYS) {
+        const entry = e[fileKey];
+        const k = fileKey === "linear" ? "issue" : fileKey;
         const was = had[k];
         if (entry && (!was || was.at < entry.at)) had[k] = entry;
       }
@@ -120,7 +138,7 @@ export function mergeMarks(files: readonly MapMarksFile[]): Record<string, Secti
     const m: Record<string, string> = {};
     for (const k of MARK_KEYS) {
       const value = e[k]?.value;
-      // 25% and 75% from progress in steps read as In progress, so every reader sees Linear's five.
+      // 25% and 75% from progress in steps read as In progress, so every reader sees the five a tracker has.
       if (value)
         m[k] =
           k === "status" && (value === "quarter" || value === "three_quarters")
