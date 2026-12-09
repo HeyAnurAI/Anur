@@ -1833,6 +1833,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const t = folder ? threadsFor(folder) : null;
     return { ok: t ? await t.setClosed(rel, text, thread, closed) : false };
   },
+  "thread:private": async ({ thread, path: rel, text, private: on }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    return t
+      ? t.setPrivate(rel, text, thread, on)
+      : { kind: "refused", reason: "No folder is open." };
+  },
   "thread:delete": async ({ thread }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
@@ -2821,6 +2828,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       earlier,
       voice: byVoice,
       seen,
+      private: privately,
     },
     { webContentsId },
   ) => {
@@ -2843,6 +2851,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       plan ?? false,
       earlier ?? [],
       byVoice ? { seen: seen ?? "" } : false,
+      privately ?? false,
     );
     if (byVoice && r.kind === "started") voiceSeen.set(r.thread.id, seen ?? "");
     // A proposed action run from the map: its box points at the Build now.

@@ -1,7 +1,7 @@
 /**
  * The list of a section's threads in Think, grouped by what each needs, with each thread's name.
  */
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import { replyPreview } from "../layout/reply-preview.ts";
 import { replyCardPlace } from "../layout/reply-card-place.ts";
@@ -11,6 +11,12 @@ import { countOf } from "./think-parts.tsx";
 import { useKeptOpen } from "./kept-open.ts";
 import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
 import type { AgentId } from "../../../shared/agents.ts";
+import { LockIcon } from "./Icons.tsx";
+
+/** Opens a chat row's menu where it was right-clicked: the same as its ⋯ inside. */
+export const ThreadMenuContext = createContext<
+  ((t: ThreadView, at: { x: number; y: number }) => void) | null
+>(null);
 
 export type ThreadState = "needs-you" | "running" | "done";
 
@@ -157,6 +163,7 @@ export function ThreadList({
   /** Chats waiting on the person: their names stand out. */
   needs?: boolean;
 }) {
+  const menu = useContext(ThreadMenuContext);
   if (threads.length === 0) return null;
   return (
     <ul className="think-threads">
@@ -167,6 +174,11 @@ export function ThreadList({
             className={`think-thread${needs ? " needs" : ""}${t.branchedFrom && threads.some((x) => x.id === t.branchedFrom?.thread) ? " branch" : ""}`}
             onClick={() => {
               onOpen(t.id);
+            }}
+            onContextMenu={(e) => {
+              if (!menu) return;
+              e.preventDefault();
+              menu(t, { x: e.clientX, y: e.clientY });
             }}
             onPointerEnter={(e) => {
               placeCard(e.currentTarget);
@@ -179,6 +191,11 @@ export function ThreadList({
               <span className="think-thread-agent" title={AGENT_SHORT[startedOn(t)]}>
                 <AgentMark agent={startedOn(t)} />
               </span>
+              {t.private ? (
+                <span className="think-thread-lock" title="Private: only you see it">
+                  <LockIcon label="Private" />
+                </span>
+              ) : null}
               <span className="think-thread-title">
                 {showSection ? (
                   <>
@@ -198,7 +215,10 @@ export function ThreadList({
                   Running
                 </span>
               ) : t.lastAt ? (
-                <span className="think-thread-when">{ago(t.lastAt)}</span>
+                <span className="think-thread-when">
+                  {t.owner ? `${t.owner} · ` : ""}
+                  {ago(t.lastAt)}
+                </span>
               ) : null}
             </span>
             <span className="think-thread-more">

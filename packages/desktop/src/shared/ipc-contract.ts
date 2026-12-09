@@ -438,6 +438,10 @@ export const ThreadView = z.object({
     .optional(),
   /** Who started it, when it isn't the one reading; null for their own. */
   by: z.string().nullable().optional(),
+  /** Kept on this Mac only, out of the folder: no one else sees it. */
+  private: z.boolean().optional(),
+  /** Whose it is, when it's someone else's: only they delete, rename or make it private. */
+  owner: z.string().nullable().optional(),
   /** When it started (ISO). */
   startedAt: z.string().optional(),
   agent: AgentIdSchema,
@@ -972,6 +976,21 @@ export const ipcContract = {
     response: z.object({ ok: z.boolean() }),
   },
   /** Delete a thread and its previews, at once (11.3). */
+  /** Make one's own chat private (kept on this Mac only) or public again. */
+  "thread:private": {
+    request: z
+      .object({
+        thread: z.string().max(200),
+        path: z.string().max(4096),
+        text: z.string(),
+        private: z.boolean(),
+      })
+      .strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("ok") }),
+      z.object({ kind: z.literal("refused"), reason: z.string() }),
+    ]),
+  },
   "thread:delete": {
     request: z.object({ thread: z.string().max(200) }).strict(),
     response: z.discriminatedUnion("kind", [
@@ -1765,6 +1784,8 @@ export const ipcContract = {
           last: z.string().nullable(),
           agent: AgentIdSchema,
           by: z.string().nullable(),
+          /** Kept on this Mac only: no one else sees it. */
+          private: z.boolean().optional(),
           messages: z.number(),
         }),
       ),
@@ -1809,6 +1830,8 @@ export const ipcContract = {
         plan: z.boolean().optional(),
         /** Asked by voice: answered short and plain, to be heard (shared/voice-ask.ts). */
         voice: z.boolean().optional(),
+        /** Kept on this Mac only, out of the folder (owned chats). */
+        private: z.boolean().optional(),
         /** With `voice`: the ideas offered on the map now and not kept, for the agent to name. */
         seen: z.string().max(3000).optional(),
         /** A proposed action this Build runs (Mock 10): the thread that proposed it, and its ID. */

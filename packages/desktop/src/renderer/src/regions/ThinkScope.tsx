@@ -6,6 +6,7 @@ import { replyPreview } from "../layout/reply-preview.ts";
 import { placeCard } from "./ThreadList.tsx";
 import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
 import { countOf } from "./think-parts.tsx";
+import { LockIcon } from "./Icons.tsx";
 
 /** What a new thread is about (Mock: Think scope and history, option A). */
 export type Scope = "section" | "doc" | "folder";
@@ -231,6 +232,11 @@ export function RecentThreads({
                 <span className="think-thread-agent" title={AGENT_SHORT[t.agent]}>
                   <AgentMark agent={t.agent} />
                 </span>
+                {t.private ? (
+                  <span className="think-thread-lock" title="Private: only you see it">
+                    <LockIcon label="Private" />
+                  </span>
+                ) : null}
                 <span className="think-thread-title">
                   {whereOf(t)}
                   <span className="think-thread-cmd"> {t.title}</span>

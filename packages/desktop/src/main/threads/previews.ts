@@ -28,52 +28,57 @@ export class PreviewStore {
     private readonly device: string,
     /** A doc's `.anur/`, in its home (18.15.2); the folder's when not given. */
     private readonly anurOf: (doc: DocId) => string = () => path.join(folder, ANUR_DIR),
+    /** Where a private chat's previews go instead: this Mac's own, never the folder's. */
+    private readonly privateAnurOf: ((doc: DocId) => string) | null = null,
+    private readonly isPrivate: (doc: DocId, thread: string) => boolean = () => false,
   ) {}
 
-  private dir(doc: DocId) {
-    return path.join(this.anurOf(doc), anurPaths.doc(doc), "previews");
+  private dirIn(anur: string, doc: DocId) {
+    return path.join(anur, anurPaths.doc(doc), "previews");
+  }
+
+  /** Every place the doc's previews may be: the folder's, then this Mac's private one. */
+  private dirs(doc: DocId) {
+    const shared = this.dirIn(this.anurOf(doc), doc);
+    return this.privateAnurOf ? [shared, this.dirIn(this.privateAnurOf(doc), doc)] : [shared];
   }
 
   /** The thread's current preview of the doc, or null when it has none. */
   async read(doc: DocId, thread: string): Promise<PreviewFile | null> {
     const id = previewIdOf(thread);
-    let devices: string[];
-    try {
-      devices = await readdir(this.dir(doc));
-    } catch {
-      return null;
-    }
-    const files = await Promise.all(
-      devices.map(async (dev) => {
-        try {
-          const raw = await readFile(path.join(this.dir(doc), dev, `${id}.json`), "utf8");
-          const parsed = PreviewFile.safeParse(JSON.parse(raw));
-          return parsed.success ? parsed.data : null;
-        } catch {
-          return null;
-        }
-      }),
-    );
+    const files = (
+      await Promise.all(
+        this.dirs(doc).map(async (dir) => {
+          const devices = await readdir(dir).catch(() => [] as string[]);
+          return Promise.all(
+            devices.map(async (dev) => {
+              try {
+                const raw = await readFile(path.join(dir, dev, `${id}.json`), "utf8");
+                const parsed = PreviewFile.safeParse(JSON.parse(raw));
+                return parsed.success ? parsed.data : null;
+              } catch {
+                return null;
+              }
+            }),
+          );
+        }),
+      )
+    ).flat();
     return currentPreview(files.filter((f): f is PreviewFile => f !== null));
   }
 
   /** Every thread's current preview of the doc that still proposes something. */
   async list(doc: DocId): Promise<PreviewFile[]> {
-    let devices: string[];
-    try {
-      devices = await readdir(this.dir(doc));
-    } catch {
-      return [];
-    }
     const ids = new Set<string>();
-    for (const dev of devices) {
-      try {
-        for (const n of await readdir(path.join(this.dir(doc), dev)))
-          if (n.endsWith(".json")) ids.add(n.slice(0, -5));
-      } catch {
-        // Not a folder: skip it.
+    for (const dir of this.dirs(doc))
+      for (const dev of await readdir(dir).catch(() => [] as string[])) {
+        try {
+          for (const n of await readdir(path.join(dir, dev)))
+            if (n.endsWith(".json")) ids.add(n.slice(0, -5));
+        } catch {
+          // Not a folder: skip it.
+        }
       }
-    }
     const previews = await Promise.all(
       [...ids].filter((id) => id.startsWith("p")).map((id) => this.read(doc, id.slice(1))),
     );
@@ -95,7 +100,11 @@ export class PreviewStore {
       newDocPath: null,
       parts,
     });
-    const target = path.join(this.anurOf(doc), anurPaths.preview(doc, this.device, id));
+    const root =
+      this.privateAnurOf && this.isPrivate(doc, thread)
+        ? this.privateAnurOf(doc)
+        : this.anurOf(doc);
+    const target = path.join(root, anurPaths.preview(doc, this.device, id));
     await mkdir(path.dirname(target), { recursive: true });
     await writeFileAtomic(target, encodePreviewFile(file));
     return file;

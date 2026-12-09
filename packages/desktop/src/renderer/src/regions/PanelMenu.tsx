@@ -98,3 +98,71 @@ export function PanelMenu({
     </span>
   );
 }
+
+/**
+ * The same kind of menu, opened where the pointer is: a chat row's right-click.
+ * It closes on Escape, a click elsewhere or a scroll, and keeps inside the window.
+ */
+export function PointMenu({
+  label,
+  at,
+  onClose,
+  children,
+}: {
+  label: string;
+  at: { x: number; y: number };
+  onClose: () => void;
+  children: (close: () => void) => ReactNode;
+}) {
+  const el = useRef<HTMLSpanElement>(null);
+  const [place, setPlace] = useState(at);
+  useEffect(() => {
+    const menu = el.current;
+    if (!menu) return;
+    const box = menu.getBoundingClientRect();
+    setPlace({
+      x: Math.max(4, Math.min(at.x, window.innerWidth - box.width - 4)),
+      y: Math.max(4, Math.min(at.y, window.innerHeight - box.height - 4)),
+    });
+    const items = () => [
+      ...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)'),
+    ];
+    items()[0]?.focus();
+    const away = (e: PointerEvent) => {
+      if (!menu.contains(e.target as Node)) onClose();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const all = items();
+      const i = all.indexOf(document.activeElement as HTMLElement);
+      all[(i + step + all.length) % all.length]?.focus();
+    };
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("scroll", onClose, true);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("scroll", onClose, true);
+    };
+  }, [at, onClose]);
+  return (
+    <span
+      ref={el}
+      className="panel-menu at-point"
+      role="menu"
+      aria-label={label}
+      style={{ left: place.x, top: place.y }}
+    >
+      {children(onClose)}
+    </span>
+  );
+}

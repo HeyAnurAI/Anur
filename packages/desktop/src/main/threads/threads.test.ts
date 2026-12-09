@@ -3024,3 +3024,73 @@ describe("marks an agent sets from the person's terminal", () => {
     expect(outline).not.toContain("priority");
   });
 });
+
+describe("Owned and private chats", () => {
+  const startPrivate = (t: Threads) =>
+    t.start(
+      "plan.md",
+      DOC,
+      risks,
+      "Just for me",
+      undefined,
+      [],
+      undefined,
+      undefined,
+      [],
+      undefined,
+      false,
+      false,
+      [],
+      false,
+      true,
+    );
+
+  it("keeps a private chat out of the folder, and puts it back when made public", async () => {
+    const { folder, threads: t, reply } = await setup();
+    const r = await startPrivate(t);
+    if (r.kind !== "started") throw new Error(r.reason);
+    expect((await t.setPrivate("plan.md", DOC, r.thread.id, false)).kind).toBe("refused");
+    await reply(r.thread.id, "Noted.");
+    const inFolder = async () =>
+      (await readdir(path.join(folder, ".anur"), { recursive: true })).some((f) =>
+        f.includes(r.thread.id),
+      );
+    expect(r.thread.private).toBe(true);
+    expect(await inFolder()).toBe(false);
+    expect((await t.list("plan.md", DOC)).map((v) => v.id)).toContain(r.thread.id);
+    expect((await t.setPrivate("plan.md", DOC, r.thread.id, false)).kind).toBe("ok");
+    expect(await inFolder()).toBe(true);
+    const [shown] = await t.list("plan.md", DOC);
+    expect(shown?.private).toBeUndefined();
+    expect(shown?.items.some((i) => i.kind === "message" && i.text === "Just for me")).toBe(true);
+  });
+
+  it("lets only the person who started a chat delete, rename or hide it", async () => {
+    const { folder, support, threads: mine } = await setup();
+    const r = await mine.start("plan.md", DOC, risks, "Harshit's question");
+    if (r.kind !== "started") throw new Error(r.reason);
+    await mine.close();
+    const versions = new SectionVersions(folder, "dev2");
+    threads = new Threads({
+      folder,
+      device: "dev2",
+      appSupport: `${support}-2`,
+      hub: fakeHub().hub,
+      hookScript: "/x/hook.js",
+      node: "/x/node",
+      locate: (rel, text) => versions.locate(rel, text),
+      emit: () => undefined,
+      previewsChanged: () => undefined,
+      defaultAgent: () => "claude-code",
+      people: () => Promise.resolve({ me: "Priyanka", byDevice: new Map([["dev1", "Harshit"]]) }),
+    });
+    const id = r.thread.id;
+    expect(await threads.deleteThread(id)).toEqual({
+      kind: "refused",
+      reason: "Only Harshit can delete this chat.",
+    });
+    expect(await threads.rename("plan.md", DOC, id, "Mine now")).toBe(false);
+    expect((await threads.setPrivate("plan.md", DOC, id, true)).kind).toBe("refused");
+    expect((await threads.list("plan.md", DOC)).map((v) => v.id)).toEqual([id]);
+  });
+});

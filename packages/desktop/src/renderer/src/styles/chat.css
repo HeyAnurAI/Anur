@@ -2904,3 +2904,82 @@ button.file-card-name:hover {
 .think-ring.long .think-ring-fill {
   stroke: var(--mark-progress);
 }
+
+/* Owned and private chats: the message box's lock, a private row's lock, a row's right-click menu. */
+.think-lock {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  min-width: 26px;
+  margin-right: 4px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--slate);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.think-lock:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.think-lock.on {
+  padding: 0 9px 0 7px;
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.think-lock.on:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--sheet);
+  opacity: 0.88;
+}
+
+.think-lock:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.think-lock .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.think-thread-lock {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  color: var(--slate);
+}
+
+.think-thread-lock .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.panel-menu.at-point {
+  position: fixed;
+  right: auto;
+}
+
+.panel-menu-item.with-icon {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.panel-menu-item.with-icon .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.panel-menu-item.danger:disabled {
+  color: var(--pencil);
+}
