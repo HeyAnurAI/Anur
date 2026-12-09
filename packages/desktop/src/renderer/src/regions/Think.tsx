@@ -1,5 +1,6 @@
 import { ServiceIcon, serviceOf } from "../icons/services/index.tsx";
 import { asOneStep, chatDid } from "../editor/map-history.ts";
+import { whoMarks } from "../layout/who-marks.ts";
 import { inlineRuns } from "../layout/inline-markdown.ts";
 import { editsLand } from "../../../shared/edits-land.ts";
 import {
@@ -1482,15 +1483,17 @@ export function Think({
     const inherited = carried(thread, new Set([thread.id])).flatMap((x) =>
       x.kind === "message" ? [x] : [],
     );
-    const whoBefore = new Set<number>();
-    let afterPerson = true;
-    for (const { item, i } of folded) {
-      const mine = item.kind === "message" && item.role === "person";
-      const theirs = item.kind === "tool" || (item.kind === "message" && item.role === "agent");
-      if (theirs && afterPerson) whoBefore.add(i);
-      if (mine) afterPerson = true;
-      else if (theirs) afterPerson = false;
-    }
+    // The agent shows before its first reply, then only where another agent answers.
+    const firstInherited = inherited.findIndex((m) => m.role === "agent");
+    const whoBefore = whoMarks(
+      folded.map(({ item, i }) => ({
+        i,
+        mine: item.kind === "message" && item.role === "person",
+        theirs: item.kind === "tool" || (item.kind === "message" && item.role === "agent"),
+        agent: turnAgent(thread, item),
+      })),
+      firstInherited >= 0 ? thread.agent : null,
+    );
     return (
       <div className={`think${dropOver ? " think-drop" : ""}`} {...dropProps()}>
         <div className="think-head">
@@ -1703,7 +1706,7 @@ export function Think({
           {inherited.map((m, n) =>
             m.role === "agent" ? (
               <Fragment key={`from${String(n)}`}>
-                {inherited[n - 1]?.role !== "agent" ? (
+                {n === firstInherited ? (
                   <div className="think-who" title={whoLabel(thread.agent, thread.options)}>
                     <AgentMark agent={thread.agent} />
                   </div>
