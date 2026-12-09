@@ -1,4 +1,4 @@
-import { VOICE_ASK } from "../../shared/voice-ask.ts";
+import { voiceMessage } from "../../shared/voice-ask.ts";
 import { draftOver } from "../../agent/draft-write.ts";
 import { randomBytes } from "node:crypto";
 import { marksById, writeHeadingMarks } from "../folder/heading-marks.ts";
@@ -251,6 +251,8 @@ export type ThreadDeps = {
   rememberOptions?: (agent: AgentId, options: SessionOption[]) => void;
   /** An agent's last known choices, for a thread with no session open yet. */
   knownOptions?: (agent: AgentId) => SessionOption[];
+  /** Voice mode is switched on in Settings. */
+  voiceOn?: () => boolean;
 };
 
 /** The agent a session line names; a line from before agents were recorded is Claude Code's. */
@@ -377,6 +379,8 @@ export class Threads {
   private readonly tokens = new Map<string, string>();
   /** An agent picked for a thread's next turn, until a session on it starts. */
   private readonly picked = new Map<string, AgentId>();
+  /** Chats begun in voice mode, this run. */
+  private readonly byVoice = new Set<string>();
   /** Inputs' content, stored once by hash in `.anur/snapshots/` (4.3). */
   private get snapshots(): SnapshotStore {
     this.snapshotStore ??= new SnapshotStore(path.join(this.d.folder, ANUR_DIR), this.d.device);
@@ -1062,7 +1066,7 @@ export class Threads {
     /** A task run as one step of a plan (33.4): the steps before it and what they made. */
     earlier: readonly EarlierStep[] = [],
     /** Asked by voice: the agent is told its answer is heard, and the chat shows only the words said. */
-    byVoice = false,
+    byVoice: false | { seen: string } = false,
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     if (purpose && this.d.features?.().actions === false)
       return { kind: "refused", reason: "Build and check is off in Settings → Core plugins." };
@@ -1158,8 +1162,9 @@ export class Threads {
     let shown = start?.shown ?? explore?.shown;
     if (start) message = start.prompt;
     else if (byVoice) {
+      this.byVoice.add(thread);
       shown ??= message;
-      message = `${VOICE_ASK}\n\n${message}`;
+      message = voiceMessage(message, byVoice.seen);
     }
     this.picked.set(thread, agent ?? this.d.defaultAgent());
     // Picks made before the first message: the host sets them as the session opens.
@@ -1492,6 +1497,10 @@ export class Threads {
                 { name: "ANUR_TOKEN", value: token },
                 { name: "ANUR_PLUGINS", value: (this.d.plugins?.ids() ?? []).join(",") },
                 { name: "ANUR_FOLDER", value: this.d.folder },
+                // With voice mode switched on (Settings → Voice), a chat may be a voice chat, which
+                // runs the app's actions on most turns: that tool is in its prompt. A session is
+                // opened before its chat is known, so this can't wait to learn which it is.
+                ...(this.d.voiceOn?.() ? [{ name: "ANUR_VOICE", value: "1" }] : []),
               ],
             }
           : null,
@@ -1950,6 +1959,14 @@ export class Threads {
     await this.refresh(rel, text, thread);
   }
 
+  /** A chat no agent has answered in (a voice session's, begun by a spoken command) takes this agent and these picks. */
+  pickFor(thread: string, agent: AgentId, picks: readonly { id: string; value: string }[]): void {
+    if (this.picked.has(thread) || this.options.has(thread) || this.ranOn.has(thread)) return;
+    this.byVoice.add(thread);
+    this.picked.set(thread, agent);
+    for (const p of picks) this.setOption(thread, p.id, p.value);
+  }
+
   setOption(thread: string, id: string, value: string): void {
     const now =
       this.options.get(thread) ??
@@ -1968,7 +1985,9 @@ export class Threads {
       this.options.set(thread, m.options);
       if (live) {
         const lines = await this.linesOf(live.doc, thread);
-        this.d.rememberOptions?.(this.agentOf(thread, lines), m.options);
+        // A voice chat's quick model and low thinking are voice's own: not what the next chat starts on.
+        if (!this.byVoice.has(thread))
+          this.d.rememberOptions?.(this.agentOf(thread, lines), m.options);
       }
       if (live) await this.refresh(live.rel, live.docText, thread);
       return;

@@ -3,7 +3,8 @@ import { chmod, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { fetchTo, has } from "./fetch-to.ts";
 import type { SpeakingPart } from "./parts.ts";
-import { PTTS_BUILDS, PTTS_FROM, PTTS_VERSION, SPEAK_VOICE } from "./voice-files.ts";
+import { DEFAULT_VOICE } from "../../shared/voices.ts";
+import { PTTS_BUILDS, PTTS_FROM, PTTS_VERSION } from "./voice-files.ts";
 
 /**
  * Phonon 31M (65 MB) through its makers' runner, `ptts` (9 MB), both Apache
@@ -13,7 +14,12 @@ import { PTTS_BUILDS, PTTS_FROM, PTTS_VERSION, SPEAK_VOICE } from "./voice-files
 export function phonon(): SpeakingPart {
   const build = PTTS_BUILDS[`${process.platform}-${process.arch}`];
   const ptts = (dir: string) => path.join(dir, `ptts-${PTTS_VERSION}`, build?.program ?? "ptts");
-  const say = (dir: string, text: string): Promise<Buffer> => {
+  const say = (
+    dir: string,
+    text: string,
+    voice = DEFAULT_VOICE,
+    stop?: AbortSignal,
+  ): Promise<Buffer> => {
     const out = path.join(
       dir,
       `said-${String(Date.now())}-${String(Math.random()).slice(2, 8)}.wav`,
@@ -21,11 +27,12 @@ export function phonon(): SpeakingPart {
     return new Promise((resolve, reject) => {
       execFile(
         ptts(dir),
-        ["--lang", "en", "--quant", "q8", "--voice", SPEAK_VOICE, text, "-o", out],
+        ["--lang", "en", "--quant", "q8", "--voice", voice, text, "-o", out],
         // Phonon keeps its model where this says, inside the app's own folder.
         {
           env: { ...process.env, HF_HOME: path.join(dir, "phonon") },
           timeout: 60_000,
+          ...(stop ? { signal: stop } : {}),
           // On Windows, no console window flashes up each time it speaks.
           windowsHide: true,
         },
@@ -43,12 +50,12 @@ export function phonon(): SpeakingPart {
   };
   return {
     name: "phonon-31m-en",
-    ready: async (dir, fetching) => {
+    ready: async (dir, fetching, stop) => {
       if (!build) throw new Error(`No Phonon runner for ${process.platform} on ${process.arch}.`);
       if (!(await has(ptts(dir)))) {
         fetching();
         const archive = path.join(dir, build.file);
-        await fetchTo(PTTS_FROM + build.file, archive, build.sha256);
+        await fetchTo(PTTS_FROM + build.file, archive, build.sha256, stop);
         const into = path.dirname(ptts(dir));
         await mkdir(into, { recursive: true });
         // The system's own tar opens both: a .tar.gz on a Mac, a .zip on Windows (bsdtar, since Windows 10).
@@ -72,10 +79,11 @@ export function phonon(): SpeakingPart {
       }
       // Its first words fetch its model and voice: said to no one now, so the first real reply doesn't wait.
       if (!(await has(path.join(dir, "phonon")))) fetching();
-      await say(dir, "Ready.");
+      await say(dir, "Ready.", DEFAULT_VOICE, stop);
     },
-    speak: async (dir, text, piece) => {
-      piece(await say(dir, text));
+    // A voice not spoken in before is fetched by the runner on the way (a second or so).
+    speak: async (dir, text, piece, voice) => {
+      piece(await say(dir, text, voice));
     },
   };
 }

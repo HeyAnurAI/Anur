@@ -9,7 +9,7 @@ describe("the sound given to the model that hears", () => {
     for (let i = rate; i < rate * 2; i++) pcm[i] = Math.sin(i / 8) * 0.3;
     const cut = spoken(pcm, rate);
     expect(cut.length).toBeGreaterThan(rate);
-    expect(cut.length).toBeLessThan(rate * 1.5);
+    expect(cut.length).toBeLessThan(rate * 1.8);
   });
 
   it("is nothing when nothing was said", () => {

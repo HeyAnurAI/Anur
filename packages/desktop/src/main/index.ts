@@ -1,5 +1,6 @@
 // Before anything uses Node's worker threads.
-import { VOICE_ASK } from "../shared/voice-ask.ts";
+import { voiceMessage } from "../shared/voice-ask.ts";
+import { voiceNamed } from "../shared/voices.ts";
 import { randomBytes } from "node:crypto";
 import { moonshine } from "./voice/hear-moonshine.ts";
 import { whisperSmall } from "./voice/hear-whisper.ts";
@@ -315,6 +316,13 @@ let plugins: Plugins;
 const actionsAsked = new Map<string, (r: { ok: boolean; says: string }) => void>();
 /** Voice mode: hearing and speaking, their models fetched behind the app. */
 let voice: Voice | null = null;
+/** The offered ideas a voice chat was last told: told again only when they change, so its chat isn't filled with them. */
+const voiceSeen = new Map<string, string>();
+const newlySeen = (thread: string, seen = ""): string | undefined => {
+  if (voiceSeen.get(thread) === seen) return undefined;
+  voiceSeen.set(thread, seen);
+  return seen || "none now";
+};
 /** Each folder's plugins' last status, for a window that asks after they reported. */
 const pluginStatuses = new Map<string, Map<string, PluginStatusView>>();
 let device: string | null = null;
@@ -1086,6 +1094,7 @@ function threadsFor(folder: FolderState): Threads | null {
       namesChats: true,
       rememberOptions: rememberChoices,
       knownOptions: (agent) => choices.get(agent),
+      voiceOn: () => (isCheck ? process.env.ANUR_VOICE === "1" : appSettings.get().voice),
       mcp: { socket: anurSocket, script: path.join(here, "mcp-server.js") },
       features: () => appSettings.get().features,
       plugins: {
@@ -2267,8 +2276,32 @@ const handlers: { [C in Channel]: Handler<C> } = {
     actionsAsked.delete(id);
     return Promise.resolve({});
   },
-  "voice:status": () =>
-    Promise.resolve(voice?.status() ?? { hear: "none", speak: "none", turn: "none" }),
+  "voice:status": async () =>
+    (await voice?.look()) ?? {
+      hear: "none",
+      speak: "none",
+      turn: "none",
+      on: false,
+      progress: null,
+    },
+  "voice:warm": ({ agent }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (folder && runsThreads(agent)) threadsFor(folder)?.warm(agent);
+    return Promise.resolve({});
+  },
+  "voice:set": async ({ on }) => {
+    await appSettings.set({ voice: on });
+    await voice?.setOn(on);
+    return (
+      (await voice?.look()) ?? {
+        hear: "none",
+        speak: "none",
+        turn: "none",
+        on: false,
+        progress: null,
+      }
+    );
+  },
   "voice:hear": async ({ pcm, turn }) => {
     if (!voice) return { text: "" };
     const bytes = Buffer.from(pcm, "base64");
@@ -2277,10 +2310,10 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const text = await voice.hear(sound, turn === true).catch(() => "");
     return { text };
   },
-  "voice:speak": async ({ text }) => {
+  "voice:speak": async ({ text, voice: name }) => {
     // One piece today; a part that streams gives several, and this call grows an event then.
     const pieces: Buffer[] = [];
-    const ok = voice ? await voice.speak(text, (wav) => pieces.push(wav)) : false;
+    const ok = voice ? await voice.speak(text, (wav) => pieces.push(wav), voiceNamed(name)) : false;
     return { wav: ok && pieces[0] ? pieces[0].toString("base64") : null };
   },
   "intent:ask": async ({ system, text, warm }, { webContentsId }) => {
@@ -2787,6 +2820,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       plan,
       earlier,
       voice: byVoice,
+      seen,
     },
     { webContentsId },
   ) => {
@@ -2808,15 +2842,16 @@ const handlers: { [C in Channel]: Handler<C> } = {
       asked ?? false,
       plan ?? false,
       earlier ?? [],
-      byVoice ?? false,
+      byVoice ? { seen: seen ?? "" } : false,
     );
+    if (byVoice && r.kind === "started") voiceSeen.set(r.thread.id, seen ?? "");
     // A proposed action run from the map: its box points at the Build now.
     if (fromAction && r.kind === "started")
       await t.actionRun(doc, text, fromAction.thread, fromAction.action, r.thread.id);
     return r;
   },
   "thread:send": async (
-    { thread, path: doc, text, message, files, voice: byVoice },
+    { thread, path: doc, text, message, files, voice: byVoice, agent, options, seen },
     { webContentsId },
   ) => {
     const folder = folders.current(webContentsId);
@@ -2824,9 +2859,18 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder || !t || !threadable(folder, doc))
       return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
     if (files?.length) await t.attach(doc, text, thread, files);
+    if (byVoice && agent) t.pickFor(thread, agent, options ?? []);
     // Said aloud: the agent is reminded its answer is heard, and the chat shows only the words said.
     return byVoice
-      ? t.send(thread, doc, text, `${VOICE_ASK}\n\n${message}`, undefined, undefined, message)
+      ? t.send(
+          thread,
+          doc,
+          text,
+          voiceMessage(message, newlySeen(thread, seen)),
+          undefined,
+          undefined,
+          message,
+        )
       : t.send(thread, doc, text, message);
   },
   "preview:list": async ({ path: doc, text }, { webContentsId }) => {
@@ -4019,7 +4063,6 @@ void app.whenReady().then(async () => {
       (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === "audio") === true;
     callback(own && mic);
   });
-  // Voice mode's models are fetched behind the app, a little after it has launched.
   // Which model hears and which speaks is said here, and nowhere else (main/voice/parts.ts).
   voice = new Voice(
     path.join(app.getPath("userData"), "voice"),
@@ -4027,7 +4070,9 @@ void app.whenReady().then(async () => {
     whisperSmall(meaningAt.onnx),
     phonon(),
   );
-  if (!isCheck || process.env.ANUR_VOICE === "1") setTimeout(() => void voice?.fetchBehind(), 8000);
+  // Switched on in Settings → Voice; its files come a little after launch if any are missing.
+  const voiceOn = isCheck ? process.env.ANUR_VOICE === "1" : appSettings.get().voice;
+  if (voiceOn) setTimeout(() => void voice?.setOn(true), isCheck ? 0 : 8000);
   plugins = new Plugins({
     dir: path.join(app.getPath("userData"), "plugins"),
     openFolders: () =>

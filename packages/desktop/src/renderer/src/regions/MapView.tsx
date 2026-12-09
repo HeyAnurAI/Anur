@@ -1,3 +1,4 @@
+import { voicePicksNow } from "../layout/voice-picks.ts";
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
 import { ServiceIcon, servicesUsed, taskService } from "../icons/services/index.tsx";
 import { docHtml, docTitle, mapPicture, printable, shareableMarkdown } from "./map-share.ts";
@@ -2087,8 +2088,8 @@ export function MapView({
   };
 
   /** Delete, from the key or a menu: what it does is map-delete.ts's one rule. */
-  const deleteNow = (pick: Box | null) => {
-    const act = deleteAct(laid, group, pick);
+  const deleteNow = (pick: Box | null, these: ReadonlySet<string> = group) => {
+    const act = deleteAct(laid, these, pick);
     if (act.kind === "none") {
       if (act.why) setNote(act.why);
       return;
@@ -4008,16 +4009,24 @@ export function MapView({
 
   // The map's own actions, for a typed line or an agent (layout/actions.ts): each does what its
   // button or key does, through the same handlers. Kept fresh every draw, provided once.
-  const boxOf = (id: string) => laid.find((x) => x.id === id && x.kind === "section");
+  /** An idea offered on the map and not yet kept or dropped: an action can name it too. */
+  const isIdea = (b: Box) => b.kind === "option" && !!b.thread && !!b.option && !b.notPicked;
+  const boxOf = (id: string) =>
+    laid.find((x) => x.id === id && (x.kind === "section" || isIdea(x)));
   const namesOf = (bs: readonly Box[]) =>
     bs.length === 1 ? (bs[0]?.heading ?? "") : `${String(bs.length)} boxes`;
   const onBoxes = (
     call: ActionCall,
     act: (bs: Box[]) => ActionResult | undefined,
+    ideasToo = false,
   ): ActionResult | undefined => {
     const bs = (call.targets ?? []).flatMap((id) => boxOf(id) ?? []);
     if (!bs.length) return { ok: false, why: "That box isn't on this map." };
     if (!writable) return { ok: false, why: "This doc can't be changed here." };
+    // An offered idea is kept, dropped, picked or gone deeper on; the rest need a box of the doc.
+    const idea = bs.find(isIdea);
+    if (idea && !ideasToo)
+      return { ok: false, why: `“${idea.heading}” is an idea not kept yet: keep it first.` };
     return act(bs);
   };
   const runBoxes = (call: ActionCall, run: NameCommand): ActionResult | undefined =>
@@ -4091,12 +4100,19 @@ export function MapView({
       moveBoxes(Object.fromEntries(Object.keys(moved).map((id) => [id, null])), false, true);
       return undefined;
     },
+    // Told to (not pressed): the map is fitted after, as nobody's hand is on it to bring it back.
     "map.fold-all": () => {
       fold(new Set(firstLevel));
+      userMoved.current = false;
+      fitAll.current = true;
+      setView(null);
       return undefined;
     },
     "map.open-all": () => {
       fold(new Set());
+      userMoved.current = false;
+      fitAll.current = true;
+      setView(null);
       return undefined;
     },
     "filter.status": ({ value }) => {
@@ -4134,7 +4150,11 @@ export function MapView({
     "box.pick": (call) => {
       const b = (call.targets ?? []).flatMap((id) => boxOf(id) ?? [])[0];
       if (!b) return { ok: false, why: "That box isn't on this map." };
-      pickFromList(b);
+      if (isIdea(b)) {
+        setGroup(new Set());
+        setOptPick(b.id);
+        setFocusBox(b.id);
+      } else pickFromList(b);
       // Asked to go there: the camera goes, wherever it was.
       followOff.current = false;
       focusOn([b.id], true);
@@ -4164,7 +4184,32 @@ export function MapView({
         fold(new Set([...folded].filter((id) => !ids.has(id))));
         return { ok: true, says: `Opened ${namesOf(bs)}` };
       }),
-    "box.deeper": (call) => runBoxes(call, "deeper"),
+    "box.deeper": (call) => {
+      // On an idea still offered, deeper is its Explore.
+      const idea = (call.targets ?? []).flatMap((id) => boxOf(id) ?? []).find(isIdea);
+      if (!idea) return runBoxes(call, "deeper");
+      mapChoice(idea, "explore");
+      return { ok: true, says: `Exploring ${idea.heading}` };
+    },
+    "box.keep": (call) =>
+      onBoxes(
+        call,
+        (bs) => {
+          const ideas = bs.filter(isIdea);
+          if (!ideas.length) return { ok: false, why: `${namesOf(bs)} is already in the doc.` };
+          for (const b of ideas) mapChoice(b, "use");
+          return { ok: true, says: `Kept ${namesOf(ideas)}` };
+        },
+        true,
+      ),
+    "map.undo": () => {
+      undo();
+      return { ok: true, says: "Undone" };
+    },
+    "map.redo": () => {
+      redo();
+      return { ok: true, says: "Redone" };
+    },
     "box.check": (call) => runBoxes(call, "check"),
     "box.plan": (call) => runBoxes(call, "plan"),
     "box.execute": (call) => runBoxes(call, "build"),
@@ -4213,24 +4258,31 @@ export function MapView({
         return { ok: true, says: `${b.heading} is now ${call.text}` };
       }),
     // Told in words, a box is never deleted: it is picked, and the person presses Delete.
+    // Asked for by name, it goes: ⌘Z, or "undo", brings it back.
     "box.delete": (call) =>
-      onBoxes(call, (bs) => {
-        const b = bs[0];
-        if (!b) return undefined;
-        pickFromList(b);
-        return { ok: true, says: `${b.heading} is picked: press Delete to remove it` };
-      }),
+      onBoxes(
+        call,
+        (bs) => {
+          // The title is the doc itself: not removed by a word.
+          if (bs.some((b) => b.side === 0)) return { ok: false, why: "The map's title stays." };
+          const one = bs.length === 1 ? (bs[0] ?? null) : null;
+          deleteNow(one, one ? new Set() : new Set(bs.map((b) => b.id)));
+          return { ok: true, says: `Removed ${namesOf(bs)}. Undo brings it back.` };
+        },
+        true,
+      ),
   };
   const seenBoxes = useRef<Seen>({ boxes: [], picked: [] });
   seenBoxes.current = {
     boxes: laid
-      .filter((b) => b.kind === "section")
+      .filter((b) => b.kind === "section" || isIdea(b))
       .map((b) => ({
         id: b.id,
         name: b.heading,
         parent: b.parent,
         status: b.marks?.status,
         priority: b.marks?.priority,
+        ...(isIdea(b) ? { offered: true as const } : {}),
       })),
     picked: laid.filter((b) => b.kind === "section" && shownPicked(b)).map((b) => b.id),
   };
@@ -6001,6 +6053,19 @@ export function MapView({
               // The session's chat is on the doc itself, not on a section: it is about the whole map.
               const s = tree.sections[0];
               if (!s) return null;
+              // Who answers, with which model and thinking level: Settings → Voice.
+              const picks = voicePicksNow();
+              // Ideas offered and not kept are on the map but not in the doc: the agent is told
+              // them, so "keep the first two" or "drop those" has something to name.
+              const ideas = new Map<string, string[]>();
+              for (const b of laid.filter(isIdea)) {
+                const under = tree.sections[b.index]?.path.at(-1) ?? "";
+                ideas.set(under, [...(ideas.get(under) ?? []), b.heading]);
+              }
+              const seen = [...ideas]
+                .map(([under, names]) => `under "${under}": ${names.join("; ")}`)
+                .join(". ")
+                .slice(0, 3000);
               if (thread && docPath)
                 void anur.call("thread:send", {
                   thread,
@@ -6008,11 +6073,20 @@ export function MapView({
                   text: docText(),
                   message: line,
                   voice: true,
+                  ...(picks ? { agent: picks.agent, options: picks.options } : {}),
+                  ...(seen ? { seen } : {}),
                 });
               else
                 window.dispatchEvent(
                   new CustomEvent("anur:map-ask", {
-                    detail: { index: s.index, path: s.path, question: line, voice: true },
+                    detail: {
+                      index: s.index,
+                      path: s.path,
+                      question: line,
+                      voice: true,
+                      ...(picks ? { picks: { agent: picks.agent, options: picks.options } } : {}),
+                      ...(seen ? { seen } : {}),
+                    },
                   }),
                 );
               // Nothing is gone to yet: which box a question is about is the agent's to say (it goes

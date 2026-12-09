@@ -544,6 +544,15 @@ const PluginStatusSchema = z.object({
 });
 export type PluginStatusView = z.infer<typeof PluginStatusSchema>;
 
+/** Voice mode's parts, its switch, and how much of its download is here (0 to 1) while it comes. */
+const VoiceNow = z.object({
+  hear: z.enum(["ready", "getting", "none"]),
+  speak: z.enum(["ready", "getting", "none"]),
+  turn: z.enum(["ready", "getting", "none"]),
+  on: z.boolean(),
+  progress: z.number().nullable(),
+});
+
 export const ipcContract = {
   "app:info": {
     request: z.object({}).strict(),
@@ -1135,14 +1144,14 @@ export const ipcContract = {
     response: z.object({}),
   },
   /** Voice mode (main/voice): whether hearing and speaking are ready, still being fetched, or missing. */
-  "voice:status": {
-    request: z.object({}).strict(),
-    response: z.object({
-      hear: z.enum(["ready", "getting", "none"]),
-      speak: z.enum(["ready", "getting", "none"]),
-      turn: z.enum(["ready", "getting", "none"]),
-    }),
+  "voice:status": { request: z.object({}).strict(), response: VoiceNow },
+  /** Voice mode was turned on at the map: the session kept open ahead is on voice's agent. */
+  "voice:warm": {
+    request: z.object({ agent: AgentIdSchema }).strict(),
+    response: z.object({}),
   },
+  /** Settings → Voice: on fetches voice mode's files, off removes them from this computer. */
+  "voice:set": { request: z.object({ on: z.boolean() }).strict(), response: VoiceNow },
   /** What was said: sound at 16 kHz, one channel, 16-bit, base64. Empty when nothing was heard. */
   "voice:hear": {
     request: z
@@ -1156,7 +1165,13 @@ export const ipcContract = {
   },
   /** A line as speech: a WAV in base64, or null when speaking isn't ready. */
   "voice:speak": {
-    request: z.object({ text: z.string().max(600) }).strict(),
+    request: z
+      .object({
+        text: z.string().max(600),
+        /** One of shared/voices.ts by name; the default when left out or unknown. */
+        voice: z.string().max(40).optional(),
+      })
+      .strict(),
     response: z.object({ wav: z.string().nullable() }),
   },
   /**
@@ -1794,6 +1809,8 @@ export const ipcContract = {
         plan: z.boolean().optional(),
         /** Asked by voice: answered short and plain, to be heard (shared/voice-ask.ts). */
         voice: z.boolean().optional(),
+        /** With `voice`: the ideas offered on the map now and not kept, for the agent to name. */
+        seen: z.string().max(3000).optional(),
         /** A proposed action this Build runs (Mock 10): the thread that proposed it, and its ID. */
         fromAction: z
           .object({ thread: z.string().max(200), action: z.string().max(200) })
@@ -1817,6 +1834,14 @@ export const ipcContract = {
         files: z.array(z.string().max(4096)).max(50).optional(),
         /** Said aloud in voice mode: answered short and plain, to be heard (shared/voice-ask.ts). */
         voice: z.boolean().optional(),
+        /** With `voice`: the ideas offered on the map now and not kept, for the agent to name. */
+        seen: z.string().max(3000).optional(),
+        /** With `voice`, for a chat no agent has answered in yet: who answers, and its model and thinking level. */
+        agent: AgentIdSchema.optional(),
+        options: z
+          .array(z.object({ id: z.string().max(200), value: z.string().max(500) }))
+          .max(8)
+          .optional(),
       })
       .strict(),
     response: z.discriminatedUnion("kind", [

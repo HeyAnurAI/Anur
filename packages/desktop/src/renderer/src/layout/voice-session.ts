@@ -8,6 +8,8 @@
  * once, the reply said while it is still written, and an interruption that
  * must be loud enough and have words of its own.
  */
+import { readVoicePicks } from "./voice-picks.ts";
+import { loadVoice } from "../regions/voice-pref.ts";
 import type { EventPayload } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
 import { seenNow } from "./action-match.ts";
@@ -272,6 +274,7 @@ export class VoiceSession {
   private playing: AudioBufferSourceNode | null = null;
   /** The working word being said, apart from any reply. */
   private aside: AudioBufferSourceNode | null = null;
+  private checkingSound: AudioBuffer | null = null;
   private speakingTurn = 0;
   private checking = false;
   private lastOverCheck = 0;
@@ -335,6 +338,17 @@ export class VoiceSession {
     this.awaitingThread = null;
     this.set({ on: true, phase: "listening", you: "", now: "", settled: 0, box: null });
     window.dispatchEvent(new CustomEvent("anur:voice-on"));
+    void readVoicePicks()
+      .then((p) => (p ? anur.call("voice:warm", { agent: p.agent }) : null))
+      .catch(() => undefined);
+    void anur
+      .call("voice:speak", { text: "Checking.", voice: loadVoice() })
+      .then(async ({ wav }) => {
+        if (!wav || !this.ctx) return;
+        const bytes = Uint8Array.from(atob(wav), (c) => c.charCodeAt(0));
+        this.checkingSound = await this.ctx.decodeAudioData(bytes.buffer);
+      })
+      .catch(() => undefined);
   }
 
   stop(): void {
@@ -528,9 +542,9 @@ export class VoiceSession {
     this.workingTimer = setTimeout(() => {
       if (turn === this.turn && this.state.phase === "working") {
         if (!this.state.now) this.set({ now: "Checking" });
-        if (!this.state.muted) void this.play("Checking.", turn, false);
+        if (!this.state.muted) this.sayChecking();
       }
-    }, 2000);
+    }, 1200);
     // Words Anur knows run at once. Anything else goes straight to the session's chat, whose agent
     // answers or runs the action itself (anur_run_action): one hop, not a reading and then an asking.
     const did = await toldWhat(line, QUICK, appWide);
@@ -591,6 +605,24 @@ export class VoiceSession {
       this.replyRest = rest;
       this.sayMore(whole.join(" "), false);
     }
+  }
+
+  /**
+   * "Checking", said at once: its sound is made when the session starts, so saying it doesn't
+   * wait on the voice. Made on the spot it came a second after the word showed in the bar.
+   */
+  private sayChecking(): void {
+    const ctx = this.ctx;
+    const sound = this.checkingSound;
+    if (!ctx || !sound) return;
+    const node = ctx.createBufferSource();
+    node.buffer = sound;
+    node.connect(ctx.destination);
+    node.onended = () => {
+      if (this.aside === node) this.aside = null;
+    };
+    this.aside = node;
+    node.start();
   }
 
   /** More of the reply to say; `last` when nothing follows it. */
@@ -674,7 +706,7 @@ export class VoiceSession {
     const ctx = this.ctx;
     if (!ctx) return;
     const { wav } = await anur
-      .call("voice:speak", { text: text.slice(0, 600) })
+      .call("voice:speak", { text: text.slice(0, 600), voice: loadVoice() })
       .catch(() => ({ wav: null }));
     if (!wav || !this.state.on || (ofReply && turn !== this.speakingTurn)) return;
     if (!ofReply && (turn !== this.turn || this.state.phase !== "working")) return;

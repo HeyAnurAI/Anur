@@ -8,3 +8,11 @@ export const VOICE_ASK =
 
 /** The effort a spoken question runs at, where the agent offers a choice: the lowest it has. */
 export const VOICE_EFFORT = /^(low|minimal|none|off)$/i;
+
+/** What a spoken message carries: the standing ask, the ideas offered on the map if any, then the words said. */
+export const voiceMessage = (said: string, seen?: string) =>
+  `${VOICE_ASK}${
+    seen
+      ? `\n\nIdeas offered on the map now and not yet kept (boxes too: name them in anur_run_action to keep them with box.keep, drop them with box.delete, or go deeper on one with box.deeper): ${seen}.`
+      : ""
+  }\n\n${said}`;

@@ -47,6 +47,3 @@ export const PTTS_BUILDS: Record<string, { file: string; sha256: string; program
   },
 };
 export const PTTS_FROM = `https://github.com/gradium-ai/xn-ptts/releases/download/v${PTTS_VERSION}/`;
-
-/** The voice Anur speaks in: one of Phonon's own, by name. */
-export const SPEAK_VOICE = "Harper";

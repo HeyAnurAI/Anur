@@ -192,18 +192,19 @@ export function whisperSmall(onnx: string): HearingPart {
   const at = (dir: string) => path.join(dir, "whisper-small-en");
   return {
     name: "whisper-small.en",
-    ready: async (dir, fetching) => {
+    ready: async (dir, fetching, stop) => {
       const missing: string[] = [];
       for (const f of TURN_FILES) if (!(await has(path.join(at(dir), f)))) missing.push(f);
       if (missing.length) fetching();
-      for (const f of missing) await fetchTo(TURN_FROM + f, path.join(at(dir), f));
+      for (const f of missing) await fetchTo(TURN_FROM + f, path.join(at(dir), f), undefined, stop);
     },
     hear: async (dir, pcm, soFar) => {
       // Given only quiet, Whisper makes words up ("Thank you."): nothing said is nothing heard.
-      const sound = spoken(pcm);
-      if (sound.length < RATE / 5) return "";
+      if (spoken(pcm).length < RATE / 5) return "";
       loaded ??= load(at(dir), onnx);
-      const words = await (await loaded)(sound);
+      // All of the sound, not only its loud stretch: a sentence's last word is often its quietest,
+      // and cutting to the loud part dropped it ("and fit it to the", 2026-12-09).
+      const words = await (await loaded)(pcm);
       soFar?.(words);
       return words;
     },

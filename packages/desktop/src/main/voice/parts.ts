@@ -9,8 +9,11 @@
 /** Hearing: sound in, words out. */
 export type HearingPart = {
   name: string;
-  /** Fetch what it needs into `dir`, if it isn't there; told when a fetch starts. */
-  ready: (dir: string, fetching: () => void) => Promise<void>;
+  /**
+   * Fetch what it needs into `dir`, if it isn't there; told when a fetch starts.
+   * `stop` ends a fetch under way: voice mode was switched off.
+   */
+  ready: (dir: string, fetching: () => void, stop?: AbortSignal) => Promise<void>;
   /**
    * What was said in sound at 16 kHz, one channel. `soFar` is told the words as
    * they come, for a part that hears as the person speaks.
@@ -21,10 +24,16 @@ export type HearingPart = {
 /** Speaking: words in, sound out. */
 export type SpeakingPart = {
   name: string;
-  ready: (dir: string, fetching: () => void) => Promise<void>;
+  ready: (dir: string, fetching: () => void, stop?: AbortSignal) => Promise<void>;
   /**
    * The text as speech. `piece` is given each stretch of sound (a WAV) as it is
    * made, in order; the whole is not given again.
    */
-  speak: (dir: string, text: string, piece: (wav: Buffer) => void) => Promise<void>;
+  speak: (
+    dir: string,
+    text: string,
+    piece: (wav: Buffer) => void,
+    /** Which of the part's voices, by name; its own first choice when left out. */
+    voice?: string,
+  ) => Promise<void>;
 };

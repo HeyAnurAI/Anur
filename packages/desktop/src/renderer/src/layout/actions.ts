@@ -311,7 +311,7 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     id: "box.open",
     name: "Open",
-    does: "Open a folded box, showing what is under it.",
+    does: 'Open a folded box, showing the boxes already under it. "Expand", "open" and "unfold" a box mean this, not box.deeper.',
     target: "boxes",
     says: ["unfold {box}", "expand {box}", "open {box}", "unfold", "expand"],
     changes: "view",
@@ -319,7 +319,7 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     id: "box.deeper",
     name: "Go deeper",
-    does: "Have the agent break a box into its narrower ideas or sub-topics.",
+    does: 'Have the agent break a box into its narrower ideas or sub-topics, offered on the map to keep or drop. On an offered idea, it explores that idea further. Asked for as going deeper, breaking down or exploring; "expand" is box.open.',
     target: "boxes",
     says: ["go deeper on {box}", "deeper on {box}", "deeper {box}", "go deeper", "deeper"],
     changes: "doc",
@@ -427,14 +427,36 @@ export const ACTIONS: readonly ActionSpec[] = [
     changes: "doc",
   },
   {
+    id: "box.keep",
+    name: "Keep",
+    does: "Keep an idea the agent offered on the map, so it becomes a box of the doc. Several can be kept at once.",
+    target: "boxes",
+    says: ["keep {box}", "use {box}", "add {box}"],
+    changes: "doc",
+  },
+  {
     id: "box.delete",
     name: "Delete",
-    does: "Remove a box and everything under it.",
+    does: "Remove a box and everything under it, or drop an idea the agent offered. Undo brings it back.",
     target: "boxes",
-    says: ["delete {box}", "remove {box}"],
-    // Told in words, it only picks the box and says to press Delete: nothing goes on a typed line.
-    changes: "view",
-    asks: true,
+    says: ["delete {box}", "remove {box}", "drop {box}"],
+    changes: "doc",
+  },
+  {
+    id: "map.undo",
+    name: "Undo",
+    does: "Take back the last change to the map or doc.",
+    target: "app",
+    says: ["undo", "undo that", "bring it back", "take that back"],
+    changes: "doc",
+  },
+  {
+    id: "map.redo",
+    name: "Redo",
+    does: "Do again what was just undone.",
+    target: "app",
+    says: ["redo", "redo that"],
+    changes: "doc",
   },
 ];
 

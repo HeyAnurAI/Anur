@@ -43,11 +43,15 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
       // so the first thing said is heard as well as the hundredth.
       const all = s.hear === "ready" && s.speak === "ready" && s.turn === "ready";
       setReady(all ? "ready" : "getting");
-      if (s.hear !== "ready" || s.speak !== "ready") setTimeout(() => void ask(), 3000);
+      // Switched on and still coming: asked again. Off, Settings says when that changes.
+      if (s.on && !all) setTimeout(() => void ask(), 3000);
     };
     void ask();
+    const again = () => void ask();
+    window.addEventListener("anur:voice-changed", again);
     return () => {
       stop = true;
+      window.removeEventListener("anur:voice-changed", again);
       session.stop();
     };
   }, [session]);
