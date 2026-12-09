@@ -691,8 +691,12 @@ for (const [w, h] of SIZES) {
         done.places === open.places &&
         done.icon === true &&
         /^Showing 1 of \d+ tasks$/.test(done.says ?? "") &&
-        // The matching task is listed under its branch, and its row is its box.
-        open.rows.length === 0 &&
+        // With no filter set the open tasks are listed, the done one left out; filtered,
+        // the matching one, under its branch, and its row is its box.
+        open.rows.join("|") ===
+          "Write the run sheet|Mock the screens in Figma|Book the launch call" &&
+        open.says === "3 open tasks" &&
+        cleared.rows.join("|") === open.rows.join("|") &&
         done.rows.join("|") === "Email the alpha testers" &&
         done.branch === "Launch day" &&
         rowPicked.pickedBox === "Email the alpha testers" &&
