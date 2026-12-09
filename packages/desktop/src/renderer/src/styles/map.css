@@ -761,8 +761,17 @@
   background: var(--ink);
   color: var(--sheet);
   font: 12.5px var(--font-ui);
-  white-space: nowrap;
+  /* A long one wraps inside the map: on one line it ran off both sides. */
+  width: max-content;
+  max-width: min(600px, calc(100% - 48px));
+  text-align: center;
   pointer-events: none;
+}
+
+/* With the voice bar up it sits above the bar, not behind it. */
+.map:has(.voice-bar) .map-note {
+  position-anchor: --voice-bar;
+  bottom: calc(anchor(top) + 8px);
 }
 
 .map-peek {
