@@ -1034,6 +1034,7 @@ export function App() {
         { id: "copy-full-path", label: "Copy Full Path" },
         { id: "copy-doc-link", label: "Copy Link to Doc" },
         { id: "copy-anur-link", label: "Copy Anur Link" },
+        { id: "copy-anur-app-link", label: "Copy Anur App Link" },
       ];
       void anur
         .call("menu:popup", {
@@ -1098,6 +1099,8 @@ export function App() {
             void anur.call("clipboard:write", { text: wikiLinkTo(folder.docs, selected, null) });
           } else if (id === "copy-anur-link") {
             void anur.call("link:copy", { path: selected, heading: null });
+          } else if (id === "copy-anur-app-link") {
+            void anur.call("link:copy", { path: selected, heading: null, form: "app" });
           } else if (id === "copy-rich") {
             const text = docText();
             void anur.call("clipboard:write", {

@@ -5,8 +5,10 @@
  * and the doc by its path from that home, which is the same on every Mac;
  * never a path on one Mac.
  *
- * What's copied is an https link, as chat apps make only those clickable;
- * its page hands the same query to the app as anur://open.
+ * Copy Anur link copies an https link, as chat apps make only those clickable;
+ * its page hands the same query to the app as anur://open. Copy Anur app link
+ * copies that anur://open itself: it opens Anur with no browser page between,
+ * for a note, an issue or any place that keeps a link's own scheme.
  */
 
 /** The page an Anur link points at: it opens the app (packages/web/public/open.html). */
@@ -36,11 +38,21 @@ const dec = (s: string): string | null => {
   }
 };
 
-/** The https link to copy. */
-export function anurLink(link: AnurLink): string {
+/** What follows the `?` in both forms of a link: the same query, and the heading. */
+function queryOf(link: AnurLink): string {
   const q = [`space=${enc(link.space)}`, `file=${enc(link.file)}`];
   if (link.repo) q.push(`repo=${enc(link.repo)}`);
-  return `${ANUR_LINK_PAGE}?${q.join("&")}${link.heading ? `#${enc(link.heading)}` : ""}`;
+  return `${q.join("&")}${link.heading ? `#${enc(link.heading)}` : ""}`;
+}
+
+/** The https link to copy. */
+export function anurLink(link: AnurLink): string {
+  return `${ANUR_LINK_PAGE}?${queryOf(link)}`;
+}
+
+/** The app's own link to copy, anur://open: what the https link's page hands the app. */
+export function anurAppLink(link: AnurLink): string {
+  return `${ANUR_SCHEME}://open?${queryOf(link)}`;
 }
 
 /** What comes before the query: the page's https address, or the app's anur://open. */

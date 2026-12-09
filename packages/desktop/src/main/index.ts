@@ -2535,10 +2535,10 @@ const handlers: { [C in Channel]: Handler<C> } = {
       await systemClipboard.write([new ClipboardItem({ "text/plain": text, "text/html": html })]);
     return { ok: true };
   },
-  "link:copy": async ({ path: rel, heading }, { webContentsId }) => {
+  "link:copy": async ({ path: rel, heading, form }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder) return { ok: false };
-    await systemClipboard.writeText(await linkTo(folder.path, rel, heading));
+    await systemClipboard.writeText(await linkTo(folder.path, rel, heading, form));
     return { ok: true };
   },
   "doc:reveal": async ({ path: doc, how }, { webContentsId }) => {
