@@ -3428,6 +3428,12 @@ export function MapView({
     setBoxMenu((m) => (m && m.index !== selected ? null : m));
     setNoting((n) => (n && n.index !== selected ? null : n));
   }, [selected]);
+  // Something asked for after a click opened a box's card (the `/` list, a mark's picker, the
+  // note field, its links) takes over from the card: the newest ask shows, not the card.
+  const askedAfter = boxMenu !== null || markPick !== null || noting !== null || openLinks !== null;
+  useEffect(() => {
+    if (askedAfter && editing === null) closeCard();
+  }, [askedAfter]);
   // A press anywhere outside the `/` list puts it away: the map, the panel beside it, a bar.
   const menuOpen = boxMenu !== null;
   useEffect(() => {
