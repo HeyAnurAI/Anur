@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { marksEdit, splitMarks } from "./heading-marks.ts";
+import { marksEdit, marksText, ownerWritable, splitMarks } from "./heading-marks.ts";
 import { buildSectionTree } from "./tree.ts";
 
 const tree = (text: string) => buildSectionTree(text, { fileName: "Doc.md" });
@@ -136,5 +136,14 @@ describe("marks at the end of a heading", () => {
     expect(tree(text).sections[1]?.path.at(-1)).toBe("Logos");
     text = apply(text, marksEdit(text, sec(text, 1), { issue: null }));
     expect(text).toBe("# Plan\n\n## Logos ✅ @duy\n");
+  });
+});
+
+describe("an owner that can't be read back", () => {
+  it("is left out of the heading, so its text never joins the heading's name", () => {
+    expect(ownerWritable("Duy Tran")).toBe(true);
+    expect(ownerWritable("priyanka@pitrade.com")).toBe(false);
+    expect(marksText({ status: "pending", owner: "priyanka@pitrade.com" })).toBe("◌");
+    expect(marksText({ owner: "Duy Tran" })).toBe("@Duy_Tran");
   });
 });

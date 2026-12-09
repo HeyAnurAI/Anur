@@ -3,7 +3,7 @@ import { taskRun } from "../layout/task-run.ts";
 import { type RunNow, runNews, runsLine, runsSince } from "../layout/voice-runs.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
-import { ServiceIcon, servicesUsed, taskService } from "../icons/services/index.tsx";
+import { ServiceIcon, serviceByKey, servicesUsed, taskService } from "../icons/services/index.tsx";
 import { docHtml, docTitle, mapPicture, printable, shareableMarkdown } from "./map-share.ts";
 import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
 import { DuePicker } from "./DuePicker.tsx";
@@ -76,6 +76,7 @@ import {
 import { OwnerPicker } from "./OwnerPicker.tsx";
 import {
   IssueCard,
+  IssuePicker,
   IssueTag,
   connectTracker,
   rememberPlace,
@@ -427,6 +428,8 @@ export function MapView({
   const issues = useTrackers(Object.values(marks ?? {}).flatMap((m) => (m.issue ? [m.issue] : [])));
   /** The box whose issue's card is open, by section ID. */
   const [issueOpen, setIssueOpen] = useState<string | null>(null);
+  /** Boxes whose issue is being made, by section ID, with the tracker making it: a faint tag shows where its number will go. */
+  const [issueMaking, setIssueMaking] = useState<ReadonlyMap<string, string>>(new Map());
   /**
    * Marks as drawn: a link no tracker that's on owns is kept in the heading
    * but not drawn, as with its plugin off. A linked heading's status is its
@@ -447,8 +450,10 @@ export function MapView({
   }, [marks, issues.links]);
   /** A mark's picker, open beside a box: status or owner. */
   const [markPick, setMarkPick] = useState<{
-    kind: "status" | "owner" | "priority" | "due";
+    kind: "status" | "owner" | "priority" | "due" | "issue";
     id: string;
+    /** For "issue": the tracker whose issues are searched. */
+    plugin?: string;
   } | null>(null);
   // Folds of made choices opened, and branches folded: this person's view (map-view-state.ts).
   const [unfolded, setUnfolded] = useMapViewSet("unfolded", docPath);
@@ -2911,8 +2916,8 @@ export function MapView({
       movedTo.current = { path: to.path, from: tree, until: Date.now() + 2000 };
   };
 
-  /** A box's tracker items: open or unlink its issue, or make one, or connect the tracker first. */
-  const issueItems = (url: string | undefined): MenuEntry[] => {
+  /** A box's tracker items: open or unlink its issue, or, on a task, make one or connect the tracker first. */
+  const issueItems = (url: string | undefined, task: boolean): MenuEntry[] => {
     if (url) {
       // A link no tracker that's on owns: nothing of it on the map.
       const t = issues.trackerOf(url);
@@ -2923,12 +2928,22 @@ export function MapView({
         { separator: true as const },
       ];
     }
+    // Only a task, a box with a status, gets an issue (Harshit, 2026-12-09).
+    if (!task) return [];
     const items: MenuEntry[] = [];
     issues.trackers.forEach((t, i) => {
       // Its sign-in isn't set up in this build: nothing to offer.
       if (!t.ready) return;
+      const home = t.home && t.places.some((p) => p.id === t.home?.id) ? t.home : null;
       if (!t.connected)
         items.push({ id: `tracker-connect:${t.plugin}`, label: `Connect ${t.name}…` });
+      // The space has its own place: new issues go there, for everyone in it.
+      else if (home)
+        items.push({
+          id: `tracker-create:${t.plugin}:${home.id}`,
+          label: `Create ${t.name} issue`,
+          ...(i === 0 ? { key: "CmdOrCtrl+L" } : {}),
+        });
       else if (t.places.length <= 1)
         items.push({
           id: `tracker-create:${t.plugin}:${t.places[0]?.id ?? ""}`,
@@ -2944,21 +2959,37 @@ export function MapView({
             label: `${p.name} (${p.key})`,
           })),
         });
+      if (t.connected && t.search)
+        items.push({ id: `tracker-link:${t.plugin}`, label: `Link ${t.name} issue…` });
     });
     return items.length ? [...items, { separator: true }] : [];
   };
   /** A new issue named as the box is, linked to it, its card opened. */
   const issueCreate = (index: number, id: string, plugin: string, place: string) => {
     const name = tree.sections[index]?.path.at(-1) ?? "";
-    if (!name || !place) return;
+    if (!name || !place || issueMaking.has(id)) return;
     rememberPlace(plugin, place);
     const tracker = issues.trackers.find((t) => t.plugin === plugin)?.name ?? "The tracker";
-    void issues.create(plugin, name, place).then(({ url, error }) => {
+    setIssueMaking((m) => new Map(m).set(id, plugin));
+    const made = () => {
+      setIssueMaking((m) => {
+        const next = new Map(m);
+        next.delete(id);
+        return next;
+      });
+    };
+    const text = page()?.state.doc.toString();
+    const path = tree.sections[index]?.path;
+    const from = text && path ? { doc: docPath, text, path: [...path] } : undefined;
+    void issues.create(plugin, name, place, from).then(({ url, error }) => {
+      made();
       if (!url) {
         setNote(`${tracker} didn’t make the issue. ${error ?? "Try again."}`);
         return;
       }
       setMark(id, { issue: url });
+      // The new issue's card takes the box's card's place, not a spot on top of it.
+      closeCard();
       setIssueOpen(id);
     });
   };
@@ -2976,7 +3007,8 @@ export function MapView({
     else if (picked.startsWith("tracker-create:")) {
       const [plugin = "", place = ""] = picked.slice(15).split(":");
       issueCreate(index, id, plugin, place);
-    }
+    } else if (picked.startsWith("tracker-link:"))
+      setMarkPick({ kind: "issue", id, plugin: picked.slice(13) });
   };
   /**
    * ⌘L: the first connected tracker, and the place used last or its only one;
@@ -2985,6 +3017,8 @@ export function MapView({
   const issueTarget = (): { plugin: string; place: string | null } | null => {
     const t = issues.trackers.find((x) => x.connected);
     if (!t) return null;
+    if (t.home && t.places.some((p) => p.id === t.home?.id))
+      return { plugin: t.plugin, place: t.home.id };
     const last = rememberedPlace(t.plugin);
     return {
       plugin: t.plugin,
@@ -3071,7 +3105,7 @@ export function MapView({
               ? [{ id: "pick-due", label: "Due Date…", key: "CmdOrCtrl+Shift+D" }]
               : []),
             { separator: true as const },
-            ...issueItems(now.issue),
+            ...issueItems(now.issue, !!now.status),
           ]
         : []),
       ...(title || !copyLinks ? [] : [{ id: "copy-link", label: "Copy link" }]),
@@ -3700,7 +3734,7 @@ export function MapView({
       }
       // ⌘L: an issue in the folder's tracker, made from the box and linked to it.
       const target = mod && key === "l" && !e.shiftKey ? issueTarget() : null;
-      if (target && !marks[selId]?.issue) {
+      if (target && !marks[selId]?.issue && marks[selId]?.status) {
         e.preventDefault();
         const b = laid.find((x) => x.index === selected);
         if (target.place) issueCreate(selected, selId, target.plugin, target.place);
@@ -5597,6 +5631,20 @@ export function MapView({
                     <span className="map-box-name">{markedName(b)}</span>
                     {(() => {
                       const url = b.side !== 0 ? b.marks?.issue : undefined;
+                      const making = url ? undefined : issueMaking.get(b.id);
+                      const maker = making
+                        ? issues.trackers.find((t) => t.plugin === making)
+                        : undefined;
+                      if (maker)
+                        return (
+                          <span
+                            className="map-issue making"
+                            aria-label={`Making a ${maker.name} issue`}
+                          >
+                            <ServiceIcon service={serviceByKey(maker.icon)} />
+                            <span>…</span>
+                          </span>
+                        );
                       const tracker = issues.trackerOf(url);
                       if (!url || !tracker) return null;
                       const link = issues.links.get(url);
@@ -5606,7 +5654,7 @@ export function MapView({
                             url={url}
                             tracker={tracker}
                             open={issueOpen === b.id}
-                            offline={!tracker.connected}
+                            offline={tracker.ready && !tracker.connected}
                             gone={!!link?.read && !link.issue}
                             onOpen={() => {
                               setMarkPick(null);
@@ -5699,7 +5747,25 @@ export function MapView({
                           e.stopPropagation();
                         }}
                       >
-                        {markPick.kind === "status" ? (
+                        {markPick.kind === "issue" ? (
+                          <IssuePicker
+                            plugin={markPick.plugin ?? ""}
+                            tracker={
+                              issues.trackers.find((t) => t.plugin === markPick.plugin)?.name ??
+                              "Tracker"
+                            }
+                            onClose={() => {
+                              setMarkPick(null);
+                              host.current?.focus();
+                            }}
+                            onPick={(url) => {
+                              setMark(b.id, { issue: url });
+                              setMarkPick(null);
+                              setIssueOpen(b.id);
+                              host.current?.focus();
+                            }}
+                          />
+                        ) : markPick.kind === "status" ? (
                           <>
                             {STATUSES.map((st, i) => [
                               // A line between progress and Blocked or Cancelled.

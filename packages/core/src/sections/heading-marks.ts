@@ -137,6 +137,12 @@ export function splitMarks(words: string): { words: string; end: number; marks: 
   return { words: rest, end: rest.length, marks };
 }
 
+/** Whether a person's key can be written as an owner mark and read back the same: `@Duy_Tran`, never `@a@b.com`. */
+export function ownerWritable(owner: string): boolean {
+  const at = `@${owner.trim().replace(/\s+/g, "_")}`;
+  return OWNER_AT_END.exec(at)?.index === 0 && at.length > 1;
+}
+
 /**
  * The marks as written after a heading's words; empty when it has none. The color
  * goes before the due date, which the Obsidian Tasks plugin reads at the very end.
@@ -144,7 +150,10 @@ export function splitMarks(words: string): { words: string; end: number; marks: 
 export function marksText(marks: SectionMarks): string {
   return [
     marks.status ? STATUS_SIGN[marks.status] : undefined,
-    marks.owner ? `@${marks.owner.trim().replace(/\s+/g, "_")}` : undefined,
+    // An owner that wouldn't read back is left out, or its text would join the heading's name.
+    marks.owner && ownerWritable(marks.owner)
+      ? `@${marks.owner.trim().replace(/\s+/g, "_")}`
+      : undefined,
     marks.priority ? PRIORITY_SIGN[marks.priority] : undefined,
     marks.color ? colorText(marks.color) : undefined,
     marks.issue ? `[${issueKey(marks.issue) ?? "issue"}](${marks.issue})` : undefined,

@@ -756,6 +756,22 @@
   filter: grayscale(1);
   opacity: 0.6;
 }
+/* An issue being made: the tag's place, faint and breathing, until its number lands. */
+.map-issue.making {
+  cursor: default;
+  color: var(--pencil);
+  animation: map-issue-making 1.2s ease-in-out infinite;
+}
+@keyframes map-issue-making {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-issue.making {
+    animation: none;
+  }
+}
 .map-issue.gone {
   border-color: var(--red-wash);
   background: var(--red-wash);
@@ -994,4 +1010,28 @@
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
+}
+
+/* Linking a task to an issue that exists: its number, then its title, cut to one line. */
+.map-issue-pick {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  max-width: 320px;
+}
+.map-issue-pick-id {
+  flex: none;
+  color: var(--graphite);
+  font-variant-numeric: tabular-nums;
+}
+.map-issue-pick-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.map-issue-pick-note {
+  margin: 4px 8px;
+  color: var(--slate);
+  font-size: 12px;
 }

@@ -82,19 +82,33 @@ export function useTrackers(urls: readonly string[]) {
   };
 
   /** A new issue named as the box is; its address, or why it wasn't made. */
-  const create = useCallback(async (plugin: string, title: string, place: string) => {
-    const r = await anur.call("tracker:create", { plugin, title, place });
-    const made = r.issue;
-    if (made)
-      setView((v) => ({
-        ...v,
-        links: [
-          ...v.links.filter((l) => l.url !== made.url),
-          { url: made.url, plugin, read: true, issue: made },
-        ],
-      }));
-    return { url: made?.url ?? null, error: r.error };
-  }, []);
+  /** `from`: the box's doc, its text as the page has it now, and the box's path, for the issue's description. */
+  const create = useCallback(
+    async (
+      plugin: string,
+      title: string,
+      place: string,
+      from?: { doc: string; text: string; path: string[] },
+    ) => {
+      const r = await anur.call("tracker:create", {
+        plugin,
+        title,
+        place,
+        ...(from ? { from } : {}),
+      });
+      const made = r.issue;
+      if (made)
+        setView((v) => ({
+          ...v,
+          links: [
+            ...v.links.filter((l) => l.url !== made.url),
+            { url: made.url, plugin, read: true, issue: made },
+          ],
+        }));
+      return { url: made?.url ?? null, error: r.error };
+    },
+    [],
+  );
 
   /** A linked box's status, set on the map, sent to its issue; why, when it isn't taken. */
   const setStatus = useCallback(async (url: string, status: SectionStatus) => {
@@ -175,6 +189,7 @@ export function IssueCard({
   const id = issueKey(url) ?? "";
   const issue = link?.issue ?? undefined;
   const connected = tracker.connected;
+  const home = tracker.home;
   const read = link?.read ?? false;
   const open = () => {
     void anur.call("link:open-external", { url: issue?.url ?? url });
@@ -216,18 +231,31 @@ export function IssueCard({
           </dl>
         </>
       ) : null}
-      {!connected ? (
-        <p className="map-issue-card-note">{tracker.name} isn’t connected on this Mac.</p>
+      {!tracker.ready ? null : !connected ? (
+        <>
+          <p className="map-issue-card-title">Connect {tracker.name} to see this issue</p>
+          <p className="map-issue-card-note">
+            {home
+              ? `This space’s tasks are in ${home.name}. Its status follows ${tracker.name} once you’re connected.`
+              : `Its status follows ${tracker.name} once you’re connected.`}
+          </p>
+        </>
       ) : read && !issue ? (
         <p className="map-issue-card-note gone">
           {id} was deleted in {tracker.name}, or you can’t see it.
+          {home?.by ? ` Ask ${home.by} to add you to ${home.name} in ${tracker.name}.` : ""}
         </p>
       ) : null}
       <div className="map-issue-card-acts">
-        {!connected ? (
-          <button type="button" className="map-issue-card-btn primary" onClick={onConnect}>
-            Connect {tracker.name}
-          </button>
+        {tracker.ready && !connected ? (
+          <>
+            <button type="button" className="map-issue-card-btn primary" onClick={onConnect}>
+              Connect {tracker.name}
+            </button>
+            <button type="button" className="map-issue-card-btn" onClick={open}>
+              Open in {tracker.name}
+            </button>
+          </>
         ) : (
           <button type="button" className="map-issue-card-btn primary" onClick={open}>
             Open in {tracker.name}
@@ -238,5 +266,98 @@ export function IssueCard({
         </button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Linking a task to an issue that exists: type its number or words of its
+ * title, ↑↓ and ↵ to pick, as the owner list works. The space's place is
+ * searched; a pick puts the issue's link at the end of the heading.
+ */
+export function IssuePicker({
+  plugin,
+  tracker,
+  onPick,
+  onClose,
+}: {
+  plugin: string;
+  tracker: string;
+  onPick: (url: string) => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<NonNullable<IssueLink["issue"]>[]>([]);
+  const [why, setWhy] = useState<string | null>(null);
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) {
+      setFound([]);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      void anur.call("tracker:search", { plugin, query: q }).then((r) => {
+        if (!live) return;
+        setFound(r.issues);
+        setWhy(r.error);
+        setAt(0);
+      });
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [plugin, query]);
+  const lit = Math.min(at, found.length - 1);
+  return (
+    <>
+      <input
+        autoComplete="off"
+        className="map-owner-search"
+        autoFocus
+        value={query}
+        placeholder={`${tracker} issue…`}
+        aria-label={`Find a ${tracker} issue`}
+        onChange={(e) => {
+          setQuery(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if ((e.key === "ArrowDown" || e.key === "ArrowUp") && found.length) {
+            e.preventDefault();
+            const n = found.length;
+            setAt((lit + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            const hit = found[lit];
+            if (hit) onPick(hit.url);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            onClose();
+          }
+        }}
+      />
+      {why ? <p className="map-issue-pick-note">{why}</p> : null}
+      {found.map((issue, i) => (
+        <button
+          key={issue.url}
+          type="button"
+          role="menuitem"
+          className={`map-issue-pick${i === lit ? " lit" : ""}`}
+          onPointerEnter={() => {
+            setAt(i);
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onPick(issue.url);
+          }}
+        >
+          <StatusIcon status={issue.status} />
+          <span className="map-issue-pick-id">{issue.id}</span>
+          <span className="map-issue-pick-title">{issue.title}</span>
+        </button>
+      ))}
+    </>
   );
 }

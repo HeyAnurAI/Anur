@@ -14,6 +14,7 @@ import { recentLog } from "./recent-log.ts";
 import { listenForChatSteps } from "../../desktop/src/renderer/src/editor/chat-undo.ts";
 import type { Session } from "./session.ts";
 import type { Analytics, UsageEventName } from "@anur/services";
+import { webTrackerView } from "./tracker-view.ts";
 
 type Call = (request: never) => unknown;
 declare const __ANUR_WEB_VERSION__: string | undefined;
@@ -202,8 +203,8 @@ export function installBridge(
     // The agent's edits land, or wait as options: nothing previews.
     "preview:list": () => ({ previews: [] }),
     "features:get": () => ({ links: false, history: false, actions: true }),
-    // Task trackers such as Linear are the Mac app's plugins: the web map has none.
-    "tracker:view": () => ({ trackers: [], links: [] }),
+    // Linear signs in and syncs on the Mac: here a linked task shows its number and opens it.
+    "tracker:view": ({ urls }: { urls: string[] }) => webTrackerView(urls),
     // The agents Anur Connect can run on this Mac, each switched on or off there (34.5).
     "agents:list": () => ({ agents: agentRows(session.get().link) }),
     "settings:get": () => ({

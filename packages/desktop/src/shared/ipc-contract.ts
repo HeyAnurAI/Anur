@@ -115,6 +115,12 @@ const TrackerView = z.object({
   ready: z.boolean(),
   connected: z.boolean(),
   places: z.array(z.object({ id: z.string(), key: z.string(), name: z.string() })),
+  /** The space's place for new issues (a Linear team), who picked it; null until picked. */
+  home: z.object({ id: z.string(), name: z.string(), by: z.string() }).nullable(),
+  /** How many headings in the space link to its issues. */
+  linked: z.number(),
+  /** Whether an issue that exists can be found to link. */
+  search: z.boolean(),
 });
 const PluginId = z.string().regex(/^[a-z][a-z0-9-]{1,40}$/);
 
@@ -1733,7 +1739,20 @@ export const ipcContract = {
   /** A new issue named as the box is, in that place; the issue, or why it wasn't made. */
   "tracker:create": {
     request: z
-      .object({ plugin: PluginId, title: z.string().min(1).max(500), place: z.string().max(100) })
+      .object({
+        plugin: PluginId,
+        title: z.string().min(1).max(500),
+        place: z.string().max(100),
+        /** The box it's made from, for its description: its doc, the doc's text now, its path. */
+        from: z
+          .object({
+            doc: z.string().max(4096),
+            text: z.string().max(2_000_000),
+            path: z.array(z.string().max(500)).max(50),
+          })
+          .strict()
+          .optional(),
+      })
       .strict(),
     response: z.object({ issue: TrackerIssue.nullable(), error: z.string().nullable() }),
   },
@@ -1741,6 +1760,19 @@ export const ipcContract = {
   "tracker:set-status": {
     request: z.object({ url: IssueUrl, status: TrackerStatus }).strict(),
     response: z.object({ ok: z.boolean(), error: z.string().nullable() }),
+  },
+  /** Issues that exist whose number or title matches, the space's place first; to link one to a task. */
+  "tracker:search": {
+    request: z.object({ plugin: PluginId, query: z.string().max(200) }).strict(),
+    response: z.object({ issues: z.array(TrackerIssue), error: z.string().nullable() }),
+  },
+  /**
+   * The space's place for a tracker's new issues, kept in the space; its
+   * people come into the space. Why, when it wasn't set.
+   */
+  "tracker:set-home": {
+    request: z.object({ plugin: PluginId, place: z.string().min(1).max(100) }).strict(),
+    response: z.object({ error: z.string().nullable() }),
   },
   /** Reads the folder's linked issues now and writes any status that differs into its heading. */
   "tracker:sync": {

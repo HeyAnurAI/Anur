@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { FeedPlugin, TaskTracker, TrackerIssue, TrackerStatus } from "@anur/core";
-import { writeIssueStatuses } from "../folder/heading-marks.ts";
-import { Trackers, linkedHeadings } from "./trackers.ts";
+import { writeIssueMarks } from "../folder/heading-marks.ts";
+import { Trackers, linkedHeadings, type Home } from "./trackers.ts";
 
 const url = (id: string) => `https://linear.app/w/issue/${id}/x`;
 const issue = (id: string, status: TrackerStatus): TrackerIssue => ({
@@ -59,11 +59,17 @@ function tracker(has: Record<string, TrackerStatus>) {
   };
 }
 
-function folderWith(docs: Record<string, string>, t: TaskTracker | null) {
+function folderWith(
+  docs: Record<string, string>,
+  t: TaskTracker | null,
+  told?: (text: string) => void,
+) {
   const folder = mkdtempSync(path.join(tmpdir(), "anur-trackers-"));
   for (const [rel, text] of Object.entries(docs)) writeFileSync(path.join(folder, rel), text);
   let clock = 1_000_000;
   let changed = 0;
+  let home: Home | null = null;
+  const people: string[] = [];
   const plugin = {
     id: "linear",
     name: "Linear",
@@ -72,11 +78,23 @@ function folderWith(docs: Record<string, string>, t: TaskTracker | null) {
   const trackers = new Trackers({
     running: () => (t ? [{ plugin, tracker: t }] : []),
     docs: () => Object.keys(docs),
-    write: async (f, rel, statuses) => (await writeIssueStatuses(f, rel, statuses)).text !== null,
+    write: async (f, rel, marks) => (await writeIssueMarks(f, rel, marks)).text !== null,
     changed: () => {
       changed++;
     },
     now: () => clock,
+    home: () => home,
+    setHome: (_f, _p, h) => {
+      home = h;
+      return Promise.resolve();
+    },
+    ownerKey: (_f, p) => Promise.resolve(p.name),
+    ownerPerson: (_f, key) => Promise.resolve({ name: key, email: null }),
+    told: (_f, text) => told?.(text),
+    addPeople: (_f, names) => {
+      people.push(...names);
+      return Promise.resolve();
+    },
   });
   return {
     folder,
@@ -84,15 +102,33 @@ function folderWith(docs: Record<string, string>, t: TaskTracker | null) {
     text: (rel: string) => readFileSync(path.join(folder, rel), "utf8"),
     changed: () => changed,
     later: (ms: number) => (clock += ms),
+    home: () => home,
+    people,
   };
 }
 
 describe("a doc's headings linked to issues", () => {
-  it("finds each with the status its mark says", () => {
-    const text = `# Plan\n\n## Logos ✅ [PIC-1](${url("PIC-1")})\n\n## Copy [PIC-2](${url("PIC-2")})\n\n## Loose\n`;
+  it("finds each with what its marks say and its name", () => {
+    const text = `# Plan\n\n## Logos ✅ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n\n## Copy [PIC-2](${url("PIC-2")})\n\n## Loose\n`;
     expect(linkedHeadings(text, "plan.md")).toEqual([
-      { url: url("PIC-1"), status: "done" },
-      { url: url("PIC-2"), status: null },
+      {
+        url: url("PIC-1"),
+        status: "done",
+        owner: "Duy Tran",
+        priority: "high",
+        due: null,
+        title: "Logos",
+        parent: null,
+      },
+      {
+        url: url("PIC-2"),
+        status: null,
+        owner: null,
+        priority: null,
+        due: null,
+        title: "Copy",
+        parent: null,
+      },
     ]);
     expect(linkedHeadings("# Plan\n\n## Logos ✅\n", "plan.md")).toEqual([]);
   });
@@ -154,6 +190,48 @@ describe("a linked heading takes its issue's status", () => {
     f.later(21_000);
     await f.trackers.sync(f.folder);
     expect(calls.read).toBe(3);
+  });
+
+  it("reads again at once when a tracker that can watch says an issue changed, and stops on close", async () => {
+    const has: Record<string, TrackerStatus> = { "PIC-1": "pending" };
+    const { t, calls } = tracker(has);
+    let heard: (() => void) | null = null;
+    let stopped = 0;
+    t.watch = (changed) => {
+      heard = changed;
+      return () => {
+        stopped++;
+      };
+    };
+    const f = folderWith({ "plan.md": `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n` }, t);
+    await f.trackers.sync(f.folder);
+    await f.trackers.sync(f.folder, true);
+    has["PIC-1"] = "done";
+    // Within the quiet gap: only the tracker's word reads it again.
+    (heard as (() => void) | null)?.();
+    await f.trackers.sync(f.folder);
+    expect(calls.read).toBe(3);
+    expect(f.text("plan.md")).toBe(`# Plan\n\n## Logos ✅ [PIC-1](${url("PIC-1")})\n`);
+    f.trackers.forget(f.folder);
+    expect(stopped).toBe(1);
+  });
+
+  it("leaves headings alone when the tracker's read fails, rather than writing what it said before", async () => {
+    const has: Record<string, TrackerStatus> = { "PIC-1": "in_progress" };
+    const { t } = tracker(has);
+    const f = folderWith({ "plan.md": `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n` }, t);
+    await f.trackers.sync(f.folder);
+    expect(f.text("plan.md")).toBe(`# Plan\n\n## Logos 🚧 [PIC-1](${url("PIC-1")})\n`);
+    // A second heading links it, and then the tracker can't be read.
+    writeFileSync(
+      path.join(f.folder, "plan.md"),
+      `# Plan\n\n## Logos 🚧 [PIC-1](${url("PIC-1")})\n\n## Copy [PIC-1](${url("PIC-1")})\n`,
+    );
+    t.read = () => Promise.reject(new Error("Linear didn't answer."));
+    await f.trackers.sync(f.folder, true);
+    expect(f.text("plan.md")).toBe(
+      `# Plan\n\n## Logos 🚧 [PIC-1](${url("PIC-1")})\n\n## Copy [PIC-1](${url("PIC-1")})\n`,
+    );
   });
 
   it("does nothing in a folder with no tracker on", async () => {
@@ -219,5 +297,278 @@ describe("what a map is told", () => {
       { plugin: "linear", name: "Linear", icon: "linear", place: "team", connected: true },
     ]);
     expect(view.links).toMatchObject([{ url: made.url, plugin: "linear", read: true }]);
+  });
+});
+
+describe("the space's team", () => {
+  it("keeps the team picked, says who picked it, and brings its people into the space", async () => {
+    const { t } = tracker({});
+    t.state = () =>
+      Promise.resolve({
+        ready: true,
+        connected: true,
+        places: [
+          { id: "t1", key: "PIC", name: "Picubed" },
+          { id: "t2", key: "GRO", name: "Growth" },
+        ],
+      });
+    t.members = (place) =>
+      Promise.resolve(place === "t1" ? [{ name: "Duy Tran", email: "duy@x.test" }] : []);
+    const f = folderWith(
+      {
+        "plan.md": `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n\n## Copy [PIC-2](${url("PIC-2")})\n`,
+      },
+      t,
+    );
+    await f.trackers.setHome(f.folder, "linear", "t1", "Harshit");
+    expect(f.home()).toEqual({ id: "t1", name: "Picubed", by: "Harshit" });
+    expect(f.people).toEqual(["Duy Tran"]);
+    await f.trackers.sync(f.folder);
+    const view = await f.trackers.view(f.folder, []);
+    expect(view.trackers[0]).toMatchObject({ home: { id: "t1" }, linked: 2 });
+  });
+
+  it("refuses a team this person can't see, and leaves the space's as it was", async () => {
+    const { t } = tracker({});
+    const f = folderWith({}, t);
+    await expect(f.trackers.setHome(f.folder, "linear", "nope", "Harshit")).rejects.toThrow(
+      "isn't one you can see",
+    );
+    expect(f.home()).toBeNull();
+  });
+
+  it("takes a person's only team on connect, but never replaces one the space has", async () => {
+    const { t } = tracker({});
+    const f = folderWith({}, t);
+    await f.trackers.connect(f.folder, "linear", "Harshit");
+    expect(f.home()).toEqual({ id: "t1", name: "Picubed", by: "Harshit" });
+    t.state = () =>
+      Promise.resolve({
+        ready: true,
+        connected: true,
+        places: [{ id: "t9", key: "OTH", name: "Other" }],
+      });
+    await f.trackers.connect(f.folder, "linear", "Duy");
+    expect(f.home()).toEqual({ id: "t1", name: "Picubed", by: "Harshit" });
+  });
+});
+
+describe("owner, priority, due date and name, both ways", () => {
+  function withFields(has: Record<string, TrackerStatus>) {
+    const made = tracker(has);
+    const extra: Record<string, Partial<TrackerIssue>> = {};
+    const updates: { id: string; patch: unknown }[] = [];
+    const read = made.t.read.bind(made.t);
+    made.t.read = async (ids) =>
+      (await read(ids)).map((i) => ({
+        owner: null,
+        priority: null,
+        due: null,
+        ...i,
+        ...extra[i.id],
+      }));
+    made.t.update = (id, patch) => {
+      updates.push({ id, patch });
+      extra[id] = {
+        ...extra[id],
+        ...(patch.owner !== undefined
+          ? { owner: patch.owner, assignee: patch.owner?.name ?? null }
+          : {}),
+        ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
+        ...(patch.due !== undefined ? { due: patch.due } : {}),
+        ...(patch.title ? { title: patch.title } : {}),
+      };
+      if (patch.status) has[id] = patch.status;
+      return Promise.resolve();
+    };
+    return { ...made, extra, updates };
+  }
+
+  it("brings the issue's assignee, priority and due date into the heading", async () => {
+    const { t, extra } = withFields({ "PIC-1": "in_progress" });
+    extra["PIC-1"] = {
+      owner: { name: "Duy Tran", email: null },
+      priority: "urgent",
+      due: "2026-12-12",
+    };
+    const f = folderWith({ "plan.md": `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n` }, t);
+    await f.trackers.sync(f.folder);
+    expect(f.text("plan.md")).toBe(
+      `# Plan\n\n## Logos 🚧 @Duy_Tran 🔺 [PIC-1](${url("PIC-1")}) 📅 2026-12-12\n`,
+    );
+  });
+
+  it("sends an owner, priority and rename set on the map, and keeps them", async () => {
+    const { t, updates } = withFields({ "PIC-1": "pending" });
+    const f = folderWith({ "plan.md": `# Plan\n\n## Logos ◌ [PIC-1](${url("PIC-1")})\n` }, t);
+    await f.trackers.sync(f.folder);
+    writeFileSync(
+      path.join(f.folder, "plan.md"),
+      `# Plan\n\n## Brand logos ◌ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n`,
+    );
+    await f.trackers.sync(f.folder, true);
+    expect(updates).toEqual([
+      {
+        id: "PIC-1",
+        patch: { title: "Brand logos", owner: { name: "Duy Tran", email: null }, priority: "high" },
+      },
+    ]);
+    expect(f.text("plan.md")).toBe(
+      `# Plan\n\n## Brand logos ◌ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n`,
+    );
+    // Nothing more goes over once both agree.
+    await f.trackers.sync(f.folder, true);
+    expect(updates).toHaveLength(1);
+  });
+
+  it("puts the issue's own back and says so when the tracker refuses", async () => {
+    const { t } = withFields({ "PIC-1": "pending" });
+    const told: string[] = [];
+    t.update = () => Promise.reject(new Error("Sam isn't in this issue's team in Linear."));
+    const f = folderWith({ "plan.md": `# Plan\n\n## Logos ◌ [PIC-1](${url("PIC-1")})\n` }, t, (x) =>
+      told.push(x),
+    );
+    await f.trackers.sync(f.folder);
+    writeFileSync(
+      path.join(f.folder, "plan.md"),
+      `# Plan\n\n## Logos ◌ @Sam [PIC-1](${url("PIC-1")})\n`,
+    );
+    await f.trackers.sync(f.folder, true);
+    expect(f.text("plan.md")).toBe(`# Plan\n\n## Logos ◌ [PIC-1](${url("PIC-1")})\n`);
+    expect(told[0]).toContain("isn't in this issue's team");
+  });
+
+  it("never renames an issue linked from headings with different names, and takes each field from whichever heading has it", async () => {
+    const { t, updates } = withFields({ "PIC-1": "pending" });
+    const f = folderWith(
+      {
+        "plan.md": `# Plan\n\n## Logos ◌ @Duy_Tran [PIC-1](${url("PIC-1")})\n`,
+        "other.md": `# Other\n\n## Brand pass ◌ [PIC-1](${url("PIC-1")})\n`,
+      },
+      t,
+    );
+    await f.trackers.sync(f.folder);
+    await f.trackers.sync(f.folder, true);
+    expect(updates).toEqual([{ id: "PIC-1", patch: { owner: { name: "Duy Tran", email: null } } }]);
+  });
+
+  it("never clears an issue's owner or priority when a bare heading is linked to it", async () => {
+    const { t, updates } = withFields({ "PIC-1": "pending" });
+    const f = folderWith(
+      { "plan.md": `# Plan\n\n## Logos ◌ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n` },
+      t,
+    );
+    await f.trackers.sync(f.folder);
+    expect(updates).toHaveLength(1);
+    writeFileSync(
+      path.join(f.folder, "plan.md"),
+      `# Plan\n\n## Logos ◌ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n\n## Copy ◌ [PIC-1](${url("PIC-1")})\n`,
+    );
+    await f.trackers.sync(f.folder, true);
+    expect(updates).toHaveLength(1);
+    expect(f.text("plan.md")).toBe(
+      `# Plan\n\n## Logos ◌ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n\n## Copy ◌ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n`,
+    );
+  });
+});
+
+describe("a team renamed in the tracker", () => {
+  it("is renamed in the space's settings, by its ID, keeping who picked it", async () => {
+    const { t } = tracker({});
+    const f = folderWith({}, t);
+    await f.trackers.setHome(f.folder, "linear", "t1", "Harshit");
+    t.state = () =>
+      Promise.resolve({
+        ready: true,
+        connected: true,
+        places: [{ id: "t1", key: "PIC", name: "Anur" }],
+      });
+    f.later(120_000);
+    const view = await f.trackers.view(f.folder, []);
+    expect(view.trackers[0]?.home).toEqual({ id: "t1", name: "Anur", by: "Harshit" });
+    expect(f.home()).toEqual({ id: "t1", name: "Anur", by: "Harshit" });
+  });
+});
+
+describe("tasks under tasks become issues under issues", () => {
+  function nesting(has: Record<string, TrackerStatus>) {
+    const made = tracker(has);
+    const parents: Record<string, string | null> = {};
+    const updates: { id: string; patch: unknown }[] = [];
+    const read = made.t.read.bind(made.t);
+    made.t.read = async (ids) =>
+      (await read(ids)).map((i) => ({
+        ...i,
+        owner: null,
+        priority: null,
+        due: null,
+        parent: parents[i.id] ?? null,
+      }));
+    made.t.update = (id, patch) => {
+      updates.push({ id, patch });
+      if (patch.parent !== undefined) parents[id] = patch.parent;
+      return Promise.resolve();
+    };
+    return { ...made, parents, updates };
+  }
+
+  it("puts a child made first under its parent once the parent has an issue", async () => {
+    const { t, updates } = nesting({ "PIC-2": "pending", "PIC-1": "pending" });
+    const f = folderWith(
+      { "plan.md": `# Plan\n\n## Launch ◌\n\n### Book the truck ◌ [PIC-2](${url("PIC-2")})\n` },
+      t,
+    );
+    await f.trackers.sync(f.folder);
+    expect(updates).toEqual([]);
+    writeFileSync(
+      path.join(f.folder, "plan.md"),
+      `# Plan\n\n## Launch ◌ [PIC-1](${url("PIC-1")})\n\n### Book the truck ◌ [PIC-2](${url("PIC-2")})\n`,
+    );
+    await f.trackers.sync(f.folder, true);
+    expect(updates).toEqual([{ id: "PIC-2", patch: { parent: "PIC-1" } }]);
+  });
+
+  it("moves an issue when its box moves to another task, and out when it leaves every task", async () => {
+    const { t, updates } = nesting({ "PIC-1": "pending", "PIC-2": "pending", "PIC-3": "pending" });
+    const doc = (a: string, b: string) =>
+      `# Plan\n\n## A ◌ [PIC-1](${url("PIC-1")})\n\n${a}\n\n## B ◌ [PIC-3](${url("PIC-3")})\n\n${b}\n\n## Loose ◌\n`;
+    const truck = `### Truck ◌ [PIC-2](${url("PIC-2")})`;
+    const f = folderWith({ "plan.md": doc(truck, "") }, t);
+    await f.trackers.sync(f.folder);
+    writeFileSync(path.join(f.folder, "plan.md"), doc("", truck));
+    await f.trackers.sync(f.folder, true);
+    writeFileSync(
+      path.join(f.folder, "plan.md"),
+      `# Plan\n\n## A ◌ [PIC-1](${url("PIC-1")})\n\n## B ◌ [PIC-3](${url("PIC-3")})\n\n## Truck ◌ [PIC-2](${url("PIC-2")})\n`,
+    );
+    await f.trackers.sync(f.folder, true);
+    expect(updates.filter((u) => u.id === "PIC-2")).toEqual([
+      { id: "PIC-2", patch: { parent: "PIC-1" } },
+      { id: "PIC-2", patch: { parent: "PIC-3" } },
+      { id: "PIC-2", patch: { parent: null } },
+    ]);
+  });
+
+  it("leaves a sub-issue made in the tracker alone, and doesn't try again after a refusal", async () => {
+    const { t, parents, updates } = nesting({
+      "PIC-1": "pending",
+      "PIC-2": "pending",
+      "PIC-5": "pending",
+    });
+    parents["PIC-5"] = "PIC-9";
+    const told: string[] = [];
+    const f = folderWith(
+      {
+        "plan.md": `# Plan\n\n## A ◌ [PIC-1](${url("PIC-1")})\n\n### B ◌ [PIC-2](${url("PIC-2")})\n\n## C ◌ [PIC-5](${url("PIC-5")})\n`,
+      },
+      t,
+      (x) => told.push(x),
+    );
+    t.update = () => Promise.reject(new Error("A sub-task can't have sub-tasks."));
+    await f.trackers.sync(f.folder);
+    await f.trackers.sync(f.folder, true);
+    expect(told).toHaveLength(1);
+    expect(updates).toEqual([]);
+    expect(parents["PIC-5"]).toBe("PIC-9");
   });
 });

@@ -509,6 +509,11 @@ button.settings-attachment-path {
   border-left: 2px solid var(--rule);
 }
 
+/* The plugin's own divider closes the block: its last setting draws no second line. */
+.market-plugin-settings > .settings-row:last-child {
+  border-bottom: none;
+}
+
 .market-plugin-actions {
   display: flex;
   flex-wrap: wrap;
