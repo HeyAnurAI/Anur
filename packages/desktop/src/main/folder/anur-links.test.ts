@@ -24,6 +24,10 @@ describe("Anur links between two copies of a space", () => {
     ]);
     const url = await linkTo(mine, "company/fundraising/Pitch Q&A.md", "Traction");
     const link = readAnurLink(url);
+    // The app's own link names the same doc, with no web page between.
+    const appUrl = await linkTo(mine, "company/fundraising/Pitch Q&A.md", "Traction", "app");
+    expect(appUrl.startsWith("anur://open?space=")).toBe(true);
+    expect(readAnurLink(appUrl)).toEqual(link);
     expect(link).toMatchObject({
       file: "company/fundraising/Pitch Q&A.md",
       heading: "Traction",

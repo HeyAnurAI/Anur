@@ -512,7 +512,7 @@ export function Center({
   preview?: { source: boolean; onToggle: () => void; lines: boolean; onLines: () => void } | null;
   /** A breadcrumb was pressed: show a menu of what the folder it names holds. */
   onCrumb: (folder: string) => void;
-  /** Copy a link to the section at the cursor; resolves with it once copied, or null. */
+  /** Copy an Anur app link to the section at the cursor; resolves with what to say was copied, or null. */
   onCopyLink: () => Promise<string | null>;
   onMore: () => void;
   /** Back and forward in the active tab; null where there's nowhere to go. */
@@ -645,8 +645,8 @@ export function Center({
             <button
               className="icon-button"
               type="button"
-              aria-label="Copy a link to this section"
-              title="Copy a link to the section the cursor is in"
+              aria-label="Copy an Anur link to this section"
+              title="Copy an Anur link to the section the cursor is in"
               disabled={!selected}
               onClick={() => {
                 void onCopyLink().then((link) => {

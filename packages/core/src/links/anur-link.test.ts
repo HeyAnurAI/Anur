@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anurLink, githubRepoOf, readAnurLink } from "./anur-link.ts";
+import { anurAppLink, anurLink, githubRepoOf, readAnurLink } from "./anur-link.ts";
 
 const space = "0123456789abcdef0123456789abcdef";
 
@@ -20,6 +20,13 @@ describe("Anur links", () => {
     const https = anurLink({ space, file: "plan.md", heading: null, repo: null });
     const app = `anur://open${https.slice(https.indexOf("?"))}`;
     expect(readAnurLink(app)).toEqual({ space, file: "plan.md", heading: null, repo: null });
+  });
+
+  it("copies the app's own link as what the https link's page hands the app", () => {
+    const link = { space, file: "notes/Plan B.md", heading: "Next steps", repo: "HiAnur/Notes" };
+    const https = anurLink(link);
+    expect(anurAppLink(link)).toBe(`anur://open${https.slice(https.indexOf("?"))}`);
+    expect(readAnurLink(anurAppLink(link))).toEqual(link);
   });
 
   it("takes no link to anywhere else, nor a path that climbs out of its home", () => {

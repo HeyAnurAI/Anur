@@ -373,6 +373,7 @@ export function FileTree({
             { id: "copy-path", label: "Copy path" },
             { id: "copy-full-path", label: "Copy full path", enabled: !!root },
             { id: "copy-anur-link", label: "Copy Anur link" },
+            { id: "copy-anur-app-link", label: "Copy Anur app link" },
             { separator: true },
             { id: "trash", label: "Move to Trash", enabled: editable },
           ];
@@ -384,6 +385,8 @@ export function FileTree({
       else if (id === "copy-path") void anur.call("clipboard:write", { text: node.path });
       else if (id === "copy-anur-link")
         void anur.call("link:copy", { path: node.path, heading: null });
+      else if (id === "copy-anur-app-link")
+        void anur.call("link:copy", { path: node.path, heading: null, form: "app" });
       else if (id === "copy-full-path" && root)
         void anur.call("clipboard:write", { text: `${root}/${node.path}` });
       else if (id === "trash") trash([node.path]);

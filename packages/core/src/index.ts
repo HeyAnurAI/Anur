@@ -277,6 +277,7 @@ export {
   type WebLink,
   ANUR_LINK_PAGE,
   ANUR_SCHEME,
+  anurAppLink,
   anurLink,
   githubRepoOf,
   readAnurLink,

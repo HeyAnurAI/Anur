@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { anurLink, githubRepoOf, type AnurLink } from "@anur/core";
+import { anurAppLink, anurLink, githubRepoOf, type AnurLink } from "@anur/core";
 import { findHomes, homeIdOf } from "./homes.ts";
 
 /**
@@ -31,13 +31,22 @@ function repoOf(dir: string): Promise<string | null> {
   });
 }
 
-/** The link to `rel` (a path from the opened folder `root`), at `heading` when given. */
-export async function linkTo(root: string, rel: string, heading: string | null): Promise<string> {
+/**
+ * The link to `rel` (a path from the opened folder `root`), at `heading` when given:
+ * the https link, or with `form` "app" the anur://open that its page hands the app.
+ */
+export async function linkTo(
+  root: string,
+  rel: string,
+  heading: string | null,
+  form: "web" | "app" = "web",
+): Promise<string> {
   const file = path.join(root, rel);
   const home = await homeAbove(root, file);
   const [space, repo] = await Promise.all([homeIdOf(home), repoOf(home)]);
   const inHome = path.relative(home, file).split(path.sep).join("/");
-  return anurLink({ space, file: inHome, heading, repo });
+  const link = { space, file: inHome, heading, repo };
+  return form === "app" ? anurAppLink(link) : anurLink(link);
 }
 
 /** A home's ID as committed, without making one. */
