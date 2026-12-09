@@ -10,6 +10,7 @@
  */
 import { localCommand } from "./voice-local.ts";
 import { Heard } from "./voice-heard.ts";
+import { TurnTiming } from "./voice-timing.ts";
 import tapUrl from "./voice-tap.worklet.js?url&no-inline";
 import { runsAsTask, taskReader } from "./task-told.ts";
 import { readVoicePicks } from "./voice-picks.ts";
@@ -112,8 +113,19 @@ const UNFINISHED = new Set(
     " ",
   ),
 );
-/** A line that stops mid-thought: "tell me more about". */
-export const unfinished = (line: string) => UNFINISHED.has(words(line).at(-1) ?? "");
+/** Verbs these words finish instead of leaving open: "zoom in", "carry on". */
+const WITH = new Set(
+  "zoom go turn switch carry hold move log sign fill check drill come scroll keep".split(" "),
+);
+/** A line that stops mid-thought: "tell me more about". "Zoom in" and "delete that" don't. */
+export const unfinished = (line: string) => {
+  const said = words(line);
+  const last = said.at(-1) ?? "";
+  if (!UNFINISHED.has(last)) return false;
+  if (WITH.has(said.at(-2) ?? "")) return false;
+  // A short order that ends on what it points at: "expand this", "undo that".
+  return !((last === "this" || last === "that" || last === "these") && said.length <= 4);
+};
 /** One word that is no turn by itself: a scrap of something said over a reply, as "to". */
 const scrap = (line: string) => words(line).length === 1 && unfinished(line);
 /** What the turn's hearing makes up from faint noise: believed only when the captions heard words too. */
@@ -123,6 +135,8 @@ const MADE_UP = new Set(
   ),
 );
 export const madeUp = (line: string) => MADE_UP.has(words(line).join(" "));
+/** A reply's closing word after its step: "Done.", "OK." */
+export const closing = (text: string) => /^\s*(done|ok|okay)?[.!]?\s*$/i.test(text);
 /** Words that stop a reply by themselves. */
 const STOPPERS = new Set("stop wait pause enough cancel quiet no".split(" "));
 
@@ -257,6 +271,10 @@ export function interrupts(heard: string, reply: string): boolean {
   return own.length >= 2 || own.some((w) => STOPPERS.has(w));
 }
 
+let answering = false;
+/** Voice mode is working on a request or saying its answer: the bar is where that is told. */
+export const voiceAnswering = () => answering;
+
 export class VoiceSession {
   private state: VoiceState = {
     on: false,
@@ -346,6 +364,13 @@ export class VoiceSession {
   /** While it works: whether the person has spoken, and when they last were. */
   private overWork = { spoke: false, at: 0, checking: false };
 
+  /** Sentences' sounds, being made or made, until each is said. */
+  private readonly sounds = new Map<string, Promise<AudioBuffer | null>>();
+  /** Words of this reply were said before a step of it ran. */
+  private saidAhead = false;
+  /** Where this turn's time went: one line in the console when its answer starts. */
+  private readonly timing = new TurnTiming();
+
   constructor(private readonly host: VoiceHost) {}
 
   get(): VoiceState {
@@ -357,6 +382,7 @@ export class VoiceSession {
   };
   private set(next: Partial<VoiceState>) {
     this.state = { ...this.state, ...next };
+    answering = this.state.on && this.state.phase !== "listening";
     for (const tell of this.heard) tell();
   }
 
@@ -590,9 +616,14 @@ export class VoiceSession {
       let bin = "";
       for (let i = 0; i < bytes.length; i += 0x8000)
         bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const from = performance.now();
       const heard = (
         await anur.call("voice:hear", { pcm: btoa(bin), ...(turn ? { turn: true } : {}) })
       ).text.trim();
+      if (turn)
+        console.info(
+          `[voice] ${(f.length / sound.sampleRate).toFixed(1)}s of sound heard in ${((performance.now() - from) / 1000).toFixed(1)}s`,
+        );
       // A box's name misheard is put right from the map.
       return namesFixed(
         heard,
@@ -676,7 +707,8 @@ export class VoiceSession {
         : sound
       : // Its answers come late while words are heard: its last word on the sound stands a while.
         this.heardBy.answering(now, 3000)
-        ? (sound && this.heardBy.voiceless() < VOICELESS_MS) || this.heardBy.voiceWithin(now, 200)
+        ? (sound && this.heardBy.voiceless(this.spokeAt) < VOICELESS_MS) ||
+          this.heardBy.voiceWithin(now, 200)
         : sound;
     if (loud) {
       this.loudFor += TICK_MS;
@@ -713,8 +745,20 @@ export class VoiceSession {
     }
     // The sound has dropped: the turn's hearing starts now, so that if this is the pause it is
     // mostly done by the time the pause is long enough to act on. If they go on, it is dropped.
-    if (now - this.lastLoud > 250 && this.early?.at !== this.lastLoud)
-      this.early = { at: this.lastLoud, heard: this.hear(true) };
+    if (now - this.lastLoud > 250 && this.early?.at !== this.lastLoud) {
+      const at = this.lastLoud;
+      const turn = this.turn;
+      const heard = this.hear(true);
+      this.early = { at, heard };
+      // The surer words, as soon as they are known: whether the line is whole is judged on them.
+      void heard.then((text) => {
+        if (turn !== this.turn || this.early?.at !== at || !text) return;
+        if (words(text).join(" ") !== words(this.lastHeard).join(" "))
+          this.sameSince = performance.now();
+        this.lastHeard = text;
+        this.set({ now: text, settled: text.length });
+      });
+    }
     // The turn ends at a pause in the sound; or when the words have stopped changing, which holds
     // in a noisy room where the sound never drops; or after half a minute, whatever is heard.
     const still = this.lastHeard !== "" && now - this.sameSince > STILL_MS;
@@ -729,7 +773,8 @@ export class VoiceSession {
       void this.endTurn();
       return;
     }
-    if (!this.captioning && now - this.lastCaption > CAPTION_MS) {
+    // No captions once the sound has dropped: nothing new is being said, and they slow the turn's hearing.
+    if (!this.captioning && now - this.lastLoud < 250 && now - this.lastCaption > CAPTION_MS) {
       this.captioning = true;
       this.lastCaption = now;
       const turn = this.turn;
@@ -757,6 +802,9 @@ export class VoiceSession {
   /** The pause came: what was said is acted on, and the microphone goes on listening. */
   private async endTurn(): Promise<void> {
     const turn = ++this.turn;
+    this.timing.begin();
+    this.timing.mark("quiet", this.lastLoud);
+    this.timing.mark("ended", performance.now());
     this.set({ phase: "working" });
     const early = this.early;
     this.early = null;
@@ -787,6 +835,8 @@ export class VoiceSession {
     if (!this.state.on || !typed || this.state.phase !== "listening") return;
     const turn = ++this.turn;
     this.typing = false;
+    this.timing.begin();
+    this.timing.mark("ended", performance.now());
     this.set({ phase: "working" });
     this.record();
     await this.act(typed, turn);
@@ -837,6 +887,7 @@ export class VoiceSession {
   }
 
   private async act(line: string, turn: number): Promise<void> {
+    this.timing.mark("heard", performance.now());
     this.idleAt = performance.now();
     // Said to the session itself: done here, at once, and never a question for an agent.
     const local = localCommand(line);
@@ -887,10 +938,12 @@ export class VoiceSession {
       return;
     }
     const asked = this.host.ask(line, this.thread);
+    this.timing.mark("asked", performance.now());
     if (!asked) {
       this.reply("There's no map open to ask about.", true);
       return;
     }
+    this.saidAhead = false;
     this.awaitingThread = line;
     this.replyText = this.replyRest = "";
     this.saidCount = 0;
@@ -925,16 +978,31 @@ export class VoiceSession {
       this.replyRest = "";
       this.replyDone = true;
       this.awaitingThread = null;
-      this.sayMore(left, true);
+      // What it was doing was said before the step: its closing "Done." adds nothing to hear.
+      this.sayMore(this.saidAhead && closing(left) ? "" : left, true);
       return;
     }
     if (e.thread !== this.thread || this.replyDone) return;
+    if (e.kind === "tool") {
+      this.timing.mark("tool", performance.now());
+      // Words written before a step are whole: said now, not when the step is over.
+      const before = spokenText(this.replyRest).trim();
+      if (before) {
+        this.replyRest = "";
+        this.saidAhead = true;
+        this.sayMore(before, false);
+        return;
+      }
+    }
+    if (e.kind === "text") this.timing.mark("text", performance.now());
     if (e.kind === "tool" && this.state.phase === "working") {
       this.set({ now: workingWord(e.title) });
       return;
     }
     if (e.kind === "text") {
       this.replyRest += e.text;
+      // After words said ahead of a step, a closing "Done." is not a sentence to say.
+      if (this.saidAhead && closing(this.replyRest)) return;
       const { whole, rest } = sentencesIn(spokenText(this.replyRest));
       if (!whole.length) return;
       this.replyRest = rest;
@@ -973,6 +1041,8 @@ export class VoiceSession {
       );
       this.saidCount += more.length;
       this.queue.push(...more);
+      if (more.length) this.timing.mark("sentence", performance.now());
+      if (this.playing && more[0] && this.queue[0] === more[0]) void this.soundFor(more[0]);
     }
     // Nothing to say and nothing coming: the floor goes straight back.
     if (!clean && last && !this.replyText) {
@@ -1031,6 +1101,26 @@ export class VoiceSession {
     if (turn === this.speakingTurn && this.state.phase === "speaking") this.endSpeaking();
   }
 
+  /** A sentence's sound, made once: asked for ahead of its turn, it is ready when that comes. */
+  private soundFor(text: string): Promise<AudioBuffer | null> {
+    const made = this.sounds.get(text);
+    if (made) return made;
+    const ctx = this.ctx;
+    const from = performance.now();
+    const making = anur
+      .call("voice:speak", { text: text.slice(0, 600), voice: loadVoice() })
+      .then(({ wav }) => {
+        console.info(
+          `[voice] sound for ${String(text.length)} letters made in ${((performance.now() - from) / 1000).toFixed(1)}s`,
+        );
+        if (!wav || !ctx) return null;
+        return ctx.decodeAudioData(Uint8Array.from(atob(wav), (c) => c.charCodeAt(0)).buffer);
+      })
+      .catch(() => null);
+    this.sounds.set(text, making);
+    return making;
+  }
+
   /** One sentence as sound, through the speakers; resolves when it has been said, or cut off. */
   private async play(
     text: string,
@@ -1040,14 +1130,13 @@ export class VoiceSession {
   ): Promise<void> {
     const ctx = this.ctx;
     if (!ctx) return;
-    const { wav } = await anur
-      .call("voice:speak", { text: text.slice(0, 600), voice: loadVoice() })
-      .catch(() => ({ wav: null }));
-    if (!wav || !this.state.on || (ofReply && turn !== this.speakingTurn)) return;
+    const sound = await this.soundFor(text);
+    this.sounds.delete(text);
+    if (!sound || !this.state.on || (ofReply && turn !== this.speakingTurn)) return;
     if (!ofReply && (turn !== this.turn || this.state.phase !== "working")) return;
-    const bytes = Uint8Array.from(atob(wav), (c) => c.charCodeAt(0));
-    const sound = await ctx.decodeAudioData(bytes.buffer).catch(() => null);
-    if (!sound) return;
+    // The next sentence's sound is made while this one is said, so there is no gap between them.
+    const next = ofReply ? this.queue[0] : undefined;
+    if (next) void this.soundFor(next);
     await new Promise<void>((resolve) => {
       const node = ctx.createBufferSource();
       node.buffer = sound;
@@ -1066,6 +1155,10 @@ export class VoiceSession {
       if (!ofReply) this.aside = node;
       if (ofReply) this.playing = node;
       node.start();
+      if (ofReply && !this.timing.has("sound")) {
+        this.timing.mark("sound", performance.now());
+        console.info(this.timing.line());
+      }
     });
   }
 
@@ -1145,6 +1238,7 @@ export class VoiceSession {
 
   private hush(): void {
     this.duck(false);
+    this.sounds.clear();
     try {
       this.playing?.stop();
     } catch {

@@ -19,6 +19,12 @@ export function moonshine(onnx: string): HearingPart {
       if (missing.length) fetching();
       for (const f of missing) await fetchTo(HEAR_FROM + f, path.join(at(dir), f), undefined, stop);
     },
+    warm: async (dir) => {
+      loaded ??= loadHearer(at(dir), onnx);
+      await (
+        await loaded
+      )(new Float32Array(16_000));
+    },
     hear: async (dir, pcm, soFar) => {
       loaded ??= loadHearer(at(dir), onnx);
       // Moonshine hears speech, not the quiet around it: given silence at either end it says nothing.
