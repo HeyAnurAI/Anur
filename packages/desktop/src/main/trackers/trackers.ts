@@ -96,6 +96,8 @@ type FolderTrackers = {
   /** Addresses whose status is on its way to the tracker, and when the last one landed. */
   sending: Map<string, number>;
   sentAt: Map<string, number>;
+  /** The stop for each plugin's `watch`, by plugin ID. */
+  watching: Map<string, () => void>;
 };
 
 export class Trackers {
@@ -119,6 +121,7 @@ export class Trackers {
         syncedAt: 0,
         sending: new Map(),
         sentAt: new Map(),
+        watching: new Map(),
       };
       this.folders.set(folder, f);
     }
@@ -127,7 +130,19 @@ export class Trackers {
 
   /** The folder closed: nothing of it is kept. */
   forget(folder: string): void {
+    for (const stop of this.folders.get(folder)?.watching.values() ?? []) stop();
     this.folders.delete(folder);
+  }
+
+  /** Each tracker that can say when an issue changed is listened to once; a word from it reads the folder again. */
+  private watch(folder: string, f: FolderTrackers, running: readonly Running[]): void {
+    for (const r of running) {
+      if (!r.tracker.watch || f.watching.has(r.plugin.id)) continue;
+      f.watching.set(
+        r.plugin.id,
+        r.tracker.watch(() => void this.sync(folder, true)),
+      );
+    }
   }
 
   /** Whether a folder has a task tracker on. */
@@ -236,6 +251,7 @@ export class Trackers {
   private async syncOnce(folder: string, f: FolderTrackers): Promise<void> {
     const running = this.d.running(folder);
     if (!running.length) return;
+    this.watch(folder, f, running);
     const linked = await this.scan(folder);
     const urls = [...new Set([...linked.values()].flatMap((l) => l.map((x) => x.url)))];
     const before = JSON.stringify([...f.issues]);

@@ -156,6 +156,30 @@ describe("a linked heading takes its issue's status", () => {
     expect(calls.read).toBe(3);
   });
 
+  it("reads again at once when a tracker that can watch says an issue changed, and stops on close", async () => {
+    const has: Record<string, TrackerStatus> = { "PIC-1": "pending" };
+    const { t, calls } = tracker(has);
+    let heard: (() => void) | null = null;
+    let stopped = 0;
+    t.watch = (changed) => {
+      heard = changed;
+      return () => {
+        stopped++;
+      };
+    };
+    const f = folderWith({ "plan.md": `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n` }, t);
+    await f.trackers.sync(f.folder);
+    await f.trackers.sync(f.folder, true);
+    has["PIC-1"] = "done";
+    // Within the quiet gap: only the tracker's word reads it again.
+    (heard as (() => void) | null)?.();
+    await f.trackers.sync(f.folder);
+    expect(calls.read).toBe(3);
+    expect(f.text("plan.md")).toBe(`# Plan\n\n## Logos ✅ [PIC-1](${url("PIC-1")})\n`);
+    f.trackers.forget(f.folder);
+    expect(stopped).toBe(1);
+  });
+
   it("does nothing in a folder with no tracker on", async () => {
     const text = `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n`;
     const f = folderWith({ "plan.md": text }, null);

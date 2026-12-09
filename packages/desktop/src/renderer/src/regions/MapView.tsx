@@ -2902,8 +2902,8 @@ export function MapView({
       movedTo.current = { path: to.path, from: tree, until: Date.now() + 2000 };
   };
 
-  /** A box's tracker items: open or unlink its issue, or make one, or connect the tracker first. */
-  const issueItems = (url: string | undefined): MenuEntry[] => {
+  /** A box's tracker items: open or unlink its issue, or, on a task, make one or connect the tracker first. */
+  const issueItems = (url: string | undefined, task: boolean): MenuEntry[] => {
     if (url) {
       // A link no tracker that's on owns: nothing of it on the map.
       const t = issues.trackerOf(url);
@@ -2914,6 +2914,8 @@ export function MapView({
         { separator: true as const },
       ];
     }
+    // Only a task, a box with a status, gets an issue (Harshit, 2026-12-09).
+    if (!task) return [];
     const items: MenuEntry[] = [];
     issues.trackers.forEach((t, i) => {
       // Its sign-in isn't set up in this build: nothing to offer.
@@ -3062,7 +3064,7 @@ export function MapView({
               ? [{ id: "pick-due", label: "Due Date…", key: "CmdOrCtrl+Shift+D" }]
               : []),
             { separator: true as const },
-            ...issueItems(now.issue),
+            ...issueItems(now.issue, !!now.status),
           ]
         : []),
       ...(title || !copyLinks ? [] : [{ id: "copy-link", label: "Copy link" }]),
@@ -3672,7 +3674,7 @@ export function MapView({
       }
       // ⌘L: an issue in the folder's tracker, made from the box and linked to it.
       const target = mod && key === "l" && !e.shiftKey ? issueTarget() : null;
-      if (target && !marks[selId]?.issue) {
+      if (target && !marks[selId]?.issue && marks[selId]?.status) {
         e.preventDefault();
         const b = laid.find((x) => x.index === selected);
         if (target.place) issueCreate(selected, selId, target.plugin, target.place);

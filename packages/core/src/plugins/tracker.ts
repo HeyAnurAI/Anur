@@ -48,4 +48,9 @@ export type TaskTracker = {
   read(ids: readonly string[]): Promise<TrackerIssue[]>;
   /** Moves the issue to the tracker's state for that status. */
   setStatus(id: string, status: TrackerStatus): Promise<void>;
+  /**
+   * Optional: calls `changed` when the tracker hears an issue changed (a
+   * webhook relay), so Anur reads it then, not only on its timer. Returns the stop.
+   */
+  watch?(changed: () => void): () => void;
 };
