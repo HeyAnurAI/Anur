@@ -2975,13 +2975,18 @@ export function MapView({
         return next;
       });
     };
-    void issues.create(plugin, name, place).then(({ url, error }) => {
+    const text = page()?.state.doc.toString();
+    const path = tree.sections[index]?.path;
+    const from = text && path ? { doc: docPath, text, path: [...path] } : undefined;
+    void issues.create(plugin, name, place, from).then(({ url, error }) => {
       made();
       if (!url) {
         setNote(`${tracker} didn’t make the issue. ${error ?? "Try again."}`);
         return;
       }
       setMark(id, { issue: url });
+      // The new issue's card takes the box's card's place, not a spot on top of it.
+      closeCard();
       setIssueOpen(id);
     });
   };

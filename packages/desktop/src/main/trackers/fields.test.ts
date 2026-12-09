@@ -7,6 +7,7 @@ const f = (x: Partial<Fields> = {}): Fields => ({
   priority: null,
   due: null,
   title: "Logos",
+  parent: null,
   ...x,
 });
 
@@ -64,5 +65,33 @@ describe("merging a linked heading with its issue", () => {
     const m = merge(f({ owner: "Duy Tran" }), f(), f(), ["status"]);
     expect(m.push).toEqual({});
     expect(m.write).toEqual({});
+  });
+
+  it("sends a move on the map as a new parent, and never moves a box for a move in the tracker", () => {
+    const base = f({ parent: "PIC-1" });
+    expect(merge(f({ parent: "PIC-2" }), f({ parent: "PIC-1" }), base, FIELD_NAMES).push).toEqual({
+      parent: "PIC-2",
+    });
+    expect(merge(f({ parent: null }), f({ parent: "PIC-1" }), base, FIELD_NAMES).push).toEqual({
+      parent: null,
+    });
+    const theirs = merge(f({ parent: "PIC-1" }), f({ parent: "PIC-9" }), base, FIELD_NAMES);
+    expect(theirs.push).toEqual({});
+    expect(theirs.write).toEqual({});
+  });
+
+  it("with nothing agreed, nests only an issue that has no parent yet", () => {
+    expect(merge(f({ parent: "PIC-1" }), f(), undefined, FIELD_NAMES).push).toEqual({
+      parent: "PIC-1",
+    });
+    expect(
+      merge(f({ parent: "PIC-1" }), f({ parent: "PIC-9" }), undefined, FIELD_NAMES).push,
+    ).toEqual({});
+    expect(merge(f(), f({ parent: "PIC-9" }), undefined, FIELD_NAMES).push).toEqual({});
+  });
+
+  it("reads a record kept before parents were as nothing agreed, so nothing is un-nested", () => {
+    const old = { ...f(), parent: undefined } as unknown as Fields;
+    expect(merge(f(), f({ parent: "PIC-9" }), old, FIELD_NAMES).push).toEqual({});
   });
 });

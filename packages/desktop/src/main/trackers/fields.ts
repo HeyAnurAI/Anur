@@ -16,9 +16,22 @@ export type Fields = {
   priority: MapPriority | null;
   due: string | null;
   title: string;
+  /** The issue of the closest linked task above it on the map, by number: its parent issue. */
+  parent: string | null;
 };
 export type FieldName = keyof Fields;
-export const FIELD_NAMES: readonly FieldName[] = ["status", "owner", "priority", "due", "title"];
+export const FIELD_NAMES: readonly FieldName[] = [
+  "status",
+  "owner",
+  "priority",
+  "due",
+  "title",
+  "parent",
+];
+/** Fields only the map sends: the tracker's own never rewrite a heading or move a box. */
+const MAP_ONLY: readonly FieldName[] = ["title", "parent"];
+
+export const mapOnly = (k: FieldName): boolean => MAP_ONLY.includes(k);
 
 export const toTrackerPriority = (p: MapPriority | null): TrackerPriority | null =>
   p === "one-thing" ? "urgent" : p;
@@ -28,8 +41,8 @@ export const toMapPriority = (p: TrackerPriority | null | undefined): MapPriorit
 export type Merged = {
   /** What goes to the tracker. */
   push: Partial<Fields>;
-  /** What goes into the heading; never the title, which the person owns there. */
-  write: Partial<Omit<Fields, "title">>;
+  /** What goes into the heading; never the title or the parent, which the map owns. */
+  write: Partial<Omit<Fields, "title" | "parent">>;
   /** What both sides hold once these land. */
   agreed: Fields;
 };
@@ -45,8 +58,8 @@ export function merge(
   fields: readonly FieldName[],
 ): Merged {
   const push: Partial<Fields> = {};
-  const write: Partial<Omit<Fields, "title">> = {};
-  const agreed: Fields = { ...tracker, title: map.title };
+  const write: Partial<Omit<Fields, "title" | "parent">> = {};
+  const agreed: Fields = { ...tracker, title: map.title, parent: map.parent };
   const set = <K extends FieldName>(k: K, v: Fields[K]) => {
     agreed[k] = v;
   };
@@ -64,6 +77,14 @@ export function merge(
       // Only a rename on the map goes over; a rename in the tracker shows on its card and
       // never renames the heading. So the agreed title is the heading's, whatever happens.
       if (base && m !== base.title && m) push.title = m;
+      continue;
+    }
+    if (k === "parent") {
+      // A box moved on the map moves its issue; an issue nested in the tracker by hand stays
+      // so until the map moves it. With nothing agreed, only an issue with no parent takes one.
+      // A record from before parents were kept has none: that's nothing agreed, not "no parent".
+      const was = (base as Partial<Fields> | undefined)?.parent;
+      if (was !== undefined ? m !== was : t === null && m !== null) push.parent = map.parent;
       continue;
     }
     const takeMap = base ? mapMoved && !trackerMoved : k !== "status" && t === null && m !== null;

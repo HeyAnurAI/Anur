@@ -12,6 +12,7 @@ import type {
   PluginInstance,
   TaskTracker,
   TrackerIssue,
+  TrackerNew,
   TrackerPatch,
   TrackerPerson,
   TrackerState,
@@ -219,10 +220,12 @@ export function linear(
   };
 
   /** A new issue in the team, named as the box is. */
-  const create = async (title: string, team: string): Promise<TrackerIssue> => {
+  const create = async (title: string, team: string, more?: TrackerNew): Promise<TrackerIssue> => {
+    const input: Record<string, unknown> = { title, teamId: team };
+    if (more?.description) input.description = more.description;
     const d = await gql<{ issueCreate: { issue: RawIssue | null } }>(
-      `mutation($title: String!, $team: String!) { issueCreate(input: { title: $title, teamId: $team }) { issue { ${ISSUE_FIELDS} } } }`,
-      { title, team },
+      `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { ${ISSUE_FIELDS} } } }`,
+      { input },
     );
     if (!d.issueCreate.issue) throw new Error("Linear didn't make the issue.");
     return issueFrom(d.issueCreate.issue);
@@ -316,6 +319,18 @@ export function linear(
     }
     if (patch.priority !== undefined) input.priority = priorityNumber(patch.priority);
     if (patch.due !== undefined) input.dueDate = patch.due;
+    if (patch.parent !== undefined) {
+      if (!patch.parent) input.parentId = null;
+      else {
+        const up = await gql<{ issue: { id: string } | null }>(
+          "query($id: String!) { issue(id: $id) { id } }",
+          { id: patch.parent },
+        );
+        if (!up.issue)
+          throw new Error(`${patch.parent} was deleted in Linear, or you can't see it.`);
+        input.parentId = up.issue.id;
+      }
+    }
     if (!Object.keys(input).length) return;
     const u = await gql<{ issueUpdate: { success: boolean } }>(
       "mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }",

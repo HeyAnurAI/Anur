@@ -82,19 +82,33 @@ export function useTrackers(urls: readonly string[]) {
   };
 
   /** A new issue named as the box is; its address, or why it wasn't made. */
-  const create = useCallback(async (plugin: string, title: string, place: string) => {
-    const r = await anur.call("tracker:create", { plugin, title, place });
-    const made = r.issue;
-    if (made)
-      setView((v) => ({
-        ...v,
-        links: [
-          ...v.links.filter((l) => l.url !== made.url),
-          { url: made.url, plugin, read: true, issue: made },
-        ],
-      }));
-    return { url: made?.url ?? null, error: r.error };
-  }, []);
+  /** `from`: the box's doc, its text as the page has it now, and the box's path, for the issue's description. */
+  const create = useCallback(
+    async (
+      plugin: string,
+      title: string,
+      place: string,
+      from?: { doc: string; text: string; path: string[] },
+    ) => {
+      const r = await anur.call("tracker:create", {
+        plugin,
+        title,
+        place,
+        ...(from ? { from } : {}),
+      });
+      const made = r.issue;
+      if (made)
+        setView((v) => ({
+          ...v,
+          links: [
+            ...v.links.filter((l) => l.url !== made.url),
+            { url: made.url, plugin, read: true, issue: made },
+          ],
+        }));
+      return { url: made?.url ?? null, error: r.error };
+    },
+    [],
+  );
 
   /** A linked box's status, set on the map, sent to its issue; why, when it isn't taken. */
   const setStatus = useCallback(async (url: string, status: SectionStatus) => {

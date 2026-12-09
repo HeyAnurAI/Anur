@@ -118,8 +118,17 @@ describe("a doc's headings linked to issues", () => {
         priority: "high",
         due: null,
         title: "Logos",
+        parent: null,
       },
-      { url: url("PIC-2"), status: null, owner: null, priority: null, due: null, title: "Copy" },
+      {
+        url: url("PIC-2"),
+        status: null,
+        owner: null,
+        priority: null,
+        due: null,
+        title: "Copy",
+        parent: null,
+      },
     ]);
     expect(linkedHeadings("# Plan\n\n## Logos ✅\n", "plan.md")).toEqual([]);
   });
@@ -478,5 +487,88 @@ describe("a team renamed in the tracker", () => {
     const view = await f.trackers.view(f.folder, []);
     expect(view.trackers[0]?.home).toEqual({ id: "t1", name: "Anur", by: "Harshit" });
     expect(f.home()).toEqual({ id: "t1", name: "Anur", by: "Harshit" });
+  });
+});
+
+describe("tasks under tasks become issues under issues", () => {
+  function nesting(has: Record<string, TrackerStatus>) {
+    const made = tracker(has);
+    const parents: Record<string, string | null> = {};
+    const updates: { id: string; patch: unknown }[] = [];
+    const read = made.t.read.bind(made.t);
+    made.t.read = async (ids) =>
+      (await read(ids)).map((i) => ({
+        ...i,
+        owner: null,
+        priority: null,
+        due: null,
+        parent: parents[i.id] ?? null,
+      }));
+    made.t.update = (id, patch) => {
+      updates.push({ id, patch });
+      if (patch.parent !== undefined) parents[id] = patch.parent;
+      return Promise.resolve();
+    };
+    return { ...made, parents, updates };
+  }
+
+  it("puts a child made first under its parent once the parent has an issue", async () => {
+    const { t, updates } = nesting({ "PIC-2": "pending", "PIC-1": "pending" });
+    const f = folderWith(
+      { "plan.md": `# Plan\n\n## Launch ◌\n\n### Book the truck ◌ [PIC-2](${url("PIC-2")})\n` },
+      t,
+    );
+    await f.trackers.sync(f.folder);
+    expect(updates).toEqual([]);
+    writeFileSync(
+      path.join(f.folder, "plan.md"),
+      `# Plan\n\n## Launch ◌ [PIC-1](${url("PIC-1")})\n\n### Book the truck ◌ [PIC-2](${url("PIC-2")})\n`,
+    );
+    await f.trackers.sync(f.folder, true);
+    expect(updates).toEqual([{ id: "PIC-2", patch: { parent: "PIC-1" } }]);
+  });
+
+  it("moves an issue when its box moves to another task, and out when it leaves every task", async () => {
+    const { t, updates } = nesting({ "PIC-1": "pending", "PIC-2": "pending", "PIC-3": "pending" });
+    const doc = (a: string, b: string) =>
+      `# Plan\n\n## A ◌ [PIC-1](${url("PIC-1")})\n\n${a}\n\n## B ◌ [PIC-3](${url("PIC-3")})\n\n${b}\n\n## Loose ◌\n`;
+    const truck = `### Truck ◌ [PIC-2](${url("PIC-2")})`;
+    const f = folderWith({ "plan.md": doc(truck, "") }, t);
+    await f.trackers.sync(f.folder);
+    writeFileSync(path.join(f.folder, "plan.md"), doc("", truck));
+    await f.trackers.sync(f.folder, true);
+    writeFileSync(
+      path.join(f.folder, "plan.md"),
+      `# Plan\n\n## A ◌ [PIC-1](${url("PIC-1")})\n\n## B ◌ [PIC-3](${url("PIC-3")})\n\n## Truck ◌ [PIC-2](${url("PIC-2")})\n`,
+    );
+    await f.trackers.sync(f.folder, true);
+    expect(updates.filter((u) => u.id === "PIC-2")).toEqual([
+      { id: "PIC-2", patch: { parent: "PIC-1" } },
+      { id: "PIC-2", patch: { parent: "PIC-3" } },
+      { id: "PIC-2", patch: { parent: null } },
+    ]);
+  });
+
+  it("leaves a sub-issue made in the tracker alone, and doesn't try again after a refusal", async () => {
+    const { t, parents, updates } = nesting({
+      "PIC-1": "pending",
+      "PIC-2": "pending",
+      "PIC-5": "pending",
+    });
+    parents["PIC-5"] = "PIC-9";
+    const told: string[] = [];
+    const f = folderWith(
+      {
+        "plan.md": `# Plan\n\n## A ◌ [PIC-1](${url("PIC-1")})\n\n### B ◌ [PIC-2](${url("PIC-2")})\n\n## C ◌ [PIC-5](${url("PIC-5")})\n`,
+      },
+      t,
+      (x) => told.push(x),
+    );
+    t.update = () => Promise.reject(new Error("A sub-task can't have sub-tasks."));
+    await f.trackers.sync(f.folder);
+    await f.trackers.sync(f.folder, true);
+    expect(told).toHaveLength(1);
+    expect(updates).toEqual([]);
+    expect(parents["PIC-5"]).toBe("PIC-9");
   });
 });

@@ -315,6 +315,7 @@ export * from "./plugins/api.ts";
 export { PluginHost, PluginRefused } from "./plugins/host.ts";
 export * from "./plugins/installable.ts";
 export type * from "./plugins/tracker.ts";
+export { DESCRIPTION_MAX, issueDescription } from "./plugins/tracker-text.ts";
 
 export { SYSTEM_DOC, systemDocText, systemIdsOf, systemIndexOf } from "./sections/system-doc.ts";
 export { FOLDER_DOC, folderDocText } from "./sections/folder-doc.ts";

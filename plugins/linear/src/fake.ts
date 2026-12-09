@@ -95,6 +95,7 @@ export function fakeLinear(seed = ""): TaskTracker {
           : {}),
         ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
         ...(patch.due !== undefined ? { due: patch.due } : {}),
+        ...(patch.parent !== undefined ? { parent: patch.parent } : {}),
       });
       return Promise.resolve();
     },

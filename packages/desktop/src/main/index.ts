@@ -104,6 +104,8 @@ import { copilotDir } from "../agent/copilot-hook.ts";
 import { SKILL_FILES } from "./claude-skill/skill-files.ts";
 import {
   baseAsMarkdown,
+  buildSectionTree,
+  issueDescription,
   opensOutside,
   ownerWritable,
   today,
@@ -324,6 +326,22 @@ const newly = (thread: string, what: "seen" | "runs", now = ""): string | undefi
 };
 /** The folders' task trackers, such as Linear, and the headings kept in step with them. */
 let trackers: Trackers;
+/**
+ * A new issue's description, from the box it's made from: where it sits, its
+ * text and its parent's, and the https Anur link back to it (core's `issueDescription`).
+ */
+async function describeIssue(
+  folder: string,
+  from: { doc: string; text: string; path: string[] },
+): Promise<string> {
+  const tree = buildSectionTree(from.text, { fileName: path.basename(from.doc) });
+  const index = tree.sections.findIndex(
+    (s) => s.path.length === from.path.length && s.path.every((p, i) => p === from.path[i]),
+  );
+  if (index <= 0) return "";
+  const link = await linkTo(folder, from.doc, from.path.at(-1) ?? null).catch(() => null);
+  return issueDescription(from.text, tree, index, link);
+}
 /** Where a folder's last agreed issue fields live, on this Mac: never in the folder. */
 const trackerAgreedFile = (folder: string) =>
   path.join(
@@ -2527,11 +2545,21 @@ const handlers: { [C in Channel]: Handler<C> } = {
       ),
     };
   },
-  "tracker:create": async ({ plugin, title, place }, { webContentsId }) => {
+  "tracker:create": async ({ plugin, title, place, from }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder) return { issue: null, error: "Open a folder first." };
     try {
-      return { issue: await trackers.create(folder.path, plugin, title, place), error: null };
+      const description = from ? await describeIssue(folder.path, from).catch(() => "") : "";
+      return {
+        issue: await trackers.create(
+          folder.path,
+          plugin,
+          title,
+          place,
+          description ? { description } : undefined,
+        ),
+        error: null,
+      };
     } catch (e) {
       return { issue: null, error: e instanceof Error ? e.message : String(e) };
     }

@@ -1739,7 +1739,20 @@ export const ipcContract = {
   /** A new issue named as the box is, in that place; the issue, or why it wasn't made. */
   "tracker:create": {
     request: z
-      .object({ plugin: PluginId, title: z.string().min(1).max(500), place: z.string().max(100) })
+      .object({
+        plugin: PluginId,
+        title: z.string().min(1).max(500),
+        place: z.string().max(100),
+        /** The box it's made from, for its description: its doc, the doc's text now, its path. */
+        from: z
+          .object({
+            doc: z.string().max(4096),
+            text: z.string().max(2_000_000),
+            path: z.array(z.string().max(500)).max(50),
+          })
+          .strict()
+          .optional(),
+      })
       .strict(),
     response: z.object({ issue: TrackerIssue.nullable(), error: z.string().nullable() }),
   },

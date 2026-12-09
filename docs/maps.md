@@ -122,6 +122,7 @@ A proposed edit to a section's text is drawn as a check's fix is (2026-12-08): a
 - 2026-11-25: hover opens a section's card in the app again, Harshit's call. It had opened only on ⌘-click or ⌘I since the box's text moved into the panel (#441). With the card back, the box's text left the right panel, and a box's links open in a new tab.
 - 2026-11-25: a box's link count is a bare, muted ↗ 1, Harshit's pick: the white chip with a dark edge drew the eye more than the box's name.
 - 2026-11-25: a finished Fact-check no longer puts ! on its box, Harshit's call: it stayed for good, with no way to clear it. What it found is in its chat; only a run waiting on the person shows a mark.
+- 2026-12-09: a new issue's description says where its box is and links back; a task under a linked task makes its issue a sub-issue, in either order, and moving the box moves it.
 - 2026-12-09: a linked box's owner, priority, due date and name follow its issue both ways, and a task's menu can link an issue that exists. The web map shows the number and card, read-only.
 - 2026-12-09: a space has its own tracker team, kept in the space; ⌘L and Create issue use it, and the issue card says when someone must connect or ask for access. While an issue is made, a faint "…" tag holds its number's place.
 - 2026-12-09: only a task, a box with a status, offers Create issue and ⌘L (Harshit: "It should be on a task"). A box without one shows neither; a linked box keeps Open and Unlink.

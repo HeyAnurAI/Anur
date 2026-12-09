@@ -106,7 +106,7 @@ export function stateFor(status: TrackerStatus, states: readonly TeamState[]): s
 }
 
 export const ISSUE_FIELDS =
-  "identifier url title updatedAt priority dueDate state { name type } assignee { name displayName email }";
+  "identifier url title updatedAt priority dueDate state { name type } assignee { name displayName email } parent { identifier }";
 
 /** An issue as Linear answers it, for `ISSUE_FIELDS`. */
 export type RawIssue = {
@@ -119,6 +119,7 @@ export type RawIssue = {
   /** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
   priority?: number;
   dueDate?: string | null;
+  parent?: { identifier: string } | null;
 };
 
 const PRIORITY_OF: Record<number, TrackerPriority | null> = {
@@ -149,6 +150,7 @@ export function issueFrom(x: RawIssue): TrackerIssue {
     owner: x.assignee ? { name: personName(x.assignee), email: x.assignee.email ?? null } : null,
     priority: PRIORITY_OF[x.priority ?? 0] ?? null,
     due: x.dueDate ?? null,
+    parent: x.parent?.identifier ?? null,
   };
 }
 

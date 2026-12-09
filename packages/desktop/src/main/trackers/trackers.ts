@@ -6,6 +6,7 @@ import {
   type FeedPlugin,
   type TaskTracker,
   type TrackerIssue,
+  type TrackerNew,
   type TrackerPatch,
   type TrackerPerson,
   type TrackerPlace,
@@ -18,6 +19,7 @@ import {
   merge,
   toMapPriority,
   toTrackerPriority,
+  mapOnly,
   type FieldName,
   type Fields,
   type MapPriority,
@@ -104,13 +106,24 @@ export type Linked = {
   priority: MapPriority | null;
   due: string | null;
   title: string;
+  /** The issue address of the closest linked heading above it, in the same doc. */
+  parent: string | null;
 };
 
 /** Every heading in a doc that is linked to an issue, with what its marks say. */
 export function linkedHeadings(text: string, fileName: string): Linked[] {
   // Most docs link to no issue: skip the parse.
   if (!text.includes("](https://")) return [];
-  return buildSectionTree(text, { fileName }).sections.flatMap((s, i) => {
+  const tree = buildSectionTree(text, { fileName });
+  const above = (i: number): string | null => {
+    for (let p = tree.sections[i]?.parent ?? null; p !== null && p > 0;) {
+      const up = tree.sections[p];
+      if (up?.marks?.issue) return up.marks.issue;
+      p = up?.parent ?? null;
+    }
+    return null;
+  };
+  return tree.sections.flatMap((s, i) => {
     const url = i > 0 ? s.marks?.issue : undefined;
     if (!url) return [];
     const st = s.marks?.status;
@@ -123,6 +136,7 @@ export function linkedHeadings(text: string, fileName: string): Linked[] {
         priority: s.marks?.priority ?? null,
         due: s.marks?.due ?? null,
         title: s.path.at(-1) ?? "",
+        parent: above(i),
       },
     ];
   });
@@ -134,7 +148,7 @@ export function linkedHeadings(text: string, fileName: string): Linked[] {
  * agreed yet, one that has a value does.
  */
 export function mapSide(
-  mine: readonly (Linked & { key: string })[],
+  mine: readonly (Fields & { key: string })[],
   base: Agreed | undefined,
 ): Fields | null {
   // A heading newly linked to an issue others already share takes what they agreed; it says nothing.
@@ -154,6 +168,7 @@ export function mapSide(
     priority: pick("priority"),
     due: pick("due"),
     title: pick("title"),
+    parent: pick("parent"),
   };
 }
 
@@ -359,6 +374,7 @@ export class Trackers {
       priority: toMapPriority(issue.priority),
       due: issue.due ?? null,
       title: issue.title,
+      parent: issue.parent ?? null,
     };
   }
 
@@ -396,14 +412,25 @@ export class Trackers {
       )
         continue;
       const base = agreedNow[url];
-      const mine = headings.filter((h) => h.url === url);
+      // The parent as the tracker names it, when the same tracker owns the issue above.
+      const mine = headings
+        .filter((h) => h.url === url)
+        .map((h) => ({
+          ...h,
+          parent: h.parent && r.tracker.owns(h.parent) ? issueKey(h.parent) : null,
+        }));
       const map = mapSide(mine, base);
       if (!map) continue;
       const tracker = await this.fieldsOf(folder, issue);
       // One title can't follow several headings: with more than one on the issue, names stay apart.
       const fields: FieldName[] = r.tracker.update
         ? FIELD_NAMES.filter(
-            (k) => k === "status" || (k === "title" ? mine.length === 1 : issue[k] !== undefined),
+            (k) =>
+              k === "status" ||
+              // One name and one place can't follow several headings: with more, they stay apart.
+              (mapOnly(k)
+                ? mine.length === 1 && (k === "title" || issue.parent !== undefined)
+                : issue[k] !== undefined),
           )
         : ["status"];
       const m = merge(map, tracker, base, fields);
@@ -422,6 +449,7 @@ export class Trackers {
               : {}),
             ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
             ...(patch.due !== undefined ? { due: patch.due } : {}),
+            ...(patch.parent !== undefined ? { parent: patch.parent } : {}),
           });
         } catch (e) {
           // Refused: the heading takes the issue's own, which is what holds.
@@ -430,14 +458,15 @@ export class Trackers {
             `${r.plugin.tracker?.name ?? "The tracker"} didn't take the change to ${id}. ${e instanceof Error ? e.message : ""}`.trim(),
           );
           for (const k of Object.keys(m.push) as FieldName[]) {
-            if (k !== "title") (m.write as Record<string, unknown>)[k] = tracker[k];
-            (m.agreed as Record<string, unknown>)[k] = k === "title" ? map.title : tracker[k];
+            if (!mapOnly(k)) (m.write as Record<string, unknown>)[k] = tracker[k];
+            // A name or place the tracker refused isn't tried again until the map changes it.
+            (m.agreed as Record<string, unknown>)[k] = mapOnly(k) ? map[k] : tracker[k];
           }
         }
       }
       // Every heading on the issue takes what both now hold, so none of them reads as a change next time.
       const held: IssueMarks = {};
-      for (const k of fields) if (k !== "title") (held as Record<string, unknown>)[k] = m.agreed[k];
+      for (const k of fields) if (!mapOnly(k)) (held as Record<string, unknown>)[k] = m.agreed[k];
       writes.set(url, held);
       const now: Agreed = { ...m.agreed, headings: mine.map((h) => h.key).sort() };
       if (JSON.stringify(base) !== JSON.stringify(now)) {
@@ -502,6 +531,7 @@ export class Trackers {
     if (push.title) patch.title = push.title;
     if (push.priority !== undefined) patch.priority = toTrackerPriority(push.priority);
     if (push.due !== undefined) patch.due = push.due;
+    if (push.parent !== undefined) patch.parent = push.parent;
     if (push.owner !== undefined)
       patch.owner = push.owner
         ? ((await this.d.ownerPerson?.(folder, push.owner).catch(() => null)) ?? {
@@ -605,9 +635,10 @@ export class Trackers {
     plugin: string,
     title: string,
     place: string,
+    more?: TrackerNew,
   ): Promise<TrackerIssue> {
     const r = this.running(folder, plugin);
-    const issue = await r.tracker.create(title, place);
+    const issue = await r.tracker.create(title, place, more);
     const f = this.of(folder);
     f.issues.set(issue.url, issue);
     f.read.add(issue.url);

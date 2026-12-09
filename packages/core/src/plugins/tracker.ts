@@ -38,6 +38,11 @@ export type TrackerIssue = {
   priority?: TrackerPriority | null;
   /** When it's due, `YYYY-MM-DD`. */
   due?: string | null;
+  /**
+   * The issue it sits under, by number, where the tracker nests issues (Linear's
+   * sub-issues, Jira's sub-tasks); absent from one that doesn't.
+   */
+  parent?: string | null;
 };
 
 /** Someone in a place (a Linear team's member), brought into the space so tasks can be theirs. */
@@ -51,6 +56,14 @@ export type TrackerPatch = {
   owner?: TrackerPerson | null;
   priority?: TrackerPriority | null;
   due?: string | null;
+  /** The issue to sit under, by number; null to sit under none. */
+  parent?: string | null;
+};
+
+/** What a new issue starts with besides its name. */
+export type TrackerNew = {
+  /** Where the box sits, its text and the way back to it (core's `issueDescription`). */
+  description?: string;
 };
 
 /**
@@ -64,8 +77,8 @@ export type TaskTracker = {
   /** Signs this Mac in, in the browser; answers once it comes back or gives up. */
   connect(): Promise<TrackerState>;
   disconnect(): Promise<void>;
-  /** A new issue named `title` in that place. */
-  create(title: string, place: string): Promise<TrackerIssue>;
+  /** A new issue named `title` in that place; `more` is what a tracker can take of it. */
+  create(title: string, place: string, more?: TrackerNew): Promise<TrackerIssue>;
   /** Each issue by its number; one left out was deleted or can't be seen. */
   read(ids: readonly string[]): Promise<TrackerIssue[]>;
   /** Moves the issue to the tracker's state for that status. */
