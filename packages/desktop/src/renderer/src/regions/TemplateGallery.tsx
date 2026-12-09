@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { type MapTemplate, TEMPLATE_GROUPS } from "../layout/first-question.ts";
 import { findTemplates } from "../layout/template-row.ts";
 import { Mark } from "./TemplateMark.tsx";
+import { TemplateMiniMap } from "./TemplateMiniMap.tsx";
 
 const TEAM = "Your team's";
 /** Boxes a card shows before "+N". */
@@ -126,14 +127,7 @@ export function TemplateGallery({
                 <span className="template-first">First: {t.first.shown}</span>
               ) : null}
               <span className="template-card-map">
-                <span className="template-preview-boxes">
-                  {t.boxes.slice(0, CARD_BOXES).map((b) => (
-                    <span key={b}>{b}</span>
-                  ))}
-                  {t.boxes.length > CARD_BOXES ? (
-                    <span className="template-card-more">+{t.boxes.length - CARD_BOXES}</span>
-                  ) : null}
-                </span>
+                <TemplateMiniMap title={null} boxes={t.boxes} most={CARD_BOXES} />
               </span>
             </button>
           ))

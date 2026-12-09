@@ -8,6 +8,7 @@ import { helperCommand } from "./helper-command.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
 import type { MapTemplate } from "../../desktop/src/renderer/src/layout/first-question.ts";
 import { ALL_TEMPLATES } from "../../desktop/src/renderer/src/layout/template-catalog.ts";
+import { NewTabSteps } from "../../desktop/src/renderer/src/regions/NewTabSteps.tsx";
 import { TemplateChips } from "../../desktop/src/renderer/src/regions/TemplateChips.tsx";
 
 export const DOWNLOAD_URL = "https://apps.heyanur.ai/apps/Anur-Connect.dmg";
@@ -280,7 +281,8 @@ export function ConnectScreen({
   return (
     <div className="map first-question">
       <div className="first-question-in">
-        <h1>What&apos;s on your mind?</h1>
+        <h1>A mind map that executes</h1>
+        <NewTabSteps />
         <p className="first-question-why" role="status">
           {step.why}
         </p>

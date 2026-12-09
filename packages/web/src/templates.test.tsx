@@ -16,7 +16,7 @@ describe("templates on the first question (35.1), as the Mac app and the web map
         onChoose={() => undefined}
       />,
     );
-    const labels = [...html.matchAll(/<\/svg>([^<]+)<\/button>/g)].map((m) => m[1]);
+    const labels = [...html.matchAll(/<\/svg>([^<]+)<\/span><\/button>/g)].map((m) => m[1]);
     expect(labels).toEqual([
       "Board Update",
       "Launch plan",
@@ -27,6 +27,29 @@ describe("templates on the first question (35.1), as the Mac app and the web map
     ]);
     expect(html).toContain(`All templates · ${String(ALL_TEMPLATES.length + 1)}`);
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
-    expect(html).toMatch(/aria-pressed="true"[^>]*><svg[^]*?<\/svg>Launch plan/);
+    expect(html).toMatch(
+      /aria-pressed="true"[^>]*>(?:(?!<\/button>)[^])*<\/svg>Launch plan<\/span>/,
+    );
+    // Each card draws its first boxes as named pills.
+    expect(html).toContain('<span class="mini-map-title">Launch plan</span>');
+  });
+
+  it("leads with Blank where the box offers it, pressed while no template is picked", () => {
+    const row = (chosen: string | null) =>
+      renderToStaticMarkup(
+        <TemplateChips
+          builtIn={ALL_TEMPLATES}
+          team={[]}
+          chosen={chosen}
+          disabled={false}
+          onChoose={() => undefined}
+          onBlank={() => undefined}
+        />,
+      );
+    expect(row(null)).toMatch(
+      /^<div class="first-question-starters"><div class="template-row"><button[^>]*class="template-tile blank"[^>]*aria-pressed="true"/,
+    );
+    expect(row("launch")).toMatch(/class="template-tile blank"[^>]*aria-pressed="false"/);
+    expect(row(null).match(/aria-pressed="true"/g)).toHaveLength(1);
   });
 });

@@ -28,6 +28,7 @@ import {
   withPicks,
 } from "./AgentPicker.tsx";
 import { keptFor } from "./agent-picks-pref.ts";
+import { NewTabSteps } from "./NewTabSteps.tsx";
 import { TemplateChips } from "./TemplateChips.tsx";
 import { loadDraft, saveDraft } from "./think-memory.ts";
 import { openConnect } from "./ConnectWindow.tsx";
@@ -297,16 +298,17 @@ export function FirstQuestion({
   return (
     <div className="map first-question">
       <div className="first-question-in">
-        <h1>What&apos;s on your mind?</h1>
-        <p className="first-question-why">
-          {agent === null
-            ? toInstall
+        <h1>A mind map that executes</h1>
+        <NewTabSteps />
+        {agent === null ? (
+          <p className="first-question-why">
+            {toInstall
               ? "Connect Claude Code to turn it into a mind map."
-              : "Connect an agent to turn what's on your mind into a map."
-            : auth?.agent === "claude-code" && auth.auth.state === "unauthenticated"
-              ? "Connect Claude Code to turn it into a mind map."
-              : "Anur turns it into a mind map you can build on."}
-        </p>
+              : "Connect an agent to turn what's on your mind into a map."}
+          </p>
+        ) : auth?.agent === "claude-code" && auth.auth.state === "unauthenticated" ? (
+          <p className="first-question-why">Connect Claude Code to turn it into a mind map.</p>
+        ) : null}
         {agent === undefined ? null : agent === null ? (
           <>
             <div className="first-question-actions">
@@ -503,16 +505,19 @@ export function FirstQuestion({
                     }}
                   />
                 </span>
-                <button
-                  type="button"
-                  className={`think-send${canSend && !busy ? " ready" : ""}`}
-                  aria-label="Map it"
-                  title="Map it (Enter)"
-                  disabled={busy || !canSend}
-                  onClick={send}
-                >
-                  ↑
-                </button>
+                <span className="first-question-ends">
+                  {byHand}
+                  <button
+                    type="button"
+                    className={`think-send${canSend && !busy ? " ready" : ""}`}
+                    aria-label="Map it"
+                    title="Map it (Enter)"
+                    disabled={busy || !canSend}
+                    onClick={send}
+                  >
+                    ↑
+                  </button>
+                </span>
               </div>
             </div>
             <TemplateChips
@@ -536,6 +541,13 @@ export function FirstQuestion({
                     }
                   : undefined
               }
+              onBlank={() => {
+                // Back to no template: its opening line goes, the person's own words stay.
+                if (chosen && !chosen.over && text.startsWith(chosen.t.begins))
+                  setText(text.slice(chosen.t.begins.length));
+                setChosen(null);
+                requestAnimationFrame(() => box.current?.focus());
+              }}
               onChoose={(t) => {
                 // Words of the person's own stay; only an empty box (or another
                 // template's opening line) takes this one's.
@@ -549,7 +561,6 @@ export function FirstQuestion({
                 });
               }}
             />
-            <div className="first-question-actions">{byHand}</div>
             {first && agent === "claude-code" ? (
               <p className="first-question-chat">
                 Already talking it through in Claude Code? Type <code>/anur map</code> there to
