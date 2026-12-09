@@ -110,12 +110,8 @@ export function linear(
     return refreshing;
   };
 
-  /** One GraphQL call. `partial` takes an answer that holds errors beside its data. */
-  const gql = async <T>(
-    query: string,
-    variables?: Record<string, unknown>,
-    partial = false,
-  ): Promise<T> => {
+  /** One GraphQL call. */
+  const gql = async <T>(query: string, variables?: Record<string, unknown>): Promise<T> => {
     const t = await tokens();
     if (!t) throw new Error(NOT_CONNECTED);
     const res = await fetch(GRAPHQL_URL, {
@@ -130,7 +126,7 @@ export function linear(
     }
     const body = (await res.json().catch(() => null)) as { data?: T } | null;
     const why = refusal(body);
-    if (why && !(partial && body?.data)) throw new Error(why);
+    if (why) throw new Error(why);
     if (!body?.data) throw new Error("Linear didn't answer.");
     return body.data;
   };
@@ -228,11 +224,15 @@ export function linear(
     return issueFrom(d.issueCreate.issue);
   };
 
-  /** Each issue by its number; a deleted one fails only its own part of the answer. */
+  /** Each issue by its number, in pages of 50; a deleted one is left out. */
   const read = async (ids: readonly string[]): Promise<TrackerIssue[]> => {
-    if (!ids.length) return [];
-    const data = await gql<unknown>(issuesQuery(ids), undefined, true);
-    return [...issuesFrom(ids, data).values()];
+    const out: TrackerIssue[] = [];
+    for (let i = 0; i < ids.length; i += 50) {
+      const page = ids.slice(i, i + 50);
+      const q = issuesQuery(page);
+      out.push(...issuesFrom(page, await gql<unknown>(q.query, q.variables)).values());
+    }
+    return out;
   };
 
   /** Moves the issue to its team's state for that status. */

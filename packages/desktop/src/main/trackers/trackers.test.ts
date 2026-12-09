@@ -180,6 +180,24 @@ describe("a linked heading takes its issue's status", () => {
     expect(stopped).toBe(1);
   });
 
+  it("leaves headings alone when the tracker's read fails, rather than writing what it said before", async () => {
+    const has: Record<string, TrackerStatus> = { "PIC-1": "in_progress" };
+    const { t } = tracker(has);
+    const f = folderWith({ "plan.md": `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n` }, t);
+    await f.trackers.sync(f.folder);
+    expect(f.text("plan.md")).toBe(`# Plan\n\n## Logos 🚧 [PIC-1](${url("PIC-1")})\n`);
+    // A second heading links it, and then the tracker can't be read.
+    writeFileSync(
+      path.join(f.folder, "plan.md"),
+      `# Plan\n\n## Logos 🚧 [PIC-1](${url("PIC-1")})\n\n## Copy [PIC-1](${url("PIC-1")})\n`,
+    );
+    t.read = () => Promise.reject(new Error("Linear didn't answer."));
+    await f.trackers.sync(f.folder, true);
+    expect(f.text("plan.md")).toBe(
+      `# Plan\n\n## Logos 🚧 [PIC-1](${url("PIC-1")})\n\n## Copy [PIC-1](${url("PIC-1")})\n`,
+    );
+  });
+
   it("does nothing in a folder with no tracker on", async () => {
     const text = `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n`;
     const f = folderWith({ "plan.md": text }, null);

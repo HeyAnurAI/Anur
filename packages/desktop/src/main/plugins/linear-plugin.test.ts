@@ -84,23 +84,34 @@ describe("Linear statuses", () => {
 });
 
 describe("Linear issues", () => {
-  it("asks for several issues in one request, each by its number", () => {
-    const q = issuesQuery(["PIC-1", "PIC-22"]);
-    expect(q).toContain('i0: issue(id: "PIC-1")');
-    expect(q).toContain('i1: issue(id: "PIC-22")');
+  it("asks for several issues in one request, by team key and number", () => {
+    const q = issuesQuery(["PIC-1", "ENG-22"]);
+    expect(q.query).toContain("issues(filter: $filter, first: $first)");
+    expect(q.variables).toEqual({
+      first: 2,
+      filter: {
+        or: [
+          { team: { key: { eq: "PIC" } }, number: { eq: 1 } },
+          { team: { key: { eq: "ENG" } }, number: { eq: 22 } },
+        ],
+      },
+    });
   });
 
   it("reads the answer, leaving out an issue Linear didn't return", () => {
     const got = issuesFrom(["PIC-1", "PIC-2"], {
-      i0: {
-        identifier: "PIC-1",
-        url: "https://linear.app/w/issue/PIC-1/x",
-        title: "Pilot list",
-        updatedAt: "2026-11-28T10:00:00.000Z",
-        state: { name: "In Progress", type: "started" },
-        assignee: { name: "Alex" },
+      issues: {
+        nodes: [
+          {
+            identifier: "PIC-1",
+            url: "https://linear.app/w/issue/PIC-1/x",
+            title: "Pilot list",
+            updatedAt: "2026-11-28T10:00:00.000Z",
+            state: { name: "In Progress", type: "started" },
+            assignee: { name: "Alex" },
+          },
+        ],
       },
-      i1: null,
     });
     expect([...got.keys()]).toEqual(["PIC-1"]);
     expect(got.get("PIC-1")).toMatchObject({
@@ -201,18 +212,21 @@ describe("the Linear plugin as a task tracker", () => {
   });
 
   it("reads the issues Linear still has when one of them was deleted", async () => {
+    // Linear's filter leaves a deleted issue out; it never fails the answer for it.
     const { tracker } = signedIn(() => ({
-      errors: [{ message: "Entity not found", path: ["i1"] }],
       data: {
-        i0: {
-          identifier: "PIC-1",
-          url: "https://linear.app/w/issue/PIC-1/x",
-          title: "Pilot list",
-          updatedAt: "2026-11-28T10:00:00.000Z",
-          state: { name: "Done", type: "completed" },
-          assignee: null,
+        issues: {
+          nodes: [
+            {
+              identifier: "PIC-1",
+              url: "https://linear.app/w/issue/PIC-1/x",
+              title: "Pilot list",
+              updatedAt: "2026-11-28T10:00:00.000Z",
+              state: { name: "Done", type: "completed" },
+              assignee: null,
+            },
+          ],
         },
-        i1: null,
       },
     }));
     expect(await tracker.read(["PIC-1", "PIC-2"])).toMatchObject([{ id: "PIC-1", status: "done" }]);

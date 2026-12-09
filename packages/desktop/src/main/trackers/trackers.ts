@@ -256,19 +256,25 @@ export class Trackers {
     const urls = [...new Set([...linked.values()].flatMap((l) => l.map((x) => x.url)))];
     const before = JSON.stringify([...f.issues]);
     const began = this.now();
-    for (const r of running)
-      await this.ask(
-        folder,
-        r,
-        urls.filter((u) => r.tracker.owns(u)),
-      );
+    // Only what a tracker answered just now is written: a failed read leaves its headings alone.
+    const fresh = new Set<string>();
+    for (const r of running) {
+      const mine = urls.filter((u) => r.tracker.owns(u));
+      if (await this.ask(folder, r, mine)) for (const u of mine) fresh.add(u);
+    }
     let wrote = false;
     for (const [rel, headings] of linked) {
       const want = new Map<string, TrackerStatus>();
       for (const h of headings) {
         const issue = f.issues.get(h.url);
         // A status the person just set here is newer than what the tracker said before it landed.
-        if (!issue || f.sending.has(h.url) || (f.sentAt.get(h.url) ?? 0) >= began) continue;
+        if (
+          !issue ||
+          !fresh.has(h.url) ||
+          f.sending.has(h.url) ||
+          (f.sentAt.get(h.url) ?? 0) >= began
+        )
+          continue;
         if (issue.status !== h.status) want.set(h.url, issue.status);
       }
       if (!want.size) continue;
