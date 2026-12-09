@@ -1426,9 +1426,18 @@ export const ipcContract = {
     response: z.object({ ok: z.boolean() }),
   },
   /** Show the doc in Finder, or open it in the app the system uses for Markdown. */
-  /** An Anur link to a doc, copied: it opens in each teammate's Anur wherever their copy is. */
+  /**
+   * An Anur link to a doc, copied: it opens in each teammate's Anur wherever their copy is.
+   * `form` "app" copies the app's own anur://open link in place of the https one.
+   */
   "link:copy": {
-    request: z.object({ path: z.string(), heading: z.string().max(500).nullable() }).strict(),
+    request: z
+      .object({
+        path: z.string(),
+        heading: z.string().max(500).nullable(),
+        form: z.enum(["web", "app"]).optional(),
+      })
+      .strict(),
     response: z.object({ ok: z.boolean() }),
   },
   "doc:reveal": {
