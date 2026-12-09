@@ -338,6 +338,14 @@ export class VoiceSession {
   private fresh = true;
   private readonly heardBy = new Heard();
 
+  /** Something is being typed in the bar. */
+  private typing = false;
+  /** The session's first question was stopped before its chat was known: stopped when it is. */
+  private stopFirst = false;
+  private stoppedLine = "";
+  /** While it works: whether the person has spoken, and when they last were. */
+  private overWork = { spoke: false, at: 0, checking: false };
+
   constructor(private readonly host: VoiceHost) {}
 
   get(): VoiceState {
@@ -612,6 +620,27 @@ export class VoiceSession {
     if (Math.abs(level - this.state.level) > 0.004) this.set({ level: Math.min(1, level * 6) });
     if (this.state.phase === "listening") this.listenTick(level, now);
     else if (this.state.phase === "speaking") this.speakTick(level, now);
+    else this.workTick(level, now);
+  }
+
+  /**
+   * While it works, only "stop" and "never mind" are listened for: it understood wrong, and
+   * the person says so. Anything else said then is not a new request.
+   */
+  private workTick(level: number, now: number): void {
+    if (this.state.micOff || this.overWork.checking) return;
+    const voice = this.heardBy.answering(now)
+      ? this.heardBy.voiceWithin(now, 200)
+      : level > Math.max(0.01, this.floor * 2.2);
+    if (voice) this.overWork = { spoke: true, at: now, checking: false };
+    if (!this.overWork.spoke || now - this.overWork.at < 500) return;
+    this.overWork = { spoke: false, at: 0, checking: true };
+    const turn = this.turn;
+    void this.hear(true, OVER_TAIL_S).then((heard) => {
+      this.overWork.checking = false;
+      if (turn !== this.turn || this.state.phase !== "working") return;
+      if (localCommand(heard) === "quiet") this.cancel();
+    });
   }
 
   private listenTick(level: number, now: number): void {
@@ -623,7 +652,7 @@ export class VoiceSession {
       this.reply(said, true);
       return;
     }
-    if (this.state.micOff) return;
+    if (this.state.micOff || this.typing) return;
     // Nobody has spoken for a while: the microphone is let go of, not left open on the room.
     if (!this.spoke && this.replyDone && now - this.idleAt > IDLE_OFF_MS) {
       this.chime("mic-off");
@@ -749,6 +778,65 @@ export class VoiceSession {
       return;
     }
     this.cut = null;
+    await this.act(line, turn);
+  }
+
+  /** A line typed into the bar: acted on as a spoken one is, and answered the same way. */
+  async type(line: string): Promise<void> {
+    const typed = line.trim();
+    if (!this.state.on || !typed || this.state.phase !== "listening") return;
+    const turn = ++this.turn;
+    this.typing = false;
+    this.set({ phase: "working" });
+    this.record();
+    await this.act(typed, turn);
+  }
+
+  /** Something is being typed: what the microphone hears meanwhile is not a turn. */
+  setTyping(typing: boolean): void {
+    if (typing === this.typing) return;
+    this.typing = typing;
+    if (!typing || this.state.phase !== "listening") return;
+    this.record();
+    this.set({ you: "", now: "", settled: 0 });
+  }
+
+  /**
+   * Stop what was asked: the agent's turn ends, nothing more is said, and the bar listens
+   * again. What it already changed on the map stays, and is undone as any change is.
+   */
+  cancel(): void {
+    if (!this.state.on || this.state.phase === "listening") return;
+    this.turn += 1;
+    this.speakingTurn += 1;
+    if (this.workingTimer) clearTimeout(this.workingTimer);
+    try {
+      this.aside?.stop();
+    } catch {
+      // Already ended.
+    }
+    this.aside = null;
+    this.hush();
+    this.queue = [];
+    this.cut = null;
+    // Not yet answered: its chat is stopped, now or as soon as it is known which it is.
+    if (!this.replyDone) {
+      if (this.thread)
+        void anur.call("thread:stop", { thread: this.thread }).catch(() => undefined);
+      else if (this.awaitingThread !== null) {
+        this.stopFirst = true;
+        this.stoppedLine = this.awaitingThread;
+      }
+    }
+    this.replyDone = true;
+    this.awaitingThread = null;
+    this.host.working([]);
+    this.idleAt = performance.now();
+    this.record();
+    this.set({ phase: "listening", you: "", now: "", settled: 0, box: null });
+  }
+
+  private async act(line: string, turn: number): Promise<void> {
     this.idleAt = performance.now();
     // Said to the session itself: done here, at once, and never a question for an agent.
     const local = localCommand(line);
@@ -819,6 +907,15 @@ export class VoiceSession {
         const asked = e.thread.items.findLast((i) => i.kind === "message" && i.role === "person");
         if (asked?.kind === "message" && asked.text.trim() === this.awaitingThread.trim())
           this.thread = e.thread.id;
+      }
+      // Stopped before its chat was known: known now. Later lines go to the same chat.
+      if (this.stopFirst && !this.thread) {
+        const mine = e.thread.items.findLast((i) => i.kind === "message" && i.role === "person");
+        if (mine?.kind === "message" && mine.text.trim() === this.stoppedLine.trim()) {
+          this.stopFirst = false;
+          this.thread = e.thread.id;
+          void anur.call("thread:stop", { thread: e.thread.id }).catch(() => undefined);
+        }
       }
       if (e.thread.id !== this.thread || e.thread.busy || this.replyDone) return;
       // The turn is over: what wasn't said as it was written is said now.
