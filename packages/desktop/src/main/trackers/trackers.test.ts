@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { FeedPlugin, TaskTracker, TrackerIssue, TrackerStatus } from "@anur/core";
 import { writeIssueStatuses } from "../folder/heading-marks.ts";
-import { Trackers, linkedHeadings } from "./trackers.ts";
+import { Trackers, linkedHeadings, type Home } from "./trackers.ts";
 
 const url = (id: string) => `https://linear.app/w/issue/${id}/x`;
 const issue = (id: string, status: TrackerStatus): TrackerIssue => ({
@@ -64,6 +64,8 @@ function folderWith(docs: Record<string, string>, t: TaskTracker | null) {
   for (const [rel, text] of Object.entries(docs)) writeFileSync(path.join(folder, rel), text);
   let clock = 1_000_000;
   let changed = 0;
+  let home: Home | null = null;
+  const people: string[] = [];
   const plugin = {
     id: "linear",
     name: "Linear",
@@ -77,6 +79,15 @@ function folderWith(docs: Record<string, string>, t: TaskTracker | null) {
       changed++;
     },
     now: () => clock,
+    home: () => home,
+    setHome: (_f, _p, h) => {
+      home = h;
+      return Promise.resolve();
+    },
+    addPeople: (_f, names) => {
+      people.push(...names);
+      return Promise.resolve();
+    },
   });
   return {
     folder,
@@ -84,6 +95,8 @@ function folderWith(docs: Record<string, string>, t: TaskTracker | null) {
     text: (rel: string) => readFileSync(path.join(folder, rel), "utf8"),
     changed: () => changed,
     later: (ms: number) => (clock += ms),
+    home: () => home,
+    people,
   };
 }
 
@@ -261,5 +274,58 @@ describe("what a map is told", () => {
       { plugin: "linear", name: "Linear", icon: "linear", place: "team", connected: true },
     ]);
     expect(view.links).toMatchObject([{ url: made.url, plugin: "linear", read: true }]);
+  });
+});
+
+describe("the space's team", () => {
+  it("keeps the team picked, says who picked it, and brings its people into the space", async () => {
+    const { t } = tracker({});
+    t.state = () =>
+      Promise.resolve({
+        ready: true,
+        connected: true,
+        places: [
+          { id: "t1", key: "PIC", name: "Picubed" },
+          { id: "t2", key: "GRO", name: "Growth" },
+        ],
+      });
+    t.members = (place) =>
+      Promise.resolve(place === "t1" ? [{ name: "Duy Tran", email: "duy@x.test" }] : []);
+    const f = folderWith(
+      {
+        "plan.md": `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n\n## Copy [PIC-2](${url("PIC-2")})\n`,
+      },
+      t,
+    );
+    await f.trackers.setHome(f.folder, "linear", "t1", "Harshit");
+    expect(f.home()).toEqual({ id: "t1", name: "Picubed", by: "Harshit" });
+    expect(f.people).toEqual(["Duy Tran"]);
+    await f.trackers.sync(f.folder);
+    const view = await f.trackers.view(f.folder, []);
+    expect(view.trackers[0]).toMatchObject({ home: { id: "t1" }, linked: 2 });
+  });
+
+  it("refuses a team this person can't see, and leaves the space's as it was", async () => {
+    const { t } = tracker({});
+    const f = folderWith({}, t);
+    await expect(f.trackers.setHome(f.folder, "linear", "nope", "Harshit")).rejects.toThrow(
+      "isn't one you can see",
+    );
+    expect(f.home()).toBeNull();
+  });
+
+  it("takes a person's only team on connect, but never replaces one the space has", async () => {
+    const { t } = tracker({});
+    const f = folderWith({}, t);
+    await f.trackers.connect(f.folder, "linear", "Harshit");
+    expect(f.home()).toEqual({ id: "t1", name: "Picubed", by: "Harshit" });
+    t.state = () =>
+      Promise.resolve({
+        ready: true,
+        connected: true,
+        places: [{ id: "t9", key: "OTH", name: "Other" }],
+      });
+    await f.trackers.connect(f.folder, "linear", "Duy");
+    expect(f.home()).toEqual({ id: "t1", name: "Picubed", by: "Harshit" });
   });
 });

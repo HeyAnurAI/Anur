@@ -175,6 +175,7 @@ export function IssueCard({
   const id = issueKey(url) ?? "";
   const issue = link?.issue ?? undefined;
   const connected = tracker.connected;
+  const home = tracker.home;
   const read = link?.read ?? false;
   const open = () => {
     void anur.call("link:open-external", { url: issue?.url ?? url });
@@ -217,17 +218,30 @@ export function IssueCard({
         </>
       ) : null}
       {!connected ? (
-        <p className="map-issue-card-note">{tracker.name} isn’t connected on this Mac.</p>
+        <>
+          <p className="map-issue-card-title">Connect {tracker.name} to see this issue</p>
+          <p className="map-issue-card-note">
+            {home
+              ? `This space’s tasks are in ${home.name}. Its status follows ${tracker.name} once you’re connected.`
+              : `Its status follows ${tracker.name} once you’re connected.`}
+          </p>
+        </>
       ) : read && !issue ? (
         <p className="map-issue-card-note gone">
           {id} was deleted in {tracker.name}, or you can’t see it.
+          {home?.by ? ` Ask ${home.by} to add you to ${home.name} in ${tracker.name}.` : ""}
         </p>
       ) : null}
       <div className="map-issue-card-acts">
         {!connected ? (
-          <button type="button" className="map-issue-card-btn primary" onClick={onConnect}>
-            Connect {tracker.name}
-          </button>
+          <>
+            <button type="button" className="map-issue-card-btn primary" onClick={onConnect}>
+              Connect {tracker.name}
+            </button>
+            <button type="button" className="map-issue-card-btn" onClick={open}>
+              Open in {tracker.name}
+            </button>
+          </>
         ) : (
           <button type="button" className="map-issue-card-btn primary" onClick={open}>
             Open in {tracker.name}

@@ -95,6 +95,11 @@ export class Plugins {
     return def ? def.default : false;
   }
 
+  /** A value the folder keeps for a plugin outside its declared settings, such as a tracker's team. */
+  kept(folder: string, id: string, key: string): Value | undefined {
+    return this.folders.get(folder)?.values[id]?.[key];
+  }
+
   /** Saves a setting in the folder's `.anur/plugins/<id>.json`. */
   async setValue(folder: string, id: string, key: string, value: Value): Promise<void> {
     const c = await this.config(folder);

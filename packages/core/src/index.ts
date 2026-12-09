@@ -37,6 +37,7 @@ export {
   headingParts,
   marksEdit,
   marksText,
+  ownerWritable,
   splitMarks,
   type MarksPatch,
   bulletAppendEdit,

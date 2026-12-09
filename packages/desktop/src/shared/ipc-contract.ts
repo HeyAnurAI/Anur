@@ -115,6 +115,10 @@ const TrackerView = z.object({
   ready: z.boolean(),
   connected: z.boolean(),
   places: z.array(z.object({ id: z.string(), key: z.string(), name: z.string() })),
+  /** The space's place for new issues (a Linear team), who picked it; null until picked. */
+  home: z.object({ id: z.string(), name: z.string(), by: z.string() }).nullable(),
+  /** How many headings in the space link to its issues. */
+  linked: z.number(),
 });
 const PluginId = z.string().regex(/^[a-z][a-z0-9-]{1,40}$/);
 
@@ -1741,6 +1745,14 @@ export const ipcContract = {
   "tracker:set-status": {
     request: z.object({ url: IssueUrl, status: TrackerStatus }).strict(),
     response: z.object({ ok: z.boolean(), error: z.string().nullable() }),
+  },
+  /**
+   * The space's place for a tracker's new issues, kept in the space; its
+   * people come into the space. Why, when it wasn't set.
+   */
+  "tracker:set-home": {
+    request: z.object({ plugin: PluginId, place: z.string().min(1).max(100) }).strict(),
+    response: z.object({ error: z.string().nullable() }),
   },
   /** Reads the folder's linked issues now and writes any status that differs into its heading. */
   "tracker:sync": {

@@ -29,6 +29,7 @@ export {
   headingParts,
   marksEdit,
   marksText,
+  ownerWritable,
   splitMarks,
   type MarksPatch,
 } from "./heading-marks.ts";

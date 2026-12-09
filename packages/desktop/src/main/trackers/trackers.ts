@@ -31,7 +31,14 @@ export type TrackerView = {
   ready: boolean;
   connected: boolean;
   places: TrackerPlace[];
+  /** The space's own place for new issues (a Linear team), kept in the space; null until picked. */
+  home: Home | null;
+  /** How many headings in the space link to this tracker's issues. */
+  linked: number;
 };
+
+/** A space's place for new issues, who picked it, kept in the space's plugin settings. */
+export type Home = { id: string; name: string; by: string };
 
 /** One linked issue: whose it is, whether its tracker answered, and what it said. */
 export type LinkView = {
@@ -43,6 +50,7 @@ export type LinkView = {
 };
 
 type Running = { plugin: FeedPlugin; tracker: TaskTracker };
+type State = Omit<TrackerView, "home" | "linked">;
 
 export type TrackersDeps = {
   /** The trackers running for a folder. */
@@ -60,6 +68,12 @@ export type TrackersDeps = {
   ) => Promise<boolean>;
   /** What the page shows of a folder's trackers changed. */
   changed: (folder: string) => void;
+  /** The space's place for a tracker's new issues, from the space's own settings. */
+  home?: (folder: string, plugin: string) => Home | null;
+  /** Keeps the space's place in the space's settings, committed with it. */
+  setHome?: (folder: string, plugin: string, home: Home) => Promise<void>;
+  /** Brings people into the space by name, as Add person does; one already there is left as is. */
+  addPeople?: (folder: string, names: readonly string[]) => Promise<void>;
   now?: () => number;
 };
 
@@ -90,7 +104,7 @@ type FolderTrackers = {
   issues: Map<string, TrackerIssue>;
   /** Issue addresses a tracker has answered for. */
   read: Set<string>;
-  states: Map<string, { at: number; view: TrackerView }>;
+  states: Map<string, { at: number; view: State }>;
   syncing: Promise<void> | null;
   syncedAt: number;
   /** Addresses whose status is on its way to the tracker, and when the last one landed. */
@@ -154,14 +168,14 @@ export class Trackers {
     return this.d.running(folder).find((r) => r.tracker.owns(url)) ?? null;
   }
 
-  private async stateOf(folder: string, r: Running, fresh = false): Promise<TrackerView> {
+  private async stateOf(folder: string, r: Running, fresh = false): Promise<State> {
     const f = this.of(folder);
     const had = f.states.get(r.plugin.id);
     if (had && !fresh && this.now() - had.at < STATE_MS) return had.view;
     const s = await r.tracker
       .state()
       .catch(() => ({ ready: true, connected: false, places: [] as TrackerPlace[] }));
-    const view: TrackerView = {
+    const view: State = {
       plugin: r.plugin.id,
       name: r.plugin.tracker?.name ?? r.plugin.name,
       icon: r.plugin.tracker?.icon ?? "",
@@ -297,7 +311,13 @@ export class Trackers {
   ): Promise<{ trackers: TrackerView[]; links: LinkView[] }> {
     const f = this.of(folder);
     const running = this.d.running(folder);
-    const trackers = await Promise.all(running.map((r) => this.stateOf(folder, r)));
+    const states = await Promise.all(running.map((r) => this.stateOf(folder, r)));
+    const headings = [...f.docs.values()].flatMap((d) => d.linked);
+    const trackers: TrackerView[] = states.map((s, i) => ({
+      ...s,
+      home: this.d.home?.(folder, s.plugin) ?? null,
+      linked: headings.filter((h) => running[i]?.tracker.owns(h.url)).length,
+    }));
     const links: LinkView[] = [];
     for (const r of running) {
       const mine = [...new Set(urls)].filter((u) => r.tracker.owns(u) && issueKey(u));
@@ -321,14 +341,40 @@ export class Trackers {
     return r;
   }
 
-  /** Signs this Mac in to a tracker, then reads the folder's issues at once. */
-  async connect(folder: string, plugin: string): Promise<TrackerView> {
+  /**
+   * Signs this Mac in to a tracker, then reads the folder's issues at once. A
+   * space with no place yet and a person with only one takes that one.
+   */
+  async connect(folder: string, plugin: string, by: string): Promise<State> {
     const r = this.running(folder, plugin);
     await r.tracker.connect();
     const view = await this.stateOf(folder, r, true);
+    const only = view.places.length === 1 ? view.places[0] : undefined;
+    if (view.connected && only && !this.d.home?.(folder, plugin))
+      await this.setHome(folder, plugin, only.id, by).catch(() => undefined);
     if (view.connected) await this.sync(folder, true);
     this.d.changed(folder);
     return view;
+  }
+
+  /**
+   * The space's place for new issues, picked from this person's places, kept
+   * in the space; its people come into the space as people to give tasks to.
+   * Links already made stay as they are: each is its issue's own address.
+   */
+  async setHome(folder: string, plugin: string, place: string, by: string): Promise<void> {
+    const r = this.running(folder, plugin);
+    const view = await this.stateOf(folder, r);
+    const p = view.places.find((x) => x.id === place);
+    if (!p) throw new Error(`That ${view.place} isn't one you can see in ${view.name}.`);
+    await this.d.setHome?.(folder, plugin, { id: p.id, name: p.name, by });
+    const people = await r.tracker.members?.(p.id).catch(() => []);
+    if (people?.length)
+      await this.d.addPeople?.(
+        folder,
+        people.map((x) => x.name),
+      );
+    this.d.changed(folder);
   }
 
   async disconnect(folder: string, plugin: string): Promise<void> {

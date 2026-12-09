@@ -3,7 +3,7 @@ import { taskRun } from "../layout/task-run.ts";
 import { type RunNow, runNews, runsLine, runsSince } from "../layout/voice-runs.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
-import { ServiceIcon, servicesUsed, taskService } from "../icons/services/index.tsx";
+import { ServiceIcon, serviceByKey, servicesUsed, taskService } from "../icons/services/index.tsx";
 import { docHtml, docTitle, mapPicture, printable, shareableMarkdown } from "./map-share.ts";
 import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
 import { DuePicker } from "./DuePicker.tsx";
@@ -426,6 +426,8 @@ export function MapView({
   const issues = useTrackers(Object.values(marks ?? {}).flatMap((m) => (m.issue ? [m.issue] : [])));
   /** The box whose issue's card is open, by section ID. */
   const [issueOpen, setIssueOpen] = useState<string | null>(null);
+  /** Boxes whose issue is being made, by section ID, with the tracker making it: a faint tag shows where its number will go. */
+  const [issueMaking, setIssueMaking] = useState<ReadonlyMap<string, string>>(new Map());
   /**
    * Marks as drawn: a link no tracker that's on owns is kept in the heading
    * but not drawn, as with its plugin off. A linked heading's status is its
@@ -2920,8 +2922,16 @@ export function MapView({
     issues.trackers.forEach((t, i) => {
       // Its sign-in isn't set up in this build: nothing to offer.
       if (!t.ready) return;
+      const home = t.home && t.places.some((p) => p.id === t.home?.id) ? t.home : null;
       if (!t.connected)
         items.push({ id: `tracker-connect:${t.plugin}`, label: `Connect ${t.name}…` });
+      // The space has its own place: new issues go there, for everyone in it.
+      else if (home)
+        items.push({
+          id: `tracker-create:${t.plugin}:${home.id}`,
+          label: `Create ${t.name} issue`,
+          ...(i === 0 ? { key: "CmdOrCtrl+L" } : {}),
+        });
       else if (t.places.length <= 1)
         items.push({
           id: `tracker-create:${t.plugin}:${t.places[0]?.id ?? ""}`,
@@ -2943,10 +2953,19 @@ export function MapView({
   /** A new issue named as the box is, linked to it, its card opened. */
   const issueCreate = (index: number, id: string, plugin: string, place: string) => {
     const name = tree.sections[index]?.path.at(-1) ?? "";
-    if (!name || !place) return;
+    if (!name || !place || issueMaking.has(id)) return;
     rememberPlace(plugin, place);
     const tracker = issues.trackers.find((t) => t.plugin === plugin)?.name ?? "The tracker";
+    setIssueMaking((m) => new Map(m).set(id, plugin));
+    const made = () => {
+      setIssueMaking((m) => {
+        const next = new Map(m);
+        next.delete(id);
+        return next;
+      });
+    };
     void issues.create(plugin, name, place).then(({ url, error }) => {
+      made();
       if (!url) {
         setNote(`${tracker} didn’t make the issue. ${error ?? "Try again."}`);
         return;
@@ -2978,6 +2997,8 @@ export function MapView({
   const issueTarget = (): { plugin: string; place: string | null } | null => {
     const t = issues.trackers.find((x) => x.connected);
     if (!t) return null;
+    if (t.home && t.places.some((p) => p.id === t.home?.id))
+      return { plugin: t.plugin, place: t.home.id };
     const last = rememberedPlace(t.plugin);
     return {
       plugin: t.plugin,
@@ -5566,6 +5587,20 @@ export function MapView({
                     <span className="map-box-name">{markedName(b)}</span>
                     {(() => {
                       const url = b.side !== 0 ? b.marks?.issue : undefined;
+                      const making = url ? undefined : issueMaking.get(b.id);
+                      const maker = making
+                        ? issues.trackers.find((t) => t.plugin === making)
+                        : undefined;
+                      if (maker)
+                        return (
+                          <span
+                            className="map-issue making"
+                            aria-label={`Making a ${maker.name} issue`}
+                          >
+                            <ServiceIcon service={serviceByKey(maker.icon)} />
+                            <span>…</span>
+                          </span>
+                        );
                       const tracker = issues.trackerOf(url);
                       if (!url || !tracker) return null;
                       const link = issues.links.get(url);

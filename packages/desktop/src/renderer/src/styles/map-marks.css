@@ -756,6 +756,22 @@
   filter: grayscale(1);
   opacity: 0.6;
 }
+/* An issue being made: the tag's place, faint and breathing, until its number lands. */
+.map-issue.making {
+  cursor: default;
+  color: var(--pencil);
+  animation: map-issue-making 1.2s ease-in-out infinite;
+}
+@keyframes map-issue-making {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-issue.making {
+    animation: none;
+  }
+}
 .map-issue.gone {
   border-color: var(--red-wash);
   background: var(--red-wash);

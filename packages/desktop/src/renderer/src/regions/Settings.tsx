@@ -4,13 +4,7 @@ import type { AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { FEATURES } from "../../../shared/features.ts";
-import {
-  connectTracker,
-  disconnectTracker,
-  rememberPlace,
-  rememberedPlace,
-  useTrackers,
-} from "./IssueOnMap.tsx";
+import { connectTracker, disconnectTracker, useTrackers } from "./IssueOnMap.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { CloseIcon, EyeIcon, TrashIcon } from "./Icons.tsx";
 import { Switch } from "./Switch.tsx";
@@ -59,8 +53,8 @@ function TrackerRows({ plugin, name, place }: { plugin: string; name: string; pl
   const state = useTrackers(NO_ISSUES).trackers.find((t) => t.plugin === plugin);
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState<string | null>(null);
-  const [chosen, setChosen] = useState(() => rememberedPlace(plugin) ?? "");
   if (!state) return null;
+  const home = state.home;
   if (!state.ready)
     return (
       <Row
@@ -96,7 +90,16 @@ function TrackerRows({ plugin, name, place }: { plugin: string; name: string; pl
   const places = place.charAt(0).toUpperCase() + place.slice(1) + "s";
   return (
     <>
-      <Row title={`${name} account`} detail={`Connected. ${places}: ${names || "none"}.`}>
+      <Row
+        title={`${name} account`}
+        detail={
+          home && state.places.length === 1
+            ? `Connected. This space’s ${place}: ${home.name}.`
+            : home
+              ? "Connected."
+              : `Connected. ${places}: ${names || "none"}.`
+        }
+      >
         <button
           type="button"
           className="settings-button"
@@ -107,21 +110,33 @@ function TrackerRows({ plugin, name, place }: { plugin: string; name: string; pl
           Disconnect
         </button>
       </Row>
-      {state.places.length > 1 ? (
+      {state.places.length > 1 || !home || !state.places.some((t) => t.id === home.id) ? (
         <Row
-          title="New issues go to"
-          detail={`The ${place} ⌘L uses. A box’s menu still offers every ${place}.`}
+          title={`This space’s ${place}`}
+          detail={
+            why ??
+            (home && state.linked > 0
+              ? `${String(state.linked)} ${state.linked === 1 ? "task here is" : "tasks here are"} linked to ${home.name} issues. They stay linked and keep following them; new issues go to the ${place} you pick.`
+              : `New issues from this space go here, for everyone in it.`)
+          }
         >
           <select
             className="settings-select"
-            aria-label={`Where new ${name} issues go`}
-            value={state.places.some((t) => t.id === chosen) ? chosen : ""}
+            aria-label={`This space’s ${name} ${place}`}
+            value={home?.id ?? ""}
             onChange={(e) => {
-              setChosen(e.target.value);
-              rememberPlace(plugin, e.target.value);
+              setWhy(null);
+              void anur.call("tracker:set-home", { plugin, place: e.target.value }).then((r) => {
+                if (r.error) setWhy(r.error);
+              });
             }}
           >
-            <option value="">Ask each time</option>
+            {home ? null : <option value="">Choose a {place}</option>}
+            {home && !state.places.some((t) => t.id === home.id) ? (
+              <option value={home.id} disabled>
+                {home.name} (you’re not in it)
+              </option>
+            ) : null}
             {state.places.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name} ({t.key})

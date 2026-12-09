@@ -31,6 +31,9 @@ export type TrackerIssue = {
   updatedAt: string;
 };
 
+/** Someone in a place (a Linear team's member), brought into the space so tasks can be theirs. */
+export type TrackerPerson = { name: string; email: string | null };
+
 /**
  * What a tracker plugin's `activate` returns as `tracker`. A call that fails
  * throws an Error whose message a person can read; Anur shows it.
@@ -53,4 +56,6 @@ export type TaskTracker = {
    * webhook relay), so Anur reads it then, not only on its timer. Returns the stop.
    */
   watch?(changed: () => void): () => void;
+  /** Optional: the active people in a place, so a space linked to it knows its team. */
+  members?(place: string): Promise<TrackerPerson[]>;
 };

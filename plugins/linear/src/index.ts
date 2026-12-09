@@ -12,6 +12,7 @@ import type {
   PluginInstance,
   TaskTracker,
   TrackerIssue,
+  TrackerPerson,
   TrackerState,
   TrackerStatus,
 } from "../../../packages/core/src/index.ts";
@@ -235,6 +236,23 @@ export function linear(
     return out;
   };
 
+  /** The team's active people, by the name Linear shows. */
+  const members = async (team: string): Promise<TrackerPerson[]> => {
+    type Member = { name: string; displayName: string; email: string | null; active: boolean };
+    const d = await gql<{ team: { members: { nodes: Member[] } } | null }>(
+      "query($id: String!) { team(id: $id) { members(first: 250) { nodes { name displayName email active } } } }",
+      { id: team },
+    );
+    // Linear's name is the email until someone sets one: their display name reads better then.
+    return (d.team?.members.nodes ?? [])
+      .filter((m) => m.active)
+      .map((m) => ({
+        name: (m.name.includes("@") ? m.displayName : m.name).trim(),
+        email: m.email,
+      }))
+      .filter((m) => m.name);
+  };
+
   /** Moves the issue to its team's state for that status. */
   const setStatus = async (id: string, status: TrackerStatus): Promise<void> => {
     const d = await gql<{
@@ -262,6 +280,7 @@ export function linear(
     create,
     read,
     setStatus,
+    members,
   };
 }
 

@@ -105,6 +105,7 @@ import { SKILL_FILES } from "./claude-skill/skill-files.ts";
 import {
   baseAsMarkdown,
   opensOutside,
+  ownerWritable,
   today,
   type CreatedProperties,
   type FeedPlugin,
@@ -2497,7 +2498,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     if (!folder) return { connected: false, error: "Open a folder first." };
     try {
-      return { connected: (await trackers.connect(folder.path, plugin)).connected, error: null };
+      const by = await personName(folder.path, appSettings.get().name);
+      return {
+        connected: (await trackers.connect(folder.path, plugin, by)).connected,
+        error: null,
+      };
     } catch (e) {
       return { connected: false, error: e instanceof Error ? e.message : String(e) };
     }
@@ -2529,6 +2534,20 @@ const handlers: { [C in Channel]: Handler<C> } = {
       return { ok: true, error: null };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  },
+  "tracker:set-home": async ({ plugin, place }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder || folder.mode !== "writable")
+      return { error: "This space can't be changed here." };
+    try {
+      const by = await personName(folder.path, appSettings.get().name);
+      await trackers.setHome(folder.path, plugin, place, by);
+      const win = windows.get(webContentsId);
+      if (win) send(win, "people:changed", {});
+      return { error: null };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
     }
   },
   "tracker:sync": async (_, { webContentsId }) => {
@@ -4165,6 +4184,29 @@ void app.whenReady().then(async () => {
       }),
     changed: (f) => {
       sendToFolder(f, "tracker:changed", {});
+    },
+    home: (f, plugin) => {
+      const id = plugins.kept(f, plugin, "home");
+      const name = plugins.kept(f, plugin, "homeName");
+      const by = plugins.kept(f, plugin, "homeBy");
+      return typeof id === "string" && id
+        ? { id, name: typeof name === "string" ? name : id, by: typeof by === "string" ? by : "" }
+        : null;
+    },
+    setHome: async (f, plugin, home) => {
+      await plugins.setValue(f, plugin, "home", home.id);
+      await plugins.setValue(f, plugin, "homeName", home.name);
+      await plugins.setValue(f, plugin, "homeBy", home.by);
+    },
+    addPeople: async (f, names) => {
+      if (!device || folderAt(f)?.mode !== "writable") return;
+      const known = new Set(
+        (await peopleIn(f)).flatMap((p) => [p.name.toLowerCase(), p.key.toLowerCase()]),
+      );
+      // A name that can't be an owner mark (an email) isn't brought in: tasks couldn't be theirs.
+      for (const name of names)
+        if (!known.has(name.toLowerCase()) && ownerWritable(name))
+          await setPerson(f, device, name, null);
     },
   });
   // A folder's linked issues are read again every five minutes and when its window comes forward.

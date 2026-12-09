@@ -81,5 +81,10 @@ export function fakeLinear(seed = ""): TaskTracker {
       issues.set(id, { ...was, status, state: STATE[status] });
       return Promise.resolve();
     },
+    members: () =>
+      Promise.resolve([
+        { name: "Alex Check", email: "alex@check.test" },
+        { name: "Sam Check", email: "sam@check.test" },
+      ]),
   };
 }
