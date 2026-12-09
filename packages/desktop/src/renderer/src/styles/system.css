@@ -773,6 +773,30 @@
   min-height: 40px;
 }
 
+/* The bar as a line to type on: the same place and size as the words it stands in for. */
+.voice-type {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  text-align: center;
+}
+
+.voice-type::placeholder {
+  color: var(--slate);
+}
+
+.voice-type:focus,
+.voice-type:not(:placeholder-shown) {
+  text-align: left;
+}
+
 .voice-bar[data-mic="off"] .voice-orb {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
   color: var(--slate);

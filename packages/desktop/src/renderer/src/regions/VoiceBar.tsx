@@ -7,7 +7,8 @@ import { VoiceSession, type VoiceHost } from "../layout/voice-session.ts";
  * right starts it; while it is on, a bar at the map's foot says which of three
  * things is happening: it hears you (your words as you say them), it is working
  * (on which box), or it is speaking (the reply, word by word). The speaker
- * button is whether it talks back; the cross ends voice mode.
+ * button is whether it talks back; the cross ends voice mode. With nothing heard the
+ * bar is a line to type on, and while Anur works or speaks it has a stop.
  */
 export function VoiceBar({ host }: { host: VoiceHost }) {
   const hostNow = useRef(host);
@@ -25,6 +26,7 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
   );
   const v = useSyncExternalStore(session.subscribe, () => session.get());
   const [ready, setReady] = useState<"ready" | "getting" | "none" | "absent">("none");
+  const [draft, setDraft] = useState("");
 
   // Its models are fetched behind the app: asked about until they are here.
   useEffect(() => {
@@ -109,25 +111,72 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
           </span>
         )}
       </div>
-      <div className="voice-words">
-        {v.you ? <div className="voice-you">{`You: ${v.you}`}</div> : null}
-        <div className="voice-now">
-          {v.phase === "working" && v.box ? (
-            <>
-              {v.now || "Checking"} <span className="voice-box">{v.box}</span>
-            </>
-          ) : v.now ? (
-            <>
-              {v.now.slice(0, settled)}
-              <span className="voice-faint">{v.now.slice(settled)}</span>
-            </>
-          ) : (
-            <span className="voice-faint">
-              {v.phase !== "listening" ? "" : v.micOff ? "Microphone off" : "Listening…"}
-            </span>
-          )}
+      {v.phase === "listening" && (draft || !v.now) ? (
+        // Nothing heard and nothing said: the bar is a line to type on, sent as a spoken one is.
+        <input
+          className="voice-type"
+          value={draft}
+          placeholder={v.micOff ? "Microphone off: type here" : "Listening… or type"}
+          aria-label="Type to Anur"
+          onChange={(e) => {
+            setDraft(e.target.value);
+            session.setTyping(e.target.value.trim() !== "");
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Escape") {
+              setDraft("");
+              session.setTyping(false);
+              e.currentTarget.blur();
+            } else if (e.key === "Enter" && !e.nativeEvent.isComposing && draft.trim()) {
+              const line = draft;
+              setDraft("");
+              void session.type(line);
+            }
+          }}
+        />
+      ) : (
+        <div className="voice-words">
+          {v.you ? <div className="voice-you">{`You: ${v.you}`}</div> : null}
+          <div className="voice-now">
+            {v.phase === "working" && v.box ? (
+              <>
+                {v.now || "Checking"} <span className="voice-box">{v.box}</span>
+              </>
+            ) : v.now ? (
+              <>
+                {v.now.slice(0, settled)}
+                <span className="voice-faint">{v.now.slice(settled)}</span>
+              </>
+            ) : (
+              <span className="voice-faint">
+                {v.phase !== "listening" ? "" : v.micOff ? "Microphone off" : "Listening…"}
+              </span>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+      {v.phase !== "listening" ? (
+        <button
+          type="button"
+          className="voice-btn voice-stop"
+          aria-label="Stop"
+          title="Stop"
+          onClick={() => {
+            session.cancel();
+          }}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M5.5 3.5v9M10.5 3.5v9"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+      ) : null}
       <button
         type="button"
         className="voice-btn"
