@@ -28,7 +28,8 @@ import {
   withPicks,
 } from "./AgentPicker.tsx";
 import { keptFor } from "./agent-picks-pref.ts";
-import { NewTabBackdrop, NewTabSteps } from "./NewTabSteps.tsx";
+import { NewTabBackdrop } from "./NewTabBackdrop.tsx";
+import { NewTabSteps } from "./NewTabSteps.tsx";
 import { TemplateChips } from "./TemplateChips.tsx";
 import { loadDraft, saveDraft } from "./think-memory.ts";
 import { openConnect } from "./ConnectWindow.tsx";

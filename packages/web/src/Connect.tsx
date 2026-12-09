@@ -8,10 +8,8 @@ import { helperCommand } from "./helper-command.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
 import type { MapTemplate } from "../../desktop/src/renderer/src/layout/first-question.ts";
 import { ALL_TEMPLATES } from "../../desktop/src/renderer/src/layout/template-catalog.ts";
-import {
-  NewTabBackdrop,
-  NewTabSteps,
-} from "../../desktop/src/renderer/src/regions/NewTabSteps.tsx";
+import { NewTabBackdrop } from "../../desktop/src/renderer/src/regions/NewTabBackdrop.tsx";
+import { NewTabSteps } from "../../desktop/src/renderer/src/regions/NewTabSteps.tsx";
 import { TemplateChips } from "../../desktop/src/renderer/src/regions/TemplateChips.tsx";
 
 export const DOWNLOAD_URL = "https://apps.heyanur.ai/apps/Anur-Connect.dmg";

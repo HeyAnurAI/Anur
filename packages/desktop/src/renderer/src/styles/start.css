@@ -319,31 +319,37 @@
   cursor: default;
 }
 
-/* A mind map behind the tab, faded nearly away, clearest at the edges (2026-12-09 try). */
-.new-tab-backdrop {
+/* A map at work behind the tab, in the map's own boxes, faded back and clearest at the edges. */
+.map.new-tab-backdrop {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0.22;
+  background: none;
+  overflow: hidden;
+  opacity: 0.35;
   pointer-events: none;
+  mask-image: radial-gradient(ellipse 50% 45% at 50% 45%, transparent 30%, black 80%);
 }
 
-.new-tab-backdrop-title {
-  fill: var(--ink);
+.new-tab-backdrop-stage {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1200px;
+  height: 700px;
+  transform: translate(-50%, -50%);
 }
 
-.new-tab-backdrop-bar {
-  fill: var(--sheet);
-  stroke: var(--rule);
+.new-tab-backdrop-lines {
+  position: absolute;
+  inset: 0;
 }
 
-.new-tab-backdrop-go {
-  fill: var(--ink);
-}
-
-.new-tab-backdrop-plain {
-  fill: var(--hover);
+/* Its Execute · Done, floated above it as the map floats a task's tools. */
+.new-tab-backdrop-tools {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 .first-question-in {
