@@ -25,6 +25,8 @@ import { shared } from "./shared.ts";
 import { buildHost } from "../scripts/build-host.mjs";
 
 const mac = process.platform === "darwin";
+// "ready" follows seven agent checks run one by one: about 0.5 s, more on a busy run.
+const READY_WAIT = { timeout: 10_000 };
 const origin = "http://localhost:4390";
 const pkg = path.resolve(import.meta.dirname, "..");
 let build = "";
@@ -199,7 +201,7 @@ async function setup(mode: string, env: Record<string, string> = {}) {
     if (!page) throw new Error("not paired");
     await vi.waitFor(() => {
       expect(page.got[0]?.type).toBe("ready");
-    });
+    }, READY_WAIT);
     return page;
   };
   return { dir, child, events, ready, token, turns, open, paired };
@@ -237,7 +239,7 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
         version: 3,
         agent: { name: "Claude Code", state: "ready" },
       });
-    });
+    }, READY_WAIT);
     expect(await open(code)).toBeNull();
   });
 
