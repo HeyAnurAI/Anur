@@ -684,6 +684,7 @@
   box-shadow: 0 8px 28px color-mix(in srgb, var(--ink) 10%, transparent);
   font: 14px var(--font-ui);
   cursor: default;
+  anchor-name: --voice-bar;
 }
 
 .voice-orb {
@@ -811,11 +812,15 @@
   white-space: nowrap;
 }
 
+/* Three lines at most, however much is said: the bar keeps its size and the words move through it. */
 .voice-now {
+  overflow: hidden;
   min-height: 22px;
+  max-height: 63px;
   color: var(--ink);
   font-size: 15px;
-  line-height: 1.4;
+  line-height: 21px;
+  overflow-wrap: anywhere;
 }
 
 .voice-bar[data-phase="speaking"] .voice-now {

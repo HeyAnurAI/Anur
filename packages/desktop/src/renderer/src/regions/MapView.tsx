@@ -6096,11 +6096,6 @@ export function MapView({
           {lineTip.text}
         </div>
       ) : null}
-      {note ? (
-        <div className="map-note" role="status">
-          {note}
-        </div>
-      ) : null}
       {step && stepLines.length ? (
         // Presenting (36.2): the step's own text, as the section's card shows it on the map.
         <aside className="map-present-card" aria-label={`${step.name}, its text`}>
@@ -6232,6 +6227,12 @@ export function MapView({
                 : thread,
           }}
         />
+      ) : null}
+      {/* After the voice bar, which it sits above while that is up (anchored in map.css). */}
+      {note ? (
+        <div className="map-note" role="status">
+          {note}
+        </div>
       ) : null}
       {/* Undo and redo in the middle, as on Living Map: the arrows alone, their keys said on hover. */}
       {writable ? (

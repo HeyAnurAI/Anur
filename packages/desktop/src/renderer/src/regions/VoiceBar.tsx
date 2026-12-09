@@ -27,6 +27,15 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
   const v = useSyncExternalStore(session.subscribe, () => session.get());
   const [ready, setReady] = useState<"ready" | "getting" | "none" | "absent">("none");
   const [draft, setDraft] = useState("");
+  // More words than the bar holds: it shows the latest heard, and the line being said.
+  const nowEl = useRef<HTMLDivElement>(null);
+  const saidEl = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = nowEl.current;
+    if (!el) return;
+    const said = v.phase === "speaking" ? saidEl.current : null;
+    el.scrollTop = said ? Math.max(0, said.offsetTop - el.offsetTop - 21) : el.scrollHeight;
+  }, [v.now, v.settled, v.phase, v.box]);
 
   // Its models are fetched behind the app: asked about until they are here.
   useEffect(() => {
@@ -138,7 +147,7 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
       ) : (
         <div className="voice-words">
           {v.you ? <div className="voice-you">{`You: ${v.you}`}</div> : null}
-          <div className="voice-now">
+          <div className="voice-now" ref={nowEl}>
             {v.phase === "working" && v.box ? (
               <>
                 {v.now || "Checking"} <span className="voice-box">{v.box}</span>
@@ -146,7 +155,9 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
             ) : v.now ? (
               <>
                 {v.now.slice(0, settled)}
-                <span className="voice-faint">{v.now.slice(settled)}</span>
+                <span className="voice-faint" ref={saidEl}>
+                  {v.now.slice(settled)}
+                </span>
               </>
             ) : (
               <span className="voice-faint">
