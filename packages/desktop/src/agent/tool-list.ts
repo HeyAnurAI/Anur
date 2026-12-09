@@ -64,9 +64,8 @@ const marksArg = (section: object, description: string) => ({
       },
       color: {
         type: "string",
-        enum: ["none", "red", "orange", "yellow", "green", "blue", "purple"],
         description:
-          "The box's color on the map, which the boxes under it take unless they have their own; none clears it. Only when the person asks to color or group boxes.",
+          "The box's color on the map, which the boxes under it take unless they have their own: red, orange, yellow, green, blue, purple, brown or gray, or any color as #rrggbb; none clears it. Only when the person asks to color or group boxes.",
       },
     },
     required: ["section"],

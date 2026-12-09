@@ -3,7 +3,7 @@
  * it, so coloring a box colors its branch, as mind maps color one. The title takes
  * none, so one color can't wash the whole map.
  */
-import type { SectionColor } from "@anur/core";
+import { isHexColor, type SectionColor } from "@anur/core";
 
 type Tinted = {
   id: string;
@@ -58,8 +58,15 @@ export function tintsOf(boxes: readonly Tinted[], auto = false): Map<string, Sec
 
 /**
  * A color as the map draws it: `--tint`, the box's light fill, and `--tint-line`,
- * the stronger shade its branch's lines and border take. Light and dark alike.
+ * the stronger shade its branch's lines and border take. Light and dark alike. A
+ * color of the person's own is the line's shade, and its fill is mixed from it
+ * as the named ones' are.
  */
 export function tintStyle(c: SectionColor): Record<"--tint" | "--tint-line", string> {
+  if (isHexColor(c))
+    return {
+      "--tint": `light-dark(color-mix(in oklab, ${c} 24%, white), color-mix(in oklab, ${c} 28%, #1b1916))`,
+      "--tint-line": `light-dark(${c}, color-mix(in oklab, ${c} 85%, #1b1916))`,
+    };
   return { "--tint": `var(--tint-${c})`, "--tint-line": `var(--tint-${c}-line)` };
 }

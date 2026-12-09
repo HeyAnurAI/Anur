@@ -1,11 +1,13 @@
 import type {
+  HexColor,
   MarkKey,
+  NamedColor,
   SectionColor,
   SectionMarks,
   SectionPriority,
   SectionStatus,
 } from "../map/marks.ts";
-import { linearIssueId } from "../map/marks.ts";
+import { isHexColor, linearIssueId } from "../map/marks.ts";
 import type { TextEdit } from "./bullets.ts";
 import { BULLET_LINE, isBullet, type SectionNode } from "./tree.ts";
 
@@ -43,18 +45,23 @@ const SIGN_STATUS: Record<string, SectionStatus> = {
 const SIGN_PRIORITY = Object.fromEntries(
   Object.entries(PRIORITY_SIGN).map(([k, v]) => [v, k as SectionPriority]),
 ) as Record<string, SectionPriority>;
-/** A box's color (36.3) as a colored square, so Obsidian and GitHub show it too. */
-export const COLOR_SIGN: Record<SectionColor, string> = {
+/** A box's named color (36.3) as a colored square, so Obsidian and GitHub show it too. */
+export const COLOR_SIGN: Record<NamedColor, string> = {
   red: "🟥",
   orange: "🟧",
   yellow: "🟨",
   green: "🟩",
   blue: "🟦",
   purple: "🟪",
+  brown: "🟫",
+  gray: "⬛",
 };
+/** A color of the person's own has no square: it is a comment, which GitHub and Obsidian's reading view hide. */
+const HEX_AT_END = /(^|\s)<!--\s*(#[0-9a-fA-F]{6})\s*-->$/u;
+const colorText = (c: SectionColor) => (isHexColor(c) ? `<!-- ${c} -->` : COLOR_SIGN[c]);
 const SIGN_COLOR = Object.fromEntries(
-  Object.entries(COLOR_SIGN).map(([k, v]) => [v, k as SectionColor]),
-) as Record<string, SectionColor>;
+  Object.entries(COLOR_SIGN).map(([k, v]) => [v, k as NamedColor]),
+) as Record<string, NamedColor>;
 const SIGNS = [
   ...Object.keys(SIGN_STATUS),
   ...Object.keys(SIGN_PRIORITY),
@@ -96,6 +103,12 @@ export function splitMarks(words: string): { words: string; end: number; marks: 
       rest = bare.slice(0, -sign.length).replace(/\s+$/, "");
       continue;
     }
+    const hex = HEX_AT_END.exec(rest);
+    if (hex?.[2] && !marks.color) {
+      marks.color = hex[2].toLowerCase() as HexColor;
+      rest = rest.slice(0, hex.index).replace(/\s+$/, "");
+      continue;
+    }
     const due = DUE_AT_END.exec(rest);
     if (due?.[2] && !marks.due) {
       marks.due = due[2];
@@ -132,7 +145,7 @@ export function marksText(marks: SectionMarks): string {
     marks.status ? STATUS_SIGN[marks.status] : undefined,
     marks.owner ? `@${marks.owner.trim().replace(/\s+/g, "_")}` : undefined,
     marks.priority ? PRIORITY_SIGN[marks.priority] : undefined,
-    marks.color ? COLOR_SIGN[marks.color] : undefined,
+    marks.color ? colorText(marks.color) : undefined,
     marks.linear ? `[${linearIssueId(marks.linear) ?? "Linear"}](${marks.linear})` : undefined,
     marks.due ? `${DUE_SIGN} ${marks.due}` : undefined,
   ]
