@@ -198,6 +198,16 @@ export const TrashIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Show: an eye (Tabler's eye, drawn on a 24 grid). */
+export const EyeIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <g transform="scale(0.6667)" strokeWidth="2.1">
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0-4 0" />
+      <path d="M21 12c-2.4 4-5.4 6-9 6s-6.6-2-9-6c2.4-4 5.4-6 9-6s6.6 2 9 6" />
+    </g>
+  </Svg>
+);
+
 /** Style: a painter's palette (Tabler's palette, drawn on a 24 grid). */
 export const StyleIcon = (p: IconProps) => (
   <Svg {...p}>

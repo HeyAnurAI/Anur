@@ -6,7 +6,7 @@ import { useFeatures } from "../features.ts";
 import { FEATURES } from "../../../shared/features.ts";
 import { connectLinear, disconnectLinear, useLinearState } from "./LinearOnMap.tsx";
 import { AgentMark } from "./AgentMark.tsx";
-import { CloseIcon } from "./Icons.tsx";
+import { CloseIcon, EyeIcon, TrashIcon } from "./Icons.tsx";
 import { Switch } from "./Switch.tsx";
 import { type ThemePref, applyTheme, loadTheme, saveTheme } from "./theme-pref.ts";
 import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font-pref.ts";
@@ -407,8 +407,14 @@ function StoragePane({ folder }: { folder: FolderState | null }) {
   const [n, setN] = useState(0);
   useEffect(() => {
     setS(null);
+  }, [folder?.path]);
+  // A refresh keeps what's shown until the new reading arrives, so the pane doesn't blink.
+  useEffect(() => {
     void anur.call("storage:read", {}).then(setS);
   }, [folder?.path, n]);
+  const drop = (paths: string[]) => {
+    setS((x) => x && { ...x, attachments: x.attachments.filter((a) => !paths.includes(a.path)) });
+  };
   if (folder?.mode !== "writable")
     return <Row title="Storage" detail="Open a folder Anur can write to." />;
   if (!s) return <p className="settings-row-detail">Reading .anur/…</p>;
@@ -471,29 +477,109 @@ function StoragePane({ folder }: { folder: FolderState | null }) {
             ? "None: every image and attached file is linked or used."
             : "Images and attached files no doc links and no chat uses. Each goes to the Trash only when you say."
         }
-      />
+      >
+        {s.attachments.length > 1 ? (
+          <button
+            type="button"
+            className="settings-button"
+            onClick={() => {
+              const all = s.attachments.map((a) => a.path);
+              drop(all);
+              void Promise.all(all.map((p) => anur.call("attachment:trash", { path: p }))).then(
+                () => {
+                  setN((x) => x + 1);
+                },
+              );
+            }}
+          >
+            Move all to Trash
+          </button>
+        ) : null}
+      </Row>
       {s.attachments.length > 0 ? (
         <ul className="settings-attachments">
           {s.attachments.map((a) => (
-            <li key={a.path}>
-              <span className="settings-attachment-path">{a.path}</span>
-              <span className="quiet">{sizeOf(a.bytes)}</span>
-              <button
-                type="button"
-                className="settings-button"
-                onClick={() => {
-                  void anur.call("attachment:trash", { path: a.path }).then(() => {
-                    setN((x) => x + 1);
-                  });
-                }}
-              >
-                Move to Trash
-              </button>
-            </li>
+            <Attachment
+              key={a.path}
+              path={a.path}
+              bytes={a.bytes}
+              onTrash={() => {
+                drop([a.path]);
+                void anur.call("attachment:trash", { path: a.path }).then(() => {
+                  setN((x) => x + 1);
+                });
+              }}
+            />
           ))}
         </ul>
       ) : null}
     </>
+  );
+}
+
+const IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+
+/** One unused attachment: an image shows below its row on the eye, so Settings stays open. */
+function Attachment({
+  path,
+  bytes,
+  onTrash,
+}: {
+  path: string;
+  bytes: number;
+  onTrash: () => void;
+}) {
+  const [shown, setShown] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const image = IMAGE.test(path);
+  const toggle = () => {
+    setOpen((o) => !o);
+    if (shown === null)
+      void anur.call("image:read", { target: path, from: path }).then((r) => {
+        setShown(r.kind === "image" ? r.dataUrl : "");
+      });
+  };
+  return (
+    <li>
+      <div className="settings-attachment-row">
+        {image ? (
+          <button type="button" className="settings-attachment-path" onClick={toggle}>
+            {path}
+          </button>
+        ) : (
+          <span className="settings-attachment-path">{path}</span>
+        )}
+        <span className="quiet">{sizeOf(bytes)}</span>
+        {image ? (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={open ? `Hide ${path}` : `Show ${path}`}
+            aria-pressed={open}
+            title={open ? "Hide" : "Show"}
+            onClick={toggle}
+          >
+            <EyeIcon />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={`Move ${path} to Trash`}
+          title="Move to Trash"
+          onClick={onTrash}
+        >
+          <TrashIcon />
+        </button>
+      </div>
+      {open && shown !== null ? (
+        shown ? (
+          <img className="settings-attachment-peek" src={shown} alt={path} draggable={false} />
+        ) : (
+          <p className="settings-row-detail">Anur couldn't read this image.</p>
+        )
+      ) : null}
+    </li>
   );
 }
 
