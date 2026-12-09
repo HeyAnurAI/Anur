@@ -246,6 +246,10 @@ button {
   --tint-blue-line: light-dark(#4dabf7, color-mix(in oklab, #4dabf7 85%, #1b1916));
   --tint-purple: light-dark(#e5dbff, color-mix(in oklab, #9775fa 28%, #1b1916));
   --tint-purple-line: light-dark(#9775fa, color-mix(in oklab, #9775fa 85%, #1b1916));
+  --tint-brown: light-dark(#f1e4d9, color-mix(in oklab, #b08968 28%, #1b1916));
+  --tint-brown-line: light-dark(#b08968, color-mix(in oklab, #b08968 85%, #1b1916));
+  --tint-gray: light-dark(#e9ecef, color-mix(in oklab, #868e96 28%, #1b1916));
+  --tint-gray-line: light-dark(#868e96, color-mix(in oklab, #868e96 85%, #1b1916));
 }
 
 /* The map's canvas (36.3), as Excalidraw's canvas backgrounds; paper is Anur's own.

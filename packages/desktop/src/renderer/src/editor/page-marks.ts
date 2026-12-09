@@ -1,15 +1,7 @@
 import { type EditorState, type Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import { dueLabel, headingParts, overdue, splitMarks, type SectionTree } from "@anur/core";
-import { tintStyle } from "../layout/box-tint.ts";
-import {
-  ICON_LOOK,
-  type Marks,
-  ownerOf,
-  PRIORITIES,
-  STATUS_SVG,
-  statusLabel,
-} from "../layout/marks.tsx";
+import { ICON_LOOK, type Marks, ownerOf, PRIORITIES } from "../layout/marks.tsx";
 import { knownPeople } from "../layout/people.ts";
 
 /**
@@ -66,14 +58,8 @@ class MarksWidget extends WidgetType {
       box.append(b);
       return b;
     };
-    const { owner, status, priority } = this.marks;
-    if (status) {
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", "0 0 16 16");
-      svg.setAttribute("class", "map-mark-status");
-      svg.innerHTML = STATUS_SVG[status];
-      button("status", `Status: ${statusLabel(status)}`).append(svg);
-    }
+    const { owner, priority } = this.marks;
+    // No status icon on the page (Harshit, 2026-12-08): a task's status is the map's to show.
     if (owner) {
       const p = ownerOf(owner, knownPeople());
       const { emoji, ring } = ICON_LOOK[p.icon];
@@ -92,15 +78,7 @@ class MarksWidget extends WidgetType {
       const label = PRIORITIES.find((x) => x.id === priority)?.label ?? priority;
       button("priority", `${label} priority`).append(flag);
     }
-    // Its color (36.3), a dot, as Style's Color shows it; set on the map.
-    if (this.marks.color) {
-      const dot = document.createElement("span");
-      dot.className = "style-swatch page-swatch";
-      for (const [k, v] of Object.entries(tintStyle(this.marks.color))) dot.style.setProperty(k, v);
-      dot.setAttribute("role", "img");
-      dot.setAttribute("aria-label", `Color ${this.marks.color}`);
-      box.append(dot);
-    }
+    // No color swatch either (2026-12-08): a box's color is the map's to show.
     // When it's due (35.4), after the others; set on the map, so here it only shows.
     if (this.marks.due) {
       const chip = document.createElement("span");
@@ -144,14 +122,23 @@ function decorate(state: EditorState, all: readonly PageMark[]): DecorationSet {
         Decoration.widget({ widget: new MarksWidget(m.line, m.marks), side: -1 }).range(m.nameAt),
       );
       // The marks' text, hidden while the cursor is elsewhere: the icons stand for it.
-      if (
-        m.text &&
-        m.text.from >= ln.from &&
-        m.text.from < m.text.to &&
-        m.text.to <= ln.to &&
-        !cursorLines.has(ln.number)
-      )
-        out.push(Decoration.replace({}).range(m.text.from, m.text.to));
+      if (m.text && m.text.from >= ln.from && m.text.from < m.text.to && m.text.to <= ln.to) {
+        if (!cursorLines.has(ln.number))
+          out.push(Decoration.replace({}).range(m.text.from, m.text.to));
+        else {
+          // A color of the person's own is a comment, not words to read: hidden with the cursor here too.
+          const hex = /\s*<!--\s*#[0-9a-fA-F]{6}\s*-->/.exec(
+            state.sliceDoc(m.text.from, m.text.to),
+          );
+          if (hex)
+            out.push(
+              Decoration.replace({}).range(
+                m.text.from + hex.index,
+                m.text.from + hex.index + hex[0].length,
+              ),
+            );
+        }
+      }
       if (m.marks.status === "done" || m.marks.status === "cancelled")
         out.push(Decoration.line({ class: `cm-lp-is-${m.marks.status}` }).range(ln.from));
     }

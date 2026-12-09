@@ -1,5 +1,5 @@
-import { SECTION_COLORS, type PersonIcon } from "@anur/core";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { isHexColor, SECTION_COLORS, type HexColor, type PersonIcon } from "@anur/core";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { tintStyle } from "../layout/box-tint.ts";
 import { MARK_KEYS } from "../layout/map-keys.ts";
 import { keyLabel } from "../keys.ts";
@@ -16,20 +16,23 @@ import {
 } from "../layout/marks.tsx";
 import { AddPerson, EditPerson, personMenu } from "./OwnerPicker.tsx";
 import {
+  canvasColor,
   MAP_CANVASES,
+  MAP_PATTERNS,
   saveMapBackground,
   saveMapCanvas,
   useMapBackground,
   useMapCanvas,
-  type MapCanvas,
 } from "./map-background-pref.ts";
 import { saveMapStyle, useMapStyle } from "./map-style-pref.ts";
 import { saveMapShape, useMapShape } from "./map-shape-pref.ts";
 
 type Patch = { [K in keyof Marks]?: Marks[K] | null };
 
+const PATTERN_NAME = { dots: "Dots", grid: "Grid", lines: "Lines" } as const;
+
 /** Each canvas as its swatch shows it, light and dark: Excalidraw's own colors. */
-const CANVAS_LOOK: Record<MapCanvas, { name: string; color: string }> = {
+const CANVAS_LOOK: Record<(typeof MAP_CANVASES)[number], { name: string; color: string }> = {
   paper: { name: "Paper", color: "light-dark(#faf9f6, #1b1916)" },
   white: { name: "White", color: "light-dark(#ffffff, #121212)" },
   gray: { name: "Gray", color: "light-dark(#f8f9fa, #161718)" },
@@ -51,7 +54,7 @@ function MapBackgroundRow() {
   return (
     <>
       <h3>Canvas</h3>
-      <div className="style-row swatches" role="group" aria-label="Canvas">
+      <div className="style-row swatches wraps" role="group" aria-label="Canvas">
         {MAP_CANVASES.map((c) => (
           <button
             key={c}
@@ -71,19 +74,36 @@ function MapBackgroundRow() {
             />
           </button>
         ))}
-        <span className="style-divider" aria-hidden="true" />
-        <button
-          type="button"
-          className="style-choice"
-          aria-pressed={bg === "dots"}
-          aria-label="Dots"
-          data-tip="Dots"
-          onClick={() => {
-            saveMapBackground(window.localStorage, bg === "dots" ? "none" : "dots");
+        <CustomColor
+          value={isHexColor(canvas) ? canvas : null}
+          on={isHexColor(canvas)}
+          recentKey="anur.map.recent-canvases"
+          swatch={(c) => ({ "--fill": canvasColor(c) }) as CSSProperties}
+          onTry={(c) => {
+            if (c) saveMapCanvas(window.localStorage, c);
           }}
-        >
-          <span className="style-swatch dots" />
-        </button>
+          onPick={(c) => {
+            saveMapCanvas(window.localStorage, c);
+          }}
+        />
+      </div>
+      {/* The patterns, a row of their own under the colors. */}
+      <div className="style-row swatches wraps" role="group" aria-label="Pattern">
+        {MAP_PATTERNS.map((p) => (
+          <button
+            key={p}
+            type="button"
+            className="style-choice"
+            aria-pressed={bg === p}
+            aria-label={PATTERN_NAME[p]}
+            data-tip={PATTERN_NAME[p]}
+            onClick={() => {
+              saveMapBackground(window.localStorage, bg === p ? "none" : p);
+            }}
+          >
+            <span className={`style-swatch ${p}`} />
+          </button>
+        ))}
       </div>
       <h3>Drawn</h3>
       <div className="style-row" role="group" aria-label="Drawn">
@@ -131,6 +151,7 @@ export function StylePanel({
   marks,
   people,
   onSet,
+  onTryColor,
   onAdd,
   onEdit,
 }: {
@@ -140,6 +161,8 @@ export function StylePanel({
   marks: readonly Marks[];
   people: readonly Person[];
   onSet: (patch: Patch) => void;
+  /** A color being tried in the picker (null: no longer): shown on the boxes, not yet written. */
+  onTryColor: (color: HexColor | null) => void;
   onAdd: (name: string, icon: PersonIcon) => void;
   /** A new name and icon for the person keyed `key`. */
   onEdit: (key: string, name: string, icon: PersonIcon) => void;
@@ -275,7 +298,7 @@ export function StylePanel({
       </div>
       <h3>Color</h3>
       {/* White, the box's own, first; a color's fill as the box will show it. */}
-      <div className="style-row swatches" role="group" aria-label="Color">
+      <div className="style-row swatches wraps" role="group" aria-label="Color">
         <button
           type="button"
           className="style-choice"
@@ -296,6 +319,16 @@ export function StylePanel({
             <span className="style-swatch" style={tintStyle(c) as CSSProperties} />,
           ),
         )}
+        <CustomColor
+          value={marks.map((m) => m.color).find(isHexColor) ?? null}
+          on={marks.length > 0 && marks.every((m) => !!m.color && isHexColor(m.color))}
+          recentKey={RECENT_KEY}
+          swatch={(c) => tintStyle(c) as CSSProperties}
+          onTry={onTryColor}
+          onPick={(color) => {
+            onSet({ color });
+          }}
+        />
       </div>
       {/* Only tasks take a date: shown when every picked box has a status (decided 2026-12-06). */}
       {marks.every((m) => m.status) ? (
@@ -332,5 +365,116 @@ export function StylePanel({
       ) : null}
       <MapBackgroundRow />
     </div>
+  );
+}
+
+const RECENT_KEY = "anur.map.recent-colors";
+/** The last colors of the person's own, newest first: three, as drawing tools keep. */
+function recentColors(key: string): HexColor[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return Array.isArray(v) ? v.filter(isHexColor).slice(0, 3) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * A color of the person's own: its swatch opens the system's picker. The color
+ * shows as it is picked there, at every move (`onTry`), and is set once, when the
+ * picker closes (`onPick`), so one ⌘Z takes it back. It then joins the last
+ * three, kept as swatches of their own.
+ */
+function CustomColor({
+  value,
+  on,
+  onTry,
+  onPick,
+  recentKey,
+  swatch,
+}: {
+  value: HexColor | null;
+  on: boolean;
+  onTry: (c: HexColor | null) => void;
+  onPick: (c: HexColor) => void;
+  /** Where its last three are kept: boxes and the canvas each have their own. */
+  recentKey: string;
+  /** A color as its swatch shows it. */
+  swatch: (c: HexColor) => CSSProperties;
+}) {
+  const [recent, setRecent] = useState(() => recentColors(recentKey));
+  const input = useRef<HTMLInputElement>(null);
+  const act = useRef({ onTry, onPick });
+  act.current = { onTry, onPick };
+  const keep = useRef((c: HexColor) => {
+    setRecent((was) => {
+      const next = [c, ...was.filter((r) => r !== c)].slice(0, 3);
+      try {
+        localStorage.setItem(recentKey, JSON.stringify(next));
+      } catch {
+        // A full or closed store: the color is still set.
+      }
+      return next;
+    });
+  });
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    // Whether a color was tried and not yet set.
+    let trying = false;
+    const moved = () => {
+      const v = el.value.toLowerCase();
+      if (!isHexColor(v)) return;
+      trying = true;
+      act.current.onTry(v);
+    };
+    // The picker closed, or the keys went elsewhere: what was tried is set, once.
+    const closed = () => {
+      if (!trying) return;
+      trying = false;
+      const v = el.value.toLowerCase();
+      if (!isHexColor(v)) {
+        act.current.onTry(null);
+        return;
+      }
+      act.current.onPick(v);
+      keep.current(v);
+    };
+    el.addEventListener("input", moved);
+    el.addEventListener("change", closed);
+    el.addEventListener("blur", closed);
+    return () => {
+      el.removeEventListener("input", moved);
+      el.removeEventListener("change", closed);
+      el.removeEventListener("blur", closed);
+    };
+  }, []);
+  return (
+    <>
+      {recent.map((c) => (
+        <button
+          key={c}
+          type="button"
+          className="style-choice"
+          aria-pressed={on && value === c}
+          aria-label={`Recent color ${c}`}
+          data-tip={c}
+          onClick={() => {
+            onPick(c);
+          }}
+        >
+          <span className="style-swatch" style={swatch(c)} />
+        </button>
+      ))}
+      <label className="style-choice style-custom" data-tip="Custom color">
+        <span className="style-swatch any" />
+        <input
+          ref={input}
+          type="color"
+          aria-label="Custom color"
+          defaultValue={value ?? "#4dabf7"}
+        />
+      </label>
+    </>
   );
 }

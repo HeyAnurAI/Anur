@@ -80,6 +80,25 @@ describe("marks at the end of a heading", () => {
     expect(text).toBe("# Plan\n\n## Launch email @sam ⏫\n");
   });
 
+  it("reads and writes a color of the person's own as a comment, and two more squares", () => {
+    expect(splitMarks("Channels 🟫").marks).toEqual({ color: "brown" });
+    expect(splitMarks("Channels ⬛").marks).toEqual({ color: "gray" });
+    expect(splitMarks("Channels <!-- #FF8800 -->")).toEqual({
+      words: "Channels",
+      end: 8,
+      marks: { color: "#ff8800" },
+    });
+    // Not a color: the words keep it.
+    expect(splitMarks("Channels <!-- todo -->").marks).toEqual({});
+    let text = "# Plan\n\n## Launch email ◌ 🟪 📅 2027-04-14\n";
+    text = apply(text, marksEdit(text, sec(text, 1), { color: "#12ab9f" }));
+    expect(text).toBe("# Plan\n\n## Launch email ◌ <!-- #12ab9f --> 📅 2027-04-14\n");
+    // The heading is still named by its words alone.
+    expect(sec(text, 1).path.at(-1)).toBe("Launch email");
+    text = apply(text, marksEdit(text, sec(text, 1), { color: "brown" }));
+    expect(text).toBe("# Plan\n\n## Launch email ◌ 🟫 📅 2027-04-14\n");
+  });
+
   it("reads and writes a color as a colored square, before the due date (36.3)", () => {
     expect(splitMarks("Channels 🟦").marks).toEqual({ color: "blue" });
     expect(splitMarks("Launch email ◌ 🟩 📅 2027-04-14").marks).toEqual({

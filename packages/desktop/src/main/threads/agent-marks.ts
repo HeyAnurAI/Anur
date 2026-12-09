@@ -1,6 +1,7 @@
 import {
   DueDate,
   SECTION_COLORS,
+  isHexColor,
   SECTION_PRIORITIES,
   SECTION_STATUSES,
   type SectionColor,
@@ -68,9 +69,14 @@ export function marksFrom(args: Record<string, unknown>): AgentMark[] | { error:
     if (r.due !== undefined && due === undefined)
       return { error: `A due date is written YYYY-MM-DD, such as 2027-04-14, or none.` };
     const color =
-      r.color === null || r.color === "none" ? null : SECTION_COLORS.find((x) => x === r.color);
+      r.color === null || r.color === "none"
+        ? null
+        : (SECTION_COLORS.find((x) => x === r.color) ??
+          (typeof r.color === "string" && isHexColor(r.color.toLowerCase())
+            ? (r.color.toLowerCase() as SectionColor)
+            : undefined));
     if (r.color !== undefined && color === undefined)
-      return { error: `Color is one of none, ${SECTION_COLORS.join(", ")}.` };
+      return { error: `Color is one of none, ${SECTION_COLORS.join(", ")}, or #rrggbb.` };
     if (
       status === undefined &&
       r.owner === undefined &&

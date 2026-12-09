@@ -27,8 +27,24 @@ export const SectionPriority = z.enum(SECTION_PRIORITIES);
 export type SectionPriority = z.infer<typeof SectionPriority>;
 
 /** A box's color (36.3): its fill on the map, and the boxes under it that have none of their own. */
-export const SECTION_COLORS = ["red", "orange", "yellow", "green", "blue", "purple"] as const;
-export const SectionColor = z.enum(SECTION_COLORS);
+export const SECTION_COLORS = [
+  "red",
+  "orange",
+  "yellow",
+  "green",
+  "blue",
+  "purple",
+  "brown",
+  "gray",
+] as const;
+export const NamedColor = z.enum(SECTION_COLORS);
+export type NamedColor = z.infer<typeof NamedColor>;
+/** A color of the person's own picking, as `#rrggbb` in lower case. */
+export type HexColor = `#${string}`;
+const HEX = /^#[0-9a-f]{6}$/;
+export const isHexColor = (v: unknown): v is HexColor => typeof v === "string" && HEX.test(v);
+/** One of the named colors, or the person's own. */
+export const SectionColor = z.union([NamedColor, z.custom<HexColor>(isHexColor)]);
 export type SectionColor = z.infer<typeof SectionColor>;
 
 /** A due date (35.4), as the Obsidian Tasks plugin writes one: `2027-04-14`. */

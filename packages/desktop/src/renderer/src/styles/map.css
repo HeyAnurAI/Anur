@@ -57,7 +57,24 @@
   user-select: none;
 }
 
-/* Settings → Appearance → Map background: None leaves plain paper behind both maps. */
+/* Style → Canvas: a grid or ruled lines instead of the dots, moving and growing with the map as they do. */
+:root[data-map-background="grid"] .map {
+  --canvas-line: color-mix(in srgb, var(--canvas-dot) 40%, transparent);
+  background-image:
+    linear-gradient(to right, var(--canvas-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--canvas-line) 1px, transparent 1px);
+}
+
+:root[data-map-background="lines"] .map {
+  --dot-gap: calc(24px * var(--map-zoom, 1));
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--canvas-dot) 40%, transparent) 1px,
+    transparent 1px
+  );
+}
+
+/* None leaves plain paper behind both maps. */
 :root[data-map-background="none"] .map {
   background-image: none;
 }

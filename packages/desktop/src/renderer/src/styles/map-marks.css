@@ -628,6 +628,22 @@
   background-size: 6px 6px;
 }
 
+.style-swatch.grid {
+  --fill: var(--sheet);
+  background-image:
+    linear-gradient(to right, var(--slate) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--slate) 1px, transparent 1px);
+  background-size: 7px 7px;
+  background-position: 3px 3px;
+}
+
+.style-swatch.lines {
+  --fill: var(--sheet);
+  background-image: linear-gradient(to bottom, var(--slate) 1px, transparent 1px);
+  background-size: 100% 7px;
+  background-position: 0 4px;
+}
+
 /* A canvas swatch shows its own color, whatever canvas is picked now. */
 .style-swatch[data-canvas] {
   --fill: var(--swatch);
@@ -643,6 +659,36 @@
   box-shadow:
     0 0 0 2px var(--sheet),
     0 0 0 3.5px var(--accent);
+}
+
+/* Color has ten: full size, on a second line where the panel is narrow. */
+.style-row.swatches.wraps {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.style-row.swatches.wraps + .style-row.swatches.wraps {
+  margin-top: 10px;
+}
+
+.style-row.swatches.wraps .style-choice {
+  flex: 0 0 30px;
+}
+
+/* A color of the person's own: the system's picker sits unseen over its swatch. */
+.style-custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.style-swatch.any {
+  background: conic-gradient(#ff8787, #fcc419, #69db7c, #4dabf7, #9775fa, #ff8787);
 }
 
 /* A Style choice's name on hover, drawn here: the Mac app shows no native tooltip. */
@@ -674,14 +720,6 @@
   to {
     opacity: 1;
   }
-}
-
-.page-swatch {
-  display: inline-block;
-  width: 11px;
-  height: 11px;
-  border-radius: 3px;
-  vertical-align: middle;
 }
 
 /* Linear on the map: the issue's number after a linked box's name, and its card. */

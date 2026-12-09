@@ -49,7 +49,7 @@ import type {
   PreviewView,
   ThreadView,
 } from "../../../shared/ipc-contract.ts";
-import { linearIssueId, type SectionStatus } from "@anur/core";
+import { linearIssueId, type HexColor, type SectionStatus } from "@anur/core";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { onCanvas } from "../layout/map-canvas.ts";
@@ -1351,7 +1351,24 @@ export function MapView({
   const boxes = tweened;
   const byId = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes]);
   // Each section box's color, its own or its branch's (36.3).
-  const tints = useMemo(() => tintsOf(laid, pills), [laid, pills]);
+  // A color being tried in Style's picker: drawn on its boxes at once, written only when the picker closes.
+  const [colorTry, setColorTry] = useState<{ ids: readonly string[]; color: HexColor } | null>(
+    null,
+  );
+  const tints = useMemo(
+    () =>
+      tintsOf(
+        colorTry
+          ? laid.map((b) =>
+              colorTry.ids.includes(b.id)
+                ? { ...b, marks: { ...b.marks, color: colorTry.color } }
+                : b,
+            )
+          : laid,
+        pills,
+      ),
+    [laid, pills, colorTry],
+  );
   useEffect(() => {
     if (loaded && boxes.length > 0) startupMark("map drawn");
   }, [loaded, boxes.length]);
@@ -5792,10 +5809,18 @@ export function MapView({
               marks={styled.map((b) => marks[b.id] ?? {})}
               people={people}
               onSet={(patch) => {
+                setColorTry(null);
+                // From the color picker, the keys are on its field: back to the map, so ⌘Z takes the color back.
+                const at = document.activeElement;
+                if (at instanceof HTMLInputElement && at.type === "color")
+                  host.current?.focus({ preventScroll: true });
                 setMarksOn(
                   styled.map((b) => b.id),
                   patch,
                 );
+              }}
+              onTryColor={(color) => {
+                setColorTry(color ? { ids: styled.map((x) => x.id), color } : null);
               }}
               onAdd={(name, icon) => {
                 const known = people.find(
