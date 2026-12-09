@@ -5,7 +5,6 @@ import {
   marksEdit,
   type MarksPatch,
   type SectionMarks,
-  type SectionStatus,
   type SectionTree,
 } from "@anur/core";
 import { writeFileAtomic } from "../../vault/anur-folder.ts";
@@ -71,15 +70,17 @@ export async function writeHeadingMarks(
   return { text, before: doc.text, done };
 }
 
+/** What a tracker's issue sets on the headings linked to it: any of status, owner, priority, due. */
+export type IssueMarks = Pick<MarksPatch, "status" | "owner" | "priority" | "due">;
+
 /**
- * `text` with the status of every heading linked to one of these issues set
- * to the issue's own, by issue address: a tracker's status written into the
- * heading's mark, so every reader of the file sees it.
+ * `text` with the marks of every heading linked to one of these issues set
+ * to what its issue holds, by issue address, so every reader of the file sees it.
  */
-export function withIssueStatuses(
+export function withIssueMarks(
   text: string,
   fileName: string,
-  statuses: ReadonlyMap<string, SectionStatus>,
+  patches: ReadonlyMap<string, IssueMarks>,
 ): string {
   // One heading at a time, each on the text the last one left: a heading's offsets move.
   for (let from = 1; ;) {
@@ -87,11 +88,11 @@ export function withIssueStatuses(
     let edited = false;
     for (let i = from; i < sections.length && !edited; i++) {
       const s = sections[i];
-      const status = s?.marks?.issue ? statuses.get(s.marks.issue) : undefined;
-      const edit = s && status ? marksEdit(text, s, { status }) : null;
+      const patch = s?.marks?.issue ? patches.get(s.marks.issue) : undefined;
+      const edit = s && patch ? marksEdit(text, s, patch) : null;
+      from = i + 1;
       if (!edit) continue;
       text = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
-      from = i + 1;
       edited = true;
     }
     if (!edited) return text;
@@ -99,14 +100,14 @@ export function withIssueStatuses(
 }
 
 /**
- * Writes linked headings' statuses into a doc on disk (`withIssueStatuses`).
+ * Writes linked headings' marks into a doc on disk (`withIssueMarks`).
  * Returns the text written and the text it had, or nulls when the file
  * couldn't be read or nothing changed.
  */
-export async function writeIssueStatuses(
+export async function writeIssueMarks(
   folder: string,
   rel: string,
-  statuses: ReadonlyMap<string, SectionStatus>,
+  patches: ReadonlyMap<string, IssueMarks>,
 ): Promise<{ text: string | null; before: string | null }> {
   const file = path.join(folder, rel);
   let bytes: Uint8Array;
@@ -117,7 +118,7 @@ export async function writeIssueStatuses(
   }
   const doc = decodeDoc(bytes);
   if (doc.mode !== "editable") return { text: null, before: null };
-  const text = withIssueStatuses(doc.text, path.basename(rel), statuses);
+  const text = withIssueMarks(doc.text, path.basename(rel), patches);
   if (text === doc.text) return { text: null, before: doc.text };
   await writeFileAtomic(file, encodeDoc(text, doc));
   return { text, before: doc.text };

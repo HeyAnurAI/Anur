@@ -76,6 +76,7 @@ import {
 import { OwnerPicker } from "./OwnerPicker.tsx";
 import {
   IssueCard,
+  IssuePicker,
   IssueTag,
   connectTracker,
   rememberPlace,
@@ -448,8 +449,10 @@ export function MapView({
   }, [marks, issues.links]);
   /** A mark's picker, open beside a box: status or owner. */
   const [markPick, setMarkPick] = useState<{
-    kind: "status" | "owner" | "priority" | "due";
+    kind: "status" | "owner" | "priority" | "due" | "issue";
     id: string;
+    /** For "issue": the tracker whose issues are searched. */
+    plugin?: string;
   } | null>(null);
   // Folds of made choices opened, and branches folded: this person's view (map-view-state.ts).
   const [unfolded, setUnfolded] = useMapViewSet("unfolded", docPath);
@@ -2947,6 +2950,8 @@ export function MapView({
             label: `${p.name} (${p.key})`,
           })),
         });
+      if (t.connected && t.search)
+        items.push({ id: `tracker-link:${t.plugin}`, label: `Link ${t.name} issue…` });
     });
     return items.length ? [...items, { separator: true }] : [];
   };
@@ -2988,7 +2993,8 @@ export function MapView({
     else if (picked.startsWith("tracker-create:")) {
       const [plugin = "", place = ""] = picked.slice(15).split(":");
       issueCreate(index, id, plugin, place);
-    }
+    } else if (picked.startsWith("tracker-link:"))
+      setMarkPick({ kind: "issue", id, plugin: picked.slice(13) });
   };
   /**
    * ⌘L: the first connected tracker, and the place used last or its only one;
@@ -5610,7 +5616,7 @@ export function MapView({
                             url={url}
                             tracker={tracker}
                             open={issueOpen === b.id}
-                            offline={!tracker.connected}
+                            offline={tracker.ready && !tracker.connected}
                             gone={!!link?.read && !link.issue}
                             onOpen={() => {
                               setMarkPick(null);
@@ -5703,7 +5709,25 @@ export function MapView({
                           e.stopPropagation();
                         }}
                       >
-                        {markPick.kind === "status" ? (
+                        {markPick.kind === "issue" ? (
+                          <IssuePicker
+                            plugin={markPick.plugin ?? ""}
+                            tracker={
+                              issues.trackers.find((t) => t.plugin === markPick.plugin)?.name ??
+                              "Tracker"
+                            }
+                            onClose={() => {
+                              setMarkPick(null);
+                              host.current?.focus();
+                            }}
+                            onPick={(url) => {
+                              setMark(b.id, { issue: url });
+                              setMarkPick(null);
+                              setIssueOpen(b.id);
+                              host.current?.focus();
+                            }}
+                          />
+                        ) : markPick.kind === "status" ? (
                           <>
                             {STATUSES.map((st, i) => [
                               // A line between progress and Blocked or Cancelled.

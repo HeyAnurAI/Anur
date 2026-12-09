@@ -7,7 +7,11 @@
  * server on 127.0.0.1.
  */
 import { createHash, randomBytes } from "node:crypto";
-import type { TrackerIssue, TrackerStatus } from "../../../packages/core/src/index.ts";
+import type {
+  TrackerIssue,
+  TrackerPriority,
+  TrackerStatus,
+} from "../../../packages/core/src/index.ts";
 
 export const AUTHORIZE_URL = "https://linear.app/oauth/authorize";
 export const TOKEN_URL = "https://api.linear.app/oauth/token";
@@ -101,7 +105,8 @@ export function stateFor(status: TrackerStatus, states: readonly TeamState[]): s
   return hit?.id ?? null;
 }
 
-export const ISSUE_FIELDS = "identifier url title updatedAt state { name type } assignee { name }";
+export const ISSUE_FIELDS =
+  "identifier url title updatedAt priority dueDate state { name type } assignee { name displayName email }";
 
 /** An issue as Linear answers it, for `ISSUE_FIELDS`. */
 export type RawIssue = {
@@ -110,8 +115,26 @@ export type RawIssue = {
   title: string;
   updatedAt: string;
   state: { name: string; type: string };
-  assignee: { name: string } | null;
+  assignee: { name: string; displayName?: string; email?: string | null } | null;
+  /** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
+  priority?: number;
+  dueDate?: string | null;
 };
+
+const PRIORITY_OF: Record<number, TrackerPriority | null> = {
+  0: null,
+  1: "urgent",
+  2: "high",
+  3: "medium",
+  4: "low",
+};
+/** Linear's number for a priority; 0 clears it. */
+export const priorityNumber = (p: TrackerPriority | null): number =>
+  p === "urgent" ? 1 : p === "high" ? 2 : p === "medium" ? 3 : p === "low" ? 4 : 0;
+
+/** Linear's name for someone is their email until they set one: then their display name. */
+export const personName = (u: { name: string; displayName?: string }): string =>
+  (u.name.includes("@") && u.displayName ? u.displayName : u.name).trim();
 
 /** Linear's issue as the map shows it: its card and the status its heading follows. */
 export function issueFrom(x: RawIssue): TrackerIssue {
@@ -121,8 +144,11 @@ export function issueFrom(x: RawIssue): TrackerIssue {
     title: x.title,
     state: x.state.name,
     status: statusFromState(x.state),
-    assignee: x.assignee?.name ?? null,
+    assignee: x.assignee ? personName(x.assignee) : null,
     updatedAt: x.updatedAt,
+    owner: x.assignee ? { name: personName(x.assignee), email: x.assignee.email ?? null } : null,
+    priority: PRIORITY_OF[x.priority ?? 0] ?? null,
+    due: x.dueDate ?? null,
   };
 }
 

@@ -9,6 +9,9 @@
 /** The five statuses a heading has, which every tracker's states are read as. */
 export type TrackerStatus = "pending" | "in_progress" | "done" | "blocked" | "cancelled";
 
+/** How urgent an issue is, as trackers rank it; a heading's One thing is Urgent. */
+export type TrackerPriority = "urgent" | "high" | "medium" | "low";
+
 /** Where a new issue goes: a Linear team, a Jira project. */
 export type TrackerPlace = { id: string; key: string; name: string };
 
@@ -27,12 +30,28 @@ export type TrackerIssue = {
   /** Its state in the tracker's own words: "In Review". */
   state: string;
   status: TrackerStatus;
+  /** Who it's assigned to, by the name the card shows. */
   assignee: string | null;
   updatedAt: string;
+  /** Who it's assigned to, to match with the space's people; absent from a plugin that doesn't say. */
+  owner?: TrackerPerson | null;
+  priority?: TrackerPriority | null;
+  /** When it's due, `YYYY-MM-DD`. */
+  due?: string | null;
 };
 
 /** Someone in a place (a Linear team's member), brought into the space so tasks can be theirs. */
 export type TrackerPerson = { name: string; email: string | null };
+
+/** What changes on an issue: each field given is set, null clears it. */
+export type TrackerPatch = {
+  status?: TrackerStatus;
+  title?: string;
+  /** Matched to the tracker's people by email, then by name; null unassigns. */
+  owner?: TrackerPerson | null;
+  priority?: TrackerPriority | null;
+  due?: string | null;
+};
 
 /**
  * What a tracker plugin's `activate` returns as `tracker`. A call that fails
@@ -56,6 +75,10 @@ export type TaskTracker = {
    * webhook relay), so Anur reads it then, not only on its timer. Returns the stop.
    */
   watch?(changed: () => void): () => void;
+  /** Optional: changes several fields at once; a plugin without it gets status only. */
+  update?(id: string, patch: TrackerPatch): Promise<void>;
+  /** Optional: issues in a place whose number or title matches, to link one that exists. */
+  search?(query: string, place: string | null): Promise<TrackerIssue[]>;
   /** Optional: the active people in a place, so a space linked to it knows its team. */
   members?(place: string): Promise<TrackerPerson[]>;
 };

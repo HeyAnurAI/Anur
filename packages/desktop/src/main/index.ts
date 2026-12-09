@@ -1,7 +1,7 @@
 // Before anything uses Node's worker threads.
 import { voiceMessage } from "../shared/voice-ask.ts";
 import { voiceNamed } from "../shared/voices.ts";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { moonshine } from "./voice/hear-moonshine.ts";
 import { whisperSmall } from "./voice/hear-whisper.ts";
 import { silero } from "./voice/speech.ts";
@@ -114,7 +114,7 @@ import { IMAGE_TYPES, MAX_IMAGE_BYTES, readImage, saveImage, savePasted } from "
 import { PAGE_POLICY, PAGE_SCHEME, WebPages, isWebPage } from "./folder/web-page.ts";
 import { MapInk } from "./folder/map-ink.ts";
 import { MapMarks } from "./folder/map-marks.ts";
-import { marksById, writeHeadingMarks, writeIssueStatuses } from "./folder/heading-marks.ts";
+import { marksById, writeHeadingMarks, writeIssueMarks } from "./folder/heading-marks.ts";
 import { MapLayouts } from "./folder/map-layout.ts";
 import { writeFileAtomic } from "../vault/anur-folder.ts";
 import { createDoc, searchFolder } from "./folder/search.ts";
@@ -324,6 +324,13 @@ const newly = (thread: string, what: "seen" | "runs", now = ""): string | undefi
 };
 /** The folders' task trackers, such as Linear, and the headings kept in step with them. */
 let trackers: Trackers;
+/** Where a folder's last agreed issue fields live, on this Mac: never in the folder. */
+const trackerAgreedFile = (folder: string) =>
+  path.join(
+    app.getPath("userData"),
+    "tracker-sync",
+    `${createHash("sha256").update(folder).digest("hex").slice(0, 32)}.json`,
+  );
 /** How often a folder's linked issues are read again while it's open. */
 const TRACKER_EVERY_MS = 5 * 60_000;
 /** Each folder's plugins' last status, for a window that asks after they reported. */
@@ -1522,6 +1529,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
       void versionsFor(folder)?.saved(request.path, request.text);
       // Anur's own save: never flagged as a change made during a thread's turn.
       threadsFor(folder)?.ownWrite(request.path, request.text);
+      // A linked heading's marks or name may have changed: its issue hears in seconds.
+      if (request.text.includes("](https://")) trackers.soon(folder.path);
     }
     return saved;
   },
@@ -2534,6 +2543,15 @@ const handlers: { [C in Channel]: Handler<C> } = {
       return { ok: true, error: null };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  },
+  "tracker:search": async ({ plugin, query }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder) return { issues: [], error: "Open a folder first." };
+    try {
+      return { issues: await trackers.search(folder.path, plugin, query), error: null };
+    } catch (e) {
+      return { issues: [], error: e instanceof Error ? e.message : String(e) };
     }
   },
   "tracker:set-home": async ({ plugin, place }, { webContentsId }) => {
@@ -4175,7 +4193,7 @@ void app.whenReady().then(async () => {
       mapInOrder(`${f}\u0000${rel}`, async () => {
         const at = folderAt(f);
         if (at?.mode !== "writable" || !at.docs.includes(rel)) return false;
-        const r = await writeIssueStatuses(f, rel, statuses);
+        const r = await writeIssueMarks(f, rel, statuses);
         if (r.text === null) return false;
         // A page that has the doc open takes it as a change made outside it.
         void versionsFor(at)?.saved(rel, r.text);
@@ -4197,6 +4215,35 @@ void app.whenReady().then(async () => {
       await plugins.setValue(f, plugin, "home", home.id);
       await plugins.setValue(f, plugin, "homeName", home.name);
       await plugins.setValue(f, plugin, "homeBy", home.by);
+    },
+    ownerKey: async (f, person) => {
+      const name = person.name.trim().toLowerCase();
+      const hit = (await peopleIn(f)).find(
+        (p) => p.name.toLowerCase() === name || p.key.toLowerCase() === name,
+      );
+      if (hit) return hit.key;
+      // Someone not in the space yet comes in, as the team's people do.
+      if (!device || folderAt(f)?.mode !== "writable" || !ownerWritable(person.name)) return null;
+      await setPerson(f, device, person.name.trim(), null);
+      return person.name.trim();
+    },
+    ownerPerson: async (f, key) => {
+      const hit = (await peopleIn(f)).find((p) => p.key === key);
+      return { name: hit?.name ?? key, email: null };
+    },
+    loadAgreed: async (f) => {
+      const file = trackerAgreedFile(f);
+      return JSON.parse(await readFile(file, "utf8")) as Record<string, never>;
+    },
+    saveAgreed: async (f, agreed) => {
+      const file = trackerAgreedFile(f);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, JSON.stringify(agreed));
+    },
+    told: (f, text) => {
+      for (const [id, win] of windows)
+        if (folders.current(id)?.path === f)
+          send(win, "plugin:notify", { plugin: "", text, tone: "info" });
     },
     addPeople: async (f, names) => {
       if (!device || folderAt(f)?.mode !== "writable") return;

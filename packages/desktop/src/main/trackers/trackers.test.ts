@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { FeedPlugin, TaskTracker, TrackerIssue, TrackerStatus } from "@anur/core";
-import { writeIssueStatuses } from "../folder/heading-marks.ts";
+import { writeIssueMarks } from "../folder/heading-marks.ts";
 import { Trackers, linkedHeadings, type Home } from "./trackers.ts";
 
 const url = (id: string) => `https://linear.app/w/issue/${id}/x`;
@@ -59,7 +59,11 @@ function tracker(has: Record<string, TrackerStatus>) {
   };
 }
 
-function folderWith(docs: Record<string, string>, t: TaskTracker | null) {
+function folderWith(
+  docs: Record<string, string>,
+  t: TaskTracker | null,
+  told?: (text: string) => void,
+) {
   const folder = mkdtempSync(path.join(tmpdir(), "anur-trackers-"));
   for (const [rel, text] of Object.entries(docs)) writeFileSync(path.join(folder, rel), text);
   let clock = 1_000_000;
@@ -74,7 +78,7 @@ function folderWith(docs: Record<string, string>, t: TaskTracker | null) {
   const trackers = new Trackers({
     running: () => (t ? [{ plugin, tracker: t }] : []),
     docs: () => Object.keys(docs),
-    write: async (f, rel, statuses) => (await writeIssueStatuses(f, rel, statuses)).text !== null,
+    write: async (f, rel, marks) => (await writeIssueMarks(f, rel, marks)).text !== null,
     changed: () => {
       changed++;
     },
@@ -84,6 +88,9 @@ function folderWith(docs: Record<string, string>, t: TaskTracker | null) {
       home = h;
       return Promise.resolve();
     },
+    ownerKey: (_f, p) => Promise.resolve(p.name),
+    ownerPerson: (_f, key) => Promise.resolve({ name: key, email: null }),
+    told: (_f, text) => told?.(text),
     addPeople: (_f, names) => {
       people.push(...names);
       return Promise.resolve();
@@ -101,11 +108,18 @@ function folderWith(docs: Record<string, string>, t: TaskTracker | null) {
 }
 
 describe("a doc's headings linked to issues", () => {
-  it("finds each with the status its mark says", () => {
-    const text = `# Plan\n\n## Logos ✅ [PIC-1](${url("PIC-1")})\n\n## Copy [PIC-2](${url("PIC-2")})\n\n## Loose\n`;
+  it("finds each with what its marks say and its name", () => {
+    const text = `# Plan\n\n## Logos ✅ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n\n## Copy [PIC-2](${url("PIC-2")})\n\n## Loose\n`;
     expect(linkedHeadings(text, "plan.md")).toEqual([
-      { url: url("PIC-1"), status: "done" },
-      { url: url("PIC-2"), status: null },
+      {
+        url: url("PIC-1"),
+        status: "done",
+        owner: "Duy Tran",
+        priority: "high",
+        due: null,
+        title: "Logos",
+      },
+      { url: url("PIC-2"), status: null, owner: null, priority: null, due: null, title: "Copy" },
     ]);
     expect(linkedHeadings("# Plan\n\n## Logos ✅\n", "plan.md")).toEqual([]);
   });
@@ -327,5 +341,124 @@ describe("the space's team", () => {
       });
     await f.trackers.connect(f.folder, "linear", "Duy");
     expect(f.home()).toEqual({ id: "t1", name: "Picubed", by: "Harshit" });
+  });
+});
+
+describe("owner, priority, due date and name, both ways", () => {
+  function withFields(has: Record<string, TrackerStatus>) {
+    const made = tracker(has);
+    const extra: Record<string, Partial<TrackerIssue>> = {};
+    const updates: { id: string; patch: unknown }[] = [];
+    const read = made.t.read.bind(made.t);
+    made.t.read = async (ids) =>
+      (await read(ids)).map((i) => ({
+        owner: null,
+        priority: null,
+        due: null,
+        ...i,
+        ...extra[i.id],
+      }));
+    made.t.update = (id, patch) => {
+      updates.push({ id, patch });
+      extra[id] = {
+        ...extra[id],
+        ...(patch.owner !== undefined
+          ? { owner: patch.owner, assignee: patch.owner?.name ?? null }
+          : {}),
+        ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
+        ...(patch.due !== undefined ? { due: patch.due } : {}),
+        ...(patch.title ? { title: patch.title } : {}),
+      };
+      if (patch.status) has[id] = patch.status;
+      return Promise.resolve();
+    };
+    return { ...made, extra, updates };
+  }
+
+  it("brings the issue's assignee, priority and due date into the heading", async () => {
+    const { t, extra } = withFields({ "PIC-1": "in_progress" });
+    extra["PIC-1"] = {
+      owner: { name: "Duy Tran", email: null },
+      priority: "urgent",
+      due: "2026-12-12",
+    };
+    const f = folderWith({ "plan.md": `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n` }, t);
+    await f.trackers.sync(f.folder);
+    expect(f.text("plan.md")).toBe(
+      `# Plan\n\n## Logos 🚧 @Duy_Tran 🔺 [PIC-1](${url("PIC-1")}) 📅 2026-12-12\n`,
+    );
+  });
+
+  it("sends an owner, priority and rename set on the map, and keeps them", async () => {
+    const { t, updates } = withFields({ "PIC-1": "pending" });
+    const f = folderWith({ "plan.md": `# Plan\n\n## Logos ◌ [PIC-1](${url("PIC-1")})\n` }, t);
+    await f.trackers.sync(f.folder);
+    writeFileSync(
+      path.join(f.folder, "plan.md"),
+      `# Plan\n\n## Brand logos ◌ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n`,
+    );
+    await f.trackers.sync(f.folder, true);
+    expect(updates).toEqual([
+      {
+        id: "PIC-1",
+        patch: { title: "Brand logos", owner: { name: "Duy Tran", email: null }, priority: "high" },
+      },
+    ]);
+    expect(f.text("plan.md")).toBe(
+      `# Plan\n\n## Brand logos ◌ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n`,
+    );
+    // Nothing more goes over once both agree.
+    await f.trackers.sync(f.folder, true);
+    expect(updates).toHaveLength(1);
+  });
+
+  it("puts the issue's own back and says so when the tracker refuses", async () => {
+    const { t } = withFields({ "PIC-1": "pending" });
+    const told: string[] = [];
+    t.update = () => Promise.reject(new Error("Sam isn't in this issue's team in Linear."));
+    const f = folderWith({ "plan.md": `# Plan\n\n## Logos ◌ [PIC-1](${url("PIC-1")})\n` }, t, (x) =>
+      told.push(x),
+    );
+    await f.trackers.sync(f.folder);
+    writeFileSync(
+      path.join(f.folder, "plan.md"),
+      `# Plan\n\n## Logos ◌ @Sam [PIC-1](${url("PIC-1")})\n`,
+    );
+    await f.trackers.sync(f.folder, true);
+    expect(f.text("plan.md")).toBe(`# Plan\n\n## Logos ◌ [PIC-1](${url("PIC-1")})\n`);
+    expect(told[0]).toContain("isn't in this issue's team");
+  });
+
+  it("never renames an issue linked from headings with different names, and takes each field from whichever heading has it", async () => {
+    const { t, updates } = withFields({ "PIC-1": "pending" });
+    const f = folderWith(
+      {
+        "plan.md": `# Plan\n\n## Logos ◌ @Duy_Tran [PIC-1](${url("PIC-1")})\n`,
+        "other.md": `# Other\n\n## Brand pass ◌ [PIC-1](${url("PIC-1")})\n`,
+      },
+      t,
+    );
+    await f.trackers.sync(f.folder);
+    await f.trackers.sync(f.folder, true);
+    expect(updates).toEqual([{ id: "PIC-1", patch: { owner: { name: "Duy Tran", email: null } } }]);
+  });
+
+  it("never clears an issue's owner or priority when a bare heading is linked to it", async () => {
+    const { t, updates } = withFields({ "PIC-1": "pending" });
+    const f = folderWith(
+      { "plan.md": `# Plan\n\n## Logos ◌ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n` },
+      t,
+    );
+    await f.trackers.sync(f.folder);
+    expect(updates).toHaveLength(1);
+    writeFileSync(
+      path.join(f.folder, "plan.md"),
+      `# Plan\n\n## Logos ◌ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n\n## Copy ◌ [PIC-1](${url("PIC-1")})\n`,
+    );
+    await f.trackers.sync(f.folder, true);
+    expect(updates).toHaveLength(1);
+    expect(f.text("plan.md")).toBe(
+      `# Plan\n\n## Logos ◌ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n\n## Copy ◌ @Duy_Tran ⏫ [PIC-1](${url("PIC-1")})\n`,
+    );
   });
 });

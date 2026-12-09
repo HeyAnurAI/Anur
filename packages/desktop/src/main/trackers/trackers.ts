@@ -6,10 +6,22 @@ import {
   type FeedPlugin,
   type TaskTracker,
   type TrackerIssue,
+  type TrackerPatch,
+  type TrackerPerson,
   type TrackerPlace,
   type TrackerStatus,
 } from "@anur/core";
 import { decodeDoc } from "../../vault/doc-file.ts";
+import type { IssueMarks } from "../folder/heading-marks.ts";
+import {
+  FIELD_NAMES,
+  merge,
+  toMapPriority,
+  toTrackerPriority,
+  type FieldName,
+  type Fields,
+  type MapPriority,
+} from "./fields.ts";
 
 /**
  * Task trackers in the app: the plugins a folder has on that connect one
@@ -35,6 +47,8 @@ export type TrackerView = {
   home: Home | null;
   /** How many headings in the space link to this tracker's issues. */
   linked: number;
+  /** Whether an issue that exists can be found to link. */
+  search: boolean;
 };
 
 /** A space's place for new issues, who picked it, kept in the space's plugin settings. */
@@ -50,7 +64,7 @@ export type LinkView = {
 };
 
 type Running = { plugin: FeedPlugin; tracker: TaskTracker };
-type State = Omit<TrackerView, "home" | "linked">;
+type State = Omit<TrackerView, "home" | "linked" | "search">;
 
 export type TrackersDeps = {
   /** The trackers running for a folder. */
@@ -58,14 +72,19 @@ export type TrackersDeps = {
   /** The folder's docs, by their paths in it; none for a folder that can't be written. */
   docs: (folder: string) => readonly string[];
   /**
-   * Writes each linked heading's status in one doc on disk: by issue address,
-   * the status its headings take. Resolves with whether the file changed.
+   * Writes linked headings' marks in one doc on disk: by issue address, what
+   * its headings take. Resolves with whether the file changed.
    */
-  write: (
-    folder: string,
-    rel: string,
-    statuses: ReadonlyMap<string, TrackerStatus>,
-  ) => Promise<boolean>;
+  write: (folder: string, rel: string, marks: ReadonlyMap<string, IssueMarks>) => Promise<boolean>;
+  /** The space's person a tracker's assignee is, brought in when they aren't there yet; null if they can't be. */
+  ownerKey?: (folder: string, person: TrackerPerson) => Promise<string | null>;
+  /** The person behind an owner key, as a tracker is told who to assign. */
+  ownerPerson?: (folder: string, key: string) => Promise<TrackerPerson>;
+  /** What both sides last agreed on for each issue address, kept between launches. */
+  loadAgreed?: (folder: string) => Promise<Record<string, Agreed>>;
+  saveAgreed?: (folder: string, agreed: Record<string, Agreed>) => Promise<void>;
+  /** Says something to the person, as a tracker refusing a change. */
+  told?: (folder: string, text: string) => void;
   /** What the page shows of a folder's trackers changed. */
   changed: (folder: string) => void;
   /** The space's place for a tracker's new issues, from the space's own settings. */
@@ -77,10 +96,17 @@ export type TrackersDeps = {
   now?: () => number;
 };
 
-/** A heading linked to an issue, as the file has it. */
-export type Linked = { url: string; status: TrackerStatus | null };
+/** A heading linked to an issue, as the file has it: its marks and its name. */
+export type Linked = {
+  url: string;
+  status: TrackerStatus | null;
+  owner: string | null;
+  priority: MapPriority | null;
+  due: string | null;
+  title: string;
+};
 
-/** Every heading in a doc that is linked to an issue, with the status its mark says. */
+/** Every heading in a doc that is linked to an issue, with what its marks say. */
 export function linkedHeadings(text: string, fileName: string): Linked[] {
   // Most docs link to no issue: skip the parse.
   if (!text.includes("](https://")) return [];
@@ -89,9 +115,50 @@ export function linkedHeadings(text: string, fileName: string): Linked[] {
     if (!url) return [];
     const st = s.marks?.status;
     const status = st === "quarter" || st === "three_quarters" ? "in_progress" : (st ?? null);
-    return [{ url, status }];
+    return [
+      {
+        url,
+        status,
+        owner: s.marks?.owner ?? null,
+        priority: s.marks?.priority ?? null,
+        due: s.marks?.due ?? null,
+        title: s.path.at(-1) ?? "",
+      },
+    ];
   });
 }
+
+/**
+ * The map's side of one issue, from every heading linked to it: for each
+ * field, a heading that changed it since the last agreement speaks; with none
+ * agreed yet, one that has a value does.
+ */
+export function mapSide(
+  mine: readonly (Linked & { key: string })[],
+  base: Agreed | undefined,
+): Fields | null {
+  // A heading newly linked to an issue others already share takes what they agreed; it says nothing.
+  const known = base?.headings ? mine.filter((h) => base.headings?.includes(h.key)) : [];
+  const speaking = known.length ? known : mine;
+  const first = speaking[0];
+  if (!first) return null;
+  const pick = <K extends FieldName>(k: K): Fields[K] => {
+    const moved = base
+      ? speaking.find((h) => h[k] !== base[k])
+      : speaking.find((h) => h[k] !== null);
+    return (moved ?? first)[k];
+  };
+  return {
+    status: pick("status"),
+    owner: pick("owner"),
+    priority: pick("priority"),
+    due: pick("due"),
+    title: pick("title"),
+  };
+}
+
+/** What both sides last agreed on for an issue, and the headings (doc and name) that held it then. */
+export type Agreed = Fields & { headings?: string[] };
 
 /** How long a tracker's sign-in state is trusted before it's asked again. */
 const STATE_MS = 60_000;
@@ -112,6 +179,10 @@ type FolderTrackers = {
   sentAt: Map<string, number>;
   /** The stop for each plugin's `watch`, by plugin ID. */
   watching: Map<string, () => void>;
+  /** What both sides last agreed on, by issue address; read once from where it's kept. */
+  agreed: Record<string, Agreed> | null;
+  /** A sync waiting for saves to settle. */
+  soon: ReturnType<typeof setTimeout> | null;
 };
 
 export class Trackers {
@@ -136,6 +207,8 @@ export class Trackers {
         sending: new Map(),
         sentAt: new Map(),
         watching: new Map(),
+        agreed: null,
+        soon: null,
       };
       this.folders.set(folder, f);
     }
@@ -144,7 +217,9 @@ export class Trackers {
 
   /** The folder closed: nothing of it is kept. */
   forget(folder: string): void {
-    for (const stop of this.folders.get(folder)?.watching.values() ?? []) stop();
+    const f = this.folders.get(folder);
+    if (f?.soon) clearTimeout(f.soon);
+    for (const stop of f?.watching.values() ?? []) stop();
     this.folders.delete(folder);
   }
 
@@ -262,34 +337,127 @@ export class Trackers {
     return f.syncing;
   }
 
+  /** A doc was saved here: read and push once saves settle, so a change on the map reaches the tracker in seconds. */
+  soon(folder: string, ms = 2000): void {
+    if (!this.has(folder)) return;
+    const f = this.of(folder);
+    if (f.soon) clearTimeout(f.soon);
+    f.soon = setTimeout(() => {
+      f.soon = null;
+      void this.sync(folder, true);
+    }, ms);
+  }
+
+  /** An issue in the map's terms; null owner for one assigned to someone who can't be a person here. */
+  private async fieldsOf(folder: string, issue: TrackerIssue): Promise<Fields> {
+    const owner = issue.owner
+      ? ((await this.d.ownerKey?.(folder, issue.owner).catch(() => null)) ?? null)
+      : null;
+    return {
+      status: issue.status,
+      owner,
+      priority: toMapPriority(issue.priority),
+      due: issue.due ?? null,
+      title: issue.title,
+    };
+  }
+
   private async syncOnce(folder: string, f: FolderTrackers): Promise<void> {
     const running = this.d.running(folder);
     if (!running.length) return;
     this.watch(folder, f, running);
+    f.agreed ??= (await this.d.loadAgreed?.(folder).catch(() => null)) ?? {};
+    const agreedNow = f.agreed;
     const linked = await this.scan(folder);
     const urls = [...new Set([...linked.values()].flatMap((l) => l.map((x) => x.url)))];
     const before = JSON.stringify([...f.issues]);
     const began = this.now();
-    // Only what a tracker answered just now is written: a failed read leaves its headings alone.
+    // Only what a tracker answered just now is merged: a failed read leaves its headings alone.
     const fresh = new Set<string>();
     for (const r of running) {
       const mine = urls.filter((u) => r.tracker.owns(u));
       if (await this.ask(folder, r, mine)) for (const u of mine) fresh.add(u);
     }
+    const headings = [...linked].flatMap(([rel, hs]) =>
+      hs.map((h) => ({ ...h, key: `${rel}#${h.title}` })),
+    );
+    const writes = new Map<string, IssueMarks>();
+    let agreedChanged = false;
+    for (const url of urls) {
+      const issue = f.issues.get(url);
+      const r = this.owner(folder, url);
+      // A status the person just set here is newer than what the tracker said before it landed.
+      if (
+        !issue ||
+        !r ||
+        !fresh.has(url) ||
+        f.sending.has(url) ||
+        (f.sentAt.get(url) ?? 0) >= began
+      )
+        continue;
+      const base = agreedNow[url];
+      const mine = headings.filter((h) => h.url === url);
+      const map = mapSide(mine, base);
+      if (!map) continue;
+      const tracker = await this.fieldsOf(folder, issue);
+      // One title can't follow several headings: with more than one on the issue, names stay apart.
+      const fields: FieldName[] = r.tracker.update
+        ? FIELD_NAMES.filter(
+            (k) => k === "status" || (k === "title" ? mine.length === 1 : issue[k] !== undefined),
+          )
+        : ["status"];
+      const m = merge(map, tracker, base, fields);
+      const id = issueKey(url);
+      if (Object.keys(m.push).length && id) {
+        const patch = await this.patchOf(folder, m.push);
+        try {
+          if (r.tracker.update) await r.tracker.update(id, patch);
+          else if (patch.status) await r.tracker.setStatus(id, patch.status);
+          f.issues.set(url, {
+            ...issue,
+            ...(patch.status ? { status: patch.status } : {}),
+            ...(patch.title ? { title: patch.title } : {}),
+            ...(patch.owner !== undefined
+              ? { owner: patch.owner, assignee: patch.owner?.name ?? null }
+              : {}),
+            ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
+            ...(patch.due !== undefined ? { due: patch.due } : {}),
+          });
+        } catch (e) {
+          // Refused: the heading takes the issue's own, which is what holds.
+          this.d.told?.(
+            folder,
+            `${r.plugin.tracker?.name ?? "The tracker"} didn't take the change to ${id}. ${e instanceof Error ? e.message : ""}`.trim(),
+          );
+          for (const k of Object.keys(m.push) as FieldName[]) {
+            if (k !== "title") (m.write as Record<string, unknown>)[k] = tracker[k];
+            (m.agreed as Record<string, unknown>)[k] = k === "title" ? map.title : tracker[k];
+          }
+        }
+      }
+      // Every heading on the issue takes what both now hold, so none of them reads as a change next time.
+      const held: IssueMarks = {};
+      for (const k of fields) if (k !== "title") (held as Record<string, unknown>)[k] = m.agreed[k];
+      writes.set(url, held);
+      const now: Agreed = { ...m.agreed, headings: mine.map((h) => h.key).sort() };
+      if (JSON.stringify(base) !== JSON.stringify(now)) {
+        agreedNow[url] = now;
+        agreedChanged = true;
+      }
+    }
     let wrote = false;
-    for (const [rel, headings] of linked) {
-      const want = new Map<string, TrackerStatus>();
-      for (const h of headings) {
-        const issue = f.issues.get(h.url);
-        // A status the person just set here is newer than what the tracker said before it landed.
-        if (
-          !issue ||
-          !fresh.has(h.url) ||
-          f.sending.has(h.url) ||
-          (f.sentAt.get(h.url) ?? 0) >= began
-        )
-          continue;
-        if (issue.status !== h.status) want.set(h.url, issue.status);
+    for (const [rel, hs] of linked) {
+      const want = new Map<string, IssueMarks>();
+      for (const h of hs) {
+        const w = writes.get(h.url);
+        if (!w) continue;
+        // Only what differs in this heading: another heading on the issue may already say so.
+        const patch: IssueMarks = {};
+        if (w.status !== undefined && w.status !== h.status) patch.status = w.status;
+        if (w.owner !== undefined && w.owner !== h.owner) patch.owner = w.owner;
+        if (w.priority !== undefined && w.priority !== h.priority) patch.priority = w.priority;
+        if (w.due !== undefined && w.due !== h.due) patch.due = w.due;
+        if (Object.keys(patch).length) want.set(h.url, patch);
       }
       if (!want.size) continue;
       if (await this.d.write(folder, rel, want).catch(() => false)) {
@@ -297,7 +465,38 @@ export class Trackers {
         f.docs.delete(rel);
       }
     }
+    if (agreedChanged) await this.d.saveAgreed?.(folder, agreedNow).catch(() => undefined);
     if (wrote || before !== JSON.stringify([...f.issues])) this.d.changed(folder);
+  }
+
+  /** Issues that exist, by number or title, in the space's place first; for linking one to a task. */
+  async search(folder: string, plugin: string, query: string): Promise<TrackerIssue[]> {
+    const r = this.running(folder, plugin);
+    if (!r.tracker.search) return [];
+    const got = await r.tracker.search(query, this.d.home?.(folder, plugin)?.id ?? null);
+    const f = this.of(folder);
+    for (const i of got) {
+      f.issues.set(i.url, i);
+      f.read.add(i.url);
+    }
+    return got;
+  }
+
+  /** The map's side of a change, as the tracker takes it. */
+  private async patchOf(folder: string, push: Partial<Fields>): Promise<TrackerPatch> {
+    const patch: TrackerPatch = {};
+    if (push.status) patch.status = push.status;
+    if (push.title) patch.title = push.title;
+    if (push.priority !== undefined) patch.priority = toTrackerPriority(push.priority);
+    if (push.due !== undefined) patch.due = push.due;
+    if (push.owner !== undefined)
+      patch.owner = push.owner
+        ? ((await this.d.ownerPerson?.(folder, push.owner).catch(() => null)) ?? {
+            name: push.owner,
+            email: null,
+          })
+        : null;
+    return patch;
   }
 
   /**
@@ -317,6 +516,7 @@ export class Trackers {
       ...s,
       home: this.d.home?.(folder, s.plugin) ?? null,
       linked: headings.filter((h) => running[i]?.tracker.owns(h.url)).length,
+      search: typeof running[i]?.tracker.search === "function",
     }));
     const links: LinkView[] = [];
     for (const r of running) {

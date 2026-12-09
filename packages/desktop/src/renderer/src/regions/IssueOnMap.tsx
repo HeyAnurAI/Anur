@@ -217,7 +217,7 @@ export function IssueCard({
           </dl>
         </>
       ) : null}
-      {!connected ? (
+      {!tracker.ready ? null : !connected ? (
         <>
           <p className="map-issue-card-title">Connect {tracker.name} to see this issue</p>
           <p className="map-issue-card-note">
@@ -233,7 +233,7 @@ export function IssueCard({
         </p>
       ) : null}
       <div className="map-issue-card-acts">
-        {!connected ? (
+        {tracker.ready && !connected ? (
           <>
             <button type="button" className="map-issue-card-btn primary" onClick={onConnect}>
               Connect {tracker.name}
@@ -252,5 +252,98 @@ export function IssueCard({
         </button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Linking a task to an issue that exists: type its number or words of its
+ * title, ↑↓ and ↵ to pick, as the owner list works. The space's place is
+ * searched; a pick puts the issue's link at the end of the heading.
+ */
+export function IssuePicker({
+  plugin,
+  tracker,
+  onPick,
+  onClose,
+}: {
+  plugin: string;
+  tracker: string;
+  onPick: (url: string) => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<NonNullable<IssueLink["issue"]>[]>([]);
+  const [why, setWhy] = useState<string | null>(null);
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) {
+      setFound([]);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      void anur.call("tracker:search", { plugin, query: q }).then((r) => {
+        if (!live) return;
+        setFound(r.issues);
+        setWhy(r.error);
+        setAt(0);
+      });
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [plugin, query]);
+  const lit = Math.min(at, found.length - 1);
+  return (
+    <>
+      <input
+        autoComplete="off"
+        className="map-owner-search"
+        autoFocus
+        value={query}
+        placeholder={`${tracker} issue…`}
+        aria-label={`Find a ${tracker} issue`}
+        onChange={(e) => {
+          setQuery(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if ((e.key === "ArrowDown" || e.key === "ArrowUp") && found.length) {
+            e.preventDefault();
+            const n = found.length;
+            setAt((lit + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            const hit = found[lit];
+            if (hit) onPick(hit.url);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            onClose();
+          }
+        }}
+      />
+      {why ? <p className="map-issue-pick-note">{why}</p> : null}
+      {found.map((issue, i) => (
+        <button
+          key={issue.url}
+          type="button"
+          role="menuitem"
+          className={`map-issue-pick${i === lit ? " lit" : ""}`}
+          onPointerEnter={() => {
+            setAt(i);
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onPick(issue.url);
+          }}
+        >
+          <StatusIcon status={issue.status} />
+          <span className="map-issue-pick-id">{issue.id}</span>
+          <span className="map-issue-pick-title">{issue.title}</span>
+        </button>
+      ))}
+    </>
   );
 }

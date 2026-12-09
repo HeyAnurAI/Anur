@@ -119,6 +119,8 @@ const TrackerView = z.object({
   home: z.object({ id: z.string(), name: z.string(), by: z.string() }).nullable(),
   /** How many headings in the space link to its issues. */
   linked: z.number(),
+  /** Whether an issue that exists can be found to link. */
+  search: z.boolean(),
 });
 const PluginId = z.string().regex(/^[a-z][a-z0-9-]{1,40}$/);
 
@@ -1745,6 +1747,11 @@ export const ipcContract = {
   "tracker:set-status": {
     request: z.object({ url: IssueUrl, status: TrackerStatus }).strict(),
     response: z.object({ ok: z.boolean(), error: z.string().nullable() }),
+  },
+  /** Issues that exist whose number or title matches, the space's place first; to link one to a task. */
+  "tracker:search": {
+    request: z.object({ plugin: PluginId, query: z.string().max(200) }).strict(),
+    response: z.object({ issues: z.array(TrackerIssue), error: z.string().nullable() }),
   },
   /**
    * The space's place for a tracker's new issues, kept in the space; its

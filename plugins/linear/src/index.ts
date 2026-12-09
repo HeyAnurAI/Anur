@@ -12,6 +12,7 @@ import type {
   PluginInstance,
   TaskTracker,
   TrackerIssue,
+  TrackerPatch,
   TrackerPerson,
   TrackerState,
   TrackerStatus,
@@ -25,6 +26,8 @@ import {
   TOKEN_URL,
   authorizeUrl,
   issueFrom,
+  personName,
+  priorityNumber,
   issuesFrom,
   issuesQuery,
   pkce,
@@ -243,13 +246,9 @@ export function linear(
       "query($id: String!) { team(id: $id) { members(first: 250) { nodes { name displayName email active } } } }",
       { id: team },
     );
-    // Linear's name is the email until someone sets one: their display name reads better then.
     return (d.team?.members.nodes ?? [])
       .filter((m) => m.active)
-      .map((m) => ({
-        name: (m.name.includes("@") ? m.displayName : m.name).trim(),
-        email: m.email,
-      }))
+      .map((m) => ({ name: personName(m), email: m.email }))
       .filter((m) => m.name);
   };
 
@@ -272,6 +271,74 @@ export function linear(
     if (!u.issueUpdate.success) throw new Error("Linear didn't change the issue's status.");
   };
 
+  /**
+   * Several fields at once: state, title, assignee, priority, due date. The
+   * assignee is found among the issue's team by email, then by name.
+   */
+  const update = async (id: string, patch: TrackerPatch): Promise<void> => {
+    type Member = { id: string; name: string; displayName: string; email: string | null };
+    const d = await gql<{
+      issue: {
+        id: string;
+        team: { states: { nodes: TeamState[] }; members: { nodes: Member[] } };
+      } | null;
+    }>(
+      "query($id: String!) { issue(id: $id) { id team { states { nodes { id name type position } } members(first: 250) { nodes { id name displayName email } } } } }",
+      { id },
+    );
+    if (!d.issue) throw new Error(`${id} was deleted in Linear, or you can't see it.`);
+    const input: Record<string, unknown> = {};
+    if (patch.status) {
+      const stateId = stateFor(patch.status, d.issue.team.states.nodes);
+      if (!stateId)
+        throw new Error(`This issue's team has no ${STATUS_NAME[patch.status]} state in Linear.`);
+      input.stateId = stateId;
+    }
+    if (patch.title !== undefined && patch.title.trim()) input.title = patch.title.trim();
+    if (patch.owner !== undefined) {
+      const want = patch.owner;
+      if (!want) input.assigneeId = null;
+      else {
+        const people = d.issue.team.members.nodes;
+        const email = want.email?.toLowerCase();
+        const name = want.name.toLowerCase();
+        const hit =
+          (email ? people.find((m) => m.email?.toLowerCase() === email) : undefined) ??
+          people.find(
+            (m) =>
+              personName(m).toLowerCase() === name ||
+              m.name.toLowerCase() === name ||
+              m.displayName.toLowerCase() === name,
+          );
+        if (!hit) throw new Error(`${want.name} isn't in this issue's team in Linear.`);
+        input.assigneeId = hit.id;
+      }
+    }
+    if (patch.priority !== undefined) input.priority = priorityNumber(patch.priority);
+    if (patch.due !== undefined) input.dueDate = patch.due;
+    if (!Object.keys(input).length) return;
+    const u = await gql<{ issueUpdate: { success: boolean } }>(
+      "mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }",
+      { id: d.issue.id, input },
+    );
+    if (!u.issueUpdate.success) throw new Error("Linear didn't change the issue.");
+  };
+
+  /** Issues in the team whose number or title matches, newest first. */
+  const search = async (query: string, team: string | null): Promise<TrackerIssue[]> => {
+    const q = query.trim();
+    if (!q) return [];
+    const num = /^(?:[A-Za-z0-9]+-)?(\d+)$/.exec(q)?.[1];
+    const or: unknown[] = [{ title: { containsIgnoreCase: q } }];
+    if (num) or.push({ number: { eq: Number(num) } });
+    const filter = team ? { team: { id: { eq: team } }, or } : { or };
+    const d = await gql<{ issues: { nodes: RawIssue[] } }>(
+      `query($filter: IssueFilter) { issues(filter: $filter, first: 8, orderBy: updatedAt) { nodes { ${ISSUE_FIELDS} } } }`,
+      { filter },
+    );
+    return d.issues.nodes.map(issueFrom);
+  };
+
   return {
     owns: (url) => url.startsWith("https://linear.app/"),
     state,
@@ -280,6 +347,8 @@ export function linear(
     create,
     read,
     setStatus,
+    update,
+    search,
     members,
   };
 }
