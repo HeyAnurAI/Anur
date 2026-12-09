@@ -1,13 +1,13 @@
 /**
- * Linear's sign-in and GraphQL, as plain functions: no Electron, no disk, so
- * they're tested without a window. `linear.ts` does the talking.
+ * Linear's sign-in and GraphQL, as plain functions: no network, no disk, so
+ * they're tested alone. `index.ts` does the talking.
  *
  * Sign-in is OAuth with PKCE (linear.app/developers/oauth-2-0-authentication):
  * no client secret ships in the app; the browser comes back to a one-shot
  * server on 127.0.0.1.
  */
 import { createHash, randomBytes } from "node:crypto";
-import type { SectionStatus } from "@anur/core";
+import type { TrackerIssue, TrackerStatus } from "../../../packages/core/src/index.ts";
 
 export const AUTHORIZE_URL = "https://linear.app/oauth/authorize";
 export const TOKEN_URL = "https://api.linear.app/oauth/token";
@@ -16,7 +16,11 @@ export const GRAPHQL_URL = "https://api.linear.app/graphql";
 /** Where Linear sends the browser back; registered on Anur's Linear app as is. */
 export const CALLBACK_PORT = 47391;
 export const REDIRECT_URI = `http://127.0.0.1:${String(CALLBACK_PORT)}/linear/callback`;
-/** Read issues and teams, make issues and change their status. */
+/**
+ * Read issues and teams, make issues and change their status: Linear's
+ * `issues:create` "allows creating and updating issues", so the wider `write`
+ * isn't asked for.
+ */
 export const SCOPES = "read,issues:create";
 
 const base64url = (b: Buffer) => b.toString("base64url");
@@ -61,7 +65,7 @@ export function tokensFrom(body: unknown, now = Date.now()): Tokens | null {
  * A Linear workflow state as one of Anur's five. Linear has no Blocked type, so
  * a state named for it (a team's own "Blocked") reads as Blocked.
  */
-export function statusFromState(state: { type: string; name: string }): SectionStatus {
+export function statusFromState(state: { type: string; name: string }): TrackerStatus {
   if (/block/i.test(state.name)) return "blocked";
   switch (state.type) {
     case "started":
@@ -80,7 +84,7 @@ export function statusFromState(state: { type: string; name: string }): SectionS
 export type TeamState = { id: string; name: string; type: string; position: number };
 
 /** The team's state a status set on the map moves the issue to; null when the team has none. */
-export function stateFor(status: SectionStatus, states: readonly TeamState[]): string | null {
+export function stateFor(status: TrackerStatus, states: readonly TeamState[]): string | null {
   const byPos = [...states].sort((a, b) => a.position - b.position);
   const ofType = (...types: string[]) =>
     byPos.find((s) => types.includes(s.type) && !/block/i.test(s.name));
@@ -97,18 +101,42 @@ export function stateFor(status: SectionStatus, states: readonly TeamState[]): s
   return hit?.id ?? null;
 }
 
-/** An issue as the map shows it: its card and the status its box follows. */
-export type LinearIssue = {
-  id: string;
+export const ISSUE_FIELDS = "identifier url title updatedAt state { name type } assignee { name }";
+
+/** An issue as Linear answers it, for `ISSUE_FIELDS`. */
+export type RawIssue = {
+  identifier: string;
   url: string;
   title: string;
-  state: string;
-  status: SectionStatus;
-  assignee: string | null;
   updatedAt: string;
+  state: { name: string; type: string };
+  assignee: { name: string } | null;
 };
 
-const ISSUE_FIELDS = "identifier url title updatedAt state { name type } assignee { name }";
+/** Linear's issue as the map shows it: its card and the status its heading follows. */
+export function issueFrom(x: RawIssue): TrackerIssue {
+  return {
+    id: x.identifier,
+    url: x.url,
+    title: x.title,
+    state: x.state.name,
+    status: statusFromState(x.state),
+    assignee: x.assignee?.name ?? null,
+    updatedAt: x.updatedAt,
+  };
+}
+
+/**
+ * Why Linear refused, in its own words for a person where it gives them;
+ * null when the answer holds no error.
+ */
+export function refusal(body: unknown): string | null {
+  const errors = (body as { errors?: unknown } | null)?.errors;
+  if (!Array.isArray(errors) || !errors.length) return null;
+  const e = errors[0] as { message?: unknown; extensions?: { userPresentableMessage?: unknown } };
+  const said = e.extensions?.userPresentableMessage ?? e.message;
+  return typeof said === "string" && said ? said : "Linear refused the request.";
+}
 
 /** One request for several issues by number, each under its own alias. */
 export function issuesQuery(ids: readonly string[]): string {
@@ -119,31 +147,12 @@ export function issuesQuery(ids: readonly string[]): string {
 }
 
 /** The issues Linear answered, by number; a number missing from the answer was deleted or can't be seen. */
-export function issuesFrom(ids: readonly string[], data: unknown): Map<string, LinearIssue> {
-  const out = new Map<string, LinearIssue>();
+export function issuesFrom(ids: readonly string[], data: unknown): Map<string, TrackerIssue> {
+  const out = new Map<string, TrackerIssue>();
   const d = (data ?? {}) as Record<string, unknown>;
   ids.forEach((id, i) => {
-    const x = d[`i${String(i)}`] as
-      | {
-          identifier: string;
-          url: string;
-          title: string;
-          updatedAt: string;
-          state: { name: string; type: string };
-          assignee: { name: string } | null;
-        }
-      | null
-      | undefined;
-    if (!x) return;
-    out.set(id, {
-      id: x.identifier,
-      url: x.url,
-      title: x.title,
-      state: x.state.name,
-      status: statusFromState(x.state),
-      assignee: x.assignee?.name ?? null,
-      updatedAt: x.updatedAt,
-    });
+    const x = d[`i${String(i)}`] as RawIssue | null | undefined;
+    if (x) out.set(id, issueFrom(x));
   });
   return out;
 }

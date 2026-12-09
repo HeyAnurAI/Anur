@@ -7,6 +7,7 @@ import type {
   PluginInstance,
   PluginStatus,
   RunResult,
+  TaskTracker,
 } from "@anur/core";
 
 /**
@@ -131,6 +132,15 @@ export class PluginRuntime {
 
   isRunning(folder: string, id: string): boolean {
     return this.running.get(folder)?.has(id) ?? false;
+  }
+
+  /** The task trackers running for a folder: each plugin that declares one and gave it. */
+  trackers(folder: string): { plugin: FeedPlugin; tracker: TaskTracker }[] {
+    return [...(this.running.get(folder)?.values() ?? [])].flatMap((r) =>
+      r.plugin.tracker && r.instance.tracker
+        ? [{ plugin: r.plugin, tracker: r.instance.tracker }]
+        : [],
+    );
   }
 
   async action(folder: string, id: string, action: string): Promise<string | null> {

@@ -32,7 +32,7 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
-import { readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -51,6 +51,7 @@ import {
   nativeImage,
   ipcMain,
   nativeTheme,
+  safeStorage,
   screen,
   protocol,
   session,
@@ -112,9 +113,7 @@ import { IMAGE_TYPES, MAX_IMAGE_BYTES, readImage, saveImage, savePasted } from "
 import { PAGE_POLICY, PAGE_SCHEME, WebPages, isWebPage } from "./folder/web-page.ts";
 import { MapInk } from "./folder/map-ink.ts";
 import { MapMarks } from "./folder/map-marks.ts";
-import { Linear } from "./linear/linear.ts";
-import { fakeLinear, type LinearLike } from "./linear/linear-fake.ts";
-import { marksById, writeHeadingMarks } from "./folder/heading-marks.ts";
+import { marksById, writeHeadingMarks, writeIssueStatuses } from "./folder/heading-marks.ts";
 import { MapLayouts } from "./folder/map-layout.ts";
 import { writeFileAtomic } from "../vault/anur-folder.ts";
 import { createDoc, searchFolder } from "./folder/search.ts";
@@ -141,6 +140,8 @@ import { sectionCommits } from "./folder/git-history.ts";
 import { tidyGone } from "./folder/orphans.ts";
 import { notePerson, peopleIn, personName, setPerson } from "./folder/people.ts";
 import { Plugins } from "./plugins/plugins.ts";
+import { PluginSecrets } from "./plugins/secrets.ts";
+import { Trackers } from "./trackers/trackers.ts";
 import { inICloud, onSyncedHome } from "./folder/icloud.ts";
 import { inOrder } from "./folder/in-order.ts";
 import { CommittedDecisions, personIn } from "./committed-decisions.ts";
@@ -245,11 +246,6 @@ import { Threads } from "./threads/threads.ts";
 const here = import.meta.dirname;
 const devUrl = process.env.ELECTRON_RENDERER_URL;
 const isCheck = Boolean(process.env.ANUR_SCREENSHOT);
-/** The Mac's Linear connection, made on first use; a check run may ask for the one in memory. */
-let linearOne: LinearLike | null = null;
-const linear = (): LinearLike =>
-  (linearOne ??=
-    isCheck && process.env.ANUR_LINEAR_FAKE ? fakeLinear() : Linear.in(app.getPath("userData")));
 /** A check run that asks, as a person's open does, before a folder inside a space opens. */
 const checkAsks = isCheck && process.env.ANUR_CHECK_ASK === "1";
 /** Windows reopen at launch as they were; checks opt in with ANUR_CHECK_RESTORE. */
@@ -325,6 +321,10 @@ const newly = (thread: string, what: "seen" | "runs", now = ""): string | undefi
   voiceSeen.set(key, now);
   return now || (what === "seen" ? "none now" : undefined);
 };
+/** The folders' task trackers, such as Linear, and the headings kept in step with them. */
+let trackers: Trackers;
+/** How often a folder's linked issues are read again while it's open. */
+const TRACKER_EVERY_MS = 5 * 60_000;
 /** Each folder's plugins' last status, for a window that asks after they reported. */
 const pluginStatuses = new Map<string, Map<string, PluginStatusView>>();
 let device: string | null = null;
@@ -2136,6 +2136,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       })),
       actions: p.actions,
       openFrom: p.openFrom,
+      tracker: p.tracker ? { name: p.tracker.name, place: p.tracker.place } : null,
     });
     const installed = Object.values(await plugins.installed()).map(shown);
     let feed: ReturnType<typeof shown>[] = [];
@@ -2485,29 +2486,57 @@ const handlers: { [C in Channel]: Handler<C> } = {
     }
     return { docs, links, skipped };
   },
-  "linear:state": () => linear().state(),
-  "linear:connect": () => linear().connect(),
-  "linear:disconnect": async () => {
-    await linear().disconnect();
-    return { ok: true };
+  "tracker:view": async ({ urls }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder) return { trackers: [], links: [] };
+    // The first map to ask starts the folder's read; later ones stand on it.
+    if (trackers.has(folder.path)) void trackers.sync(folder.path);
+    return trackers.view(folder.path, urls);
   },
-  "linear:create": async ({ title, team }) => ({
-    url: await linear()
-      .create(title, team)
-      .catch(() => null),
-  }),
-  "linear:issues": async ({ ids }) => {
+  "tracker:connect": async ({ plugin }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder) return { connected: false, error: "Open a folder first." };
     try {
-      return { connected: true, issues: [...(await linear().issues(ids)).values()] };
-    } catch {
-      return { connected: false, issues: [] };
+      return { connected: (await trackers.connect(folder.path, plugin)).connected, error: null };
+    } catch (e) {
+      return { connected: false, error: e instanceof Error ? e.message : String(e) };
     }
   },
-  "linear:set-status": async ({ id, status }) => ({
-    ok: await linear()
-      .setStatus(id, status)
-      .catch(() => false),
-  }),
+  "tracker:disconnect": async ({ plugin }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder) return { ok: false };
+    return {
+      ok: await trackers.disconnect(folder.path, plugin).then(
+        () => true,
+        () => false,
+      ),
+    };
+  },
+  "tracker:create": async ({ plugin, title, place }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder) return { issue: null, error: "Open a folder first." };
+    try {
+      return { issue: await trackers.create(folder.path, plugin, title, place), error: null };
+    } catch (e) {
+      return { issue: null, error: e instanceof Error ? e.message : String(e) };
+    }
+  },
+  "tracker:set-status": async ({ url, status }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder) return { ok: false, error: "Open a folder first." };
+    try {
+      await trackers.setStatus(folder.path, url, status);
+      return { ok: true, error: null };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  },
+  "tracker:sync": async (_, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder || !trackers.has(folder.path)) return { ok: false };
+    await trackers.sync(folder.path, true);
+    return { ok: true };
+  },
   "link:open-external": async ({ url }) => {
     // The web, mail, Claude and Obsidian: a link in a doc never runs anything on this Mac.
     if (!opensOutside(url)) return { ok: false };
@@ -3541,8 +3570,10 @@ function createWindow(): BrowserWindow {
     if (
       folder &&
       ![...windows.keys()].some((other) => folders.current(other)?.path === folder.path)
-    )
+    ) {
       quitNotes.add(plugins.closeFolder(folder.path).catch(() => undefined));
+      trackers.forget(folder.path);
+    }
     void folders.close(id);
   });
 
@@ -4093,6 +4124,64 @@ void app.whenReady().then(async () => {
   // Switched on in Settings → Voice; its files come a little after launch if any are missing.
   const voiceOn = isCheck ? process.env.ANUR_VOICE === "1" : appSettings.get().voice;
   if (voiceOn) setTimeout(() => void voice?.setOn(true), isCheck ? 0 : 8000);
+  // A plugin's sign-in, locked with the Mac's Keychain. Linear's, from when it was built in
+  // (`linear.bin`), moves to where its plugin reads it, so nobody has to connect again.
+  const secretsDir = path.join(app.getPath("userData"), "plugin-secrets");
+  const oldLinear = path.join(app.getPath("userData"), "linear.bin");
+  if (existsSync(oldLinear) && !existsSync(path.join(secretsDir, "linear.bin"))) {
+    await mkdir(secretsDir, { recursive: true });
+    await rename(oldLinear, path.join(secretsDir, "linear.bin")).catch(() => undefined);
+  }
+  const secrets = new PluginSecrets(secretsDir, {
+    encrypt: (text) => safeStorage.encryptStringAsync(text),
+    decrypt: async (bytes) => (await safeStorage.decryptStringAsync(bytes)).result,
+  });
+  const folderAt = (f: string) => {
+    for (const id of windows.keys()) {
+      const at = folders.current(id);
+      if (at?.path === f) return at;
+    }
+    return null;
+  };
+  const sendToFolder = (f: string, event: "tracker:changed", payload: Record<string, never>) => {
+    for (const [id, win] of windows) if (folders.current(id)?.path === f) send(win, event, payload);
+  };
+  trackers = new Trackers({
+    running: (f) => plugins.trackers(f),
+    docs: (f) => {
+      const at = folderAt(f);
+      return at?.mode === "writable" ? at.docs : [];
+    },
+    write: (f, rel, statuses) =>
+      mapInOrder(`${f}\u0000${rel}`, async () => {
+        const at = folderAt(f);
+        if (at?.mode !== "writable" || !at.docs.includes(rel)) return false;
+        const r = await writeIssueStatuses(f, rel, statuses);
+        if (r.text === null) return false;
+        // A page that has the doc open takes it as a change made outside it.
+        void versionsFor(at)?.saved(rel, r.text);
+        threadsFor(at)?.ownWrite(rel, r.text);
+        return true;
+      }),
+    changed: (f) => {
+      sendToFolder(f, "tracker:changed", {});
+    },
+  });
+  // A folder's linked issues are read again every five minutes and when its window comes forward.
+  const syncTrackers = (only?: string) => {
+    const open = new Set(
+      [...windows.keys()].flatMap((id) => {
+        const f = folders.current(id)?.path;
+        return f ? [f] : [];
+      }),
+    );
+    for (const f of open) if ((!only || f === only) && trackers.has(f)) void trackers.sync(f);
+  };
+  setInterval(syncTrackers, TRACKER_EVERY_MS);
+  app.on("browser-window-focus", (_e, win) => {
+    const f = folders.current(win.webContents.id)?.path;
+    if (f) syncTrackers(f);
+  });
   plugins = new Plugins({
     dir: path.join(app.getPath("userData"), "plugins"),
     openFolders: () =>
@@ -4116,6 +4205,15 @@ void app.whenReady().then(async () => {
     notify: (f, text, tone) => {
       for (const [id, win] of windows)
         if (folders.current(id)?.path === f) send(win, "plugin:notify", { plugin: "", text, tone });
+    },
+    secret: (plugin) => secrets.of(plugin),
+    openExternal: async (url) => {
+      // A sign-in page on the web, never anything on this Mac.
+      if (/^https:\/\//.test(url)) await shell.openExternal(url);
+    },
+    trackersChanged: (f) => {
+      void trackers.sync(f, true);
+      sendToFolder(f, "tracker:changed", {});
     },
     filesChanged: (f) => {
       // A pull may bring a teammate's plugin settings too.

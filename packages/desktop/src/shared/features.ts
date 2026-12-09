@@ -1,10 +1,9 @@
 /**
  * The Core features as modules (group 12; Architecture, "Features as
  * modules"): one registry, read by Settings, the page and main. Two are
- * always on; the rest have a switch, kept in app settings. Linear starts off,
- * since it signs in to an outside service; the rest start on. There is no
- * plugin API yet: it is cut along these lines when the engineering plugin
- * comes.
+ * always on; the rest have a switch, kept in app settings, and start on.
+ * Anything that signs in to an outside service, as Linear does, is a
+ * downloaded plugin instead (Settings → Plugins), never a module here.
  */
 export const FEATURES = [
   {
@@ -37,29 +36,22 @@ export const FEATURES = [
     what: "Execute and Fact-check, above a clicked box and in its chat: your agent does what a box says, or tests its claims against its sources.",
     always: false,
   },
-  {
-    id: "linear",
-    name: "Linear",
-    what: "Link a box to a Linear issue: Create Linear issue in its menu, or ⌘L, puts the issue's number after its name, and its status follows Linear's.",
-    always: false,
-  },
 ] as const;
 
 export type FeatureId = (typeof FEATURES)[number]["id"];
 export type SwitchableId = Extract<(typeof FEATURES)[number], { always: false }>["id"];
 export type FeatureFlags = Record<SwitchableId, boolean>;
 
-export const SWITCHABLE: SwitchableId[] = ["links", "history", "actions", "linear"];
+export const SWITCHABLE: SwitchableId[] = ["links", "history", "actions"];
 
 export const isSwitchable = (id: string): id is SwitchableId =>
   (SWITCHABLE as string[]).includes(id);
 
-/** Every switchable module is on until it's turned off, but Linear, which waits to be turned on. */
+/** Every switchable module is on until it's turned off. */
 export const DEFAULT_FLAGS: FeatureFlags = {
   links: true,
   history: true,
   actions: true,
-  linear: false,
 };
 
 /**

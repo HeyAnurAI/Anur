@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueLabel, linearIssueId, MapMarksFile, mergeMarks, overdue } from "./marks.ts";
+import { dueLabel, issueKey, IssueUrl, MapMarksFile, mergeMarks, overdue } from "./marks.ts";
 
 const file = (dev: string, sections: MapMarksFile["sections"]): MapMarksFile =>
   MapMarksFile.parse({ v: 1, dev, sections });
@@ -51,14 +51,14 @@ describe("map marks", () => {
     expect(merged).toEqual({ s1: { status: "in_progress" }, s2: { status: "in_progress" } });
   });
 
-  it("keeps a linked Linear issue like any other mark", () => {
+  it("reads a linked issue from an old marks file, where it was named for Linear", () => {
     const url = "https://linear.app/anur-linear/issue/PIC-128/build-pilot-list";
     const merged = mergeMarks([
       file("dev1", { s1: { linear: { at: at(1), value: url } } }),
       file("dev2", { s2: { linear: { at: at(1), value: url } } }),
       file("dev3", { s2: { linear: { at: at(2), value: null } } }),
     ]);
-    expect(merged).toEqual({ s1: { linear: url } });
+    expect(merged).toEqual({ s1: { issue: url } });
   });
 
   it("refuses an address that isn't a Linear issue", () => {
@@ -73,10 +73,21 @@ describe("map marks", () => {
     expect(bad("javascript:alert(1)")).toBe(false);
   });
 
-  it("reads an issue's number from its address", () => {
-    expect(linearIssueId("https://linear.app/anur-linear/issue/PIC-128/build")).toBe("PIC-128");
-    expect(linearIssueId("https://linear.app/x")).toBeNull();
-    expect(linearIssueId(undefined)).toBeNull();
+  it("reads an issue's number from its address, in any tracker", () => {
+    expect(issueKey("https://linear.app/anur-linear/issue/PIC-128/build")).toBe("PIC-128");
+    expect(issueKey("https://acme.atlassian.net/browse/PROJ-12")).toBe("PROJ-12");
+    // The number comes before a name that only looks like one.
+    expect(issueKey("https://linear.app/anur-linear/issue/PIC-128/2026-12")).toBe("PIC-128");
+    expect(issueKey("https://linear.app/x")).toBeNull();
+    expect(issueKey("http://linear.app/anur-linear/issue/PIC-128")).toBeNull();
+    expect(issueKey("javascript:alert(1)//PIC-128")).toBeNull();
+    expect(issueKey("https://linear.app/a/issue/PIC-128?x=1")).toBeNull();
+    expect(issueKey(undefined)).toBeNull();
+  });
+
+  it("takes an issue's address only when it names a number", () => {
+    expect(IssueUrl.safeParse("https://acme.atlassian.net/browse/PROJ-12").success).toBe(true);
+    expect(IssueUrl.safeParse("https://example.com/page").success).toBe(false);
   });
 });
 

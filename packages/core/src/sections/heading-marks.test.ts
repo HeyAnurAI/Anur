@@ -117,19 +117,24 @@ describe("marks at the end of a heading", () => {
     expect(text).toBe("# Plan\n\n## Launch email ◌ 📅 2027-04-14\n");
   });
 
-  it("reads and writes a linked Linear issue as a link named by its number (Duy, 2026-12-08)", () => {
+  it("reads and writes a linked issue as a link named by its number (Duy, 2026-12-08)", () => {
     const url = "https://linear.app/anur-linear/issue/PIC-128/logos";
     expect(splitMarks(`Logos ✅ [PIC-128](${url})`)).toMatchObject({
       words: "Logos",
-      marks: { status: "done", linear: url },
+      marks: { status: "done", issue: url },
     });
-    // Any other link at the end is the heading's words.
+    // Another tracker's issue reads the same way.
+    const jira = "https://acme.atlassian.net/browse/PROJ-12";
+    expect(splitMarks(`Logos [PROJ-12](${jira})`).marks).toEqual({ issue: jira });
+    // Any other link at the end is the heading's words: its address must hold the number it shows.
     expect(splitMarks("Logos [site](https://example.com)").marks).toEqual({});
+    expect(splitMarks("Logos [PIC-128](https://example.com/notes)").marks).toEqual({});
+    expect(splitMarks(`Logos [PIC-9](${url})`).marks).toEqual({});
     let text = "# Plan\n\n## Logos ✅ @duy\n";
-    text = apply(text, marksEdit(text, sec(text, 1), { linear: url }));
+    text = apply(text, marksEdit(text, sec(text, 1), { issue: url }));
     expect(text).toBe(`# Plan\n\n## Logos ✅ @duy [PIC-128](${url})\n`);
     expect(tree(text).sections[1]?.path.at(-1)).toBe("Logos");
-    text = apply(text, marksEdit(text, sec(text, 1), { linear: null }));
+    text = apply(text, marksEdit(text, sec(text, 1), { issue: null }));
     expect(text).toBe("# Plan\n\n## Logos ✅ @duy\n");
   });
 });
