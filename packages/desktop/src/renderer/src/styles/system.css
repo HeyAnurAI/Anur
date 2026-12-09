@@ -763,9 +763,19 @@
   }
 }
 
+/* One line or two: the words sit in the middle of the bar either way. */
 .voice-words {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  justify-content: center;
   min-width: 0;
+  min-height: 40px;
+}
+
+.voice-bar[data-mic="off"] .voice-orb {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--slate);
 }
 
 .voice-you {

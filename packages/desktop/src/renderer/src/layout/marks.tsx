@@ -155,6 +155,8 @@ export type Person = {
   key?: string;
   name: string;
   icon: PersonIcon;
+  /** The person using this computer: who "me" is. */
+  me?: boolean | undefined;
 };
 
 /** How an `owner` list stores a person: their handle, else the name they were added by. */

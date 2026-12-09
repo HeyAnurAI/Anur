@@ -316,12 +316,13 @@ let plugins: Plugins;
 const actionsAsked = new Map<string, (r: { ok: boolean; says: string }) => void>();
 /** Voice mode: hearing and speaking, their models fetched behind the app. */
 let voice: Voice | null = null;
-/** The offered ideas a voice chat was last told: told again only when they change, so its chat isn't filled with them. */
+/** What a voice chat was last told of the map (offered ideas, runs): told again only when it changes, so its chat isn't filled with it. */
 const voiceSeen = new Map<string, string>();
-const newlySeen = (thread: string, seen = ""): string | undefined => {
-  if (voiceSeen.get(thread) === seen) return undefined;
-  voiceSeen.set(thread, seen);
-  return seen || "none now";
+const newly = (thread: string, what: "seen" | "runs", now = ""): string | undefined => {
+  const key = what === "seen" ? thread : `${thread}:runs`;
+  if ((voiceSeen.get(key) ?? "") === now) return undefined;
+  voiceSeen.set(key, now);
+  return now || (what === "seen" ? "none now" : undefined);
 };
 /** Each folder's plugins' last status, for a window that asks after they reported. */
 const pluginStatuses = new Map<string, Map<string, PluginStatusView>>();
@@ -2257,11 +2258,12 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     return {
       people: folder
-        ? (await peopleIn(folder.path)).map(({ handle, key, name, icon }) => ({
+        ? (await peopleIn(folder.path)).map(({ handle, key, name, icon, devices }) => ({
             handle,
             key,
             name,
             icon,
+            ...(device && devices.includes(device) ? { me: true } : {}),
           }))
         : [],
     };
@@ -2851,7 +2853,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return r;
   },
   "thread:send": async (
-    { thread, path: doc, text, message, files, voice: byVoice, agent, options, seen },
+    { thread, path: doc, text, message, files, voice: byVoice, agent, options, seen, runs },
     { webContentsId },
   ) => {
     const folder = folders.current(webContentsId);
@@ -2866,7 +2868,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
           thread,
           doc,
           text,
-          voiceMessage(message, newlySeen(thread, seen)),
+          voiceMessage(message, newly(thread, "seen", seen), newly(thread, "runs", runs)),
           undefined,
           undefined,
           message,

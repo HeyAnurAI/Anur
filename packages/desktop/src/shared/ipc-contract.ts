@@ -1118,6 +1118,8 @@ export const ipcContract = {
           key: z.string(),
           name: z.string(),
           icon: PersonIcon,
+          /** The person using this computer: who "me" is. */
+          me: z.boolean().optional(),
         }),
       ),
     }),
@@ -1836,6 +1838,8 @@ export const ipcContract = {
         voice: z.boolean().optional(),
         /** With `voice`: the ideas offered on the map now and not kept, for the agent to name. */
         seen: z.string().max(3000).optional(),
+        /** With `voice`: how the runs started while talking stand, a line each. */
+        runs: z.string().max(2000).optional(),
         /** With `voice`, for a chat no agent has answered in yet: who answers, and its model and thinking level. */
         agent: AgentIdSchema.optional(),
         options: z

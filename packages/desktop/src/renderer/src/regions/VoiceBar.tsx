@@ -85,7 +85,14 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
 
   const settled = Math.max(0, Math.min(v.now.length, v.settled));
   return (
-    <div className="voice-bar" data-phase={v.phase} data-own-keys="" role="status" aria-live="off">
+    <div
+      className="voice-bar"
+      data-phase={v.phase}
+      data-mic={v.micOff ? "off" : "on"}
+      data-own-keys=""
+      role="status"
+      aria-live="off"
+    >
       <div className="voice-orb" aria-hidden="true">
         {v.phase === "working" ? (
           <span className="voice-spin" />
@@ -103,7 +110,7 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
         )}
       </div>
       <div className="voice-words">
-        <div className="voice-you">{v.you ? `You: ${v.you}` : ""}</div>
+        {v.you ? <div className="voice-you">{`You: ${v.you}`}</div> : null}
         <div className="voice-now">
           {v.phase === "working" && v.box ? (
             <>
@@ -115,10 +122,48 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
               <span className="voice-faint">{v.now.slice(settled)}</span>
             </>
           ) : (
-            <span className="voice-faint">{v.phase === "listening" ? "Listening…" : ""}</span>
+            <span className="voice-faint">
+              {v.phase !== "listening" ? "" : v.micOff ? "Microphone off" : "Listening…"}
+            </span>
           )}
         </div>
       </div>
+      <button
+        type="button"
+        className="voice-btn"
+        aria-pressed={v.micOff}
+        aria-label={v.micOff ? "Turn the microphone on" : "Turn the microphone off"}
+        title={v.micOff ? "The microphone is off: press to talk" : "Turn the microphone off"}
+        onClick={() => {
+          void session.toggleMic().catch(() => undefined);
+        }}
+      >
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect
+            x="5.75"
+            y="1.75"
+            width="4.5"
+            height="7.5"
+            rx="2.25"
+            stroke="currentColor"
+            strokeWidth="1.3"
+          />
+          <path
+            d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.25"
+            stroke="currentColor"
+            strokeWidth="1.3"
+            strokeLinecap="round"
+          />
+          {v.micOff ? (
+            <path
+              d="M2.5 2.5l11 11"
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+            />
+          ) : null}
+        </svg>
+      </button>
       <button
         type="button"
         className="voice-btn"

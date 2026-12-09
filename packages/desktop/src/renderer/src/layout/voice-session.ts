@@ -8,6 +8,8 @@
  * once, the reply said while it is still written, and an interruption that
  * must be loud enough and have words of its own.
  */
+import { localCommand } from "./voice-local.ts";
+import { runsAsTask, taskReader } from "./task-told.ts";
 import { readVoicePicks } from "./voice-picks.ts";
 import { loadVoice } from "../regions/voice-pref.ts";
 import type { EventPayload } from "../../../shared/ipc-contract.ts";
@@ -32,6 +34,8 @@ export type VoiceState = {
   /** The box being worked on, by name. */
   box: string | null;
   muted: boolean;
+  /** The microphone is off: voice mode is on, but nothing is heard until it is turned back on. */
+  micOff: boolean;
   /** The microphone's level now, 0 to 1, for the bar's waves. */
   level: number;
 };
@@ -46,14 +50,17 @@ export type VoiceHost = {
 };
 
 /** The readers a spoken line is put to before the chat: the two that answer at once. */
-const QUICK = [exactReader, learnedReader];
+const QUICK = [exactReader, taskReader, learnedReader];
 /**
  * What runs at once, without the agent: only what is about the app or the whole map and
  * needs nothing understood (zoom, the whole map, dark mode). Anything about a box goes to
  * the session's chat, whose agent has the conversation: "it" is then always the right box,
  * and a misheard name is put right by something that knows the map (Harshit, 2026-12-09).
  */
-const appWide = (call: ActionCall) => actionById(call.id)?.target === "app";
+const appWide = (call: ActionCall) =>
+  actionById(call.id)?.target === "app" ||
+  // Execute on a task is always a run, started here: not left to whether the agent delegates.
+  (call.id === "box.execute" && runsAsTask(call.targets, seenNow()));
 /** How long without sound ends a turn: long enough for a breath, short enough to feel heard. */
 const PAUSE_MS = 800;
 /** How often the words so far are heard again, for the caption. */
@@ -64,6 +71,18 @@ const SAID_MOST = 2;
 const OVER_MS = 500;
 /** How long the words heard must stay the same to end a turn, where the sound itself never drops. */
 const STILL_MS = 1300;
+/** How long the room has been quiet before word of a run is said. */
+const NEWS_QUIET_MS = 1500;
+/** How long with nothing said before the microphone is switched off. */
+const IDLE_OFF_MS = 300_000;
+/** How much of the recording is heard when checking whether the person is talking over a reply. */
+const OVER_TAIL_S = 4;
+/** Anur's voice while the person may be talking over it, of its full loudness. */
+const DUCKED = 0.3;
+/** How loud a chime is: under the voice, never startling. */
+const CHIME = 0.045;
+/** How long after a reply is talked over its rest is still said, if nothing real followed. */
+const RESUME_MS = 8000;
 /** How much longer a line that stops mid-thought is waited on. */
 const MID_MS = 1800;
 const TICK_MS = 40;
@@ -93,6 +112,13 @@ const UNFINISHED = new Set(
 export const unfinished = (line: string) => UNFINISHED.has(words(line).at(-1) ?? "");
 /** One word that is no turn by itself: a scrap of something said over a reply, as "to". */
 const scrap = (line: string) => words(line).length === 1 && unfinished(line);
+/** What the turn's hearing makes up from faint noise: believed only when the captions heard words too. */
+const MADE_UP = new Set(
+  "thank you|thanks|thank you very much|thanks for watching|thank you for watching|okay|ok|bye|goodbye|you|so".split(
+    "|",
+  ),
+);
+export const madeUp = (line: string) => MADE_UP.has(words(line).join(" "));
 /** Words that stop a reply by themselves. */
 const STOPPERS = new Set("stop wait pause enough cancel quiet no".split(" "));
 
@@ -219,6 +245,8 @@ function ownWords(heard: string, reply: string): string[] {
 }
 
 export function interrupts(heard: string, reply: string): boolean {
+  // "Thank you." is what hearing makes of the reply's own echo: it stops nothing.
+  if (madeUp(heard)) return false;
   const own = ownWords(heard, reply);
   // A real interruption brings words of its own: at least two, not the reply's and not "okay";
   // or one that says so by itself, as "stop" and "wait" do.
@@ -234,10 +262,14 @@ export class VoiceSession {
     settled: 0,
     box: null,
     muted: localStorage.getItem("anur.voice.muted") === "1",
+    micOff: false,
     level: 0,
   };
   private readonly heard = new Set<() => void>();
   private stream: MediaStream | null = null;
+  private source: MediaStreamAudioSourceNode | null = null;
+  /** When the person last said something, or the microphone was opened: quiet since then closes it. */
+  private idleAt = 0;
   private ctx: AudioContext | null = null;
   private decodeCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
@@ -283,6 +315,15 @@ export class VoiceSession {
   /** When the person's own words were last heard under a reply. */
   private ownAt = 0;
   private workingTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Word of runs that ended, waiting to be said: never over the person or a reply. */
+  private news: string[] = [];
+  private offNews: (() => void) | null = null;
+  /** What Anur's voice goes through: turned down while the person may be talking over it. */
+  private out: GainNode | null = null;
+  /** The reply last said, for "say that again". */
+  private lastSaid = "";
+  /** What was left of a reply when it was talked over: said after all if nothing real followed. */
+  private cut: { rest: string[]; at: number } | null = null;
 
   constructor(private readonly host: VoiceHost) {}
 
@@ -300,21 +341,13 @@ export class VoiceSession {
 
   async start(): Promise<void> {
     if (this.state.on) return;
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      // The microphone doesn't turn itself up in the quiet: that made a silence sound like speech.
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: false,
-      },
-    });
     this.ctx = new AudioContext();
     this.decodeCtx = new AudioContext({ sampleRate: 16_000 });
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 1024;
-    this.ctx.createMediaStreamSource(this.stream).connect(this.analyser);
-    this.record();
+    this.out = this.ctx.createGain();
+    this.out.connect(this.ctx.destination);
+    await this.openMic();
     const offThread = anur.on("thread:event", (e) => {
       this.threadEvent(e);
     });
@@ -336,7 +369,23 @@ export class VoiceSession {
     // A session is a chat of its own: what "it" meant last time is rarely what is meant now.
     this.thread = null;
     this.awaitingThread = null;
-    this.set({ on: true, phase: "listening", you: "", now: "", settled: 0, box: null });
+    this.set({
+      on: true,
+      phase: "listening",
+      you: "",
+      now: "",
+      settled: 0,
+      box: null,
+      micOff: false,
+    });
+    const onNews = (e: Event) => {
+      const line = (e as CustomEvent<string>).detail;
+      if (this.state.on && line) this.news.push(line);
+    };
+    window.addEventListener("anur:voice-news", onNews);
+    this.offNews = () => {
+      window.removeEventListener("anur:voice-news", onNews);
+    };
     window.dispatchEvent(new CustomEvent("anur:voice-on"));
     void readVoicePicks()
       .then((p) => (p ? anur.call("voice:warm", { agent: p.agent }) : null))
@@ -351,17 +400,67 @@ export class VoiceSession {
       .catch(() => undefined);
   }
 
+  /** The microphone opened, and a fresh recording begun on it. */
+  private async openMic(): Promise<void> {
+    this.stream = await navigator.mediaDevices.getUserMedia({
+      // The microphone doesn't turn itself up in the quiet: that made a silence sound like speech.
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: false,
+      },
+    });
+    if (!this.ctx || !this.analyser) return;
+    this.source = this.ctx.createMediaStreamSource(this.stream);
+    this.source.connect(this.analyser);
+    this.idleAt = performance.now();
+    this.record();
+  }
+
+  /** The microphone let go of, so nothing is heard and the system shows it is off. */
+  private closeMic(): void {
+    if (this.recorder && this.recorder.state !== "inactive") this.recorder.stop();
+    for (const t of this.stream?.getTracks() ?? []) t.stop();
+    this.source?.disconnect();
+    this.stream = this.source = this.recorder = null;
+    this.chunks = [];
+    this.spoke = false;
+    this.early = null;
+  }
+
+  /**
+   * The microphone off or on, voice mode staying: to talk to someone else with the map
+   * open. Anur still says what it has to (a run that ended); it just doesn't listen.
+   */
+  async toggleMic(): Promise<void> {
+    if (!this.state.on) return;
+    if (this.state.micOff) {
+      await this.openMic();
+      this.chime("mic-on");
+      this.set({ micOff: false, you: "", now: "", settled: 0 });
+      return;
+    }
+    this.chime("mic-off");
+    this.closeMic();
+    this.set({ micOff: true, level: 0, you: "", now: "", settled: 0 });
+  }
+
   stop(): void {
+    this.offNews?.();
+    this.offNews = null;
+    this.news = [];
+    if (this.state.on) window.dispatchEvent(new CustomEvent("anur:voice-off"));
     this.turn += 1;
     this.hush();
     if (this.tick) clearInterval(this.tick);
     if (this.workingTimer) clearTimeout(this.workingTimer);
     this.offEvents?.();
-    if (this.recorder && this.recorder.state !== "inactive") this.recorder.stop();
-    for (const t of this.stream?.getTracks() ?? []) t.stop();
+    this.closeMic();
     void this.ctx?.close();
     void this.decodeCtx?.close();
-    this.stream = this.ctx = this.decodeCtx = this.analyser = this.recorder = null;
+    this.ctx = this.decodeCtx = this.analyser = this.out = null;
+    this.cut = null;
     this.tick = this.offEvents = null;
     this.host.working([]);
     this.set({ on: false, you: "", now: "", settled: 0, box: null, level: 0 });
@@ -396,14 +495,15 @@ export class VoiceSession {
   }
 
   /** What the recording holds so far, as words. */
-  private async hear(turn = false): Promise<string> {
+  private async hear(turn = false, /** Only the last seconds of it. */ tail = 0): Promise<string> {
     const recorder = this.recorder;
     if (!recorder || !this.decodeCtx || !this.chunks.length) return "";
     try {
       const sound = await this.decodeCtx.decodeAudioData(
         await new Blob(this.chunks, { type: recorder.mimeType }).arrayBuffer(),
       );
-      const f = sound.getChannelData(0);
+      const all = sound.getChannelData(0);
+      const f = tail ? all.subarray(Math.max(0, all.length - tail * sound.sampleRate)) : all;
       const pcm = new Int16Array(f.length);
       for (let i = 0; i < f.length; i++)
         pcm[i] = Math.max(-32768, Math.min(32767, Math.round((f[i] ?? 0) * 32767)));
@@ -444,6 +544,22 @@ export class VoiceSession {
   }
 
   private listenTick(level: number, now: number): void {
+    // A run ended: said in a quiet moment, when nobody is mid-sentence and no answer is on its way.
+    if (this.news.length && !this.spoke && this.replyDone && now - this.lastLoud > NEWS_QUIET_MS) {
+      const said = this.news.splice(0).join(" ");
+      this.turn += 1;
+      this.set({ you: "", box: null });
+      this.reply(said, true);
+      return;
+    }
+    if (this.state.micOff) return;
+    // Nobody has spoken for a while: the microphone is let go of, not left open on the room.
+    if (!this.spoke && this.replyDone && now - this.idleAt > IDLE_OFF_MS) {
+      this.chime("mic-off");
+      this.closeMic();
+      this.set({ micOff: true, level: 0, you: "", now: "", settled: 0 });
+      return;
+    }
     // The room's own hum: followed down at once and up slowly, so a fan, or a microphone
     // that turns itself up in the quiet, doesn't pass for a voice that never stops.
     if (level < this.floor) this.floor = this.floor * 0.5 + level * 0.5;
@@ -527,14 +643,48 @@ export class VoiceSession {
     this.set({ phase: "working" });
     const early = this.early;
     this.early = null;
-    const line = early && early.at === this.lastLoud ? await early.heard : await this.hear(true);
+    let line = early && early.at === this.lastLoud ? await early.heard : await this.hear(true);
+    // "Thank you." out of a murmur: the other hearing is asked, and no words there is nothing said.
+    if (madeUp(line) && !said(this.lastHeard).length && !said(await this.hear()).length) line = "";
     this.record();
     if (turn !== this.turn) return;
     // A cough or an "um" is not a message. "Yes" is: it may be the answer to what was just asked.
     if (!said(line).length || scrap(line)) {
+      // The reply was stopped for what turned out to be nothing (a cough, an "mm"): its rest is said after all.
+      const cut = this.cut;
+      this.cut = null;
+      if (cut && performance.now() - cut.at < RESUME_MS) {
+        this.reply(cut.rest.join(" "), true);
+        return;
+      }
       this.set({ phase: "listening", now: "", settled: 0 });
       return;
     }
+    this.cut = null;
+    this.idleAt = performance.now();
+    // Said to the session itself: done here, at once, and never a question for an agent.
+    const local = localCommand(line);
+    if (local === "repeat") {
+      this.set({ you: line, now: "", settled: 0 });
+      this.reply(this.lastSaid || "I haven't said anything yet.", true);
+      return;
+    }
+    if (local === "quiet") {
+      this.set({ phase: "listening", you: "", now: "", settled: 0, box: null });
+      return;
+    }
+    if (local === "mic-off") {
+      this.chime("mic-off");
+      this.closeMic();
+      this.set({ phase: "listening", micOff: true, level: 0, you: "", now: "", settled: 0 });
+      return;
+    }
+    if (local === "end") {
+      this.stop();
+      return;
+    }
+    this.chime("heard");
+    this.idleAt = performance.now();
     this.set({ you: line, now: "", settled: 0, box: null });
     // Something new was asked for: the camera follows again, though the map was moved by hand.
     camera().resume();
@@ -716,7 +866,7 @@ export class VoiceSession {
     await new Promise<void>((resolve) => {
       const node = ctx.createBufferSource();
       node.buffer = sound;
-      node.connect(ctx.destination);
+      node.connect(this.out ?? ctx.destination);
       const began = ctx.currentTime;
       const timer = progress
         ? setInterval(() => {
@@ -741,11 +891,17 @@ export class VoiceSession {
     // it, what it holds is heard, by the surer model, and it is their words that interrupt: two of
     // their own, not the reply's and not "okay"; or "stop" or "wait" alone.
     if (level > Math.max(0.01, this.floor * 2.2)) this.overAt = now;
+    // Sound at the microphone while Anur talks: its voice is turned down at once, as a person's
+    // drops when someone starts to speak, and comes back up if it was nothing. Quieter, less
+    // of it leaks back into the microphone, so the person's words are heard more surely.
+    this.duck(now - this.overAt < 700);
     if (now - this.overAt > 700 || now - this.lastOverCheck < OVER_MS) return;
     this.lastOverCheck = now;
     this.checking = true;
     const turn = this.speakingTurn;
-    void this.hear(true).then((heard) => {
+    // The last few seconds, not the whole reply so far: the check stays as quick at the end of
+    // a long answer as at its start.
+    void this.hear(true, OVER_TAIL_S).then((heard) => {
       this.checking = false;
       if (turn !== this.speakingTurn || this.state.phase !== "speaking") return;
       // A word of their own, though not enough to stop it: they may be starting as it ends.
@@ -754,6 +910,7 @@ export class VoiceSession {
       // They are talking: it stops, and what they have said so far opens their turn.
       this.speakingTurn += 1;
       this.hush();
+      this.cut = this.queue.length ? { rest: [...this.queue], at: performance.now() } : null;
       this.queue = [];
       this.replyDone = true;
       this.host.working([]);
@@ -770,7 +927,37 @@ export class VoiceSession {
     });
   }
 
+  /** Anur's voice down while the person may be talking, and back up after. */
+  private duck(down: boolean): void {
+    const out = this.out;
+    if (!out || !this.ctx) return;
+    const to = down ? DUCKED : 1;
+    if (Math.abs(out.gain.value - to) < 0.01) return;
+    out.gain.setTargetAtTime(to, this.ctx.currentTime, 0.04);
+  }
+
+  /** A short soft sound for what can't be seen without looking: heard, microphone off, microphone on. */
+  private chime(kind: "heard" | "mic-off" | "mic-on"): void {
+    const ctx = this.ctx;
+    if (!ctx || this.state.muted) return;
+    const notes = kind === "heard" ? [660] : kind === "mic-on" ? [520, 780] : [780, 520];
+    notes.forEach((hz, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const at = ctx.currentTime + i * 0.09;
+      osc.type = "sine";
+      osc.frequency.value = hz;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(CHIME, at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.11);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(at);
+      osc.stop(at + 0.13);
+    });
+  }
+
   private hush(): void {
+    this.duck(false);
     try {
       this.playing?.stop();
     } catch {
@@ -791,7 +978,9 @@ export class VoiceSession {
       this.spoke = true;
       this.spokeAt = this.lastLoud = this.sameSince = performance.now();
     } else this.record();
+    this.idleAt = performance.now();
     const said = this.replyText;
+    if (said) this.lastSaid = said;
     this.set({ phase: "listening", settled: said.length, now: said });
     // The reply stays to be read a moment, then the bar is theirs.
     const turn = this.turn;
