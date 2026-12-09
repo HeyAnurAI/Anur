@@ -312,10 +312,49 @@
 
 /* The welcome (30.51): one question, in the middle of the map's canvas. */
 .first-question {
+  position: relative;
   display: flex;
   overflow: auto;
   padding: 24px;
   cursor: default;
+}
+
+/* A map at work behind the tab, in the map's own boxes, faded back and clearest at the edges. */
+.map.new-tab-backdrop {
+  position: absolute;
+  inset: 0;
+  background: none;
+  overflow: hidden;
+  opacity: 0.22;
+  pointer-events: none;
+  mask-image: radial-gradient(ellipse 58% 52% at 50% 45%, transparent 45%, black 95%);
+}
+
+.new-tab-backdrop-stage {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1200px;
+  height: 700px;
+  transform: translate(-50%, -50%);
+}
+
+.new-tab-backdrop-lines {
+  position: absolute;
+  inset: 0;
+}
+
+/* Its Execute · Done or Keep · Drop, floated above it as the map floats a box's tools. */
+.map .new-tab-backdrop-tools {
+  display: flex;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.first-question-in {
+  position: relative;
 }
 
 .first-question-in {
