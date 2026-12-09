@@ -4,6 +4,7 @@ import { voiceNamed } from "../shared/voices.ts";
 import { randomBytes } from "node:crypto";
 import { moonshine } from "./voice/hear-moonshine.ts";
 import { whisperSmall } from "./voice/hear-whisper.ts";
+import { silero } from "./voice/speech.ts";
 import { phonon } from "./voice/speak-phonon.ts";
 import { Voice } from "./voice/voice.ts";
 import { INTENT_MODEL } from "../shared/intent-models.ts";
@@ -2325,6 +2326,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const text = await voice.hear(sound, turn === true).catch(() => "");
     return { text };
   },
+  "voice:listen": async ({ pcm, fresh }) => {
+    if (!voice) return { sure: null };
+    const bytes = Buffer.from(pcm, "base64");
+    const sound = new Float32Array(Math.floor(bytes.length / 2));
+    for (let i = 0; i < sound.length; i++) sound[i] = bytes.readInt16LE(i * 2) / 32768;
+    return { sure: await voice.listen(sound, fresh === true) };
+  },
   "voice:speak": async ({ text, voice: name }) => {
     // One piece today; a part that streams gives several, and this call grows an event then.
     const pieces: Buffer[] = [];
@@ -4088,6 +4096,7 @@ void app.whenReady().then(async () => {
     moonshine(meaningAt.onnx),
     whisperSmall(meaningAt.onnx),
     phonon(),
+    silero(meaningAt.onnx),
   );
   // Switched on in Settings → Voice; its files come a little after launch if any are missing.
   const voiceOn = isCheck ? process.env.ANUR_VOICE === "1" : appSettings.get().voice;

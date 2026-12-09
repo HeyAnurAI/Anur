@@ -1,7 +1,8 @@
 /**
  * What voice mode needs beyond the app itself, and where each comes from: the
  * models that hear (Moonshine base, 63 MB, for the words as they come; Whisper
- * small, 249 MB, for the turn that is acted on; both MIT), and the program and model that
+ * small, 249 MB, for the turn that is acted on; Silero VAD, 2 MB, for whether sound is
+ * a voice at all; all MIT), and the program and model that
  * speak (Phonon 31M: `ptts`, 9 MB, and its model, 65 MB, both Apache 2.0). None
  * ships in the installer; they are fetched behind the app once it has launched.
  * A change of model or voice is a change here and in its one file beside this.
@@ -25,6 +26,11 @@ export const TURN_FILES = [
   "generation_config.json",
 ] as const;
 export const TURN_FROM = "https://huggingface.co/onnx-community/whisper-small.en/resolve/main/";
+
+/** Silero VAD: whether sound is a person's voice (speech.ts). */
+export const SPEECH_FILE = "model.onnx";
+export const SPEECH_FROM = "https://huggingface.co/onnx-community/silero-vad/resolve/main/onnx/";
+export const SPEECH_SHA256 = "a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808";
 
 /** Phonon's runner, as its makers publish it, with each build's SHA-256. */
 export const PTTS_VERSION = "0.8.2";

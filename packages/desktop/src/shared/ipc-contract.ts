@@ -1184,6 +1184,14 @@ export const ipcContract = {
       .strict(),
     response: z.object({ text: z.string() }),
   },
+  /**
+   * The open microphone, a little at a time (16 kHz, 16-bit, base64): how sure each
+   * 32 ms is a person's voice, or null when that can't be told yet.
+   */
+  "voice:listen": {
+    request: z.object({ pcm: z.string().max(400_000), fresh: z.boolean().optional() }).strict(),
+    response: z.object({ sure: z.array(z.number()).nullable() }),
+  },
   /** A line as speech: a WAV in base64, or null when speaking isn't ready. */
   "voice:speak": {
     request: z

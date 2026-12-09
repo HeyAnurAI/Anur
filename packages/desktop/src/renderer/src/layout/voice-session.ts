@@ -9,6 +9,8 @@
  * must be loud enough and have words of its own.
  */
 import { localCommand } from "./voice-local.ts";
+import { Heard } from "./voice-heard.ts";
+import tapUrl from "./voice-tap.worklet.js?url&no-inline";
 import { runsAsTask, taskReader } from "./task-told.ts";
 import { readVoicePicks } from "./voice-picks.ts";
 import { loadVoice } from "../regions/voice-pref.ts";
@@ -75,6 +77,8 @@ const STILL_MS = 1300;
 const NEWS_QUIET_MS = 1500;
 /** How long with nothing said before the microphone is switched off. */
 const IDLE_OFF_MS = 300_000;
+/** Sound with nobody's voice in it for this long ends a turn, however loud it is. */
+const VOICELESS_MS = 700;
 /** How much of the recording is heard when checking whether the person is talking over a reply. */
 const OVER_TAIL_S = 4;
 /** Anur's voice while the person may be talking over it, of its full loudness. */
@@ -325,6 +329,15 @@ export class VoiceSession {
   /** What was left of a reply when it was talked over: said after all if nothing real followed. */
   private cut: { rest: string[]; at: number } | null = null;
 
+  /** The microphone's sound on its way to the voice detector, and what is waiting to go. */
+  private tap: AudioWorkletNode | null = null;
+  private tapSource: MediaStreamAudioSourceNode | null = null;
+  private tapReady: Promise<void> | null = null;
+  private waiting: { sound: Float32Array; at: number }[] = [];
+  private asking = false;
+  private fresh = true;
+  private readonly heardBy = new Heard();
+
   constructor(private readonly host: VoiceHost) {}
 
   get(): VoiceState {
@@ -416,6 +429,58 @@ export class VoiceSession {
     this.source.connect(this.analyser);
     this.idleAt = performance.now();
     this.record();
+    void this.openTap();
+  }
+
+  /** The open microphone given to the voice detector as it comes. Without it, loudness decides. */
+  private async openTap(): Promise<void> {
+    const ctx = this.decodeCtx;
+    const stream = this.stream;
+    if (!ctx || !stream) return;
+    try {
+      this.tapReady ??= ctx.audioWorklet.addModule(tapUrl);
+      await this.tapReady;
+      if (this.stream !== stream) return;
+      this.tapSource = ctx.createMediaStreamSource(stream);
+      this.tap = new AudioWorkletNode(ctx, "voice-tap", { numberOfOutputs: 0 });
+      this.fresh = true;
+      this.waiting = [];
+      this.tap.port.onmessage = (e: MessageEvent<Float32Array>) => {
+        this.waiting.push({ sound: e.data, at: performance.now() });
+        if (this.waiting.length >= 3) void this.askVoice();
+      };
+      this.tapSource.connect(this.tap);
+    } catch {
+      this.tapReady = null;
+    }
+  }
+
+  private async askVoice(): Promise<void> {
+    if (this.asking) return;
+    this.asking = true;
+    // At most two seconds of it: after a longer stall, the newest sound is what matters.
+    const frames = this.waiting.splice(0).slice(-64);
+    const pcm = new Int16Array(frames.length * 512);
+    frames.forEach(({ sound }, n) => {
+      for (let i = 0; i < sound.length; i++)
+        pcm[n * 512 + i] = Math.max(-32768, Math.min(32767, Math.round((sound[i] ?? 0) * 32767)));
+    });
+    const bytes = new Uint8Array(pcm.buffer);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const fresh = this.fresh;
+    this.fresh = false;
+    const { sure } = await anur
+      .call("voice:listen", { pcm: btoa(bin), ...(fresh ? { fresh: true } : {}) })
+      .catch(() => ({ sure: null }));
+    this.asking = false;
+    if (sure)
+      this.heardBy.add(
+        frames.map((f) => f.at),
+        sure,
+        performance.now(),
+      );
   }
 
   /** The microphone let go of, so nothing is heard and the system shows it is off. */
@@ -423,6 +488,11 @@ export class VoiceSession {
     if (this.recorder && this.recorder.state !== "inactive") this.recorder.stop();
     for (const t of this.stream?.getTracks() ?? []) t.stop();
     this.source?.disconnect();
+    this.tapSource?.disconnect();
+    if (this.tap) this.tap.port.onmessage = null;
+    this.tap = this.tapSource = null;
+    this.waiting = [];
+    this.heardBy.clear();
     this.stream = this.source = this.recorder = null;
     this.chunks = [];
     this.spoke = false;
@@ -460,6 +530,7 @@ export class VoiceSession {
     void this.ctx?.close();
     void this.decodeCtx?.close();
     this.ctx = this.decodeCtx = this.analyser = this.out = null;
+    this.tapReady = null;
     this.cut = null;
     this.tick = this.offEvents = null;
     this.host.working([]);
@@ -565,7 +636,19 @@ export class VoiceSession {
     if (level < this.floor) this.floor = this.floor * 0.5 + level * 0.5;
     else if (level < this.floor * 4) this.floor += (level - this.floor) * 0.004;
     this.peak = Math.max(this.peak, level);
-    const loud = level > Math.max(0.01, this.floor * 2.2);
+    const sound = level > Math.max(0.01, this.floor * 2.2);
+    const told = this.heardBy.answering(now);
+    // A turn begins with a voice, where the detector can say, and with loudness where it can't
+    // yet. Once begun, the sound dropping is the pause, told at once; a quiet voice keeps it
+    // going, and sound that is nobody's (a fan, music) doesn't.
+    const loud = !this.spoke
+      ? told
+        ? this.heardBy.begun(now)
+        : sound
+      : // Its answers come late while words are heard: its last word on the sound stands a while.
+        this.heardBy.answering(now, 3000)
+        ? (sound && this.heardBy.voiceless() < VOICELESS_MS) || this.heardBy.voiceWithin(now, 200)
+        : sound;
     if (loud) {
       this.loudFor += TICK_MS;
       this.lastLoud = now;
@@ -576,7 +659,12 @@ export class VoiceSession {
     } else if (!this.spoke) this.loudFor = 0;
     if (!this.spoke) {
       // Sound that never rose clear of the hum may still be words: listened to, now and then.
-      if (!this.captioning && now - this.lastCaption > 2000 && this.peak > this.floor * 1.5) {
+      if (
+        !told &&
+        !this.captioning &&
+        now - this.lastCaption > 2000 &&
+        this.peak > this.floor * 1.5
+      ) {
         this.captioning = true;
         this.lastCaption = now;
         const turn = this.turn;
@@ -890,7 +978,9 @@ export class VoiceSession {
     // with real speakers nothing short of shouting got through). So when the microphone has sound in
     // it, what it holds is heard, by the surer model, and it is their words that interrupt: two of
     // their own, not the reply's and not "okay"; or "stop" or "wait" alone.
-    if (level > Math.max(0.01, this.floor * 2.2)) this.overAt = now;
+    // Sound, or a voice the detector heard under it: echo cancelling leaves little of either.
+    if (level > Math.max(0.01, this.floor * 2.2) || this.heardBy.voiceWithin(now, 300))
+      this.overAt = now;
     // Sound at the microphone while Anur talks: its voice is turned down at once, as a person's
     // drops when someone starts to speak, and comes back up if it was nothing. Quieter, less
     // of it leaks back into the microphone, so the person's words are heard more surely.
