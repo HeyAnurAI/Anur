@@ -1,4 +1,5 @@
 // Before anything uses Node's worker threads.
+import { INTENT_MODEL } from "../shared/intent-models.ts";
 import "./threadpool.ts";
 import { logLine, startLog } from "./log.ts";
 import { retitleMoved } from "./folder/title-follows.ts";
@@ -2227,6 +2228,17 @@ const handlers: { [C in Channel]: Handler<C> } = {
           }))
         : [],
     };
+  },
+  "intent:ask": async ({ system, text, warm }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    if (!t) return { answer: null };
+    const model = INTENT_MODEL[t.agentNow()];
+    if (warm) {
+      t.warmKept(system, model);
+      return { answer: null };
+    }
+    return { answer: await t.askKept(system, text, model).catch(() => null) };
   },
   "people:set": async ({ key, icon, name }, { webContentsId }) => {
     const folder = folders.current(webContentsId);

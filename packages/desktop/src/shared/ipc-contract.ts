@@ -1113,6 +1113,21 @@ export const ipcContract = {
       ),
     }),
   },
+  /**
+   * One short question to the person's agent on a session kept open for it, with no
+   * tools: how a told line is read when its words aren't known (docs/patterns.md,
+   * Actions). `warm` only opens the session. Null when no agent can answer.
+   */
+  "intent:ask": {
+    request: z
+      .object({
+        system: z.string().max(40_000),
+        text: z.string().max(20_000),
+        warm: z.boolean().optional(),
+      })
+      .strict(),
+    response: z.object({ answer: z.string().nullable() }),
+  },
   /** Add someone by name, or give a person an icon or a new name (owners); `key` is a handle or a name. */
   "people:set": {
     request: z

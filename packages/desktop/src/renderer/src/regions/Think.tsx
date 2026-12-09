@@ -65,6 +65,7 @@ import { checkState } from "../layout/check-state.ts";
 import { stepTasks, taskRun, tasksUnder, useTaskRun } from "../layout/task-run.ts";
 import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
+import { told, toldElsewhere } from "../layout/action-told.ts";
 import {
   type ThreadState,
   GroupedThreads,
@@ -2274,6 +2275,12 @@ export function Think({
                   }}
                   onSend={async (message) => {
                     if (isDraft) return start(message, undefined, thread);
+                    // A reply that asks for an action on another box than this chat's runs there, and
+                    // isn't put to this chat (layout/intent.ts).
+                    if (
+                      await toldElsewhere(message, thread.path?.at(-1) ?? section.path.at(-1) ?? "")
+                    )
+                      return true;
                     // Its agent removed or switched off since: the reply runs on the one new chats
                     // start on, and the chat moves to it, as Anur Connect does for the web.
                     if (agentsOn && agentsOn.length > 0 && !agentsOn.includes(thread.agent)) {
@@ -2434,12 +2441,14 @@ export function Think({
               ? `Ask about ${section.path[0] ?? "this doc"}…`
               : `Ask about ${section.path.at(-1) ?? `this ${noun}`}…`,
         chip: scope ? <ScopeChip scope={scope} section={section} disabled={!!branch} /> : null,
-        onSend: (m) => {
+        onSend: async (m) => {
           // A command alone runs on this box, as typed on the map (31.12).
           const run = sentCommand(m);
+          // A line that asks for an action runs it, and no chat starts (layout/intent.ts).
+          if (!run && (await told(m))) return true;
           if (run === "build") {
             build();
-            return Promise.resolve(true);
+            return true;
           }
           if (run === "check") return start("-", "check");
           if (run === "plan") return start("/plan", undefined, undefined, undefined, false, true);

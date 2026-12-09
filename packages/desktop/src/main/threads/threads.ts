@@ -1542,6 +1542,92 @@ export class Threads {
     });
   }
 
+  /** The session kept open for short questions (intent): started once, used for a few, then replaced. */
+  private kept: {
+    thread: string;
+    agent: AgentId;
+    turns: number;
+    spec: SessionSpec;
+    ready: Promise<void>;
+  } | null = null;
+  private keptLine: Promise<unknown> = Promise.resolve();
+
+  private async keptSession(system: string, modelLike: string | null) {
+    const agent = this.d.defaultAgent();
+    // A few questions a session: each carries the ones before, so a long one slows.
+    if (this.kept?.agent === agent && this.kept.turns < 10) return this.kept;
+    if (this.kept) this.d.hub.drop(this.kept.thread);
+    const thread = `intent-${randomBytes(6).toString("hex")}`;
+    const full = await this.spec(thread, agent, null);
+    const spec: SessionSpec = { ...full, tools: [], mcp: null, system };
+    const ready = new Promise<void>((resolve) => {
+      // An agent that offers no choices is asked on its default.
+      const timer = setTimeout(resolve, 5000);
+      this.d.hub.route(thread, (m) => {
+        if (m.type !== "options") return;
+        const opt = m.options.find((o) => o.id === "model" || /model/i.test(o.name));
+        const like = modelLike ? new RegExp(modelLike, "i") : null;
+        const want = like
+          ? opt?.choices.find((c) => like.test(c.value) || like.test(c.name))
+          : null;
+        if (opt && want && opt.current !== want.value)
+          this.d.hub.send({ type: "option", thread, id: opt.id, value: want.value });
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    this.d.hub.send({ type: "warm", spec });
+    this.kept = { thread, agent, turns: 0, spec, ready };
+    return this.kept;
+  }
+
+  /** The agent a new chat would run on now. */
+  agentNow(): AgentId {
+    return this.d.defaultAgent();
+  }
+
+  /** Open the kept session ahead, so the first told line doesn't wait for it. */
+  warmKept(system: string, modelLike: string | null): void {
+    void this.keptSession(system, modelLike).catch(() => undefined);
+  }
+
+  /**
+   * One short question on the kept session, with no tools: the answer's text.
+   * One at a time; a slow or failed one closes the session, and the next opens another.
+   */
+  askKept(system: string, text: string, modelLike: string | null, timeoutMs = 12_000) {
+    const run = this.keptLine.then(async () => {
+      const s = await this.keptSession(system, modelLike);
+      await s.ready;
+      s.turns += 1;
+      const turn = randomBytes(6).toString("hex");
+      return new Promise<string>((resolve, reject) => {
+        let out = "";
+        const lose = (why: string) => {
+          clearTimeout(timer);
+          this.d.hub.drop(s.thread);
+          if (this.kept === s) this.kept = null;
+          reject(new Error(why));
+        };
+        const timer = setTimeout(() => {
+          lose("The agent took too long.");
+        }, timeoutMs);
+        this.d.hub.route(s.thread, (m) => {
+          if (m.type === "text") out += m.text;
+          else if (m.type === "permission")
+            this.d.hub.send({ type: "permission", request: m.request, option: null });
+          else if (m.type === "turn-end") {
+            clearTimeout(timer);
+            resolve(out);
+          } else if (m.type === "error") lose(m.message);
+        });
+        this.d.hub.send({ type: "prompt", spec: s.spec, turn, text });
+      });
+    });
+    this.keptLine = run.catch(() => undefined);
+    return run;
+  }
+
   private async endTurn(thread: string, live: Live, stopReason: string, usage: unknown = null) {
     this.asking.delete(thread);
     const turn = live.turn;
@@ -3181,7 +3267,10 @@ export class Threads {
       return {
         text: `Nothing was added: "${twin}" is already on the map. Don't propose it again.`,
       };
-    await this.append(live.doc, thread, {
+    // For another box (the person named it from this chat): it hangs off that box, in a chat of its own there.
+    const named = str(a.section, 200);
+    const there = named ? await this.chatOn(live, thread, named, own) : null;
+    await this.append(live.doc, there?.thread ?? thread, {
       kind: "options",
       turn: live.turn,
       options: [{ id: `o${randomBytes(5).toString("hex")}`, title, text: what, task: true }],
@@ -3189,10 +3278,61 @@ export class Threads {
       heading: null,
       several: true,
     });
-    await this.refresh(live.rel, live.docText, thread);
+    await this.refresh(live.rel, live.docText, there?.thread ?? thread);
     return {
-      text: "On the map as a faint task under this chat's box, to keep or drop; a kept task runs when the person runs it. Nothing has run; say so if you mention it.",
+      text: `On the map as a faint task under ${there ? `"${there.name}"` : "this chat's box"}${named && !there ? ` (no one section is named "${named}")` : ""}, to keep or drop; a kept task runs when the person runs it. Nothing has run; say so if you mention it.`,
     };
+  }
+
+  /** The chats made this turn to hold what is proposed for other boxes: one a box. */
+  private readonly placed = new Map<string, string>();
+
+  /**
+   * The chat that holds this turn's proposals for the section named: made on that
+   * section when first needed, so they show under its box and are kept as any are.
+   * Null for this thread's own section, or a name that isn't exactly one section.
+   */
+  private async chatOn(
+    live: Live,
+    thread: string,
+    named: string,
+    own: Awaited<ReturnType<Threads["linesOf"]>>,
+  ): Promise<{ thread: string; name: string } | null> {
+    const at = await this.d.locate(live.rel, live.docText);
+    if (!at) return null;
+    const want = named.trim().toLowerCase();
+    const hits = at.tree.sections.filter(
+      (s) => (s.path.at(-1) ?? "").trim().toLowerCase() === want,
+    );
+    const hit = hits.length === 1 ? hits[0] : undefined;
+    const section = hit ? at.ids[hit.index] : undefined;
+    if (!hit || !section) return null;
+    const begun = own.find((l) => l.kind === "thread");
+    if (begun?.kind === "thread" && begun.section === section) return null;
+    const name = hit.path.at(-1) ?? named;
+    const key = `${thread}:${String(live.turn)}:${section}`;
+    let made = this.placed.get(key);
+    if (!made) {
+      made = newThreadId();
+      await this.append(at.doc, made, {
+        kind: "thread",
+        thread: made,
+        doc: at.doc,
+        section,
+        // Named as a plan's tasks are on the map, not by the long line that asked for them.
+        title: "/plan",
+        start: "new",
+        branchedFrom: null,
+      });
+      await this.append(at.doc, made, {
+        kind: "message",
+        turn: newTurnId(),
+        role: "agent",
+        text: "Proposed from a chat on another box, for this one.",
+      });
+      this.placed.set(key, made);
+    }
+    return { thread: made, name };
   }
 
   /** The person picked an option; the page wrote its text, and the thread remembers which. */

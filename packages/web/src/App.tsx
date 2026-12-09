@@ -27,6 +27,8 @@ import {
 } from "./shared-ui.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
 import { useMapLook } from "../../desktop/src/renderer/src/regions/map-background-pref.ts";
+import { provideAppActions } from "../../desktop/src/renderer/src/layout/app-actions.ts";
+import { setPanelFace } from "../../desktop/src/renderer/src/layout/panel-face.ts";
 import { setShareUsage, shareUsage } from "./usage.ts";
 
 function status(link: Link): string {
@@ -475,6 +477,8 @@ function MapHistory({
 export function App({ session, history }: { session: Session; history: History }) {
   // Dots and the canvas color behind the map, as Style sets them, read from the page's root as on the Mac.
   useMapLook();
+  // The app's own actions, for a typed line or an agent: the web map has no page view to show.
+  useEffect(() => provideAppActions({ showPanel: setPanelFace }), []);
   const shown = useSyncExternalStore(session.subscribe, session.get);
   /** The tour's tips, until all are seen or "No more tips", kept in this browser. */
   const [tipsOn, setTipsOn] = useState(() => kept(TOUR_DONE) !== "1");

@@ -157,6 +157,26 @@ Who gets Anur: approval emails the app's downloads and a link into the map on th
 - `packages/web/src/gate.ts` runs before anything else in `main.tsx`, when on: it reads `#invite=<token>` from the address, keeps it in localStorage (`anur.invite`), and asks the server on every load. `Waitlist.tsx` is what everyone else sees.
 - A change to the gate is tried against the real backend code on this Mac: see "Who gets in" in `packages/web/README.md`.
 
+## Actions
+
+Everything the app can be told to do is one entry in `ACTIONS` (`layout/actions.ts`), so that talking to the map can do what the hand does (Harshit, 2026-12-08). An entry has an ID (`box.status`), a name, what it acts on (the app, or boxes on the open map), the values or free words it takes, the ways people ask for it, and whether it changes only what is shown or the doc.
+
+- The part of the app that owns an action says how it runs, with `provideActions`, through the same handler its button or key calls: the map in `MapView.tsx`, the app's own (theme, canvas, view, panel) in `layout/app-actions.ts`, on the Mac and the web. A new button or key gets an entry and a handler in the same change.
+- What a told line means is worked out by readers tried in turn, the first that can tell (`layout/intent.ts`, `READERS`): the exact ways of asking, on this computer and at once (`layout/action-match.ts`: whole-line patterns with `{box}`, `{value}` and `{text}`); what was learned before; then the person's own agent. Every reader has one shape (`IntentReader`: a name, `read`, and `learn` if it remembers), so a reader is changed, added or taken out in that one list and nothing else knows. A line no reader takes is a chat, as before.
+- The agent reads a line from the actions' own one-line descriptions (`does`), not from listed words, so any wording works and a new action is known the day it is added. It is asked on a session kept open for it, with no tools (`askKept` in `main/threads/threads.ts`, over `intent:ask`), and only for a short line; a long one is a chat and starts at once. Its answer is taken only if the action exists, the value is one it takes, and the boxes are on the map (`readAnswer`).
+- Each agent reads lines with the model named for it in `shared/intent-models.ts`, a word found in one of the agent's own model names, or its default: Claude Code uses Sonnet. An agent is given a model there only once `evals/intent` has been run on it.
+- What the agent made of a wording is kept on this computer (`learnedReader`), with the box it named taken out: the next time the same words are said, of any box, they are read at once. A name the person gave is never kept.
+- `evals/intent` is the test: 150 lines in words nobody listed, what each must do, and lines that must stay chats, with every result file. On it (2026-12-08): the bundled meaning model alone, 51 of 115 right; Qwen 0.5B and FunctionGemma 270M as downloaded, unusable; Claude Code on Haiku 105, on Sonnet 112 with no chat run as an action. A reader is changed only with a run of it.
+- Which box is meant: the picked ones ("this", "it"), a name on the open map (the whole name, then its start, then its words), what is under a box, or tasks by a mark ("the blocked ones"). Two that fit as well are marked on the map and asked about, never guessed.
+- Several in one line ("mark the run sheet done and make it blue") are one step for ⌘Z; "it" in a later one is the box of the one before.
+- Nothing is deleted on a typed line: "delete pricing" picks the box and says to press Delete.
+- The door is `told(line)` (`layout/action-told.ts`): the chat's ask box calls it before starting a chat, and `anur:tell` is the same door for a line from elsewhere (a voice transcript later). What it came to is said in the map's note.
+- `layout/action-match.test.ts` holds the table of what people say and what it must do, and lines that must stay chats. A new way of asking is added there first.
+
+- A chat's agent sees the whole map, so what it proposes goes where it belongs, not only under the chat's own box: `anur_propose_action` takes `section`, the heading the task is for, and the task is kept in a chat of its own on that section (`chatOn` in `main/threads/threads.ts`), so it shows under that box and is kept as any task is. A reply that names another box than the chat's is read as a told line first (`toldElsewhere`). Found 2026-12-08: "plan items for waitlist email", said in a chat on the title, hung its tasks off the title.
+
+Not built yet: the agent's two tools (list actions, run action) for use inside a chat, forgetting a wording that was learned wrong, and the test that fails when a button has no entry.
+
 ## Styles
 
 - `renderer/src/app.css` only imports, in order: `brand/tokens.css`, `layers.css`, then one file per area in `renderer/src/styles/` (base, frame, files, page, settings, chat, system, map, map-marks, start, map-present, connect, map-hand). The Mac app and the web map both load it. Each file's first comment says what it holds.

@@ -257,6 +257,11 @@ export const TOOLS = [
           description:
             'The service whose tools will do it, by its tool server\'s name, such as "gmail", "linear", "github" or "notion", so its mark shows on the map. Leave it out for work on files here.',
         },
+        section: {
+          type: "string",
+          description:
+            'The section the task belongs under, by its heading, when the work is for a section other than this thread\'s own: asked in a chat on the title to "plan the waitlist email", its tasks go under "Waitlist email". Leave it out for this thread\'s section.',
+        },
       },
       required: ["title", "what"],
       additionalProperties: false,

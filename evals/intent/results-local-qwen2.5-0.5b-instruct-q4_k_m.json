@@ -1,0 +1,114 @@
+{
+  "when": "2026-12-09T02:50:21.204Z",
+  "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+  "loadMs": 633,
+  "firstLineMs": 1421,
+  "actionsRight": 0,
+  "actionsWrong": 12,
+  "actionsLeft": 0,
+  "actions": 12,
+  "chatsLeftAlone": 0,
+  "chats": 0,
+  "ms": {
+    "median": 379,
+    "p90": 479
+  },
+  "rows": [
+    {
+      "line": "make everything dark",
+      "want": "theme.set=dark",
+      "got": "map.fold-all",
+      "boxes": [],
+      "ok": false,
+      "ms": 1421
+    },
+    {
+      "line": "it's too bright, go dark",
+      "want": "theme.set=dark",
+      "got": "map.fold-all",
+      "boxes": [],
+      "ok": false,
+      "ms": 618
+    },
+    {
+      "line": "night theme please",
+      "want": "theme.set=dark",
+      "got": "map.fold-all",
+      "boxes": [],
+      "ok": false,
+      "ms": 479
+    },
+    {
+      "line": "can we have the black background look",
+      "want": "theme.set=dark",
+      "got": "map.shape=black",
+      "boxes": [],
+      "ok": false,
+      "ms": 162
+    },
+    {
+      "line": "I want the dark appearance",
+      "want": "theme.set=dark",
+      "got": "map.fold-all",
+      "boxes": [],
+      "ok": false,
+      "ms": 397
+    },
+    {
+      "line": "turn the lights back on",
+      "want": "theme.set=light",
+      "got": "panel.show=light",
+      "boxes": [],
+      "ok": false,
+      "ms": 385
+    },
+    {
+      "line": "brighter theme",
+      "want": "theme.set=light",
+      "got": "panel.show=light",
+      "boxes": [],
+      "ok": false,
+      "ms": 158
+    },
+    {
+      "line": "go back to the white look",
+      "want": "theme.set=light",
+      "got": "map.fold-all",
+      "boxes": [],
+      "ok": false,
+      "ms": 391
+    },
+    {
+      "line": "switch off dark mode",
+      "want": "theme.set=light",
+      "got": "panel.show=style",
+      "boxes": [],
+      "ok": false,
+      "ms": 379
+    },
+    {
+      "line": "follow my mac's appearance",
+      "want": "theme.set=system",
+      "got": "map.open-all",
+      "boxes": [],
+      "ok": false,
+      "ms": 281
+    },
+    {
+      "line": "use whatever the computer uses for theme",
+      "want": "theme.set=system",
+      "got": "theme.set=light",
+      "boxes": [],
+      "ok": false,
+      "ms": 164
+    },
+    {
+      "line": "let me read this as a document",
+      "want": "view.show=page",
+      "got": "map.open-all",
+      "boxes": [],
+      "ok": false,
+      "ms": 303
+    }
+  ]
+}
