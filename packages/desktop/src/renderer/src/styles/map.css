@@ -825,8 +825,9 @@
 /* A section's text in its hover card: a faint tint says it can be typed in; a ring while it is. */
 /* Room for a few lines from the start; its bottom edge drags to give more or less. */
 .map-peek-edit {
-  /* One line when empty, three at most until it's pressed; its corner drags it taller. */
-  max-height: 4.5em;
+  /* One line when empty, eight at most on hover (three until 2026-12-09, which hid the rest);
+     its corner drags it taller. */
+  max-height: 12em;
   overflow: auto;
   resize: vertical;
   margin: 0 -6px;
@@ -837,9 +838,29 @@
 .map-peek-edit.held {
   max-height: 18em;
 }
-/* A section's card: the size of what it holds, its name being on its box. */
+/* A card asked for, by a click on its box, ⌘I or the menu: all its text, up to the window. */
+.map-peek-edit.full {
+  max-height: calc(100vh - 220px);
+}
+.map-peek:has(.map-peek-edit.full) {
+  max-height: calc(100vh - 160px);
+}
+/* More below what shows: the last line fades, and the scrollbar stays in sight
+   (macOS hides it until a scroll, which hid that there was more). */
+.map-peek-edit.more {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.2em), transparent);
+}
+.map-peek-edit::-webkit-scrollbar {
+  width: 6px;
+}
+.map-peek-edit::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--rule);
+}
+/* A section's card: the size of what it holds, its name being on its box. Between the
+   340px it was and the 244px that hid too much (Priyanka, 2026-12-09). */
 .map-peek-small {
-  width: 244px;
+  width: 292px;
   padding: 6px 12px 7px;
   font-size: 12.5px;
   line-height: 1.5;
