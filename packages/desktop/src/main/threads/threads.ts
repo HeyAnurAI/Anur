@@ -1,6 +1,6 @@
 import { voiceMessage } from "../../shared/voice-ask.ts";
 import { draftOver } from "../../agent/draft-write.ts";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { marksById, writeHeadingMarks } from "../folder/heading-marks.ts";
 import { peopleIn, personKey, setPerson } from "../folder/people.ts";
 import type {
@@ -255,6 +255,9 @@ export type ThreadDeps = {
   voiceOn?: () => boolean;
 };
 
+/** A line from a device no person is known for. */
+const OTHER_DEVICE = "Another device";
+
 /** The agent a session line names; a line from before agents were recorded is Claude Code's. */
 const agentOfLine = (l: KnownThreadLine): AgentId | null =>
   l.kind === "session" ? (isAgentId(l.agent) ? l.agent : DEFAULT_AGENT) : null;
@@ -450,7 +453,13 @@ export class Threads {
   readonly previews: PreviewStore;
 
   constructor(private readonly d: ThreadDeps) {
-    this.previews = new PreviewStore(d.folder, d.device, (doc) => this.anurOf(doc));
+    this.previews = new PreviewStore(
+      d.folder,
+      d.device,
+      (doc) => this.anurOf(doc),
+      (doc) => this.privateOf(this.anurOf(doc)),
+      (doc, thread) => this.isPrivate(doc, thread),
+    );
     this.turnWatch = new TurnWatch(d.folder, (change, threads) => {
       void this.flag(change, threads);
     });
@@ -558,8 +567,43 @@ export class Threads {
     return path.join(this.anurOf(doc), anurPaths.doc(doc), "threads");
   }
 
+  /** A home's private chats: this Mac's app data, never the folder, so nothing syncs them. */
+  private privateOf(anurDir: string): string {
+    const key = createHash("sha256").update(anurDir).digest("hex").slice(0, 16);
+    return path.join(this.d.appSupport, "private-chats", key);
+  }
+
+  private privateThreadsDir(doc: DocId) {
+    return path.join(this.privateOf(this.anurOf(doc)), anurPaths.doc(doc), "threads");
+  }
+
+  /** Private chats started here and not written yet: their first line goes to the private place. */
+  private readonly startingPrivate = new Set<string>();
+
+  private isPrivate(doc: DocId, thread: string): boolean {
+    return (
+      this.startingPrivate.has(thread) || existsSync(path.join(this.privateThreadsDir(doc), thread))
+    );
+  }
+
+  /** Where a thread's lines are: its private place, or the folder's. */
+  private threadDir(doc: DocId, thread: string) {
+    const root = this.isPrivate(doc, thread) ? this.privateThreadsDir(doc) : this.threadsDir(doc);
+    return path.join(root, thread);
+  }
+
+  /** Every thread on a doc: the folder's, and this person's private ones. */
+  private async threadNames(doc: DocId): Promise<string[]> {
+    const [shared, own] = await Promise.all(
+      [this.threadsDir(doc), this.privateThreadsDir(doc)].map((d) =>
+        readdir(d).catch(() => [] as string[]),
+      ),
+    );
+    return [...new Set([...(shared ?? []), ...(own ?? [])])];
+  }
+
   private async linesOf(doc: DocId, thread: string): Promise<KnownThreadLine[]> {
-    const dir = path.join(this.threadsDir(doc), thread);
+    const dir = this.threadDir(doc, thread);
     let names: string[];
     try {
       names = (await readdir(dir)).filter((n) => n.endsWith(".jsonl"));
@@ -580,7 +624,10 @@ export class Threads {
     thread: string,
     line: Record<string, unknown>,
   ): Promise<{ id: string }> {
-    const file = path.join(this.anurOf(doc), anurPaths.thread(doc, thread, this.d.device));
+    const file = path.join(
+      this.threadDir(doc, thread),
+      path.basename(anurPaths.thread(doc, thread, this.d.device)),
+    );
     return this.appendTo(file, line);
   }
 
@@ -673,12 +720,7 @@ export class Threads {
     if (!at) return [];
     // An edit that landed on the page may have brought boxes with held marks.
     if (this.heldMarks.has(rel)) void this.setHeldMarks(rel, text);
-    let names: string[];
-    try {
-      names = await readdir(this.threadsDir(at.doc));
-    } catch {
-      return [];
-    }
+    const names = await this.threadNames(at.doc);
     const views = await Promise.all(names.map((t) => this.view(at, rel, text, t)));
     return views.filter((v): v is ThreadView => v !== null);
   }
@@ -704,13 +746,29 @@ export class Threads {
       return at;
     };
     for (const anurDir of await this.anurDirsAll()) {
-      const docs = await readdir(path.join(anurDir, "docs")).catch(() => [] as string[]);
+      const own = this.privateOf(anurDir);
+      const docs = new Set(
+        (
+          await Promise.all(
+            [anurDir, own].map((a) => readdir(path.join(a, "docs")).catch(() => [] as string[])),
+          )
+        ).flat(),
+      );
       for (const name of docs) {
         const parsed = DocId.safeParse(name);
         if (!parsed.success) continue;
         const doc = parsed.data;
-        const dir = path.join(anurDir, anurPaths.doc(doc), "threads");
-        const names = await readdir(dir).catch(() => [] as string[]);
+        const names = [
+          ...new Set(
+            (
+              await Promise.all(
+                [anurDir, own].map((a) =>
+                  readdir(path.join(a, anurPaths.doc(doc), "threads")).catch(() => [] as string[]),
+                ),
+              )
+            ).flat(),
+          ),
+        ];
         if (!names.length) continue;
         const rel = (await this.d.relOf?.(doc).catch(() => null)) ?? null;
         if (!rel || rel === SYSTEM_DOC) continue;
@@ -745,6 +803,7 @@ export class Threads {
                   : [],
               )[0] ?? this.agentOf(thread, lines),
             by: who(start.dev),
+            ...(this.isPrivate(doc, thread) ? { private: true } : {}),
             messages: lines.filter((l) => l.kind === "message").length,
           });
         }
@@ -777,7 +836,7 @@ export class Threads {
       if (dev === this.d.device) return null;
       const name = people?.byDevice.get(dev) ?? null;
       if (name && me && name === me) return null;
-      return name ?? "Another device";
+      return name ?? OTHER_DEVICE;
     };
     this.peopleSeen = { at: Date.now(), who };
     return who;
@@ -1033,6 +1092,9 @@ export class Threads {
         ? actionOf(lines, Boolean(live?.turn), this.asking.get(thread), items)
         : null,
       by: who(start.dev),
+      // Someone else's, by name: only they delete, rename or hide it.
+      owner: who(start.dev) === OTHER_DEVICE ? null : who(start.dev),
+      ...(this.isPrivate(at.doc, thread) ? { private: true } : {}),
       startedAt: start.at,
     };
     return view;
@@ -1067,6 +1129,8 @@ export class Threads {
     earlier: readonly EarlierStep[] = [],
     /** Asked by voice: the agent is told its answer is heard, and the chat shows only the words said. */
     byVoice: false | { seen: string } = false,
+    /** Private (owned chats): kept on this Mac, never in the folder. */
+    privately = false,
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     if (purpose && this.d.features?.().actions === false)
       return { kind: "refused", reason: "Build and check is off in Settings → Core plugins." };
@@ -1095,6 +1159,7 @@ export class Threads {
     if (spare) this.spare = null;
     const thread = spare?.thread ?? newThreadId();
     const name = at.tree.sections[index]?.path.at(-1) ?? "this section";
+    if (privately) this.startingPrivate.add(thread);
     await this.append(at.doc, thread, {
       kind: "thread",
       thread,
@@ -1113,6 +1178,7 @@ export class Threads {
       ...(asked ? { asks: true } : {}),
       ...(cwd ? { cwd } : {}),
     });
+    this.startingPrivate.delete(thread);
     if (files.length) await this.addTo(at, rel, section, thread, files, []);
     // A branch's agent starts from the bundle and the chat up to the branch point, quoted (10.5).
     if (branch) {
@@ -2414,7 +2480,7 @@ export class Threads {
       if (id) above.add(id);
     }
     // A doc with no threads yet still gets the committed ones, a teammate's too.
-    const names = await readdir(this.threadsDir(at.doc)).catch(() => [] as string[]);
+    const names = await this.threadNames(at.doc);
     const out: KeptFinding[] = [];
     for (const t of names) {
       const lines = await this.linesOf(at.doc, t);
@@ -2844,7 +2910,7 @@ export class Threads {
       if (id) above.add(id);
     }
     // No threads yet still leaves what people added to the section.
-    const names = await readdir(this.threadsDir(at.doc)).catch(() => [] as string[]);
+    const names = await this.threadNames(at.doc);
     const found: Carried[] = [];
     const removed = new Set<string>();
     // What people added to this section or one above it (10.1).
@@ -4240,10 +4306,65 @@ export class Threads {
   }
 
   /** The person renamed a thread: in Think, its list and on the map. */
+  /**
+   * Who owns a thread, when it isn't this person: the name of whoever started it.
+   * Null for one's own, and for one started on a device no one is known for.
+   */
+  private async ownerOf(doc: DocId, thread: string): Promise<string | null> {
+    const start = (await this.linesOf(doc, thread)).find((l) => l.kind === "thread");
+    if (!start) return null;
+    const people = (await this.d.people?.().catch(() => null)) ?? null;
+    if (start.dev === this.d.device) return null;
+    const name = people?.byDevice.get(start.dev) ?? null;
+    return name && name !== people?.me ? name : null;
+  }
+
+  /** Private chats move to this Mac's app data, out of the folder; public ones move back. */
+  async setPrivate(
+    rel: string,
+    text: string,
+    thread: string,
+    on: boolean,
+  ): Promise<{ kind: "ok" } | { kind: "refused"; reason: string }> {
+    const doc = await this.docOfThread(thread);
+    if (!doc) return { kind: "refused", reason: "That chat is gone already." };
+    const owner = await this.ownerOf(doc, thread);
+    if (owner) return { kind: "refused", reason: `Only ${owner} can change who sees this chat.` };
+    if (this.live.get(thread)?.turn) return { kind: "refused", reason: "Stop the chat first." };
+    if (this.isPrivate(doc, thread) === on) return { kind: "ok" };
+    const from = this.threadDir(doc, thread);
+    const to = path.join(on ? this.privateThreadsDir(doc) : this.threadsDir(doc), thread);
+    for (const [file, w] of this.writers) {
+      if (!file.startsWith(from + path.sep)) continue;
+      this.writers.delete(file);
+      await (await w).close().catch(() => undefined);
+    }
+    await mkdir(path.dirname(to), { recursive: true });
+    await cp(from, to, { recursive: true });
+    await rm(from, { recursive: true, force: true });
+    // Its proposed edits go with it, so a private chat's never reach the folder.
+    const shared = path.join(this.anurOf(doc), anurPaths.doc(doc), "previews");
+    const own = path.join(this.privateOf(this.anurOf(doc)), anurPaths.doc(doc), "previews");
+    const [src, dst] = on ? [shared, own] : [own, shared];
+    const name = `${previewIdOf(thread)}.json`;
+    for (const dev of await readdir(src).catch(() => [] as string[])) {
+      const file = path.join(src, dev, name);
+      if (!existsSync(file)) continue;
+      await mkdir(path.join(dst, dev), { recursive: true });
+      await cp(file, path.join(dst, dev, name));
+      await rm(file, { force: true });
+    }
+    const live = this.live.get(thread);
+    await this.refresh(live?.rel ?? rel, live?.docText ?? text, thread);
+    this.d.previewsChanged(live?.rel ?? rel);
+    return { kind: "ok" };
+  }
+
   async rename(rel: string, text: string, thread: string, title: string): Promise<boolean> {
     const own = await this.docOfThread(thread);
     const name = title.replace(/\s+/g, " ").trim().slice(0, 200);
     if (!own || !name) return false;
+    if (await this.ownerOf(own, thread)) return false;
     await this.append(own, thread, { kind: "renamed", title: name, by: "person" });
     const live = this.live.get(thread);
     await this.refresh(live?.rel ?? rel, live?.docText ?? text, thread);
@@ -4267,7 +4388,7 @@ export class Threads {
       Chat: thread,
       Title: lines.findLast((l) => l.kind === "renamed")?.title ?? start?.title ?? "",
       "Doc id": doc,
-      "Chat files": path.join(this.threadsDir(doc), thread),
+      "Chat files": this.threadDir(doc, thread),
       Agent: this.agentOf(thread, lines),
       "Agent runs in": cwd,
     };
@@ -4293,19 +4414,20 @@ export class Threads {
     const live = this.live.get(thread);
     if (live) return live.doc;
     // Any home may hold it: look in each `.anur/`, and remember where it was.
-    for (const anurDir of await this.anurDirsAll()) {
-      const docs = path.join(anurDir, "docs");
-      const names = await readdir(docs).catch(() => [] as string[]);
-      for (const d of names) {
-        try {
-          await readdir(path.join(docs, d, "threads", thread));
-          this.docDirs.set(d as DocId, anurDir);
-          return d as DocId;
-        } catch {
-          // Not this doc.
+    for (const anurDir of await this.anurDirsAll())
+      for (const root of [anurDir, this.privateOf(anurDir)]) {
+        const docs = path.join(root, "docs");
+        const names = await readdir(docs).catch(() => [] as string[]);
+        for (const d of names) {
+          try {
+            await readdir(path.join(docs, d, "threads", thread));
+            this.docDirs.set(d as DocId, anurDir);
+            return d as DocId;
+          } catch {
+            // Not this doc.
+          }
         }
       }
-    }
     return null;
   }
 
@@ -4844,6 +4966,8 @@ export class Threads {
     if (this.live.get(thread)?.turn) return { kind: "refused", reason: "Stop the chat first." };
     const own = await this.docOfThread(thread);
     if (!own) return { kind: "refused", reason: "That chat is gone already." };
+    const owner = await this.ownerOf(own, thread);
+    if (owner) return { kind: "refused", reason: `Only ${owner} can delete this chat.` };
     await this.forgetThread(own, thread);
     return { kind: "ok" };
   }
@@ -4855,7 +4979,7 @@ export class Threads {
       this.d.hub.drop(thread);
       this.live.delete(thread);
     }
-    const dir = path.join(this.threadsDir(doc), thread);
+    const dir = this.threadDir(doc, thread);
     for (const [file, w] of this.writers) {
       if (!file.startsWith(dir + path.sep)) continue;
       this.writers.delete(file);
@@ -4863,9 +4987,11 @@ export class Threads {
     }
     await rm(dir, { recursive: true, force: true });
     await rm(this.copiesOf(thread), { recursive: true, force: true });
-    const previews = path.join(this.anurOf(doc), anurPaths.doc(doc), "previews");
-    for (const dev of await readdir(previews).catch(() => [] as string[]))
-      await rm(path.join(previews, dev, `${previewIdOf(thread)}.json`), { force: true });
+    for (const root of [this.anurOf(doc), this.privateOf(this.anurOf(doc))]) {
+      const previews = path.join(root, anurPaths.doc(doc), "previews");
+      for (const dev of await readdir(previews).catch(() => [] as string[]))
+        await rm(path.join(previews, dev, `${previewIdOf(thread)}.json`), { force: true });
+    }
   }
 
   /** Each thread's section, as the ID it stands for now, for the orphaned list (11.1). */
@@ -4875,7 +5001,7 @@ export class Threads {
   ): Promise<{ thread: string; section: SectionId; title: string; closed: boolean }[]> {
     const at = await this.d.locate(rel, text);
     if (!at) return [];
-    const names = await readdir(this.threadsDir(at.doc)).catch(() => [] as string[]);
+    const names = await this.threadNames(at.doc);
     const out = await Promise.all(
       names.map(async (thread) => {
         const lines = await this.linesOf(at.doc, thread);

@@ -15,6 +15,7 @@ export function Composer({
   onStop,
   sendLabel,
   pickers,
+  lock,
   attached = [],
   onAttach,
   pastChats = false,
@@ -47,6 +48,8 @@ export function Composer({
   sendLabel: string;
   /** Agent, mode and model, on the send button's line, as in the Claude app. */
   pickers?: React.ReactNode;
+  /** Who sees the chat: its lock, beside send. */
+  lock?: React.ReactNode;
   attached?: readonly Attachment[];
   /** Files or folders to attach, by full path; none opens the picker. */
   onAttach?: (paths: string[] | null) => void;
@@ -255,6 +258,7 @@ export function Composer({
             </button>
           ) : null}
           <div className="think-pickers">{pickers}</div>
+          {lock}
           {busy && onStop && !(canQueue && text.trim()) ? (
             <button
               type="button"

@@ -198,6 +198,20 @@ export const TrashIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Private: a shut padlock. */
+export const LockIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4.5 7V5.25a3.5 3.5 0 0 1 7 0V7M3.75 7h8.5c.41 0 .75.34.75.75v5.5c0 .41-.34.75-.75.75h-8.5a.75.75 0 0 1-.75-.75v-5.5c0-.41.34-.75.75-.75Z" />
+  </Svg>
+);
+
+/** Public: an open padlock. */
+export const UnlockIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4.5 7V5.25a3.5 3.5 0 0 1 6.8-1.2M3.75 7h8.5c.41 0 .75.34.75.75v5.5c0 .41-.34.75-.75.75h-8.5a.75.75 0 0 1-.75-.75v-5.5c0-.41.34-.75.75-.75Z" />
+  </Svg>
+);
+
 /** Show: an eye (Tabler's eye, drawn on a 24 grid). */
 export const EyeIcon = (p: IconProps) => (
   <Svg {...p}>

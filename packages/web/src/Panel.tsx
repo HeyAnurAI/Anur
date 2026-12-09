@@ -70,6 +70,7 @@ export function Panel({ session, shown }: { session: Session; shown: Shown }) {
         page={page}
         view="map"
         files={false}
+        shared={false}
       />
     </aside>
   );
