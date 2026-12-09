@@ -1013,15 +1013,20 @@ export function App() {
     },
     [folder, selected, openDoc],
   );
-  /** A link to the section at the cursor, as Obsidian writes it, copied. */
+  /**
+   * The Anur app link (anur://open) to the section at the cursor, copied: the link
+   * to give a teammate. Resolves with what to say was copied, the doc and its section.
+   */
   const copySectionLink = useCallback(async (): Promise<string | null> => {
     if (!folder || !selected) return null;
     const v = view.current;
     const section = sections && v ? sectionAt(sections, v.state.selection.main.head) : null;
     const isTitle = !section || section === sections?.sections[0];
-    const link = wikiLinkTo(folder.docs, selected, isTitle ? null : (section.path.at(-1) ?? null));
-    const { ok } = await anur.call("clipboard:write", { text: link });
-    return ok ? link : null;
+    const heading = isTitle ? null : (section.path.at(-1) ?? null);
+    const { ok } = await anur.call("link:copy", { path: selected, heading, form: "app" });
+    if (!ok) return null;
+    const name = selected.replace(/\.md$/i, "").split("/").at(-1) ?? selected;
+    return `Anur link to ${heading ? `${name} › ${heading}` : name}`;
   }, [folder, selected, sections]);
   /** The doc's ⋯ menu; `short` is a right-click on its name: where the doc is and links to it. */
   const showMore = useCallback(
