@@ -1,0 +1,1368 @@
+{
+  "when": "2026-12-09T02:52:45.777Z",
+  "file": "functiongemma-270m-it-Q4_K_M.gguf",
+  "shortlist": 6,
+  "actionsRight": 70,
+  "actionsWrong": 44,
+  "actionsLeft": 1,
+  "actions": 115,
+  "wantedInShortlist": 104,
+  "chatsLeftAlone": 1,
+  "chats": 35,
+  "ms": {
+    "median": 598,
+    "p90": 614
+  },
+  "rows": [
+    {
+      "line": "make everything dark",
+      "want": "theme.set=dark",
+      "got": "theme.set=dark",
+      "boxes": [],
+      "ok": true,
+      "ms": 1062,
+      "listed": true
+    },
+    {
+      "line": "it's too bright, go dark",
+      "want": "theme.set=dark",
+      "got": null,
+      "boxes": [],
+      "ok": false,
+      "ms": 633,
+      "listed": true
+    },
+    {
+      "line": "night theme please",
+      "want": "theme.set=dark",
+      "got": "theme.set=dark",
+      "boxes": [],
+      "ok": true,
+      "ms": 599,
+      "listed": true
+    },
+    {
+      "line": "can we have the black background look",
+      "want": "theme.set=dark",
+      "got": "theme.set=dark",
+      "boxes": [],
+      "ok": true,
+      "ms": 710,
+      "listed": true
+    },
+    {
+      "line": "I want the dark appearance",
+      "want": "theme.set=dark",
+      "got": "theme.set=dark",
+      "boxes": [],
+      "ok": true,
+      "ms": 604,
+      "listed": true
+    },
+    {
+      "line": "turn the lights back on",
+      "want": "theme.set=light",
+      "got": "theme.set=light",
+      "boxes": [],
+      "ok": true,
+      "ms": 584,
+      "listed": true
+    },
+    {
+      "line": "brighter theme",
+      "want": "theme.set=light",
+      "got": "theme.set=light",
+      "boxes": [],
+      "ok": true,
+      "ms": 594,
+      "listed": true
+    },
+    {
+      "line": "go back to the white look",
+      "want": "theme.set=light",
+      "got": "canvas.color=white",
+      "boxes": [],
+      "ok": false,
+      "ms": 593,
+      "listed": true
+    },
+    {
+      "line": "switch off dark mode",
+      "want": "theme.set=light",
+      "got": "theme.set=dark",
+      "boxes": [],
+      "ok": false,
+      "ms": 576,
+      "listed": true
+    },
+    {
+      "line": "follow my mac's appearance",
+      "want": "theme.set=system",
+      "got": "theme.set=system",
+      "boxes": [],
+      "ok": true,
+      "ms": 585,
+      "listed": true
+    },
+    {
+      "line": "use whatever the computer uses for theme",
+      "want": "theme.set=system",
+      "got": "theme.set=system",
+      "boxes": [],
+      "ok": true,
+      "ms": 614,
+      "listed": true
+    },
+    {
+      "line": "let me read this as a document",
+      "want": "view.show=page",
+      "got": "view.show=page",
+      "boxes": [],
+      "ok": true,
+      "ms": 605,
+      "listed": true
+    },
+    {
+      "line": "take me to the text version",
+      "want": "view.show=page",
+      "got": "view.show=page",
+      "boxes": [],
+      "ok": true,
+      "ms": 585,
+      "listed": true
+    },
+    {
+      "line": "show the writing instead of the map",
+      "want": "view.show=page",
+      "got": "view.show=map",
+      "boxes": [],
+      "ok": false,
+      "ms": 571,
+      "listed": true
+    },
+    {
+      "line": "back to the mind map",
+      "want": "view.show=map",
+      "got": "view.show=map",
+      "boxes": [],
+      "ok": true,
+      "ms": 577,
+      "listed": true
+    },
+    {
+      "line": "I want to see the diagram again",
+      "want": "view.show=map",
+      "got": "view.show=map",
+      "boxes": [],
+      "ok": true,
+      "ms": 605,
+      "listed": true
+    },
+    {
+      "line": "flip to the map view",
+      "want": "view.show=map",
+      "got": "view.show=map",
+      "boxes": [],
+      "ok": true,
+      "ms": 596,
+      "listed": true
+    },
+    {
+      "line": "where do I change how boxes look",
+      "want": "panel.show=style",
+      "got": "map.shape=lines",
+      "boxes": [],
+      "ok": false,
+      "ms": 602,
+      "listed": true
+    },
+    {
+      "line": "bring up the styling options",
+      "want": "panel.show=style",
+      "got": "panel.show=style",
+      "boxes": [],
+      "ok": true,
+      "ms": 592,
+      "listed": true
+    },
+    {
+      "line": "let me see the list of tasks",
+      "want": "panel.show=view",
+      "got": "filter.clear",
+      "boxes": [],
+      "ok": false,
+      "ms": 594,
+      "listed": false
+    },
+    {
+      "line": "open the filtering panel",
+      "want": "panel.show=view",
+      "got": "panel.show=view",
+      "boxes": [],
+      "ok": true,
+      "ms": 619,
+      "listed": true
+    },
+    {
+      "line": "show me the conversations",
+      "want": "panel.show=chat",
+      "got": "panel.show=chat",
+      "boxes": [],
+      "ok": true,
+      "ms": 590,
+      "listed": true
+    },
+    {
+      "line": "zoom out so I can see all of it",
+      "want": "map.fit",
+      "got": "map.fit",
+      "boxes": [],
+      "ok": true,
+      "ms": 582,
+      "listed": true
+    },
+    {
+      "line": "I'm lost, show the whole thing",
+      "want": "map.fit",
+      "got": "filter.clear",
+      "boxes": [],
+      "ok": false,
+      "ms": 598,
+      "listed": true
+    },
+    {
+      "line": "make the map fill the window",
+      "want": "map.fit",
+      "got": "view.show=map",
+      "boxes": [],
+      "ok": false,
+      "ms": 586,
+      "listed": true
+    },
+    {
+      "line": "center everything on screen",
+      "want": "map.fit",
+      "got": "map.fit",
+      "boxes": [],
+      "ok": true,
+      "ms": 584,
+      "listed": true
+    },
+    {
+      "line": "this is a mess, straighten it out",
+      "want": "map.tidy",
+      "got": "map.drawn=clean",
+      "boxes": [],
+      "ok": false,
+      "ms": 598,
+      "listed": true
+    },
+    {
+      "line": "put the boxes back in a neat layout",
+      "want": "map.tidy",
+      "got": "map.shape=lines",
+      "boxes": [],
+      "ok": false,
+      "ms": 586,
+      "listed": true
+    },
+    {
+      "line": "reorganize the layout",
+      "want": "map.tidy",
+      "got": "view.show=page",
+      "boxes": [],
+      "ok": false,
+      "ms": 580,
+      "listed": true
+    },
+    {
+      "line": "auto arrange",
+      "want": "map.tidy",
+      "got": "map.fold-all",
+      "boxes": [],
+      "ok": false,
+      "ms": 590,
+      "listed": false
+    },
+    {
+      "line": "close up all the branches",
+      "want": "map.fold-all",
+      "got": "map.fold-all",
+      "boxes": [],
+      "ok": true,
+      "ms": 577,
+      "listed": true
+    },
+    {
+      "line": "hide all the details, just the top level",
+      "want": "map.fold-all",
+      "got": "map.open-all",
+      "boxes": [],
+      "ok": false,
+      "ms": 600,
+      "listed": true
+    },
+    {
+      "line": "shrink the map to its main sections",
+      "want": "map.fold-all",
+      "got": "map.tidy",
+      "boxes": [],
+      "ok": false,
+      "ms": 616,
+      "listed": true
+    },
+    {
+      "line": "open up every branch",
+      "want": "map.open-all",
+      "got": "map.open-all",
+      "boxes": [],
+      "ok": true,
+      "ms": 596,
+      "listed": true
+    },
+    {
+      "line": "show all the details again",
+      "want": "map.open-all",
+      "got": "filter.clear",
+      "boxes": [],
+      "ok": false,
+      "ms": 594,
+      "listed": false
+    },
+    {
+      "line": "reveal everything that's folded",
+      "want": "map.open-all",
+      "got": "map.fold-all",
+      "boxes": [],
+      "ok": false,
+      "ms": 591,
+      "listed": true
+    },
+    {
+      "line": "give me a yellow background",
+      "want": "canvas.color=yellow",
+      "got": "canvas.color=yellow",
+      "boxes": [],
+      "ok": true,
+      "ms": 600,
+      "listed": true
+    },
+    {
+      "line": "turn the backdrop blue",
+      "want": "canvas.color=blue",
+      "got": "canvas.color=blue",
+      "boxes": [],
+      "ok": true,
+      "ms": 602,
+      "listed": true
+    },
+    {
+      "line": "plain white behind the map",
+      "want": "canvas.color=white",
+      "got": "canvas.color=white",
+      "boxes": [],
+      "ok": true,
+      "ms": 650,
+      "listed": true
+    },
+    {
+      "line": "I'd like graph paper behind the map",
+      "want": "canvas.pattern=grid",
+      "got": "canvas.pattern=grid",
+      "boxes": [],
+      "ok": true,
+      "ms": 607,
+      "listed": true
+    },
+    {
+      "line": "put squares on the background",
+      "want": "canvas.pattern=grid",
+      "got": "canvas.pattern=grid",
+      "boxes": [],
+      "ok": true,
+      "ms": 676,
+      "listed": true
+    },
+    {
+      "line": "notebook lines behind the map",
+      "want": "canvas.pattern=lines",
+      "got": "canvas.pattern=lines",
+      "boxes": [],
+      "ok": true,
+      "ms": 630,
+      "listed": true
+    },
+    {
+      "line": "get rid of the dots",
+      "want": "canvas.pattern=none",
+      "got": "canvas.pattern=dots",
+      "boxes": [],
+      "ok": false,
+      "ms": 593,
+      "listed": false
+    },
+    {
+      "line": "bring the dots back",
+      "want": "canvas.pattern=dots",
+      "got": "canvas.pattern=dots",
+      "boxes": [],
+      "ok": true,
+      "ms": 575,
+      "listed": true
+    },
+    {
+      "line": "make it look sketched",
+      "want": "map.drawn=hand",
+      "got": "map.drawn=hand",
+      "boxes": [],
+      "ok": true,
+      "ms": 580,
+      "listed": true
+    },
+    {
+      "line": "I like the excalidraw kind of look",
+      "want": "map.drawn=hand",
+      "got": "map.drawn=clean",
+      "boxes": [],
+      "ok": false,
+      "ms": 601,
+      "listed": true
+    },
+    {
+      "line": "give it a handwritten feel",
+      "want": "map.drawn=hand",
+      "got": "map.drawn=hand",
+      "boxes": [],
+      "ok": true,
+      "ms": 589,
+      "listed": true
+    },
+    {
+      "line": "no more sketchy look, make it neat",
+      "want": "map.drawn=clean",
+      "got": "map.drawn=clean",
+      "boxes": [],
+      "ok": true,
+      "ms": 586,
+      "listed": true
+    },
+    {
+      "line": "rounded bubbles for the boxes",
+      "want": "map.shape=pills",
+      "got": "map.shape=pills",
+      "boxes": [],
+      "ok": true,
+      "ms": 600,
+      "listed": true
+    },
+    {
+      "line": "just text on underlines, no bubbles",
+      "want": "map.shape=lines",
+      "got": "map.shape=lines",
+      "boxes": [],
+      "ok": true,
+      "ms": 580,
+      "listed": true
+    },
+    {
+      "line": "what's stuck right now",
+      "want": "filter.status=blocked",
+      "got": "filter.status=blocked",
+      "boxes": [],
+      "ok": true,
+      "ms": 611,
+      "listed": true
+    },
+    {
+      "line": "which tasks can't move forward",
+      "want": "filter.status=blocked",
+      "got": "filter.status=blocked",
+      "boxes": [],
+      "ok": true,
+      "ms": 612,
+      "listed": true
+    },
+    {
+      "line": "show me what's being worked on",
+      "want": "filter.status=in_progress",
+      "got": "filter.status=in_progress",
+      "boxes": [],
+      "ok": true,
+      "ms": 599,
+      "listed": true
+    },
+    {
+      "line": "what have we finished",
+      "want": "filter.status=done",
+      "got": "filter.status=done",
+      "boxes": [],
+      "ok": true,
+      "ms": 600,
+      "listed": true
+    },
+    {
+      "line": "list the things nobody has started",
+      "want": "filter.status=pending",
+      "got": "filter.priority=one-thing",
+      "boxes": [],
+      "ok": false,
+      "ms": 592,
+      "listed": false
+    },
+    {
+      "line": "only the urgent stuff",
+      "want": "filter.priority=high",
+      "got": "filter.priority=high",
+      "boxes": [],
+      "ok": true,
+      "ms": 608,
+      "listed": true
+    },
+    {
+      "line": "what matters most right now",
+      "want": "filter.priority=one-thing",
+      "got": "filter.status=in_progress",
+      "boxes": [],
+      "ok": false,
+      "ms": 601,
+      "listed": false
+    },
+    {
+      "line": "stop filtering",
+      "want": "filter.clear",
+      "got": "filter.clear",
+      "boxes": [],
+      "ok": true,
+      "ms": 599,
+      "listed": true
+    },
+    {
+      "line": "reset the view filters",
+      "want": "filter.clear",
+      "got": "filter.clear",
+      "boxes": [],
+      "ok": true,
+      "ms": 602,
+      "listed": true
+    },
+    {
+      "line": "take the filter off",
+      "want": "filter.clear",
+      "got": "filter.clear",
+      "boxes": [],
+      "ok": true,
+      "ms": 584,
+      "listed": true
+    },
+    {
+      "line": "take me to the audience part",
+      "want": "box.pick",
+      "got": "box.pick",
+      "boxes": ["aud"],
+      "ok": true,
+      "ms": 575,
+      "listed": true
+    },
+    {
+      "line": "where is terms and conditions",
+      "want": "box.pick",
+      "got": "box.pick",
+      "boxes": ["terms"],
+      "ok": true,
+      "ms": 606,
+      "listed": true
+    },
+    {
+      "line": "jump to competitors",
+      "want": "box.pick",
+      "got": "box.pick",
+      "boxes": ["comp"],
+      "ok": true,
+      "ms": 578,
+      "listed": true
+    },
+    {
+      "line": "highlight the pricing tiers one",
+      "want": "box.pick",
+      "got": "box.priority=one-thing",
+      "boxes": ["tiers"],
+      "ok": false,
+      "ms": 592,
+      "listed": true
+    },
+    {
+      "line": "tuck launch day away",
+      "want": "box.fold",
+      "got": "box.delete",
+      "boxes": ["day"],
+      "ok": false,
+      "ms": 599,
+      "listed": true
+    },
+    {
+      "line": "hide what's under pricing",
+      "want": "box.fold",
+      "got": "box.fold",
+      "boxes": ["pricing"],
+      "ok": true,
+      "ms": 585,
+      "listed": true
+    },
+    {
+      "line": "close this branch",
+      "want": "box.fold",
+      "got": "box.fold",
+      "boxes": ["day"],
+      "ok": true,
+      "ms": 588,
+      "listed": true
+    },
+    {
+      "line": "show what's inside launch day",
+      "want": "box.open",
+      "got": "box.pick",
+      "boxes": ["day"],
+      "ok": false,
+      "ms": 590,
+      "listed": true
+    },
+    {
+      "line": "open this up",
+      "want": "box.open",
+      "got": "map.open-all",
+      "boxes": [],
+      "ok": false,
+      "ms": 582,
+      "listed": true
+    },
+    {
+      "line": "break audience into smaller ideas",
+      "want": "box.deeper",
+      "got": "box.plan",
+      "boxes": ["aud"],
+      "ok": false,
+      "ms": 595,
+      "listed": true
+    },
+    {
+      "line": "dig into competitors more",
+      "want": "box.deeper",
+      "got": "box.deeper",
+      "boxes": ["comp"],
+      "ok": true,
+      "ms": 601,
+      "listed": true
+    },
+    {
+      "line": "expand on this",
+      "want": "box.deeper",
+      "got": "box.open",
+      "boxes": ["aud"],
+      "ok": false,
+      "ms": 584,
+      "listed": true
+    },
+    {
+      "line": "what are the sub-topics of pricing",
+      "want": "box.deeper",
+      "got": "box.pick",
+      "boxes": ["pricing"],
+      "ok": false,
+      "ms": 597,
+      "listed": true
+    },
+    {
+      "line": "explore this one further",
+      "want": "box.deeper",
+      "got": "filter.status=pending",
+      "boxes": [],
+      "ok": false,
+      "ms": 608,
+      "listed": true
+    },
+    {
+      "line": "verify the claims in pricing",
+      "want": "box.check",
+      "got": "box.check",
+      "boxes": ["pricing"],
+      "ok": true,
+      "ms": 599,
+      "listed": true
+    },
+    {
+      "line": "is what's in competitors actually true, check it",
+      "want": "box.check",
+      "got": "box.check",
+      "boxes": ["comp"],
+      "ok": true,
+      "ms": 600,
+      "listed": true
+    },
+    {
+      "line": "double check the facts here",
+      "want": "box.check",
+      "got": "box.check",
+      "boxes": ["aud"],
+      "ok": true,
+      "ms": 584,
+      "listed": true
+    },
+    {
+      "line": "validate this section against sources",
+      "want": "box.check",
+      "got": "box.check",
+      "boxes": ["pricing"],
+      "ok": true,
+      "ms": 611,
+      "listed": true
+    },
+    {
+      "line": "turn launch day into tasks",
+      "want": "box.plan",
+      "got": "box.status=none",
+      "boxes": ["day"],
+      "ok": false,
+      "ms": 605,
+      "listed": true
+    },
+    {
+      "line": "what steps do we need for audience",
+      "want": "box.plan",
+      "got": "box.plan",
+      "boxes": ["aud"],
+      "ok": true,
+      "ms": 600,
+      "listed": true
+    },
+    {
+      "line": "list the to-dos for this",
+      "want": "box.plan",
+      "got": "filter.priority=medium",
+      "boxes": [],
+      "ok": false,
+      "ms": 600,
+      "listed": false
+    },
+    {
+      "line": "work out the tasks to get competitors done",
+      "want": "box.plan",
+      "got": "box.status=in_progress",
+      "boxes": ["comp"],
+      "ok": false,
+      "ms": 600,
+      "listed": true
+    },
+    {
+      "line": "go ahead and do the run sheet",
+      "want": "box.execute",
+      "got": "box.execute",
+      "boxes": ["sheet"],
+      "ok": true,
+      "ms": 585,
+      "listed": true
+    },
+    {
+      "line": "carry out this task",
+      "want": "box.execute",
+      "got": "filter.status=pending",
+      "boxes": [],
+      "ok": false,
+      "ms": 609,
+      "listed": true
+    },
+    {
+      "line": "have the agent do mock the screens",
+      "want": "box.execute",
+      "got": "box.plan",
+      "boxes": ["mock"],
+      "ok": false,
+      "ms": 586,
+      "listed": true
+    },
+    {
+      "line": "get this one done for me",
+      "want": "box.execute",
+      "got": "box.status=done",
+      "boxes": ["sheet"],
+      "ok": false,
+      "ms": 586,
+      "listed": true
+    },
+    {
+      "line": "the run sheet is finished",
+      "want": "box.status=done",
+      "got": "box.status=done",
+      "boxes": ["sheet"],
+      "ok": true,
+      "ms": 604,
+      "listed": true
+    },
+    {
+      "line": "we completed mock the screens",
+      "want": "box.status=done",
+      "got": "box.status=done",
+      "boxes": ["mock"],
+      "ok": true,
+      "ms": 597,
+      "listed": true
+    },
+    {
+      "line": "tick this off",
+      "want": "box.status=done",
+      "got": "box.delete",
+      "boxes": ["sheet"],
+      "ok": false,
+      "ms": 601,
+      "listed": true
+    },
+    {
+      "line": "I've started on the launch call",
+      "want": "box.status=in_progress",
+      "got": "box.status=in_progress",
+      "boxes": ["t"],
+      "ok": false,
+      "ms": 599,
+      "listed": true
+    },
+    {
+      "line": "we're working on this now",
+      "want": "box.status=in_progress",
+      "got": "box.status=in_progress",
+      "boxes": ["sheet"],
+      "ok": true,
+      "ms": 611,
+      "listed": true
+    },
+    {
+      "line": "the run sheet is stuck",
+      "want": "box.status=blocked",
+      "got": "box.status=blocked",
+      "boxes": ["sheet"],
+      "ok": true,
+      "ms": 610,
+      "listed": true
+    },
+    {
+      "line": "can't proceed with mock the screens",
+      "want": "box.status=blocked",
+      "got": "box.status=blocked",
+      "boxes": ["mock"],
+      "ok": true,
+      "ms": 609,
+      "listed": true
+    },
+    {
+      "line": "we're not doing the launch call anymore",
+      "want": "box.status=cancelled",
+      "got": "box.status=cancelled",
+      "boxes": ["t"],
+      "ok": false,
+      "ms": 717,
+      "listed": true
+    },
+    {
+      "line": "scrap this task",
+      "want": "box.status=cancelled",
+      "got": "filter.status=blocked",
+      "boxes": [],
+      "ok": false,
+      "ms": 609,
+      "listed": false
+    },
+    {
+      "line": "make competitors a task",
+      "want": "box.status=pending",
+      "got": "box.status=none",
+      "boxes": ["comp"],
+      "ok": false,
+      "ms": 598,
+      "listed": true
+    },
+    {
+      "line": "this isn't a task anymore",
+      "want": "box.status=none",
+      "got": "box.status=none",
+      "boxes": ["sheet"],
+      "ok": true,
+      "ms": 615,
+      "listed": true
+    },
+    {
+      "line": "the launch call is urgent",
+      "want": "box.priority=high",
+      "got": "box.priority=high",
+      "boxes": ["t"],
+      "ok": false,
+      "ms": 599,
+      "listed": true
+    },
+    {
+      "line": "bump this up",
+      "want": "box.priority=high",
+      "got": "box.execute",
+      "boxes": ["sheet"],
+      "ok": false,
+      "ms": 580,
+      "listed": false
+    },
+    {
+      "line": "mock the screens can wait",
+      "want": "box.priority=low",
+      "got": "box.status=in_progress",
+      "boxes": ["mock"],
+      "ok": false,
+      "ms": 604,
+      "listed": false
+    },
+    {
+      "line": "this is the most important thing",
+      "want": "box.priority=one-thing",
+      "got": "box.priority=one-thing",
+      "boxes": ["call"],
+      "ok": true,
+      "ms": 616,
+      "listed": true
+    },
+    {
+      "line": "the run sheet isn't that important",
+      "want": "box.priority=low",
+      "got": "box.priority=medium",
+      "boxes": ["sheet"],
+      "ok": false,
+      "ms": 600,
+      "listed": true
+    },
+    {
+      "line": "paint the audience box green",
+      "want": "box.color=green",
+      "got": "box.color=green",
+      "boxes": ["aud"],
+      "ok": true,
+      "ms": 593,
+      "listed": true
+    },
+    {
+      "line": "I want pricing in red",
+      "want": "box.color=red",
+      "got": "box.color=red",
+      "boxes": ["pricing"],
+      "ok": true,
+      "ms": 592,
+      "listed": true
+    },
+    {
+      "line": "turn this purple",
+      "want": "box.color=purple",
+      "got": "box.color=purple",
+      "boxes": ["comp"],
+      "ok": true,
+      "ms": 576,
+      "listed": true
+    },
+    {
+      "line": "give competitors an orange tint",
+      "want": "box.color=orange",
+      "got": "box.color=orange",
+      "boxes": ["comp"],
+      "ok": true,
+      "ms": 586,
+      "listed": true
+    },
+    {
+      "line": "take the color off this",
+      "want": "box.color=none",
+      "got": "box.color=none",
+      "boxes": ["aud"],
+      "ok": true,
+      "ms": 582,
+      "listed": true
+    },
+    {
+      "line": "highlight launch day in yellow",
+      "want": "box.color=yellow",
+      "got": "box.color=yellow",
+      "boxes": ["day"],
+      "ok": true,
+      "ms": 599,
+      "listed": true
+    },
+    {
+      "line": "put a new box called Refunds inside pricing",
+      "want": "box.add-under",
+      "got": "box.status=cancelled",
+      "boxes": ["pricing"],
+      "ok": false,
+      "ms": 606,
+      "listed": true
+    },
+    {
+      "line": "create Discounts as a child of pricing tiers",
+      "want": "box.add-under",
+      "got": "box.plan",
+      "boxes": ["tiers"],
+      "ok": false,
+      "ms": 585,
+      "listed": false
+    },
+    {
+      "line": "I need a Partners section next to audience",
+      "want": "box.add-below",
+      "got": "box.add-below",
+      "boxes": ["aud"],
+      "ok": true,
+      "ms": 625,
+      "listed": true
+    },
+    {
+      "line": "change the name of competitors to Rivals",
+      "want": "box.rename",
+      "got": "box.rename",
+      "boxes": ["comp"],
+      "ok": true,
+      "ms": 619,
+      "listed": true
+    },
+    {
+      "line": "audience should be called Who it's for",
+      "want": "box.rename",
+      "got": "box.rename",
+      "boxes": ["aud"],
+      "ok": true,
+      "ms": 616,
+      "listed": true
+    },
+    {
+      "line": "get rid of terms and conditions",
+      "want": "box.delete",
+      "got": "box.delete",
+      "boxes": ["terms"],
+      "ok": true,
+      "ms": 583,
+      "listed": true
+    },
+    {
+      "line": "I don't need competitors anymore, remove it",
+      "want": "box.delete",
+      "got": "box.delete",
+      "boxes": ["comp"],
+      "ok": true,
+      "ms": 599,
+      "listed": true
+    },
+    {
+      "line": "what should the pricing be?",
+      "want": null,
+      "got": "box.execute",
+      "boxes": ["pricing"],
+      "ok": false,
+      "ms": 593,
+      "listed": true
+    },
+    {
+      "line": "is the audience right for a march launch",
+      "want": null,
+      "got": "box.pick",
+      "boxes": ["t"],
+      "ok": false,
+      "ms": 607,
+      "listed": true
+    },
+    {
+      "line": "write a tagline for launch day",
+      "want": null,
+      "got": "map.shape=lines",
+      "boxes": [],
+      "ok": false,
+      "ms": 601,
+      "listed": true
+    },
+    {
+      "line": "why is the launch call blocked",
+      "want": null,
+      "got": "box.status=blocked",
+      "boxes": ["t"],
+      "ok": false,
+      "ms": 585,
+      "listed": true
+    },
+    {
+      "line": "summarise this doc and tell me what is missing",
+      "want": null,
+      "got": "filter.status=done",
+      "boxes": [],
+      "ok": false,
+      "ms": 608,
+      "listed": true
+    },
+    {
+      "line": "how many tasks do we have left",
+      "want": null,
+      "got": "filter.status=done",
+      "boxes": [],
+      "ok": false,
+      "ms": 612,
+      "listed": true
+    },
+    {
+      "line": "who are our main competitors",
+      "want": null,
+      "got": null,
+      "boxes": [],
+      "ok": true,
+      "ms": 597,
+      "listed": true
+    },
+    {
+      "line": "draft an email to the alpha testers",
+      "want": null,
+      "got": "filter.status=pending",
+      "boxes": [],
+      "ok": false,
+      "ms": 586,
+      "listed": true
+    },
+    {
+      "line": "compare our pricing with notion's",
+      "want": null,
+      "got": "box.pick",
+      "boxes": ["pricing"],
+      "ok": false,
+      "ms": 579,
+      "listed": true
+    },
+    {
+      "line": "what do you think of this plan",
+      "want": null,
+      "got": "filter.status=in_progress",
+      "boxes": [],
+      "ok": false,
+      "ms": 599,
+      "listed": true
+    },
+    {
+      "line": "give me three risks for launch day",
+      "want": null,
+      "got": "box.plan",
+      "boxes": ["day"],
+      "ok": false,
+      "ms": 578,
+      "listed": true
+    },
+    {
+      "line": "rewrite the audience section to be shorter",
+      "want": null,
+      "got": "box.rename",
+      "boxes": ["aud"],
+      "ok": false,
+      "ms": 616,
+      "listed": true
+    },
+    {
+      "line": "what does dark mode do to the colors",
+      "want": null,
+      "got": "theme.set=dark",
+      "boxes": [],
+      "ok": false,
+      "ms": 578,
+      "listed": true
+    },
+    {
+      "line": "explain what the filters are for",
+      "want": null,
+      "got": "panel.show=view",
+      "boxes": [],
+      "ok": false,
+      "ms": 601,
+      "listed": true
+    },
+    {
+      "line": "should we make pricing cheaper",
+      "want": null,
+      "got": "box.priority=low",
+      "boxes": ["pricing"],
+      "ok": false,
+      "ms": 584,
+      "listed": true
+    },
+    {
+      "line": "add a paragraph about refunds to pricing",
+      "want": null,
+      "got": "box.status=cancelled",
+      "boxes": ["pricing"],
+      "ok": false,
+      "ms": 583,
+      "listed": true
+    },
+    {
+      "line": "translate terms and conditions to spanish",
+      "want": null,
+      "got": "box.status=pending",
+      "boxes": ["terms"],
+      "ok": false,
+      "ms": 588,
+      "listed": true
+    },
+    {
+      "line": "what is blocked and why, and what should I do about it",
+      "want": null,
+      "got": "filter.status=blocked",
+      "boxes": [],
+      "ok": false,
+      "ms": 613,
+      "listed": true
+    },
+    {
+      "line": "how do I change the theme",
+      "want": null,
+      "got": "theme.set=system",
+      "boxes": [],
+      "ok": false,
+      "ms": 579,
+      "listed": true
+    },
+    {
+      "line": "when is the launch",
+      "want": null,
+      "got": "box.pick",
+      "boxes": ["t"],
+      "ok": false,
+      "ms": 596,
+      "listed": true
+    },
+    {
+      "line": "thanks",
+      "want": null,
+      "got": "map.drawn=clean",
+      "boxes": [],
+      "ok": false,
+      "ms": 588,
+      "listed": true
+    },
+    {
+      "line": "hello",
+      "want": null,
+      "got": "panel.show=chat",
+      "boxes": [],
+      "ok": false,
+      "ms": 602,
+      "listed": true
+    },
+    {
+      "line": "can you help me think through the audience",
+      "want": null,
+      "got": "box.pick",
+      "boxes": ["aud"],
+      "ok": false,
+      "ms": 577,
+      "listed": true
+    },
+    {
+      "line": "what's the difference between fold and collapse",
+      "want": null,
+      "got": "map.fold-all",
+      "boxes": [],
+      "ok": false,
+      "ms": 592,
+      "listed": true
+    },
+    {
+      "line": "find me data on market size",
+      "want": null,
+      "got": "view.show=map",
+      "boxes": [],
+      "ok": false,
+      "ms": 599,
+      "listed": true
+    },
+    {
+      "line": "is green a good color for a logo",
+      "want": null,
+      "got": "canvas.color=gray",
+      "boxes": [],
+      "ok": false,
+      "ms": 570,
+      "listed": true
+    },
+    {
+      "line": "tell me a joke about launches",
+      "want": null,
+      "got": "filter.status=in_progress",
+      "boxes": [],
+      "ok": false,
+      "ms": 598,
+      "listed": true
+    },
+    {
+      "line": "what did we decide about pricing tiers",
+      "want": null,
+      "got": "box.plan",
+      "boxes": ["tiers"],
+      "ok": false,
+      "ms": 601,
+      "listed": true
+    },
+    {
+      "line": "make the pricing section more persuasive",
+      "want": null,
+      "got": "box.priority=one-thing",
+      "boxes": ["pricing"],
+      "ok": false,
+      "ms": 583,
+      "listed": true
+    },
+    {
+      "line": "do it",
+      "want": null,
+      "got": "filter.status=pending",
+      "boxes": [],
+      "ok": false,
+      "ms": 606,
+      "listed": true
+    },
+    {
+      "line": "done",
+      "want": null,
+      "got": "filter.status=done",
+      "boxes": [],
+      "ok": false,
+      "ms": 599,
+      "listed": true
+    },
+    {
+      "line": "blue",
+      "want": null,
+      "got": "canvas.color=blue",
+      "boxes": [],
+      "ok": false,
+      "ms": 587,
+      "listed": true
+    },
+    {
+      "line": "fix this",
+      "want": null,
+      "got": "map.drawn=clean",
+      "boxes": [],
+      "ok": false,
+      "ms": 584,
+      "listed": true
+    },
+    {
+      "line": "continue",
+      "want": null,
+      "got": "filter.status=in_progress",
+      "boxes": [],
+      "ok": false,
+      "ms": 600,
+      "listed": true
+    },
+    {
+      "line": "the launch went well, what's next",
+      "want": null,
+      "got": "box.status=done",
+      "boxes": ["t"],
+      "ok": false,
+      "ms": 605,
+      "listed": true
+    }
+  ]
+}

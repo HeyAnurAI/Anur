@@ -129,6 +129,7 @@ import { mapMatches, stepHit } from "./layout/map-find.ts";
 import { Offers } from "./regions/Offers.tsx";
 import { keepSame } from "./layout/keep-same.ts";
 import { panelSlot, setPanelFace, usePanelFace } from "./layout/panel-face.ts";
+import { provideAppActions } from "./layout/app-actions.ts";
 import { useMapLook } from "./regions/map-background-pref.ts";
 import { usePeek } from "./layout/use-peek.ts";
 
@@ -247,6 +248,29 @@ export function App() {
   const styleShown = centerView === "map";
   // Style's canvas and dots: both maps read them from the page's root.
   useMapLook();
+  // The app's own actions, for a typed line or an agent (layout/actions.ts).
+  useEffect(
+    () =>
+      provideAppActions({
+        showView: (view) => {
+          setCenterView(view);
+        },
+        newMap: (name) => {
+          newDocNow.current(name);
+          setCenterView("map");
+        },
+        showPanel: (face) => {
+          setPanelFace(face);
+          setOpen((o) => {
+            if (o.right) return o;
+            const next = { ...o, right: true };
+            saveOpen(window.localStorage, next);
+            return next;
+          });
+        },
+      }),
+    [],
+  );
   // The map finds Style's slot when it shows, and fills it.
   useEffect(() => {
     window.dispatchEvent(new Event("anur:panel-tab"));

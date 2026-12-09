@@ -16,8 +16,8 @@ import {
 import { createPortal } from "react-dom";
 import { StylePanel } from "./StylePanel.tsx";
 import { ViewPanel, type TaskRow } from "./ViewPanel.tsx";
-import { filterCount, filtering, shownBy } from "../layout/map-filter.ts";
-import { panelSlot } from "../layout/panel-face.ts";
+import { filterCount, filtering, NO_FILTER, shownBy } from "../layout/map-filter.ts";
+import { panelSlot, setPanelFace } from "../layout/panel-face.ts";
 import { BoxPicture, PictureFull } from "./BoxPicture.tsx";
 import { newDrawing, openDrawing } from "../editor/drawings/new-drawing.ts";
 import { pictureEmbed } from "../layout/box-picture.ts";
@@ -102,6 +102,13 @@ import { useTweened } from "../layout/use-tweened.ts";
 import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
 import { branches, pickAfter, shiftClicked, tops, touched } from "../layout/map-group.ts";
 import { landingAt, type Landing } from "../layout/map-landing.ts";
+import { provideSeen, type Seen } from "../layout/action-match.ts";
+import {
+  provideActions,
+  provideOneStep,
+  type ActionCall,
+  type ActionResult,
+} from "../layout/actions.ts";
 import {
   HAND_FONT,
   closedChip,
@@ -3950,6 +3957,8 @@ export function MapView({
     });
   /** The task whose row in View's list the pointer is on: its box is marked on the map. */
   const [listHover, setListHover] = useState<string | null>(null);
+  /** Boxes a typed line could have meant, more than one: marked until the next press on the map. */
+  const [asked, setAsked] = useState<ReadonlySet<string>>(() => new Set());
   // The list gone (another face shown), nothing is hovered.
   useEffect(() => {
     if (!viewSlot) setListHover(null);
@@ -3985,6 +3994,187 @@ export function MapView({
     (b) => b.kind === "section" && b.side !== 0 && !b.id.startsWith("new:") && shownPicked(b),
   );
 
+  // The map's own actions, for a typed line or an agent (layout/actions.ts): each does what its
+  // button or key does, through the same handlers. Kept fresh every draw, provided once.
+  const boxOf = (id: string) => laid.find((x) => x.id === id && x.kind === "section");
+  const namesOf = (bs: readonly Box[]) =>
+    bs.length === 1 ? (bs[0]?.heading ?? "") : `${String(bs.length)} boxes`;
+  const onBoxes = (
+    call: ActionCall,
+    act: (bs: Box[]) => ActionResult | undefined,
+  ): ActionResult | undefined => {
+    const bs = (call.targets ?? []).flatMap((id) => boxOf(id) ?? []);
+    if (!bs.length) return { ok: false, why: "That box isn't on this map." };
+    if (!writable) return { ok: false, why: "This doc can't be changed here." };
+    return act(bs);
+  };
+  const runBoxes = (call: ActionCall, run: NameCommand): ActionResult | undefined =>
+    onBoxes(call, (bs) => {
+      // One chat a box: several at once would be several agents working unasked.
+      const b = bs[0];
+      if (!b || bs.length > 1) return { ok: false, why: `${ACTION_NAME[run]} takes one box.` };
+      pickFromList(b);
+      runOn(tree.sections[b.index], run);
+      return { ok: true, says: `${ACTION_NAME[run]}: ${b.heading}` };
+    });
+  const setOn = (call: ActionCall, patch: MarkPatch, says: string) =>
+    onBoxes(call, (bs) => {
+      setMarksOn(
+        bs.filter((b) => b.side !== 0).map((b) => b.id),
+        patch,
+      );
+      return { ok: true, says: `${namesOf(bs)}: ${says}` };
+    });
+  const actsNow = useRef<Record<string, (c: ActionCall) => ActionResult | undefined>>({});
+  actsNow.current = {
+    "map.fit": () => {
+      userMoved.current = false;
+      fitAll.current = true;
+      setView(null);
+      return undefined;
+    },
+    "map.tidy": () => {
+      sidesKept.current = new Map();
+      setTidied((n) => n + 1);
+      moveBoxes(Object.fromEntries(Object.keys(moved).map((id) => [id, null])), false, true);
+      return undefined;
+    },
+    "map.fold-all": () => {
+      fold(new Set(firstLevel));
+      return undefined;
+    },
+    "map.open-all": () => {
+      fold(new Set());
+      return undefined;
+    },
+    "filter.status": ({ value }) => {
+      setFilter({ ...NO_FILTER, status: value ? [value] : [] });
+      setPanelFace("view");
+      return { ok: true, says: `Showing ${value?.replace("_", " ") ?? ""} tasks` };
+    },
+    "filter.priority": ({ value }) => {
+      setFilter({ ...NO_FILTER, priority: value ? [value] : [] });
+      setPanelFace("view");
+      return { ok: true, says: `Showing ${value?.replace("-", " ") ?? ""} priority tasks` };
+    },
+    "filter.clear": () => {
+      setFilter(NO_FILTER);
+      return undefined;
+    },
+    "box.pick": (call) => {
+      const b = (call.targets ?? []).flatMap((id) => boxOf(id) ?? [])[0];
+      if (!b) return { ok: false, why: "That box isn't on this map." };
+      pickFromList(b);
+      return { ok: true, says: b.heading };
+    },
+    "box.fold": (call) =>
+      onBoxes(call, (bs) => {
+        fold(new Set([...folded, ...bs.filter((b) => b.branch).map((b) => b.id)]));
+        return { ok: true, says: `Folded ${namesOf(bs)}` };
+      }),
+    "box.open": (call) =>
+      onBoxes(call, (bs) => {
+        const ids = new Set(bs.map((b) => b.id));
+        fold(new Set([...folded].filter((id) => !ids.has(id))));
+        return { ok: true, says: `Opened ${namesOf(bs)}` };
+      }),
+    "box.deeper": (call) => runBoxes(call, "deeper"),
+    "box.check": (call) => runBoxes(call, "check"),
+    "box.plan": (call) => runBoxes(call, "plan"),
+    "box.execute": (call) => runBoxes(call, "build"),
+    "box.status": (call) =>
+      setOn(
+        call,
+        { status: call.value === "none" ? null : (call.value as SectionStatus) },
+        call.value === "none" ? "no status" : (call.value ?? "").replace("_", " "),
+      ),
+    "box.priority": (call) =>
+      setOn(
+        call,
+        { priority: call.value === "none" ? null : (call.value as NonNullable<Marks["priority"]>) },
+        call.value === "none" ? "no priority" : `${(call.value ?? "").replace("-", " ")} priority`,
+      ),
+    "box.color": (call) =>
+      setOn(
+        call,
+        { color: call.value === "none" ? null : (call.value as NonNullable<Marks["color"]>) },
+        call.value === "none" ? "no color" : (call.value ?? ""),
+      ),
+    "box.add-under": (call) =>
+      onBoxes(call, (bs) => {
+        const b = bs[0];
+        if (!b || !call.text) return { ok: false, why: "Add under takes one box and a name." };
+        if (!onAddSection(b.index, call.text)) return { ok: false, why: "It couldn't be added." };
+        if (folded.has(b.id)) fold(new Set([...folded].filter((id) => id !== b.id)));
+        return { ok: true, says: `Added ${call.text} under ${b.heading}` };
+      }),
+    "box.add-below": (call) =>
+      onBoxes(call, (bs) => {
+        const b = bs[0];
+        const up = b ? tree.sections[b.index]?.parent : undefined;
+        if (!b || !call.text || up === null || up === undefined)
+          return { ok: false, why: "Add below takes one box, not the title, and a name." };
+        if (!onAddSection(up, call.text, { sibling: b.index, before: false }))
+          return { ok: false, why: "It couldn't be added." };
+        return { ok: true, says: `Added ${call.text} below ${b.heading}` };
+      }),
+    "box.rename": (call) =>
+      onBoxes(call, (bs) => {
+        const b = bs[0];
+        if (!b || bs.length > 1 || !call.text)
+          return { ok: false, why: "Rename takes one box and a name." };
+        onRename(b.index, call.text);
+        return { ok: true, says: `${b.heading} is now ${call.text}` };
+      }),
+    // Told in words, a box is never deleted: it is picked, and the person presses Delete.
+    "box.delete": (call) =>
+      onBoxes(call, (bs) => {
+        const b = bs[0];
+        if (!b) return undefined;
+        pickFromList(b);
+        return { ok: true, says: `${b.heading} is picked: press Delete to remove it` };
+      }),
+  };
+  const seenBoxes = useRef<Seen>({ boxes: [], picked: [] });
+  seenBoxes.current = {
+    boxes: laid
+      .filter((b) => b.kind === "section")
+      .map((b) => ({
+        id: b.id,
+        name: b.heading,
+        parent: b.parent,
+        status: b.marks?.status,
+        priority: b.marks?.priority,
+      })),
+    picked: laid.filter((b) => b.kind === "section" && shownPicked(b)).map((b) => b.id),
+  };
+  const pageNow = useRef(page);
+  pageNow.current = page;
+  useEffect(() => {
+    const off = provideActions(
+      Object.fromEntries(
+        Object.keys(actsNow.current).map((id) => [id, (c: ActionCall) => actsNow.current[id]?.(c)]),
+      ),
+    );
+    provideSeen(() => seenBoxes.current);
+    provideOneStep((run) => {
+      asOneStep(pageNow.current(), run);
+    });
+    // What an action came to, said in the map's own note; boxes asked about are marked till the next press.
+    const said = (e: Event) => {
+      const d = (e as CustomEvent<{ says: string; ask?: string[] }>).detail;
+      setNote(d.says);
+      setAsked(new Set(d.ask ?? []));
+    };
+    window.addEventListener("anur:action-said", said);
+    return () => {
+      off();
+      provideSeen(null);
+      provideOneStep(null);
+      window.removeEventListener("anur:action-said", said);
+    };
+  }, []);
+
   return (
     <div
       ref={host}
@@ -4001,6 +4191,7 @@ export function MapView({
       onClickCapture={keysBackToMap}
       onPointerDown={(e) => {
         setOptPick(null);
+        if (asked.size) setAsked(new Set());
         onBackgroundDown(e);
       }}
       onContextMenu={(e) => {
@@ -4414,7 +4605,7 @@ export function MapView({
               aria-pressed={shownPicked(b)}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id ? " list-hover" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id || asked.has(b.id) ? " list-hover" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
