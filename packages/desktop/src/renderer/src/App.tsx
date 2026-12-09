@@ -1738,6 +1738,16 @@ export function App() {
       });
     };
     window.addEventListener("anur:open-panel", onPanel);
+    // Voice mode has its own bar on the map: the side panel closes as it starts, and stays the person's to open.
+    const onVoice = () => {
+      setOpen((o) => {
+        if (!o.right) return o;
+        const next = { ...o, right: false };
+        saveOpen(window.localStorage, next);
+        return next;
+      });
+    };
+    window.addEventListener("anur:voice-on", onVoice);
     // From the map: show the page, then show the edit there once the page can scroll.
     const toPage = (e: Event) => {
       if (centerNow.current !== "map") return;
@@ -1766,6 +1776,7 @@ export function App() {
     return () => {
       window.removeEventListener("anur:open-thread", onThread);
       window.removeEventListener("anur:open-panel", onPanel);
+      window.removeEventListener("anur:voice-on", onVoice);
       window.removeEventListener("anur:show-preview", toPage);
       window.removeEventListener("anur:page-at", pageAt);
     };

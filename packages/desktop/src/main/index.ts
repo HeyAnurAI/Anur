@@ -1,4 +1,8 @@
 // Before anything uses Node's worker threads.
+import { randomBytes } from "node:crypto";
+import { moonshine } from "./voice/hear-moonshine.ts";
+import { phonon } from "./voice/speak-phonon.ts";
+import { Voice } from "./voice/voice.ts";
 import { INTENT_MODEL } from "../shared/intent-models.ts";
 import "./threadpool.ts";
 import { logLine, startLog } from "./log.ts";
@@ -305,6 +309,10 @@ let appSettings: AppSettingsStore;
 let usage: Usage | null = null;
 /** Plugins from Anur's feed (Plugins and Git mock). */
 let plugins: Plugins;
+/** Actions an agent asked the page to run, waiting on its answer, by request ID. */
+const actionsAsked = new Map<string, (r: { ok: boolean; says: string }) => void>();
+/** Voice mode: hearing and speaking, their models fetched behind the app. */
+let voice: Voice | null = null;
 /** Each folder's plugins' last status, for a window that asks after they reported. */
 const pluginStatuses = new Map<string, Map<string, PluginStatusView>>();
 let device: string | null = null;
@@ -1055,6 +1063,24 @@ function threadsFor(folder: FolderState): Threads | null {
         }
       },
       defaultAgent: () => appSettings.get().defaultAgent,
+      runAction: (call) =>
+        new Promise((resolve) => {
+          const win = [...windows].find(([id]) => folders.current(id)?.path === folder.path)?.[1];
+          if (!win) {
+            resolve({ ok: false, says: "The app has no window open on this folder." });
+            return;
+          }
+          const id = randomBytes(8).toString("hex");
+          const timer = setTimeout(() => {
+            actionsAsked.delete(id);
+            resolve({ ok: false, says: "The app didn't answer." });
+          }, 5000);
+          actionsAsked.set(id, (r) => {
+            clearTimeout(timer);
+            resolve(r);
+          });
+          send(win, "actions:run", { id, ...call });
+        }),
       namesChats: true,
       rememberOptions: rememberChoices,
       knownOptions: (agent) => choices.get(agent),
@@ -2229,6 +2255,31 @@ const handlers: { [C in Channel]: Handler<C> } = {
         : [],
     };
   },
+  "thread:note": async ({ thread, path: doc, text, said, did }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    if (t) await t.note(doc, text, thread, said, did).catch(() => undefined);
+    return {};
+  },
+  "actions:done": ({ id, ok, says }) => {
+    actionsAsked.get(id)?.({ ok, says });
+    actionsAsked.delete(id);
+    return Promise.resolve({});
+  },
+  "voice:status": () => Promise.resolve(voice?.status() ?? { hear: "none", speak: "none" }),
+  "voice:hear": async ({ pcm }) => {
+    if (!voice) return { text: "" };
+    const bytes = Buffer.from(pcm, "base64");
+    const sound = new Float32Array(Math.floor(bytes.length / 2));
+    for (let i = 0; i < sound.length; i++) sound[i] = bytes.readInt16LE(i * 2) / 32768;
+    return { text: await voice.hear(sound).catch(() => "") };
+  },
+  "voice:speak": async ({ text }) => {
+    // One piece today; a part that streams gives several, and this call grows an event then.
+    const pieces: Buffer[] = [];
+    const ok = voice ? await voice.speak(text, (wav) => pieces.push(wav)) : false;
+    return { wav: ok && pieces[0] ? pieces[0].toString("base64") : null };
+  },
   "intent:ask": async ({ system, text, warm }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
@@ -2732,6 +2783,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       asked,
       plan,
       earlier,
+      voice: byVoice,
     },
     { webContentsId },
   ) => {
@@ -2753,6 +2805,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       asked ?? false,
       plan ?? false,
       earlier ?? [],
+      byVoice ?? false,
     );
     // A proposed action run from the map: its box points at the Build now.
     if (fromAction && r.kind === "started")
@@ -3949,10 +4002,22 @@ void app.whenReady().then(async () => {
     // Anur and Anur Dev share locks, so they never both write one folder.
     isCheck ? app.getPath("userData") : sharedProfile,
   );
-  // No page in Anur needs the camera, microphone, location or notifications.
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => {
-    callback(false);
+  // Anur's own windows may hear the microphone, for voice mode; nothing else is granted.
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const own = [...windows.values()].some((w) => w.webContents === wc);
+    const mic =
+      permission === "media" &&
+      (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === "audio") === true;
+    callback(own && mic);
   });
+  // Voice mode's models are fetched behind the app, a little after it has launched.
+  // Which model hears and which speaks is said here, and nowhere else (main/voice/parts.ts).
+  voice = new Voice(
+    path.join(app.getPath("userData"), "voice"),
+    moonshine(meaningAt.onnx),
+    phonon(),
+  );
+  if (!isCheck || process.env.ANUR_VOICE === "1") setTimeout(() => void voice?.fetchBehind(), 8000);
   plugins = new Plugins({
     dir: path.join(app.getPath("userData"), "plugins"),
     openFolders: () =>

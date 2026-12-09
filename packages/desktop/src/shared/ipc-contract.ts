@@ -1113,6 +1113,44 @@ export const ipcContract = {
       ),
     }),
   },
+  /** Keep something said and done outside a chat in it, as a line of the person's and one of Anur's (voice mode). */
+  "thread:note": {
+    request: z
+      .object({
+        thread: z.string().max(200),
+        path: z.string().max(4096),
+        text: z.string(),
+        said: z.string().max(2000),
+        did: z.string().max(2000),
+      })
+      .strict(),
+    response: z.object({}),
+  },
+  /** What running an action the agent asked for came to (`actions:run`), by the request's ID. */
+  "actions:done": {
+    request: z
+      .object({ id: z.string().max(64), ok: z.boolean(), says: z.string().max(2000) })
+      .strict(),
+    response: z.object({}),
+  },
+  /** Voice mode (main/voice): whether hearing and speaking are ready, still being fetched, or missing. */
+  "voice:status": {
+    request: z.object({}).strict(),
+    response: z.object({
+      hear: z.enum(["ready", "getting", "none"]),
+      speak: z.enum(["ready", "getting", "none"]),
+    }),
+  },
+  /** What was said: sound at 16 kHz, one channel, 16-bit, base64. Empty when nothing was heard. */
+  "voice:hear": {
+    request: z.object({ pcm: z.string().max(4_000_000) }).strict(),
+    response: z.object({ text: z.string() }),
+  },
+  /** A line as speech: a WAV in base64, or null when speaking isn't ready. */
+  "voice:speak": {
+    request: z.object({ text: z.string().max(600) }).strict(),
+    response: z.object({ wav: z.string().nullable() }),
+  },
   /**
    * One short question to the person's agent on a session kept open for it, with no
    * tools: how a told line is read when its words aren't known (docs/patterns.md,
@@ -1746,6 +1784,8 @@ export const ipcContract = {
           .optional(),
         /** /plan on the map (smart map 31.7): the tasks that get the box done, faint, none run. */
         plan: z.boolean().optional(),
+        /** Asked by voice: answered short and plain, to be heard (shared/voice-ask.ts). */
+        voice: z.boolean().optional(),
         /** A proposed action this Build runs (Mock 10): the thread that proposed it, and its ID. */
         fromAction: z
           .object({ thread: z.string().max(200), action: z.string().max(200) })
@@ -2400,6 +2440,17 @@ export const ipcEvents = {
     path: z.string(),
     section: z.array(z.string()),
     status: SectionStatus.nullable(),
+  }),
+  /**
+   * An agent asked for one of the app's actions (`anur_run_action`): the page runs it as a
+   * told line's is run, and answers with `actions:done`. Boxes are by their headings.
+   */
+  "actions:run": z.object({
+    id: z.string(),
+    action: z.string(),
+    value: z.string().nullable(),
+    text: z.string().nullable(),
+    boxes: z.array(z.string()),
   }),
   /** A thread changed: all of it, or a reply arriving piece by piece. */
   "thread:event": z.discriminatedUnion("kind", [

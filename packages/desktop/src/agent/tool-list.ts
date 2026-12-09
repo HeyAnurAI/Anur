@@ -3,6 +3,7 @@
  * agent in the person's own terminal gets. Pure data, so a test can hold them
  * to the web's (core/runs/agent-tools.ts).
  */
+import { ACTIONS } from "../renderer/src/layout/actions.ts";
 import {
   OfferedOptions,
   REPORT_RUN,
@@ -264,6 +265,34 @@ export const TOOLS = [
         },
       },
       required: ["title", "what"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "anur_run_action",
+    description: `Do something in the app itself, as the person's own click or key would: change how the map looks, go to a box, fold it, mark it, color it, add or rename a box, start a plan or a deeper look. Use it whenever the person asks for one of these, instead of describing how; then say what was done in a few words. Actions (those "on boxes" take \`boxes\`, the headings they act on; with none given, the boxes the person has picked):\n${ACTIONS.map(
+      (a) =>
+        `${a.id}${a.target === "boxes" ? " (on boxes)" : ""}${a.values ? ` [${a.values.map((v) => v.value).join(", ")}]` : ""}${a.text ? " (takes text)" : ""}: ${a.does}`,
+    ).join("\n")}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", description: "The action's ID, from the list." },
+        value: {
+          type: "string",
+          description: "One of the action's listed values, when it takes one.",
+        },
+        text: {
+          type: "string",
+          description: "The name the person gave, for an action that takes text.",
+        },
+        boxes: {
+          type: "array",
+          items: { type: "string" },
+          description: "The headings of the boxes it acts on, as on the map.",
+        },
+      },
+      required: ["action"],
       additionalProperties: false,
     },
   },

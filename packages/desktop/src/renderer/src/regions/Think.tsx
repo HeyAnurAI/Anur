@@ -67,6 +67,7 @@ import { stepTasks, taskRun, tasksUnder, useTaskRun } from "../layout/task-run.t
 import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
 import { told, toldElsewhere } from "../layout/action-told.ts";
+import { VOICE_EFFORT } from "../../../shared/voice-ask.ts";
 import {
   type ThreadState,
   GroupedThreads,
@@ -835,6 +836,8 @@ export function Think({
       plan = false,
       /** A task run as one step of a plan (33.4): the steps before it and what they made. */
       earlier: readonly EarlierStep[] = [],
+      /** Asked by voice: a short answer, at the lowest effort the agent offers (shared/voice-ask.ts). */
+      byVoice = false,
     ) => {
       const at = on ?? section;
       if (!docPath || !at) return false;
@@ -845,7 +848,13 @@ export function Think({
       // Anur adds no approval Claude Code wouldn't ask for.
       const choices = from?.options ?? newChoices;
       const agent = from?.agent ?? newAgent;
-      const options = choices.map((o) => ({ id: o.id, value: o.current }));
+      const options = choices.map((o) => {
+        const low =
+          byVoice && /effort|thinking/i.test(`${o.id} ${o.name}`)
+            ? o.choices.find((c) => VOICE_EFFORT.test(c.value) || VOICE_EFFORT.test(c.name))
+            : undefined;
+        return { id: o.id, value: low?.value ?? o.current };
+      });
       const shown =
         purpose === "build" ? PURPOSE.build : purpose === "check" ? PURPOSE.check : message;
       const placeholder: ThreadView = {
@@ -886,6 +895,7 @@ export function Think({
         ...(asked ? { asked: true } : {}),
         ...(plan ? { plan: true } : {}),
         ...(earlier.length ? { earlier: [...earlier] } : {}),
+        ...(byVoice ? { voice: true } : {}),
       });
       setStarting(null);
       if (r.kind === "refused") {
@@ -973,12 +983,20 @@ export function Think({
   useEffect(() => {
     const on = (e: Event) => {
       const d = (
-        e as CustomEvent<{ index: number; path: string[]; question: string; plan?: boolean }>
+        e as CustomEvent<{
+          index: number;
+          path: string[];
+          question: string;
+          plan?: boolean;
+          voice?: boolean;
+        }>
       ).detail;
       const node = tree?.sections[d.index];
       if (!node || !samePath(node.path, d.path)) return;
       const on = { index: node.index, path: node.path };
-      void start(d.question, undefined, undefined, on, !d.plan, d.plan ?? false);
+      // Said aloud (voice mode): a plain question, answered short; not parts to keep.
+      if (d.voice) void start(d.question, undefined, undefined, on, false, false, [], true);
+      else void start(d.question, undefined, undefined, on, !d.plan, d.plan ?? false);
     };
     window.addEventListener("anur:map-ask", on);
     return () => {

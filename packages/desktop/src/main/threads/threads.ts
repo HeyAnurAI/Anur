@@ -1,3 +1,4 @@
+import { VOICE_ASK } from "../../shared/voice-ask.ts";
 import { draftOver } from "../../agent/draft-write.ts";
 import { randomBytes } from "node:crypto";
 import { marksById, writeHeadingMarks } from "../folder/heading-marks.ts";
@@ -222,6 +223,13 @@ export type ThreadDeps = {
   /** Section IDs for a doc's text, as the page's sections carry them. */
   locate: (rel: string, text: string) => Promise<Located | null>;
   emit: (event: EventPayload<"thread:event">) => void;
+  /** Run one of the app's actions in the folder's window (`anur_run_action`); none where no window can. */
+  runAction?: (call: {
+    action: string;
+    value: string | null;
+    text: string | null;
+    boxes: string[];
+  }) => Promise<{ ok: boolean; says: string }>;
   /** A doc's previews changed, so the page shows them again. */
   previewsChanged: (rel: string) => void;
   /** A new map's text while its Write is still coming, for its open page to show; null when it ends. */
@@ -1053,6 +1061,8 @@ export class Threads {
     plan = false,
     /** A task run as one step of a plan (33.4): the steps before it and what they made. */
     earlier: readonly EarlierStep[] = [],
+    /** Asked by voice: the agent is told its answer is heard, and the chat shows only the words said. */
+    byVoice = false,
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     if (purpose && this.d.features?.().actions === false)
       return { kind: "refused", reason: "Build and check is off in Settings → Core plugins." };
@@ -1145,8 +1155,12 @@ export class Threads {
           ...(box ? { sectionText: sectionBody(text, box) } : {}),
         })
       : null;
-    const shown = start?.shown ?? explore?.shown;
+    let shown = start?.shown ?? explore?.shown;
     if (start) message = start.prompt;
+    else if (byVoice) {
+      shown ??= message;
+      message = `${VOICE_ASK}\n\n${message}`;
+    }
     this.picked.set(thread, agent ?? this.d.defaultAgent());
     // Picks made before the first message: the host sets them as the session opens.
     for (const o of options) this.setOption(thread, o.id, o.value);
@@ -3284,6 +3298,32 @@ export class Threads {
     };
   }
 
+  /** Something said and done outside this chat, kept in it: the person's line, then what it came to. */
+  async note(rel: string, text: string, thread: string, said: string, did: string): Promise<void> {
+    const at = await this.d.locate(rel, text);
+    if (!at || this.live.get(thread)?.turn) return;
+    const turn = newTurnId();
+    await this.append(at.doc, thread, { kind: "message", turn, role: "person", text: said });
+    await this.append(at.doc, thread, { kind: "message", turn, role: "agent", text: did });
+    await this.refresh(rel, text, thread);
+  }
+
+  /** anur_run_action: one of the app's own actions, run in the window as the person's click would. */
+  private async runActionTool(args: unknown): Promise<ToolAnswer> {
+    const a = (args ?? {}) as Record<string, unknown>;
+    if (typeof a.action !== "string" || !this.d.runAction)
+      return { error: "Give the action's ID; the app must be open on this folder." };
+    const done = await this.d.runAction({
+      action: a.action,
+      value: typeof a.value === "string" ? a.value : null,
+      text: typeof a.text === "string" ? a.text : null,
+      boxes: Array.isArray(a.boxes)
+        ? a.boxes.filter((x): x is string => typeof x === "string")
+        : [],
+    });
+    return done.ok ? { text: `Done: ${done.says}. Say so in a few words.` } : { error: done.says };
+  }
+
   /** The chats made this turn to hold what is proposed for other boxes: one a box. */
   private readonly placed = new Map<string, string>();
 
@@ -4698,6 +4738,7 @@ export class Threads {
   private async tool(thread: string, tool: string, args: unknown): Promise<ToolAnswer> {
     if (tool === "anur_offer_options") return this.offerOptions(thread, args);
     if (tool === "anur_propose_action") return this.proposeAction(thread, args);
+    if (tool === "anur_run_action") return this.runActionTool(args);
     if (tool === "anur_list_inputs") return this.listInputsTool(thread);
     if (tool === "anur_name_thread") return this.nameThreadTool(thread, args);
     if (tool === "anur_remove_doc") return this.removeDocTool(thread, args);

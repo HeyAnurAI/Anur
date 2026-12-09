@@ -4,7 +4,7 @@
  * True when the line was taken; false leaves it for the chat.
  */
 import { boxSpan, seenNow, type Read } from "./action-match.ts";
-import { readIntent } from "./intent.ts";
+import { readIntent, type IntentReader } from "./intent.ts";
 import { runActions } from "./actions.ts";
 
 const say = (says: string, ask?: readonly string[]) => {
@@ -13,28 +13,32 @@ const say = (says: string, ask?: readonly string[]) => {
   );
 };
 
-const act = (read: NonNullable<Read>) => {
+/** What a told line came to: taken as an action or not, what to say of it, and the boxes it acted on. */
+export type Told = { taken: boolean; says: string; boxes: readonly string[] };
+
+const act = (read: NonNullable<Read>): Told => {
   if (read.kind === "ask") {
-    say(
-      `${String(read.candidates.length)} boxes fit “${read.phrase}”: pick one and say it again.`,
-      read.candidates,
-    );
-    return;
+    const says = `${String(read.candidates.length)} boxes fit “${read.phrase}”: pick one and say it again.`;
+    say(says, read.candidates);
+    return { taken: true, says, boxes: read.candidates };
   }
   const done = runActions(read.calls);
-  say(done.ok ? done.says : done.why);
+  const says = done.ok ? done.says : done.why;
+  say(says);
+  return { taken: true, says, boxes: read.calls.flatMap((c) => c.targets ?? []) };
 };
 
 /**
- * True when the line was taken as an action. Nothing shows while it is worked out: to the
- * person it is the agent they are talking to, as ever, and only what was done is said.
+ * A line told to the map, and what it came to. Nothing shows while it is worked out: to
+ * the person it is the agent they are talking to, as ever, and only what was done is said.
  */
-export async function told(line: string): Promise<boolean> {
-  const { read } = await readIntent(line, seenNow());
-  if (!read) return false;
-  act(read);
-  return true;
+export async function toldWhat(line: string, readers?: readonly IntentReader[]): Promise<Told> {
+  const { read } = await readIntent(line, seenNow(), readers);
+  return read ? act(read) : { taken: false, says: "", boxes: [] };
 }
+
+/** True when the line was taken as an action. */
+export const told = async (line: string): Promise<boolean> => (await toldWhat(line)).taken;
 
 /**
  * A reply in a chat that names a box other than the chat's own: told as a line of

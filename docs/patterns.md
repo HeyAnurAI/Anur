@@ -175,7 +175,27 @@ Everything the app can be told to do is one entry in `ACTIONS` (`layout/actions.
 
 - A chat's agent sees the whole map, so what it proposes goes where it belongs, not only under the chat's own box: `anur_propose_action` takes `section`, the heading the task is for, and the task is kept in a chat of its own on that section (`chatOn` in `main/threads/threads.ts`), so it shows under that box and is kept as any task is. A reply that names another box than the chat's is read as a told line first (`toldElsewhere`). Found 2026-12-08: "plan items for waitlist email", said in a chat on the title, hung its tasks off the title.
 
-Not built yet: the agent's two tools (list actions, run action) for use inside a chat, forgetting a wording that was learned wrong, and the test that fails when a button has no entry.
+- A chat's agent runs the app's actions with `anur_run_action` (`agent/tool-list.ts`, its description built from `ACTIONS`): main asks the folder's window (`actions:run`), the page finds the boxes by their headings and runs the action as a told line's is, and answers (`actions:done`).
+
+Not built yet: forgetting a wording that was learned wrong, and the test that fails when a button has no entry.
+
+## Voice
+
+Voice mode is talking to the map. One button at the map's bottom right starts it; while it is on, a bar at the map's foot says which of three things is happening (`regions/VoiceBar.tsx`, the session in `layout/voice-session.ts`): it hears you, your words shown as you say them; it is working, on a box it names and rings; or it is speaking, the reply shown word by word. The side panel closes as voice mode starts. What is said goes through the same door as a typed line (`toldWhat`).
+
+- The microphone stays open for the whole session, so nothing is pressed twice. A turn ends at a pause (`PAUSE_MS`, 0.8 s without sound after speech); a cough or "okay" to no one is not a turn.
+- The reply is said a sentence at a time while the agent is still writing it, from the chat's `text` events; a step of the agent's shows as a working word ("Reading", "Checking", never "Thinking"), and "Checking" is said once if nothing has come in 1.4 s.
+- Talking over a reply stops it only when both hold: the microphone is louder than twice the reply's own leak, measured as the reply starts, for 0.6 s; and what was heard has two words of the person's own, not the reply's and not a backchannel ("okay", "yeah", "mm").
+- One session is one chat: its first question starts it on the picked box, later ones are sent to it, and a line that ran an action at once is noted in it (`thread:note`). A spoken line goes to the two readers that answer at once (exact, learned) and otherwise straight to that chat, whose agent answers or runs the action itself with `anur_run_action`: one hop. Reading the line with the agent first and then asking it took about 9 s to the first word of an answer; this takes about 2 s (measured 2026-12-08).
+- From the phone app's voice mode (the private repo `HeyAnurAI/Anur`, `AnurPhone/Voice`): the working word, the reply said as it is written, the two tests for an interruption, and the microphone kept warm. Not from it: there a turn ended after a fixed three seconds; here it ends at a pause (Harshit, 2026-12-08).
+- Moonshine says nothing when given quiet at either end, so sound is cut to its spoken stretch before it is heard (`spoken` in `hear-moonshine.ts`).
+
+- Two parts, each behind one shape (`main/voice/parts.ts`): `HearingPart` (sound in, words out) and `SpeakingPart` (words in, sound out). Which model is each is said once, in `main/index.ts`: Moonshine base hears (`hear-moonshine.ts`, on the ONNX runtime the app already has), Phonon 31M speaks (`speak-phonon.ts`, through its makers' `ptts`). A model is changed by writing another part; `Voice`, the IPC and the page don't change. Both shapes are streams (`soFar`, `piece`): a part that can't stream yet gives everything at the end through the same calls.
+- Nothing ships in the installer: the parts fetch their files into the app's own folder a few seconds after launch (`fetchBehind`), about 150 MB in all, from the addresses in `voice-files.ts`; the runner is checked against its makers' SHA-256. The buttons are off until hearing is ready.
+- A spoken line that isn't an action is asked of the agent with `VOICE_ASK` ahead of it (`shared/voice-ask.ts`), which the chat doesn't show: answer in a sentence or two of plain words, do only what was asked. It runs at the lowest effort the agent offers. Muted, the reply is shown in the bar and not said.
+- Measured 2026-12-08 on an M4: Moonshine base heard 100 spoken test lines with 4.2% of words wrong (tiny, 6.0%), about 90 ms a line in the app; Phonon made a sentence in about 300 ms (Kokoro took about 4 s for ten seconds of speech).
+
+Not built yet: a known command run before the pause, correcting what is heard against the map's box names, and these files on Anur's own hosting. Tried only with a recording fed in as the microphone, never with a person at real speakers: the interruption's loudness test above all.
 
 ## Styles
 

@@ -103,6 +103,7 @@ import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
 import { branches, pickAfter, shiftClicked, tops, touched } from "../layout/map-group.ts";
 import { landingAt, type Landing } from "../layout/map-landing.ts";
 import { provideSeen, type Seen } from "../layout/action-match.ts";
+import { VoiceBar } from "./VoiceBar.tsx";
 import {
   provideActions,
   provideOneStep,
@@ -5897,6 +5898,47 @@ export function MapView({
             End
           </button>
         </div>
+      ) : null}
+      {/* Voice mode: a button that starts it, and its bar while it is on (regions/VoiceBar.tsx). */}
+      {writable ? (
+        <VoiceBar
+          host={{
+            ask: (line, thread) => {
+              const s = tree.sections[selected] ?? tree.sections[0];
+              if (!s) return null;
+              // Later questions go to the session's own chat; the first starts it, on the picked box.
+              if (thread && docPath)
+                void anur.call("thread:send", {
+                  thread,
+                  path: docPath,
+                  text: docText(),
+                  message: line,
+                });
+              else
+                window.dispatchEvent(
+                  new CustomEvent("anur:map-ask", {
+                    detail: { index: s.index, path: s.path, question: line, voice: true },
+                  }),
+                );
+              const box = laid.find((b) => b.kind === "section" && b.index === s.index);
+              if (box) setAsked(new Set([box.id]));
+              return { box: s.path.at(-1) ?? "" };
+            },
+            working: (ids) => {
+              setAsked(new Set(ids));
+            },
+            note: (thread, said, did) => {
+              if (docPath)
+                void anur.call("thread:note", {
+                  thread,
+                  path: docPath,
+                  text: docText(),
+                  said,
+                  did,
+                });
+            },
+          }}
+        />
       ) : null}
       {/* Undo and redo in the middle, as on Living Map: the arrows alone, their keys said on hover. */}
       {writable ? (

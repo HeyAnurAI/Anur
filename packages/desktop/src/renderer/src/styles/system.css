@@ -647,6 +647,178 @@
   right: 12px;
 }
 
+/* Voice mode's button, above the map's tools at the bottom right. */
+.map-tools.map-voice {
+  bottom: 54px;
+  padding: 4px 6px;
+}
+
+.map-voice .map-tool {
+  display: grid;
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  place-items: center;
+}
+
+.map-voice .map-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The voice bar: what is heard, what is being done and on which box, what is said back. */
+.voice-bar {
+  position: absolute;
+  bottom: 56px;
+  left: 50%;
+  z-index: var(--z-map-controls);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(640px, calc(100% - 48px));
+  padding: 10px 12px 10px 10px;
+  transform: translateX(-50%);
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: var(--sheet);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--ink) 10%, transparent);
+  font: 14px var(--font-ui);
+  cursor: default;
+}
+
+.voice-orb {
+  display: grid;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.voice-bar[data-phase="working"] .voice-orb {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--graphite);
+}
+
+.voice-bar[data-phase="speaking"] .voice-orb {
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.voice-waves {
+  display: flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 18px;
+}
+
+.voice-waves i {
+  width: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  transition: height 80ms linear;
+}
+
+.voice-bar[data-phase="speaking"] .voice-waves i {
+  animation: voice-wave 0.9s ease-in-out infinite;
+}
+
+.voice-waves i:nth-child(2) {
+  animation-delay: 0.12s;
+}
+
+.voice-waves i:nth-child(3) {
+  animation-delay: 0.24s;
+}
+
+.voice-waves i:nth-child(4) {
+  animation-delay: 0.36s;
+}
+
+@keyframes voice-wave {
+  0%,
+  100% {
+    transform: scaleY(0.4);
+  }
+
+  50% {
+    transform: scaleY(1.1);
+  }
+}
+
+.voice-spin {
+  width: 16px;
+  height: 16px;
+  border: 2px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: voice-spin 0.8s linear infinite;
+}
+
+@keyframes voice-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.voice-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.voice-you {
+  overflow: hidden;
+  min-height: 17px;
+  color: var(--graphite);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-now {
+  min-height: 22px;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.voice-bar[data-phase="speaking"] .voice-now {
+  font-family: var(--font-doc, Georgia, serif);
+}
+
+.voice-faint {
+  color: var(--slate);
+}
+
+.voice-box {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.voice-btn {
+  display: grid;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--graphite);
+  cursor: pointer;
+}
+
+.voice-btn:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
 /* Undo and redo, in the middle under the map: the arrows alone, their keys said on hover. */
 .map-tools.map-history {
   right: auto;
