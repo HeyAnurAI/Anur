@@ -46,7 +46,7 @@ import type {
   PreviewView,
   ThreadView,
 } from "../../../shared/ipc-contract.ts";
-import { linearIssueId, type SectionStatus } from "@anur/core";
+import { issueKey, type SectionStatus } from "@anur/core";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { onCanvas } from "../layout/map-canvas.ts";
@@ -67,7 +67,15 @@ import {
   type Person,
 } from "../layout/marks.tsx";
 import { OwnerPicker } from "./OwnerPicker.tsx";
-import { LinearCard, LinearTag, useLinear } from "./LinearOnMap.tsx";
+import {
+  IssueCard,
+  IssueTag,
+  connectTracker,
+  rememberPlace,
+  rememberedPlace,
+  trackerStatus,
+  useTrackers,
+} from "./IssueOnMap.tsx";
 import { choiceActs } from "../layout/map-acts.ts";
 import { popPlace, type PopPlace } from "../layout/map-popover.ts";
 import { MapPopover } from "./MapPopover.tsx";
@@ -191,7 +199,7 @@ const markSays = (patch: MarkPatch) => {
     status: "Status",
     owner: "Owner",
     priority: "Priority",
-    linear: "Linear",
+    issue: "Issue",
     due: "Due",
     color: "Color",
   }[k as MarkKey];
@@ -389,37 +397,28 @@ export function MapView({
   /** Each heading's status and its owner; null where marks aren't kept (the web map). */
   const [marks, setMarks] = useState<Record<string, Marks> | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
-  /** The Mac's Linear connection and the issues boxes here are linked to. */
-  const linear = useLinear(
-    Object.values(marks ?? {}).flatMap((m) => (m.linear ? [m.linear] : [])),
-    features.linear,
-  );
-  /** The box whose Linear card is open, by section ID. */
-  const [linearOpen, setLinearOpen] = useState<string | null>(null);
+  /** The folder's task trackers, such as Linear, and the issues boxes here are linked to. */
+  const issues = useTrackers(Object.values(marks ?? {}).flatMap((m) => (m.issue ? [m.issue] : [])));
+  /** The box whose issue's card is open, by section ID. */
+  const [issueOpen, setIssueOpen] = useState<string | null>(null);
   /**
-   * Marks as drawn: a linked box's status is its issue's, once Linear has
-   * answered. With Linear off in Core plugins, links are kept but not drawn.
+   * Marks as drawn: a link no tracker that's on owns is kept in the heading
+   * but not drawn, as with its plugin off. A linked heading's status is its
+   * issue's: main writes it into the heading itself (`main/trackers`).
    */
   const marksShown = useMemo(() => {
     if (!marks) return marks;
     let changed = false;
     const out: Record<string, Marks> = {};
     for (const [id, m] of Object.entries(marks)) {
-      if (m.linear && !features.linear) {
-        const { linear: _hidden, ...rest } = m;
+      if (m.issue && !issues.links.has(m.issue)) {
+        const { issue: _hidden, ...rest } = m;
         out[id] = rest;
-        changed = true;
-        continue;
-      }
-      const st = m.linear ? linear.statusOf(m.linear) : null;
-      if (st && st !== m.status) {
-        out[id] = { ...m, status: st };
         changed = true;
       } else out[id] = m;
     }
     return changed ? out : marks;
-    // statusOf reads linear.issues.
-  }, [marks, linear.issues, features.linear]);
+  }, [marks, issues.links]);
   /** A mark's picker, open beside a box: status or owner. */
   const [markPick, setMarkPick] = useState<{
     kind: "status" | "owner" | "priority" | "due";
@@ -480,13 +479,30 @@ export function MapView({
   /** A status or owner, changed and kept, as one step ⌘Z takes back. */
   /** One change to the marks of one box or several, as one step for ⌘Z. */
   const setMarksOn = (ids: readonly string[], patch: MarkPatch) => {
-    // A linked box's status is its issue's: Linear is told even when the kept mark already says so.
-    if (patch.status && features.linear)
+    // A linked box's status is its issue's: its tracker is told even when the kept mark
+    // already says so, and the person is told when the tracker doesn't take it.
+    if (patch.status) {
+      const status = patch.status;
       for (const id of ids) {
-        const issue = linearIssueId(marksNow.current?.[id]?.linear);
-        if (issue && linear.statusOf(marksNow.current?.[id]?.linear) !== patch.status)
-          linear.setStatus(issue, patch.status);
+        const url = marksNow.current?.[id]?.issue;
+        const link = url ? issues.links.get(url) : undefined;
+        if (!url || !link || link.issue?.status === trackerStatus(status)) continue;
+        const name = issues.trackerOf(url)?.name ?? "The tracker";
+        const was = marksNow.current?.[id]?.status ?? null;
+        void issues.setStatus(url, status).then((why) => {
+          if (!why) return;
+          setNote(`${name} didn’t take the status. ${why}`);
+          // The issue kept its status, so the box goes back to it, unless it was set again since.
+          if (marksNow.current?.[id]?.status !== status) return;
+          const back = link.issue?.status ?? was;
+          changeMap(page(), {
+            kind: "marks",
+            path: docPath,
+            items: [{ id, before: { status }, after: { status: back } }],
+          });
+        });
       }
+    }
     const keys = MARK_KEYS.filter((k) => patch[k] !== undefined);
     const items = ids.flatMap((id) => {
       const was = marksNow.current?.[id] ?? {};
@@ -594,26 +610,25 @@ export function MapView({
     // Room for it below the box, clear of the zoom and Fit bar.
     setMarkUp(box.bottom + 6 + pick.getBoundingClientRect().height > view.bottom - 64);
   }, [markPick]);
-  // A Linear card that would run past the map's bottom opens upward; a click elsewhere closes it.
-  const [linearUp, setLinearUp] = useState(false);
+  // An issue's card that would run past the map's bottom opens upward; a click elsewhere closes it.
+  const [issueUp, setIssueUp] = useState(false);
   useLayoutEffect(() => {
-    const card = host.current?.querySelector<HTMLElement>(".map-linear-card");
+    const card = host.current?.querySelector<HTMLElement>(".map-issue-card");
     const view = host.current?.getBoundingClientRect();
     const box = card?.parentElement?.getBoundingClientRect();
     if (!card || !view || !box) {
-      setLinearUp(false);
+      setIssueUp(false);
       return;
     }
-    setLinearUp(box.bottom + 6 + card.getBoundingClientRect().height > view.bottom - 64);
-  }, [linearOpen]);
+    setIssueUp(box.bottom + 6 + card.getBoundingClientRect().height > view.bottom - 64);
+  }, [issueOpen]);
   useEffect(() => {
-    if (!linearOpen) return;
+    if (!issueOpen) return;
     const away = (e: PointerEvent) => {
-      if (!(e.target as Element | null)?.closest(".map-linear-card, .map-linear"))
-        setLinearOpen(null);
+      if (!(e.target as Element | null)?.closest(".map-issue-card, .map-issue")) setIssueOpen(null);
     };
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLinearOpen(null);
+      if (e.key === "Escape") setIssueOpen(null);
     };
     window.addEventListener("pointerdown", away, true);
     window.addEventListener("keydown", esc, true);
@@ -621,7 +636,7 @@ export function MapView({
       window.removeEventListener("pointerdown", away, true);
       window.removeEventListener("keydown", esc, true);
     };
-  }, [linearOpen]);
+  }, [issueOpen]);
   /** The box whose conflict's choices are open, by ID. */
   const [clashAt, setClashAt] = useState<string | null>(null);
   useEffect(() => {
@@ -2726,82 +2741,87 @@ export function MapView({
       movedTo.current = { path: to.path, from: tree, until: Date.now() + 2000 };
   };
 
-  /** A box's Linear items: open or unlink its issue, or make one, or connect Linear first. */
-  const linearItems = (url: string | undefined): MenuEntry[] => {
-    // Linear off in Core plugins: nothing of it on the map.
-    if (!features.linear) return [];
-    const s = linear.state;
+  /** A box's tracker items: open or unlink its issue, or make one, or connect the tracker first. */
+  const issueItems = (url: string | undefined): MenuEntry[] => {
     if (url) {
-      const issue = linearIssueId(url) ?? "issue";
+      // A link no tracker that's on owns: nothing of it on the map.
+      const t = issues.trackerOf(url);
+      if (!t) return [];
       return [
-        { id: "linear-open", label: `Open ${issue} in Linear` },
-        { id: "linear-unlink", label: "Unlink from Linear" },
+        { id: "tracker-open", label: `Open ${issueKey(url) ?? "issue"} in ${t.name}` },
+        { id: "tracker-unlink", label: `Unlink from ${t.name}` },
         { separator: true as const },
       ];
     }
-    // No Linear app set up for Anur yet: nothing to offer.
-    if (!s?.ready) return [];
-    if (!s.connected)
-      return [{ id: "linear-connect", label: "Connect Linear…" }, { separator: true }];
-    if (s.teams.length <= 1)
-      return [
-        {
-          id: `linear-create:${s.teams[0]?.id ?? ""}`,
-          label: "Create Linear issue",
-          key: "CmdOrCtrl+L",
-          enabled: s.teams.length === 1,
-        },
-        { separator: true },
-      ];
-    return [
-      {
-        label: "Create Linear issue in",
-        submenu: s.teams.map((t) => ({
-          id: `linear-create:${t.id}`,
-          label: `${t.name} (${t.key})`,
-        })),
-      },
-      { separator: true },
-    ];
+    const items: MenuEntry[] = [];
+    issues.trackers.forEach((t, i) => {
+      // Its sign-in isn't set up in this build: nothing to offer.
+      if (!t.ready) return;
+      if (!t.connected)
+        items.push({ id: `tracker-connect:${t.plugin}`, label: `Connect ${t.name}…` });
+      else if (t.places.length <= 1)
+        items.push({
+          id: `tracker-create:${t.plugin}:${t.places[0]?.id ?? ""}`,
+          label: `Create ${t.name} issue`,
+          ...(i === 0 ? { key: "CmdOrCtrl+L" } : {}),
+          enabled: t.places.length === 1,
+        });
+      else
+        items.push({
+          label: `Create ${t.name} issue in`,
+          submenu: t.places.map((p) => ({
+            id: `tracker-create:${t.plugin}:${p.id}`,
+            label: `${p.name} (${p.key})`,
+          })),
+        });
+    });
+    return items.length ? [...items, { separator: true }] : [];
   };
   /** A new issue named as the box is, linked to it, its card opened. */
-  const linearCreate = (index: number, id: string, team: string) => {
+  const issueCreate = (index: number, id: string, plugin: string, place: string) => {
     const name = tree.sections[index]?.path.at(-1) ?? "";
-    if (!name || !team) return;
-    try {
-      localStorage.setItem("anur.linear-team", team);
-    } catch {
-      // Remembering the team is a convenience.
-    }
-    void linear.create(name, team).then((url) => {
+    if (!name || !place) return;
+    rememberPlace(plugin, place);
+    const tracker = issues.trackers.find((t) => t.plugin === plugin)?.name ?? "The tracker";
+    void issues.create(plugin, name, place).then(({ url, error }) => {
       if (!url) {
-        setNote("Linear didn’t make the issue. Try again.");
+        setNote(`${tracker} didn’t make the issue. ${error ?? "Try again."}`);
         return;
       }
-      setMark(id, { linear: url });
-      setLinearOpen(id);
+      setMark(id, { issue: url });
+      setIssueOpen(id);
     });
   };
-  const linearPicked = (picked: string, index: number, id: string) => {
-    const url = marks?.[id]?.linear;
-    if (picked === "linear-open" && url) void anur.call("link:open-external", { url });
-    else if (picked === "linear-unlink") setMark(id, { linear: null });
-    // Connecting only connects: an issue is made when Create Linear issue is picked.
-    else if (picked === "linear-connect") void linear.connect();
-    else if (picked.startsWith("linear-create:")) linearCreate(index, id, picked.slice(14));
+  const connect = (plugin: string) => {
+    void connectTracker(plugin).then((why) => {
+      if (why) setNote(why);
+    });
   };
-  /** ⌘L: the team used last, or the only one; with several and none used yet, the box's menu picks. */
-  const linearTeam = (): string | null => {
-    const teams = linear.state?.teams ?? [];
-    let last: string | null = null;
-    try {
-      last = localStorage.getItem("anur.linear-team");
-    } catch {
-      last = null;
+  const issuePicked = (picked: string, index: number, id: string) => {
+    const url = marks?.[id]?.issue;
+    if (picked === "tracker-open" && url) void anur.call("link:open-external", { url });
+    else if (picked === "tracker-unlink") setMark(id, { issue: null });
+    // Connecting only connects: an issue is made when Create issue is picked.
+    else if (picked.startsWith("tracker-connect:")) connect(picked.slice(16));
+    else if (picked.startsWith("tracker-create:")) {
+      const [plugin = "", place = ""] = picked.slice(15).split(":");
+      issueCreate(index, id, plugin, place);
     }
-    return (
-      teams.find((t) => t.id === last)?.id ?? (teams.length === 1 ? (teams[0]?.id ?? null) : null)
-    );
+  };
+  /**
+   * ⌘L: the first connected tracker, and the place used last or its only one;
+   * with several and none used yet, the box's menu picks.
+   */
+  const issueTarget = (): { plugin: string; place: string | null } | null => {
+    const t = issues.trackers.find((x) => x.connected);
+    if (!t) return null;
+    const last = rememberedPlace(t.plugin);
+    return {
+      plugin: t.plugin,
+      place:
+        t.places.find((p) => p.id === last)?.id ??
+        (t.places.length === 1 ? (t.places[0]?.id ?? null) : null),
+    };
   };
 
   /** ⌘C or ⌘X, or the box's menu: the box with everything under it goes on the clipboard; a cut one moves on Paste. */
@@ -2881,7 +2901,7 @@ export function MapView({
               ? [{ id: "pick-due", label: "Due Date…", key: "CmdOrCtrl+Shift+D" }]
               : []),
             { separator: true as const },
-            ...linearItems(now.linear),
+            ...issueItems(now.issue),
           ]
         : []),
       ...(title || !copyLinks ? [] : [{ id: "copy-link", label: "Copy link" }]),
@@ -2922,7 +2942,7 @@ export function MapView({
         setMarkPick({ kind: kinds[picked], id });
         // Its keys work at once.
         host.current?.focus();
-      } else if (picked.startsWith("linear-") && id) linearPicked(picked, b.index, id);
+      } else if (picked.startsWith("tracker-") && id) issuePicked(picked, b.index, id);
       else if (picked === "cut" || picked === "copy") copyBox(b.index, picked === "cut");
       else if (picked === "paste") {
         pasteInto(b.index);
@@ -3512,12 +3532,12 @@ export function MapView({
         );
         return;
       }
-      // ⌘L: a Linear issue made from the box and linked to it.
-      if (mod && key === "l" && !e.shiftKey && linear.state?.connected && !marks[selId]?.linear) {
+      // ⌘L: an issue in the folder's tracker, made from the box and linked to it.
+      const target = mod && key === "l" && !e.shiftKey ? issueTarget() : null;
+      if (target && !marks[selId]?.issue) {
         e.preventDefault();
-        const team = linearTeam();
         const b = laid.find((x) => x.index === selected);
-        if (team) linearCreate(selected, selId, team);
+        if (target.place) issueCreate(selected, selId, target.plugin, target.place);
         else if (b) openBoxMenu(b);
         return;
       }
@@ -4227,7 +4247,7 @@ export function MapView({
               aria-pressed={shownPicked(b)}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id || issueOpen === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -4899,36 +4919,42 @@ export function MapView({
                       </button>
                     ) : null}
                     <span className="map-box-name">{markedName(b)}</span>
-                    {features.linear && b.marks?.linear && b.side !== 0 ? (
-                      <LinearTag
-                        url={b.marks.linear}
-                        open={linearOpen === b.id}
-                        offline={linear.state?.connected === false}
-                        gone={
-                          linear.read && !linear.issues.has(linearIssueId(b.marks.linear) ?? "")
-                        }
-                        onOpen={() => {
-                          setMarkPick(null);
-                          setLinearOpen((o) => (o === b.id ? null : b.id));
-                        }}
-                      />
-                    ) : null}
-                    {features.linear && linearOpen === b.id && b.marks?.linear ? (
-                      <LinearCard
-                        url={b.marks.linear}
-                        issue={linear.issues.get(linearIssueId(b.marks.linear) ?? "")}
-                        connected={linear.state?.connected !== false}
-                        read={linear.read}
-                        up={linearUp}
-                        onConnect={() => {
-                          void linear.connect();
-                        }}
-                        onUnlink={() => {
-                          setLinearOpen(null);
-                          setMark(b.id, { linear: null });
-                        }}
-                      />
-                    ) : null}
+                    {(() => {
+                      const url = b.side !== 0 ? b.marks?.issue : undefined;
+                      const tracker = issues.trackerOf(url);
+                      if (!url || !tracker) return null;
+                      const link = issues.links.get(url);
+                      return (
+                        <>
+                          <IssueTag
+                            url={url}
+                            tracker={tracker}
+                            open={issueOpen === b.id}
+                            offline={!tracker.connected}
+                            gone={!!link?.read && !link.issue}
+                            onOpen={() => {
+                              setMarkPick(null);
+                              setIssueOpen((o) => (o === b.id ? null : b.id));
+                            }}
+                          />
+                          {issueOpen === b.id ? (
+                            <IssueCard
+                              url={url}
+                              tracker={tracker}
+                              link={link}
+                              up={issueUp}
+                              onConnect={() => {
+                                connect(tracker.plugin);
+                              }}
+                              onUnlink={() => {
+                                setIssueOpen(null);
+                                setMark(b.id, { issue: null });
+                              }}
+                            />
+                          ) : null}
+                        </>
+                      );
+                    })()}
                     {/* When it's due (35.4): its date after its name, red once past. */}
                     {marks !== null && b.side !== 0 && b.marks?.due ? (
                       <button

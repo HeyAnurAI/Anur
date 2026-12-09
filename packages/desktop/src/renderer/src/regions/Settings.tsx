@@ -1,10 +1,16 @@
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { AgentRow, FolderState, Response, UpdateState } from "../../../shared/ipc-contract.ts";
 import type { AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { FEATURES } from "../../../shared/features.ts";
-import { connectLinear, disconnectLinear, useLinearState } from "./LinearOnMap.tsx";
+import {
+  connectTracker,
+  disconnectTracker,
+  rememberPlace,
+  rememberedPlace,
+  useTrackers,
+} from "./IssueOnMap.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { CloseIcon } from "./Icons.tsx";
 import { Switch } from "./Switch.tsx";
@@ -38,80 +44,81 @@ type MainSettings = {
   name: string;
 };
 
-/** The team ⌘L files into, as the map remembers it. */
-const TEAM_KEY = "anur.linear-team";
+const NO_ISSUES: readonly string[] = [];
 
 /**
- * Under the Linear switch: connect this Mac to Linear, or sign it out, and the
- * team a new issue goes to when there are several.
+ * Under a tracker plugin that's on (Linear, later Jira or Asana): connect this
+ * Mac to it, or sign it out, and where a new issue goes when there are several
+ * places. The plugin says what it calls a place: a team, a project.
  */
-function LinearRows() {
-  const state = useLinearState(true);
+function TrackerRows({ plugin, name, place }: { plugin: string; name: string; place: string }) {
+  const state = useTrackers(NO_ISSUES).trackers.find((t) => t.plugin === plugin);
   const [busy, setBusy] = useState(false);
-  const [team, setTeam] = useState(() => {
-    try {
-      return localStorage.getItem(TEAM_KEY) ?? "";
-    } catch {
-      return "";
-    }
-  });
+  const [why, setWhy] = useState<string | null>(null);
+  const [chosen, setChosen] = useState(() => rememberedPlace(plugin) ?? "");
   if (!state) return null;
   if (!state.ready)
     return (
-      <Row title="Linear account" detail="Anur’s Linear sign-in isn’t set up in this build." />
+      <Row
+        title={`${name} account`}
+        detail={`Anur’s ${name} sign-in isn’t set up in this build.`}
+      />
     );
   if (!state.connected)
     return (
-      <Row title="Linear account" detail="Not connected. Linear’s sign-in opens in your browser.">
+      <Row
+        title={`${name} account`}
+        detail={why ?? `Not connected. ${name}’s sign-in opens in your browser.`}
+      >
         <button
           type="button"
           className="settings-button primary"
           disabled={busy}
           onClick={() => {
             setBusy(true);
-            void connectLinear().finally(() => {
-              setBusy(false);
-            });
+            setWhy(null);
+            void connectTracker(plugin)
+              .then(setWhy)
+              .finally(() => {
+                setBusy(false);
+              });
           }}
         >
-          {busy ? "Waiting for Linear…" : "Connect Linear"}
+          {busy ? `Waiting for ${name}…` : `Connect ${name}`}
         </button>
       </Row>
     );
-  const names = state.teams.map((t) => t.name).join(", ");
+  const names = state.places.map((t) => t.name).join(", ");
+  const places = place.charAt(0).toUpperCase() + place.slice(1) + "s";
   return (
     <>
-      <Row title="Linear account" detail={`Connected. Teams: ${names || "none"}.`}>
+      <Row title={`${name} account`} detail={`Connected. ${places}: ${names || "none"}.`}>
         <button
           type="button"
           className="settings-button"
           onClick={() => {
-            void disconnectLinear();
+            void disconnectTracker(plugin);
           }}
         >
           Disconnect
         </button>
       </Row>
-      {state.teams.length > 1 ? (
+      {state.places.length > 1 ? (
         <Row
           title="New issues go to"
-          detail="The team ⌘L uses. A box’s menu still offers every team."
+          detail={`The ${place} ⌘L uses. A box’s menu still offers every ${place}.`}
         >
           <select
             className="settings-select"
-            aria-label="Team for new Linear issues"
-            value={state.teams.some((t) => t.id === team) ? team : ""}
+            aria-label={`Where new ${name} issues go`}
+            value={state.places.some((t) => t.id === chosen) ? chosen : ""}
             onChange={(e) => {
-              setTeam(e.target.value);
-              try {
-                localStorage.setItem(TEAM_KEY, e.target.value);
-              } catch {
-                // Remembering the team is a convenience.
-              }
+              setChosen(e.target.value);
+              rememberPlace(plugin, e.target.value);
             }}
           >
             <option value="">Ask each time</option>
-            {state.teams.map((t) => (
+            {state.places.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name} ({t.key})
               </option>
@@ -715,6 +722,11 @@ function InstalledPlugin({
           Uninstall
         </button>
       </div>
+      {on && p.tracker ? (
+        <div className="market-plugin-settings">
+          <TrackerRows plugin={p.id} name={p.tracker.name} place={p.tracker.place} />
+        </div>
+      ) : null}
       {open && on ? (
         <div className="market-plugin-settings">
           {p.settings.map((x) =>
@@ -1035,18 +1047,15 @@ export function Settings({
                   <span className="settings-status">Always on</span>
                 </Row>
               ) : (
-                <Fragment key={f.id}>
-                  <Row title={f.name} detail={f.what}>
-                    <Switch
-                      on={features[f.id]}
-                      label={f.name}
-                      onChange={(on) => {
-                        void anur.call("features:set", { id: f.id, on });
-                      }}
-                    />
-                  </Row>
-                  {f.id === "linear" && features.linear ? <LinearRows /> : null}
-                </Fragment>
+                <Row key={f.id} title={f.name} detail={f.what}>
+                  <Switch
+                    on={features[f.id]}
+                    label={f.name}
+                    onChange={(on) => {
+                      void anur.call("features:set", { id: f.id, on });
+                    }}
+                  />
+                </Row>
               ),
             )}
           </>

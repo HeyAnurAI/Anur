@@ -5,7 +5,7 @@ import type {
   SectionPriority,
   SectionStatus,
 } from "../map/marks.ts";
-import { linearIssueId } from "../map/marks.ts";
+import { issueKey } from "../map/marks.ts";
 import type { TextEdit } from "./bullets.ts";
 import { BULLET_LINE, isBullet, type SectionNode } from "./tree.ts";
 
@@ -66,11 +66,12 @@ const DUE_AT_END = /(^|\s)📅\uFE0F?\s*(\d{4}-\d{2}-\d{2})$/u;
 export const DUE_SIGN = "📅";
 
 /**
- * A linked Linear issue at the end, as a Markdown link named by its number:
- * `[PIC-128](https://linear.app/team/issue/PIC-128/...)` (Duy, 2026-12-08).
+ * A linked issue at the end, as a Markdown link named by its number, which its
+ * address holds too: `[PIC-128](https://linear.app/team/issue/PIC-128/...)`
+ * (Duy, 2026-12-08). Any task tracker's issue reads the same way, such as
+ * `[PROJ-12](https://acme.atlassian.net/browse/PROJ-12)`.
  */
-const LINEAR_AT_END =
-  /(^|\s)\[([A-Z0-9]+-\d+)\]\((https:\/\/linear\.app\/[\w-]+\/issue\/[A-Z0-9]+-\d+(?:\/[\w%-]*)?)\)$/u;
+const ISSUE_AT_END = /(^|\s)\[([A-Z0-9]+-\d+)\]\((https:\/\/[^\s()]+)\)$/u;
 
 /** `@handle` at the end; a name with spaces is written with `_` (handles never have one). */
 const OWNER_AT_END = /(^|\s)@([\p{L}\p{N}][\p{L}\p{N}._-]*)$/u;
@@ -102,10 +103,10 @@ export function splitMarks(words: string): { words: string; end: number; marks: 
       rest = rest.slice(0, due.index).replace(/\s+$/, "");
       continue;
     }
-    const linear = LINEAR_AT_END.exec(rest);
-    if (linear?.[3] && !marks.linear) {
-      marks.linear = linear[3];
-      rest = rest.slice(0, linear.index).replace(/\s+$/, "");
+    const issue = ISSUE_AT_END.exec(rest);
+    if (issue?.[3] && !marks.issue && issueKey(issue[3]) === issue[2]) {
+      marks.issue = issue[3];
+      rest = rest.slice(0, issue.index).replace(/\s+$/, "");
       continue;
     }
     const owner = OWNER_AT_END.exec(rest);
@@ -133,7 +134,7 @@ export function marksText(marks: SectionMarks): string {
     marks.owner ? `@${marks.owner.trim().replace(/\s+/g, "_")}` : undefined,
     marks.priority ? PRIORITY_SIGN[marks.priority] : undefined,
     marks.color ? COLOR_SIGN[marks.color] : undefined,
-    marks.linear ? `[${linearIssueId(marks.linear) ?? "Linear"}](${marks.linear})` : undefined,
+    marks.issue ? `[${issueKey(marks.issue) ?? "issue"}](${marks.issue})` : undefined,
     marks.due ? `${DUE_SIGN} ${marks.due}` : undefined,
   ]
     .filter(Boolean)
@@ -200,13 +201,13 @@ export function marksEdit(text: string, s: SectionNode, patch: MarksPatch): Text
   const priority = pick("priority");
   const due = pick("due");
   const color = pick("color");
-  const linear = pick("linear");
+  const issue = pick("issue");
   const next: SectionMarks = {
     ...(status ? { status } : {}),
     ...(owner ? { owner } : {}),
     ...(priority ? { priority } : {}),
     ...(color ? { color } : {}),
-    ...(linear ? { linear } : {}),
+    ...(issue ? { issue } : {}),
     ...(due ? { due } : {}),
   };
   const written = marksText(next);

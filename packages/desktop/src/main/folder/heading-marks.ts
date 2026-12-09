@@ -5,6 +5,7 @@ import {
   marksEdit,
   type MarksPatch,
   type SectionMarks,
+  type SectionStatus,
   type SectionTree,
 } from "@anur/core";
 import { writeFileAtomic } from "../../vault/anur-folder.ts";
@@ -68,4 +69,56 @@ export async function writeHeadingMarks(
   if (text === doc.text) return { text: null, before: doc.text, done };
   await writeFileAtomic(file, encodeDoc(text, doc));
   return { text, before: doc.text, done };
+}
+
+/**
+ * `text` with the status of every heading linked to one of these issues set
+ * to the issue's own, by issue address: a tracker's status written into the
+ * heading's mark, so every reader of the file sees it.
+ */
+export function withIssueStatuses(
+  text: string,
+  fileName: string,
+  statuses: ReadonlyMap<string, SectionStatus>,
+): string {
+  // One heading at a time, each on the text the last one left: a heading's offsets move.
+  for (let from = 1; ;) {
+    const sections = buildSectionTree(text, { fileName }).sections;
+    let edited = false;
+    for (let i = from; i < sections.length && !edited; i++) {
+      const s = sections[i];
+      const status = s?.marks?.issue ? statuses.get(s.marks.issue) : undefined;
+      const edit = s && status ? marksEdit(text, s, { status }) : null;
+      if (!edit) continue;
+      text = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
+      from = i + 1;
+      edited = true;
+    }
+    if (!edited) return text;
+  }
+}
+
+/**
+ * Writes linked headings' statuses into a doc on disk (`withIssueStatuses`).
+ * Returns the text written and the text it had, or nulls when the file
+ * couldn't be read or nothing changed.
+ */
+export async function writeIssueStatuses(
+  folder: string,
+  rel: string,
+  statuses: ReadonlyMap<string, SectionStatus>,
+): Promise<{ text: string | null; before: string | null }> {
+  const file = path.join(folder, rel);
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await readFile(file));
+  } catch {
+    return { text: null, before: null };
+  }
+  const doc = decodeDoc(bytes);
+  if (doc.mode !== "editable") return { text: null, before: null };
+  const text = withIssueStatuses(doc.text, path.basename(rel), statuses);
+  if (text === doc.text) return { text: null, before: doc.text };
+  await writeFileAtomic(file, encodeDoc(text, doc));
+  return { text, before: doc.text };
 }

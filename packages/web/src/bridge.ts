@@ -202,6 +202,8 @@ export function installBridge(
     // The agent's edits land, or wait as options: nothing previews.
     "preview:list": () => ({ previews: [] }),
     "features:get": () => ({ links: false, history: false, actions: true }),
+    // Task trackers such as Linear are the Mac app's plugins: the web map has none.
+    "tracker:view": () => ({ trackers: [], links: [] }),
     // The agents Anur Connect can run on this Mac, each switched on or off there (34.5).
     "agents:list": () => ({ agents: agentRows(session.get().link) }),
     "settings:get": () => ({

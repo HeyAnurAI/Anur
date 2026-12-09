@@ -26,7 +26,7 @@ import { offsetsOf } from "./map-moves.ts";
 import { lineY } from "./map-lines.ts";
 import { sidesSeen, withNames } from "./map-sides.ts";
 import type { Marks } from "./marks.tsx";
-import { linearIssueId } from "@anur/core";
+import { issueKey } from "@anur/core";
 import { PICTURE, PICTURE_ROOM, visualsIn, type BoxVisual } from "./box-picture.ts";
 
 /** Who set an option aside, and when, for its fold's card (31.2): "Dropped by you, 3 Dec". */
@@ -126,9 +126,9 @@ export type Box = {
 };
 
 /** A thread's pill: as wide as its name needs, within bounds. */
-/** Room a Linear issue's number takes after a box's name: the gap, its mark and its 11px digits. */
-export const linearRoom = (url: string | undefined): number => {
-  const id = linearIssueId(url);
+/** Room a linked issue's number takes after a box's name: the gap, its tracker's mark and its 11px digits. */
+export const issueRoom = (url: string | undefined): number => {
+  const id = issueKey(url);
   return id ? Math.round(38 + id.length * 6.6) : 0;
 };
 
@@ -784,7 +784,7 @@ export function mapBoxes({
     i.branch = { folded: folded.has(n.id), hidden: Math.max(1, count) };
     if (folded.has(n.id)) for (const u of under) hidden.add(u);
   }
-  /** Room a heading's marks take beside its name: owner, status and priority on the left, a Linear issue's number on the right. */
+  /** Room a heading's marks take beside its name: owner, status and priority on the left, a linked issue's number on the right. */
   const markW = new Map<string, number>();
   const marksRoom = (n: MapNode) => {
     const i = info.get(n.id);
@@ -795,7 +795,7 @@ export function mapBoxes({
     const working = workingOn.has(n.id);
     if (
       !i ||
-      ((!m || (!m.status && !m.owner && !m.priority && !m.due && !m.color && !m.linear)) &&
+      ((!m || (!m.status && !m.owner && !m.priority && !m.due && !m.color && !m.issue)) &&
         !ran &&
         !linked &&
         !working)
@@ -809,7 +809,7 @@ export function mapBoxes({
       (m?.priority ? LOOK_ROOM : 0) +
       (m?.due ? dueRoom(dueLabel(m.due)) : 0) +
       (m?.status ? STATUS_ROOM : 0) +
-      linearRoom(m?.linear) +
+      issueRoom(m?.issue) +
       // A task's tool, after its name (31.3).
       (m?.status && i.heading && taskService(i.heading) ? TOOL_ROOM : 0) +
       (ran ? STATUS_ROOM : 0) +

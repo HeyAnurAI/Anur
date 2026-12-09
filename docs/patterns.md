@@ -106,12 +106,14 @@ ANUR_SCREENSHOT=/tmp/shot.png ANUR_OPEN_FOLDER=/path/to/folder ANUR_SCREENSHOT_C
 | `ANUR_CHECK_HOME=<dir>`                             | Stands in for the home folder, to fake an iCloud path                                    |
 | `ANUR_CHECK_ASK=1`                                  | `ANUR_OPEN_FOLDER` inside a space asks first, as a person's open does                    |
 | `ANUR_THEME=light` or `dark`                        | Overrides the system theme                                                               |
+| `ANUR_LINEAR_FAKE=1` or `={"CHK-7":"done"}`         | The Linear plugin answers from memory, with those issues already in it; check mode only  |
 | `ANUR_CLAUDE=<path>`                                | Uses that `claude` instead of the one on the login shell's PATH                          |
 | `CLAUDE_CONFIG_DIR=<empty dir>`                     | Makes Claude Code look signed out, to see the sign-in view                               |
 
 - In a probe, `window.anurView` is the page's `EditorView` and `window.anur` is the bridge.
 - A probe that sends a thread a message spends real tokens on the person's account: keep the prompt tiny ("Reply with OK only").
 - Run checks on a copy of a real folder, never on the person's own, and never click a sign-in, which opens their browser.
+- A downloaded plugin in a check run: the live feed has only what was published, and a feed built here can't be signed without the plugin key. Put the plugin into a profile as an install leaves it (`<profile>/plugins/<id>/<version>.mjs`, built with rolldown as `scripts/plugins.mjs` does, and its feed entry in `<profile>/plugins/installed.json`), list it in the folder's `.anur/plugins/enabled.json`, and run with `ANUR_CHECK_PROFILE=<profile>`.
 
 ## Tests
 

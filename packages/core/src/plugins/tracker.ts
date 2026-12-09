@@ -1,0 +1,51 @@
+/**
+ * A task tracker (Linear, Jira, Asana) as a downloaded plugin gives it to
+ * Anur: connect, create, read status, set status. Every tracker plugs into
+ * the map through these, so Anur draws the box's tag, its card and its menu
+ * the same way for each and keeps headings in step; the plugin only talks to
+ * its service. Headless: types only.
+ */
+
+/** The five statuses a heading has, which every tracker's states are read as. */
+export type TrackerStatus = "pending" | "in_progress" | "done" | "blocked" | "cancelled";
+
+/** Where a new issue goes: a Linear team, a Jira project. */
+export type TrackerPlace = { id: string; key: string; name: string };
+
+/**
+ * Whether the plugin can sign in at all (`ready`), whether this Mac is signed
+ * in, and the places a new issue can go.
+ */
+export type TrackerState = { ready: boolean; connected: boolean; places: TrackerPlace[] };
+
+/** An issue as the map shows it: its card and the status its heading follows. */
+export type TrackerIssue = {
+  /** Its number, as its address holds it: `PIC-128`. */
+  id: string;
+  url: string;
+  title: string;
+  /** Its state in the tracker's own words: "In Review". */
+  state: string;
+  status: TrackerStatus;
+  assignee: string | null;
+  updatedAt: string;
+};
+
+/**
+ * What a tracker plugin's `activate` returns as `tracker`. A call that fails
+ * throws an Error whose message a person can read; Anur shows it.
+ */
+export type TaskTracker = {
+  /** Whether an issue's address is this tracker's own. */
+  owns(url: string): boolean;
+  state(): Promise<TrackerState>;
+  /** Signs this Mac in, in the browser; answers once it comes back or gives up. */
+  connect(): Promise<TrackerState>;
+  disconnect(): Promise<void>;
+  /** A new issue named `title` in that place. */
+  create(title: string, place: string): Promise<TrackerIssue>;
+  /** Each issue by its number; one left out was deleted or can't be seen. */
+  read(ids: readonly string[]): Promise<TrackerIssue[]>;
+  /** Moves the issue to the tracker's state for that status. */
+  setStatus(id: string, status: TrackerStatus): Promise<void>;
+};
