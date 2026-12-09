@@ -83,6 +83,7 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
                 new CustomEvent("anur:action-said", {
                   detail: {
                     says: "Anur can't hear: allow the microphone for it in System Settings.",
+                    ok: false,
                   },
                 }),
               );

@@ -56,9 +56,9 @@ export function provideAppActions(own: {
             ]);
     if (done.ok) {
       const acted = targets.length ? targets : spec?.target === "boxes" ? [...seen.picked] : [];
-      // Said in the map's note, the boxes it acted on marked, and named for voice mode's bar.
+      // The boxes it acted on are marked, and named for voice mode's bar.
       window.dispatchEvent(
-        new CustomEvent("anur:action-said", { detail: { says: done.says, ask: acted } }),
+        new CustomEvent("anur:action-said", { detail: { says: done.says, ok: true, ask: acted } }),
       );
       window.dispatchEvent(
         new CustomEvent("anur:action-ran", {
