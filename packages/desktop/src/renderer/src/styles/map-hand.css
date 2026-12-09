@@ -55,3 +55,28 @@
 .map[data-style="hand"] .map-box.textual.tinted.selected:not([class*="status-"]) {
   --sketch: var(--accent);
 }
+
+/* Hand-drawn reads as Excalidraw's does (Harshit, 2026-12-08): names in its handwriting,
+   a size up as it runs small, and every outline in ink, a little heavier, over the fill. */
+.map[data-style="hand"] :is(.map-box, .map-option) .map-box-name {
+  font-family: "Anur Hand", var(--font-ui);
+  font-size: 15px;
+  font-weight: 400;
+  font-style: normal;
+}
+
+.map[data-style="hand"] .map-box.title .map-box-name {
+  font-size: 18px;
+  font-weight: 400;
+}
+
+.map[data-style="hand"] .map-sketch {
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.map[data-style="hand"] .map-box.tinted:not(.textual),
+.map[data-style="hand"] .map-box.tinted:not(.textual).selected {
+  --sketch: var(--ink);
+}
