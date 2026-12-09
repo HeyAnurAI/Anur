@@ -717,9 +717,10 @@
   stroke-linejoin: round;
 }
 
+/* Above the row, over the steps: below it, it made the page taller and scrolling jumped back. */
 .template-preview {
   position: absolute;
-  top: calc(100% + 8px);
+  bottom: calc(100% + 8px);
   left: 50%;
   z-index: var(--z-sticky-tabs);
   width: 320px;
