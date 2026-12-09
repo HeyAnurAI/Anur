@@ -237,8 +237,8 @@ export {
   SECTION_STATUSES,
   SectionStatus,
   SECTION_PRIORITIES,
-  LinearIssueUrl,
-  linearIssueId,
+  IssueUrl,
+  issueKey,
   SECTION_COLORS,
   SectionColor,
   DueDate,
@@ -310,6 +310,7 @@ export { DECISION_WORDS, decisionWordingProblem, scopeFromWords } from "./decisi
 export * from "./plugins/api.ts";
 export { PluginHost, PluginRefused } from "./plugins/host.ts";
 export * from "./plugins/installable.ts";
+export type * from "./plugins/tracker.ts";
 
 export { SYSTEM_DOC, systemDocText, systemIdsOf, systemIndexOf } from "./sections/system-doc.ts";
 export { FOLDER_DOC, folderDocText } from "./sections/folder-doc.ts";

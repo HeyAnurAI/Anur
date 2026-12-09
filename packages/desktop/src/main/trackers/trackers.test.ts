@@ -1,0 +1,223 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import type { FeedPlugin, TaskTracker, TrackerIssue, TrackerStatus } from "@anur/core";
+import { writeIssueStatuses } from "../folder/heading-marks.ts";
+import { Trackers, linkedHeadings } from "./trackers.ts";
+
+const url = (id: string) => `https://linear.app/w/issue/${id}/x`;
+const issue = (id: string, status: TrackerStatus): TrackerIssue => ({
+  id,
+  url: url(id),
+  title: id,
+  state: status,
+  status,
+  assignee: null,
+  updatedAt: "2026-12-09T10:00:00.000Z",
+});
+
+/** A tracker that answers from `has`, and counts what it is asked. */
+function tracker(has: Record<string, TrackerStatus>) {
+  const calls = { read: 0, set: [] as string[] };
+  let refuse: string | null = null;
+  let hold: Promise<void> | null = null;
+  const t: TaskTracker = {
+    owns: (u) => u.startsWith("https://linear.app/"),
+    state: () =>
+      Promise.resolve({
+        ready: true,
+        connected: true,
+        places: [{ id: "t1", key: "PIC", name: "Picubed" }],
+      }),
+    connect: () => t.state(),
+    disconnect: () => Promise.resolve(),
+    create: (title) => {
+      has["PIC-9"] = "pending";
+      return Promise.resolve({ ...issue("PIC-9", "pending"), title });
+    },
+    read: (ids) => {
+      calls.read++;
+      return Promise.resolve(ids.flatMap((id) => (has[id] ? [issue(id, has[id])] : [])));
+    },
+    setStatus: async (id, status) => {
+      calls.set.push(`${id}:${status}`);
+      if (hold) await hold;
+      if (refuse) throw new Error(refuse);
+      has[id] = status;
+    },
+  };
+  return {
+    t,
+    calls,
+    refuseWith: (why: string | null) => {
+      refuse = why;
+    },
+    holdUntil: (p: Promise<void> | null) => {
+      hold = p;
+    },
+  };
+}
+
+function folderWith(docs: Record<string, string>, t: TaskTracker | null) {
+  const folder = mkdtempSync(path.join(tmpdir(), "anur-trackers-"));
+  for (const [rel, text] of Object.entries(docs)) writeFileSync(path.join(folder, rel), text);
+  let clock = 1_000_000;
+  let changed = 0;
+  const plugin = {
+    id: "linear",
+    name: "Linear",
+    tracker: { name: "Linear", icon: "linear", place: "team" },
+  } as FeedPlugin;
+  const trackers = new Trackers({
+    running: () => (t ? [{ plugin, tracker: t }] : []),
+    docs: () => Object.keys(docs),
+    write: async (f, rel, statuses) => (await writeIssueStatuses(f, rel, statuses)).text !== null,
+    changed: () => {
+      changed++;
+    },
+    now: () => clock,
+  });
+  return {
+    folder,
+    trackers,
+    text: (rel: string) => readFileSync(path.join(folder, rel), "utf8"),
+    changed: () => changed,
+    later: (ms: number) => (clock += ms),
+  };
+}
+
+describe("a doc's headings linked to issues", () => {
+  it("finds each with the status its mark says", () => {
+    const text = `# Plan\n\n## Logos ✅ [PIC-1](${url("PIC-1")})\n\n## Copy [PIC-2](${url("PIC-2")})\n\n## Loose\n`;
+    expect(linkedHeadings(text, "plan.md")).toEqual([
+      { url: url("PIC-1"), status: "done" },
+      { url: url("PIC-2"), status: null },
+    ]);
+    expect(linkedHeadings("# Plan\n\n## Logos ✅\n", "plan.md")).toEqual([]);
+  });
+});
+
+describe("a linked heading takes its issue's status", () => {
+  it("writes a status that differs into the heading, in every doc of the folder", async () => {
+    const { t } = tracker({ "PIC-1": "done", "PIC-2": "in_progress" });
+    const f = folderWith(
+      {
+        "plan.md": `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n\nText.\n`,
+        "other.md": `# Other\n\n## Copy ✅ @duy [PIC-2](${url("PIC-2")})\n`,
+        "plain.md": "# Plain\n\n## Nothing linked\n",
+      },
+      t,
+    );
+    await f.trackers.sync(f.folder);
+    expect(f.text("plan.md")).toBe(`# Plan\n\n## Logos ✅ [PIC-1](${url("PIC-1")})\n\nText.\n`);
+    expect(f.text("other.md")).toBe(`# Other\n\n## Copy 🚧 @duy [PIC-2](${url("PIC-2")})\n`);
+    expect(f.text("plain.md")).toBe("# Plain\n\n## Nothing linked\n");
+    expect(f.changed()).toBe(1);
+  });
+
+  it("writes every heading of a doc that links the issue, each at its own place", async () => {
+    const { t } = tracker({ "PIC-1": "done", "PIC-2": "blocked" });
+    const f = folderWith(
+      {
+        "plan.md": `# Plan\n\n## One [PIC-1](${url("PIC-1")})\n\n## Two 🚧 [PIC-2](${url("PIC-2")})\n\n### Again [PIC-1](${url("PIC-1")})\n`,
+      },
+      t,
+    );
+    await f.trackers.sync(f.folder);
+    expect(f.text("plan.md")).toBe(
+      `# Plan\n\n## One ✅ [PIC-1](${url("PIC-1")})\n\n## Two ⛔ [PIC-2](${url("PIC-2")})\n\n### Again ✅ [PIC-1](${url("PIC-1")})\n`,
+    );
+  });
+
+  it("leaves a heading alone when it already says so, or its issue is gone", async () => {
+    const { t } = tracker({ "PIC-1": "done" });
+    const text = `# Plan\n\n## Logos ✅ [PIC-1](${url("PIC-1")})\n\n## Gone 🚧 [PIC-5](${url("PIC-5")})\n`;
+    const f = folderWith({ "plan.md": text }, t);
+    await f.trackers.sync(f.folder);
+    expect(f.text("plan.md")).toBe(text);
+    const view = await f.trackers.view(f.folder, [url("PIC-1"), url("PIC-5")]);
+    expect(view.links).toMatchObject([
+      { url: url("PIC-1"), read: true, issue: { status: "done" } },
+      { url: url("PIC-5"), read: true, issue: null },
+    ]);
+  });
+
+  it("reads again only after the quiet gap, unless asked to", async () => {
+    const { t, calls } = tracker({ "PIC-1": "done" });
+    const f = folderWith({ "plan.md": `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n` }, t);
+    await f.trackers.sync(f.folder);
+    await f.trackers.sync(f.folder);
+    expect(calls.read).toBe(1);
+    await f.trackers.sync(f.folder, true);
+    expect(calls.read).toBe(2);
+    f.later(21_000);
+    await f.trackers.sync(f.folder);
+    expect(calls.read).toBe(3);
+  });
+
+  it("does nothing in a folder with no tracker on", async () => {
+    const text = `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n`;
+    const f = folderWith({ "plan.md": text }, null);
+    await f.trackers.sync(f.folder);
+    expect(f.text("plan.md")).toBe(text);
+    expect(await f.trackers.view(f.folder, [url("PIC-1")])).toEqual({ trackers: [], links: [] });
+  });
+});
+
+describe("a status set on the map", () => {
+  it("goes to the issue, and the tracker's older answer doesn't undo it", async () => {
+    const has: Record<string, TrackerStatus> = { "PIC-1": "pending" };
+    const { t, calls, holdUntil } = tracker(has);
+    const text = `# Plan\n\n## Logos ✅ [PIC-1](${url("PIC-1")})\n`;
+    const f = folderWith({ "plan.md": text }, t);
+    let land: () => void = () => undefined;
+    holdUntil(
+      new Promise<void>((r) => {
+        land = r;
+      }),
+    );
+    const sent = f.trackers.setStatus(f.folder, url("PIC-1"), "done");
+    // A read while the change is on its way still says Todo: the heading keeps Done.
+    await f.trackers.sync(f.folder, true);
+    expect(f.text("plan.md")).toBe(text);
+    land();
+    await sent;
+    expect(calls.set).toEqual(["PIC-1:done"]);
+    await f.trackers.sync(f.folder, true);
+    expect(f.text("plan.md")).toBe(text);
+    expect((await f.trackers.view(f.folder, [url("PIC-1")])).links[0]?.issue?.status).toBe("done");
+  });
+
+  it("says why when the tracker refuses, and the heading goes back to the issue's status", async () => {
+    const { t, refuseWith } = tracker({ "PIC-1": "pending" });
+    const f = folderWith({ "plan.md": `# Plan\n\n## Logos ⛔ [PIC-1](${url("PIC-1")})\n` }, t);
+    refuseWith("This issue's team has no Blocked state in Linear.");
+    await expect(f.trackers.setStatus(f.folder, url("PIC-1"), "blocked")).rejects.toThrow(
+      "no Blocked state",
+    );
+    await f.trackers.sync(f.folder);
+    expect(f.text("plan.md")).toBe(`# Plan\n\n## Logos ◌ [PIC-1](${url("PIC-1")})\n`);
+  });
+
+  it("refuses an address no tracker that's on owns", async () => {
+    const { t } = tracker({});
+    const f = folderWith({}, t);
+    await expect(
+      f.trackers.setStatus(f.folder, "https://acme.atlassian.net/browse/OPS-1", "done"),
+    ).rejects.toThrow("No tracker");
+  });
+});
+
+describe("what a map is told", () => {
+  it("names the folder's trackers, and reads a link made a moment ago", async () => {
+    const { t } = tracker({});
+    const f = folderWith({}, t);
+    const made = await f.trackers.create(f.folder, "linear", "Pilot list", "t1");
+    const view = await f.trackers.view(f.folder, [made.url, "https://example.com/browse/OPS-1"]);
+    expect(view.trackers).toMatchObject([
+      { plugin: "linear", name: "Linear", icon: "linear", place: "team", connected: true },
+    ]);
+    expect(view.links).toMatchObject([{ url: made.url, plugin: "linear", read: true }]);
+  });
+});

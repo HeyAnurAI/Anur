@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   DueDate,
-  LinearIssueUrl,
+  IssueUrl,
   PersonIcon,
   PreviewPart,
   SectionColor,
@@ -90,15 +90,31 @@ export type MenuEntry =
     }
   | { separator: true }
   | { label: string; submenu: MenuEntry[] };
-const LinearIssueId = z
-  .string()
-  .regex(/^[A-Z0-9]+-\d+$/)
-  .max(40);
-const LinearState = z.object({
+/** One of the five statuses a tracker's states are read as. */
+const TrackerStatus = z.enum(["pending", "in_progress", "done", "blocked", "cancelled"]);
+/** An issue as its tracker's plugin read it (core's `TrackerIssue`). */
+const TrackerIssue = z.object({
+  id: z.string(),
+  url: z.string(),
+  title: z.string(),
+  state: z.string(),
+  status: TrackerStatus,
+  assignee: z.string().nullable(),
+  updatedAt: z.string(),
+});
+/** A task tracker that's on for the folder: its plugin, its name and mark, and its sign-in. */
+const TrackerView = z.object({
+  plugin: z.string(),
+  name: z.string(),
+  icon: z.string(),
+  /** What it calls the place a new issue goes: "team". */
+  place: z.string(),
+  /** Whether its plugin can sign in at all. */
   ready: z.boolean(),
   connected: z.boolean(),
-  teams: z.array(z.object({ id: z.string(), key: z.string(), name: z.string() })),
+  places: z.array(z.object({ id: z.string(), key: z.string(), name: z.string() })),
 });
+const PluginId = z.string().regex(/^[a-z][a-z0-9-]{1,40}$/);
 
 export const MenuEntry: z.ZodType<MenuEntry, MenuEntry> = z.lazy(() =>
   z.union([
@@ -467,7 +483,6 @@ const FeatureFlagsSchema = z.object({
   links: z.boolean(),
   history: z.boolean(),
   actions: z.boolean(),
-  linear: z.boolean(),
 });
 
 /** Where an update stands; "off" in Anur Dev, which doesn't update itself. */
@@ -528,6 +543,8 @@ const MarketPlugin = z.object({
   ),
   actions: z.array(z.object({ id: z.string(), label: z.string() })),
   openFrom: z.object({ label: z.string() }).nullable(),
+  /** The task tracker it connects, such as Linear: Settings draws its account under it. */
+  tracker: z.object({ name: z.string(), place: z.string() }).nullable(),
 });
 export type MarketPlugin = z.infer<typeof MarketPlugin>;
 
@@ -1326,9 +1343,7 @@ export const ipcContract = {
   },
   /** Turn one switchable Core feature on or off; every window hears it. */
   "features:set": {
-    request: z
-      .object({ id: z.enum(["links", "history", "actions", "linear"]), on: z.boolean() })
-      .strict(),
+    request: z.object({ id: z.enum(["links", "history", "actions"]), on: z.boolean() }).strict(),
     response: FeatureFlagsSchema,
   },
   /** Where updates stand, the running version, and whether they install by themselves. */
@@ -1578,7 +1593,7 @@ export const ipcContract = {
             status: SectionStatus.optional(),
             owner: z.string().optional(),
             priority: SectionPriority.optional(),
-            linear: z.string().optional(),
+            issue: z.string().optional(),
             due: DueDate.optional(),
             color: SectionColor.optional(),
           }),
@@ -1596,7 +1611,8 @@ export const ipcContract = {
         status: SectionStatus.nullable().optional(),
         owner: z.string().min(1).max(80).nullable().optional(),
         priority: SectionPriority.nullable().optional(),
-        linear: LinearIssueUrl.nullable().optional(),
+        /** The issue it is linked to in a task tracker, by its address. */
+        issue: IssueUrl.nullable().optional(),
         /** When it's due (35.4), `YYYY-MM-DD`. */
         due: DueDate.nullable().optional(),
         /** Its color on the map (36.3). */
@@ -1606,49 +1622,48 @@ export const ipcContract = {
     response: z.object({ ok: z.boolean() }),
   },
   /**
-   * The Mac's Linear connection: whether Anur's Linear app is set up (ready),
-   * whether this Mac is signed in, and the teams a new issue can go to.
+   * The folder's task trackers (plugins such as Linear), each with its sign-in
+   * on this Mac, and the issues behind these addresses for those a tracker owns.
    */
-  "linear:state": {
-    request: z.object({}).strict(),
-    response: LinearState,
-  },
-  /** Linear's sign-in in the browser; answers once it comes back, or gives up after 5 minutes. */
-  "linear:connect": {
-    request: z.object({}).strict(),
-    response: LinearState,
-  },
-  "linear:disconnect": {
-    request: z.object({}).strict(),
-    response: z.object({ ok: z.boolean() }),
-  },
-  /** A new issue named as the box is, in that team; its address, or null. */
-  "linear:create": {
-    request: z.object({ title: z.string().min(1).max(500), team: z.string().max(100) }).strict(),
-    response: z.object({ url: LinearIssueUrl.nullable() }),
-  },
-  /** Linked issues by number, for their cards and the status their boxes follow. */
-  "linear:issues": {
-    request: z.object({ ids: z.array(LinearIssueId).max(200) }).strict(),
+  "tracker:view": {
+    request: z.object({ urls: z.array(IssueUrl).max(500) }).strict(),
     response: z.object({
-      connected: z.boolean(),
-      /** Each issue Linear answered; a number left out was deleted or can't be seen. */
-      issues: z.array(
+      trackers: z.array(TrackerView),
+      links: z.array(
         z.object({
-          id: z.string(),
           url: z.string(),
-          title: z.string(),
-          state: z.string(),
-          status: SectionStatus,
-          assignee: z.string().nullable(),
-          updatedAt: z.string(),
+          plugin: z.string(),
+          /** Its tracker answered; with no issue, it was deleted or can't be seen. */
+          read: z.boolean(),
+          issue: TrackerIssue.nullable(),
         }),
       ),
     }),
   },
-  /** A linked box's status set on the map, sent to its issue. */
-  "linear:set-status": {
-    request: z.object({ id: LinearIssueId, status: SectionStatus }).strict(),
+  /** A tracker's sign-in in the browser; answers once it comes back, or gives up after 5 minutes. */
+  "tracker:connect": {
+    request: z.object({ plugin: PluginId }).strict(),
+    response: z.object({ connected: z.boolean(), error: z.string().nullable() }),
+  },
+  "tracker:disconnect": {
+    request: z.object({ plugin: PluginId }).strict(),
+    response: z.object({ ok: z.boolean() }),
+  },
+  /** A new issue named as the box is, in that place; the issue, or why it wasn't made. */
+  "tracker:create": {
+    request: z
+      .object({ plugin: PluginId, title: z.string().min(1).max(500), place: z.string().max(100) })
+      .strict(),
+    response: z.object({ issue: TrackerIssue.nullable(), error: z.string().nullable() }),
+  },
+  /** A linked box's status set on the map, sent to its issue; why, when the tracker didn't take it. */
+  "tracker:set-status": {
+    request: z.object({ url: IssueUrl, status: TrackerStatus }).strict(),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable() }),
+  },
+  /** Reads the folder's linked issues now and writes any status that differs into its heading. */
+  "tracker:sync": {
+    request: z.object({}).strict(),
     response: z.object({ ok: z.boolean() }),
   },
   /** Pen strokes on a doc's map, every device's, less any erased. */
@@ -2324,6 +2339,8 @@ export const ipcEvents = {
   "app:notice": z.object({ text: z.string() }),
   /** A plugin's item in the status bar, and its panel; null removes it. */
   "plugin:status": z.object({ plugin: z.string(), status: PluginStatusSchema.nullable() }),
+  /** The folder's task trackers, a sign-in or a linked issue changed: ask `tracker:view` again. */
+  "tracker:changed": z.object({}),
   /** A note from a plugin, shown once. */
   "plugin:notify": z.object({
     plugin: z.string(),

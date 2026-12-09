@@ -1,6 +1,12 @@
 import { homedir } from "node:os";
 import path from "node:path";
-import type { FeedPlugin, OpenFromItem, PluginContext, PluginStatus } from "@anur/core";
+import type {
+  FeedPlugin,
+  OpenFromItem,
+  PluginContext,
+  PluginStatus,
+  TaskTracker,
+} from "@anur/core";
 import { PluginStore, readFeed, type Installed } from "./store.ts";
 import {
   keptOnMac,
@@ -32,6 +38,11 @@ export type PluginsDeps = {
   status: (folder: string, plugin: string, s: PluginStatus | null) => void;
   notify: (folder: string, text: string, tone: "info" | "warn") => void;
   filesChanged: (folder: string) => void;
+  /** A plugin's one secret on this Mac, kept encrypted outside every folder. */
+  secret: (plugin: string) => PluginContext["secret"];
+  openExternal: (url: string) => Promise<void>;
+  /** A folder's task trackers started or stopped. */
+  trackersChanged?: (folder: string) => void;
   feed?: string;
   /** The key the feed must be signed with; Anur's own unless a test brings one. */
   key?: string;
@@ -136,7 +147,7 @@ export class Plugins {
     if (!was) return;
     const now = await readFolderPlugins(folder);
     this.folders.set(folder, now);
-    for (const id of was.on) if (!now.on.includes(id)) await this.runtime.stop(folder, id);
+    for (const id of was.on) if (!now.on.includes(id)) await this.stop(folder, id);
     const have = await this.installed();
     for (const id of now.on) {
       const p = have[id];
@@ -182,8 +193,23 @@ export class Plugins {
       filesChanged: () => {
         this.d.filesChanged(folder);
       },
+      secret: this.d.secret(p.id),
+      openExternal: this.d.openExternal,
     };
     await this.runtime.start(folder, p, file, host);
+    if (p.tracker) this.d.trackersChanged?.(folder);
+  }
+
+  /** Stops a plugin for a folder, telling the map when a task tracker went with it. */
+  private async stop(folder: string, id: string): Promise<void> {
+    const had = this.runtime.trackers(folder).some((t) => t.plugin.id === id);
+    await this.runtime.stop(folder, id);
+    if (had) this.d.trackersChanged?.(folder);
+  }
+
+  /** The task trackers on for a folder (core's `TaskTracker`), each with its plugin. */
+  trackers(folder: string): { plugin: FeedPlugin; tracker: TaskTracker }[] {
+    return this.runtime.trackers(folder);
   }
 
   /** Before a folder's window goes: its plugins' quit work, then stop them. */
@@ -201,10 +227,12 @@ export class Plugins {
 
   async uninstall(id: string): Promise<void> {
     for (const folder of this.d.openFolders()) {
-      await this.runtime.stop(folder, id);
+      await this.stop(folder, id);
       this.d.status(folder, id, null);
     }
     await this.store.uninstall(id);
+    // Its sign-in goes with it.
+    await this.d.secret(id).set(null);
   }
 
   /** Switches a plugin on or off in the folder's `.anur/plugins/enabled.json`. */
@@ -213,7 +241,7 @@ export class Plugins {
     c.on = [...c.on.filter((x) => x !== id), ...(on ? [id] : [])];
     await writeEnabled(folder, c.on);
     if (!on) {
-      await this.runtime.stop(folder, id);
+      await this.stop(folder, id);
       this.d.status(folder, id, null);
       return;
     }
