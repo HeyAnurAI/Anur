@@ -451,6 +451,67 @@ describe("the Git plugin", () => {
     expect(a.statuses.at(-1)?.text).toBe("Synced just now");
   }, 60_000);
 
+  // "1 to resolve" stayed for 38 minutes after the clash was settled, and nothing synced (found 2026-12-08).
+  it("on When you pause, a clash settled on the page or outside Anur clears by itself", async () => {
+    const origin = temp("anur-git-origin-");
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    const sam = temp("anur-git-sam-");
+    writeFileSync(path.join(sam, "plan.md"), "# Plan\n\nPrice: £5.\n");
+    const a = open(sam, "Sam");
+    await settle();
+    git(sam, "remote", "add", "origin", origin);
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    const priya = path.join(temp("anur-git-priya-"), "plan");
+    execFileSync("git", ["clone", "-q", origin, priya]);
+    const b = open(priya, "Priya", { syncMinutes: "auto" });
+    await settle();
+    const plan = path.join(priya, "plan.md");
+    const clash = async (sams: string, priyas: string) => {
+      writeFileSync(path.join(sam, "plan.md"), sams);
+      expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+      writeFileSync(plan, priyas);
+      expect(await b.act("syncNow")).toMatch(/changed the same lines in plan\.md/);
+      expect(b.statuses.at(-1)?.text).toBe("1 to resolve");
+    };
+    const still = () => {
+      const then = Date.now() / 1000 - 40;
+      utimesSync(plan, then, then);
+    };
+    // Markers still in the file, however long it has been still: the clash waits for the person.
+    await clash("# Plan\n\nPrice: £4.\n", "# Plan\n\nPrice: £6.\n");
+    still();
+    await b.tick();
+    expect(b.statuses.at(-1)?.text).toBe("1 to resolve");
+    expect(existsSync(path.join(priya, ".git", "MERGE_HEAD"))).toBe(true);
+    // Priya keeps her side on the page. Just written, it waits; once still, the merge finishes.
+    writeFileSync(plan, "# Plan\n\nPrice: £6.\n");
+    await b.tick();
+    expect(b.statuses.at(-1)?.text).toBe("1 to resolve");
+    still();
+    await b.tick();
+    expect(b.statuses.at(-1)?.text).toBe("Synced just now");
+    expect(existsSync(path.join(priya, ".git", "MERGE_HEAD"))).toBe(false);
+    expect(git(origin, "show", "main:plan.md")).toBe("# Plan\n\nPrice: £6.");
+    // The next clash is finished outside Anur, with git itself: the notice goes the same way.
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    await clash("# Plan\n\nPrice: £3.\n", "# Plan\n\nPrice: £8.\n");
+    writeFileSync(plan, "# Plan\n\nPrice: £8.\n");
+    git(priya, "add", "-A");
+    git(
+      priya,
+      "-c",
+      "user.name=Agent",
+      "-c",
+      "user.email=a@example.com",
+      "commit",
+      "-q",
+      "--no-edit",
+    );
+    await b.tick();
+    expect(b.statuses.at(-1)?.text).toBe("Synced just now");
+    expect(git(origin, "show", "main:plan.md")).toBe("# Plan\n\nPrice: £8.");
+  }, 60_000);
+
   it("puts back a branch a cut-off commit left as a stale lock, and says when a commit fails", async () => {
     const origin = temp("anur-git-lock-origin-");
     git(origin, "init", "-q", "--bare", "-b", "main");

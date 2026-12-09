@@ -16,6 +16,8 @@ What syncs by itself waits until the person has paused: no changed file written 
 
 Conflicts inside `.anur/` are never shown: the plugin settles them itself, keeping both sides' lines of a log and never losing a file (`docs/anur-folder.md`, "Nobody is asked to merge `.anur/`"). A conflict left by a merge in a doc shows on the page with its bar, and on the map as a badge on its box (`docs/maps.md`). The Git panel, while one is open, offers **Keep all mine** and **Keep all theirs**, which settle only the conflicting lines of every file (`keepSide`), so the rest of the merge stays, then finish the merge and sync; and **Undo this pull** (`git merge --abort`), which goes back to before that pull, keeps the person's changes and stops syncing by itself until Sync now.
 
+The panel's notice lasts only as long as the clash. While a file still has markers, nothing syncs by itself. Once the last marker is gone, kept on the page or settled outside Anur (an agent's `git commit`, another syncer), the timer's next check after the usual pause finishes the merge and syncs, so the notice goes without a button.
+
 ## One syncer per repo
 
 Obsidian's Git plugin committing the same repo ("vault backup") doubles the merges. When `.obsidian/community-plugins.json` has `obsidian-git`, Anur says so once and the panel keeps a line about it.
@@ -39,6 +41,7 @@ Checked on 8,850 random two-sided edits of the vault's real docs (adds, edits, d
 
 ## History
 
+- 2026-12-08 (1.3.4): a clash settled on the page or outside Anur clears by itself. The Team Mindmap's "1 to resolve" stayed for 38 minutes after its merge was finished with git, and nothing synced meanwhile: the timer skipped every check while a clash was showing.
 - 2026-12-08: conflicts in `.anur/` are settled by Anur, never put to a person. A teammate kept getting conflicts in `.anur/` while working in other folders than everyone else, on files named by IDs, with no way to tell which side to keep; Keep all mine or Keep all theirs would have dropped one side's lines of a log.
 
 - 2026-12-04: Pull now; syncing waits for a pause and runs when you pause by default; Keep all mine, Keep all theirs and Undo this pull in the panel; a note when Obsidian Git also syncs. Harshit's list after the Team Mindmap day.
