@@ -251,6 +251,12 @@ const linear = (): LinearLike =>
     isCheck && process.env.ANUR_LINEAR_FAKE ? fakeLinear() : Linear.in(app.getPath("userData")));
 /** A check run that asks, as a person's open does, before a folder inside a space opens. */
 const checkAsks = isCheck && process.env.ANUR_CHECK_ASK === "1";
+// Checks keep out of the Dock and never come in front of what the person is doing.
+if (isCheck && process.platform === "darwin") app.setActivationPolicy("accessory");
+/** Bring a window to the front, as a person's open does; a check leaves it where it is. */
+const bringForward = (win: BrowserWindow | null | undefined) => {
+  if (!isCheck) win?.focus();
+};
 /** Windows reopen at launch as they were; checks opt in with ANUR_CHECK_RESTORE. */
 const restoresWindows = !isCheck || Boolean(process.env.ANUR_CHECK_RESTORE);
 const rendererUrl = () =>
@@ -720,7 +726,7 @@ async function startClaudeSkill(): Promise<void> {
             const win = front()?.win;
             if (!win) return false;
             if (win.isMinimized()) win.restore();
-            win.focus();
+            bringForward(win);
             void openDocIn(win, rel, section, view);
             return true;
           },
@@ -1344,7 +1350,7 @@ async function openFolderIn(
           const other = r.windowId === undefined ? undefined : windows.get(r.windowId);
           if (other) {
             if (other.isMinimized()) other.restore();
-            other.focus();
+            bringForward(other);
           }
           await dialog.showMessageBox(other ?? win, {
             type: "info",
@@ -1405,7 +1411,7 @@ async function openFolderIn(
     const other = windows.get(outcome.windowId);
     if (other) {
       if (other.isMinimized()) other.restore();
-      other.focus();
+      bringForward(other);
     }
   }
   return outcome;
@@ -2258,7 +2264,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!win) return { error: "The window closed." };
     const outcome = await openFolderIn(win, at);
     if (outcome.kind === "refused") return { error: outcome.reason };
-    if (outcome.kind === "elsewhere") windows.get(outcome.windowId)?.focus();
+    if (outcome.kind === "elsewhere") bringForward(windows.get(outcome.windowId));
     return { error: null };
   },
   "people:list": async (_, { webContentsId }) => {
@@ -3575,7 +3581,9 @@ function createWindow(): BrowserWindow {
     if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
   });
   win.once("ready-to-show", () => {
-    win.show();
+    // A check shows its window behind the person's, never taking their focus.
+    if (isCheck) win.showInactive();
+    else win.show();
   });
 
   // Check runs mark the page with #check, which lets a probe reach the editor.
@@ -3634,7 +3642,7 @@ async function openMarkdownFile(
     const open = id === null ? undefined : windows.get(id);
     if (open) {
       if (open.isMinimized()) open.restore();
-      open.focus();
+      bringForward(open);
       return null;
     }
     const win = focusedOrNew();
@@ -3677,7 +3685,7 @@ async function openMarkdownFile(
       setTimeout(resolve, 800);
     });
   if (target.isMinimized()) target.restore();
-  target.focus();
+  bringForward(target);
   const rel = path.relative(root, file).split(path.sep).join("/");
   await openDocIn(target, rel, section);
   return null;
@@ -3834,7 +3842,7 @@ async function refreshDockMenu(): Promise<void> {
     const open = id === null ? undefined : windows.get(id);
     if (open) {
       if (open.isMinimized()) open.restore();
-      open.focus();
+      bringForward(open);
       return;
     }
     const win = createWindow();
@@ -4189,7 +4197,7 @@ void app.whenReady().then(async () => {
           const at = id === null ? undefined : windows.get(id);
           if (at && w.bounds && onSomeScreen(w.bounds)) at.setBounds(w.bounds);
         }
-        if (reopenAll.length > 1 && !win.isDestroyed()) win.focus();
+        if (reopenAll.length > 1 && !win.isDestroyed()) bringForward(win);
         startupMark(`${String(reopenAll.length)} folders reopened`, app.getVersion());
       })();
     });
@@ -4205,7 +4213,7 @@ app.on("second-instance", () => {
   const win = BrowserWindow.getAllWindows()[0];
   if (win) {
     if (win.isMinimized()) win.restore();
-    win.focus();
+    bringForward(win);
   }
 });
 
