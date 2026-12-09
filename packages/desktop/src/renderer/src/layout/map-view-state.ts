@@ -149,6 +149,29 @@ export function useMapViewSet(
   return [ids, set, follow];
 }
 
+const closedKey = (docPath: string) => `anur.map-closed:${docPath}`;
+
+/** Whether this doc's map hides its done and cancelled boxes (View), kept as the folds are. */
+export function useMapClosedHidden(docPath: string): [boolean, (hide: boolean) => void] {
+  const [hide, setHide] = useState(() => {
+    try {
+      return localStorage.getItem(closedKey(docPath)) === "hide";
+    } catch {
+      return false;
+    }
+  });
+  const set = (next: boolean) => {
+    setHide(next);
+    try {
+      if (next) localStorage.setItem(closedKey(docPath), "hide");
+      else localStorage.removeItem(closedKey(docPath));
+    } catch {
+      // A remembered view is a nicety.
+    }
+  };
+  return [hide, set];
+}
+
 const filterKey = (docPath: string) => `anur.map-filter:${docPath}`;
 
 export function keptFilter(docPath: string, store: Storage = localStorage): MapFilter {

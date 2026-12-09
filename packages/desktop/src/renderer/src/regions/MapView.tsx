@@ -81,7 +81,12 @@ import { cardPlace, type Rect } from "../layout/card-place.ts";
 import { MapCard } from "./MapCard.tsx";
 import { KINDS, kindOf } from "../layout/map-kinds.ts";
 import { deletable, deleteAct, nextSuggestion } from "../layout/map-delete.ts";
-import { sameChoice, useMapFilter, useMapViewSet } from "../layout/map-view-state.ts";
+import {
+  sameChoice,
+  useMapClosedHidden,
+  useMapFilter,
+  useMapViewSet,
+} from "../layout/map-view-state.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
 import {
@@ -99,6 +104,8 @@ import { branches, pickAfter, shiftClicked, tops, touched } from "../layout/map-
 import { landingAt, type Landing } from "../layout/map-landing.ts";
 import {
   HAND_FONT,
+  closedChip,
+  isClosed,
   keysOf,
   mapBoxes,
   runMark,
@@ -430,7 +437,30 @@ export function MapView({
   const [folded, setFolded, followFolded] = useMapViewSet("folded", docPath);
   const [filter, setFilter] = useMapFilter(docPath);
   // View's icon on the rail says how many marks the map is filtered by.
-  const filteredBy = filterCount(filter);
+  const [closedHidden, setClosedHidden] = useMapClosedHidden(docPath);
+  /** Closed since the map opened: they stay until it next opens, so a tick doesn't make a box jump away. */
+  const [closedKept, setClosedKept] = useState<ReadonlySet<string>>(new Set());
+  const statusWas = useRef<Readonly<Record<string, Marks>> | null>(null);
+  useEffect(() => {
+    const was = statusWas.current;
+    statusWas.current = marksShown;
+    if (!closedHidden || !was || !marksShown) return;
+    const now = Object.entries(marksShown)
+      .filter(([id, m]) => isClosed(m.status) && id in was && !isClosed(was[id]?.status))
+      .map(([id]) => id);
+    if (now.length) setClosedKept((k) => new Set([...k, ...now]));
+  }, [marksShown, closedHidden]);
+  const hideClosed = (hide: boolean) => {
+    noteAction(hide ? "Hide done and cancelled" : "Show done and cancelled");
+    setClosedHidden(hide);
+    setClosedKept(new Set());
+    // The chips opened under the last Hide start shut again.
+    setUnfolded((u) => new Set([...u].filter((id) => !id.startsWith("c:"))));
+    // Off the map, they can't also be asked for.
+    if (hide && filter.status.some(isClosed))
+      setFilter({ ...filter, status: filter.status.filter((s) => !isClosed(s)) });
+  };
+  const filteredBy = filterCount(filter) + Number(closedHidden);
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("anur:map-filter", { detail: { count: filteredBy } }));
     return () => {
@@ -665,7 +695,17 @@ export function MapView({
     const now = { id: idOf(selected), key: keys[selected] ?? "" };
     const same = sameChoice(chosen.current, now);
     chosen.current = now;
-    if (same || folded.size === 0) return;
+    if (same) return;
+    // Hidden as done or cancelled, it shows: the chips it may be behind open.
+    if (closedHidden && !laid.some((b) => b.kind === "section" && b.index === selected)) {
+      const chips: string[] = [];
+      for (let at = tree.sections[selected]?.parent ?? null; at !== null;) {
+        chips.push(closedChip(idOf(at)));
+        at = tree.sections[at]?.parent ?? null;
+      }
+      setUnfolded((u) => new Set([...u, ...chips]));
+    }
+    if (folded.size === 0) return;
     const shut: string[] = [];
     for (let at = tree.sections[selected]?.parent ?? null; at !== null;) {
       const id = idOf(at);
@@ -1312,6 +1352,8 @@ export function MapView({
         marks: marksShown ?? {},
         pills,
         hand,
+        hideClosed: closedHidden,
+        closedKept,
       }),
     // docText and writable are read as they are when something else changes, as before.
     [
@@ -1332,6 +1374,8 @@ export function MapView({
       pills,
       hand,
       handFont,
+      closedHidden,
+      closedKept,
     ],
   );
 
@@ -4059,13 +4103,17 @@ export function MapView({
             <button
               key={b.id}
               type="button"
-              className={`map-fold${b.fold.open ? " open" : ""}`}
+              className={`${b.closed ? "map-closed" : "map-fold"}${b.fold.open ? " open" : ""}`}
               title={
-                b.fold.items?.length
-                  ? undefined
-                  : b.fold.open
-                    ? "Fold the options not picked"
-                    : "The options not picked: open to explore one or switch to it"
+                b.closed
+                  ? b.fold.open
+                    ? "Hide the done and cancelled here again"
+                    : "Done and cancelled, hidden in View: show them here"
+                  : b.fold.items?.length
+                    ? undefined
+                    : b.fold.open
+                      ? "Fold the options not picked"
+                      : "The options not picked: open to explore one or switch to it"
               }
               // What's folded, and why, on hover (31.2).
               data-peek={b.kind === "option" && b.fold.items?.length ? b.id : undefined}
@@ -5846,6 +5894,8 @@ export function MapView({
         ? createPortal(
             <ViewPanel
               filter={filter}
+              closedHidden={closedHidden}
+              onClosedHidden={hideClosed}
               people={people}
               rows={taskRows}
               tasks={tasksOnMap.length}
