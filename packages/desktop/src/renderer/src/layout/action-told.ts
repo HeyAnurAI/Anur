@@ -1,15 +1,18 @@
 /**
  * A line the person typed where a chat would start: when it is plainly an
- * action it runs here and now, and what it came to is said in the map's note.
+ * action it runs here and now; if it couldn't, the map's note says why.
  * True when the line was taken; false leaves it for the chat.
  */
 import { boxSpan, seenNow, type Read } from "./action-match.ts";
 import { readIntent, type IntentReader } from "./intent.ts";
 import { runActions, type ActionCall } from "./actions.ts";
 
-const say = (says: string, ask?: readonly string[]) => {
+/** `ok` false is something that didn't happen: only that is put in the map's note. */
+const say = (says: string, ok: boolean, ask?: readonly string[]) => {
   window.dispatchEvent(
-    new CustomEvent("anur:action-said", { detail: { says, ...(ask ? { ask: [...ask] } : {}) } }),
+    new CustomEvent("anur:action-said", {
+      detail: { says, ok, ...(ask ? { ask: [...ask] } : {}) },
+    }),
   );
 };
 
@@ -19,12 +22,12 @@ export type Told = { taken: boolean; says: string; boxes: readonly string[] };
 const act = (read: NonNullable<Read>): Told => {
   if (read.kind === "ask") {
     const says = `${String(read.candidates.length)} boxes fit “${read.phrase}”: pick one and say it again.`;
-    say(says, read.candidates);
+    say(says, false, read.candidates);
     return { taken: true, says, boxes: read.candidates };
   }
   const done = runActions(read.calls);
   const says = done.ok ? done.says : done.why;
-  say(says);
+  say(says, done.ok);
   return { taken: true, says, boxes: read.calls.flatMap((c) => c.targets ?? []) };
 };
 
