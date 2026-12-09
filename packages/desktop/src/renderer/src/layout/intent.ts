@@ -5,6 +5,7 @@
  * can be changed, added or taken out without the rest knowing (Harshit,
  * 2026-12-08). Which readers, and in what order, is `READERS`, here only.
  */
+import { taskReader } from "./task-told.ts";
 import { boxSpan, readLine, type Read, type Seen } from "./action-match.ts";
 import { ACTIONS, actionById, type ActionCall } from "./actions.ts";
 import { anur } from "../bridge.ts";
@@ -179,7 +180,12 @@ export const agentReader: IntentReader = {
 };
 
 /** The readers, in the order they are tried. */
-export const READERS: readonly IntentReader[] = [exactReader, learnedReader, agentReader];
+export const READERS: readonly IntentReader[] = [
+  exactReader,
+  taskReader,
+  learnedReader,
+  agentReader,
+];
 
 /** A line read by the first reader that can tell; a line none can read is a chat. Earlier readers learn from a later one. */
 export async function readIntent(

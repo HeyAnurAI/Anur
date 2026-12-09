@@ -424,6 +424,21 @@ export const ACTIONS: readonly ActionSpec[] = [
     changes: "doc",
   },
   {
+    id: "box.owner",
+    name: "Owner",
+    does: 'Give a box an owner: the person named in text as on the map, "me" for the person using the app, or "nobody" to clear it. "Assign this to me", "give the email to Sam".',
+    target: "boxes",
+    text: true,
+    says: [
+      "assign {box} to {text}",
+      "give {box} to {text}",
+      "assign to {text}",
+      "assign it to {text}",
+      "give it to {text}",
+    ],
+    changes: "doc",
+  },
+  {
     id: "box.rename",
     name: "Rename",
     does: "Change a box's name to the text given.",
@@ -443,7 +458,7 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     id: "box.delete",
     name: "Delete",
-    does: "Remove a box and everything under it, or drop an idea the agent offered. Undo brings it back.",
+    does: "Remove a box and everything under it, or drop an idea the agent offered. Undo brings it back. A box with several under it is refused the first time, with what to ask the person: run it again only after they say yes.",
     target: "boxes",
     says: ["delete {box}", "remove {box}", "drop {box}"],
     changes: "doc",

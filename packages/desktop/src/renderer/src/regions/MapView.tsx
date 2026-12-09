@@ -1,3 +1,6 @@
+import { personSaid, whoseSays } from "../layout/person-said.ts";
+import { taskRun } from "../layout/task-run.ts";
+import { type RunNow, runNews, runsLine, runsSince } from "../layout/voice-runs.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
 import { ServiceIcon, servicesUsed, taskService } from "../icons/services/index.tsx";
@@ -177,6 +180,10 @@ const places = new Map<string, MapPlace>();
 const answered = new Set<number>();
 /** After a map returned to is in, how long the title is held as fonts and sizes settle. */
 const HELD_MS = 600;
+/** Executes asked for this close together are one request for several: they run in order. */
+const EXECUTE_TOGETHER_MS = 5000;
+/** A delete that takes this many boxes with it is asked for twice. */
+const BIG_DELETE = 3;
 
 /** Marks as `map:read` sends them, without the fields that aren't set. */
 const marksOf = (
@@ -4029,16 +4036,67 @@ export function MapView({
       return { ok: false, why: `“${idea.heading}” is an idea not kept yet: keep it first.` };
     return act(bs);
   };
+  /** A delete that takes a lot with it, asked for once: asked again in time, it goes. */
+  const bigDelete = useRef<{ key: string; until: number } | null>(null);
+  /** Whether a box sits anywhere under another. */
+  const isUnder = (b: Box, top: string) => {
+    for (let at = b.parent; at; at = laid.find((x) => x.id === at)?.parent ?? null)
+      if (at === top) return true;
+    return false;
+  };
+  /** The Execute last asked for by name, to tell one request for several from separate requests. */
+  const lastExecute = useRef<{ at: number; path: string[]; since: string } | null>(null);
   const runBoxes = (call: ActionCall, run: NameCommand): ActionResult | undefined =>
     onBoxes(call, (bs) => {
+      const adds = call.text?.trim() ?? "";
+      if (run === "build") {
+        // Several tasks asked for together run one after another, in the doc's order, each given
+        // what the ones before it made (task-run.ts): in code, not left to how the agent asks.
+        // Of several, only those still to do: "all the tasks under X" isn't the done ones again.
+        const todo = bs.length > 1 ? bs.filter((b) => b.marks?.status === "pending") : bs;
+        if (bs.length > 1 && !todo.length)
+          return { ok: false, why: "None of those is waiting to be done." };
+        const paths = [...todo]
+          .sort((x, y) => x.index - y.index)
+          .flatMap((b) => (tree.sections[b.index] ? [tree.sections[b.index]?.path ?? []] : []));
+        const going = taskRun.get();
+        const last = lastExecute.current;
+        // The one asked for just before, if this comes right after it.
+        const before = last && Date.now() - last.at < EXECUTE_TOGETHER_MS ? last : null;
+        const first = paths[0];
+        if (!first) return { ok: false, why: "That box isn't on this map." };
+        lastExecute.current = { at: Date.now(), path: first, since: new Date().toISOString() };
+        if (paths.length > 1 || before) {
+          // Asked for right after another, as an agent does for "all of these": it waits its turn.
+          taskRun.set(
+            going
+              ? { ...going, left: [...going.left, ...paths] }
+              : before
+                ? { left: paths, current: { path: before.path, since: before.since } }
+                : { left: paths, current: null },
+          );
+          return {
+            ok: true,
+            says:
+              paths.length > 1
+                ? `Running ${String(paths.length)} tasks in order, starting with ${first.at(-1) ?? ""}`
+                : `${first.at(-1) ?? ""} runs after the one before it`,
+          };
+        }
+      }
       // One chat a box: several at once would be several agents working unasked.
       const b = bs[0];
       if (!b || bs.length > 1) return { ok: false, why: `${ACTION_NAME[run]} takes one box.` };
       pickFromList(b);
       // What the person added ("only as a draft") goes to the run as theirs, as a note typed after it does.
-      const adds = call.text?.trim() ?? "";
       runOn(tree.sections[b.index], run, adds);
-      return { ok: true, says: `${ACTION_NAME[run]}: ${b.heading}${adds ? ` (${adds})` : ""}` };
+      return {
+        ok: true,
+        says:
+          run === "build"
+            ? `Started ${b.heading}${adds ? ` (${adds})` : ""}`
+            : `${ACTION_NAME[run]}: ${b.heading}${adds ? ` (${adds})` : ""}`,
+      };
     });
   const setOn = (call: ActionCall, patch: MarkPatch, says: string) =>
     onBoxes(call, (bs) => {
@@ -4128,23 +4186,26 @@ export function MapView({
       return { ok: true, says: `Showing ${value?.replace("-", " ") ?? ""} priority tasks` };
     },
     "filter.owner": ({ text }) => {
-      const want = (text ?? "").trim().toLowerCase();
-      const who = people.filter((p) => {
-        const names = [p.name, p.handle ?? ""].map((n) => n.toLowerCase());
-        return names.some((n) => n === want || n.split(/[\s_.-]+/)[0] === want);
-      });
-      const one = who.length === 1 ? who[0] : undefined;
-      if (!one)
-        return {
-          ok: false,
-          why: people.length
-            ? `Whose tasks? The people on this map are ${people.map((p) => p.name).join(", ")}.`
-            : "No one owns a task on this map yet.",
-        };
+      const one = personSaid(text ?? "", people);
+      if (!one || one === "nobody") return { ok: false, why: whoseSays(people) };
       setFilter({ ...filter, owner: [personKey(one)] });
       setPanelFace("view");
-      return { ok: true, says: `Showing ${one.name}'s tasks` };
+      return { ok: true, says: one.me ? "Showing your tasks" : `Showing ${one.name}'s tasks` };
     },
+    "box.owner": (call) =>
+      onBoxes(call, (bs) => {
+        const one = personSaid(call.text ?? "", people);
+        if (!one) return { ok: false, why: whoseSays(people) };
+        const ids = bs.filter((b) => b.side !== 0).map((b) => b.id);
+        setMarksOn(ids, { owner: one === "nobody" ? null : personKey(one) });
+        return {
+          ok: true,
+          says:
+            one === "nobody"
+              ? `${namesOf(bs)}: no owner`
+              : `${namesOf(bs)} is ${one.me ? "yours" : `${one.name}'s`}`,
+        };
+      }),
     "filter.clear": () => {
       setFilter(NO_FILTER);
       return undefined;
@@ -4267,6 +4328,22 @@ export function MapView({
         (bs) => {
           // The title is the doc itself: not removed by a word.
           if (bs.some((b) => b.side === 0)) return { ok: false, why: "The map's title stays." };
+          // A lot goes with it: asked once more first. What is said or heard wrong shouldn't take
+          // a branch with it; a second asking within the half minute is the yes.
+          const ids = bs.map((b) => b.id);
+          const under = laid.filter(
+            (x) => x.kind === "section" && !ids.includes(x.id) && ids.some((id) => isUnder(x, id)),
+          ).length;
+          const key = [...ids].sort().join("|");
+          const asked = bigDelete.current;
+          if (under >= BIG_DELETE && !(asked?.key === key && Date.now() < asked.until)) {
+            bigDelete.current = { key, until: Date.now() + 30_000 };
+            return {
+              ok: false,
+              why: `${namesOf(bs)} has ${String(under)} boxes under it. Say "yes, remove it" to remove them all.`,
+            };
+          }
+          bigDelete.current = null;
           const one = bs.length === 1 ? (bs[0] ?? null) : null;
           deleteNow(one, one ? new Set() : new Set(bs.map((b) => b.id)));
           return { ok: true, says: `Removed ${namesOf(bs)}. Undo brings it back.` };
@@ -4274,6 +4351,45 @@ export function MapView({
         true,
       ),
   };
+  // While voice mode is on, a run that ends is said aloud: each is a chat of its own, and this
+  // is how word of it comes back to the one being talked to (layout/voice-runs.ts).
+  const voiceSince = useRef<string | null>(null);
+  const runStates = useRef(new Map<string, RunNow["state"]>());
+  useEffect(() => {
+    const on = () => {
+      voiceSince.current = new Date().toISOString();
+      runStates.current = new Map();
+    };
+    const off = () => {
+      voiceSince.current = null;
+    };
+    window.addEventListener("anur:voice-on", on);
+    window.addEventListener("anur:voice-off", off);
+    return () => {
+      window.removeEventListener("anur:voice-on", on);
+      window.removeEventListener("anur:voice-off", off);
+    };
+  }, []);
+  // Tasks run in order stop at one that needs the person: said, so the rest aren't thought to be running.
+  useEffect(() => {
+    let was = taskRun.get();
+    return taskRun.subscribe(() => {
+      const now = taskRun.get();
+      const left = was?.left.length ?? 0;
+      if (voiceSince.current && was?.current && !now && left > 0)
+        window.dispatchEvent(
+          new CustomEvent("anur:voice-news", {
+            detail: `${left === 1 ? "One more task is" : `${String(left)} more tasks are`} waiting behind it.`,
+          }),
+        );
+      was = now;
+    });
+  }, []);
+  useEffect(() => {
+    if (!voiceSince.current) return;
+    for (const line of runNews(runStates.current, runsSince(threads, voiceSince.current)))
+      window.dispatchEvent(new CustomEvent("anur:voice-news", { detail: line }));
+  }, [threads]);
   const seenBoxes = useRef<Seen>({ boxes: [], picked: [] });
   seenBoxes.current = {
     boxes: laid
@@ -6055,6 +6171,10 @@ export function MapView({
               // The session's chat is on the doc itself, not on a section: it is about the whole map.
               const s = tree.sections[0];
               if (!s) return null;
+              // The runs started while talking: how each stands, so "how is the email going" has an answer.
+              const runs = voiceSince.current
+                ? runsLine(runsSince(threads, voiceSince.current))
+                : "";
               // Who answers, with which model and thinking level: Settings → Voice.
               const picks = voicePicksNow();
               // Ideas offered and not kept are on the map but not in the doc: the agent is told
@@ -6077,6 +6197,7 @@ export function MapView({
                   voice: true,
                   ...(picks ? { agent: picks.agent, options: picks.options } : {}),
                   ...(seen ? { seen } : {}),
+                  ...(runs ? { runs } : {}),
                 });
               else
                 window.dispatchEvent(

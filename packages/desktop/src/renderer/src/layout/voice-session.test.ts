@@ -9,6 +9,7 @@ import {
   sentencesIn,
   spokenText,
   unfinished,
+  madeUp,
   workingWord,
 } from "./voice-session.ts";
 
@@ -86,5 +87,17 @@ describe("voice mode's words", () => {
     expect(workingWord("Grep · launch")).toBe("Searching");
     expect(workingWord("anur: anur_run_action")).toBe("Updating the map");
     expect(workingWord("Something else")).toBe("Checking");
+  });
+});
+
+describe("words made up from noise", () => {
+  it("knows the lines hearing invents in a murmur, and no real request", () => {
+    expect(madeUp("Thank you.")).toBe(true);
+    expect(madeUp("Okay.")).toBe(true);
+    expect(madeUp("Thanks for watching!")).toBe(true);
+    expect(madeUp("Okay, delete pricing.")).toBe(false);
+    expect(madeUp("Yes.")).toBe(false);
+    expect(interrupts("Thank you.", "Launch day has four tasks.")).toBe(false);
+    expect(interrupts("Thank you, now zoom out.", "Launch day has four tasks.")).toBe(true);
   });
 });
