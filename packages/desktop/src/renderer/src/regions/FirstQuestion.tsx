@@ -28,7 +28,7 @@ import {
   withPicks,
 } from "./AgentPicker.tsx";
 import { keptFor } from "./agent-picks-pref.ts";
-import { NewTabSteps } from "./NewTabSteps.tsx";
+import { NewTabBackdrop, NewTabSteps } from "./NewTabSteps.tsx";
 import { TemplateChips } from "./TemplateChips.tsx";
 import { loadDraft, saveDraft } from "./think-memory.ts";
 import { openConnect } from "./ConnectWindow.tsx";
@@ -297,6 +297,7 @@ export function FirstQuestion({
   );
   return (
     <div className="map first-question">
+      <NewTabBackdrop />
       <div className="first-question-in">
         <h1>A mind map that executes</h1>
         {agent === null ? (

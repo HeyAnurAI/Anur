@@ -312,10 +312,42 @@
 
 /* The welcome (30.51): one question, in the middle of the map's canvas. */
 .first-question {
+  position: relative;
   display: flex;
   overflow: auto;
   padding: 24px;
   cursor: default;
+}
+
+/* A mind map behind the tab, faded nearly away, clearest at the edges (2026-12-09 try). */
+.new-tab-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.22;
+  pointer-events: none;
+}
+
+.new-tab-backdrop-title {
+  fill: var(--ink);
+}
+
+.new-tab-backdrop-bar {
+  fill: var(--sheet);
+  stroke: var(--rule);
+}
+
+.new-tab-backdrop-go {
+  fill: var(--ink);
+}
+
+.new-tab-backdrop-plain {
+  fill: var(--hover);
+}
+
+.first-question-in {
+  position: relative;
 }
 
 .first-question-in {
