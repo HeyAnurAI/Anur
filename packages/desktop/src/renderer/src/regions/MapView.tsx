@@ -2626,7 +2626,10 @@ export function MapView({
         window.removeEventListener("pointermove", pan);
         window.removeEventListener("pointerup", done);
         window.removeEventListener("pointercancel", done);
-        if (ev.type === "pointerup" && !moving) setToolsOn(b.id);
+        if (ev.type === "pointerup" && !moving) {
+          setToolsOn(b.id);
+          if (b.kind === "section") showCard(b.index);
+        }
       };
       window.addEventListener("pointermove", pan);
       window.addEventListener("pointerup", done);
@@ -2705,6 +2708,8 @@ export function MapView({
       if (!moving) {
         // A click on one of several picked lets go of the rest.
         if (group.size) setGroup(new Set());
+        // And opens its card with all its text, until Escape or a click away (Priyanka, 2026-12-09).
+        if (b.kind === "section" && !group.size) showCard(b.index);
         return;
       }
       // Let go away from every box: they stay where they were dropped, the doc unchanged.
@@ -3423,6 +3428,19 @@ export function MapView({
     setBoxMenu((m) => (m && m.index !== selected ? null : m));
     setNoting((n) => (n && n.index !== selected ? null : n));
   }, [selected]);
+  // A press anywhere outside the `/` list puts it away: the map, the panel beside it, a bar.
+  const menuOpen = boxMenu !== null;
+  useEffect(() => {
+    if (!menuOpen) return;
+    const away = (e: PointerEvent) => {
+      if ((e.target as Element | null)?.closest(".map-run-offer")) return;
+      setBoxMenu(null);
+    };
+    document.addEventListener("pointerdown", away, true);
+    return () => {
+      document.removeEventListener("pointerdown", away, true);
+    };
+  }, [menuOpen]);
   /** What Execute on a box will run, said before it runs: its planned steps, or a Build of it. */
   const executeSays = (b: Box) => {
     // Tasks under it (31.8): those still ◌ run, in order; none left runs nothing.
@@ -4926,7 +4944,10 @@ export function MapView({
                 onBoxDown(e, b);
               }}
               onDoubleClick={() => {
-                if (writable) setRenaming(b.index);
+                if (!writable) return;
+                // Renaming: the card the first click opened gets out of the way.
+                closeCard();
+                setRenaming(b.index);
               }}
               onPointerEnter={() => {
                 window.clearTimeout(lingerTimer.current);
@@ -6054,6 +6075,7 @@ export function MapView({
               // The page's own editor, reading and typing alike: a click puts the caret there.
               <PeekEditor
                 key={keyOf(s)}
+                full={peekHeld.current}
                 page={page}
                 docPath={docPath}
                 section={s}
@@ -6504,7 +6526,10 @@ function PeekEditor({
   onHold,
   onStart,
   onDone,
+  full = false,
 }: {
+  /** A card asked for (a click on its box, ⌘I, the menu): all its text, not the hover's few lines. */
+  full?: boolean;
   page: () => EditorView | null;
   docPath: string;
   section: SectionNode;
@@ -6523,10 +6548,38 @@ function PeekEditor({
   const hold = (el: HTMLElement) => {
     if (held === null) setHeld(el.scrollHeight > el.clientHeight + 1 ? el.offsetHeight : "grows");
   };
+  // More text below what shows: its last line fades, until it's scrolled to the end.
+  const box = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const read = () => {
+      setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 2);
+    };
+    read();
+    const seen = new ResizeObserver(read);
+    seen.observe(el);
+    const inner = el.firstElementChild;
+    if (inner) seen.observe(inner);
+    el.addEventListener("scroll", read, { passive: true });
+    return () => {
+      seen.disconnect();
+      el.removeEventListener("scroll", read);
+    };
+  }, []);
   return (
     <div
-      className={held === null ? "map-peek-edit" : "map-peek-edit held"}
-      style={typeof held === "number" ? { height: held } : undefined}
+      ref={box}
+      className={[
+        "map-peek-edit",
+        held === null ? "" : "held",
+        full ? "full" : "",
+        more ? "more" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={typeof held === "number" && !full ? { height: held } : undefined}
       onPointerDown={(e) => {
         e.stopPropagation();
         hold(e.currentTarget);
