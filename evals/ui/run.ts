@@ -677,6 +677,41 @@ for (const [w, h] of SIZES) {
     await press('.right-rail [data-face="view"]');
     await press(".view-panel .view-clear");
     const cleared = await read();
+    // Hide takes the done task off the map, leaves a chip for it, and Show brings it back.
+    const closed = () =>
+      page.evaluate(() => ({
+        done: [...document.querySelectorAll(".map-box .map-box-name")].some(
+          (e) => e.textContent.trim() === "Email the alpha testers",
+        ),
+        chips: [...document.querySelectorAll(".map-closed")].map((e) => e.textContent.trim()),
+        off: [
+          ...document.querySelectorAll('.view-panel .style-row[aria-label="Status"] :disabled'),
+        ].map((e) => e.getAttribute("aria-label")),
+        icon: document
+          .querySelector('.right-rail [data-face="view"]')
+          ?.hasAttribute("data-filtered"),
+      }));
+    await press(".view-closed .style-choice:nth-child(2)");
+    const hid = await closed();
+    await press(".map-closed");
+    const chipOpen = await closed();
+    await press(".view-closed .style-choice:nth-child(1)");
+    const back = await closed();
+    check(
+      "view-hide",
+      hid.chips.join("|") === "1 hidden" &&
+        !hid.done &&
+        hid.off.join("|") === "Done|Cancelled" &&
+        hid.icon === true &&
+        chipOpen.done &&
+        chipOpen.chips.join("|") === "Hide 1" &&
+        back.done &&
+        back.chips.length === 0 &&
+        back.off.length === 0 &&
+        back.icon === false,
+      "View's Hide takes done and cancelled boxes off the map behind a chip, and Show brings them back",
+      { hid, chipOpen, back },
+    );
     await press(".right-rail .ribbon-button");
     check(
       "view-filter",

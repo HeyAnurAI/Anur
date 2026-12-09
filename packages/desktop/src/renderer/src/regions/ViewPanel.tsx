@@ -41,6 +41,8 @@ export type TaskRow = {
  */
 export function ViewPanel({
   filter,
+  closedHidden,
+  onClosedHidden,
   people,
   rows,
   tasks,
@@ -51,6 +53,9 @@ export function ViewPanel({
   onHover,
 }: {
   filter: MapFilter;
+  /** Done and cancelled boxes are off the map, not only faded. */
+  closedHidden: boolean;
+  onClosedHidden: (hide: boolean) => void;
   people: readonly Person[];
   /** The tasks that match, in the page's order: listed under the filters while one is on. */
   rows: readonly TaskRow[];
@@ -78,6 +83,8 @@ export function ViewPanel({
       type="button"
       className={`style-choice${text ? " labelled" : ""}`}
       aria-pressed={filter[mark].includes(value)}
+      // Hidden from the map, done and cancelled can't also be asked for.
+      disabled={mark === "status" && closedHidden && (value === "done" || value === "cancelled")}
       aria-label={label}
       data-tip={text ? undefined : label}
       onClick={() => {
@@ -99,6 +106,23 @@ export function ViewPanel({
               ? `${String(rows.length)} open ${rows.length === 1 ? "task" : "tasks"}`
               : "Pick what to show"}
         </p>
+        {/* What is on the map at all; the filters below pick what stands out among that. */}
+        <h3>Done and cancelled</h3>
+        <div className="style-row view-closed" role="group" aria-label="Done and cancelled">
+          {(["Show", "Hide"] as const).map((say) => (
+            <button
+              key={say}
+              type="button"
+              className="style-choice labelled"
+              aria-pressed={closedHidden === (say === "Hide")}
+              onClick={() => {
+                onClosedHidden(say === "Hide");
+              }}
+            >
+              <span>{say}</span>
+            </button>
+          ))}
+        </div>
         <h3>Priority</h3>
         <div className="style-row" role="group" aria-label="Priority">
           {PRIORITIES.map((p) => pick("priority", p.id, p.label, <PriorityMark priority={p.id} />))}

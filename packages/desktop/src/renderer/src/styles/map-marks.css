@@ -864,6 +864,36 @@
   opacity: 0.28;
 }
 
+/* View's Hide: the done and cancelled boxes under a parent, as one chip that shows them again. */
+.map-closed {
+  position: absolute;
+  padding: 3px 10px;
+  border: 1px dashed var(--rule);
+  border-radius: 999px;
+  background: var(--sheet);
+  color: var(--graphite);
+  font: 12px var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.map-closed:hover,
+.map-closed.open {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* What is on the map at all sits apart from the filters under it. */
+.view-closed {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.view-panel .style-choice:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .view-clear {
   align-self: flex-start;
   margin-top: 14px;

@@ -114,6 +114,8 @@ export type Box = {
   visual?: BoxVisual;
   /** Every one its own text holds, the first among them: the rest show as "+2" on it. */
   visuals?: BoxVisual[];
+  /** The chip standing for done and cancelled boxes View hides under its parent. */
+  closed?: boolean;
   /** A section with something under it: folded or not, and how many sit right under it. */
   branch?: { folded: boolean; hidden: number };
   /** A heading's status and its owner (map marks). */
@@ -316,7 +318,18 @@ export type MapInput = {
   pills?: boolean;
   /** Names in the hand-drawn map's handwriting, so boxes are as wide as their words there. */
   hand?: boolean;
+  /** View hides done and cancelled: a closed branch with nothing open under it isn't drawn. */
+  hideClosed?: boolean;
+  /** Closed while the map was open: these stay until it is next opened, so a tick doesn't make a box jump away. */
+  closedKept?: ReadonlySet<string>;
 };
+
+/** A status that ends a task: View can hide these. */
+export const isClosed = (status: string | null | undefined) =>
+  status === "done" || status === "cancelled";
+
+/** The chip's ID for the closed boxes hidden under `parent`. */
+export const closedChip = (parent: string) => `c:${parent}`;
 
 /** Every box on the map, laid out, with the person's moves applied. */
 export function mapBoxes({
@@ -337,6 +350,8 @@ export function mapBoxes({
   marks = {},
   pills = false,
   hand = false,
+  hideClosed = false,
+  closedKept = new Set(),
 }: MapInput): Box[] {
   handNow = hand;
   const nodes: MapNode[] = [];
@@ -757,6 +772,49 @@ export function mapBoxes({
     n.parent = section && section !== n.id ? section : null;
     if (i) i.parent = n.parent;
   }
+  // View's Hide: each closed branch leaves, and one chip per parent says how many went.
+  const closedOff: string[] = [];
+  if (hideClosed) {
+    const isSection = (id: string) => info.get(id)?.kind === "section";
+    const kids = new Map<string, string[]>();
+    for (const n of nodes)
+      if (n.parent && isSection(n.id)) kids.set(n.parent, [...(kids.get(n.parent) ?? []), n.id]);
+    const kidsOf = (id: string) => kids.get(id) ?? [];
+    const openUnder = (id: string): boolean => {
+      const st = marks[id]?.status;
+      return (!!st && !isClosed(st)) || kidsOf(id).some(openUnder);
+    };
+    // A closed task with nothing open under it; or a plain section whose every heading is one.
+    const closed = (id: string): boolean => {
+      if (closedKept.has(id)) return false;
+      const st = marks[id]?.status;
+      if (st) return isClosed(st) && !kidsOf(id).some(openUnder);
+      return kidsOf(id).length > 0 && kidsOf(id).every(closed);
+    };
+    const size = (id: string): number => 1 + kidsOf(id).reduce((n, k) => n + size(k), 0);
+    const root = nodes.find((n) => n.parent === null)?.id;
+    for (const [parent, under] of kids) {
+      // Under a closed parent they went with it.
+      if (!isSection(parent) || (parent !== root && closed(parent))) continue;
+      const gone = under.filter(closed);
+      if (gone.length === 0) continue;
+      const id = closedChip(parent);
+      const open = unfolded.has(id);
+      const count = gone.reduce((n, k) => n + size(k), 0);
+      const label = open ? `Hide ${String(count)}` : `${String(count)} hidden`;
+      nodes.push({ id, parent, ...boxSize(label, "") });
+      info.set(id, {
+        id,
+        kind: "option",
+        index: info.get(parent)?.index ?? 0,
+        fold: { open, count },
+        closed: true,
+        heading: label,
+        parent,
+      });
+      if (!open) closedOff.push(...gone);
+    }
+  }
   const ordered = [
     nodes.find((n) => n.parent === null),
     ...nodes.filter((n) => n.parent !== null),
@@ -803,6 +861,7 @@ export function mapBoxes({
     i.branch = { folded: folded.has(n.id), hidden: Math.max(1, count) };
     if (folded.has(n.id)) for (const u of under) hidden.add(u);
   }
+  for (const id of closedOff) for (const u of [id, ...below(id)]) hidden.add(u);
   /** Room a heading's marks take beside its name: owner, status and priority on the left, a Linear issue's number on the right. */
   const markW = new Map<string, number>();
   const marksRoom = (n: MapNode) => {
