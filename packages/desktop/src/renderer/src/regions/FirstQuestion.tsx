@@ -299,7 +299,6 @@ export function FirstQuestion({
     <div className="map first-question">
       <div className="first-question-in">
         <h1>A mind map that executes</h1>
-        <NewTabSteps />
         {agent === null ? (
           <p className="first-question-why">
             {toInstall
@@ -327,19 +326,24 @@ export function FirstQuestion({
               </button>
               {byHand}
             </div>
+            <NewTabSteps />
             {byHandChips}
           </>
         ) : auth?.agent === "claude-code" && auth.auth.state === "unauthenticated" ? (
-          <div className="first-question-actions">
-            <button type="button" className="primary-button" onClick={openConnect}>
-              Connect Claude Code
-            </button>
-            {byHand}
-          </div>
+          <>
+            <div className="first-question-actions">
+              <button type="button" className="primary-button" onClick={openConnect}>
+                Connect Claude Code
+              </button>
+              {byHand}
+            </div>
+            <NewTabSteps />
+          </>
         ) : auth?.auth.state === "unauthenticated" ? (
           <>
             <SignInCard e={auth} />
             <div className="first-question-actions">{byHand}</div>
+            <NewTabSteps />
             {byHandChips}
           </>
         ) : (
@@ -520,27 +524,35 @@ export function FirstQuestion({
                 </span>
               </div>
             </div>
+            {tries ? (
+              <div className="first-question-try">
+                <button
+                  type="button"
+                  className="template-try"
+                  disabled={busy}
+                  onClick={() => {
+                    const e = exampleAt(tried.current++);
+                    if (!e) return;
+                    // A whole request on its template's opening line: ready to send, or to edit first.
+                    setChosen({ t: e.t, over: false });
+                    setText(e.text);
+                    requestAnimationFrame(() => {
+                      box.current?.focus();
+                      box.current?.setSelectionRange(e.text.length, e.text.length);
+                    });
+                  }}
+                >
+                  Try an example
+                </button>
+              </div>
+            ) : null}
+            <NewTabSteps />
             <TemplateChips
               builtIn={ALL_TEMPLATES}
               team={teamTemplates}
               chosen={template?.id ?? null}
               typed={text}
               disabled={busy}
-              onExample={
-                tries
-                  ? () => {
-                      const e = exampleAt(tried.current++);
-                      if (!e) return;
-                      // A whole request on its template's opening line: ready to send, or to edit first.
-                      setChosen({ t: e.t, over: false });
-                      setText(e.text);
-                      requestAnimationFrame(() => {
-                        box.current?.focus();
-                        box.current?.setSelectionRange(e.text.length, e.text.length);
-                      });
-                    }
-                  : undefined
-              }
               onBlank={() => {
                 // Back to no template: its opening line goes, the person's own words stay.
                 if (chosen && !chosen.over && text.startsWith(chosen.t.begins))

@@ -30,8 +30,9 @@ describe("templates on the first question (35.1), as the Mac app and the web map
     expect(html).toMatch(
       /aria-pressed="true"[^>]*>(?:(?!<\/button>)[^])*<\/svg>Launch plan<\/span>/,
     );
-    // Each card draws its first boxes as named pills.
-    expect(html).toContain('<span class="mini-map-title">Launch plan</span>');
+    // Each card draws its first boxes in colour only; their names show on hover.
+    expect(html).toContain('<span class="mini-map bare"');
+    expect(html).not.toContain("Goal and the number");
   });
 
   it("leads with Blank where the box offers it, pressed while no template is picked", () => {

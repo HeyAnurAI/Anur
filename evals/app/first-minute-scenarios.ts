@@ -109,8 +109,8 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
         first.heading === "A mind map that executes" &&
           first.focused &&
           !first.panel &&
-          // Try an example, Blank, six templates and All templates.
-          first.starters === 9 &&
+          // Blank, six templates and All templates.
+          first.starters === 8 &&
           first.chat.includes("/anur map") &&
           !first.tip &&
           first.tabs === 0,

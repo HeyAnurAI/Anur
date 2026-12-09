@@ -282,7 +282,6 @@ export function ConnectScreen({
     <div className="map first-question">
       <div className="first-question-in">
         <h1>A mind map that executes</h1>
-        <NewTabSteps />
         <p className="first-question-why" role="status">
           {step.why}
         </p>
@@ -305,6 +304,7 @@ export function ConnectScreen({
             Map it myself
           </button>
         </div>
+        <NewTabSteps />
         {/* With no agent yet, a template starts the map by hand. */}
         <TemplateChips
           builtIn={ALL_TEMPLATES}

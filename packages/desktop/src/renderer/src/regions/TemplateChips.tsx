@@ -1,7 +1,7 @@
 /**
  * The templates under the first question (35.1, 36.6): a row of cards that
  * scrolls sideways, Blank first, then six: the team's own, then the most
- * picked here, each drawn as its first boxes; on hover what it's for. All templates
+ * picked here, each its first boxes in colour; on hover what it's for and those boxes named. All templates
  * opens the rest, by job, with search.
  */
 import { useState } from "react";
@@ -11,12 +11,13 @@ import { TemplateGallery } from "./TemplateGallery.tsx";
 import { Mark } from "./TemplateMark.tsx";
 import { TemplateMiniMap } from "./TemplateMiniMap.tsx";
 
-/** On hover, its name and what it's for: its boxes are on its card already. */
+/** On hover, its name, what it's for, and the boxes the new map starts with, named. */
 function Preview({ t }: { t: MapTemplate }) {
   return (
     <div className="template-preview" role="tooltip">
       <div className="template-preview-name">{t.label}</div>
       <div className="template-preview-why">{t.use ?? "Your team's template"}</div>
+      <TemplateMiniMap title={t.label} boxes={t.boxes} most={6} />
     </div>
   );
 }
@@ -32,7 +33,6 @@ export function TemplateChips({
   disabled,
   onChoose,
   moves = true,
-  onExample,
   onBlank,
 }: {
   builtIn: readonly MapTemplate[];
@@ -44,8 +44,6 @@ export function TemplateChips({
   onChoose: (t: MapTemplate) => void;
   /** Whether templates say their first move: not where no agent will make it (Map it myself). */
   moves?: boolean;
-  /** Fills the box with a whole request to send as it is; shown until a first map is made. */
-  onExample?: (() => void) | undefined;
   /** Blank leads the row where it is given: no template, the box as it was. */
   onBlank?: (() => void) | undefined;
 }) {
@@ -63,13 +61,6 @@ export function TemplateChips({
   };
   return (
     <div className="first-question-starters">
-      {onExample ? (
-        <div className="template-row-head">
-          <button type="button" className="template-try" disabled={disabled} onClick={onExample}>
-            Try an example
-          </button>
-        </div>
-      ) : null}
       <div className="template-row">
         {onBlank ? (
           <button
@@ -106,7 +97,7 @@ export function TemplateChips({
               choose(t);
             }}
           >
-            <TemplateMiniMap title={t.label} boxes={t.boxes} most={3} />
+            <TemplateMiniMap title={t.label} boxes={t.boxes} most={3} bare />
             <span className="template-tile-name">
               <Mark icon={t.icon} />
               {t.label}

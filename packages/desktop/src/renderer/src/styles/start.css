@@ -327,14 +327,14 @@
 }
 
 .first-question h1 {
-  margin: 0;
+  margin: 0 0 20px;
   color: var(--ink);
   font: 700 30px/1.25 var(--font-doc);
   text-align: center;
 }
 
 .first-question-why {
-  margin: -4px 0 18px;
+  margin: -12px 0 18px;
   color: var(--ink2);
   font: 16px/1.6 var(--font-doc);
   text-align: center;
@@ -482,59 +482,35 @@
   height: 14px;
 }
 
-.new-tab-picture .mini-map {
-  width: 100%;
-  height: 92px;
-  justify-content: center;
-  font-size: 10.5px;
+.new-tab-root {
+  fill: var(--ink);
 }
-
+.new-tab-on-root {
+  fill: var(--sheet);
+  opacity: 0.6;
+}
 .new-tab-picked {
-  box-shadow: 0 0 0 2px var(--accent);
+  stroke: var(--accent);
+  stroke-width: 2.5;
 }
-
 .new-tab-chat {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--sheet);
+  fill: var(--sheet);
+  stroke: var(--rule);
 }
-
 .new-tab-said {
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: var(--hover);
-  color: var(--ink2);
-  font-weight: 500;
-  white-space: nowrap;
+  fill: var(--hover);
 }
-
-.new-tab-said.agent {
-  background: none;
+.new-tab-input {
+  fill: none;
+  stroke: var(--rule);
 }
-
-.new-tab-tasks {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .new-tab-task {
-  background: var(--sheet);
+  fill: var(--sheet);
+  stroke-width: 1.6;
 }
-
-.new-tab-task.done {
-  border-color: var(--mark-done);
-}
-
-.new-tab-run {
-  padding: 3px 9px;
-  border-radius: 6px;
-  background: var(--ink);
-  color: var(--sheet);
+.new-tab-task.done,
+.new-tab-check {
+  stroke: var(--mark-done);
 }
 
 /* Map it myself and send, at the box's right. */
@@ -592,10 +568,11 @@
   margin-top: 16px;
 }
 
-.template-row-head {
+/* Try an example, under the box until a first map is made. */
+.first-question-try {
   display: flex;
-  justify-content: flex-end;
-  margin: 0 2px 6px;
+  justify-content: center;
+  margin-top: 12px;
 }
 
 .template-row {
@@ -608,7 +585,7 @@
 
 .first-question-starters .template-tile {
   display: flex;
-  flex: 0 0 196px;
+  flex: 0 0 140px;
   flex-direction: column;
   align-items: stretch;
   gap: 7px;
@@ -635,6 +612,26 @@
   border-radius: 7px;
   background: var(--canvas);
   font: 600 9.5px/1.3 var(--font-ui);
+}
+
+.first-question-starters .template-tile .mini-map {
+  height: 56px;
+}
+
+.mini-map.bare .mini-map-title {
+  width: 30px;
+  height: 12px;
+  padding: 0;
+}
+
+.mini-map.bare .mini-map-pill {
+  height: 9px;
+  padding: 0;
+}
+
+.template-preview .mini-map {
+  height: auto;
+  margin-top: 8px;
 }
 
 .mini-map.blank {
@@ -752,13 +749,18 @@
   border-style: dashed;
 }
 /* The one chip that needs no typing: it leads the row, filled, until a first map is made. */
-.first-question-starters .template-try {
+.first-question .template-try {
+  padding: 7px 14px;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  font: 600 12.5px var(--font-ui);
+  cursor: pointer;
   border-color: var(--ink);
   background: var(--ink);
   color: var(--sheet);
   font-weight: 600;
 }
-.first-question-starters .template-try:hover {
+.first-question .template-try:hover {
   background: var(--ink);
   opacity: 0.88;
 }
