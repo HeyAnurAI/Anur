@@ -16,7 +16,7 @@ describe("templates on the first question (35.1), as the Mac app and the web map
         onChoose={() => undefined}
       />,
     );
-    const labels = [...html.matchAll(/<\/svg>([^<]+)<\/span><\/button>/g)].map((m) => m[1]);
+    const labels = [...html.matchAll(/<\/svg>([^<]+)<\/button>/g)].map((m) => m[1]);
     expect(labels).toEqual([
       "Board Update",
       "Launch plan",
@@ -28,11 +28,10 @@ describe("templates on the first question (35.1), as the Mac app and the web map
     expect(html).toContain(`All templates · ${String(ALL_TEMPLATES.length + 1)}`);
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
     expect(html).toMatch(
-      /aria-pressed="true"[^>]*>(?:(?!<\/button>)[^])*<\/svg>Launch plan<\/span>/,
+      /aria-pressed="true"[^>]*>(?:(?!<\/button>)[^])*<\/svg>Launch plan<\/button>/,
     );
-    // Each card draws its first boxes in colour only; their names show on hover.
-    expect(html).toContain('<span class="mini-map bare"');
-    expect(html).not.toContain("Goal and the number");
+    // A chip is its name: its boxes show only on hover.
+    expect(html).not.toContain("mini-map");
   });
 
   it("leads with Blank where the box offers it, pressed while no template is picked", () => {
@@ -48,9 +47,9 @@ describe("templates on the first question (35.1), as the Mac app and the web map
         />,
       );
     expect(row(null)).toMatch(
-      /^<div class="first-question-starters"><div class="template-row"><button[^>]*class="template-tile blank"[^>]*aria-pressed="true"/,
+      /^<div class="first-question-starters"><div class="template-row"><button[^>]*class="template-blank"[^>]*aria-pressed="true"/,
     );
-    expect(row("launch")).toMatch(/class="template-tile blank"[^>]*aria-pressed="false"/);
+    expect(row("launch")).toMatch(/class="template-blank"[^>]*aria-pressed="false"/);
     expect(row(null).match(/aria-pressed="true"/g)).toHaveLength(1);
   });
 });

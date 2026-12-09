@@ -1,7 +1,7 @@
 /**
- * The templates under the first question (35.1, 36.6): a row of cards that
+ * The templates under the first question (35.1, 36.6): a row of chips that
  * scrolls sideways, Blank first, then six: the team's own, then the most
- * picked here, each its first boxes in colour; on hover what it's for and those boxes named. All templates
+ * picked here; on hover what it's for and its first boxes, named. All templates
  * opens the rest, by job, with search.
  */
 import { useState } from "react";
@@ -65,20 +65,18 @@ export function TemplateChips({
         {onBlank ? (
           <button
             type="button"
-            className="template-tile blank"
+            className="template-blank"
             disabled={disabled}
             aria-pressed={chosen === null}
             onClick={onBlank}
           >
-            <span className="mini-map blank" aria-hidden="true" />
-            <span className="template-tile-name">Blank</span>
+            Blank
           </button>
         ) : null}
         {row.map((t) => (
           <button
             key={t.id}
             type="button"
-            className="template-tile"
             disabled={disabled}
             aria-pressed={chosen === t.id}
             onMouseEnter={() => {
@@ -97,16 +95,13 @@ export function TemplateChips({
               choose(t);
             }}
           >
-            <TemplateMiniMap title={t.label} boxes={t.boxes} most={3} bare />
-            <span className="template-tile-name">
-              <Mark icon={t.icon} />
-              {t.label}
-            </span>
+            <Mark icon={t.icon} />
+            {t.label}
           </button>
         ))}
         <button
           type="button"
-          className={`template-tile template-all${all ? " open" : ""}`}
+          className={`template-all${all ? " open" : ""}`}
           disabled={disabled}
           aria-expanded={all}
           aria-haspopup="dialog"

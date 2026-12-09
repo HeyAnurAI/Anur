@@ -1,94 +1,8 @@
 /**
- * The new tab's pitch: plan, deep dive with your agent, execute, as three
- * pictures above the box. Mac and web alike.
+ * The new tab's pitch in one quiet line: plan, deep dive with your agent,
+ * execute in the apps the work lives in. Mac and web alike.
  */
 import type { ReactNode } from "react";
-
-const line = (c: string) => `var(--tint-${c}-line)`;
-
-/** A curve from a parent's right edge to a child's left, as the map draws its lines. */
-function Curve({
-  x1,
-  y1,
-  x2,
-  y2,
-  c,
-}: {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  c: string;
-}) {
-  const mx = (x1 + x2) / 2;
-  const d = `M${String(x1)} ${String(y1)} C${String(mx)} ${String(y1)} ${String(mx)} ${String(y2)} ${String(x2)} ${String(y2)}`;
-  return <path d={d} fill="none" stroke={line(c)} strokeWidth="2" />;
-}
-
-// Colours only: the shapes say it, as the map's own boxes and lines.
-function PlanPicture() {
-  const kids: [number, string, number][] = [
-    [20, "blue", 64],
-    [46, "green", 52],
-    [72, "purple", 58],
-  ];
-  return (
-    <svg viewBox="0 0 200 92" aria-hidden="true">
-      {kids.map(([y, c]) => (
-        <Curve key={c} x1={78} y1={46} x2={118} y2={y} c={c} />
-      ))}
-      <rect x="14" y="34" width="64" height="24" rx="12" className="new-tab-root" />
-      {kids.map(([y, c, w]) => (
-        <rect key={c} x="118" y={y - 9} width={w} height="18" rx="9" fill={line(c)} />
-      ))}
-    </svg>
-  );
-}
-
-function DeepPicture() {
-  return (
-    <svg viewBox="0 0 200 92" aria-hidden="true">
-      <Curve x1={52} y1={46} x2={74} y2={46} c="green" />
-      <rect x="10" y="36" width="42" height="20" rx="10" className="new-tab-root" />
-      <rect
-        x="74"
-        y="36"
-        width="48"
-        height="20"
-        rx="10"
-        fill={line("green")}
-        className="new-tab-picked"
-      />
-      <rect x="132" y="12" width="60" height="68" rx="8" className="new-tab-chat" />
-      <rect x="140" y="22" width="40" height="7" rx="3.5" className="new-tab-said" />
-      <rect x="146" y="35" width="38" height="7" rx="3.5" fill={line("green")} opacity=".4" />
-      <rect x="140" y="48" width="44" height="7" rx="3.5" className="new-tab-said" />
-      <rect x="140" y="64" width="44" height="9" rx="4.5" className="new-tab-input" />
-    </svg>
-  );
-}
-
-function ExecutePicture() {
-  return (
-    <svg viewBox="0 0 200 92" aria-hidden="true">
-      <rect
-        x="22"
-        y="20"
-        width="96"
-        height="24"
-        rx="12"
-        className="new-tab-task"
-        stroke={line("blue")}
-      />
-      <rect x="22" y="52" width="96" height="24" rx="12" className="new-tab-task done" />
-      <rect x="34" y="29" width="60" height="6" rx="3" className="new-tab-said" />
-      <rect x="34" y="61" width="52" height="6" rx="3" className="new-tab-said" />
-      <path d="M100 64l3 3 6-6" fill="none" className="new-tab-check" strokeWidth="2" />
-      <rect x="128" y="22" width="56" height="20" rx="6" className="new-tab-root" />
-      <rect x="140" y="29.5" width="32" height="5" rx="2.5" className="new-tab-on-root" />
-    </svg>
-  );
-}
 
 /** The apps a task can run in, each in its own mark. */
 const APPS: { name: string; icon: ReactNode }[] = [
@@ -169,44 +83,31 @@ const APPS: { name: string; icon: ReactNode }[] = [
   },
 ];
 
-const STEPS: { title: string; text: string; picture: ReactNode; apps?: boolean }[] = [
-  { title: "Plan", text: "Say what's on your mind. Your agent maps it.", picture: <PlanPicture /> },
-  {
-    title: "Deep dive with your agent",
-    text: "Every box is its own chat, with the whole map behind it.",
-    picture: <DeepPicture />,
-  },
-  {
-    title: "Execute",
-    text: "Tasks run where the work lives.",
-    picture: <ExecutePicture />,
-    apps: true,
-  },
-];
-
 export function NewTabSteps() {
   return (
     <ol className="new-tab-steps">
-      {STEPS.map((s, i) => (
-        <li key={s.title} className="new-tab-step">
-          <div className="new-tab-picture">{s.picture}</div>
-          <h2>
-            <span className="new-tab-n">{i + 1}</span>
-            {s.title}
-          </h2>
-          <p>{s.text}</p>
-          {s.apps ? (
-            <ul className="new-tab-apps" aria-label="Apps">
-              {APPS.map((a) => (
-                <li key={a.name}>
-                  {a.icon}
-                  {a.name}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </li>
-      ))}
+      <li>
+        <span className="new-tab-n">1</span>Plan
+      </li>
+      <li aria-hidden="true" className="new-tab-then">
+        →
+      </li>
+      <li>
+        <span className="new-tab-n">2</span>Deep dive with your agent
+      </li>
+      <li aria-hidden="true" className="new-tab-then">
+        →
+      </li>
+      <li>
+        <span className="new-tab-n">3</span>Execute in
+        <span className="new-tab-apps">
+          {APPS.map((a) => (
+            <span key={a.name} title={a.name} aria-label={a.name} role="img">
+              {a.icon}
+            </span>
+          ))}
+        </span>
+      </li>
     </ol>
   );
 }
