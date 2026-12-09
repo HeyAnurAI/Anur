@@ -2460,18 +2460,21 @@ export function MapView({
     // A box clicked: the panel shows it, not an option opened there before.
     if (e.button === 0 && b.kind === "section")
       window.dispatchEvent(new CustomEvent("anur:option-home", { detail: null }));
-    // On a Mac, Control-click is a right-click: its menu, never a drag, of the box or of the
-    // map behind it. Elsewhere Ctrl-click is the ⌘-click.
-    if (e.button !== 0 || (IS_MAC && e.ctrlKey)) {
-      e.stopPropagation();
-      return;
-    }
-    // A click isn't a rest: no card on its way, one from hovering goes, and none
-    // opens again until the pointer moves to another box.
+    // A press isn't a rest, a right-click's included: no card on its way, one from hovering
+    // goes, and none opens again until the pointer moves to another box. A right-click
+    // shows its menu alone, never the card under it.
     window.clearTimeout(peekTimer.current);
     peekWant.current =
       (e.target as HTMLElement).closest<HTMLElement>("[data-peek]")?.dataset.peek ?? null;
     if (!peekHeld.current) setPeek(null);
+    // On a Mac, Control-click is a right-click: its menu, never a drag, of the box or of the
+    // map behind it. Elsewhere Ctrl-click is the ⌘-click.
+    if (e.button !== 0 || (IS_MAC && e.ctrlKey)) {
+      e.stopPropagation();
+      // A card a click opened goes too: the menu shows alone.
+      closeCard();
+      return;
+    }
     clickedAt.current = Date.now();
     e.stopPropagation();
     setFocusBox(b.id);
