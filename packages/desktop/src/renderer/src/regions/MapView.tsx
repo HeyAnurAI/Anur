@@ -3845,7 +3845,12 @@ export function MapView({
   const tasksOnMap = laid.filter((b) => b.kind === "section" && !!b.marks?.status);
   // View's list: every task, or those the filter shows; each row is its box, in the page's order.
   const taskRows: TaskRow[] = tasksOnMap
-    .filter((b) => shownBy(filter, b.marks))
+    // With no filter, the ones still open: a done or cancelled task shows once its status is picked.
+    .filter((b) =>
+      filtering(filter)
+        ? shownBy(filter, b.marks)
+        : b.marks?.status !== "done" && b.marks?.status !== "cancelled",
+    )
     .sort((a, b) => a.index - b.index)
     .map((b) => {
       const path = tree.sections[b.index]?.path ?? [];

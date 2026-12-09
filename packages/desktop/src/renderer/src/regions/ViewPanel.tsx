@@ -95,8 +95,8 @@ export function ViewPanel({
         <p className="style-target">
           {filtering(filter)
             ? `Showing ${String(rows.length)} of ${String(tasks)} ${tasks === 1 ? "task" : "tasks"}`
-            : tasks
-              ? `${String(tasks)} ${tasks === 1 ? "task" : "tasks"}`
+            : rows.length
+              ? `${String(rows.length)} open ${rows.length === 1 ? "task" : "tasks"}`
               : "Pick what to show"}
         </p>
         <h3>Priority</h3>
