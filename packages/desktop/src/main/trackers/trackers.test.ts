@@ -462,3 +462,21 @@ describe("owner, priority, due date and name, both ways", () => {
     );
   });
 });
+
+describe("a team renamed in the tracker", () => {
+  it("is renamed in the space's settings, by its ID, keeping who picked it", async () => {
+    const { t } = tracker({});
+    const f = folderWith({}, t);
+    await f.trackers.setHome(f.folder, "linear", "t1", "Harshit");
+    t.state = () =>
+      Promise.resolve({
+        ready: true,
+        connected: true,
+        places: [{ id: "t1", key: "PIC", name: "Anur" }],
+      });
+    f.later(120_000);
+    const view = await f.trackers.view(f.folder, []);
+    expect(view.trackers[0]?.home).toEqual({ id: "t1", name: "Anur", by: "Harshit" });
+    expect(f.home()).toEqual({ id: "t1", name: "Anur", by: "Harshit" });
+  });
+});

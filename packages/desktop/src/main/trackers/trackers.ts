@@ -482,6 +482,19 @@ export class Trackers {
     return got;
   }
 
+  /**
+   * The space's place, under the name the tracker gives it now: a team
+   * renamed in Linear is renamed in the space's settings too, by its ID.
+   */
+  private freshHome(folder: string, s: State): Home | null {
+    const home = this.d.home?.(folder, s.plugin) ?? null;
+    const now = home ? s.places.find((p) => p.id === home.id) : undefined;
+    if (!home || !now || now.name === home.name) return home;
+    const renamed = { ...home, name: now.name };
+    void this.d.setHome?.(folder, s.plugin, renamed).catch(() => undefined);
+    return renamed;
+  }
+
   /** The map's side of a change, as the tracker takes it. */
   private async patchOf(folder: string, push: Partial<Fields>): Promise<TrackerPatch> {
     const patch: TrackerPatch = {};
@@ -514,7 +527,7 @@ export class Trackers {
     const headings = [...f.docs.values()].flatMap((d) => d.linked);
     const trackers: TrackerView[] = states.map((s, i) => ({
       ...s,
-      home: this.d.home?.(folder, s.plugin) ?? null,
+      home: this.freshHome(folder, s),
       linked: headings.filter((h) => running[i]?.tracker.owns(h.url)).length,
       search: typeof running[i]?.tracker.search === "function",
     }));
