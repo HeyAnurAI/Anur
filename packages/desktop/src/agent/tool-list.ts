@@ -68,6 +68,11 @@ const marksArg = (section: object, description: string) => ({
         description:
           "The box's color on the map, which the boxes under it take unless they have their own: red, orange, yellow, green, blue, purple, brown or gray, or any color as #rrggbb; none clears it. Only when the person asks to color or group boxes.",
       },
+      issue: {
+        type: "string",
+        description:
+          "A task's issue in the space's task tracker (such as Linear), when one is on: new makes one from the box, an issue's address links it, none unlinks. Status, owner, priority and due date then follow it by themselves. Only when the person asks.",
+      },
     },
     required: ["section"],
     additionalProperties: false,

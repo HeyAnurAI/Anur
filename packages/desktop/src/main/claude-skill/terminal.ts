@@ -36,6 +36,8 @@ export type TerminalDeps = {
     rel: string,
     text: string,
     marks: AgentMark[],
+    /** Filled with why a mark wasn't set, beside each null. */
+    why?: (string | null)[],
   ) => Promise<(string[] | null)[]>;
   bundle: (folder: string, rel: string, text: string, section: string) => Promise<string | null>;
   threads: (folder: string, rel: string, text: string) => Promise<string | null>;
@@ -326,7 +328,9 @@ export function terminalHandler(d: TerminalDeps) {
       let marked = "";
       if (marks.length) {
         const text = await readFile(path.join(folder, made.path), "utf8").catch(() => markdown);
-        const r = markedReport(made.path, marks, await d.mark(folder, made.path, text, marks));
+        const why: (string | null)[] = [];
+        const at = await d.mark(folder, made.path, text, marks, why);
+        const r = markedReport(made.path, marks, at, why);
         marked = [r.done, r.missing].filter(Boolean).join(" ");
       }
       const shown = d.open(webContentsId, made.path, null, "map");
@@ -362,7 +366,9 @@ export function terminalHandler(d: TerminalDeps) {
     if (tool === "anur_set_mark") {
       const marks = marksFrom(args);
       if ("error" in marks) return marks;
-      const r = markedReport(rel, marks, await d.mark(folder, rel, text, marks));
+      const why: (string | null)[] = [];
+      const at = await d.mark(folder, rel, text, marks, why);
+      const r = markedReport(rel, marks, at, why);
       return r.done
         ? { text: [r.done, r.missing].filter(Boolean).join(" ") }
         : { error: r.missing };

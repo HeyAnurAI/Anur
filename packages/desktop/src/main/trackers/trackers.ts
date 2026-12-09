@@ -498,6 +498,25 @@ export class Trackers {
     if (wrote || before !== JSON.stringify([...f.issues])) this.d.changed(folder);
   }
 
+  /**
+   * A new issue in the space's own place, in the first connected tracker that
+   * has one (an agent's issue "new"). Throws why not, for the agent to read.
+   */
+  async createInHome(folder: string, title: string, more?: TrackerNew): Promise<TrackerIssue> {
+    const running = this.d.running(folder);
+    if (!running.length) throw new Error("no task tracker is on in this space.");
+    for (const r of running) {
+      const home = this.d.home?.(folder, r.plugin.id);
+      if (!home) continue;
+      const s = await this.stateOf(folder, r);
+      if (!s.connected) continue;
+      return this.create(folder, r.plugin.id, title, home.id, more);
+    }
+    throw new Error(
+      "the space has no team picked, or this Mac isn't connected: Settings → Plugins.",
+    );
+  }
+
   /** Issues that exist, by number or title, in the space's place first; for linking one to a task. */
   async search(folder: string, plugin: string, query: string): Promise<TrackerIssue[]> {
     const r = this.running(folder, plugin);
