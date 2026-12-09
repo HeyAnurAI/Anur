@@ -10,5 +10,8 @@
   <!-- Anur runs its own helper processes (the agent host) from the same bundle. -->
   <key>com.apple.security.cs.disable-library-validation</key>
   <true/>
+  <!-- Voice mode: the microphone, only while its button is on. -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
 </dict>
 </plist>

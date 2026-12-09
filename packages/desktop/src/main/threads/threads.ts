@@ -1,3 +1,4 @@
+import { voiceMessage } from "../../shared/voice-ask.ts";
 import { draftOver } from "../../agent/draft-write.ts";
 import { randomBytes } from "node:crypto";
 import { marksById, writeHeadingMarks } from "../folder/heading-marks.ts";
@@ -222,6 +223,13 @@ export type ThreadDeps = {
   /** Section IDs for a doc's text, as the page's sections carry them. */
   locate: (rel: string, text: string) => Promise<Located | null>;
   emit: (event: EventPayload<"thread:event">) => void;
+  /** Run one of the app's actions in the folder's window (`anur_run_action`); none where no window can. */
+  runAction?: (call: {
+    action: string;
+    value: string | null;
+    text: string | null;
+    boxes: string[];
+  }) => Promise<{ ok: boolean; says: string }>;
   /** A doc's previews changed, so the page shows them again. */
   previewsChanged: (rel: string) => void;
   /** A new map's text while its Write is still coming, for its open page to show; null when it ends. */
@@ -243,6 +251,8 @@ export type ThreadDeps = {
   rememberOptions?: (agent: AgentId, options: SessionOption[]) => void;
   /** An agent's last known choices, for a thread with no session open yet. */
   knownOptions?: (agent: AgentId) => SessionOption[];
+  /** Voice mode is switched on in Settings. */
+  voiceOn?: () => boolean;
 };
 
 /** The agent a session line names; a line from before agents were recorded is Claude Code's. */
@@ -369,6 +379,8 @@ export class Threads {
   private readonly tokens = new Map<string, string>();
   /** An agent picked for a thread's next turn, until a session on it starts. */
   private readonly picked = new Map<string, AgentId>();
+  /** Chats begun in voice mode, this run. */
+  private readonly byVoice = new Set<string>();
   /** Inputs' content, stored once by hash in `.anur/snapshots/` (4.3). */
   private get snapshots(): SnapshotStore {
     this.snapshotStore ??= new SnapshotStore(path.join(this.d.folder, ANUR_DIR), this.d.device);
@@ -1053,6 +1065,8 @@ export class Threads {
     plan = false,
     /** A task run as one step of a plan (33.4): the steps before it and what they made. */
     earlier: readonly EarlierStep[] = [],
+    /** Asked by voice: the agent is told its answer is heard, and the chat shows only the words said. */
+    byVoice: false | { seen: string } = false,
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     if (purpose && this.d.features?.().actions === false)
       return { kind: "refused", reason: "Build and check is off in Settings → Core plugins." };
@@ -1145,8 +1159,13 @@ export class Threads {
           ...(box ? { sectionText: sectionBody(text, box) } : {}),
         })
       : null;
-    const shown = start?.shown ?? explore?.shown;
+    let shown = start?.shown ?? explore?.shown;
     if (start) message = start.prompt;
+    else if (byVoice) {
+      this.byVoice.add(thread);
+      shown ??= message;
+      message = voiceMessage(message, byVoice.seen);
+    }
     this.picked.set(thread, agent ?? this.d.defaultAgent());
     // Picks made before the first message: the host sets them as the session opens.
     for (const o of options) this.setOption(thread, o.id, o.value);
@@ -1478,6 +1497,10 @@ export class Threads {
                 { name: "ANUR_TOKEN", value: token },
                 { name: "ANUR_PLUGINS", value: (this.d.plugins?.ids() ?? []).join(",") },
                 { name: "ANUR_FOLDER", value: this.d.folder },
+                // With voice mode switched on (Settings → Voice), a chat may be a voice chat, which
+                // runs the app's actions on most turns: that tool is in its prompt. A session is
+                // opened before its chat is known, so this can't wait to learn which it is.
+                ...(this.d.voiceOn?.() ? [{ name: "ANUR_VOICE", value: "1" }] : []),
               ],
             }
           : null,
@@ -1936,6 +1959,14 @@ export class Threads {
     await this.refresh(rel, text, thread);
   }
 
+  /** A chat no agent has answered in (a voice session's, begun by a spoken command) takes this agent and these picks. */
+  pickFor(thread: string, agent: AgentId, picks: readonly { id: string; value: string }[]): void {
+    if (this.picked.has(thread) || this.options.has(thread) || this.ranOn.has(thread)) return;
+    this.byVoice.add(thread);
+    this.picked.set(thread, agent);
+    for (const p of picks) this.setOption(thread, p.id, p.value);
+  }
+
   setOption(thread: string, id: string, value: string): void {
     const now =
       this.options.get(thread) ??
@@ -1954,7 +1985,9 @@ export class Threads {
       this.options.set(thread, m.options);
       if (live) {
         const lines = await this.linesOf(live.doc, thread);
-        this.d.rememberOptions?.(this.agentOf(thread, lines), m.options);
+        // A voice chat's quick model and low thinking are voice's own: not what the next chat starts on.
+        if (!this.byVoice.has(thread))
+          this.d.rememberOptions?.(this.agentOf(thread, lines), m.options);
       }
       if (live) await this.refresh(live.rel, live.docText, thread);
       return;
@@ -3282,6 +3315,55 @@ export class Threads {
     return {
       text: `On the map as a faint task under ${there ? `"${there.name}"` : "this chat's box"}${named && !there ? ` (no one section is named "${named}")` : ""}, to keep or drop; a kept task runs when the person runs it. Nothing has run; say so if you mention it.`,
     };
+  }
+
+  /** Something said and done outside this chat, kept in it: the person's line, then what it came to. */
+  async note(
+    rel: string,
+    text: string,
+    thread: string | null,
+    said: string,
+    did: string,
+  ): Promise<string | null> {
+    const at = await this.d.locate(rel, text);
+    const title = at?.ids[0];
+    if (!at || !title) return thread;
+    let chat = thread;
+    if (!chat) {
+      // A voice session's chat is on the doc itself, not on a section: it is about the whole map.
+      chat = newThreadId();
+      await this.append(at.doc, chat, {
+        kind: "thread",
+        thread: chat,
+        doc: at.doc,
+        section: title,
+        title: said.split("\n")[0]?.trim().slice(0, 140) || "Voice",
+        start: "new",
+        branchedFrom: null,
+      });
+    }
+    if (this.live.get(chat)?.turn) return chat;
+    const turn = newTurnId();
+    await this.append(at.doc, chat, { kind: "message", turn, role: "person", text: said });
+    await this.append(at.doc, chat, { kind: "message", turn, role: "agent", text: did });
+    await this.refresh(rel, text, chat);
+    return chat;
+  }
+
+  /** anur_run_action: one of the app's own actions, run in the window as the person's click would. */
+  private async runActionTool(args: unknown): Promise<ToolAnswer> {
+    const a = (args ?? {}) as Record<string, unknown>;
+    if (typeof a.action !== "string" || !this.d.runAction)
+      return { error: "Give the action's ID; the app must be open on this folder." };
+    const done = await this.d.runAction({
+      action: a.action,
+      value: typeof a.value === "string" ? a.value : null,
+      text: typeof a.text === "string" ? a.text : null,
+      boxes: Array.isArray(a.boxes)
+        ? a.boxes.filter((x): x is string => typeof x === "string")
+        : [],
+    });
+    return done.ok ? { text: `Done: ${done.says}. Say so in a few words.` } : { error: done.says };
   }
 
   /** The chats made this turn to hold what is proposed for other boxes: one a box. */
@@ -4698,6 +4780,7 @@ export class Threads {
   private async tool(thread: string, tool: string, args: unknown): Promise<ToolAnswer> {
     if (tool === "anur_offer_options") return this.offerOptions(thread, args);
     if (tool === "anur_propose_action") return this.proposeAction(thread, args);
+    if (tool === "anur_run_action") return this.runActionTool(args);
     if (tool === "anur_list_inputs") return this.listInputsTool(thread);
     if (tool === "anur_name_thread") return this.nameThreadTool(thread, args);
     if (tool === "anur_remove_doc") return this.removeDocTool(thread, args);

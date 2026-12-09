@@ -1,4 +1,11 @@
 // Before anything uses Node's worker threads.
+import { voiceMessage } from "../shared/voice-ask.ts";
+import { voiceNamed } from "../shared/voices.ts";
+import { randomBytes } from "node:crypto";
+import { moonshine } from "./voice/hear-moonshine.ts";
+import { whisperSmall } from "./voice/hear-whisper.ts";
+import { phonon } from "./voice/speak-phonon.ts";
+import { Voice } from "./voice/voice.ts";
 import { INTENT_MODEL } from "../shared/intent-models.ts";
 import "./threadpool.ts";
 import { logLine, startLog } from "./log.ts";
@@ -305,6 +312,17 @@ let appSettings: AppSettingsStore;
 let usage: Usage | null = null;
 /** Plugins from Anur's feed (Plugins and Git mock). */
 let plugins: Plugins;
+/** Actions an agent asked the page to run, waiting on its answer, by request ID. */
+const actionsAsked = new Map<string, (r: { ok: boolean; says: string }) => void>();
+/** Voice mode: hearing and speaking, their models fetched behind the app. */
+let voice: Voice | null = null;
+/** The offered ideas a voice chat was last told: told again only when they change, so its chat isn't filled with them. */
+const voiceSeen = new Map<string, string>();
+const newlySeen = (thread: string, seen = ""): string | undefined => {
+  if (voiceSeen.get(thread) === seen) return undefined;
+  voiceSeen.set(thread, seen);
+  return seen || "none now";
+};
 /** Each folder's plugins' last status, for a window that asks after they reported. */
 const pluginStatuses = new Map<string, Map<string, PluginStatusView>>();
 let device: string | null = null;
@@ -1055,9 +1073,28 @@ function threadsFor(folder: FolderState): Threads | null {
         }
       },
       defaultAgent: () => appSettings.get().defaultAgent,
+      runAction: (call) =>
+        new Promise((resolve) => {
+          const win = [...windows].find(([id]) => folders.current(id)?.path === folder.path)?.[1];
+          if (!win) {
+            resolve({ ok: false, says: "The app has no window open on this folder." });
+            return;
+          }
+          const id = randomBytes(8).toString("hex");
+          const timer = setTimeout(() => {
+            actionsAsked.delete(id);
+            resolve({ ok: false, says: "The app didn't answer." });
+          }, 5000);
+          actionsAsked.set(id, (r) => {
+            clearTimeout(timer);
+            resolve(r);
+          });
+          send(win, "actions:run", { id, ...call });
+        }),
       namesChats: true,
       rememberOptions: rememberChoices,
       knownOptions: (agent) => choices.get(agent),
+      voiceOn: () => (isCheck ? process.env.ANUR_VOICE === "1" : appSettings.get().voice),
       mcp: { socket: anurSocket, script: path.join(here, "mcp-server.js") },
       features: () => appSettings.get().features,
       plugins: {
@@ -2229,6 +2266,56 @@ const handlers: { [C in Channel]: Handler<C> } = {
         : [],
     };
   },
+  "thread:note": async ({ thread, path: doc, text, said, did }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    return { thread: t ? await t.note(doc, text, thread, said, did).catch(() => null) : null };
+  },
+  "actions:done": ({ id, ok, says }) => {
+    actionsAsked.get(id)?.({ ok, says });
+    actionsAsked.delete(id);
+    return Promise.resolve({});
+  },
+  "voice:status": async () =>
+    (await voice?.look()) ?? {
+      hear: "none",
+      speak: "none",
+      turn: "none",
+      on: false,
+      progress: null,
+    },
+  "voice:warm": ({ agent }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (folder && runsThreads(agent)) threadsFor(folder)?.warm(agent);
+    return Promise.resolve({});
+  },
+  "voice:set": async ({ on }) => {
+    await appSettings.set({ voice: on });
+    await voice?.setOn(on);
+    return (
+      (await voice?.look()) ?? {
+        hear: "none",
+        speak: "none",
+        turn: "none",
+        on: false,
+        progress: null,
+      }
+    );
+  },
+  "voice:hear": async ({ pcm, turn }) => {
+    if (!voice) return { text: "" };
+    const bytes = Buffer.from(pcm, "base64");
+    const sound = new Float32Array(Math.floor(bytes.length / 2));
+    for (let i = 0; i < sound.length; i++) sound[i] = bytes.readInt16LE(i * 2) / 32768;
+    const text = await voice.hear(sound, turn === true).catch(() => "");
+    return { text };
+  },
+  "voice:speak": async ({ text, voice: name }) => {
+    // One piece today; a part that streams gives several, and this call grows an event then.
+    const pieces: Buffer[] = [];
+    const ok = voice ? await voice.speak(text, (wav) => pieces.push(wav), voiceNamed(name)) : false;
+    return { wav: ok && pieces[0] ? pieces[0].toString("base64") : null };
+  },
   "intent:ask": async ({ system, text, warm }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
@@ -2732,6 +2819,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
       asked,
       plan,
       earlier,
+      voice: byVoice,
+      seen,
     },
     { webContentsId },
   ) => {
@@ -2753,19 +2842,36 @@ const handlers: { [C in Channel]: Handler<C> } = {
       asked ?? false,
       plan ?? false,
       earlier ?? [],
+      byVoice ? { seen: seen ?? "" } : false,
     );
+    if (byVoice && r.kind === "started") voiceSeen.set(r.thread.id, seen ?? "");
     // A proposed action run from the map: its box points at the Build now.
     if (fromAction && r.kind === "started")
       await t.actionRun(doc, text, fromAction.thread, fromAction.action, r.thread.id);
     return r;
   },
-  "thread:send": async ({ thread, path: doc, text, message, files }, { webContentsId }) => {
+  "thread:send": async (
+    { thread, path: doc, text, message, files, voice: byVoice, agent, options, seen },
+    { webContentsId },
+  ) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
     if (!folder || !t || !threadable(folder, doc))
       return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
     if (files?.length) await t.attach(doc, text, thread, files);
-    return t.send(thread, doc, text, message);
+    if (byVoice && agent) t.pickFor(thread, agent, options ?? []);
+    // Said aloud: the agent is reminded its answer is heard, and the chat shows only the words said.
+    return byVoice
+      ? t.send(
+          thread,
+          doc,
+          text,
+          voiceMessage(message, newlySeen(thread, seen)),
+          undefined,
+          undefined,
+          message,
+        )
+      : t.send(thread, doc, text, message);
   },
   "preview:list": async ({ path: doc, text }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -3949,10 +4055,24 @@ void app.whenReady().then(async () => {
     // Anur and Anur Dev share locks, so they never both write one folder.
     isCheck ? app.getPath("userData") : sharedProfile,
   );
-  // No page in Anur needs the camera, microphone, location or notifications.
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => {
-    callback(false);
+  // Anur's own windows may hear the microphone, for voice mode; nothing else is granted.
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const own = [...windows.values()].some((w) => w.webContents === wc);
+    const mic =
+      permission === "media" &&
+      (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === "audio") === true;
+    callback(own && mic);
   });
+  // Which model hears and which speaks is said here, and nowhere else (main/voice/parts.ts).
+  voice = new Voice(
+    path.join(app.getPath("userData"), "voice"),
+    moonshine(meaningAt.onnx),
+    whisperSmall(meaningAt.onnx),
+    phonon(),
+  );
+  // Switched on in Settings → Voice; its files come a little after launch if any are missing.
+  const voiceOn = isCheck ? process.env.ANUR_VOICE === "1" : appSettings.get().voice;
+  if (voiceOn) setTimeout(() => void voice?.setOn(true), isCheck ? 0 : 8000);
   plugins = new Plugins({
     dir: path.join(app.getPath("userData"), "plugins"),
     openFolders: () =>

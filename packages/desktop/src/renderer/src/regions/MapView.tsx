@@ -1,3 +1,4 @@
+import { voicePicksNow } from "../layout/voice-picks.ts";
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
 import { ServiceIcon, servicesUsed, taskService } from "../icons/services/index.tsx";
 import { docHtml, docTitle, mapPicture, printable, shareableMarkdown } from "./map-share.ts";
@@ -103,6 +104,9 @@ import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
 import { branches, pickAfter, shiftClicked, tops, touched } from "../layout/map-group.ts";
 import { landingAt, type Landing } from "../layout/map-landing.ts";
 import { provideSeen, type Seen } from "../layout/action-match.ts";
+import { provideCamera } from "../layout/map-camera.ts";
+import { flight, focusView, zoomedView, ZOOM_STEP } from "../layout/map-focus.ts";
+import { VoiceBar } from "./VoiceBar.tsx";
 import {
   provideActions,
   provideOneStep,
@@ -1669,6 +1673,12 @@ export function MapView({
       el.focus({ preventScroll: true });
     });
   };
+  /** The person panned or zoomed by hand: a flight stops, and the camera follows nothing until asked anew. */
+  const followOff = useRef(false);
+  const handMoved = () => {
+    followOff.current = true;
+    flying.current += 1;
+  };
   /** A press or a key on the map, heard once at its root: no feature has to say so itself. */
   const acted = () => {
     ownMoveUntil.current = Math.max(ownMoveUntil.current, Date.now() + 800);
@@ -2078,8 +2088,8 @@ export function MapView({
   };
 
   /** Delete, from the key or a menu: what it does is map-delete.ts's one rule. */
-  const deleteNow = (pick: Box | null) => {
-    const act = deleteAct(laid, group, pick);
+  const deleteNow = (pick: Box | null, these: ReadonlySet<string> = group) => {
+    const act = deleteAct(laid, these, pick);
     if (act.kind === "none") {
       if (act.why) setNote(act.why);
       return;
@@ -2176,6 +2186,7 @@ export function MapView({
     if (spaceDown.current) {
       const move = (ev: PointerEvent) => {
         userMoved.current = true;
+        handMoved();
         setView((v) =>
           v ? { ...v, x: start.vx + ev.clientX - start.x, y: start.vy + ev.clientY - start.y } : v,
         );
@@ -2321,6 +2332,7 @@ export function MapView({
       if (!(e.ctrlKey || e.metaKey) && (e.target as HTMLElement).closest(".map-peek")) return;
       e.preventDefault();
       userMoved.current = true;
+      handMoved();
       setView((v) => {
         if (!v) return v;
         if (e.ctrlKey || e.metaKey) {
@@ -2582,6 +2594,7 @@ export function MapView({
       const pan = (ev: PointerEvent) => {
         if (!from || !far(ev)) return;
         userMoved.current = true;
+        handMoved();
         setView((v) =>
           v ? { ...v, x: from.x + ev.clientX - start.x, y: from.y + ev.clientY - start.y } : v,
         );
@@ -3996,16 +4009,24 @@ export function MapView({
 
   // The map's own actions, for a typed line or an agent (layout/actions.ts): each does what its
   // button or key does, through the same handlers. Kept fresh every draw, provided once.
-  const boxOf = (id: string) => laid.find((x) => x.id === id && x.kind === "section");
+  /** An idea offered on the map and not yet kept or dropped: an action can name it too. */
+  const isIdea = (b: Box) => b.kind === "option" && !!b.thread && !!b.option && !b.notPicked;
+  const boxOf = (id: string) =>
+    laid.find((x) => x.id === id && (x.kind === "section" || isIdea(x)));
   const namesOf = (bs: readonly Box[]) =>
     bs.length === 1 ? (bs[0]?.heading ?? "") : `${String(bs.length)} boxes`;
   const onBoxes = (
     call: ActionCall,
     act: (bs: Box[]) => ActionResult | undefined,
+    ideasToo = false,
   ): ActionResult | undefined => {
     const bs = (call.targets ?? []).flatMap((id) => boxOf(id) ?? []);
     if (!bs.length) return { ok: false, why: "That box isn't on this map." };
     if (!writable) return { ok: false, why: "This doc can't be changed here." };
+    // An offered idea is kept, dropped, picked or gone deeper on; the rest need a box of the doc.
+    const idea = bs.find(isIdea);
+    if (idea && !ideasToo)
+      return { ok: false, why: `“${idea.heading}” is an idea not kept yet: keep it first.` };
     return act(bs);
   };
   const runBoxes = (call: ActionCall, run: NameCommand): ActionResult | undefined =>
@@ -4014,8 +4035,10 @@ export function MapView({
       const b = bs[0];
       if (!b || bs.length > 1) return { ok: false, why: `${ACTION_NAME[run]} takes one box.` };
       pickFromList(b);
-      runOn(tree.sections[b.index], run);
-      return { ok: true, says: `${ACTION_NAME[run]}: ${b.heading}` };
+      // What the person added ("only as a draft") goes to the run as theirs, as a note typed after it does.
+      const adds = call.text?.trim() ?? "";
+      runOn(tree.sections[b.index], run, adds);
+      return { ok: true, says: `${ACTION_NAME[run]}: ${b.heading}${adds ? ` (${adds})` : ""}` };
     });
   const setOn = (call: ActionCall, patch: MarkPatch, says: string) =>
     onBoxes(call, (bs) => {
@@ -4025,6 +4048,46 @@ export function MapView({
       );
       return { ok: true, says: `${namesOf(bs)}: ${says}` };
     });
+  // The camera (layout/map-camera.ts): go to boxes when asked, flying there, and step the zoom.
+  // The person's own pan or zoom stops a flight and keeps the camera theirs until something new is asked for.
+  const flying = useRef(0);
+  const flyTo = (to: View) => {
+    const el = host.current;
+    const from = viewNow.current;
+    if (!el || !from) return;
+    const size = { w: el.clientWidth, h: el.clientHeight };
+    const mine = ++flying.current;
+    // Held there: a refit as chats load would take it away again, and no rule slides it back.
+    userMoved.current = true;
+    ownMoveUntil.current = Date.now() + 1200;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setView(to);
+      return;
+    }
+    const path = flight(from, to, size);
+    const began = performance.now();
+    const step = (t: number) => {
+      if (mine !== flying.current) return;
+      const p = Math.min(1, (t - began) / path.ms);
+      setView(path.at(p));
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  const focusOn = (ids: readonly string[], go = false) => {
+    const el = host.current;
+    const from = viewNow.current;
+    if (!el || !from || (followOff.current && !go)) return;
+    // A box is shown with what sits directly under it.
+    const shown = laid.filter(
+      (b) =>
+        ids.includes(b.id) || (b.parent !== null && ids.includes(b.parent) && b.kind === "section"),
+    );
+    const to = focusView(shown, { w: el.clientWidth, h: el.clientHeight }, from, go);
+    if (to) flyTo(to);
+  };
+  const focusNow = useRef(focusOn);
+  focusNow.current = focusOn;
   const actsNow = useRef<Record<string, (c: ActionCall) => ActionResult | undefined>>({});
   actsNow.current = {
     "map.fit": () => {
@@ -4039,23 +4102,48 @@ export function MapView({
       moveBoxes(Object.fromEntries(Object.keys(moved).map((id) => [id, null])), false, true);
       return undefined;
     },
+    // Told to (not pressed): the map is fitted after, as nobody's hand is on it to bring it back.
     "map.fold-all": () => {
       fold(new Set(firstLevel));
+      userMoved.current = false;
+      fitAll.current = true;
+      setView(null);
       return undefined;
     },
     "map.open-all": () => {
       fold(new Set());
+      userMoved.current = false;
+      fitAll.current = true;
+      setView(null);
       return undefined;
     },
     "filter.status": ({ value }) => {
-      setFilter({ ...NO_FILTER, status: value ? [value] : [] });
+      setFilter({ ...filter, status: value ? [value] : [] });
       setPanelFace("view");
       return { ok: true, says: `Showing ${value?.replace("_", " ") ?? ""} tasks` };
     },
     "filter.priority": ({ value }) => {
-      setFilter({ ...NO_FILTER, priority: value ? [value] : [] });
+      setFilter({ ...filter, priority: value ? [value] : [] });
       setPanelFace("view");
       return { ok: true, says: `Showing ${value?.replace("-", " ") ?? ""} priority tasks` };
+    },
+    "filter.owner": ({ text }) => {
+      const want = (text ?? "").trim().toLowerCase();
+      const who = people.filter((p) => {
+        const names = [p.name, p.handle ?? ""].map((n) => n.toLowerCase());
+        return names.some((n) => n === want || n.split(/[\s_.-]+/)[0] === want);
+      });
+      const one = who.length === 1 ? who[0] : undefined;
+      if (!one)
+        return {
+          ok: false,
+          why: people.length
+            ? `Whose tasks? The people on this map are ${people.map((p) => p.name).join(", ")}.`
+            : "No one owns a task on this map yet.",
+        };
+      setFilter({ ...filter, owner: [personKey(one)] });
+      setPanelFace("view");
+      return { ok: true, says: `Showing ${one.name}'s tasks` };
     },
     "filter.clear": () => {
       setFilter(NO_FILTER);
@@ -4064,8 +4152,28 @@ export function MapView({
     "box.pick": (call) => {
       const b = (call.targets ?? []).flatMap((id) => boxOf(id) ?? [])[0];
       if (!b) return { ok: false, why: "That box isn't on this map." };
-      pickFromList(b);
+      if (isIdea(b)) {
+        setGroup(new Set());
+        setOptPick(b.id);
+        setFocusBox(b.id);
+      } else pickFromList(b);
+      // Asked to go there: the camera goes, wherever it was.
+      followOff.current = false;
+      focusOn([b.id], true);
       return { ok: true, says: b.heading };
+    },
+    "map.zoom": ({ value }) => {
+      const el = host.current;
+      const from = viewNow.current;
+      if (!el || !from) return { ok: false, why: "There is no map to zoom." };
+      flyTo(
+        zoomedView(
+          from,
+          { w: el.clientWidth, h: el.clientHeight },
+          value === "out" ? 1 / ZOOM_STEP : ZOOM_STEP,
+        ),
+      );
+      return { ok: true, says: value === "out" ? "Zoomed out" : "Zoomed in" };
     },
     "box.fold": (call) =>
       onBoxes(call, (bs) => {
@@ -4078,7 +4186,32 @@ export function MapView({
         fold(new Set([...folded].filter((id) => !ids.has(id))));
         return { ok: true, says: `Opened ${namesOf(bs)}` };
       }),
-    "box.deeper": (call) => runBoxes(call, "deeper"),
+    "box.deeper": (call) => {
+      // On an idea still offered, deeper is its Explore.
+      const idea = (call.targets ?? []).flatMap((id) => boxOf(id) ?? []).find(isIdea);
+      if (!idea) return runBoxes(call, "deeper");
+      mapChoice(idea, "explore");
+      return { ok: true, says: `Exploring ${idea.heading}` };
+    },
+    "box.keep": (call) =>
+      onBoxes(
+        call,
+        (bs) => {
+          const ideas = bs.filter(isIdea);
+          if (!ideas.length) return { ok: false, why: `${namesOf(bs)} is already in the doc.` };
+          for (const b of ideas) mapChoice(b, "use");
+          return { ok: true, says: `Kept ${namesOf(ideas)}` };
+        },
+        true,
+      ),
+    "map.undo": () => {
+      undo();
+      return { ok: true, says: "Undone" };
+    },
+    "map.redo": () => {
+      redo();
+      return { ok: true, says: "Redone" };
+    },
     "box.check": (call) => runBoxes(call, "check"),
     "box.plan": (call) => runBoxes(call, "plan"),
     "box.execute": (call) => runBoxes(call, "build"),
@@ -4127,24 +4260,31 @@ export function MapView({
         return { ok: true, says: `${b.heading} is now ${call.text}` };
       }),
     // Told in words, a box is never deleted: it is picked, and the person presses Delete.
+    // Asked for by name, it goes: ⌘Z, or "undo", brings it back.
     "box.delete": (call) =>
-      onBoxes(call, (bs) => {
-        const b = bs[0];
-        if (!b) return undefined;
-        pickFromList(b);
-        return { ok: true, says: `${b.heading} is picked: press Delete to remove it` };
-      }),
+      onBoxes(
+        call,
+        (bs) => {
+          // The title is the doc itself: not removed by a word.
+          if (bs.some((b) => b.side === 0)) return { ok: false, why: "The map's title stays." };
+          const one = bs.length === 1 ? (bs[0] ?? null) : null;
+          deleteNow(one, one ? new Set() : new Set(bs.map((b) => b.id)));
+          return { ok: true, says: `Removed ${namesOf(bs)}. Undo brings it back.` };
+        },
+        true,
+      ),
   };
   const seenBoxes = useRef<Seen>({ boxes: [], picked: [] });
   seenBoxes.current = {
     boxes: laid
-      .filter((b) => b.kind === "section")
+      .filter((b) => b.kind === "section" || isIdea(b))
       .map((b) => ({
         id: b.id,
         name: b.heading,
         parent: b.parent,
         status: b.marks?.status,
         priority: b.marks?.priority,
+        ...(isIdea(b) ? { offered: true as const } : {}),
       })),
     picked: laid.filter((b) => b.kind === "section" && shownPicked(b)).map((b) => b.id),
   };
@@ -4160,6 +4300,14 @@ export function MapView({
     provideOneStep((run) => {
       asOneStep(pageNow.current(), run);
     });
+    provideCamera({
+      focus: (ids, go) => {
+        focusNow.current(ids, go);
+      },
+      resume: () => {
+        followOff.current = false;
+      },
+    });
     // What an action came to, said in the map's own note; boxes asked about are marked till the next press.
     const said = (e: Event) => {
       const d = (e as CustomEvent<{ says: string; ask?: string[] }>).detail;
@@ -4171,6 +4319,7 @@ export function MapView({
       off();
       provideSeen(null);
       provideOneStep(null);
+      provideCamera(null);
       window.removeEventListener("anur:action-said", said);
     };
   }, []);
@@ -5897,6 +6046,71 @@ export function MapView({
             End
           </button>
         </div>
+      ) : null}
+      {/* Voice mode: a button that starts it, and its bar while it is on (regions/VoiceBar.tsx). */}
+      {writable ? (
+        <VoiceBar
+          host={{
+            ask: (line, thread) => {
+              // The session's chat is on the doc itself, not on a section: it is about the whole map.
+              const s = tree.sections[0];
+              if (!s) return null;
+              // Who answers, with which model and thinking level: Settings → Voice.
+              const picks = voicePicksNow();
+              // Ideas offered and not kept are on the map but not in the doc: the agent is told
+              // them, so "keep the first two" or "drop those" has something to name.
+              const ideas = new Map<string, string[]>();
+              for (const b of laid.filter(isIdea)) {
+                const under = tree.sections[b.index]?.path.at(-1) ?? "";
+                ideas.set(under, [...(ideas.get(under) ?? []), b.heading]);
+              }
+              const seen = [...ideas]
+                .map(([under, names]) => `under "${under}": ${names.join("; ")}`)
+                .join(". ")
+                .slice(0, 3000);
+              if (thread && docPath)
+                void anur.call("thread:send", {
+                  thread,
+                  path: docPath,
+                  text: docText(),
+                  message: line,
+                  voice: true,
+                  ...(picks ? { agent: picks.agent, options: picks.options } : {}),
+                  ...(seen ? { seen } : {}),
+                });
+              else
+                window.dispatchEvent(
+                  new CustomEvent("anur:map-ask", {
+                    detail: {
+                      index: s.index,
+                      path: s.path,
+                      question: line,
+                      voice: true,
+                      ...(picks ? { picks: { agent: picks.agent, options: picks.options } } : {}),
+                      ...(seen ? { seen } : {}),
+                    },
+                  }),
+                );
+              // Nothing is gone to yet: which box a question is about is the agent's to say (it goes
+              // there with an action). Guessing from a word in the line went to the Tasks box for
+              // "what tasks are pending", and moved the map twice when the agent then went elsewhere.
+              setAsked(new Set());
+              return { box: "" };
+            },
+            working: (ids) => {
+              setAsked(new Set(ids));
+              if (ids.length) focusOn(ids);
+            },
+            note: async (thread, said, did) =>
+              docPath
+                ? (
+                    await anur
+                      .call("thread:note", { thread, path: docPath, text: docText(), said, did })
+                      .catch(() => ({ thread }))
+                  ).thread
+                : thread,
+          }}
+        />
       ) : null}
       {/* Undo and redo in the middle, as on Living Map: the arrows alone, their keys said on hover. */}
       {writable ? (

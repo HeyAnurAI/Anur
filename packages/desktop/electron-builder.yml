@@ -53,6 +53,8 @@ mac:
         - libonnxruntime.1.dylib
   # Anur can open .md files from Finder; it asks before becoming their default.
   extendInfo:
+    # Voice mode hears what is said to the map; the sound stays on this Mac.
+    NSMicrophoneUsageDescription: Anur listens when you press the microphone, to do what you say on the map. What it hears stays on this Mac.
     CFBundleDocumentTypes:
       - CFBundleTypeName: Markdown document
         CFBundleTypeRole: Editor

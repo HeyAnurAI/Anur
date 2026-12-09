@@ -43,6 +43,8 @@ const UP_FRONT = new Set([
   "anur_read_input",
   "anur_outline",
 ]);
+// With voice mode on, a chat acts on the app most turns; otherwise the tool waits behind tool search (~340 tokens).
+if (process.env.ANUR_VOICE === "1") UP_FRONT.add("anur_run_action");
 const loadedUpFront = <T extends { name: string }>(t: T) =>
   UP_FRONT.has(t.name) ? { ...t, _meta: { "anthropic/alwaysLoad": true } } : t;
 

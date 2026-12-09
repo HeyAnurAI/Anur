@@ -13,6 +13,7 @@ import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font
 import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
 import { loadDevMode, saveDevMode } from "./dev-mode-pref.ts";
 import { openConnect } from "./ConnectWindow.tsx";
+import { VoicePicker } from "./VoicePicker.tsx";
 
 /**
  * Settings (task 2.25), from the gear, the plugins icon or ⌘,. Laid out as
@@ -20,11 +21,13 @@ import { openConnect } from "./ConnectWindow.tsx";
  * says which, so nothing on this screen is a switch that does nothing.
  */
 
-export type SettingsSection = "general" | "appearance" | "agent" | "storage" | "core" | "community";
+export type SettingsSection =
+  "general" | "appearance" | "voice" | "agent" | "storage" | "core" | "community";
 
-const SECTIONS: { id: SettingsSection; label: string; group?: string }[] = [
+const SECTIONS: { id: SettingsSection; label: string; group?: string; beta?: boolean }[] = [
   { id: "general", label: "General" },
   { id: "appearance", label: "Appearance" },
+  { id: "voice", label: "Voice", beta: true },
   { id: "storage", label: "Storage" },
   { id: "agent", label: "Agents", group: "Plugins" },
   { id: "core", label: "Core plugins" },
@@ -977,6 +980,15 @@ export function Settings({
             </Row>
           </>
         );
+      case "voice":
+        return (
+          <>
+            <h2>
+              Voice<span className="settings-beta">Beta</span>
+            </h2>
+            <VoicePicker />
+          </>
+        );
       case "agent":
         return (
           <>
@@ -1048,6 +1060,7 @@ export function Settings({
                 }}
               >
                 {s.label}
+                {s.beta ? <span className="settings-beta">Beta</span> : null}
               </button>
             </div>
           ))}

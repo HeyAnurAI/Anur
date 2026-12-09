@@ -34,6 +34,8 @@ export type AppSettings = {
   name: string | null;
   /** Plugins switched on, by folder path (group 19). */
   plugins: Record<string, string[]>;
+  /** Voice mode (Settings → Voice, beta): on fetches its models, off removes them; off by default. */
+  voice: boolean;
 };
 
 const DEFAULTS: AppSettings = {
@@ -45,6 +47,7 @@ const DEFAULTS: AppSettings = {
   sessionLimit: 8,
   name: null,
   plugins: {},
+  voice: false,
 };
 
 /** The limits Settings offers; anything else saved reads as the default. */
@@ -90,6 +93,7 @@ export class AppSettingsStore {
         sessionLimit: sessionLimitOf(raw.sessionLimit),
         name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 80) : null,
         plugins: pluginsFrom(raw.plugins),
+        voice: raw.voice === true,
       };
     } catch {
       this.current = { ...DEFAULTS, shareUsage: !this.dev };

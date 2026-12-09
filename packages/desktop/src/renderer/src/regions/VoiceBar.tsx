@@ -1,0 +1,201 @@
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { anur } from "../bridge.ts";
+import { VoiceSession, type VoiceHost } from "../layout/voice-session.ts";
+
+/**
+ * Voice mode on the map (docs/patterns.md, Voice). One button at the bottom
+ * right starts it; while it is on, a bar at the map's foot says which of three
+ * things is happening: it hears you (your words as you say them), it is working
+ * (on which box), or it is speaking (the reply, word by word). The speaker
+ * button is whether it talks back; the cross ends voice mode.
+ */
+export function VoiceBar({ host }: { host: VoiceHost }) {
+  const hostNow = useRef(host);
+  hostNow.current = host;
+  const session = useMemo(
+    () =>
+      new VoiceSession({
+        ask: (line, thread) => hostNow.current.ask(line, thread),
+        working: (boxes) => {
+          hostNow.current.working(boxes);
+        },
+        note: (thread, said, did) => hostNow.current.note(thread, said, did),
+      }),
+    [],
+  );
+  const v = useSyncExternalStore(session.subscribe, () => session.get());
+  const [ready, setReady] = useState<"ready" | "getting" | "none" | "absent">("none");
+
+  // Its models are fetched behind the app: asked about until they are here.
+  useEffect(() => {
+    let stop = false;
+    const ask = async () => {
+      const s = await Promise.resolve()
+        .then(() => anur.call("voice:status", {}))
+        .catch(() => null);
+      if (stop) return;
+      // Nowhere to hear or speak from, as on the web map: no voice mode.
+      if (!s) {
+        setReady("absent");
+        return;
+      }
+      // All of it or none: the button shows once both models that hear and the voice are here,
+      // so the first thing said is heard as well as the hundredth.
+      const all = s.hear === "ready" && s.speak === "ready" && s.turn === "ready";
+      setReady(all ? "ready" : "getting");
+      // Switched on and still coming: asked again. Off, Settings says when that changes.
+      if (s.on && !all) setTimeout(() => void ask(), 3000);
+    };
+    void ask();
+    const again = () => void ask();
+    window.addEventListener("anur:voice-changed", again);
+    return () => {
+      stop = true;
+      window.removeEventListener("anur:voice-changed", again);
+      session.stop();
+    };
+  }, [session]);
+
+  // No button until voice mode can be used: a greyed-out one only raised the question of why.
+  if (ready !== "ready" && !v.on) return null;
+  if (!v.on)
+    return (
+      <div className="map-tools map-voice" data-own-keys="">
+        <button
+          type="button"
+          className="map-tool"
+          aria-label="Talk to the map"
+          title="Talk to the map"
+          onClick={() => {
+            void session.start().catch(() => {
+              window.dispatchEvent(
+                new CustomEvent("anur:action-said", {
+                  detail: {
+                    says: "Anur can't hear: allow the microphone for it in System Settings.",
+                  },
+                }),
+              );
+            });
+          }}
+        >
+          <Mic />
+        </button>
+      </div>
+    );
+
+  const settled = Math.max(0, Math.min(v.now.length, v.settled));
+  return (
+    <div className="voice-bar" data-phase={v.phase} data-own-keys="" role="status" aria-live="off">
+      <div className="voice-orb" aria-hidden="true">
+        {v.phase === "working" ? (
+          <span className="voice-spin" />
+        ) : (
+          <span className="voice-waves">
+            {[0.5, 1, 0.75, 0.4].map((k, i) => (
+              <i
+                key={i}
+                style={{
+                  height: `${String(Math.round(4 + (v.phase === "speaking" ? 10 : v.level * 14) * k))}px`,
+                }}
+              />
+            ))}
+          </span>
+        )}
+      </div>
+      <div className="voice-words">
+        <div className="voice-you">{v.you ? `You: ${v.you}` : ""}</div>
+        <div className="voice-now">
+          {v.phase === "working" && v.box ? (
+            <>
+              {v.now || "Checking"} <span className="voice-box">{v.box}</span>
+            </>
+          ) : v.now ? (
+            <>
+              {v.now.slice(0, settled)}
+              <span className="voice-faint">{v.now.slice(settled)}</span>
+            </>
+          ) : (
+            <span className="voice-faint">{v.phase === "listening" ? "Listening…" : ""}</span>
+          )}
+        </div>
+      </div>
+      <button
+        type="button"
+        className="voice-btn"
+        aria-pressed={v.muted}
+        aria-label={v.muted ? "Let Anur speak" : "Mute Anur's voice"}
+        title={v.muted ? "Anur is muted: press to let it speak" : "Mute Anur's voice"}
+        onClick={() => {
+          session.toggleMute();
+        }}
+      >
+        <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M2.5 6v4h2.5l3.5 3V3L5 6z"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          {v.muted ? (
+            <path
+              d="M11 6l3.5 4M14.5 6L11 10"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+            />
+          ) : (
+            <path
+              d="M11 5.5a3.5 3.5 0 0 1 0 5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+            />
+          )}
+        </svg>
+      </button>
+      <button
+        type="button"
+        className="voice-btn"
+        aria-label="End voice mode"
+        title="End voice mode"
+        onClick={() => {
+          session.stop();
+        }}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M4 4l8 8M12 4l-8 8"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+          />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+const Mic = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+    <rect
+      x="5.5"
+      y="1.5"
+      width="5"
+      height="8"
+      rx="2.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.3"
+    />
+    <path
+      d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.3"
+      strokeLinecap="round"
+    />
+  </svg>
+);

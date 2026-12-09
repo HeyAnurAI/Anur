@@ -15,6 +15,8 @@ export type SeenBox = {
   parent: string | null;
   status?: string | undefined;
   priority?: string | undefined;
+  /** An idea the agent offered, not kept yet: it can be picked, kept, dropped or gone deeper on. */
+  offered?: true;
 };
 
 export type Seen = { boxes: readonly SeenBox[]; picked: readonly string[] };

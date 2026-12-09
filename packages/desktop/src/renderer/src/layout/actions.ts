@@ -28,6 +28,8 @@ export type ActionSpec = {
   says: readonly string[];
   /** What it changes: only what is shown, or the doc (then it can be undone). */
   changes: "view" | "doc";
+  /** A run by an agent: what the person adds about how ("only as a draft") rides along as `text`, if anything. */
+  adds?: true;
   /** It asks first: never run from a typed line or by an agent without the person's yes. */
   asks?: true;
 };
@@ -137,7 +139,28 @@ export const ACTIONS: readonly ActionSpec[] = [
     name: "Fit",
     does: "Zoom and move so the whole map is in sight.",
     target: "app",
-    says: ["fit", "fit the map", "fit to screen", "zoom to fit", "show the whole map"],
+    says: [
+      "fit",
+      "fit the map",
+      "fit to screen",
+      "zoom to fit",
+      "show the whole map",
+      "the whole map",
+      "show me everything",
+      "zoom all the way out",
+    ],
+    changes: "view",
+  },
+  {
+    id: "map.zoom",
+    name: "Zoom",
+    does: "Zoom the map one step in (closer, bigger) or out (further, more of the map), from where it is. Said again, it steps again.",
+    target: "app",
+    values: [
+      v("in", "closer", "bigger", "in more", "in further", "in again", "in a bit"),
+      v("out", "smaller", "out more", "out further", "out again", "out a bit"),
+    ],
+    says: ["zoom {value}", "{value}", "go {value}", "zoom {value} please"],
     changes: "view",
   },
   {
@@ -155,6 +178,8 @@ export const ACTIONS: readonly ActionSpec[] = [
     target: "app",
     says: [
       "collapse all",
+      // As every model heard "collapse all" from one accent (2026-12-09).
+      "collapse on",
       "fold all",
       "collapse everything",
       "fold everything",
@@ -229,7 +254,7 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     id: "filter.status",
     name: "Show tasks by status",
-    does: "Show only the tasks with this status, as a list and on the map. Asking which tasks are stuck, finished, under way or not started asks for this.",
+    does: "Show only the tasks with this status, as a list and on the map. Asking which tasks are stuck, finished, under way, pending or not started asks for this: run it, then say what it shows.",
     target: "app",
     values: STATUSES.filter((s) => s.value !== "none"),
     says: [
@@ -250,6 +275,15 @@ export const ACTIONS: readonly ActionSpec[] = [
     target: "app",
     values: PRIORITIES.filter((p) => p.value !== "none"),
     says: ["show {value}", "show {value} tasks", "{value} tasks", "only {value}", "filter {value}"],
+    changes: "view",
+  },
+  {
+    id: "filter.owner",
+    name: "Show a person's tasks",
+    does: 'Show only the tasks owned by one person, named in text as they are on the map. Asking what someone is working on, or what is on them, asks for this. It adds to a status or priority already shown, so "high priority tasks on Sam" is filter.priority then this.',
+    target: "app",
+    text: true,
+    says: ["show tasks owned by {text}", "tasks owned by {text}"],
     changes: "view",
   },
   {
@@ -279,7 +313,7 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     id: "box.open",
     name: "Open",
-    does: "Open a folded box, showing what is under it.",
+    does: 'Open a folded box, showing the boxes already under it. "Expand", "open" and "unfold" a box mean this, not box.deeper.',
     target: "boxes",
     says: ["unfold {box}", "expand {box}", "open {box}", "unfold", "expand"],
     changes: "view",
@@ -287,9 +321,10 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     id: "box.deeper",
     name: "Go deeper",
-    does: "Have the agent break a box into its narrower ideas or sub-topics.",
+    does: 'Have the agent break a box into its narrower ideas or sub-topics, offered on the map to keep or drop. On an offered idea, it explores that idea further. Asked for as going deeper, breaking down or exploring; "expand" is box.open.',
     target: "boxes",
     says: ["go deeper on {box}", "deeper on {box}", "deeper {box}", "go deeper", "deeper"],
+    adds: true,
     changes: "doc",
   },
   {
@@ -298,6 +333,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     does: "Have the agent check the facts and claims in a box against sources.",
     target: "boxes",
     says: ["fact-check {box}", "fact check {box}", "check {box}", "fact-check", "fact check"],
+    adds: true,
     changes: "doc",
   },
   {
@@ -306,14 +342,16 @@ export const ACTIONS: readonly ActionSpec[] = [
     does: "Have the agent list the tasks or steps to get a box done.",
     target: "boxes",
     says: ["plan {box}", "make a plan for {box}", "break down {box}", "plan it", "plan"],
+    adds: true,
     changes: "doc",
   },
   {
     id: "box.execute",
     name: "Execute",
-    does: "Have the agent carry out a task.",
+    does: 'Have the agent carry out a task, in a chat of its own: it does not wait, so another can be asked for at once. What the person adds about how, such as "only as a draft" or "don\'t send it", goes in text, in their words.',
     target: "boxes",
     says: ["execute {box}", "run {box}", "do {box}", "build {box}", "execute", "run it", "do it"],
+    adds: true,
     changes: "doc",
   },
   {
@@ -395,14 +433,36 @@ export const ACTIONS: readonly ActionSpec[] = [
     changes: "doc",
   },
   {
+    id: "box.keep",
+    name: "Keep",
+    does: "Keep an idea the agent offered on the map, so it becomes a box of the doc. Several can be kept at once.",
+    target: "boxes",
+    says: ["keep {box}", "use {box}", "add {box}"],
+    changes: "doc",
+  },
+  {
     id: "box.delete",
     name: "Delete",
-    does: "Remove a box and everything under it.",
+    does: "Remove a box and everything under it, or drop an idea the agent offered. Undo brings it back.",
     target: "boxes",
-    says: ["delete {box}", "remove {box}"],
-    // Told in words, it only picks the box and says to press Delete: nothing goes on a typed line.
-    changes: "view",
-    asks: true,
+    says: ["delete {box}", "remove {box}", "drop {box}"],
+    changes: "doc",
+  },
+  {
+    id: "map.undo",
+    name: "Undo",
+    does: "Take back the last change to the map or doc.",
+    target: "app",
+    says: ["undo", "undo that", "bring it back", "take that back"],
+    changes: "doc",
+  },
+  {
+    id: "map.redo",
+    name: "Redo",
+    does: "Do again what was just undone.",
+    target: "app",
+    says: ["redo", "redo that"],
+    changes: "doc",
   },
 ];
 

@@ -1,0 +1,56 @@
+import path from "node:path";
+import { fetchTo, has } from "./fetch-to.ts";
+import { loadHearer, type Hearer } from "./hear.ts";
+import type { HearingPart } from "./parts.ts";
+import { HEAR_FILES, HEAR_FROM } from "./voice-files.ts";
+
+/**
+ * Moonshine base (63 MB, MIT), on the ONNX runtime the app already has. It
+ * hears a whole stretch at once, so `soFar` is told once, at the end.
+ */
+export function moonshine(onnx: string): HearingPart {
+  let loaded: Promise<Hearer> | null = null;
+  const at = (dir: string) => path.join(dir, "moonshine-base");
+  return {
+    name: "moonshine-base",
+    ready: async (dir, fetching, stop) => {
+      const missing: string[] = [];
+      for (const f of HEAR_FILES) if (!(await has(path.join(at(dir), f)))) missing.push(f);
+      if (missing.length) fetching();
+      for (const f of missing) await fetchTo(HEAR_FROM + f, path.join(at(dir), f), undefined, stop);
+    },
+    hear: async (dir, pcm, soFar) => {
+      loaded ??= loadHearer(at(dir), onnx);
+      // Moonshine hears speech, not the quiet around it: given silence at either end it says nothing.
+      const words = await (await loaded)(spoken(pcm));
+      soFar?.(words);
+      return words;
+    },
+  };
+}
+
+/**
+ * The stretch of sound with speech in it, a little quiet kept at each end: from
+ * the first to the last 20 ms that is well above the quietest the recording gets.
+ */
+export function spoken(pcm: Float32Array, rate = 16_000): Float32Array {
+  const frame = Math.floor(rate / 50);
+  const levels: number[] = [];
+  for (let at = 0; at + frame <= pcm.length; at += frame) {
+    let sum = 0;
+    for (let i = at; i < at + frame; i++) sum += (pcm[i] ?? 0) ** 2;
+    levels.push(Math.sqrt(sum / frame));
+  }
+  if (!levels.length) return pcm;
+  const peak = Math.max(...levels);
+  // Well under the loudest: a sentence's quiet last word is still part of it.
+  const loud = Math.max(0.003, peak * 0.03);
+  const first = levels.findIndex((l) => l > loud);
+  const last = levels.findLastIndex((l) => l > loud);
+  if (first < 0) return new Float32Array(0);
+  const pad = Math.floor(rate * 0.35);
+  return pcm.subarray(
+    Math.max(0, first * frame - pad),
+    Math.min(pcm.length, (last + 1) * frame + pad),
+  );
+}
