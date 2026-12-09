@@ -46,8 +46,11 @@ export class Heard {
     return now - this.last < ms;
   }
 
-  /** How long the judged sound has gone without a voice: sound that is loud and nobody's. */
-  voiceless(): number {
-    return this.to - this.last;
+  /**
+   * How long the sound judged since `since` has gone without a voice: sound that is loud and
+   * nobody's. Nothing judged since then is no time at all, not a long silence.
+   */
+  voiceless(since = 0): number {
+    return this.to - Math.max(this.last, since);
   }
 }

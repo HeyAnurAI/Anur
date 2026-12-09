@@ -9,6 +9,7 @@ import {
   sentencesIn,
   spokenText,
   unfinished,
+  closing,
   madeUp,
   workingWord,
 } from "./voice-session.ts";
@@ -77,6 +78,12 @@ describe("voice mode's words", () => {
 
   it("knows a line that stops mid-thought from one that is done", () => {
     expect(unfinished("Tell me more about")).toBe(true);
+    expect(unfinished("Zoom in")).toBe(false);
+    expect(unfinished("Carry on.")).toBe(false);
+    expect(unfinished("Expand this")).toBe(false);
+    expect(unfinished("Undo that.")).toBe(false);
+    expect(unfinished("I was thinking about the launch and that")).toBe(true);
+    expect(unfinished("Put the note in")).toBe(true);
     expect(unfinished("to")).toBe(true);
     expect(unfinished("Tell me more about the beta launch.")).toBe(false);
     expect(unfinished("Yes")).toBe(false);
@@ -97,6 +104,10 @@ describe("words made up from noise", () => {
     expect(madeUp("Thanks for watching!")).toBe(true);
     expect(madeUp("Okay, delete pricing.")).toBe(false);
     expect(madeUp("Yes.")).toBe(false);
+    expect(closing("Done.")).toBe(true);
+    expect(closing(" OK")).toBe(true);
+    expect(closing("Done, but the call is still blocked.")).toBe(false);
+    expect(closing("That box isn't on the map.")).toBe(false);
     expect(interrupts("Thank you.", "Launch day has four tasks.")).toBe(false);
     expect(interrupts("Thank you, now zoom out.", "Launch day has four tasks.")).toBe(true);
   });

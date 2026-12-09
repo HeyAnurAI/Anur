@@ -130,6 +130,12 @@ export class Voice {
     return this.live(pcm).catch(() => null);
   }
 
+  /** Voice mode was started: the models that hear are loaded now, not at the first words. */
+  async warm(): Promise<void> {
+    if (this.now.hear === "ready") await this.hearing.warm?.(this.dir).catch(() => undefined);
+    if (this.now.turn === "ready") await this.turn.warm?.(this.dir).catch(() => undefined);
+  }
+
   /** What was said, from sound at 16 kHz; empty when nothing was, or hearing isn't ready. */
   async hear(pcm: Float32Array, turn = false, soFar?: (words: string) => void): Promise<string> {
     if (this.now.hear !== "ready") return "";

@@ -2298,6 +2298,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "voice:warm": ({ agent }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (folder && runsThreads(agent)) threadsFor(folder)?.warm(agent);
+    void voice?.warm();
     return Promise.resolve({});
   },
   "voice:set": async ({ on }) => {

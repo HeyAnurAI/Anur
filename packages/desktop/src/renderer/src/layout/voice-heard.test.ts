@@ -28,4 +28,12 @@ describe("what the voice detector has said", () => {
     h.add(frames(1128, 30), Array<number>(30).fill(0.02), 2100);
     expect(h.voiceless()).toBeGreaterThan(900);
   });
+
+  it("doesn't take answers from before a turn as silence in it", () => {
+    const h = new Heard();
+    // Quiet was judged up to 1000; then the answers stopped coming, and a turn began at 1500.
+    h.add(frames(0, 32), Array<number>(32).fill(0.02), 1000);
+    expect(h.voiceless(1500)).toBeLessThan(0);
+    expect(h.voiceless()).toBeGreaterThan(900);
+  });
 });

@@ -19,6 +19,8 @@ export type HearingPart = {
    * they come, for a part that hears as the person speaks.
    */
   hear: (dir: string, pcm: Float32Array, soFar?: (words: string) => void) => Promise<string>;
+  /** Load it now, so the first thing said isn't kept waiting on that. */
+  warm?: (dir: string) => Promise<void>;
 };
 
 /** Speaking: words in, sound out. */
