@@ -118,6 +118,7 @@ import { provideSeen, type Seen } from "../layout/action-match.ts";
 import { provideCamera } from "../layout/map-camera.ts";
 import { flight, focusView, zoomedView, ZOOM_STEP } from "../layout/map-focus.ts";
 import { VoiceBar } from "./VoiceBar.tsx";
+import { voiceAnswering } from "../layout/voice-session.ts";
 import {
   provideActions,
   provideOneStep,
@@ -4447,7 +4448,8 @@ export function MapView({
     // What an action came to, said in the map's own note; boxes asked about are marked till the next press.
     const said = (e: Event) => {
       const d = (e as CustomEvent<{ says: string; ask?: string[] }>).detail;
-      setNote(d.says);
+      // While voice mode answers, its bar says this: the note would say it twice.
+      if (!voiceAnswering()) setNote(d.says);
       setAsked(new Set(d.ask ?? []));
     };
     window.addEventListener("anur:action-said", said);

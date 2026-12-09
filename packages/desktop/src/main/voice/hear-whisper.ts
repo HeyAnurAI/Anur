@@ -198,6 +198,13 @@ export function whisperSmall(onnx: string): HearingPart {
       if (missing.length) fetching();
       for (const f of missing) await fetchTo(TURN_FROM + f, path.join(at(dir), f), undefined, stop);
     },
+    warm: async (dir) => {
+      loaded ??= load(at(dir), onnx);
+      // A second of nothing, heard once: the first run is the slow one.
+      await (
+        await loaded
+      )(new Float32Array(RATE));
+    },
     hear: async (dir, pcm, soFar) => {
       // Given only quiet, Whisper makes words up ("Thank you."): nothing said is nothing heard.
       if (spoken(pcm).length < RATE / 5) return "";
