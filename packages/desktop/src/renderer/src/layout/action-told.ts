@@ -5,7 +5,7 @@
  */
 import { boxSpan, seenNow, type Read } from "./action-match.ts";
 import { readIntent, type IntentReader } from "./intent.ts";
-import { runActions } from "./actions.ts";
+import { runActions, type ActionCall } from "./actions.ts";
 
 const say = (says: string, ask?: readonly string[]) => {
   window.dispatchEvent(
@@ -32,9 +32,17 @@ const act = (read: NonNullable<Read>): Told => {
  * A line told to the map, and what it came to. Nothing shows while it is worked out: to
  * the person it is the agent they are talking to, as ever, and only what was done is said.
  */
-export async function toldWhat(line: string, readers?: readonly IntentReader[]): Promise<Told> {
+export async function toldWhat(
+  line: string,
+  readers?: readonly IntentReader[],
+  /** Which actions may run here; a line with any other is left untaken, for whoever is next. */
+  allowed?: (call: ActionCall) => boolean,
+): Promise<Told> {
   const { read } = await readIntent(line, seenNow(), readers);
-  return read ? act(read) : { taken: false, says: "", boxes: [] };
+  const no: Told = { taken: false, says: "", boxes: [] };
+  if (!read) return no;
+  if (allowed && (read.kind !== "run" || !read.calls.every(allowed))) return no;
+  return act(read);
 }
 
 /** True when the line was taken as an action. */

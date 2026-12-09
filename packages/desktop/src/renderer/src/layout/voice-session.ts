@@ -10,8 +10,11 @@
  */
 import type { EventPayload } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
+import { seenNow } from "./action-match.ts";
 import { toldWhat } from "./action-told.ts";
+import { actionById, type ActionCall } from "./actions.ts";
 import { exactReader, learnedReader } from "./intent.ts";
+import { camera } from "./map-camera.ts";
 
 export type VoicePhase = "listening" | "working" | "speaking";
 
@@ -34,22 +37,37 @@ export type VoiceState = {
 export type VoiceHost = {
   /** Ask the agent, in the session's chat (`thread`) or a new one: gives the box it is about. */
   ask: (line: string, thread: string | null) => { box: string } | null;
-  /** Keep a line that ran an action, and what it came to, in the session's chat. */
-  note: (thread: string, said: string, did: string) => void;
+  /** Keep a line that ran at once, and what it came to, in the session's chat: made if there is none yet. Gives the chat. */
+  note: (thread: string | null, said: string, did: string) => Promise<string | null>;
   /** Mark these boxes as being worked on; none clears it. */
   working: (boxes: readonly string[]) => void;
 };
 
 /** The readers a spoken line is put to before the chat: the two that answer at once. */
 const QUICK = [exactReader, learnedReader];
+/**
+ * What runs at once, without the agent: only what is about the app or the whole map and
+ * needs nothing understood (zoom, the whole map, dark mode). Anything about a box goes to
+ * the session's chat, whose agent has the conversation: "it" is then always the right box,
+ * and a misheard name is put right by something that knows the map (Harshit, 2026-12-09).
+ */
+const appWide = (call: ActionCall) => actionById(call.id)?.target === "app";
 /** How long without sound ends a turn: long enough for a breath, short enough to feel heard. */
 const PAUSE_MS = 800;
 /** How often the words so far are heard again, for the caption. */
 const CAPTION_MS = 450;
+/** The most sentences of a reply that are said aloud. */
+const SAID_MOST = 2;
+/** How often, while a reply is said, the microphone is listened to for the person talking over it. */
+const OVER_MS = 500;
+/** How long the words heard must stay the same to end a turn, where the sound itself never drops. */
+const STILL_MS = 1300;
+/** How much longer a line that stops mid-thought is waited on. */
+const MID_MS = 1800;
 const TICK_MS = 40;
 /** Small sounds that are not a turn of their own, and never an interruption. */
 const BACKCHANNEL = new Set(
-  "hey hi hello ok okay yeah yes yep yup mm mhm hmm hm uh um ah oh right sure cool nice great thanks got it i see".split(
+  "hey hi hello ok okay yeah yes yep yup mm mhm hmm hm uh um ah oh right sure cool nice great thanks".split(
     " ",
   ),
 );
@@ -60,6 +78,21 @@ const words = (s: string) =>
     .split(/\s+/)
     .filter(Boolean);
 const real = (s: string) => words(s).filter((w) => !BACKCHANNEL.has(w));
+/** Sounds that are not words at all: alone, they are not a turn. "Yes" and "okay" are: they answer a question. */
+const FILLER = new Set("um uh hmm hm mm mhm ah oh er erm".split(" "));
+const said = (s: string) => words(s).filter((w) => !FILLER.has(w));
+/** Words a sentence doesn't end on: heard last, the person is still going, however long the pause. */
+const UNFINISHED = new Set(
+  "about to the a an and or but of for with on in at from by into that which is are was my our your their this these so because if then than as like".split(
+    " ",
+  ),
+);
+/** A line that stops mid-thought: "tell me more about". */
+export const unfinished = (line: string) => UNFINISHED.has(words(line).at(-1) ?? "");
+/** One word that is no turn by itself: a scrap of something said over a reply, as "to". */
+const scrap = (line: string) => words(line).length === 1 && unfinished(line);
+/** Words that stop a reply by themselves. */
+const STOPPERS = new Set("stop wait pause enough cancel quiet no".split(" "));
 
 /**
  * What an action came to, as it is said: "Run sheet: done · Run sheet: high priority"
@@ -87,6 +120,65 @@ export function aloud(says: string): string {
     .join(" ");
 }
 
+const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+function distance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(
+        (row[j] ?? 0) + 1,
+        (next[j - 1] ?? 0) + 1,
+        (row[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    row = next;
+  }
+  return row[b.length] ?? 0;
+}
+
+/**
+ * What was heard, with a box's name put right where the words sound like one and
+ * aren't it: "weightless d-mail" on a map with Waitlist email. Only a name of
+ * some length, starting with the same letter and mostly the same letters, so
+ * ordinary words are left as they were heard.
+ */
+export function namesFixed(heard: string, names: readonly string[]): string {
+  const spoken = heard.split(/\s+/).filter(Boolean);
+  let best: { from: number; to: number; name: string; like: number } | null = null;
+  for (const name of names) {
+    const want = letters(name);
+    const count = name.split(/\s+/).length;
+    // Too short to guess at, or already said right.
+    if (want.length < 8 || letters(heard).includes(want)) continue;
+    for (const n of [count, count + 1, count - 1, count + 2])
+      for (let from = 0; n > 0 && from + n <= spoken.length; from++) {
+        const got = letters(spoken.slice(from, from + n).join(""));
+        if (got[0] !== want[0]) continue;
+        const byLetters = 1 - distance(got, want) / Math.max(got.length, want.length);
+        // How it sounds, roughly: its consonants in order. "Weightless to humail" and
+        // "waitlist email" share nearly all of theirs.
+        const a = sounds(got);
+        const b = sounds(want);
+        const bySound = b.length >= 5 ? 1 - distance(a, b) / Math.max(a.length, b.length) : 0;
+        const like = Math.max(byLetters, bySound >= 0.72 && byLetters >= 0.4 ? bySound : 0);
+        if (like >= 0.58 && like > (best?.like ?? 0)) best = { from, to: from + n, name, like };
+      }
+  }
+  if (!best) return heard;
+  const end = /[.,!?]+$/.exec(spoken[best.to - 1] ?? "")?.[0] ?? "";
+  return [...spoken.slice(0, best.from), best.name + end, ...spoken.slice(best.to)].join(" ");
+}
+
+/** A word's consonants in order, like sounds made one: what is left of a name when it is misheard. */
+const sounds = (s: string) =>
+  s
+    .replace(/[aeiouyh]/g, "")
+    .replace(/gh?/g, "")
+    .replace(/[dt]+/g, "t")
+    .replace(/[sz]+/g, "s")
+    .replace(/[ckq]+/g, "k")
+    .replace(/(.)\1+/g, "$1");
+
 /** A reply as it should sound, not look: Markdown's marks, code and emoji out. */
 export function spokenText(text: string): string {
   return text
@@ -111,12 +203,24 @@ export function sentencesIn(text: string): { whole: string[]; rest: string } {
   return { whole: whole.filter(Boolean), rest };
 }
 
-/** Is what was heard over a reply the person's own words, or the reply leaking back in? */
+/**
+ * Is what was heard over a reply the person's own words, or the reply leaking back in? What
+ * leaks past the echo canceller is a rough hearing of the reply, so a word near one of the
+ * reply's counts as the reply's.
+ */
+function ownWords(heard: string, reply: string): string[] {
+  const said = words(reply);
+  const near = (w: string) =>
+    said.some((r) => r === w || (w.length >= 5 && r.length >= 5 && distance(w, r) <= 2));
+  const own = real(heard).filter((w) => !near(w));
+  return own;
+}
+
 export function interrupts(heard: string, reply: string): boolean {
-  const said = new Set(words(reply));
-  const own = real(heard).filter((w) => !said.has(w));
-  // A real interruption brings words of its own: at least two, not the reply's and not "okay".
-  return own.length >= 2;
+  const own = ownWords(heard, reply);
+  // A real interruption brings words of its own: at least two, not the reply's and not "okay";
+  // or one that says so by itself, as "stop" and "wait" do.
+  return own.length >= 2 || own.some((w) => STOPPERS.has(w));
 }
 
 export class VoiceSession {
@@ -149,6 +253,12 @@ export class VoiceSession {
   private captioning = false;
   private lastCaption = 0;
   private lastHeard = "";
+  /** The turn heard ahead, from the moment the sound dropped (`at`, the last loud moment it follows). */
+  private early: { at: number; heard: Promise<string> } | null = null;
+  /** Since when the words heard have been the same, the loudest the turn has been, and when it began. */
+  private sameSince = 0;
+  private peak = 0;
+  private spokeAt = 0;
   private turn = 0;
 
   // The reply being said.
@@ -157,14 +267,18 @@ export class VoiceSession {
   private replyText = "";
   private replyRest = "";
   private replyDone = true;
+  private saidCount = 0;
   private queue: string[] = [];
   private playing: AudioBufferSourceNode | null = null;
   /** The working word being said, apart from any reply. */
   private aside: AudioBufferSourceNode | null = null;
   private speakingTurn = 0;
-  private echo = { sum: 0, n: 0, until: 0, gate: 0.05 };
-  private overFor = 0;
   private checking = false;
+  private lastOverCheck = 0;
+  /** When the microphone last had sound in it while a reply was said. */
+  private overAt = 0;
+  /** When the person's own words were last heard under a reply. */
+  private ownAt = 0;
   private workingTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly host: VoiceHost) {}
@@ -184,7 +298,13 @@ export class VoiceSession {
   async start(): Promise<void> {
     if (this.state.on) return;
     this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      // The microphone doesn't turn itself up in the quiet: that made a silence sound like speech.
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: false,
+      },
     });
     this.ctx = new AudioContext();
     this.decodeCtx = new AudioContext({ sampleRate: 16_000 });
@@ -197,8 +317,10 @@ export class VoiceSession {
     });
     // An action the agent ran on the map: the bar names the box it acted on.
     const ran = (e: Event) => {
-      const names = (e as CustomEvent<{ names: string[] }>).detail.names;
-      if (this.state.phase === "working" && names[0]) this.set({ box: names.join(", ") });
+      const { names, ids } = (e as CustomEvent<{ names: string[]; ids: string[] }>).detail;
+      if (this.state.phase !== "working" || !names[0]) return;
+      this.set({ box: names.join(", ") });
+      this.host.working(ids);
     };
     window.addEventListener("anur:action-ran", ran);
     this.offEvents = () => {
@@ -208,6 +330,9 @@ export class VoiceSession {
     this.tick = setInterval(() => {
       this.onTick();
     }, TICK_MS);
+    // A session is a chat of its own: what "it" meant last time is rarely what is meant now.
+    this.thread = null;
+    this.awaitingThread = null;
     this.set({ on: true, phase: "listening", you: "", now: "", settled: 0, box: null });
     window.dispatchEvent(new CustomEvent("anur:voice-on"));
   }
@@ -252,10 +377,12 @@ export class VoiceSession {
     this.spoke = false;
     this.loudFor = 0;
     this.lastHeard = "";
+    this.peak = 0;
+    this.sameSince = performance.now();
   }
 
   /** What the recording holds so far, as words. */
-  private async hear(): Promise<string> {
+  private async hear(turn = false): Promise<string> {
     const recorder = this.recorder;
     if (!recorder || !this.decodeCtx || !this.chunks.length) return "";
     try {
@@ -270,7 +397,14 @@ export class VoiceSession {
       let bin = "";
       for (let i = 0; i < bytes.length; i += 0x8000)
         bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      return (await anur.call("voice:hear", { pcm: btoa(bin) })).text.trim();
+      const heard = (
+        await anur.call("voice:hear", { pcm: btoa(bin), ...(turn ? { turn: true } : {}) })
+      ).text.trim();
+      // A box's name misheard is put right from the map.
+      return namesFixed(
+        heard,
+        seenNow().boxes.map((x) => x.name),
+      );
     } catch {
       // A recording too short to decode yet.
       return "";
@@ -296,20 +430,55 @@ export class VoiceSession {
   }
 
   private listenTick(level: number, now: number): void {
-    // The room's own hum, learned while nobody speaks; speech is well above it.
-    if (!this.spoke && level < this.floor * 2) this.floor = this.floor * 0.97 + level * 0.03;
-    const loud = level > Math.max(0.015, this.floor * 3);
+    // The room's own hum: followed down at once and up slowly, so a fan, or a microphone
+    // that turns itself up in the quiet, doesn't pass for a voice that never stops.
+    if (level < this.floor) this.floor = this.floor * 0.5 + level * 0.5;
+    else if (level < this.floor * 4) this.floor += (level - this.floor) * 0.004;
+    this.peak = Math.max(this.peak, level);
+    const loud = level > Math.max(0.01, this.floor * 2.2);
     if (loud) {
       this.loudFor += TICK_MS;
       this.lastLoud = now;
-      if (this.loudFor >= 120) this.spoke = true;
+      if (this.loudFor >= 120 && !this.spoke) {
+        this.spoke = true;
+        this.spokeAt = now;
+      }
     } else if (!this.spoke) this.loudFor = 0;
     if (!this.spoke) {
+      // Sound that never rose clear of the hum may still be words: listened to, now and then.
+      if (!this.captioning && now - this.lastCaption > 2000 && this.peak > this.floor * 1.5) {
+        this.captioning = true;
+        this.lastCaption = now;
+        const turn = this.turn;
+        void this.hear().then((text) => {
+          this.captioning = false;
+          if (turn !== this.turn || this.state.phase !== "listening" || this.spoke) return;
+          if (said(text).length) {
+            this.spoke = true;
+            this.spokeAt = performance.now();
+            this.lastLoud = performance.now();
+          }
+        });
+      }
       // Long quiet: start the recording over, so a turn doesn't begin with a minute of nothing.
-      if (now - this.recordingSince > 12_000) this.record();
+      if (now - this.recordingSince > 12_000 && !this.captioning) this.record();
       return;
     }
-    if (now - this.lastLoud > PAUSE_MS) {
+    // The sound has dropped: the turn's hearing starts now, so that if this is the pause it is
+    // mostly done by the time the pause is long enough to act on. If they go on, it is dropped.
+    if (now - this.lastLoud > 250 && this.early?.at !== this.lastLoud)
+      this.early = { at: this.lastLoud, heard: this.hear(true) };
+    // The turn ends at a pause in the sound; or when the words have stopped changing, which holds
+    // in a noisy room where the sound never drops; or after half a minute, whatever is heard.
+    const still = this.lastHeard !== "" && now - this.sameSince > STILL_MS;
+    // Mid-thought ("tell me more about…"), a pause is a breath: it is given longer to go on.
+    const wait = unfinished(this.lastHeard) ? PAUSE_MS + MID_MS : PAUSE_MS;
+    if (
+      now - this.lastLoud > wait ||
+      (still && now - this.lastLoud > wait) ||
+      (still && now - this.sameSince > STILL_MS + MID_MS) ||
+      now - this.spokeAt > 30_000
+    ) {
       void this.endTurn();
       return;
     }
@@ -330,6 +499,8 @@ export class VoiceSession {
             after[same]?.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
         )
           same += 1;
+        if (words(text).join(" ") !== words(this.lastHeard).join(" "))
+          this.sameSince = performance.now();
         this.lastHeard = text;
         this.set({ now: text, settled: after.slice(0, same).join(" ").length, you: "" });
       });
@@ -340,15 +511,19 @@ export class VoiceSession {
   private async endTurn(): Promise<void> {
     const turn = ++this.turn;
     this.set({ phase: "working" });
-    const line = await this.hear();
+    const early = this.early;
+    this.early = null;
+    const line = early && early.at === this.lastLoud ? await early.heard : await this.hear(true);
     this.record();
     if (turn !== this.turn) return;
-    // A cough, or "okay" to no one, is not a message.
-    if (!real(line).length) {
+    // A cough or an "um" is not a message. "Yes" is: it may be the answer to what was just asked.
+    if (!said(line).length || scrap(line)) {
       this.set({ phase: "listening", now: "", settled: 0 });
       return;
     }
     this.set({ you: line, now: "", settled: 0, box: null });
+    // Something new was asked for: the camera follows again, though the map was moved by hand.
+    camera().resume();
     // Heard, and something is being done: said once if the answer isn't there in a moment.
     this.workingTimer = setTimeout(() => {
       if (turn === this.turn && this.state.phase === "working") {
@@ -358,13 +533,16 @@ export class VoiceSession {
     }, 2000);
     // Words Anur knows run at once. Anything else goes straight to the session's chat, whose agent
     // answers or runs the action itself (anur_run_action): one hop, not a reading and then an asking.
-    const did = await toldWhat(line, QUICK);
+    const did = await toldWhat(line, QUICK, appWide);
     if (turn !== this.turn) return;
     if (did.taken) {
       this.host.working(did.boxes);
       const said = aloud(did.says);
-      // Kept in the session's chat too, once there is one, so the whole conversation is there to read.
-      if (this.thread) this.host.note(this.thread, line, said);
+      // Kept in the session's chat, which is made now if this is its first line: the whole
+      // conversation is there to read, and the agent has it when it is next asked.
+      void this.host.note(this.thread, line, said).then((chat) => {
+        if (chat && !this.thread && this.state.on) this.thread = chat;
+      });
       this.reply(said, true);
       return;
     }
@@ -375,6 +553,7 @@ export class VoiceSession {
     }
     this.awaitingThread = line;
     this.replyText = this.replyRest = "";
+    this.saidCount = 0;
     this.replyDone = false;
     this.set({ box: asked.box, now: "Checking" });
   }
@@ -418,9 +597,15 @@ export class VoiceSession {
   private sayMore(text: string, last: boolean): void {
     const clean = spokenText(text);
     if (clean) {
-      this.replyText += `${this.replyText ? " " : ""}${clean}`;
+      if (this.saidCount < SAID_MOST) this.replyText += `${this.replyText ? " " : ""}${clean}`;
       const cut = sentencesIn(`${clean} `);
-      this.queue.push(...cut.whole, ...(cut.rest.trim() ? [cut.rest.trim()] : []));
+      // A reply is heard, not read: its first sentences are said, and the rest is in the chat.
+      const more = [...cut.whole, ...(cut.rest.trim() ? [cut.rest.trim()] : [])].slice(
+        0,
+        Math.max(0, SAID_MOST - this.saidCount),
+      );
+      this.saidCount += more.length;
+      this.queue.push(...more);
     }
     // Nothing to say and nothing coming: the floor goes straight back.
     if (!clean && last && !this.replyText) {
@@ -433,6 +618,7 @@ export class VoiceSession {
   /** A whole reply at once: what an action came to. */
   private reply(text: string, done: boolean): void {
     this.replyText = "";
+    this.saidCount = 0;
     this.replyRest = "";
     this.replyDone = done;
     this.sayMore(text, done);
@@ -451,8 +637,6 @@ export class VoiceSession {
     this.set({ phase: "speaking", now: this.replyText, settled: 0 });
     // What the microphone hears from here is either the reply leaking back, or the person talking over it.
     this.record();
-    this.echo = { sum: 0, n: 0, until: 0, gate: 0.05 };
-    this.overFor = 0;
     void this.drain(turn);
   }
 
@@ -513,38 +697,27 @@ export class VoiceSession {
         resolve();
       };
       if (!ofReply) this.aside = node;
-      if (ofReply) {
-        this.playing = node;
-        // Its own leak past the echo canceller is measured as it starts; talking over it must be louder.
-        if (this.echo.until === 0) this.echo.until = performance.now() + 400;
-      }
+      if (ofReply) this.playing = node;
       node.start();
     });
   }
 
   private speakTick(level: number, now: number): void {
-    if (this.state.muted || !this.playing) return;
-    if (now < this.echo.until) {
-      this.echo.sum += level;
-      this.echo.n += 1;
-      return;
-    }
-    if (this.echo.n) {
-      // Twice the leak, within what a voice at arm's length can reach.
-      const leak = this.echo.sum / this.echo.n;
-      this.echo.gate = Math.min(0.35, Math.max(0.03, leak * 2));
-      this.echo.n = 0;
-    }
-    if (level > this.echo.gate) this.overFor += TICK_MS;
-    else this.overFor = Math.max(0, this.overFor - TICK_MS / 2);
-    if (this.overFor < 600 || this.checking) return;
-    // Loud enough to be the person. Their own words, and more than "okay", make it an interruption.
+    if (this.state.muted || !this.playing || this.checking) return;
+    // Loudness can't tell the person from the reply coming back through the speakers (it was tried:
+    // with real speakers nothing short of shouting got through). So when the microphone has sound in
+    // it, what it holds is heard, by the surer model, and it is their words that interrupt: two of
+    // their own, not the reply's and not "okay"; or "stop" or "wait" alone.
+    if (level > Math.max(0.01, this.floor * 2.2)) this.overAt = now;
+    if (now - this.overAt > 700 || now - this.lastOverCheck < OVER_MS) return;
+    this.lastOverCheck = now;
     this.checking = true;
     const turn = this.speakingTurn;
-    void this.hear().then((heard) => {
+    void this.hear(true).then((heard) => {
       this.checking = false;
-      this.overFor = 0;
       if (turn !== this.speakingTurn || this.state.phase !== "speaking") return;
+      // A word of their own, though not enough to stop it: they may be starting as it ends.
+      if (ownWords(heard, this.replyText).length) this.ownAt = performance.now();
       if (!interrupts(heard, this.replyText)) return;
       // They are talking: it stops, and what they have said so far opens their turn.
       this.speakingTurn += 1;
@@ -553,12 +726,13 @@ export class VoiceSession {
       this.replyDone = true;
       this.host.working([]);
       this.spoke = true;
-      this.lastLoud = performance.now();
+      this.spokeAt = this.lastLoud = this.sameSince = performance.now();
+      this.lastHeard = heard;
       this.set({
         phase: "listening",
         you: "",
         now: heard,
-        settled: heard.lastIndexOf(" "),
+        settled: Math.max(0, heard.lastIndexOf(" ")),
         box: null,
       });
     });
@@ -579,7 +753,12 @@ export class VoiceSession {
     this.hush();
     this.queue = [];
     this.host.working([]);
-    this.record();
+    // Talking as the reply ended: what they have said so far is kept, and is the start of their turn.
+    const talking = performance.now() - this.ownAt < 1500;
+    if (talking) {
+      this.spoke = true;
+      this.spokeAt = this.lastLoud = this.sameSince = performance.now();
+    } else this.record();
     const said = this.replyText;
     this.set({ phase: "listening", settled: said.length, now: said });
     // The reply stays to be read a moment, then the bar is theirs.

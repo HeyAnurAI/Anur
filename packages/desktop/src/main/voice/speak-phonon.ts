@@ -11,7 +11,8 @@ import { PTTS_BUILDS, PTTS_FROM, PTTS_VERSION, SPEAK_VOICE } from "./voice-files
  * for a sentence at a time, which is what makes a reply start at once.
  */
 export function phonon(): SpeakingPart {
-  const ptts = (dir: string) => path.join(dir, `ptts-${PTTS_VERSION}`, "ptts");
+  const build = PTTS_BUILDS[`${process.platform}-${process.arch}`];
+  const ptts = (dir: string) => path.join(dir, `ptts-${PTTS_VERSION}`, build?.program ?? "ptts");
   const say = (dir: string, text: string): Promise<Buffer> => {
     const out = path.join(
       dir,
@@ -22,7 +23,12 @@ export function phonon(): SpeakingPart {
         ptts(dir),
         ["--lang", "en", "--quant", "q8", "--voice", SPEAK_VOICE, text, "-o", out],
         // Phonon keeps its model where this says, inside the app's own folder.
-        { env: { ...process.env, HF_HOME: path.join(dir, "phonon") }, timeout: 60_000 },
+        {
+          env: { ...process.env, HF_HOME: path.join(dir, "phonon") },
+          timeout: 60_000,
+          // On Windows, no console window flashes up each time it speaks.
+          windowsHide: true,
+        },
         (err) => {
           if (err) {
             reject(new Error(err.message));
@@ -38,22 +44,31 @@ export function phonon(): SpeakingPart {
   return {
     name: "phonon-31m-en",
     ready: async (dir, fetching) => {
+      if (!build) throw new Error(`No Phonon runner for ${process.platform} on ${process.arch}.`);
       if (!(await has(ptts(dir)))) {
-        const build = PTTS_BUILDS[process.arch];
-        if (!build) throw new Error(`No Phonon runner for ${process.arch}.`);
         fetching();
-        const tar = path.join(dir, build.file);
-        await fetchTo(PTTS_FROM + build.file, tar, build.sha256);
+        const archive = path.join(dir, build.file);
+        await fetchTo(PTTS_FROM + build.file, archive, build.sha256);
         const into = path.dirname(ptts(dir));
         await mkdir(into, { recursive: true });
+        // The system's own tar opens both: a .tar.gz on a Mac, a .zip on Windows (bsdtar, since Windows 10).
+        const tar =
+          process.platform === "win32"
+            ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe")
+            : "/usr/bin/tar";
         await new Promise<void>((resolve, reject) => {
-          execFile("/usr/bin/tar", ["xzf", tar, "-C", into, "--strip-components", "1"], (err) => {
-            if (err) reject(new Error(err.message));
-            else resolve();
-          });
+          execFile(
+            tar,
+            ["-xf", archive, "-C", into, "--strip-components", "1"],
+            { windowsHide: true },
+            (err) => {
+              if (err) reject(new Error(err.message));
+              else resolve();
+            },
+          );
         });
-        await chmod(ptts(dir), 0o755);
-        await rm(tar, { force: true });
+        if (process.platform !== "win32") await chmod(ptts(dir), 0o755);
+        await rm(archive, { force: true });
       }
       // Its first words fetch its model and voice: said to no one now, so the first real reply doesn't wait.
       if (!(await has(path.join(dir, "phonon")))) fetching();

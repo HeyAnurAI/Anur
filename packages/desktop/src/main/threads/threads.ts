@@ -3299,13 +3299,36 @@ export class Threads {
   }
 
   /** Something said and done outside this chat, kept in it: the person's line, then what it came to. */
-  async note(rel: string, text: string, thread: string, said: string, did: string): Promise<void> {
+  async note(
+    rel: string,
+    text: string,
+    thread: string | null,
+    said: string,
+    did: string,
+  ): Promise<string | null> {
     const at = await this.d.locate(rel, text);
-    if (!at || this.live.get(thread)?.turn) return;
+    const title = at?.ids[0];
+    if (!at || !title) return thread;
+    let chat = thread;
+    if (!chat) {
+      // A voice session's chat is on the doc itself, not on a section: it is about the whole map.
+      chat = newThreadId();
+      await this.append(at.doc, chat, {
+        kind: "thread",
+        thread: chat,
+        doc: at.doc,
+        section: title,
+        title: said.split("\n")[0]?.trim().slice(0, 140) || "Voice",
+        start: "new",
+        branchedFrom: null,
+      });
+    }
+    if (this.live.get(chat)?.turn) return chat;
     const turn = newTurnId();
-    await this.append(at.doc, thread, { kind: "message", turn, role: "person", text: said });
-    await this.append(at.doc, thread, { kind: "message", turn, role: "agent", text: did });
-    await this.refresh(rel, text, thread);
+    await this.append(at.doc, chat, { kind: "message", turn, role: "person", text: said });
+    await this.append(at.doc, chat, { kind: "message", turn, role: "agent", text: did });
+    await this.refresh(rel, text, chat);
+    return chat;
   }
 
   /** anur_run_action: one of the app's own actions, run in the window as the person's click would. */

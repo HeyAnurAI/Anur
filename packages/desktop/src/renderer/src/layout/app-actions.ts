@@ -62,7 +62,10 @@ export function provideAppActions(own: {
       );
       window.dispatchEvent(
         new CustomEvent("anur:action-ran", {
-          detail: { names: acted.flatMap((id) => seen.boxes.find((b) => b.id === id)?.name ?? []) },
+          detail: {
+            ids: acted,
+            names: acted.flatMap((id) => seen.boxes.find((b) => b.id === id)?.name ?? []),
+          },
         }),
       );
     }

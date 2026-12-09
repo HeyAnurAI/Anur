@@ -1,7 +1,8 @@
 import type { HearingPart, SpeakingPart } from "./parts.ts";
 
 export type VoicePart = "ready" | "getting" | "none";
-export type VoiceStatus = { hear: VoicePart; speak: VoicePart };
+/** `turn` is the surer model a turn is acted on: until it is here, the quick one hears turns too. */
+export type VoiceStatus = { hear: VoicePart; speak: VoicePart; turn: VoicePart };
 
 /**
  * Voice mode in the main process: one part that hears and one that speaks
@@ -10,12 +11,16 @@ export type VoiceStatus = { hear: VoicePart; speak: VoicePart };
  */
 export class Voice {
   private getting: Promise<void> | null = null;
-  private now: VoiceStatus = { hear: "none", speak: "none" };
+  private tries = 0;
+  private now: VoiceStatus = { hear: "none", speak: "none", turn: "none" };
 
   constructor(
     /** Where the parts keep their files: a folder of the app's own. */
     private readonly dir: string,
+    /** The words as they come: quick, for the captions; and the turn until the other is here. */
     private readonly hearing: HearingPart,
+    /** The turn that is acted on: slower and surer. */
+    private readonly turn: HearingPart,
     private readonly speaking: SpeakingPart,
   ) {}
 
@@ -28,8 +33,14 @@ export class Voice {
     this.getting ??= Promise.all([
       this.make("hear", this.hearing),
       this.make("speak", this.speaking),
+      // The larger model comes after: voice mode works on the quick one until it is here.
+      this.make("turn", this.turn),
     ])
-      .then(() => undefined)
+      .then(() => {
+        // A fetch that failed (the network dropped) is tried again in a while, a few times.
+        const missing = Object.values(this.now).includes("none");
+        if (missing && this.tries++ < 5) setTimeout(() => void this.fetchBehind(), 30_000);
+      })
       .finally(() => {
         this.getting = null;
       });
@@ -49,9 +60,10 @@ export class Voice {
   }
 
   /** What was said, from sound at 16 kHz; empty when nothing was, or hearing isn't ready. */
-  async hear(pcm: Float32Array, soFar?: (words: string) => void): Promise<string> {
+  async hear(pcm: Float32Array, turn = false, soFar?: (words: string) => void): Promise<string> {
     if (this.now.hear !== "ready") return "";
-    return this.hearing.hear(this.dir, pcm, soFar);
+    const part = turn && this.now.turn === "ready" ? this.turn : this.hearing;
+    return part.hear(this.dir, pcm, soFar);
   }
 
   /** The text as speech, each piece of sound as it is made; false when speaking isn't ready or failed. */

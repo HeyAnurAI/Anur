@@ -1117,14 +1117,15 @@ export const ipcContract = {
   "thread:note": {
     request: z
       .object({
-        thread: z.string().max(200),
+        /** The chat to keep it in; none makes the session's chat, on the doc itself. */
+        thread: z.string().max(200).nullable(),
         path: z.string().max(4096),
         text: z.string(),
         said: z.string().max(2000),
         did: z.string().max(2000),
       })
       .strict(),
-    response: z.object({}),
+    response: z.object({ thread: z.string().nullable() }),
   },
   /** What running an action the agent asked for came to (`actions:run`), by the request's ID. */
   "actions:done": {
@@ -1139,11 +1140,18 @@ export const ipcContract = {
     response: z.object({
       hear: z.enum(["ready", "getting", "none"]),
       speak: z.enum(["ready", "getting", "none"]),
+      turn: z.enum(["ready", "getting", "none"]),
     }),
   },
   /** What was said: sound at 16 kHz, one channel, 16-bit, base64. Empty when nothing was heard. */
   "voice:hear": {
-    request: z.object({ pcm: z.string().max(4_000_000) }).strict(),
+    request: z
+      .object({
+        pcm: z.string().max(4_000_000),
+        /** The whole of a turn, not a caption on the way: heard by the surer model. */
+        turn: z.boolean().optional(),
+      })
+      .strict(),
     response: z.object({ text: z.string() }),
   },
   /** A line as speech: a WAV in base64, or null when speaking isn't ready. */
@@ -1807,6 +1815,8 @@ export const ipcContract = {
         message: z.string().min(1).max(100_000),
         /** Files and folders attached in the composer (10.4). */
         files: z.array(z.string().max(4096)).max(50).optional(),
+        /** Said aloud in voice mode: answered short and plain, to be heard (shared/voice-ask.ts). */
+        voice: z.boolean().optional(),
       })
       .strict(),
     response: z.discriminatedUnion("kind", [

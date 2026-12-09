@@ -1,6 +1,8 @@
 // Before anything uses Node's worker threads.
+import { VOICE_ASK } from "../shared/voice-ask.ts";
 import { randomBytes } from "node:crypto";
 import { moonshine } from "./voice/hear-moonshine.ts";
+import { whisperSmall } from "./voice/hear-whisper.ts";
 import { phonon } from "./voice/speak-phonon.ts";
 import { Voice } from "./voice/voice.ts";
 import { INTENT_MODEL } from "../shared/intent-models.ts";
@@ -2258,21 +2260,22 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "thread:note": async ({ thread, path: doc, text, said, did }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
-    if (t) await t.note(doc, text, thread, said, did).catch(() => undefined);
-    return {};
+    return { thread: t ? await t.note(doc, text, thread, said, did).catch(() => null) : null };
   },
   "actions:done": ({ id, ok, says }) => {
     actionsAsked.get(id)?.({ ok, says });
     actionsAsked.delete(id);
     return Promise.resolve({});
   },
-  "voice:status": () => Promise.resolve(voice?.status() ?? { hear: "none", speak: "none" }),
-  "voice:hear": async ({ pcm }) => {
+  "voice:status": () =>
+    Promise.resolve(voice?.status() ?? { hear: "none", speak: "none", turn: "none" }),
+  "voice:hear": async ({ pcm, turn }) => {
     if (!voice) return { text: "" };
     const bytes = Buffer.from(pcm, "base64");
     const sound = new Float32Array(Math.floor(bytes.length / 2));
     for (let i = 0; i < sound.length; i++) sound[i] = bytes.readInt16LE(i * 2) / 32768;
-    return { text: await voice.hear(sound).catch(() => "") };
+    const text = await voice.hear(sound, turn === true).catch(() => "");
+    return { text };
   },
   "voice:speak": async ({ text }) => {
     // One piece today; a part that streams gives several, and this call grows an event then.
@@ -2812,13 +2815,19 @@ const handlers: { [C in Channel]: Handler<C> } = {
       await t.actionRun(doc, text, fromAction.thread, fromAction.action, r.thread.id);
     return r;
   },
-  "thread:send": async ({ thread, path: doc, text, message, files }, { webContentsId }) => {
+  "thread:send": async (
+    { thread, path: doc, text, message, files, voice: byVoice },
+    { webContentsId },
+  ) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
     if (!folder || !t || !threadable(folder, doc))
       return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
     if (files?.length) await t.attach(doc, text, thread, files);
-    return t.send(thread, doc, text, message);
+    // Said aloud: the agent is reminded its answer is heard, and the chat shows only the words said.
+    return byVoice
+      ? t.send(thread, doc, text, `${VOICE_ASK}\n\n${message}`, undefined, undefined, message)
+      : t.send(thread, doc, text, message);
   },
   "preview:list": async ({ path: doc, text }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -4015,6 +4024,7 @@ void app.whenReady().then(async () => {
   voice = new Voice(
     path.join(app.getPath("userData"), "voice"),
     moonshine(meaningAt.onnx),
+    whisperSmall(meaningAt.onnx),
     phonon(),
   );
   if (!isCheck || process.env.ANUR_VOICE === "1") setTimeout(() => void voice?.fetchBehind(), 8000);

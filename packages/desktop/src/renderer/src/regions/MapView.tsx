@@ -103,6 +103,8 @@ import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
 import { branches, pickAfter, shiftClicked, tops, touched } from "../layout/map-group.ts";
 import { landingAt, type Landing } from "../layout/map-landing.ts";
 import { provideSeen, type Seen } from "../layout/action-match.ts";
+import { provideCamera } from "../layout/map-camera.ts";
+import { flight, focusView, zoomedView, ZOOM_STEP } from "../layout/map-focus.ts";
 import { VoiceBar } from "./VoiceBar.tsx";
 import {
   provideActions,
@@ -1670,6 +1672,12 @@ export function MapView({
       el.focus({ preventScroll: true });
     });
   };
+  /** The person panned or zoomed by hand: a flight stops, and the camera follows nothing until asked anew. */
+  const followOff = useRef(false);
+  const handMoved = () => {
+    followOff.current = true;
+    flying.current += 1;
+  };
   /** A press or a key on the map, heard once at its root: no feature has to say so itself. */
   const acted = () => {
     ownMoveUntil.current = Math.max(ownMoveUntil.current, Date.now() + 800);
@@ -2177,6 +2185,7 @@ export function MapView({
     if (spaceDown.current) {
       const move = (ev: PointerEvent) => {
         userMoved.current = true;
+        handMoved();
         setView((v) =>
           v ? { ...v, x: start.vx + ev.clientX - start.x, y: start.vy + ev.clientY - start.y } : v,
         );
@@ -2322,6 +2331,7 @@ export function MapView({
       if (!(e.ctrlKey || e.metaKey) && (e.target as HTMLElement).closest(".map-peek")) return;
       e.preventDefault();
       userMoved.current = true;
+      handMoved();
       setView((v) => {
         if (!v) return v;
         if (e.ctrlKey || e.metaKey) {
@@ -2583,6 +2593,7 @@ export function MapView({
       const pan = (ev: PointerEvent) => {
         if (!from || !far(ev)) return;
         userMoved.current = true;
+        handMoved();
         setView((v) =>
           v ? { ...v, x: from.x + ev.clientX - start.x, y: from.y + ev.clientY - start.y } : v,
         );
@@ -4026,6 +4037,46 @@ export function MapView({
       );
       return { ok: true, says: `${namesOf(bs)}: ${says}` };
     });
+  // The camera (layout/map-camera.ts): go to boxes when asked, flying there, and step the zoom.
+  // The person's own pan or zoom stops a flight and keeps the camera theirs until something new is asked for.
+  const flying = useRef(0);
+  const flyTo = (to: View) => {
+    const el = host.current;
+    const from = viewNow.current;
+    if (!el || !from) return;
+    const size = { w: el.clientWidth, h: el.clientHeight };
+    const mine = ++flying.current;
+    // Held there: a refit as chats load would take it away again, and no rule slides it back.
+    userMoved.current = true;
+    ownMoveUntil.current = Date.now() + 1200;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setView(to);
+      return;
+    }
+    const path = flight(from, to, size);
+    const began = performance.now();
+    const step = (t: number) => {
+      if (mine !== flying.current) return;
+      const p = Math.min(1, (t - began) / path.ms);
+      setView(path.at(p));
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  const focusOn = (ids: readonly string[], go = false) => {
+    const el = host.current;
+    const from = viewNow.current;
+    if (!el || !from || (followOff.current && !go)) return;
+    // A box is shown with what sits directly under it.
+    const shown = laid.filter(
+      (b) =>
+        ids.includes(b.id) || (b.parent !== null && ids.includes(b.parent) && b.kind === "section"),
+    );
+    const to = focusView(shown, { w: el.clientWidth, h: el.clientHeight }, from, go);
+    if (to) flyTo(to);
+  };
+  const focusNow = useRef(focusOn);
+  focusNow.current = focusOn;
   const actsNow = useRef<Record<string, (c: ActionCall) => ActionResult | undefined>>({});
   actsNow.current = {
     "map.fit": () => {
@@ -4049,14 +4100,32 @@ export function MapView({
       return undefined;
     },
     "filter.status": ({ value }) => {
-      setFilter({ ...NO_FILTER, status: value ? [value] : [] });
+      setFilter({ ...filter, status: value ? [value] : [] });
       setPanelFace("view");
       return { ok: true, says: `Showing ${value?.replace("_", " ") ?? ""} tasks` };
     },
     "filter.priority": ({ value }) => {
-      setFilter({ ...NO_FILTER, priority: value ? [value] : [] });
+      setFilter({ ...filter, priority: value ? [value] : [] });
       setPanelFace("view");
       return { ok: true, says: `Showing ${value?.replace("-", " ") ?? ""} priority tasks` };
+    },
+    "filter.owner": ({ text }) => {
+      const want = (text ?? "").trim().toLowerCase();
+      const who = people.filter((p) => {
+        const names = [p.name, p.handle ?? ""].map((n) => n.toLowerCase());
+        return names.some((n) => n === want || n.split(/[\s_.-]+/)[0] === want);
+      });
+      const one = who.length === 1 ? who[0] : undefined;
+      if (!one)
+        return {
+          ok: false,
+          why: people.length
+            ? `Whose tasks? The people on this map are ${people.map((p) => p.name).join(", ")}.`
+            : "No one owns a task on this map yet.",
+        };
+      setFilter({ ...filter, owner: [personKey(one)] });
+      setPanelFace("view");
+      return { ok: true, says: `Showing ${one.name}'s tasks` };
     },
     "filter.clear": () => {
       setFilter(NO_FILTER);
@@ -4066,7 +4135,23 @@ export function MapView({
       const b = (call.targets ?? []).flatMap((id) => boxOf(id) ?? [])[0];
       if (!b) return { ok: false, why: "That box isn't on this map." };
       pickFromList(b);
+      // Asked to go there: the camera goes, wherever it was.
+      followOff.current = false;
+      focusOn([b.id], true);
       return { ok: true, says: b.heading };
+    },
+    "map.zoom": ({ value }) => {
+      const el = host.current;
+      const from = viewNow.current;
+      if (!el || !from) return { ok: false, why: "There is no map to zoom." };
+      flyTo(
+        zoomedView(
+          from,
+          { w: el.clientWidth, h: el.clientHeight },
+          value === "out" ? 1 / ZOOM_STEP : ZOOM_STEP,
+        ),
+      );
+      return { ok: true, says: value === "out" ? "Zoomed out" : "Zoomed in" };
     },
     "box.fold": (call) =>
       onBoxes(call, (bs) => {
@@ -4161,6 +4246,14 @@ export function MapView({
     provideOneStep((run) => {
       asOneStep(pageNow.current(), run);
     });
+    provideCamera({
+      focus: (ids, go) => {
+        focusNow.current(ids, go);
+      },
+      resume: () => {
+        followOff.current = false;
+      },
+    });
     // What an action came to, said in the map's own note; boxes asked about are marked till the next press.
     const said = (e: Event) => {
       const d = (e as CustomEvent<{ says: string; ask?: string[] }>).detail;
@@ -4172,6 +4265,7 @@ export function MapView({
       off();
       provideSeen(null);
       provideOneStep(null);
+      provideCamera(null);
       window.removeEventListener("anur:action-said", said);
     };
   }, []);
@@ -5904,15 +5998,16 @@ export function MapView({
         <VoiceBar
           host={{
             ask: (line, thread) => {
-              const s = tree.sections[selected] ?? tree.sections[0];
+              // The session's chat is on the doc itself, not on a section: it is about the whole map.
+              const s = tree.sections[0];
               if (!s) return null;
-              // Later questions go to the session's own chat; the first starts it, on the picked box.
               if (thread && docPath)
                 void anur.call("thread:send", {
                   thread,
                   path: docPath,
                   text: docText(),
                   message: line,
+                  voice: true,
                 });
               else
                 window.dispatchEvent(
@@ -5920,23 +6015,24 @@ export function MapView({
                     detail: { index: s.index, path: s.path, question: line, voice: true },
                   }),
                 );
-              const box = laid.find((b) => b.kind === "section" && b.index === s.index);
-              if (box) setAsked(new Set([box.id]));
-              return { box: s.path.at(-1) ?? "" };
+              // Nothing is gone to yet: which box a question is about is the agent's to say (it goes
+              // there with an action). Guessing from a word in the line went to the Tasks box for
+              // "what tasks are pending", and moved the map twice when the agent then went elsewhere.
+              setAsked(new Set());
+              return { box: "" };
             },
             working: (ids) => {
               setAsked(new Set(ids));
+              if (ids.length) focusOn(ids);
             },
-            note: (thread, said, did) => {
-              if (docPath)
-                void anur.call("thread:note", {
-                  thread,
-                  path: docPath,
-                  text: docText(),
-                  said,
-                  did,
-                });
-            },
+            note: async (thread, said, did) =>
+              docPath
+                ? (
+                    await anur
+                      .call("thread:note", { thread, path: docPath, text: docText(), said, did })
+                      .catch(() => ({ thread }))
+                  ).thread
+                : thread,
           }}
         />
       ) : null}

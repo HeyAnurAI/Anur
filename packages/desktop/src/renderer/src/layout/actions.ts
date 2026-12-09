@@ -137,7 +137,28 @@ export const ACTIONS: readonly ActionSpec[] = [
     name: "Fit",
     does: "Zoom and move so the whole map is in sight.",
     target: "app",
-    says: ["fit", "fit the map", "fit to screen", "zoom to fit", "show the whole map"],
+    says: [
+      "fit",
+      "fit the map",
+      "fit to screen",
+      "zoom to fit",
+      "show the whole map",
+      "the whole map",
+      "show me everything",
+      "zoom all the way out",
+    ],
+    changes: "view",
+  },
+  {
+    id: "map.zoom",
+    name: "Zoom",
+    does: "Zoom the map one step in (closer, bigger) or out (further, more of the map), from where it is. Said again, it steps again.",
+    target: "app",
+    values: [
+      v("in", "closer", "bigger", "in more", "in further", "in again", "in a bit"),
+      v("out", "smaller", "out more", "out further", "out again", "out a bit"),
+    ],
+    says: ["zoom {value}", "{value}", "go {value}", "zoom {value} please"],
     changes: "view",
   },
   {
@@ -155,6 +176,8 @@ export const ACTIONS: readonly ActionSpec[] = [
     target: "app",
     says: [
       "collapse all",
+      // As every model heard "collapse all" from one accent (2026-12-09).
+      "collapse on",
       "fold all",
       "collapse everything",
       "fold everything",
@@ -229,7 +252,7 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     id: "filter.status",
     name: "Show tasks by status",
-    does: "Show only the tasks with this status, as a list and on the map. Asking which tasks are stuck, finished, under way or not started asks for this.",
+    does: "Show only the tasks with this status, as a list and on the map. Asking which tasks are stuck, finished, under way, pending or not started asks for this: run it, then say what it shows.",
     target: "app",
     values: STATUSES.filter((s) => s.value !== "none"),
     says: [
@@ -250,6 +273,15 @@ export const ACTIONS: readonly ActionSpec[] = [
     target: "app",
     values: PRIORITIES.filter((p) => p.value !== "none"),
     says: ["show {value}", "show {value} tasks", "{value} tasks", "only {value}", "filter {value}"],
+    changes: "view",
+  },
+  {
+    id: "filter.owner",
+    name: "Show a person's tasks",
+    does: 'Show only the tasks owned by one person, named in text as they are on the map. Asking what someone is working on, or what is on them, asks for this. It adds to a status or priority already shown, so "high priority tasks on Sam" is filter.priority then this.',
+    target: "app",
+    text: true,
+    says: ["show tasks owned by {text}", "tasks owned by {text}"],
     changes: "view",
   },
   {

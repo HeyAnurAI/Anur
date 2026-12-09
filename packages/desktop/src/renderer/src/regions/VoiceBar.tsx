@@ -19,9 +19,7 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
         working: (boxes) => {
           hostNow.current.working(boxes);
         },
-        note: (thread, said, did) => {
-          hostNow.current.note(thread, said, did);
-        },
+        note: (thread, said, did) => hostNow.current.note(thread, said, did),
       }),
     [],
   );
@@ -41,7 +39,10 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
         setReady("absent");
         return;
       }
-      setReady(s.hear === "ready" ? "ready" : s.hear);
+      // All of it or none: the button shows once both models that hear and the voice are here,
+      // so the first thing said is heard as well as the hundredth.
+      const all = s.hear === "ready" && s.speak === "ready" && s.turn === "ready";
+      setReady(all ? "ready" : "getting");
       if (s.hear !== "ready" || s.speak !== "ready") setTimeout(() => void ask(), 3000);
     };
     void ask();
@@ -51,7 +52,8 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
     };
   }, [session]);
 
-  if (ready === "absent") return null;
+  // No button until voice mode can be used: a greyed-out one only raised the question of why.
+  if (ready !== "ready" && !v.on) return null;
   if (!v.on)
     return (
       <div className="map-tools map-voice" data-own-keys="">
@@ -59,14 +61,7 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
           type="button"
           className="map-tool"
           aria-label="Talk to the map"
-          title={
-            ready === "ready"
-              ? "Talk to the map"
-              : ready === "getting"
-                ? "Getting voice mode ready…"
-                : "Voice mode isn't ready"
-          }
-          disabled={ready !== "ready"}
+          title="Talk to the map"
           onClick={() => {
             void session.start().catch(() => {
               window.dispatchEvent(
