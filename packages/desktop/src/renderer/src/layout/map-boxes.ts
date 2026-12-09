@@ -139,6 +139,15 @@ export const pill = (title: string, marks = 0) => ({
   h: 36,
 });
 let measurer: CanvasRenderingContext2D | null = null;
+/** The hand-drawn map's handwriting (styles/map-hand-font.css): one weight, a size up. */
+export const HAND_FONT = '"Anur Hand"';
+/** Names are measured in the font they're drawn in: set as a layout starts. */
+let handNow = false;
+const nameFont = (clean: string, hand: string) => {
+  if (handNow) return `400 ${hand} ${HAND_FONT}, sans-serif`;
+  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim();
+  return `${clean} ${font || "sans-serif"}`;
+};
 /**
  * A thread is italic text on its line (Mock 11): its slot is as wide as its
  * words, so the lines meet them instead of stopping short of a guessed width.
@@ -187,8 +196,7 @@ const nameWidth = (heading: string, title: boolean) => {
   if (typeof document === "undefined") return guess;
   measurer ??= document.createElement("canvas").getContext("2d");
   if (!measurer) return guess;
-  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim();
-  measurer.font = `${title ? "700 15px" : "600 13px"} ${font || "sans-serif"}`;
+  measurer.font = title ? nameFont("700 15px", "18px") : nameFont("600 13px", "15px");
   // A pixel more, so the last letter never wraps.
   return Math.ceil(measurer.measureText(heading).width) + 1;
 };
@@ -233,8 +241,7 @@ export const textWidth = (heading: string, links: number) => {
   if (typeof document === "undefined") return Math.round(heading.length * 7.2 + 8 + badge);
   measurer ??= document.createElement("canvas").getContext("2d");
   if (!measurer) return Math.round(heading.length * 7.2 + 8 + badge);
-  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim();
-  measurer.font = `500 13px ${font || "sans-serif"}`;
+  measurer.font = nameFont("500 13px", "15px");
   return Math.min(340, Math.ceil(measurer.measureText(heading).width) + 8 + badge);
 };
 
@@ -307,6 +314,8 @@ export type MapInput = {
   marks?: Readonly<Record<string, Marks>>;
   /** Deeper headings, ideas and offered tasks as pills, not text on a line (map-shape-pref.ts). */
   pills?: boolean;
+  /** Names in the hand-drawn map's handwriting, so boxes are as wide as their words there. */
+  hand?: boolean;
 };
 
 /** Every box on the map, laid out, with the person's moves applied. */
@@ -327,7 +336,9 @@ export function mapBoxes({
   folded = new Set(),
   marks = {},
   pills = false,
+  hand = false,
 }: MapInput): Box[] {
+  handNow = hand;
   const nodes: MapNode[] = [];
   const info = new Map<string, Omit<Box, "x" | "y" | "w" | "h" | "side">>();
   /** The sections a chat is working on, spinning in their box. */

@@ -98,6 +98,7 @@ import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
 import { branches, pickAfter, shiftClicked, tops, touched } from "../layout/map-group.ts";
 import { landingAt, type Landing } from "../layout/map-landing.ts";
 import {
+  HAND_FONT,
   keysOf,
   mapBoxes,
   runMark,
@@ -764,6 +765,18 @@ export function MapView({
   /** Hand-drawn, as Excalidraw draws, when picked in Settings → Appearance. */
   const hand = useMapStyle() === "hand";
   const pills = useMapShape() === "pills";
+  // The handwriting loads when first asked for: boxes are measured again once it's in.
+  const [handFont, setHandFont] = useState(false);
+  useEffect(() => {
+    if (!hand || handFont) return;
+    let on = true;
+    void document.fonts.load(`15px ${HAND_FONT}`).then(() => {
+      if (on) setHandFont(true);
+    });
+    return () => {
+      on = false;
+    };
+  }, [hand, handFont]);
   const keysShown = useMapKeys();
   /** A line as the map style draws it: one path, or its sketched strokes. */
   const line = (
@@ -1288,6 +1301,7 @@ export function MapView({
         folded,
         marks: marksShown ?? {},
         pills,
+        hand,
       }),
     // docText and writable are read as they are when something else changes, as before.
     [
@@ -1306,6 +1320,8 @@ export function MapView({
       folded,
       marksShown,
       pills,
+      hand,
+      handFont,
     ],
   );
 
