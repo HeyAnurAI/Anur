@@ -325,9 +325,9 @@
   inset: 0;
   background: none;
   overflow: hidden;
-  opacity: 0.35;
+  opacity: 0.22;
   pointer-events: none;
-  mask-image: radial-gradient(ellipse 50% 45% at 50% 45%, transparent 30%, black 80%);
+  mask-image: radial-gradient(ellipse 58% 52% at 50% 45%, transparent 45%, black 95%);
 }
 
 .new-tab-backdrop-stage {
@@ -344,8 +344,9 @@
   inset: 0;
 }
 
-/* Its Execute · Done, floated above it as the map floats a task's tools. */
-.new-tab-backdrop-tools {
+/* Its Execute · Done or Keep · Drop, floated above it as the map floats a box's tools. */
+.map .new-tab-backdrop-tools {
+  display: flex;
   position: absolute;
   bottom: calc(100% + 6px);
   left: 50%;

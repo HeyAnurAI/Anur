@@ -154,7 +154,7 @@ export function NewTabBackdrop() {
                 style={{ ...at(b), ...(tintStyle(b.c) as CSSProperties) }}
               >
                 {b.acts ? (
-                  <div className="map-acts">
+                  <div className="map-acts new-tab-backdrop-tools">
                     <span className="map-act primary">Keep</span>
                     <span className="map-act">Drop</span>
                   </div>
