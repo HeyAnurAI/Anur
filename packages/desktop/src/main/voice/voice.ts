@@ -1,6 +1,7 @@
 import { mkdir, rm } from "node:fs/promises";
 import { bytesIn } from "./fetch-to.ts";
 import type { HearingPart, SpeakingPart } from "./parts.ts";
+import { hasSpeech, type Listener, type SpeechPart } from "./speech.ts";
 
 export type VoicePart = "ready" | "getting" | "none";
 /** `turn` is the surer model a turn is acted on: until it is here, the quick one hears turns too. */
@@ -8,8 +9,8 @@ export type VoiceStatus = { hear: VoicePart; speak: VoicePart; turn: VoicePart }
 /** With the switch, and how much of the download is here (0 to 1) while it comes. */
 export type VoiceNow = VoiceStatus & { on: boolean; progress: number | null };
 
-/** All of voice mode on disk, about: both models that hear, the runner, and the voice's model. */
-export const VOICE_BYTES = 401_000_000;
+/** All of voice mode on disk, about: the models that hear, the runner, and the voice's model. */
+export const VOICE_BYTES = 403_000_000;
 
 /**
  * Voice mode in the main process: one part that hears and one that speaks
@@ -31,7 +32,12 @@ export class Voice {
     /** The turn that is acted on: slower and surer. */
     private readonly turn: HearingPart,
     private readonly speaking: SpeakingPart,
+    /** Whether sound is a voice at all: without it, loudness decides as before. */
+    private readonly speech?: SpeechPart,
   ) {}
+  private speechReady = false;
+  /** The open microphone's listener: one, kept while its sound keeps coming. */
+  private live: Listener | null = null;
 
   status(): VoiceStatus {
     return this.now;
@@ -57,6 +63,8 @@ export class Voice {
     this.stop.abort();
     await this.getting?.catch(() => undefined);
     this.now = { hear: "none", speak: "none", turn: "none" };
+    this.speechReady = false;
+    this.live = null;
     // Each try can fail on a file still held open (Windows): what is left goes on the next off.
     await rm(this.dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
     await mkdir(this.dir, { recursive: true }).catch(() => undefined);
@@ -67,6 +75,7 @@ export class Voice {
     if (!this.on) return Promise.resolve();
     this.getting ??= Promise.all([
       this.make("hear", this.hearing),
+      this.makeSpeech(),
       this.make("speak", this.speaking),
       // The larger model comes after: voice mode works on the quick one until it is here.
       this.make("turn", this.turn),
@@ -101,9 +110,36 @@ export class Voice {
     }
   }
 
+  /** Small and not shown in the status: until it is here, loudness stands in for it. */
+  private async makeSpeech(): Promise<void> {
+    try {
+      await this.speech?.ready(this.dir, () => undefined, this.stop.signal);
+      this.speechReady = !!this.speech && !this.stop.signal.aborted;
+    } catch (e) {
+      if (this.on) console.warn("Anur couldn't get silero-vad ready:", e);
+    }
+  }
+
+  /**
+   * How sure each 32 ms of the open microphone is a voice; null when that can't be told.
+   * `fresh` is a microphone just opened: nothing heard before belongs to it.
+   */
+  async listen(pcm: Float32Array, fresh = false): Promise<number[] | null> {
+    if (!this.speech || !this.speechReady) return null;
+    if (fresh || !this.live) this.live = this.speech.listener(this.dir);
+    return this.live(pcm).catch(() => null);
+  }
+
   /** What was said, from sound at 16 kHz; empty when nothing was, or hearing isn't ready. */
   async hear(pcm: Float32Array, turn = false, soFar?: (words: string) => void): Promise<string> {
     if (this.now.hear !== "ready") return "";
+    // No voice in it, no words: given a murmur, hearing makes them up ("Thank you.").
+    if (this.speech && this.speechReady) {
+      const sure = await this.speech
+        .listener(this.dir)(pcm)
+        .catch(() => null);
+      if (sure && !hasSpeech(sure)) return "";
+    }
     const part = turn && this.now.turn === "ready" ? this.turn : this.hearing;
     return part.hear(this.dir, pcm, soFar);
   }

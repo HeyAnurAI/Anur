@@ -156,7 +156,7 @@ export function VoicePicker() {
               ? `Downloading… ${String(pct)}%`
               : busy && !now.on
                 ? "Removing voice mode from this computer…"
-                : "Talk to the map and hear it answer. Turning it on downloads about 400 MB; turning it off removes it."}
+                : "Talk to the map and hear it answer. Turning it on downloads its files; turning it off removes them."}
           </div>
           {coming ? (
             <div
