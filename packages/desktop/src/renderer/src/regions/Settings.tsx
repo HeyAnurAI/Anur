@@ -407,8 +407,14 @@ function StoragePane({ folder }: { folder: FolderState | null }) {
   const [n, setN] = useState(0);
   useEffect(() => {
     setS(null);
+  }, [folder?.path]);
+  // A refresh keeps what's shown until the new reading arrives, so the pane doesn't blink.
+  useEffect(() => {
     void anur.call("storage:read", {}).then(setS);
   }, [folder?.path, n]);
+  const drop = (paths: string[]) => {
+    setS((x) => x && { ...x, attachments: x.attachments.filter((a) => !paths.includes(a.path)) });
+  };
   if (folder?.mode !== "writable")
     return <Row title="Storage" detail="Open a folder Anur can write to." />;
   if (!s) return <p className="settings-row-detail">Reading .anur/…</p>;
@@ -477,11 +483,13 @@ function StoragePane({ folder }: { folder: FolderState | null }) {
             type="button"
             className="settings-button"
             onClick={() => {
-              void Promise.all(
-                s.attachments.map((a) => anur.call("attachment:trash", { path: a.path })),
-              ).then(() => {
-                setN((x) => x + 1);
-              });
+              const all = s.attachments.map((a) => a.path);
+              drop(all);
+              void Promise.all(all.map((p) => anur.call("attachment:trash", { path: p }))).then(
+                () => {
+                  setN((x) => x + 1);
+                },
+              );
             }}
           >
             Move all to Trash
@@ -495,8 +503,11 @@ function StoragePane({ folder }: { folder: FolderState | null }) {
               key={a.path}
               path={a.path}
               bytes={a.bytes}
-              onTrashed={() => {
-                setN((x) => x + 1);
+              onTrash={() => {
+                drop([a.path]);
+                void anur.call("attachment:trash", { path: a.path }).then(() => {
+                  setN((x) => x + 1);
+                });
               }}
             />
           ))}
@@ -512,11 +523,11 @@ const IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
 function Attachment({
   path,
   bytes,
-  onTrashed,
+  onTrash,
 }: {
   path: string;
   bytes: number;
-  onTrashed: () => void;
+  onTrash: () => void;
 }) {
   const [shown, setShown] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -556,9 +567,7 @@ function Attachment({
           className="icon-button"
           aria-label={`Move ${path} to Trash`}
           title="Move to Trash"
-          onClick={() => {
-            void anur.call("attachment:trash", { path }).then(onTrashed);
-          }}
+          onClick={onTrash}
         >
           <TrashIcon />
         </button>
