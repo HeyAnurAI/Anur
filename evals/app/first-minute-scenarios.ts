@@ -106,14 +106,15 @@ export const FIRST_MINUTE_SCENARIOS: readonly Scenario[] = [
       await s.shot("question");
       check(
         "question-first",
-        first.heading === "What's on your mind?" &&
+        first.heading === "A mind map that executes" &&
           first.focused &&
           !first.panel &&
-          first.starters === 4 &&
+          // Blank, six templates and All templates.
+          first.starters === 8 &&
           first.chat.includes("/anur map") &&
           !first.tip &&
           first.tabs === 0,
-        "Someone new starts on What's on your mind, ready to type, with nothing beside it",
+        "Someone new starts on A mind map that executes, ready to type, with nothing beside it",
         first,
       );
       await s.size(900, 600);

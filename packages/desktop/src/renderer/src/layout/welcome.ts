@@ -1,6 +1,6 @@
 /**
  * A person's first time (30.51), once on this Mac, as the tour is. Every
- * blank tab asks "What's on your mind?"; the first time it also stands in for
+ * blank tab says "A mind map that executes" over its box; the first time it also stands in for
  * a folder's latest doc and says /anur map. It lasts until they send, map by
  * hand or open a doc; someone who used Anur before has had theirs.
  */

@@ -27,6 +27,29 @@ describe("templates on the first question (35.1), as the Mac app and the web map
     ]);
     expect(html).toContain(`All templates · ${String(ALL_TEMPLATES.length + 1)}`);
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
-    expect(html).toMatch(/aria-pressed="true"[^>]*><svg[^]*?<\/svg>Launch plan/);
+    expect(html).toMatch(
+      /aria-pressed="true"[^>]*>(?:(?!<\/button>)[^])*<\/svg>Launch plan<\/button>/,
+    );
+    // A chip is its name: its boxes show only on hover.
+    expect(html).not.toContain("mini-map");
+  });
+
+  it("leads with Blank where the box offers it, pressed while no template is picked", () => {
+    const row = (chosen: string | null) =>
+      renderToStaticMarkup(
+        <TemplateChips
+          builtIn={ALL_TEMPLATES}
+          team={[]}
+          chosen={chosen}
+          disabled={false}
+          onChoose={() => undefined}
+          onBlank={() => undefined}
+        />,
+      );
+    expect(row(null)).toMatch(
+      /^<div class="first-question-starters"><div class="template-row"><button[^>]*class="template-blank"[^>]*aria-pressed="true"/,
+    );
+    expect(row("launch")).toMatch(/class="template-blank"[^>]*aria-pressed="false"/);
+    expect(row(null).match(/aria-pressed="true"/g)).toHaveLength(1);
   });
 });
