@@ -28,6 +28,8 @@ export type ActionSpec = {
   says: readonly string[];
   /** What it changes: only what is shown, or the doc (then it can be undone). */
   changes: "view" | "doc";
+  /** A run by an agent: what the person adds about how ("only as a draft") rides along as `text`, if anything. */
+  adds?: true;
   /** It asks first: never run from a typed line or by an agent without the person's yes. */
   asks?: true;
 };
@@ -322,6 +324,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     does: 'Have the agent break a box into its narrower ideas or sub-topics, offered on the map to keep or drop. On an offered idea, it explores that idea further. Asked for as going deeper, breaking down or exploring; "expand" is box.open.',
     target: "boxes",
     says: ["go deeper on {box}", "deeper on {box}", "deeper {box}", "go deeper", "deeper"],
+    adds: true,
     changes: "doc",
   },
   {
@@ -330,6 +333,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     does: "Have the agent check the facts and claims in a box against sources.",
     target: "boxes",
     says: ["fact-check {box}", "fact check {box}", "check {box}", "fact-check", "fact check"],
+    adds: true,
     changes: "doc",
   },
   {
@@ -338,14 +342,16 @@ export const ACTIONS: readonly ActionSpec[] = [
     does: "Have the agent list the tasks or steps to get a box done.",
     target: "boxes",
     says: ["plan {box}", "make a plan for {box}", "break down {box}", "plan it", "plan"],
+    adds: true,
     changes: "doc",
   },
   {
     id: "box.execute",
     name: "Execute",
-    does: "Have the agent carry out a task.",
+    does: 'Have the agent carry out a task, in a chat of its own: it does not wait, so another can be asked for at once. What the person adds about how, such as "only as a draft" or "don\'t send it", goes in text, in their words.',
     target: "boxes",
     says: ["execute {box}", "run {box}", "do {box}", "build {box}", "execute", "run it", "do it"],
+    adds: true,
     changes: "doc",
   },
   {

@@ -119,7 +119,7 @@ Answer with one JSON object and nothing else: {"action": id or null, "value": st
 Actions:
 ${ACTIONS.map(
   (a) =>
-    `${a.id}${a.target === "boxes" ? " (on boxes)" : ""}${a.values ? ` [${a.values.map((v) => v.value).join(", ")}]` : ""}${a.text ? " (takes text)" : ""}: ${a.does}`,
+    `${a.id}${a.target === "boxes" ? " (on boxes)" : ""}${a.values ? ` [${a.values.map((v) => v.value).join(", ")}]` : ""}${a.text ? " (takes text)" : a.adds ? " (text: what the person adds about how, if anything)" : ""}: ${a.does}`,
 ).join("\n")}`;
 
 /** A line worth asking the agent about: short. A long one is a chat, and starts at once. */
@@ -145,7 +145,7 @@ export function readAnswer(answer: string, seen: Seen): Reading {
   const call: ActionCall = {
     id: spec.id,
     ...(spec.values && value !== undefined ? { value } : {}),
-    ...(spec.text && text ? { text } : {}),
+    ...((spec.text || spec.adds) && text ? { text } : {}),
   };
   if (spec.target === "app") return { kind: "run", calls: [call] };
   const ids = Array.isArray(a.boxes)

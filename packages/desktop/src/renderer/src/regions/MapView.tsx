@@ -4035,8 +4035,10 @@ export function MapView({
       const b = bs[0];
       if (!b || bs.length > 1) return { ok: false, why: `${ACTION_NAME[run]} takes one box.` };
       pickFromList(b);
-      runOn(tree.sections[b.index], run);
-      return { ok: true, says: `${ACTION_NAME[run]}: ${b.heading}` };
+      // What the person added ("only as a draft") goes to the run as theirs, as a note typed after it does.
+      const adds = call.text?.trim() ?? "";
+      runOn(tree.sections[b.index], run, adds);
+      return { ok: true, says: `${ACTION_NAME[run]}: ${b.heading}${adds ? ` (${adds})` : ""}` };
     });
   const setOn = (call: ActionCall, patch: MarkPatch, says: string) =>
     onBoxes(call, (bs) => {
