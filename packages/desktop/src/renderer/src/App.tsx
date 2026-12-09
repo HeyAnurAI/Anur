@@ -1787,11 +1787,13 @@ export function App() {
     load();
     return anur.on("people:changed", load);
   }, [folder]);
-  // A new doc starts on its section again; with no doc open, Think is the whole folder's.
+  // A new doc starts on its section again, and a file with no map on itself; with neither, the whole folder's.
   const docShown = doc?.path ?? null;
+  const fileShown =
+    selected && !doc && (opensInTab(selected) || isDrawing(selected)) ? selected : null;
   useEffect(() => {
     setScope("section");
-  }, [docShown]);
+  }, [docShown, fileShown]);
   useEffect(() => {
     const onScope = (e: Event) => {
       setScope((e as CustomEvent<{ scope: Scope }>).detail.scope);
@@ -1802,9 +1804,12 @@ export function App() {
     };
   }, []);
   const wholeFolder = !!folder && (scope === "folder" || !doc || !sections);
+  // A file with no map (a page, a picture, a drawing): its chat is the space's, about that file.
+  const mapless = fileShown;
+  const aboutFile = mapless && scope !== "folder" ? mapless : null;
   const folderText = useMemo(
-    () => (folder ? folderDocText(folder.name, folder.docs) : ""),
-    [folder],
+    () => (folder ? folderDocText(folder.name, folder.docs, aboutFile) : ""),
+    [folder, aboutFile],
   );
   const folderTree = useMemo(
     () => (folder ? buildSectionTree(folderText, { fileName: "Folder" }) : null),
@@ -2426,12 +2431,14 @@ export function App() {
                 scope={
                   folder
                     ? {
-                        value: wholeFolder ? "folder" : scope,
+                        // A file with no map is asked about as itself until the whole space is picked.
+                        value: scope === "folder" || (wholeFolder && !mapless) ? "folder" : scope,
                         folderName: folder.name,
                         docName:
                           doc && sections
                             ? (doc.path.split("/").pop() ?? doc.path).replace(/\.md$/i, "")
                             : null,
+                        fileName: mapless ? (mapless.split("/").pop() ?? mapless) : null,
                         onChange: setScope,
                       }
                     : null

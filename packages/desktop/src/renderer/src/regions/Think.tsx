@@ -2437,9 +2437,11 @@ export function Think({
           ? "Chats need a folder Anur can write to"
           : scope?.value === "folder"
             ? `Ask about everything in ${scope.folderName}…`
-            : scope?.value === "doc" || section.index === 0
-              ? `Ask about ${section.path[0] ?? "this doc"}…`
-              : `Ask about ${section.path.at(-1) ?? `this ${noun}`}…`,
+            : scope?.fileName
+              ? `Ask about ${scope.fileName}…`
+              : scope?.value === "doc" || section.index === 0
+                ? `Ask about ${section.path[0] ?? "this doc"}…`
+                : `Ask about ${section.path.at(-1) ?? `this ${noun}`}…`,
         chip: scope ? <ScopeChip scope={scope} section={section} disabled={!!branch} /> : null,
         onSend: async (m) => {
           // A command alone runs on this box, as typed on the map (31.12).

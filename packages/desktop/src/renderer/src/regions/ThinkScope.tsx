@@ -16,6 +16,8 @@ export type ScopeChoice = {
   folderName: string;
   /** The open doc's name; null with no doc open, when only the folder can be picked. */
   docName: string | null;
+  /** A file open that has no map (a page, a picture, a drawing): "This file", asked about as a whole. */
+  fileName?: string | null;
   onChange: (scope: Scope) => void;
 };
 
@@ -50,29 +52,37 @@ export function ScopeChip({
     };
   }, [open]);
   const heading = section.path.at(-1) ?? "This section";
+  const file = scope.fileName ?? null;
   const label =
     scope.value === "folder"
       ? "The whole space"
-      : scope.value === "doc" || section.index === 0
-        ? (scope.docName ?? "This doc")
-        : heading;
+      : file
+        ? file
+        : scope.value === "doc" || section.index === 0
+          ? (scope.docName ?? "This doc")
+          : heading;
   // On the title, this section is the whole doc: one choice, not two.
   const onTitle = section.index === 0;
-  const items: { value: Scope; name: string; detail: string; off: boolean }[] = [
-    ...(onTitle
-      ? []
-      : [
-          {
-            value: "section" as const,
-            name: "This section",
-            detail: scope.docName ? heading : "",
-            off: !scope.docName,
-          },
-        ]),
-    { value: "doc", name: "This doc", detail: scope.docName ?? "", off: !scope.docName },
-    { value: "folder", name: "The whole space", detail: scope.folderName, off: false },
-  ];
-  const picked = onTitle && scope.value === "section" ? "doc" : scope.value;
+  const items: { value: Scope; name: string; detail: string; off: boolean }[] = file
+    ? [
+        { value: "doc", name: "This file", detail: file, off: false },
+        { value: "folder", name: "The whole space", detail: scope.folderName, off: false },
+      ]
+    : [
+        ...(onTitle
+          ? []
+          : [
+              {
+                value: "section" as const,
+                name: "This section",
+                detail: scope.docName ? heading : "",
+                off: !scope.docName,
+              },
+            ]),
+        { value: "doc", name: "This doc", detail: scope.docName ?? "", off: !scope.docName },
+        { value: "folder", name: "The whole space", detail: scope.folderName, off: false },
+      ];
+  const picked = (onTitle || file) && scope.value === "section" ? "doc" : scope.value;
   return (
     <span className="think-scope-pick" ref={host}>
       <button

@@ -11,12 +11,26 @@ export const FOLDER_DOC = "Anur folder.anur-folder";
 /** Docs listed by name; past this many, a count. */
 const LISTED = 300;
 
-/** The folder's doc: its name as the one heading, then its docs by path. */
-export function folderDocText(name: string, docs: readonly string[]): string {
+/**
+ * The folder's doc: its name as the one heading, then its docs by path. With a
+ * file open that has no map (a page, a picture, a drawing), it says that file
+ * is what the person is asking about.
+ */
+export function folderDocText(
+  name: string,
+  docs: readonly string[],
+  open: string | null = null,
+): string {
   const shown = docs.slice(0, LISTED);
   return [
     `# ${name.replace(/\n/g, " ") || "This folder"}`,
     "",
+    ...(open
+      ? [
+          `The person has ${open} open and is asking about it. It has no sections, so read the file itself, and when they ask for a change, edit that file in place.`,
+          "",
+        ]
+      : []),
     "A thread here is about the whole folder, not one doc. Its docs:",
     "",
     ...shown.map((d) => `- ${d}`),
