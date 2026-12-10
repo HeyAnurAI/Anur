@@ -17,6 +17,14 @@ import type {
  * one folder's plugin never sees another's.
  */
 
+/**
+ * The shortest a plugin's timer runs: short enough for the Git plugin to say a settled
+ * conflict at once, long enough that a busy plugin can't keep the app working.
+ */
+export const MIN_EVERY_MS = 2_000;
+/** How often a plugin's timer runs: what it asked for, never under the floor. */
+export const everyMs = (ms: number): number => Math.max(ms, MIN_EVERY_MS);
+
 type Module = {
   activate: (ctx: PluginContext) => PluginInstance | Promise<PluginInstance>;
   openFrom?: OpenFrom;
@@ -93,14 +101,11 @@ export class PluginRuntime {
         host.status(plugin.id, st);
       },
       every: (ms, fn) => {
-        const t = setInterval(
-          () => {
-            void Promise.resolve()
-              .then(fn)
-              .catch(() => undefined);
-          },
-          Math.max(ms, 15_000),
-        );
+        const t = setInterval(() => {
+          void Promise.resolve()
+            .then(fn)
+            .catch(() => undefined);
+        }, everyMs(ms));
         timers.add(t);
         return () => {
           clearInterval(t);

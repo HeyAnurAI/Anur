@@ -109,7 +109,7 @@ export type PluginContext = {
   status(s: PluginStatus | null): void;
   /** A note to the person, once. */
   notify(text: string, tone?: "info" | "warn"): void;
-  /** Runs `fn` every `ms` until the plugin stops; returns its own stop. */
+  /** Runs `fn` every `ms`, at least 2 s, until the plugin stops; returns its own stop. */
   every(ms: number, fn: () => void | Promise<void>): () => void;
   /** Runs before Anur quits, given a few seconds. */
   onQuit(fn: () => Promise<void>): void;
