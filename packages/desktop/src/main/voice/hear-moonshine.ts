@@ -8,9 +8,12 @@ import { HEAR_FILES, HEAR_FROM } from "./voice-files.ts";
  * Moonshine base (63 MB, MIT), on the ONNX runtime the app already has. It
  * hears a whole stretch at once, so `soFar` is told once, at the end.
  */
+/** Moonshine's folder in the voice folder. */
+export const MOONSHINE_DIR = "moonshine-base";
+
 export function moonshine(onnx: string): HearingPart {
   let loaded: Promise<Hearer> | null = null;
-  const at = (dir: string) => path.join(dir, "moonshine-base");
+  const at = (dir: string) => path.join(dir, MOONSHINE_DIR);
   return {
     name: "moonshine-base",
     ready: async (dir, fetching, stop) => {

@@ -10,6 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
+import { buildAppleHear } from "../../desktop/scripts/apple-hear.mjs";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const desktop = path.resolve(here, "..", "..", "desktop");
@@ -82,4 +83,6 @@ export function buildHost(dir) {
     path.join(dir, HOST.voice),
   ]);
   copyOnnx(dir);
+  // Its captions heard with macOS's own speech model, as the Mac app's (hear-apple.ts).
+  buildAppleHear(dir);
 }

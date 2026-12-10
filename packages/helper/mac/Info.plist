@@ -13,6 +13,7 @@
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Anur Connect turns what you say to the map into words on this Mac. Nothing you say leaves it.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

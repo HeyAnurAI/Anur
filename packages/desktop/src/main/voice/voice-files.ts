@@ -1,6 +1,7 @@
 /**
  * What voice mode needs beyond the app itself, and where each comes from: the
- * models that hear (Moonshine base, 63 MB, for the words as they come; Whisper
+ * models that hear (Moonshine base, 63 MB, for the words as they come where macOS's own
+ * can't hear them (hear-apple.ts); Whisper
  * small, 249 MB, for the turn that is acted on; Silero VAD, 2 MB, for whether sound is
  * a voice at all; all MIT), and the program and model that
  * speak (Phonon 31M: `ptts`, 9 MB, and its model, 65 MB, both Apache 2.0). None

@@ -93,6 +93,7 @@ const sign = (target) =>
   ]);
 // Voice's ONNX runtime, signed as Anur's own: the hardened runtime loads no one else's library.
 for (const lib of nativeFiles(path.join(resources, HOST.dir, "node_modules"))) sign(lib);
+sign(path.join(resources, HOST.dir, "anur-hear"));
 // The host first, with the two exceptions Bun needs under the hardened runtime.
 run("codesign", [
   "--force",

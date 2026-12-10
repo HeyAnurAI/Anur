@@ -9,3 +9,5 @@ packages/desktop/src/renderer/public/excalidraw/
 .vitest/
 # The embedding model, fetched at build (scripts/meaning-model.mjs).
 packages/desktop/build/meaning/
+# Voice hearing with macOS speech, built at build (scripts/apple-hear.mjs).
+packages/desktop/build/apple-hear/

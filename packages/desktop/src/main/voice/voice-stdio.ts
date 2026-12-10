@@ -7,12 +7,14 @@
  *   in:  {"id":"1","call":"hear","args":{"pcm":"…","turn":true}}
  *   out: {"id":"1","result":{"text":"…"}}
  *
- * ANUR_ONNX names the ONNX runtime Connect ships beside it; ANUR_VOICE_DIR another folder, for tests.
+ * ANUR_ONNX names the ONNX runtime Connect ships beside it, ANUR_APPLE_HEAR its `anur-hear`
+ * (hear-apple.ts); ANUR_VOICE_DIR another folder, for tests.
  */
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { moonshine } from "./hear-moonshine.ts";
+import { preferApple } from "./hear-apple.ts";
+import { MOONSHINE_DIR, moonshine } from "./hear-moonshine.ts";
 import { whisperSmall } from "./hear-whisper.ts";
 import { phonon } from "./speak-phonon.ts";
 import { silero } from "./speech.ts";
@@ -26,7 +28,8 @@ const dir =
 
 const voice = new Voice(
   dir,
-  moonshine(onnx),
+  // As the Mac app: macOS's own hearing for the captions where it can, Moonshine where not.
+  preferApple(process.env.ANUR_APPLE_HEAR ?? null, moonshine(onnx), MOONSHINE_DIR),
   whisperSmall(onnx),
   phonon(),
   silero(onnx),
