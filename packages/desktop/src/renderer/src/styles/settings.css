@@ -960,3 +960,32 @@ button.settings-attachment-path {
   font-weight: 600;
   vertical-align: middle;
 }
+
+/* Settings → General: the sites signed in to in Anur's tabs, under their row. */
+.settings-sites {
+  margin: 0;
+  padding: 4px 0 8px;
+  list-style: none;
+  border-bottom: 1px solid var(--rule);
+}
+
+.settings-sites li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.settings-link {
+  border: none;
+  background: none;
+  color: var(--graphite);
+  font-size: 13px;
+}
+
+.settings-link:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}

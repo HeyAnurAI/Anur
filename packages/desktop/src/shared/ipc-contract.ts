@@ -12,6 +12,9 @@ import { USAGE_EVENT_NAMES } from "@anur/services/usage-events";
 import { AGENT_IDS } from "./agents.ts";
 
 const AgentIdSchema = z.enum(AGENT_IDS);
+const OpenLinksIn = z.enum(["browser", "anur"]);
+/** A site signed in to in an Anur tab: its domain and when it was last opened. */
+const WebSite = z.object({ site: z.string(), at: z.number() });
 
 /** An agent in Settings → Agents: switched on or not, and whether it can run here. */
 export const AgentRow = z.object({
@@ -781,6 +784,8 @@ export const ipcContract = {
       shareUsage: z.boolean(),
       /** The name others see on this person's threads. */
       name: z.string(),
+      /** Where links in docs, maps and chats open: the Mac's browser, or a tab in Anur. */
+      openLinksIn: OpenLinksIn,
     }),
   },
   "settings:set": {
@@ -792,6 +797,7 @@ export const ipcContract = {
         shareUsage: z.boolean().optional(),
         /** Empty goes back to git's name, else the Mac's. */
         name: z.string().max(80).optional(),
+        openLinksIn: OpenLinksIn.optional(),
       })
       .strict(),
     response: z.object({
@@ -801,6 +807,7 @@ export const ipcContract = {
       shareUsage: z.boolean(),
       /** The name others see on this person's threads. */
       name: z.string(),
+      openLinksIn: OpenLinksIn,
     }),
   },
   /** A usage event from the page (`renderer/src/usage.ts`): a name from the list and short props. */
@@ -1366,6 +1373,26 @@ export const ipcContract = {
   "link:open-external": {
     request: z.object({ url: z.string().max(4096) }).strict(),
     response: z.object({ ok: z.boolean() }),
+  },
+  /** A link in a doc, map or chat: opened as Settings says; `tab` asks the page to open it in a tab. */
+  "link:open": {
+    request: z.object({ url: z.string().max(4096) }).strict(),
+    response: z.object({ tab: z.boolean() }),
+  },
+  /** The sites signed in to in Anur's tabs, newest first; their sign-ins live only on this Mac. */
+  "web:sites": {
+    request: z.object({}).strict(),
+    response: z.object({ sites: z.array(WebSite) }),
+  },
+  /** Sign out of one site, or of every site with none. */
+  "web:sign-out": {
+    request: z.object({ site: z.string().max(253).optional() }).strict(),
+    response: z.object({ sites: z.array(WebSite) }),
+  },
+  /** The Mac's browser, for the button that opens a tab's page there: its name and icon. */
+  "web:browser": {
+    request: z.object({}).strict(),
+    response: z.object({ name: z.string(), icon: z.string().nullable() }),
   },
   /** What another app dropped or pasted that isn't plain files: addresses, links, text. */
   "file:incoming": {
@@ -2548,6 +2575,8 @@ export const ipcEvents = {
   "preview:draft": z.object({ path: z.string(), thread: z.string(), text: z.string().nullable() }),
   /** A folder's page tried to leave for a website and was stopped: its frame shows it again. */
   "page:left": z.object({}),
+  /** A website in an Anur tab opened a link in a new tab. */
+  "web:open": z.object({ url: z.string() }),
   /** A doc's map marks changed outside the window, as when an agent set a status. */
   "map:marks-changed": z.object({ path: z.string() }),
   /**

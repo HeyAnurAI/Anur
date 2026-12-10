@@ -66,6 +66,8 @@ import {
   type PluginStatusView,
   type MenuEntry,
 } from "../shared/ipc-contract.ts";
+import { VisitStore } from "./web/sites.ts";
+import { WebTabs } from "./web/web-tabs.ts";
 import { AppSettingsStore, commitsAnur, setCommitsAnur } from "./app-settings.ts";
 import { startUsage, type Usage } from "./usage.ts";
 import { AWS_CONFIG } from "@anur/services";
@@ -310,6 +312,7 @@ const windows = new Map<number, BrowserWindow>();
 let folders: FolderService;
 let journal: Journal;
 let appSettings: AppSettingsStore;
+let webTabs: WebTabs;
 /** Usage events, always on; null until the app is ready. */
 let usage: Usage | null = null;
 /** Live notices from Anur's backend, as a webhook says an issue changed (AnurService's RealtimeStack). */
@@ -1815,10 +1818,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
       autoApply: appSettings.get().autoApply,
       shareUsage: appSettings.get().shareUsage,
       name: await personName(folder?.path ?? homedir(), appSettings.get().name),
+      openLinksIn: appSettings.get().openLinksIn,
     };
   },
   "settings:set": async (
-    { commitAnur, defaultAgent, autoApply, shareUsage, name },
+    { commitAnur, defaultAgent, autoApply, shareUsage, name, openLinksIn },
     { webContentsId },
   ) => {
     const folder = folders.current(webContentsId);
@@ -1839,6 +1843,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (defaultAgent !== undefined) await appSettings.set({ defaultAgent });
     if (autoApply !== undefined) await appSettings.set({ autoApply });
     if (shareUsage !== undefined) await appSettings.set({ shareUsage });
+    if (openLinksIn !== undefined) await appSettings.set({ openLinksIn });
     if (commitAnur !== undefined && folder?.mode === "writable") {
       await setCommitsAnur(folder.path, commitAnur);
     }
@@ -1848,6 +1853,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       autoApply: appSettings.get().autoApply,
       shareUsage: appSettings.get().shareUsage,
       name: await personName(folder?.path ?? homedir(), appSettings.get().name),
+      openLinksIn: appSettings.get().openLinksIn,
     };
   },
   "usage:track": ({ name, props }) => {
@@ -2627,6 +2633,23 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!opensOutside(url)) return { ok: false };
     await shell.openExternal(url);
     return { ok: true };
+  },
+  "link:open": async ({ url }) => {
+    if (!opensOutside(url)) return { tab: false };
+    if (appSettings.get().openLinksIn === "anur" && /^https?:\/\//i.test(url.trim()))
+      return { tab: true };
+    await shell.openExternal(url);
+    return { tab: false };
+  },
+  "web:sites": async () => ({ sites: await webTabs.sites() }),
+  "web:sign-out": async ({ site }) => ({ sites: await webTabs.signOut(site) }),
+  "web:browser": async () => {
+    try {
+      const info = await app.getApplicationInfoForProtocol("https://");
+      return { name: info.name.replace(/\.app$/, ""), icon: info.icon.toDataURL() };
+    } catch {
+      return { name: "your browser", icon: null };
+    }
   },
   "clipboard:read-text": async () => {
     for (const item of await systemClipboard.read())
@@ -3601,6 +3624,8 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       webSecurity: true,
+      // Websites in Anur's tabs; main gives each only the web session (web/web-tabs.ts).
+      webviewTag: true,
       spellcheck: true,
       // Chromium missed macOS showing a window again: its page stayed hidden, drew
       // nothing and clicks waited for a focus change. Always drawn, it never goes hidden.
@@ -3677,6 +3702,8 @@ function createWindow(): BrowserWindow {
     if (!isMainFrame && !url.startsWith(`${PAGE_SCHEME}:`)) send(win, "page:left", {});
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // A website in a tab is a <webview> in its own session, with none of Anur (web/web-tabs.ts).
+  webTabs.guard(win);
   // Anur uses no WebRTC; a folder's page in its frame gets none over UDP either (web-page.ts).
   win.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   // Right-click on text: Electron shows no menu of its own. Places with their own
@@ -4163,6 +4190,9 @@ void app.whenReady().then(async () => {
   // Checks can set ANUR_CHECK_HOME, so a sample folder can stand in for one in iCloud.
   journal = new Journal(app.getPath("userData"));
   appSettings = new AppSettingsStore(app.getPath("userData"), !isRelease);
+  webTabs = new WebTabs(new VisitStore(app.getPath("userData")), (win, url) => {
+    send(win, "web:open", { url });
+  });
   choices = new AgentChoices(app.getPath("userData"));
   await choices.load();
   await appSettings.load();

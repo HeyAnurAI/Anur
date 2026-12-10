@@ -70,3 +70,14 @@ describe("settings main acts on", () => {
     expect(await commitsAnur(f)).toBe(false);
   });
 });
+
+describe("where links open", () => {
+  it("is the Mac's browser until Anur is picked, and anything else saved reads as the browser", async () => {
+    const d = dir();
+    expect((await new AppSettingsStore(d).load()).openLinksIn).toBe("browser");
+    await new AppSettingsStore(d).set({ openLinksIn: "anur" });
+    expect((await new AppSettingsStore(d).load()).openLinksIn).toBe("anur");
+    writeFileSync(path.join(d, "app-settings.json"), JSON.stringify({ openLinksIn: "safari" }));
+    expect((await new AppSettingsStore(d).load()).openLinksIn).toBe("browser");
+  });
+});

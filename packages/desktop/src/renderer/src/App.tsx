@@ -1,4 +1,7 @@
 import { mapLegend } from "./layout/map-legend-pref.ts";
+import { BrowserView } from "./regions/BrowserView.tsx";
+import { openWebLink } from "./regions/open-link.ts";
+import { isWebLink, OPEN_WEB_EVENT, webTitle } from "./layout/web-link.ts";
 import { loadMapKeys } from "./regions/map-keys-pref.ts";
 import { bookmarks } from "./regions/Bookmarks.tsx";
 import {
@@ -383,6 +386,7 @@ export function App() {
     // An image or an HTML page shows in its own view, not on the page.
     if (
       !selected ||
+      isWebLink(selected) ||
       opensInTab(selected) ||
       isDrawing(selected) ||
       selected === SYSTEM_TAB ||
@@ -1003,7 +1007,7 @@ export function App() {
           ? resolveWiki(folder.docs, selected, link.target, link.heading)
           : resolveHref(folder.docs, selected, link.href);
       if (target.kind === "web") {
-        void anur.call("link:open-external", { url: target.url });
+        void openWebLink(target.url);
         return null;
       }
       if (target.kind === "missing") return `No doc called “${target.name}” in this folder.`;
@@ -1016,6 +1020,23 @@ export function App() {
     },
     [folder, selected, openDoc],
   );
+  // A website for a tab: from a link here, or one a website in a tab opened.
+  useEffect(() => {
+    const show = (url: string) => {
+      setTabs((t) => openInTab(t, url, true));
+    };
+    const onWeb = (e: Event) => {
+      show((e as CustomEvent<{ url: string }>).detail.url);
+    };
+    window.addEventListener(OPEN_WEB_EVENT, onWeb);
+    const off = anur.on("web:open", ({ url }) => {
+      show(url);
+    });
+    return () => {
+      window.removeEventListener(OPEN_WEB_EVENT, onWeb);
+      off();
+    };
+  }, []);
   /** A link clicked in a section's text off the page (Think, a card on the map): opened as on the page. */
   const openLinkInSection = useCallback(
     (link: ClickedLink, inNewTab: boolean) => {
@@ -1801,7 +1822,9 @@ export function App() {
   // A new doc starts on its section again, and a file with no map on itself; with neither, the whole folder's.
   const docShown = doc?.path ?? null;
   const fileShown =
-    selected && !doc && (opensInTab(selected) || isDrawing(selected)) ? selected : null;
+    selected && !doc && !isWebLink(selected) && (opensInTab(selected) || isDrawing(selected))
+      ? selected
+      : null;
   useEffect(() => {
     setScope("section");
   }, [docShown, fileShown]);
@@ -1816,7 +1839,7 @@ export function App() {
   }, []);
   const wholeFolder = !!folder && (scope === "folder" || !doc || !sections);
   // A file with no map (a page, a picture, a drawing): its chat is the space's, about that file.
-  const mapless = fileShown;
+  const mapless = fileShown ?? (selected && isWebLink(selected) ? selected : null);
   const aboutFile = mapless && scope !== "folder" ? mapless : null;
   const folderText = useMemo(
     () => (folder ? folderDocText(folder.name, folder.docs, aboutFile) : ""),
@@ -2253,6 +2276,8 @@ export function App() {
             <SystemView folder={folderPath} />
           ) : taskIdOf(selected) ? (
             <TaskView id={taskIdOf(selected) ?? ""} onSystem={openSystem} />
+          ) : selected && isWebLink(selected) ? (
+            <BrowserView url={selected} />
           ) : selected && isViewable(selected) ? (
             <ImageView path={selected} />
           ) : selected && isWebPage(selected) ? (
@@ -2449,7 +2474,12 @@ export function App() {
                           doc && sections
                             ? (doc.path.split("/").pop() ?? doc.path).replace(/\.md$/i, "")
                             : null,
-                        fileName: mapless ? (mapless.split("/").pop() ?? mapless) : null,
+                        fileName: mapless
+                          ? isWebLink(mapless)
+                            ? webTitle(mapless)
+                            : (mapless.split("/").pop() ?? mapless)
+                          : null,
+                        fileNoun: mapless && isWebLink(mapless) ? "page" : "file",
                         onChange: setScope,
                       }
                     : null

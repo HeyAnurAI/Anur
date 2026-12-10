@@ -40,6 +40,7 @@ type MainSettings = {
   autoApply: boolean;
   shareUsage: boolean;
   name: string;
+  openLinksIn: "browser" | "anur";
 };
 
 const NO_ISSUES: readonly string[] = [];
@@ -170,6 +171,59 @@ function Row({
       </div>
       {children}
     </div>
+  );
+}
+
+/** The sites signed in to in Anur's tabs, each with Sign out; their sign-ins live only on this Mac. */
+function SignedInSites() {
+  const [sites, setSites] = useState<{ site: string; at: number }[]>([]);
+  useEffect(() => {
+    void anur.call("web:sites", {}).then((r) => {
+      setSites(r.sites);
+    });
+  }, []);
+  const signOut = (site?: string) => {
+    void anur.call("web:sign-out", site ? { site } : {}).then((r) => {
+      setSites(r.sites);
+    });
+  };
+  return (
+    <>
+      <Row
+        title="Signed-in sites"
+        detail="Sites you signed in to in Anur. Your sign-ins stay on this Mac."
+      >
+        {sites.length ? (
+          <button
+            type="button"
+            className="settings-button"
+            onClick={() => {
+              signOut();
+            }}
+          >
+            Sign out of all
+          </button>
+        ) : null}
+      </Row>
+      {sites.length ? (
+        <ul className="settings-sites" aria-label="Signed-in sites">
+          {sites.map((s) => (
+            <li key={s.site}>
+              <span>{s.site}</span>
+              <button
+                type="button"
+                className="settings-link"
+                onClick={() => {
+                  signOut(s.site);
+                }}
+              >
+                Sign out
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
   );
 }
 
@@ -974,6 +1028,26 @@ export function Settings({
                 ))}
               </div>
             </Row>
+            <Row title="Open links in" detail="Links in docs, maps and chats.">
+              <div className="segmented" role="radiogroup" aria-label="Open links in">
+                {(["browser", "anur"] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={(main?.openLinksIn ?? "browser") === v}
+                    className="segmented-option"
+                    disabled={!main}
+                    onClick={() => {
+                      change({ openLinksIn: v });
+                    }}
+                  >
+                    {v === "browser" ? "Your browser" : "Anur"}
+                  </button>
+                ))}
+              </div>
+            </Row>
+            {main?.openLinksIn === "anur" ? <SignedInSites /> : null}
             <Row
               title="Your name"
               detail="Shown on chats you start, to others who open a shared folder. Empty uses git's name, else your Mac account's."

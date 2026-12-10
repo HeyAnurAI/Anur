@@ -1,0 +1,108 @@
+import { createElement, useEffect, useRef, useState } from "react";
+import { anur } from "../bridge.ts";
+import { BackIcon, ForwardIcon, ReloadIcon } from "./Icons.tsx";
+
+/** What Anur uses of Electron's `<webview>`: the page lives in its own process. */
+type WebviewElement = HTMLElement & {
+  canGoBack(): boolean;
+  canGoForward(): boolean;
+  goBack(): void;
+  goForward(): void;
+  reload(): void;
+  getURL(): string;
+};
+
+let browserInfo: Promise<{ name: string; icon: string | null }> | null = null;
+
+/**
+ * A website in an Anur tab. It runs in its own session with none of Anur
+ * (main's web/web-tabs.ts); sign-ins made here stay on this Mac.
+ */
+export function BrowserView({ url }: { url: string }) {
+  const ref = useRef<WebviewElement | null>(null);
+  const [at, setAt] = useState(url);
+  const [nav, setNav] = useState({ back: false, forward: false });
+  const [browser, setBrowser] = useState<{ name: string; icon: string | null }>({
+    name: "your browser",
+    icon: null,
+  });
+  useEffect(() => {
+    browserInfo ??= anur.call("web:browser", {});
+    void browserInfo.then(setBrowser);
+  }, []);
+  useEffect(() => {
+    setAt(url);
+    const view = ref.current;
+    if (!view) return;
+    const moved = () => {
+      setAt(view.getURL());
+      setNav({ back: view.canGoBack(), forward: view.canGoForward() });
+    };
+    view.addEventListener("did-navigate", moved);
+    view.addEventListener("did-navigate-in-page", moved);
+    return () => {
+      view.removeEventListener("did-navigate", moved);
+      view.removeEventListener("did-navigate-in-page", moved);
+    };
+  }, [url]);
+  return (
+    <div className="browser-view">
+      <div className="path-row browser-bar">
+        <button
+          className="icon-button"
+          type="button"
+          aria-label="Back"
+          disabled={!nav.back}
+          onClick={() => {
+            ref.current?.goBack();
+          }}
+        >
+          <BackIcon />
+        </button>
+        <button
+          className="icon-button"
+          type="button"
+          aria-label="Forward"
+          disabled={!nav.forward}
+          onClick={() => {
+            ref.current?.goForward();
+          }}
+        >
+          <ForwardIcon />
+        </button>
+        <button
+          className="icon-button"
+          type="button"
+          aria-label="Reload"
+          onClick={() => {
+            ref.current?.reload();
+          }}
+        >
+          <ReloadIcon />
+        </button>
+        <div className="browser-address" title={at}>
+          {at}
+        </div>
+        <button
+          type="button"
+          className="icon-button browser-open"
+          aria-label={`Open in ${browser.name}`}
+          title={`Open in ${browser.name}`}
+          onClick={() => {
+            void anur.call("link:open-external", { url: at });
+          }}
+        >
+          {browser.icon ? <img src={browser.icon} alt="" /> : "↗"}
+        </button>
+      </div>
+      {createElement("webview", {
+        key: url,
+        ref,
+        src: url,
+        partition: "persist:web",
+        allowpopups: "true",
+        className: "browser-page",
+      })}
+    </div>
+  );
+}
