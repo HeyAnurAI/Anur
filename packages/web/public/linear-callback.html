@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
     <title>Anur</title>
-    <!-- Linear's sign-in comes back here; the map that opened this window reads the code and closes it. -->
+    <!-- Linear's sign-in comes back here: the code goes to the map on this site, and the window closes. -->
     <style>
       body {
         margin: 0;
@@ -24,5 +24,9 @@
   </head>
   <body>
     <p>Connecting Linear. If this window stays open, close it and go back to Anur.</p>
+    <script>
+      new BroadcastChannel("anur-linear").postMessage(location.href);
+      setTimeout(() => window.close(), 300);
+    </script>
   </body>
 </html>

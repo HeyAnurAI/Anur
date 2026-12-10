@@ -135,7 +135,7 @@ describe("Linear on the web map", () => {
 });
 
 describe("Linear's sign-in coming back to the web map", () => {
-  const origin = "https://map.heyanur.ai";
+  const origin = "https://spaces.heyanur.ai";
   it("reads the code only from this site's callback, with the state sent", () => {
     const back = `${origin}/linear-callback.html?code=abc&state=s1`;
     expect(codeFrom(back, origin, "s1")).toBe("abc");
