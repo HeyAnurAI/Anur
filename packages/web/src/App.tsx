@@ -613,6 +613,20 @@ export function App({ session, history }: { session: Session; history: History }
             {status(link)}
           </span>
         )}
+        {link.kind === "on" && link.newer && link.updates ? (
+          // A newer Anur Connect is ready: one click updates it, and the page reconnects by itself.
+          <button
+            type="button"
+            className="web-update"
+            title={`Anur Connect ${link.newer} is ready`}
+            onClick={() => {
+              track("helper.update_clicked", {});
+              session.updateConnect();
+            }}
+          >
+            Update
+          </button>
+        ) : null}
         <button
           type="button"
           className="icon-button"
@@ -685,6 +699,14 @@ export function App({ session, history }: { session: Session; history: History }
                 : link.voice
                   ? null
                   : "Talk to the map and hear it answer: update Anur Connect to the latest version first.",
+            ...(link.kind === "on" && !link.voice && link.updates
+              ? {
+                  updateConnect: () => {
+                    track("helper.update_clicked", {});
+                    session.updateConnect();
+                  },
+                }
+              : {}),
           }}
         />
       ) : null}

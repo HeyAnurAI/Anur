@@ -51,6 +51,8 @@ export type WebSettings = {
   agents: React.ReactNode;
   /** Why voice mode can't be on here yet (no Anur Connect, or an older one); null when it can. */
   voice: string | null;
+  /** Updates Anur Connect now, when an older one is why; left out otherwise. */
+  updateConnect?: (() => void) | undefined;
 };
 
 type MainSettings = {
@@ -1431,7 +1433,17 @@ export function Settings({
           return (
             <>
               <h2>Voice</h2>
-              <Row title="Voice mode" detail={web.voice} />
+              <Row title="Voice mode" detail={web.voice}>
+                {web.updateConnect ? (
+                  <button
+                    type="button"
+                    className="settings-button primary"
+                    onClick={web.updateConnect}
+                  >
+                    Update Anur Connect
+                  </button>
+                ) : null}
+              </Row>
             </>
           );
         return (
