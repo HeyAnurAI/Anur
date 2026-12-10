@@ -10,6 +10,10 @@ import { VoiceSession, type VoiceHost } from "../layout/voice-session.ts";
  * button is whether it talks back; the cross ends voice mode. With nothing heard the
  * bar is a line to type on, and while Anur works or speaks it has a stop.
  */
+/** The four waves' sizes, from the middle out. */
+const WAVES = [0.5, 1, 0.75, 0.4];
+const waveHeight = (level: number, k: number) => `${String(Math.round(4 + level * 14 * k))}px`;
+
 export function VoiceBar({ host }: { host: VoiceHost }) {
   const hostNow = useRef(host);
   hostNow.current = host;
@@ -27,6 +31,21 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
   const v = useSyncExternalStore(session.subscribe, () => session.get());
   const [ready, setReady] = useState<"ready" | "getting" | "none" | "absent">("none");
   const [draft, setDraft] = useState("");
+  // The mic's level moves the waves straight on the page, never through React: it changes many
+  // times a second, and redrawing the bar for each made React give up on the map (#185, 2026-12-10).
+  const waves = useRef<HTMLSpanElement>(null);
+  const speaking = v.phase === "speaking";
+  useEffect(() => {
+    if (speaking) return;
+    return session.onLevel((level) => {
+      const bars = waves.current?.children;
+      if (!bars) return;
+      WAVES.forEach((k, i) => {
+        const bar = bars[i] as HTMLElement | undefined;
+        if (bar) bar.style.height = waveHeight(level, k);
+      });
+    });
+  }, [session, speaking, v.on, v.phase]);
   // More words than the bar holds: it shows the latest heard, and the line being said.
   const nowEl = useRef<HTMLDivElement>(null);
   const saidEl = useRef<HTMLSpanElement>(null);
@@ -109,14 +128,9 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
         {v.phase === "working" ? (
           <span className="voice-spin" />
         ) : (
-          <span className="voice-waves">
-            {[0.5, 1, 0.75, 0.4].map((k, i) => (
-              <i
-                key={i}
-                style={{
-                  height: `${String(Math.round(4 + (v.phase === "speaking" ? 10 : v.level * 14) * k))}px`,
-                }}
-              />
+          <span className="voice-waves" ref={waves}>
+            {WAVES.map((k, i) => (
+              <i key={i} style={speaking ? { height: waveHeight(10 / 14, k) } : undefined} />
             ))}
           </span>
         )}

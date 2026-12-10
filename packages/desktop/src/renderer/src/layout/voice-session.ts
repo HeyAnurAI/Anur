@@ -40,8 +40,6 @@ export type VoiceState = {
   muted: boolean;
   /** The microphone is off: voice mode is on, but nothing is heard until it is turned back on. */
   micOff: boolean;
-  /** The microphone's level now, 0 to 1, for the bar's waves. */
-  level: number;
 };
 
 export type VoiceHost = {
@@ -90,6 +88,15 @@ const RESUME_MS = 8000;
 /** How much longer a line that stops mid-thought is waited on. */
 const MID_MS = 1800;
 const TICK_MS = 40;
+
+/**
+ * The meter's level for the mic's sound, or null when the meter would barely move: it was
+ * compared unscaled against the scaled level, so voice state changed every tick (2026-12-10).
+ */
+export function levelShown(raw: number, was: number): number | null {
+  const shown = Math.min(1, raw * 6);
+  return Math.abs(shown - was) > 0.02 ? shown : null;
+}
 /** Small sounds that are not a turn of their own, and never an interruption. */
 const BACKCHANNEL = new Set(
   "hey hi hello ok okay yeah yes yep yup mm mhm hmm hm uh um ah oh right sure cool nice great thanks".split(
@@ -284,7 +291,6 @@ export class VoiceSession {
     box: null,
     muted: localStorage.getItem("anur.voice.muted") === "1",
     micOff: false,
-    level: 0,
   };
   private readonly heard = new Set<() => void>();
   private stream: MediaStream | null = null;
@@ -381,7 +387,26 @@ export class VoiceSession {
     this.heard.add(tell);
     return () => this.heard.delete(tell);
   };
+  /** The mic's level for the meter, apart from the state: it changes many times a second. */
+  private meter = 0;
+  private readonly meters = new Set<(level: number) => void>();
+  onLevel = (tell: (level: number) => void) => {
+    this.meters.add(tell);
+    tell(this.meter);
+    return () => {
+      this.meters.delete(tell);
+    };
+  };
+  private meterTo(level: number) {
+    if (level === this.meter) return;
+    this.meter = level;
+    for (const tell of this.meters) tell(level);
+  }
+
   private set(next: Partial<VoiceState>) {
+    // Nothing new: no update, so the bar isn't drawn again for it.
+    if ((Object.keys(next) as (keyof VoiceState)[]).every((k) => Object.is(this.state[k], next[k])))
+      return;
     this.state = { ...this.state, ...next };
     answering = this.state.on && this.state.phase !== "listening";
     for (const tell of this.heard) tell();
@@ -551,7 +576,8 @@ export class VoiceSession {
     }
     this.chime("mic-off");
     this.closeMic();
-    this.set({ micOff: true, level: 0, you: "", now: "", settled: 0 });
+    this.set({ micOff: true, you: "", now: "", settled: 0 });
+    this.meterTo(0);
   }
 
   stop(): void {
@@ -578,7 +604,8 @@ export class VoiceSession {
         turns: this.replies,
       });
     this.voiceSince = null;
-    this.set({ on: false, you: "", now: "", settled: 0, box: null, level: 0 });
+    this.set({ on: false, you: "", now: "", settled: 0, box: null });
+    this.meterTo(0);
   }
 
   toggleMute(): void {
@@ -662,7 +689,8 @@ export class VoiceSession {
   private onTick(): void {
     const level = this.level();
     const now = performance.now();
-    if (Math.abs(level - this.state.level) > 0.004) this.set({ level: Math.min(1, level * 6) });
+    const shown = levelShown(level, this.meter);
+    if (shown !== null) this.meterTo(shown);
     if (this.state.phase === "listening") this.listenTick(level, now);
     else if (this.state.phase === "speaking") this.speakTick(level, now);
     else this.workTick(level, now);
@@ -702,7 +730,8 @@ export class VoiceSession {
     if (!this.spoke && this.replyDone && now - this.idleAt > IDLE_OFF_MS) {
       this.chime("mic-off");
       this.closeMic();
-      this.set({ micOff: true, level: 0, you: "", now: "", settled: 0 });
+      this.set({ micOff: true, you: "", now: "", settled: 0 });
+      this.meterTo(0);
       return;
     }
     // The room's own hum: followed down at once and up slowly, so a fan, or a microphone
@@ -917,7 +946,8 @@ export class VoiceSession {
     if (local === "mic-off") {
       this.chime("mic-off");
       this.closeMic();
-      this.set({ phase: "listening", micOff: true, level: 0, you: "", now: "", settled: 0 });
+      this.set({ phase: "listening", micOff: true, you: "", now: "", settled: 0 });
+      this.meterTo(0);
       return;
     }
     if (local === "end") {

@@ -61,7 +61,7 @@ export type ActionAsk = {
 import type { AgentInfo, VoiceCall } from "@anur/helper/protocol";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
-import type { UsageEvents } from "@anur/services/usage-events";
+import { turnLabels, type UsageEvents } from "@anur/services/usage-events";
 import {
   explorePrompt,
   findOption,
@@ -946,13 +946,14 @@ export function createSession(
       id: crypto.randomUUID(),
       thread: id,
       since: Date.now(),
-      labels: {
-        purpose: "ask",
-        mode: picks.mode,
-        ...(thread.agent ? { agent: thread.agent } : {}),
-        ...(picks.model ? { model: picks.model } : {}),
-        ...(picks.effort ? { effort: picks.effort } : {}),
-      },
+      // What the chat shows it runs on, which is what Connect uses (34.5), not older picks.
+      labels: turnLabels({
+        agent:
+          thread.agent ??
+          (shown.link.kind === "on" ? (shown.link.start ?? shown.link.agent.id) : undefined),
+        purpose: null,
+        options: choices(thread),
+      }),
     };
     const sent = helper.send({
       type: "ask",
@@ -1042,22 +1043,23 @@ export function createSession(
     return threadOf(thread.id) ?? thread;
   }
 
-  const views = () => {
-    const agent = readyAgent(shown.link);
+  // A chat's own session's choices, as the Mac app shows a thread's; before its session
+  // answers, its agent's; from an older Connect, Claude Code's as it named them (34.5).
+  const choices = (t: Thread): SessionOption[] => {
     const link = shown.link;
-    // A chat's own session's choices, as the Mac app shows a thread's; before its session
-    // answers, its agent's; from an older Connect, Claude Code's as it named them (34.5).
-    const choices = (t: Thread) => {
-      if (link.kind !== "on" || !link.probes) return choicesOf(t.picks ?? lastPicks(), agent);
-      const base =
-        (t.sessionOptions?.length ? t.sessionOptions : null) ??
-        shown.agentOptions[t.agent ?? link.start ?? link.agent.id] ??
-        [];
-      return base.map((o) => {
-        const picked = t.chosen?.find((c) => c.id === o.id)?.value;
-        return picked && o.choices.some((c) => c.value === picked) ? { ...o, current: picked } : o;
-      });
-    };
+    if (link.kind !== "on" || !link.probes)
+      return choicesOf(t.picks ?? lastPicks(), readyAgent(link));
+    const base =
+      (t.sessionOptions?.length ? t.sessionOptions : null) ??
+      shown.agentOptions[t.agent ?? link.start ?? link.agent.id] ??
+      [];
+    return base.map((o) => {
+      const picked = t.chosen?.find((c) => c.id === o.id)?.value;
+      return picked && o.choices.some((c) => c.value === picked) ? { ...o, current: picked } : o;
+    });
+  };
+
+  const views = () => {
     return shown.threads.map((t) => {
       const turn = turnOf(t.id) ?? null;
       return viewOf(
