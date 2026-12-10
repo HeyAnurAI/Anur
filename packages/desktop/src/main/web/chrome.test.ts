@@ -1,10 +1,18 @@
 import { createCipheriv, createHash } from "node:crypto";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { chromeCookies, chromeProfiles, chromeSites, decryptValue, keyFrom } from "./chrome.ts";
+import {
+  chromeAccess,
+  chromeCookies,
+  chromeProfiles,
+  chromeRootIn,
+  chromeSites,
+  decryptValue,
+  keyFrom,
+} from "./chrome.ts";
 
 const key = keyFrom("peanuts");
 
@@ -79,5 +87,25 @@ describe("Chrome's sign-ins", () => {
     const root = await fakeChrome(24, [{ host: ".linear.app", name: "s", value: "v" }]);
     expect(await chromeCookies(root, "Default", ["linear.app"], keyFrom("wrong"))).toEqual([]);
     expect(decryptValue(Buffer.from("v11xxxxxxxxxxxxxxxxx"), key, 24)).toBeNull();
+  });
+});
+
+describe("reaching Chrome's folder", () => {
+  it("says whether it's readable, blocked or missing", async () => {
+    const root = await fakeChrome(24, []);
+    expect(await chromeAccess(root)).toBe("ok");
+    expect(await chromeAccess(path.join(root, "nowhere"))).toBe("missing");
+    await chmod(path.join(root, "Local State"), 0o000);
+    expect(await chromeAccess(root)).toBe("blocked");
+    await chmod(path.join(root, "Local State"), 0o600);
+  });
+
+  it("finds Chrome's folder in what was picked, and nothing in another folder", async () => {
+    const root = await fakeChrome(24, []);
+    expect(chromeRootIn(root)).toBe(root);
+    expect(chromeRootIn(path.join(root, "Default"))).toBe(root);
+    const google = path.dirname(root);
+    expect(chromeRootIn(google)).toBeNull();
+    expect(chromeRootIn(tmpdir())).toBeNull();
   });
 });

@@ -2607,7 +2607,9 @@ const handlers: { [C in Channel]: Handler<C> } = {
   },
   "web:sites": async () => ({ sites: await webTabs.sites() }),
   "web:sign-out": async ({ site }) => ({ sites: await webTabs.signOut(site) }),
-  "web:chrome-profiles": async () => ({ profiles: await webTabs.chromeProfiles() }),
+  "web:chrome-profiles": () => webTabs.chromeProfiles(),
+  "web:chrome-folder": (_r, { webContentsId }) =>
+    webTabs.chooseChromeFolder(windows.get(webContentsId) ?? null),
   "web:chrome-sites": async ({ profile }) => ({ sites: await webTabs.chromeSites(profile) }),
   "web:bring-in": ({ profile, sites }) => webTabs.bringIn(profile, sites),
   "web:browser": async () => {

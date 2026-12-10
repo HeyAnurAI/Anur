@@ -15,6 +15,11 @@ const AgentIdSchema = z.enum(AGENT_IDS);
 const OpenLinksIn = z.enum(["browser", "anur"]);
 /** A site signed in to in an Anur tab: its domain and when it was last opened. */
 const WebSite = z.object({ site: z.string(), at: z.number() });
+/** Chrome's profiles, with whether Anur may read them: macOS blocks it until the folder is opened. */
+const ChromeProfiles = z.object({
+  access: z.enum(["ok", "blocked", "missing"]),
+  profiles: z.array(z.object({ dir: z.string(), name: z.string() })),
+});
 
 /** An agent in Settings → Agents: switched on or not, and whether it can run here. */
 export const AgentRow = z.object({
@@ -1391,10 +1396,15 @@ export const ipcContract = {
     request: z.object({ site: z.string().max(253).optional() }).strict(),
     response: z.object({ sites: z.array(WebSite) }),
   },
-  /** Chrome's profiles on this Mac, by the names Chrome shows. */
+  /** Chrome's profiles on this Mac, by the names Chrome shows, or why they can't be read. */
   "web:chrome-profiles": {
     request: z.object({}).strict(),
-    response: z.object({ profiles: z.array(z.object({ dir: z.string(), name: z.string() })) }),
+    response: ChromeProfiles,
+  },
+  /** The Mac's file picker in Chrome's folder: opening it there lets Anur read it (macOS 27). */
+  "web:chrome-folder": {
+    request: z.object({}).strict(),
+    response: ChromeProfiles,
   },
   /** A Chrome profile's sites, most used first; names only, so macOS asks nothing. */
   "web:chrome-sites": {

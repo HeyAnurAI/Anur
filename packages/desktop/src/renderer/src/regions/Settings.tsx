@@ -375,16 +375,31 @@ function ManageSites({
 
 function BringIn({ onClose }: { onClose: () => void }) {
   const [profiles, setProfiles] = useState<{ dir: string; name: string }[] | null>(null);
+  const [access, setAccess] = useState<"ok" | "blocked" | "missing" | null>(null);
+  /** The picker closed without Chrome's folder: said once, under the ask. */
+  const [notOpened, setNotOpened] = useState(false);
   const [profile, setProfile] = useState("");
   const [sites, setSites] = useState<string[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [state, setState] = useState<string>("idle");
+  const show = (r: {
+    access: "ok" | "blocked" | "missing";
+    profiles: { dir: string; name: string }[];
+  }) => {
+    setAccess(r.access);
+    setProfiles(r.profiles);
+    setProfile(r.profiles[0]?.dir ?? "");
+  };
   useEffect(() => {
-    void anur.call("web:chrome-profiles", {}).then((r) => {
-      setProfiles(r.profiles);
-      setProfile(r.profiles[0]?.dir ?? "");
-    });
+    void anur.call("web:chrome-profiles", {}).then(show);
   }, []);
+  /** The Mac's file picker, in Chrome's folder: opening it there lets Anur read it. */
+  const openChrome = () => {
+    void anur.call("web:chrome-folder", {}).then((r) => {
+      setNotOpened(r.access === "blocked");
+      show(r);
+    });
+  };
   useEffect(() => {
     if (!profile) return;
     setSites(null);
@@ -404,12 +419,20 @@ function BringIn({ onClose }: { onClose: () => void }) {
     <div className="site-sheet" role="dialog" aria-label="Bring in sign-ins">
       <div className="site-sheet-body">
         <h3>Bring in sign-ins</h3>
-        {profiles && !profiles.length ? (
+        {access === "missing" ? (
           <p className="settings-row-detail">Chrome isn't on this Mac.</p>
-        ) : (
+        ) : access === "blocked" ? (
+          <p className="settings-row-detail">
+            {notOpened
+              ? "Chrome's folder wasn't opened, so Anur still can't read it."
+              : "macOS lets Anur read Chrome's sign-ins only after you open Chrome's folder. Choose Continue, then Open."}
+          </p>
+        ) : access === "ok" && profiles && !profiles.length ? (
+          <p className="settings-row-detail">Chrome has no sign-ins to bring in.</p>
+        ) : access === "ok" ? (
           <>
             <select
-              className="settings-input site-profile"
+              className="settings-select site-profile"
               aria-label="Chrome profile"
               value={profile}
               onChange={(e) => {
@@ -431,27 +454,35 @@ function BringIn({ onClose }: { onClose: () => void }) {
               />
             ) : null}
           </>
-        )}
+        ) : null}
       </div>
       <div className="site-sheet-foot">
         <span className="settings-row-detail">
-          {state === "denied"
-            ? "macOS didn't allow it, so nothing was brought in."
-            : state !== "idle" && state !== "asking"
-              ? state
-              : "macOS will ask for your password so Anur can read Chrome's sign-ins."}
+          {access !== "ok"
+            ? ""
+            : state === "denied"
+              ? "macOS didn't allow it, so nothing was brought in."
+              : state !== "idle" && state !== "asking"
+                ? state
+                : "macOS will ask for your password so Anur can read Chrome's sign-ins."}
         </span>
         <button type="button" className="settings-link" onClick={onClose}>
           Cancel
         </button>
-        <button
-          type="button"
-          className="settings-button primary"
-          disabled={!picked.size || state === "asking"}
-          onClick={bring}
-        >
-          {state === "denied" ? "Try again" : `Bring in ${String(picked.size)}`}
-        </button>
+        {access === "blocked" ? (
+          <button type="button" className="settings-button primary" onClick={openChrome}>
+            Continue
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="settings-button primary"
+            disabled={access !== "ok" || !picked.size || state === "asking"}
+            onClick={bring}
+          >
+            {state === "denied" ? "Try again" : `Bring in ${String(picked.size)}`}
+          </button>
+        )}
       </div>
     </div>
   );
