@@ -159,6 +159,7 @@ export function installBridge(
       agent?: string;
       voice?: boolean;
       seen?: string;
+      style?: string;
     }) => {
       const made = session.startThread({ ...r, ...r.section });
       return typeof made === "string"
@@ -171,6 +172,7 @@ export function installBridge(
       voice?: boolean;
       seen?: string;
       runs?: string;
+      style?: string;
       agent?: string;
       options?: { id: string; value: string }[];
     }) => {

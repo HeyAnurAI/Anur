@@ -268,6 +268,8 @@ export type StartRequest = {
   voice?: boolean | undefined;
   /** Ideas offered on the map and not kept, for a voice chat to name. */
   seen?: string | undefined;
+  /** The person's own How it answers (Settings → Voice), in place of the default. */
+  style?: string | undefined;
 };
 
 /**
@@ -1200,7 +1202,7 @@ export function createSession(
       // Said aloud, as the Mac app's: the words shown, the voice ask sent (shared/voice-ask.ts).
       const spoken = r.voice && !r.purpose && !r.plan && !r.asked;
       const first = spoken
-        ? { shown: r.message, prompt: voiceMessage(r.message, r.seen) }
+        ? { shown: r.message, prompt: voiceMessage(r.message, r.seen, undefined, r.style) }
         : { shown: start.shown, prompt: start.prompt };
       const made = newThread(
         box.id,
@@ -1243,6 +1245,7 @@ export function createSession(
       more: {
         seen?: string | undefined;
         runs?: string | undefined;
+        style?: string | undefined;
         agent?: string | undefined;
         options?: readonly { id: string; value: string }[] | undefined;
       },
@@ -1260,7 +1263,12 @@ export function createSession(
       return send(
         id,
         said,
-        voiceMessage(said, told.newly(id, "seen", more.seen), told.newly(id, "runs", more.runs)),
+        voiceMessage(
+          said,
+          told.newly(id, "seen", more.seen),
+          told.newly(id, "runs", more.runs),
+          more.style,
+        ),
       );
     },
     stop(thread: string) {

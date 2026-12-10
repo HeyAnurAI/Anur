@@ -3,6 +3,7 @@ import { openWebLink } from "./open-link.ts";
 import { taskRun } from "../layout/task-run.ts";
 import { type RunNow, runNews, runsLine, runsSince } from "../layout/voice-runs.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
+import { loadVoiceStyle } from "./voice-pref.ts";
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
 import { ServiceIcon, serviceByKey, servicesUsed, taskService } from "../icons/services/index.tsx";
 import { docHtml, docTitle, mapPicture, printable, shareableMarkdown } from "./map-share.ts";
@@ -6300,6 +6301,7 @@ export function MapView({
                 : "";
               // Who answers, with which model and thinking level: Settings → Voice.
               const picks = voicePicksNow();
+              const style = loadVoiceStyle();
               // Ideas offered and not kept are on the map but not in the doc: the agent is told them
               // and what each says, so "what did the deeper look find" and "keep the first two" have answers.
               const seen = ideasSeen(
@@ -6319,6 +6321,7 @@ export function MapView({
                   ...(picks ? { agent: picks.agent, options: picks.options } : {}),
                   ...(seen ? { seen } : {}),
                   ...(runs ? { runs } : {}),
+                  ...(style ? { style } : {}),
                 });
               else
                 window.dispatchEvent(

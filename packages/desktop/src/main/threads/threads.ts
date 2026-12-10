@@ -1146,7 +1146,7 @@ export class Threads {
     /** A task run as one step of a plan (33.4): the steps before it and what they made. */
     earlier: readonly EarlierStep[] = [],
     /** Asked by voice: the agent is told its answer is heard, and the chat shows only the words said. */
-    byVoice: false | { seen: string } = false,
+    byVoice: false | { seen: string; style?: string | undefined } = false,
     /** Private (owned chats): kept on this Mac, never in the folder; "locked" stays private for good. */
     privately: boolean | "locked" = false,
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
@@ -1250,7 +1250,7 @@ export class Threads {
     else if (byVoice) {
       this.byVoice.add(thread);
       shown ??= message;
-      message = voiceMessage(message, byVoice.seen);
+      message = voiceMessage(message, byVoice.seen, undefined, byVoice.style);
     }
     this.picked.set(thread, agent ?? this.d.defaultAgent());
     // Picks made before the first message: the host sets them as the session opens.

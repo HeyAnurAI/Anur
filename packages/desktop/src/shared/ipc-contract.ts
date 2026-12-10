@@ -40,6 +40,7 @@ export const AgentRow = z.object({
 });
 export type AgentRow = z.infer<typeof AgentRow>;
 import { INSERT_IDS } from "./insert-items.ts";
+import { VOICE_STYLE_MAX } from "./voice-ask.ts";
 /** A file Anur kept, to attach like one the person picked. */
 const Saved = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("saved"), path: z.string() }),
@@ -1953,6 +1954,8 @@ export const ipcContract = {
         privateLocked: z.boolean().optional(),
         /** With `voice`: the ideas offered on the map now and not kept, for the agent to name. */
         seen: z.string().max(3000).optional(),
+        /** With `voice`: the person's own How it answers (Settings → Voice), in place of the default. */
+        style: z.string().max(VOICE_STYLE_MAX).optional(),
         /** A proposed action this Build runs (Mock 10): the thread that proposed it, and its ID. */
         fromAction: z
           .object({ thread: z.string().max(200), action: z.string().max(200) })
@@ -1978,6 +1981,8 @@ export const ipcContract = {
         voice: z.boolean().optional(),
         /** With `voice`: the ideas offered on the map now and not kept, for the agent to name. */
         seen: z.string().max(3000).optional(),
+        /** With `voice`: the person's own How it answers (Settings → Voice), in place of the default. */
+        style: z.string().max(VOICE_STYLE_MAX).optional(),
         /** With `voice`: how the runs started while talking stand, a line each. */
         runs: z.string().max(2000).optional(),
         /** With `voice`, for a chat no agent has answered in yet: who answers, and its model and thinking level. */
