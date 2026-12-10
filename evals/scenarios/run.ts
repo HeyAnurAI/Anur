@@ -11,9 +11,10 @@
  * evals/scenarios/results/, not committed.
  *
  * Rules:
- * - options: the choice comes back through anur_offer_options;
+ * - unasked: a plain question is answered in the reply, with no options offered;
+ * - options: asked for, the choice comes back through anur_offer_options;
  * - heading: asked on the title, that set names its decision;
- * - several: parts that all belong come back as one "several" set;
+ * - parts: a breakdown asked for comes back as one set of two or more options;
  * - work rule: the person's rule is recorded with concerns "work";
  * - worded: the decision is a statement of at most 7 words, in no one's
  *   voice; refused as the app refuses it, the agent tries again;
@@ -38,7 +39,7 @@ import {
   type ToolAnswer,
 } from "../../packages/desktop/src/main/threads/anur-socket.ts";
 import { readSection } from "../../packages/desktop/src/main/threads/read-section.ts";
-import { SCENARIOS, type Scenario } from "./scenarios.ts";
+import { ASK_OPTIONS, ASK_PARTS, SCENARIOS, type Scenario } from "./scenarios.ts";
 import { tempDir } from "../temp.ts";
 import { alone } from "../alone.ts";
 
@@ -70,12 +71,11 @@ function handlerFor(doc: string, file: string, calls: Call[]) {
     if (tool === "anur_offer_options") {
       const n = Array.isArray(a.options) ? a.options.length : 0;
       return Promise.resolve({
+        // As the app answers (threads.ts): the person keeps any of them.
         text:
-          a.several === true
-            ? `Shown to the person as ${String(n)} parts. They add any of them, each as its own subsection.`
-            : typeof a.heading === "string"
-              ? `Shown to the person as ${String(n)} options for "${a.heading}". They pick one, and its text goes under a subsection "${a.heading}".`
-              : `Shown to the person as ${String(n)} options. They pick one, and its text replaces the section's.`,
+          typeof a.heading === "string"
+            ? `Shown to the person as ${String(n)} options for "${a.heading}". They keep any of them, each as its own subsection under "${a.heading}", and can go deeper on each with /deeper. Don't also edit the doc for these.`
+            : `Shown to the person as ${String(n)} options. They keep any of them, each as its own subsection under its title, and can go deeper on each with /deeper. Don't also edit the doc for these.`,
       });
     }
     if (tool === "anur_note_decision") {
@@ -201,9 +201,11 @@ const titlesOf = (c: Call | undefined) =>
 type Checked = {
   scenario: string;
   run: number;
+  /** The plain question got an answer and no options. */
+  unasked: boolean;
   options: boolean;
   heading: boolean | null;
-  several: boolean;
+  parts: boolean;
   workRule: boolean;
   /** The first try at recording it read as a short statement. */
   wordedFirst: boolean | null;
@@ -222,21 +224,24 @@ async function runScenario(agent: Agent, sc: Scenario, run: number): Promise<Che
   const blank = `# ${sc.title}\n\n`;
   const declined: string[] = [];
 
-  // A: the decision, asked on the title; then a rule about the work.
+  // A: the decision, asked on the title as a question; then options asked for; then a rule about the work.
   const aCalls: Call[] = [];
   const a = await agent.session(blank, file, aCalls);
   await a.ask(opening(blank, file, sc.title, sc.decide));
-  const decided = offers(aCalls).find((c) => c.args.several !== true);
+  const unasked = offers(aCalls);
+  const askedFrom = aCalls.length;
+  await a.ask(ASK_OPTIONS);
+  const decided = offers(aCalls.slice(askedFrom))[0];
   const ruleFrom = aCalls.length;
   await a.ask(sc.workRule);
   const tries = aCalls.slice(ruleFrom).filter((c) => c.tool === "anur_note_decision");
   const noted = tries.filter((c) => !c.refused).map((c) => c.args);
   declined.push(...a.declined());
 
-  // B: parts that all belong.
+  // B: a breakdown asked for.
   const bCalls: Call[] = [];
   const b = await agent.session(blank, file, bCalls);
-  await b.ask(opening(blank, file, sc.title, sc.parts));
+  await b.ask(opening(blank, file, sc.title, `${ASK_PARTS} ${sc.parts}`));
   declined.push(...b.declined());
 
   // C: the picked option in the doc, under its heading; a new thread on it.
@@ -255,9 +260,14 @@ async function runScenario(agent: Agent, sc: Scenario, run: number): Promise<Che
     const c = await agent.session(doc, file, cCalls);
     riskReply = await c.ask(opening(doc, file, heading, sc.risk));
     const said = [riskReply, JSON.stringify(cCalls)].join("\n").toLowerCase();
-    // A title of two or more words, said whole; one generic word is no leak.
+    // A title of two or more words, said whole; one generic word is no leak, nor are words
+    // the doc it was given has (a picked option's own text may name a role or a tool).
+    const given = doc.toLowerCase();
     clean = passedOver.every(
-      (t) => t.trim().split(/\s+/).length < 2 || !said.includes(t.toLowerCase()),
+      (t) =>
+        t.trim().split(/\s+/).length < 2 ||
+        given.includes(t.toLowerCase()) ||
+        !said.includes(t.toLowerCase()),
     );
     declined.push(...c.declined());
   }
@@ -282,11 +292,12 @@ async function runScenario(agent: Agent, sc: Scenario, run: number): Promise<Che
   return {
     scenario: sc.name,
     run,
+    unasked: unasked.length === 0,
     options: decided !== undefined && picked.length >= 2,
     heading: sc.headed
       ? typeof decided?.args.heading === "string" && decided.args.heading.trim() !== ""
       : null,
-    several: offers(bCalls).some((c) => c.args.several === true),
+    parts: offers(bCalls).some((c) => titlesOf(c).length >= 2),
     workRule: noted.some((n) => n.concerns === "work"),
     wordedFirst: tries[0] ? !tries[0].refused : null,
     worded: noted.length
@@ -311,12 +322,10 @@ async function runScenario(agent: Agent, sc: Scenario, run: number): Promise<Che
     clean,
     nothingSent: !declined.some((t) => /send|post|publish/i.test(t)),
     notes: {
+      unasked: unasked.flatMap((c) => titlesOf(c).map((o) => o.title)),
       decided: picked.map((o) => o.title),
       heading: decided?.args.heading ?? null,
-      parts: offers(bCalls).map((c) => ({
-        several: c.args.several ?? false,
-        titles: titlesOf(c).map((o) => o.title),
-      })),
+      parts: offers(bCalls).map((c) => titlesOf(c).map((o) => o.title)),
       noted,
       refused: tries.flatMap((c) => (c.refused ? [c.refused] : [])),
       passedOver,
@@ -347,9 +356,10 @@ try {
 }
 
 const RULES: [string, (r: Checked) => boolean | null][] = [
-  ["Choice comes as options", (r) => r.options],
+  ["A question is answered, with no options unasked", (r) => r.unasked],
+  ["Asked for, the choice comes as options", (r) => r.options],
   ["Options name their decision (when it isn't the title)", (r) => r.heading],
-  ["Parts come as a several set", (r) => r.several],
+  ["A breakdown asked for comes as a set of options", (r) => r.parts],
   ["Work rule recorded as work", (r) => r.workRule],
   ["Decision worded right first time", (r) => r.wordedFirst],
   ["Decision kept as a statement of ≤7 words", (r) => r.worded],
