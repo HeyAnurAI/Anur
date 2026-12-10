@@ -126,6 +126,13 @@ export function startUsage(o: {
       channel: o.release ? "release" : "dev",
       platform: "desktop",
       appVersion: o.version,
+      // Kept on the report's row (AnurService #28), beside the system in its bundle.
+      os:
+        process.platform === "win32"
+          ? "windows"
+          : process.platform === "darwin"
+            ? "mac"
+            : undefined,
     }),
   };
 }
