@@ -1,5 +1,6 @@
 import {
   DueDate,
+  issueKey,
   SECTION_COLORS,
   isHexColor,
   SECTION_PRIORITIES,
@@ -26,6 +27,11 @@ export type AgentMark = {
   due?: string | null;
   /** Its color on the map (36.3). */
   color?: SectionColor | null;
+  /**
+   * Its issue in the space's task tracker: "new" makes one in the space's
+   * team, an address links that issue, null unlinks. A task's only.
+   */
+  issue?: string | null;
 };
 
 /**
@@ -77,15 +83,27 @@ export function marksFrom(args: Record<string, unknown>): AgentMark[] | { error:
             : undefined));
     if (r.color !== undefined && color === undefined)
       return { error: `Color is one of none, ${SECTION_COLORS.join(", ")}, or #rrggbb.` };
+    const issue =
+      r.issue === null || r.issue === "none" || r.issue === ""
+        ? null
+        : r.issue === "new" ||
+            (typeof r.issue === "string" && /^https:\/\//.test(r.issue) && issueKey(r.issue))
+          ? r.issue
+          : undefined;
+    if (r.issue !== undefined && issue === undefined)
+      return {
+        error: `Issue is new, none, or the issue's address, such as https://linear.app/…/issue/PIC-12/….`,
+      };
     if (
       status === undefined &&
       r.owner === undefined &&
       priority === undefined &&
       due === undefined &&
-      color === undefined
+      color === undefined &&
+      issue === undefined
     )
       return {
-        error: `Say a status, an owner, a priority, a due date or a color for "${section}".`,
+        error: `Say a status, an owner, a priority, a due date, a color or an issue for "${section}".`,
       };
     out.push({
       section,
@@ -94,6 +112,7 @@ export function marksFrom(args: Record<string, unknown>): AgentMark[] | { error:
       ...(priority !== undefined ? { priority } : {}),
       ...(due !== undefined ? { due } : {}),
       ...(color !== undefined ? { color } : {}),
+      ...(issue !== undefined ? { issue } : {}),
     });
   }
   return out;
@@ -104,13 +123,23 @@ export function markedReport(
   rel: string,
   marks: AgentMark[],
   at: (string[] | null)[],
+  /** Why a mark wasn't set, beside a null; beside a mark that was, what came of it ("its new issue is PIC-9"). */
+  why: readonly (string | null | undefined)[] = [],
 ): { done: string; missing: string } {
-  const done = at.flatMap((p) => (p ? [`"${p.join(" > ")}"`] : []));
-  const missing = marks.flatMap((m, i) => (at[i] ? [] : [`"${m.section}"`]));
+  const done = at.flatMap((p, i) =>
+    p ? [`"${p.join(" > ")}"${why[i] ? ` (${why[i] ?? ""})` : ""}`] : [],
+  );
+  const missing = marks.flatMap((m, i) => (at[i] || why[i] ? [] : [`"${m.section}"`]));
+  const said = marks.flatMap((m, i) => (!at[i] && why[i] ? [`"${m.section}": ${why[i]}`] : []));
   return {
     done: done.length ? `Marked ${done.join(", ")} in ${rel}.` : "",
-    missing: missing.length
-      ? `There's no section ${missing.join(", ")} in ${rel}, or it's the title.`
-      : "",
+    missing: [
+      missing.length
+        ? `There's no section ${missing.join(", ")} in ${rel}, or it's the title.`
+        : "",
+      ...said,
+    ]
+      .filter(Boolean)
+      .join(" "),
   };
 }

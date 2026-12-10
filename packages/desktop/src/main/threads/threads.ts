@@ -27,6 +27,7 @@ import path from "node:path";
 import {
   resolveHeading,
   buildSectionTree,
+  issueKey,
   type SectionNode,
   ANUR_DIR,
   ThreadLine,
@@ -154,6 +155,13 @@ export { readSection } from "./read-section.ts";
 export type ThreadDeps = {
   /** The folder's files changed: a doc an agent made, or one taken back. */
   filesChanged?: () => void;
+  /** Marks an agent set were written into a doc: a linked task's tracker hears soon. */
+  marksWritten?: (rel: string, text: string) => void;
+  /**
+   * anur_set_mark's issue "new": an issue in the space's task tracker, made from
+   * the box at `path` in the doc as `text` has it. Its address; throws why not.
+   */
+  newIssue?: (rel: string, text: string, path: readonly string[]) => Promise<string>;
   /** Move a file to the system Trash (30.43); without it, the file is deleted. */
   trash?: (full: string) => Promise<void>;
   /** Which switchable Core features are on (group 12); all on when not given. */
@@ -3773,7 +3781,10 @@ export class Threads {
       priority?: SectionPriority | null;
       due?: string | null;
       color?: SectionColor | null;
+      issue?: string | null;
     }[],
+    /** Filled with why a mark wasn't set, beside each null. */
+    why: (string | null)[] = [],
   ): Promise<(string[] | null)[]> {
     const at = await this.d.locate(rel, text);
     if (!at) return marks.map(() => null);
@@ -3794,6 +3805,26 @@ export class Threads {
       if (mark.due && !status) {
         out.push(null);
         continue;
+      }
+      // An issue goes only on a task too; "new" is made in the space's tracker now.
+      let issue = mark.issue;
+      if (issue && !status) {
+        why[out.length] = "an issue goes only on a task: give it a status first.";
+        out.push(null);
+        continue;
+      }
+      if (issue === "new") {
+        const path = at.tree.sections[index]?.path ?? [];
+        try {
+          if (!this.d.newIssue) throw new Error("no task tracker is on in this space.");
+          issue = await this.d.newIssue(rel, text, path);
+          // Said back with the mark, so the agent knows the issue it made.
+          why[out.length] = `its new issue is ${issueKey(issue) ?? issue}`;
+        } catch (e) {
+          why[out.length] = `no issue was made: ${e instanceof Error ? e.message : String(e)}`;
+          out.push(null);
+          continue;
+        }
       }
       // An owner by handle or name, as `owner` lists store people; a new name is added.
       let owner = mark.owner;
@@ -3819,7 +3850,11 @@ export class Threads {
       out.push(changes.length);
       changes.push({
         id,
-        patch: { ...mark, ...(owner !== undefined ? { owner } : {}) },
+        patch: {
+          ...mark,
+          ...(owner !== undefined ? { owner } : {}),
+          ...(issue !== undefined ? { issue } : {}),
+        },
         path: at.tree.sections[index]?.path ?? null,
       });
     }
@@ -3845,6 +3880,7 @@ export class Threads {
     const r = await writeHeadingMarks(this.d.folder, rel, (p, t) => this.d.locate(p, t), changes);
     if (r.text !== null) {
       this.ownWrite(rel, r.text);
+      this.d.marksWritten?.(rel, r.text);
       // A thread whose page had the file as it was reads the marks at once.
       for (const live of this.live.values())
         if (live.rel === rel && live.docText === r.before) live.docText = r.text;
@@ -4746,16 +4782,22 @@ export class Threads {
         text: `${rel} is new, so its marks are set when it lands in the folder, as this reply ends.`,
       };
     }
-    const found = await this.marksOf(rel, text, marks);
+    const why: (string | null)[] = [];
+    const found = await this.marksOf(rel, text, marks, why);
     // Boxes this reply's edit adds aren't in the doc until the edit lands.
     const added = copy ? buildSectionTree(copy, { fileName: path.basename(rel) }).sections : [];
-    const held = marks.filter((m, i) => !found[i] && Threads.findIn(added, m.section) > 0);
+    const held = marks.filter(
+      (m, i) => !found[i] && !why[i] && Threads.findIn(added, m.section) > 0,
+    );
     this.hold(rel, held);
-    const rest = marks.flatMap((m, i) => (held.includes(m) ? [] : [{ m, at: found[i] ?? null }]));
+    const rest = marks.flatMap((m, i) =>
+      held.includes(m) ? [] : [{ m, at: found[i] ?? null, why: why[i] ?? null }],
+    );
     const r = markedReport(
       rel,
       rest.map((x) => x.m),
       rest.map((x) => x.at),
+      rest.map((x) => x.why),
     );
     if (r.done)
       this.d.marksChanged?.(

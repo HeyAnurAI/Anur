@@ -572,3 +572,23 @@ describe("tasks under tasks become issues under issues", () => {
     expect(parents["PIC-5"]).toBe("PIC-9");
   });
 });
+
+describe("an agent's new issue", () => {
+  it("is made in the space's team, and refused with a reason before one is picked", async () => {
+    const { t } = tracker({});
+    const f = folderWith({}, t);
+    await expect(f.trackers.createInHome(f.folder, "Risks")).rejects.toThrow("no team picked");
+    await f.trackers.setHome(f.folder, "linear", "t1", "Harshit");
+    const made = await f.trackers.createInHome(f.folder, "Risks", {
+      description: "_Plan › Risks_",
+    });
+    expect(made).toMatchObject({ id: "PIC-9", title: "Risks" });
+  });
+
+  it("is refused with a reason where no tracker is on", async () => {
+    const f = folderWith({}, null);
+    await expect(f.trackers.createInHome(f.folder, "Risks")).rejects.toThrow(
+      "no task tracker is on",
+    );
+  });
+});

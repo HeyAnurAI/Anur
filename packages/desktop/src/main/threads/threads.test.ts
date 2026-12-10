@@ -3025,6 +3025,54 @@ describe("marks an agent sets from the person's terminal", () => {
   });
 });
 
+describe("an agent links a task to an issue with its marks", () => {
+  const text = "# Plan\n\n## Risks ◌\n\nx\n\n## Pricing\n\ny\n";
+  const made = "https://linear.app/w/issue/PIC-9/risks";
+
+  it("makes a new issue from a task and links it, and its tracker hears soon", async () => {
+    const asked: string[][] = [];
+    const written: string[] = [];
+    const { threads: t, folder } = await setup({
+      newIssue: (_rel, _text, at) => {
+        asked.push([...at]);
+        return Promise.resolve(made);
+      },
+      marksWritten: (rel) => written.push(rel),
+    });
+    await writeFile(path.join(folder, "plan.md"), text);
+    const why: (string | null)[] = [];
+    const at = await t.marksOf("plan.md", text, [{ section: "Risks", issue: "new" }], why);
+    expect(at).toEqual([["Plan", "Risks"]]);
+    expect(why[0]).toBe("its new issue is PIC-9");
+    expect(asked).toEqual([["Plan", "Risks"]]);
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain(
+      `## Risks ◌ [PIC-9](${made})`,
+    );
+    expect(written).toEqual(["plan.md"]);
+  });
+
+  it("says why when a box isn't a task, or no tracker can make the issue", async () => {
+    const { threads: t, folder } = await setup({
+      newIssue: () => Promise.reject(new Error("no task tracker is on in this space.")),
+    });
+    await writeFile(path.join(folder, "plan.md"), text);
+    const why: (string | null)[] = [];
+    const at = await t.marksOf(
+      "plan.md",
+      text,
+      [
+        { section: "Pricing", issue: "new" },
+        { section: "Risks", issue: "new" },
+      ],
+      why,
+    );
+    expect(at).toEqual([null, null]);
+    expect(why[0]).toContain("only on a task");
+    expect(why[1]).toContain("no task tracker is on");
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toBe(text);
+  });
+});
+
 describe("Owned and private chats", () => {
   const startPrivate = (t: Threads) =>
     t.start(

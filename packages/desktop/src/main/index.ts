@@ -1072,6 +1072,19 @@ function threadsFor(folder: FolderState): Threads | null {
     t = new Threads({
       folder: folder.path,
       device,
+      // An agent's marks on a linked task reach its tracker in seconds, as the page's do.
+      marksWritten: (_rel, text) => {
+        if (text.includes("](https://")) trackers.soon(folder.path);
+      },
+      newIssue: async (rel, text, at) => {
+        const description = await describeIssue(folder.path, { doc: rel, text, path: [...at] });
+        const made = await trackers.createInHome(
+          folder.path,
+          at.at(-1) ?? "Task",
+          description ? { description } : undefined,
+        );
+        return made.url;
+      },
       appSupport: app.getPath("userData"),
       localChats: pastedChats,
       hub,

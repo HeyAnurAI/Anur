@@ -31,8 +31,8 @@ export function threadsTools(
   const none = { error: "Anur has no folder open." } as const;
   return {
     outline: async (_f, rel, text) => (await at()?.threads.outlineOf(rel, text)) ?? null,
-    mark: async (_f, rel, text, marks) => {
-      const paths = (await at()?.threads.marksOf(rel, text, marks)) ?? null;
+    mark: async (_f, rel, text, marks, why) => {
+      const paths = (await at()?.threads.marksOf(rel, text, marks, why)) ?? null;
       if (paths?.some(Boolean))
         on.marked?.(
           rel,
