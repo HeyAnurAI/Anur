@@ -23,7 +23,7 @@ export type AnalyticsOptions = {
   appVersion: string;
   /** The person's "Share usage data", on unless they turn it off; read on every event. Perf events go regardless. */
   enabled?: () => boolean;
-  /** The person's name, read for each send; the web leaves it out, as its sign-in names them. */
+  /** The person's name, read for each send; sent only while sharing is on. */
   personName?: () => Promise<string | null> | string | null;
   now?: () => number;
   sessionId?: string;
