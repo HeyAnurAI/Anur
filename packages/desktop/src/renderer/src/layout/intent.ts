@@ -3,7 +3,8 @@
  * can tell, tells. Each reader is one way of knowing (the exact ways of asking,
  * what was learned before, the person's agent), behind one shape, so a reader
  * can be changed, added or taken out without the rest knowing (Harshit,
- * 2026-12-08). Which readers, and in what order, is `READERS`, here only.
+ * 2026-12-08). Which readers, and in what order, is `READERS`, here only: all
+ * of them answer at once, so a line that is a chat starts with no wait.
  */
 import { taskReader } from "./task-told.ts";
 import { boxSpan, readLine, type Read, type Seen } from "./action-match.ts";
@@ -157,7 +158,10 @@ export function readAnswer(answer: string, seen: Seen): Reading {
   return { kind: "run", calls: [{ ...call, targets: known }] };
 }
 
-/** The person's own agent, on the model picked for it (shared/intent-models.ts), with no tools. */
+/**
+ * The person's own agent, on the model picked for it (shared/intent-models.ts), with no tools.
+ * Not in `READERS`: it held every short chat back a second or two (2026-12-09).
+ */
 export const agentReader: IntentReader = {
   name: "agent",
   read: async (line, seen) => {
@@ -179,13 +183,8 @@ export const agentReader: IntentReader = {
   },
 };
 
-/** The readers, in the order they are tried. */
-export const READERS: readonly IntentReader[] = [
-  exactReader,
-  taskReader,
-  learnedReader,
-  agentReader,
-];
+/** The readers, in the order they are tried: only those that answer at once. */
+export const READERS: readonly IntentReader[] = [exactReader, taskReader, learnedReader];
 
 /** A line read by the first reader that can tell; a line none can read is a chat. Earlier readers learn from a later one. */
 export async function readIntent(
@@ -200,15 +199,4 @@ export async function readIntent(
     return { read: got, by: reader.name };
   }
   return { read: null, by: "none" };
-}
-
-/** Open the agent's session ahead, so the first line doesn't wait for it. */
-export function warmIntent(): void {
-  try {
-    void anur
-      .call("intent:ask", { system: AGENT_SYSTEM, text: "", warm: true })
-      .catch(() => undefined);
-  } catch {
-    // No agent to warm, as on the web map.
-  }
 }

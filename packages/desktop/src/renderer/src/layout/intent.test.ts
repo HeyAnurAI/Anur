@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../bridge.ts", () => ({ anur: { call: vi.fn() } }));
+const call = vi.hoisted(() => vi.fn());
+vi.mock("../bridge.ts", () => ({ anur: { call } }));
 
 import type { Seen } from "./action-match.ts";
 import {
+  READERS,
   exactReader,
   learnedReader,
   readAnswer,
@@ -56,6 +58,15 @@ describe("a told line's readers", () => {
     expect([first.asked, second.asked, third.asked]).toEqual([1, 1, 0]);
     // None can tell: a chat.
     expect(await readIntent("hm", seen(), [first])).toEqual({ read: null, by: "none" });
+  });
+
+  it("never waits on the agent: a line no reader knows is a chat at once", async () => {
+    expect(await readIntent("write three taglines for this", seen())).toEqual({
+      read: null,
+      by: "none",
+    });
+    expect(call).not.toHaveBeenCalled();
+    expect(READERS.map((r) => r.name)).not.toContain("agent");
   });
 
   it("is read by another reader with nothing else changed", async () => {
