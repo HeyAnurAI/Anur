@@ -14,7 +14,13 @@ import {
 import { eventUsage, ipcUsage } from "./usage-events.ts";
 
 /** What this install keeps, in app support: its guest id (reports), usage id and last version. */
-type Kept = { identityId?: string | null; installId?: string; lastVersion?: string };
+type Kept = {
+  identityId?: string | null;
+  installId?: string;
+  /** installId was settled: the guest id an install already had, so its earlier events join up. */
+  idSettled?: boolean;
+  lastVersion?: string;
+};
 
 export type Usage = {
   track: Track;
@@ -57,8 +63,12 @@ export function startUsage(o: {
     },
   });
   const first = !kept.identityId && !kept.installId;
-  if (!kept.installId) {
-    kept = { ...kept, installId: crypto.randomUUID() };
+  if (!kept.idSettled) {
+    kept = {
+      ...kept,
+      installId: kept.identityId ?? kept.installId ?? crypto.randomUUID(),
+      idSettled: true,
+    };
     save();
   }
   const installId = kept.installId;

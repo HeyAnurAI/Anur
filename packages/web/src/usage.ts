@@ -66,9 +66,10 @@ async function usageId(): Promise<string> {
   const login = await signedInLogin().catch(() => null);
   const sub = login ? claimOf(login.idToken, "sub") : null;
   if (sub) return sub;
+  // A browser that had a guest id keeps it, so its earlier events join up.
   let id = read(USAGE_KEY);
   if (!id) {
-    id = crypto.randomUUID();
+    id = read(ID_KEY) ?? crypto.randomUUID();
     write(USAGE_KEY, id);
   }
   return id;
