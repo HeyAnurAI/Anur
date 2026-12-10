@@ -18,11 +18,16 @@ pnpm --filter @anur/desktop release 0.1.0
 
 It runs the checks, builds the app for Apple silicon (not Intel: see "Anur ships for Apple silicon only" in `decisions.md`), signs it with the Developer ID (team D3YY6RV4C3), notarises and staples the app and the DMG, uploads them and `latest-mac.yml` to S3, tags `v0.1.0` and makes a GitHub release with the changes since the last tag.
 
-Once per Mac, first:
+It needs AWS signed in, on any Mac and in any shell:
 
 ```bash
-xcrun notarytool store-credentials anur-notary --apple-id <Apple ID> --team-id D3YY6RV4C3
 aws sso login --profile aws-anur
+```
+
+Notarising uses the App Store Connect API key "Anur Notarisation" (Developer role, team D3YY6RV4C3), kept in AWS Secrets Manager as `anur/notary-key` (`{keyId, issuerId, key}`, the key being the `.p8`'s text). `scripts/notary.mjs` reads it at release time, writes it to a folder only you can read and removes it when the release ends; Anur Connect's release uses it too. Nothing is kept in the Keychain. To replace the key, generate a new one in App Store Connect (Users and Access → Integrations → Team Keys, Developer access), put it in the secret, then revoke the old one:
+
+```bash
+python3 -c 'import json,sys; print(json.dumps({"keyId":"<KEY ID>","issuerId":"<ISSUER ID>","key":open(sys.argv[1]).read()}))' ~/Downloads/AuthKey_<KEY ID>.p8 | AWS_PROFILE=aws-anur aws secretsmanager put-secret-value --region us-east-1 --secret-id anur/notary-key --secret-string file:///dev/stdin && rm ~/Downloads/AuthKey_<KEY ID>.p8
 ```
 
 ## Windows

@@ -6,9 +6,8 @@
  * feed to S3 behind CloudFront, then tags the commit and makes a GitHub
  * release. Nothing releases unless this runs.
  *
- * Needs, once per Mac:
- *   xcrun notarytool store-credentials anur-notary --apple-id <id> --team-id D3YY6RV4C3
- *   aws sso login --profile aws-anur
+ * Needs AWS signed in (aws sso login --profile aws-anur): uploads go there, and the
+ * notarising key is read from its Secrets Manager (scripts/notary.mjs).
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -16,9 +15,9 @@ import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Arch, Platform, build } from "electron-builder";
 import { feedBlock, gather } from "../src/shared/release-notes.ts";
+import { notaryKey } from "../../../scripts/notary.mjs";
 
 const IDENTITY = "Harshit Khandelwal (D3YY6RV4C3)";
-const NOTARY_PROFILE = "anur-notary";
 const BUCKET = "anur-releases";
 const DISTRIBUTION = "EVKBSGJARHF1U";
 const SITE = "https://apps.heyanur.ai";
@@ -77,16 +76,20 @@ if (missing.length) {
 
 // 2. The tools it needs, checked before the long part.
 try {
-  read("xcrun", ["notarytool", "history", "--keychain-profile", NOTARY_PROFILE]);
-} catch {
-  stop(
-    `No notarytool credentials named ${NOTARY_PROFILE}. Run once:\n  xcrun notarytool store-credentials ${NOTARY_PROFILE} --apple-id <your Apple ID> --team-id D3YY6RV4C3`,
-  );
-}
-try {
   read("aws", ["sts", "get-caller-identity"], { env: AWS });
 } catch {
   stop("AWS isn't signed in. Run: aws sso login --profile aws-anur");
+}
+let notary;
+try {
+  notary = notaryKey(AWS);
+  read("xcrun", ["notarytool", "history", ...notary.args]);
+} catch (e) {
+  stop(
+    e instanceof Error && e.message.includes("anur/notary-key")
+      ? e.message
+      : "Apple didn't take the notarising key in anur/notary-key.",
+  );
 }
 
 // Plugins first, quickly: a plugin changed without a new version stops the release here.
@@ -101,7 +104,7 @@ step("Build");
 run("pnpm", ["--filter", "@anur/desktop", "build"]);
 step("Package, sign and notarise (several minutes)");
 rmSync(dist, { recursive: true, force: true });
-process.env.APPLE_KEYCHAIN_PROFILE = NOTARY_PROFILE;
+Object.assign(process.env, notary.env);
 await build({
   projectDir: app,
   // Apple silicon only: half the size of a universal app. The file names say
@@ -157,14 +160,7 @@ if (!dmg || !zip) stop(`Expected a DMG and a zip in ${dist}; found ${files.join(
 
 // 4. The DMG itself notarised and stapled, so a downloaded copy opens cleanly.
 step("Notarise the DMG");
-run("xcrun", [
-  "notarytool",
-  "submit",
-  path.join(dist, dmg),
-  "--keychain-profile",
-  NOTARY_PROFILE,
-  "--wait",
-]);
+run("xcrun", ["notarytool", "submit", path.join(dist, dmg), ...notary.args, "--wait"]);
 run("xcrun", ["stapler", "staple", path.join(dist, dmg)]);
 step("Check what macOS will see");
 const appPath = path.join(dist, "mac-arm64", "Anur.app");
