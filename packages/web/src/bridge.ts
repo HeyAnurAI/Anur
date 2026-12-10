@@ -426,6 +426,11 @@ export function installBridge(
   const choicesWere = new Map<string, string>();
   let rowsWere = JSON.stringify(agentRows(session.get().link));
   trackers.keepInStep();
+  // A reply's words and steps as they come, ahead of the thread's whole view, as main tells the
+  // Mac's window: voice mode says the answer as it is written, not the turn's last word.
+  session.onStream((e) => {
+    emit("thread:event", e);
+  });
   // The agent's actions run on the page, as the Mac app's window runs them.
   session.onAction((ask) => {
     emit("actions:run", ask);

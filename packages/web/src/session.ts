@@ -46,6 +46,10 @@ import { carriedFor, inputsText, keepStep, listInputs, readInput, usedOf } from 
 import { connectHelper, readyAgent, type Link } from "./connection.ts";
 import { voiceMessage, voiceTold } from "../../desktop/src/shared/voice-ask.ts";
 import { RUN_ACTION, runActionAnswer } from "../../desktop/src/shared/run-action-tool.ts";
+/** A reply arriving piece by piece, or a step starting or ending: the Mac's `thread:event` of these kinds. */
+export type StreamEvent =
+  | { kind: "text"; thread: string; turn: string; text: string }
+  | { kind: "tool"; thread: string; turn: string; toolUse: string; title: string; status: string };
 /** An agent's action for the page to run, as the Mac app's `actions:run`. */
 export type ActionAsk = {
   id: string;
@@ -663,6 +667,12 @@ export function createSession(
   /** What each voice chat was last told of the map, as the Mac app keeps it. */
   const told = voiceTold();
 
+  /**
+   * A reply as it is written and each step as it starts, told before the thread's view
+   * changes, as the Mac's main process tells its window: voice mode says a reply as it comes.
+   */
+  let tellStream: ((e: StreamEvent) => void) | null = null;
+
   /** Where an agent's `anur_run_action` goes: the page, which runs it (layout/app-actions.ts). */
   let askAction: ((ask: ActionAsk) => void) | null = null;
 
@@ -729,6 +739,7 @@ export function createSession(
         broke.add(turn.id);
         break;
       case "text": {
+        tellStream?.({ kind: "text", thread: id, turn: turn.id, text: message.text });
         const items = threadOf(id)?.items ?? [];
         const end = items.at(-1);
         if (end?.kind === "message" && end.role === "agent" && end.turn === turn.id) {
@@ -748,6 +759,16 @@ export function createSession(
         const items = threadOf(id)?.items ?? [];
         const had = items.find((i) => i.kind === "tool" && i.toolUse === message.id);
         const status = message.status === "running" ? "in_progress" : message.status;
+        const title = message.title || (had?.kind === "tool" ? had.title : "");
+        if (title)
+          tellStream?.({
+            kind: "tool",
+            thread: id,
+            turn: turn.id,
+            toolUse: message.id,
+            title,
+            status,
+          });
         if (had)
           change(id, () => ({
             items: items.map((i) =>
@@ -1335,6 +1356,10 @@ export function createSession(
     /** What the map asks of the desktop's main process, kept here instead. */
     writeIssueMarks,
     voice,
+    /** A reply's words and steps as they come, for the page's `thread:event`. */
+    onStream(tell: ((e: StreamEvent) => void) | null) {
+      tellStream = tell;
+    },
     /** The page runs an agent's actions: each is handed to it here. */
     onAction(run: ((ask: ActionAsk) => void) | null) {
       askAction = run;

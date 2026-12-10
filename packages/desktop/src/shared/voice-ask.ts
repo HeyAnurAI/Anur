@@ -13,7 +13,7 @@ export const VOICE_EFFORT = /^(low|minimal|none|off)$/i;
 export const voiceMessage = (said: string, seen?: string, runs?: string) =>
   `${VOICE_ASK}${
     seen
-      ? `\n\nIdeas offered on the map now and not yet kept (boxes too: name them in anur_run_action to keep them with box.keep, drop them with box.delete, or go deeper on one with box.deeper): ${seen}.`
+      ? `\n\nIdeas offered on the map now and not yet kept, each with what it says in brackets. They are what a deeper look or a plan found, and are not in the map's text: a question about what was explored, found or offered is about these. They are boxes too: name them in anur_run_action to keep them with box.keep, drop them with box.delete, or go deeper on one with box.deeper. ${seen}.`
       : ""
   }${
     runs
