@@ -55,7 +55,8 @@
   color: var(--sheet);
 }
 
-/* A fold circle shows while its branch is folded, under the pointer, or by the keys. */
+/* A fold circle shows while its branch is folded, itself is under the pointer, or by the keys;
+   its box under the pointer shows it too (MapView's nearStyle). */
 .map[data-shape="pills"] .map-branch-fold:not(.shut) {
   opacity: 0;
   transition: opacity 120ms ease;

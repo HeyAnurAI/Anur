@@ -1129,8 +1129,22 @@ export function MapView({
   const editingNow = useRef(editing);
   editingNow.current = editing;
   /** Pointer on a box opens its text after a moment; the text stays while the pointer is on it. */
+  // The − of the box under the pointer shows, as its + does (Miro's mind map does the same).
+  // A rule in its own style element: a redraw of the circle (folded, opened) can't drop it,
+  // and a hover over boxes needn't redraw the map.
+  const nearStyle = useRef<HTMLStyleElement>(null);
+  const nearFold = useRef<string | undefined>(undefined);
+  const foldNear = (id: string | undefined) => {
+    if (id === nearFold.current || !nearStyle.current) return;
+    nearFold.current = id;
+    nearStyle.current.textContent = id
+      ? `.map-branch-fold[data-fold="${CSS.escape(id)}"] { opacity: 1 !important; }`
+      : "";
+  };
   const onHover = (e: React.PointerEvent) => {
     const target = e.target as HTMLElement;
+    if (!target.closest(".map-branch-fold"))
+      foldNear(target.closest<HTMLElement>("[data-box]")?.dataset.box);
     if (editingNow.current || peekHeld.current) return;
     if (target.closest(".map-peek")) {
       window.clearTimeout(peekClose.current);
@@ -4555,6 +4569,7 @@ export function MapView({
       }}
       onPointerLeave={() => {
         pointerIn.current = false;
+        foldNear(undefined);
         if (editingNow.current || peekHeld.current) return;
         peekWant.current = null;
         window.clearTimeout(peekTimer.current);
@@ -4955,6 +4970,7 @@ export function MapView({
               aria-pressed={shownPicked(b)}
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
+              data-box={b.id}
               className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id || issueOpen === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id || asked.has(b.id) ? " list-hover" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
@@ -5970,6 +5986,7 @@ export function MapView({
             </div>
           ),
         )}
+        <style ref={nearStyle} />
         {/* A branch's fold, at its outer end: − folds it, the count opens it again. */}
         {boxes.map((b) => {
           if (!b.branch || b.side === 0 || lifted.has(b.id)) return null;
@@ -5979,6 +5996,7 @@ export function MapView({
             <button
               key={`fold:${b.id}`}
               type="button"
+              data-fold={b.id}
               className={`map-branch-fold${shut ? " shut" : ""}${shut && findHidden(b) > 0 ? " find-hit" : ""}`}
               aria-label={`${shut ? "Open" : "Fold"} ${b.heading}`}
               title={
@@ -6669,6 +6687,16 @@ function PeekEditor({
         if (r.right - e.clientX <= CORNER && r.bottom - e.clientY <= CORNER) setSized(true);
         hold(e.currentTarget);
         onHold();
+      }}
+      // A press below its lines would hand focus to the map, which closes the card: keep it
+      // in the text. Not on the corner (it drags) or the scrollbar.
+      onMouseDown={(e) => {
+        const el = e.currentTarget;
+        const r = el.getBoundingClientRect();
+        const corner = r.right - e.clientX <= CORNER && r.bottom - e.clientY <= CORNER;
+        const bar = e.clientX - r.left >= el.clientWidth;
+        if (!corner && !bar && !(e.target as HTMLElement).closest(".cm-content"))
+          e.preventDefault();
       }}
       // The whole field takes a click, not only the lines already typed.
       onClick={(e) => {
