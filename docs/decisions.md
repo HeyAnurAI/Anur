@@ -614,3 +614,9 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - **Its chat is about the page**: the chip says the site and the menu "This page"; the agent is told the address, to read it there (Claude Code reads it with WebFetch, signed out).
 - **A chat started on a website is private for good** (Harshit: the page may hold the person's own data): its lock is shut and can't be clicked, Make public isn't offered, and main refuses it (`privateLocked`, a `private-locked` file in the chat's private folder). It's not tied to websites: any place that may hold the person's own data can start chats this way (Harshit asked for it to be reusable).
 - Not yet: a webview reloads when its tab is shown again, and the tab keeps the address it opened on, not where the page went. "Signed-in" means the site still holds a cookie, so a site visited but not signed in can be listed. Agent tools that work in the tab come later.
+
+## Two tabs on one doc keep their own place (2026-12-10)
+
+- **Each tab keeps its own scroll and cursor on the Page, and its own pan and zoom on the Map**, even on the same doc (Harshit: scrolling one tab scrolled its twin). A tab new to the doc (a duplicate, a link opened beside) starts where the doc already is.
+- **The Page keeps one editor per doc and swaps its place between tabs** (`editor/Page.tsx`, the effect on `viewKey`): it is not rebuilt per tab, which would drop undo and could reopen it on text older than what's typed. A doc renamed in its tab keeps its place.
+- **The Map is drawn afresh for each tab** (`key` is the tab and the doc) and keeps its place under the tab and doc (`placeKey`), and under the doc alone as its latest. The web map, with no tabs, keeps it by doc as before.

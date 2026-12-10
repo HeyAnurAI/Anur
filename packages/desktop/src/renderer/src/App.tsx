@@ -2309,9 +2309,11 @@ export function App() {
             doc.path === selected &&
             sections ? (
             <MapView
-              // A fresh map for each doc: its own framing, positions and history.
-              key={mapKeyOf(doc.path)}
+              // A fresh map for each doc in each tab: its own framing, positions and history,
+              // so two tabs on one doc don't pan and zoom together.
+              key={`${tabs.active ?? ""}|${mapKeyOf(doc.path)}`}
               docPath={doc.path}
+              placeKey={viewKey}
               tree={sections}
               docText={docText}
               selected={cursorSection}

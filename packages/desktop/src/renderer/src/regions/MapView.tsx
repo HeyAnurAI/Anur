@@ -187,7 +187,7 @@ const FIT_MIN = 0.6;
 /** At most this many service marks on a thread's chip. */
 const MARKS_SHOWN = 3;
 
-/** Where each map was left, by doc, while the window is open. */
+/** Where each map was left, by tab and doc and by doc alone (its latest), while the window is open. */
 const places = new Map<string, MapPlace>();
 /** Boxes already brought into view when asked: a map returned to doesn't go back to one. */
 const answered = new Set<number>();
@@ -285,8 +285,14 @@ export function MapView({
   copyLinks = true,
   drawings = true,
   show = null,
+  placeKey = docPath,
 }: {
   docPath: string;
+  /**
+   * Whose place this map keeps: the tab and doc, so two tabs on one doc each
+   * keep their own pan and zoom. A tab new to the doc starts where it was last left.
+   */
+  placeKey?: string;
   tree: SectionTree;
   docText: () => string;
   /** The section shown in Think, by index. */
@@ -393,7 +399,7 @@ export function MapView({
   };
   const host = useRef<HTMLDivElement>(null);
   /** How this map was left, when it's one returned to. */
-  const [came] = useState(() => places.get(docPath));
+  const [came] = useState(() => places.get(placeKey) ?? places.get(docPath));
   /** The section whose list of links is open (8.6). */
   const [openLinks, setOpenLinks] = useState<string | null>(null);
   /** The box last clicked: a choice shows its Use and Explore while picked (30.32). */
@@ -1877,14 +1883,17 @@ export function MapView({
   useLayoutEffect(() => {
     const title = boxes.find((b) => b.side === 0);
     if (!view || !title || held) return;
-    places.set(docPath, {
+    const place = {
       z: view.z,
       title: titleAt(view, title),
       userMoved: userMoved.current,
       selected: keys[selected] ?? "",
       sides: sidesKept.current,
-    });
-  }, [view, boxes, held, docPath, keys, selected]);
+    };
+    places.set(placeKey, place);
+    // And as the doc's latest, for a tab that hasn't shown it yet.
+    places.set(docPath, place);
+  }, [view, boxes, held, docPath, placeKey, keys, selected]);
 
   // A box asked for is brought to the middle if it's out of sight, even one already selected.
   useEffect(() => {
