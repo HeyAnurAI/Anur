@@ -7,9 +7,10 @@ import { OpenFromButtons } from "./PluginUI.tsx";
  * and the switcher at the foot of the files panel, as in Obsidian.
  */
 
-type Space = { path: string; name: string; github: boolean };
+type Space = { path: string; name: string; github: boolean; open: boolean };
 
-function useSpaces(open: boolean): Space[] {
+/** The spaces, and a way to take one off Anur's lists (its folder and .anur stay). */
+function useSpaces(open: boolean): [Space[], (path: string) => void] {
   const [spaces, setSpaces] = useState<Space[]>([]);
   useEffect(() => {
     if (!open) return;
@@ -17,7 +18,34 @@ function useSpaces(open: boolean): Space[] {
       setSpaces(r.spaces);
     });
   }, [open]);
-  return spaces;
+  const forget = (path: string) => {
+    void anur.call("spaces:forget", { path }).then((r) => {
+      if (r.error === null) setSpaces((was) => was.filter((v) => v.path !== path));
+    });
+  };
+  return [spaces, forget];
+}
+
+/** The × that takes a space off the list, shown on hover; none for a space open in a window. */
+function ForgetButton({ space, onForget }: { space: Space; onForget: (path: string) => void }) {
+  if (space.open) return null;
+  return (
+    <button
+      type="button"
+      className="space-forget"
+      aria-label={`Remove ${space.name} from Anur`}
+      title="Remove from Anur. The folder stays."
+      onPointerDown={(e) => {
+        e.stopPropagation();
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onForget(space.path);
+      }}
+    >
+      ×
+    </button>
+  );
 }
 
 const initial = (name: string) => (name.trim()[0] ?? "?").toUpperCase();
@@ -29,7 +57,7 @@ function openSpace(path: string) {
 
 /** The start page's spaces, newest first, each opened with a click. */
 export function SpaceList() {
-  const spaces = useSpaces(true);
+  const [spaces, forget] = useSpaces(true);
   if (spaces.length === 0) return null;
   return (
     <ul className="space-list" aria-label="Your spaces">
@@ -49,6 +77,7 @@ export function SpaceList() {
             {v.github ? <span className="space-github">● GitHub</span> : null}
             <span className="space-path">{home(v.path)}</span>
           </button>
+          <ForgetButton space={v} onForget={forget} />
         </li>
       ))}
     </ul>
@@ -68,7 +97,7 @@ export function SpaceSwitcher({
   onOpenFolder: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const spaces = useSpaces(open);
+  const [spaces, forget] = useSpaces(open);
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -90,22 +119,24 @@ export function SpaceSwitcher({
           {/* The spaces scroll; the actions under them stay in view. */}
           <div className="space-menu-list">
             {spaces.map((v) => (
-              <button
-                key={v.path}
-                type="button"
-                role="menuitem"
-                className={`space-menu-item${v.path === path ? " on" : ""}`}
-                title={v.path}
-                onClick={() => {
-                  close();
-                  if (v.path !== path) openSpace(v.path);
-                }}
-              >
-                <span className="space-icon small" aria-hidden="true">
-                  {initial(v.name)}
-                </span>
-                <span className="truncate">{v.name}</span>
-              </button>
+              <div key={v.path} className="space-menu-row">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`space-menu-item${v.path === path ? " on" : ""}`}
+                  title={v.path}
+                  onClick={() => {
+                    close();
+                    if (v.path !== path) openSpace(v.path);
+                  }}
+                >
+                  <span className="space-icon small" aria-hidden="true">
+                    {initial(v.name)}
+                  </span>
+                  <span className="truncate">{v.name}</span>
+                </button>
+                <ForgetButton space={v} onForget={forget} />
+              </div>
             ))}
           </div>
           <div className="space-menu-sep" />

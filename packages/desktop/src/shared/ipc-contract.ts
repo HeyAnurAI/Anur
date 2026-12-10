@@ -603,14 +603,26 @@ export const ipcContract = {
   },
   /** The folder this window has open, if any. */
   /**
-   * Spaces on this Mac (spaces), most recent first: each one's name, path, and
-   * whether it syncs with GitHub. Recent folders that are no longer spaces are left out.
+   * Spaces on this Mac (spaces), most recent first: each one's name, path, whether it
+   * syncs with GitHub, and whether a window has it open. Recent folders that are no longer
+   * spaces are left out.
    */
   "spaces:list": {
     request: z.object({}).strict(),
     response: z.object({
-      spaces: z.array(z.object({ path: z.string(), name: z.string(), github: z.boolean() })),
+      spaces: z.array(
+        z.object({ path: z.string(), name: z.string(), github: z.boolean(), open: z.boolean() }),
+      ),
     }),
+  },
+  /**
+   * A space taken off Anur's lists (Open a space, the switcher, Open Recent, the Dock): the
+   * folder and its `.anur` stay as they are, and opening it again brings it back. Refused for
+   * a space a window has open.
+   */
+  "spaces:forget": {
+    request: z.object({ path: z.string().max(4096) }).strict(),
+    response: z.object({ error: z.string().nullable() }),
   },
   /** Opens a space by its path, in this window, or its own window if this one has one. */
   "spaces:open": {

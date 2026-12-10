@@ -117,6 +117,63 @@
   background: var(--hover);
 }
 
+/* A space's × (remove from Anur) sits at the row's end, shown on hover as a bookmark's is. */
+.space-list li,
+.space-menu-row {
+  position: relative;
+}
+
+.space-list li:has(.space-forget) .space-row {
+  padding-right: 40px;
+}
+
+.space-menu-row {
+  display: flex;
+  flex-direction: column;
+}
+
+.space-menu-row:has(.space-forget) .space-menu-item {
+  padding-right: 32px;
+}
+
+.space-forget {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--graphite);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+.space-menu-row .space-forget {
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  font-size: 14px;
+}
+
+.space-list li:hover .space-forget,
+.space-menu-row:hover .space-forget,
+.space-forget:focus-visible {
+  opacity: 1;
+}
+
+.space-forget:hover {
+  background: var(--rule);
+  color: var(--ink);
+}
+
 .space-icon {
   display: grid;
   place-items: center;

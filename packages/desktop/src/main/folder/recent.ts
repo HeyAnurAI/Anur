@@ -26,6 +26,17 @@ export async function rememberFolder(appSupportDir: string, folder: string): Pro
     0,
     20,
   );
+  await writeRecent(appSupportDir, folders);
+}
+
+/** A folder taken off the list, as a space removed from Anur: nothing on disk changes. */
+export async function forgetFolder(appSupportDir: string, folder: string): Promise<void> {
+  const was = await readRecent(appSupportDir);
+  const folders = was.filter((f) => f !== folder);
+  if (folders.length !== was.length) await writeRecent(appSupportDir, folders);
+}
+
+async function writeRecent(appSupportDir: string, folders: string[]): Promise<void> {
   await mkdir(appSupportDir, { recursive: true, mode: 0o700 });
   await writeFileAtomic(
     path.join(appSupportDir, FILE),
