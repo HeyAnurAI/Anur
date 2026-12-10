@@ -2562,6 +2562,7 @@ export const ipcEvents = {
     command: z.enum([
       "tab-new",
       "tab-close",
+      "tab-reopen",
       "back",
       "forward",
       "tab-next",

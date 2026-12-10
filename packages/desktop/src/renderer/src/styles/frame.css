@@ -764,6 +764,26 @@ body.resizing * {
   inset: 0;
 }
 
+/* A pin's mark: its name's first letter on its own colour, so pins tell apart. */
+.pin-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--group-wash);
+  color: var(--group);
+  font: 600 11px var(--font-ui);
+  pointer-events: none;
+}
+
+/* Several tabs picked with ⌘-click or ⇧-click: the menu acts on all of them. */
+.tab.picked:not(.active) {
+  background: var(--hover);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
 /* Groups: a coloured name, then its tabs underlined in the same colour. */
 .group-blue {
   --group: var(--blue);
@@ -840,6 +860,11 @@ body.resizing * {
   max-width: none;
   outline: 1.5px solid var(--group);
   cursor: text;
+}
+
+.group-chip.dragging {
+  position: relative;
+  z-index: var(--z-raised);
 }
 
 .group-chip.drop-target {

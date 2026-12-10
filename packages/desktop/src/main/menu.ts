@@ -28,6 +28,7 @@ export function buildMenu(actions: {
     c:
       | "tab-new"
       | "tab-close"
+      | "tab-reopen"
       | "back"
       | "forward"
       | "tab-next"
@@ -95,6 +96,14 @@ export function buildMenu(actions: {
           accelerator: "CmdOrCtrl+W",
           click: () => {
             actions.command("tab-close");
+          },
+        },
+        {
+          id: "tab-reopen",
+          label: "Reopen Closed Tab",
+          accelerator: "CmdOrCtrl+Shift+T",
+          click: () => {
+            actions.command("tab-reopen");
           },
         },
         mac
