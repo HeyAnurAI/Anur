@@ -1,5 +1,6 @@
 import {
   sectionCount,
+  toolClock,
   turnLabels,
   type UsageEventName,
   type UsageEvents,
@@ -82,7 +83,8 @@ export function eventUsage() {
   const busySince = new Map<string, number>();
   const firstWords = new Map<string, number>();
   /** The thread's tokens when its turn began: the turn's own are what it adds. */
-  const tokensAt = new Map<string, { used: number; cached: number }>();
+  const tokensAt = new Map<string, { used: number; cached: number; context?: number }>();
+  const clocks = new Map<string, ReturnType<typeof toolClock>>();
   const stopped = new Set<string>();
   const read = (event: string, payload: unknown, now = Date.now()): Tracked | Tracked[] | null => {
     if (event === "agent:auth") {
@@ -100,14 +102,26 @@ export function eventUsage() {
         firstWords.set(id, now);
       return null;
     }
+    if (event === "thread:event" && ok(payload, "kind", "tool")) {
+      const clock = clocks.get(String(field(payload, "thread")));
+      const use = String(field(payload, "toolUse"));
+      const status = field(payload, "status");
+      if (clock && (status === "completed" || status === "failed")) clock.end(use, now);
+      else clock?.start(use, now);
+      return null;
+    }
     if (event === "thread:event" && ok(payload, "kind", "thread")) {
       const thread = field(payload, "thread");
       const id = field(thread, "id");
       if (typeof id !== "string") return null;
       if (field(thread, "busy") === true) {
+        // A running thread is sent again with every change: only its first view starts the turn.
+        if (busySince.has(id)) return null;
         const since = field(thread, "busySince");
-        busySince.set(id, typeof since === "number" ? since : now);
+        const at = typeof since === "number" ? since : now;
+        busySince.set(id, at);
         tokensAt.set(id, tokensIn(thread));
+        clocks.set(id, toolClock(at));
         stopped.delete(id);
         return null;
       }
@@ -124,6 +138,9 @@ export function eventUsage() {
       tokensAt.delete(id);
       const after = tokensIn(thread);
       const context = field(field(thread, "tokens"), "context");
+      const clock = clocks.get(id);
+      clocks.delete(id);
+      const tools = clock?.read(now);
       const tokens =
         after.used > before.used
           ? {
@@ -139,6 +156,8 @@ export function eventUsage() {
           props: {
             ms,
             outcome,
+            ...(tools ? { ...tools, think_ms: Math.max(0, ms - tools.tool_ms) } : {}),
+            ...(before.context !== undefined ? { context_start_tokens: before.context } : {}),
             ...(first !== undefined ? { first_ms: Math.max(0, first - since) } : {}),
             ...tokens,
             ...turnLabels(thread),
@@ -158,12 +177,14 @@ export function eventUsage() {
 }
 
 /** A thread view's tokens so far: all it has used, and of those, read from the cache. */
-function tokensIn(thread: unknown): { used: number; cached: number } {
+function tokensIn(thread: unknown): { used: number; cached: number; context?: number } {
   const t = field(thread, "tokens");
   const used = field(t, "used");
   const cached = field(t, "cached");
+  const context = field(t, "context");
   return {
     used: typeof used === "number" ? used : 0,
     cached: typeof cached === "number" ? cached : 0,
+    ...(typeof context === "number" ? { context } : {}),
   };
 }

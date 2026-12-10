@@ -61,14 +61,35 @@ describe("eventUsage", () => {
     expect(usage("thread:event", { kind: "text", thread: "t1", text: "y" }, 2_500)).toBeNull();
     expect(usage("thread:event", thread(false), 4_500)).toEqual([
       { name: "thread.replied", props: { ok: true, ms: 3_500 } },
-      { name: "perf.turn", props: { ms: 3_500, outcome: "done", first_ms: 800, purpose: "ask" } },
+      {
+        name: "perf.turn",
+        props: {
+          ms: 3_500,
+          outcome: "done",
+          first_ms: 800,
+          purpose: "ask",
+          tools: 0,
+          tool_ms: 0,
+          think_ms: 3_500,
+        },
+      },
     ]);
     expect(usage("thread:event", thread(false), 5_000)).toBeNull();
     // A turn with no words says so by leaving first_ms out.
     expect(usage("thread:event", thread(true), 6_000)).toBeNull();
     expect(usage("thread:event", thread(false), 7_000)).toEqual([
       { name: "thread.replied", props: { ok: true, ms: 6_000 } },
-      { name: "perf.turn", props: { ms: 6_000, outcome: "done", purpose: "ask" } },
+      {
+        name: "perf.turn",
+        props: {
+          ms: 6_000,
+          outcome: "done",
+          purpose: "ask",
+          tools: 0,
+          tool_ms: 0,
+          think_ms: 6_000,
+        },
+      },
     ]);
   });
 
@@ -151,5 +172,41 @@ describe("eventUsage", () => {
       props: { all: false },
     });
     expect(ipcUsage("web:sign-out", {}, { sites: [] })?.props).toEqual({ all: true });
+  });
+
+  it("times a turn's tool calls and keeps the context it started from, through repeated busy views", () => {
+    const usage = eventUsage();
+    const view = (busy: boolean, context: number) => ({
+      kind: "thread",
+      thread: {
+        id: "t1",
+        busy,
+        busySince: 1_000,
+        items: [],
+        tokens: { used: context, cached: 0, context, first: 0, window: null },
+      },
+    });
+    const tool = (toolUse: string, status: string, at: number) =>
+      usage(
+        "thread:event",
+        { kind: "tool", thread: "t1", turn: "u", toolUse, title: "Read", status },
+        at,
+      );
+    usage("thread:event", view(true, 40_000), 1_000);
+    tool("a", "in_progress", 2_000);
+    usage("thread:event", view(true, 40_000), 2_100);
+    tool("a", "completed", 3_000);
+    tool("b", "pending", 3_500);
+    tool("b", "completed", 4_000);
+    const end = usage("thread:event", view(false, 52_000), 6_000) as { props: object }[];
+    expect(end[1]?.props).toMatchObject({
+      ms: 5_000,
+      tools: 2,
+      tool_ms: 1_500,
+      first_tool_ms: 1_000,
+      think_ms: 3_500,
+      context_start_tokens: 40_000,
+      context_tokens: 52_000,
+    });
   });
 });
