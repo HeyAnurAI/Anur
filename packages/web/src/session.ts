@@ -845,6 +845,7 @@ export function createSession(
           ms: Math.max(0, Date.now() - turn.since),
         });
         const ms = Math.max(0, Date.now() - turn.since);
+        const ending = threadOf(id);
         const tools = turn.clock?.read(Date.now());
         track("perf.turn", {
           ms,
@@ -854,6 +855,7 @@ export function createSession(
             ? { first_ms: Math.max(0, turn.firstAt - turn.since) }
             : {}),
           ...turn.labels,
+          ...(ending ? labelsOf(ending) : {}),
         });
         broke.delete(turn.id);
         // It may not have read what it was sent: send the map again next time.
@@ -958,14 +960,7 @@ export function createSession(
       thread: id,
       since: Date.now(),
       clock: toolClock(Date.now()),
-      // What the chat shows it runs on, which is what Connect uses (34.5), not older picks.
-      labels: turnLabels({
-        agent:
-          thread.agent ??
-          (shown.link.kind === "on" ? (shown.link.start ?? shown.link.agent.id) : undefined),
-        purpose: null,
-        options: choices(thread),
-      }),
+      labels: labelsOf(thread),
     };
     const sent = helper.send({
       type: "ask",
@@ -1070,6 +1065,17 @@ export function createSession(
       return picked && o.choices.some((c) => c.value === picked) ? { ...o, current: picked } : o;
     });
   };
+
+  // What a chat shows it runs on, which is what Connect uses (34.5), not older picks. Read again
+  // as its turn ends: the session says then what it really used, a model switch's effort too.
+  const labelsOf = (t: Thread) =>
+    turnLabels({
+      agent:
+        t.agent ??
+        (shown.link.kind === "on" ? (shown.link.start ?? shown.link.agent.id) : undefined),
+      purpose: null,
+      options: choices(t),
+    });
 
   const views = () => {
     return shown.threads.map((t) => {
