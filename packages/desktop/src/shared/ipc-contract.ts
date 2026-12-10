@@ -724,6 +724,19 @@ export const ipcContract = {
       z.object({ kind: z.literal("failed"), reason: z.string() }),
     ]),
   },
+  /**
+   * A shown page (its address from page:open) goes to `at`, its scroll when it was left, and
+   * from then on tells its frame's parent where it's scrolled to. The file isn't changed.
+   */
+  "page:place": {
+    request: z
+      .object({
+        url: z.string().max(8192),
+        at: z.object({ x: z.number(), y: z.number() }).nullable(),
+      })
+      .strict(),
+    response: z.object({}),
+  },
   /** An Excalidraw drawing, by an embed's name or a path: its scene as JSON. */
   "drawing:read": {
     request: z.object({ target: z.string().max(1024), from: z.string().max(4096) }).strict(),

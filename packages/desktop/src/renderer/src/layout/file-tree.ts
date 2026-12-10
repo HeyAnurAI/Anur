@@ -16,7 +16,7 @@ export const isViewable = (p: string) => /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i
 /** An HTML file, such as a mock or a deck: shown as the page it is. */
 export const isWebPage = (p: string) => /\.html?$/i.test(p);
 /** A file that opens in a tab of its own, as a doc does: an image or a page. */
-export const opensInTab = (p: string) => isViewable(p) || isWebPage(p);
+export const opensInTab = (p: string) => isViewable(p) || isWebPage(p) || isDrawing(p);
 
 export const SORTS = ["name", "name-desc", "modified", "created"] as const;
 export type Sort = (typeof SORTS)[number];
@@ -42,16 +42,9 @@ export function buildTree(
     return children;
   };
 
-  // Drawings stay out of the tree, as Excalidraw's own files would in Obsidian's list;
-  // a folder emptied only by that goes too, so `Excalidraw/` doesn't show bare.
-  const drawingDirs = new Set<string>();
-  const keep = (p: string) => {
-    if (!isDrawing(p)) return true;
-    for (let d = p; d.includes("/");) drawingDirs.add((d = d.slice(0, d.lastIndexOf("/"))));
-    return false;
-  };
-  const docs = paths.filter(keep);
-  const attachments = files.filter(keep);
+  // Drawings, Obsidian's .excalidraw.md among them, are listed as files: they open as drawings.
+  const docs = paths.filter((p) => !isDrawing(p));
+  const attachments = [...files, ...paths.filter(isDrawing)];
   for (const f of folderPaths) folderFor(f);
   for (const p of docs) {
     const slash = p.lastIndexOf("/");
@@ -60,7 +53,7 @@ export function buildTree(
   }
   for (const p of attachments) {
     const slash = p.lastIndexOf("/");
-    const base = p.slice(slash + 1);
+    const base = p.slice(slash + 1).replace(/(\.excalidraw)\.md$/i, "$1");
     const dot = base.lastIndexOf(".");
     folderFor(slash < 0 ? "" : p.slice(0, slash)).push({
       kind: "file",
@@ -89,15 +82,8 @@ export function buildTree(
     );
     for (const n of nodes) if (n.kind === "folder") order(n.children);
   };
-  const prune = (nodes: TreeNode[]): TreeNode[] =>
-    nodes.flatMap((n): TreeNode[] => {
-      if (n.kind !== "folder") return [n];
-      n.children = prune(n.children);
-      return n.children.length === 0 && drawingDirs.has(n.path) ? [] : [n];
-    });
-  const kept = drawingDirs.size ? prune(root) : root;
-  order(kept);
-  return kept;
+  order(root);
+  return root;
 }
 
 /** How many docs and files a folder holds, at any depth. */
