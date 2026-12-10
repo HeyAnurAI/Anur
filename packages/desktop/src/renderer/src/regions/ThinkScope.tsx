@@ -19,6 +19,8 @@ export type ScopeChoice = {
   docName: string | null;
   /** A file open that has no map (a page, a picture, a drawing): "This file", asked about as a whole. */
   fileName?: string | null;
+  /** What the file is called in the menu: "This file", or "This page" for a website. */
+  fileNoun?: "file" | "page";
   onChange: (scope: Scope) => void;
 };
 
@@ -66,7 +68,12 @@ export function ScopeChip({
   const onTitle = section.index === 0;
   const items: { value: Scope; name: string; detail: string; off: boolean }[] = file
     ? [
-        { value: "doc", name: "This file", detail: file, off: false },
+        {
+          value: "doc",
+          name: scope.fileNoun === "page" ? "This page" : "This file",
+          detail: file,
+          off: false,
+        },
         { value: "folder", name: "The whole space", detail: scope.folderName, off: false },
       ]
     : [

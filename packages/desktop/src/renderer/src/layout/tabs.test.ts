@@ -299,3 +299,23 @@ describe("moving, pinning and grouping tabs", () => {
     expect(t.tabs[0]?.history).toEqual(["Ideas/a.md", "b.md"]);
   });
 });
+
+describe("a website's tab", () => {
+  it("stays when the folder's docs are checked, while a gone doc's tab closes", () => {
+    const t: Tabs = {
+      tabs: [
+        { id: "w", history: ["https://linear.app/x"], index: 0 },
+        { id: "d", history: ["gone.md"], index: 0 },
+      ],
+      active: "w",
+      groups: [],
+    };
+    expect(prune(t, ["a.md"]).tabs.map((x) => x.id)).toEqual(["w"]);
+  });
+
+  it("is named for its host, without www.", () => {
+    expect(
+      titleOf({ id: "w", history: ["https://www.linear.app/anur/issue/PIC-1"], index: 0 }),
+    ).toBe("linear.app");
+  });
+});

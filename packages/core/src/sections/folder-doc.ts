@@ -25,12 +25,17 @@ export function folderDocText(
   return [
     `# ${name.replace(/\n/g, " ") || "This folder"}`,
     "",
-    ...(open
+    ...(open && /^https?:\/\//i.test(open)
       ? [
-          `The person has ${open} open and is asking about it. It has no sections, so read the file itself, and when they ask for a change, edit that file in place.`,
+          `The person has the web page ${open} open in Anur and is asking about it. Read it at that address; it isn't a file here to edit.`,
           "",
         ]
-      : []),
+      : open
+        ? [
+            `The person has ${open} open and is asking about it. It has no sections, so read the file itself, and when they ask for a change, edit that file in place.`,
+            "",
+          ]
+        : []),
     "A thread here is about the whole folder, not one doc. Its docs:",
     "",
     ...shown.map((d) => `- ${d}`),

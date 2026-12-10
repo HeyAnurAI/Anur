@@ -80,7 +80,7 @@ import {
 import { PrivacyLock } from "./PrivacyLock.tsx";
 import { useKeptWord } from "./kept-open.ts";
 import { PanelMenu, PointMenu } from "./PanelMenu.tsx";
-import { LockIcon, MoreIcon, UnlockIcon } from "./Icons.tsx";
+import { BackIcon, LockIcon, MoreIcon, UnlockIcon } from "./Icons.tsx";
 import { aboutParts, openPart } from "../layout/about-line.ts";
 import {
   turnAgent,
@@ -211,7 +211,10 @@ export function Think({
   space = "",
   files = true,
   shared = true,
+  alwaysPrivate = false,
 }: {
+  /** New chats are private for good, as where the person's own data may be (a website's tab). */
+  alwaysPrivate?: boolean;
   /**
    * Chats live in a folder teammates may share: each has an owner, and can be
    * made private. The web map's are this browser's own, so neither applies.
@@ -906,7 +909,7 @@ export function Think({
         tokens: null,
         purpose: purpose ?? null,
         agent,
-        ...(privateNext ? { private: true } : {}),
+        ...(privateNext || alwaysPrivate ? { private: true } : {}),
       };
       setStarting(placeholder);
       setOpen(placeholder.id);
@@ -925,7 +928,8 @@ export function Think({
         ...(earlier.length ? { earlier: [...earlier] } : {}),
         ...(byVoice ? { voice: true } : {}),
         ...(byVoice && seen ? { seen } : {}),
-        ...(privateNext ? { private: true } : {}),
+        ...(privateNext || alwaysPrivate ? { private: true } : {}),
+        ...(alwaysPrivate ? { privateLocked: true } : {}),
       });
       setStarting(null);
       if (r.kind === "refused") {
@@ -941,7 +945,18 @@ export function Think({
       setOpen(r.thread.id);
       return true;
     },
-    [docPath, section, docText, setThreads, newAgent, newChoices, branch, attached, privateNext],
+    [
+      docPath,
+      section,
+      docText,
+      setThreads,
+      newAgent,
+      newChoices,
+      branch,
+      attached,
+      privateNext,
+      alwaysPrivate,
+    ],
   );
 
   /**
@@ -1460,7 +1475,7 @@ export function Think({
           </button>
         ) : null}
         <hr className="panel-menu-rule" />
-        {theirs || !shared ? null : (
+        {theirs || !shared || t.privateLocked ? null : (
           <button
             type="button"
             role="menuitem"
@@ -1653,7 +1668,8 @@ export function Think({
                 lock={
                   !shared ? null : (
                     <PrivacyLock
-                      on={privateNext}
+                      on={privateNext || alwaysPrivate}
+                      disabled={alwaysPrivate}
                       onToggle={() => {
                         setPrivateNext((v) => !v);
                       }}
@@ -1745,7 +1761,7 @@ export function Think({
           <div className="think-head">
             <button
               type="button"
-              className="think-back"
+              className="icon-button think-back"
               // Where back goes: the box selected now, which may not be this thread's.
               aria-label={`Chats on ${backTo}`}
               title={`Chats on ${backTo}`}
@@ -1753,7 +1769,7 @@ export function Think({
                 setOpen(null);
               }}
             >
-              ←
+              <BackIcon />
             </button>
             <h2
               className="think-title"
@@ -2290,7 +2306,7 @@ export function Think({
                       isDraft || thread.owner || !shared ? null : (
                         <PrivacyLock
                           on={Boolean(thread.private)}
-                          disabled={thread.busy}
+                          disabled={thread.busy || Boolean(thread.privateLocked)}
                           onToggle={() => {
                             setPrivacy(thread, !thread.private);
                           }}

@@ -12,6 +12,9 @@ import { USAGE_EVENT_NAMES } from "@anur/services/usage-events";
 import { AGENT_IDS } from "./agents.ts";
 
 const AgentIdSchema = z.enum(AGENT_IDS);
+const OpenLinksIn = z.enum(["browser", "anur"]);
+/** A site signed in to in an Anur tab: its domain and when it was last opened. */
+const WebSite = z.object({ site: z.string(), at: z.number() });
 
 /** An agent in Settings → Agents: switched on or not, and whether it can run here. */
 export const AgentRow = z.object({
@@ -462,6 +465,8 @@ export const ThreadView = z.object({
   by: z.string().nullable().optional(),
   /** Kept on this Mac only, out of the folder: no one else sees it. */
   private: z.boolean().optional(),
+  /** Started locked (a website's chat, or anything else that may hold the person's own data): private for good. */
+  privateLocked: z.boolean().optional(),
   /** Whose it is, when it's someone else's: only they delete, rename or make it private. */
   owner: z.string().nullable().optional(),
   /** When it started (ISO). */
@@ -781,6 +786,8 @@ export const ipcContract = {
       shareUsage: z.boolean(),
       /** The name others see on this person's threads. */
       name: z.string(),
+      /** Where links in docs, maps and chats open: the Mac's browser, or a tab in Anur. */
+      openLinksIn: OpenLinksIn,
     }),
   },
   "settings:set": {
@@ -792,6 +799,7 @@ export const ipcContract = {
         shareUsage: z.boolean().optional(),
         /** Empty goes back to git's name, else the Mac's. */
         name: z.string().max(80).optional(),
+        openLinksIn: OpenLinksIn.optional(),
       })
       .strict(),
     response: z.object({
@@ -801,6 +809,7 @@ export const ipcContract = {
       shareUsage: z.boolean(),
       /** The name others see on this person's threads. */
       name: z.string(),
+      openLinksIn: OpenLinksIn,
     }),
   },
   /** A usage event from the page (`renderer/src/usage.ts`): a name from the list and short props. */
@@ -1367,6 +1376,47 @@ export const ipcContract = {
     request: z.object({ url: z.string().max(4096) }).strict(),
     response: z.object({ ok: z.boolean() }),
   },
+  /** A link in a doc, map or chat: opened as Settings says; `tab` asks the page to open it in a tab. */
+  "link:open": {
+    request: z.object({ url: z.string().max(4096) }).strict(),
+    response: z.object({ tab: z.boolean() }),
+  },
+  /** The sites signed in to in Anur's tabs, newest first; their sign-ins live only on this Mac. */
+  "web:sites": {
+    request: z.object({}).strict(),
+    response: z.object({ sites: z.array(WebSite) }),
+  },
+  /** Sign out of one site, or of every site with none. */
+  "web:sign-out": {
+    request: z.object({ site: z.string().max(253).optional() }).strict(),
+    response: z.object({ sites: z.array(WebSite) }),
+  },
+  /** Chrome's profiles on this Mac, by the names Chrome shows. */
+  "web:chrome-profiles": {
+    request: z.object({}).strict(),
+    response: z.object({ profiles: z.array(z.object({ dir: z.string(), name: z.string() })) }),
+  },
+  /** A Chrome profile's sites, most used first; names only, so macOS asks nothing. */
+  "web:chrome-sites": {
+    request: z.object({ profile: z.string().max(200) }).strict(),
+    response: z.object({ sites: z.array(z.string()) }),
+  },
+  /** Bring the picked sites' sign-ins in from Chrome; macOS asks for the password first. */
+  "web:bring-in": {
+    request: z
+      .object({ profile: z.string().max(200), sites: z.array(z.string().max(253)).max(1000) })
+      .strict(),
+    response: z.union([
+      z.object({ kind: z.literal("done"), sites: z.number() }),
+      z.object({ kind: z.literal("denied") }),
+      z.object({ kind: z.literal("failed"), reason: z.string() }),
+    ]),
+  },
+  /** The Mac's browser, for the button that opens a tab's page there: its name and icon. */
+  "web:browser": {
+    request: z.object({}).strict(),
+    response: z.object({ name: z.string(), icon: z.string().nullable() }),
+  },
   /** What another app dropped or pasted that isn't plain files: addresses, links, text. */
   "file:incoming": {
     request: z
@@ -1889,6 +1939,8 @@ export const ipcContract = {
         voice: z.boolean().optional(),
         /** Kept on this Mac only, out of the folder (owned chats). */
         private: z.boolean().optional(),
+        /** Private for good, never made public: a website's chat, or any caller that asks. */
+        privateLocked: z.boolean().optional(),
         /** With `voice`: the ideas offered on the map now and not kept, for the agent to name. */
         seen: z.string().max(3000).optional(),
         /** A proposed action this Build runs (Mock 10): the thread that proposed it, and its ID. */
@@ -2548,6 +2600,8 @@ export const ipcEvents = {
   "preview:draft": z.object({ path: z.string(), thread: z.string(), text: z.string().nullable() }),
   /** A folder's page tried to leave for a website and was stopped: its frame shows it again. */
   "page:left": z.object({}),
+  /** A website in an Anur tab opened a link in a new tab. */
+  "web:open": z.object({ url: z.string() }),
   /** A doc's map marks changed outside the window, as when an agent set a status. */
   "map:marks-changed": z.object({ path: z.string() }),
   /**

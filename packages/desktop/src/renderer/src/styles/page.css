@@ -548,3 +548,35 @@
 .outline-fold:hover {
   background: var(--hover);
 }
+
+/* A website in an Anur tab: a browser's bar, then the page edge to edge. */
+.browser-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.browser-bar .browser-open img {
+  width: 18px;
+  height: 18px;
+}
+
+.browser-address {
+  flex: 1;
+  min-width: 0;
+  margin: 0 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: var(--hover);
+  color: var(--graphite);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.browser-page {
+  flex: 1;
+  width: 100%;
+  background: #fff;
+}
