@@ -40,6 +40,8 @@ export type WebTrackers = ReturnType<typeof webTrackers>;
 /** What the sync needs of the page's map: its text and headings, and the marks beside them. */
 export type TrackedMap = {
   get: () => Pick<Shown, "text" | "tree">;
+  /** Writes linked headings' marks into the map's text, by issue address. */
+  writeIssueMarks: Session["writeIssueMarks"];
   store: Pick<Session["store"], "read" | "mark" | "people" | "setPerson">;
 };
 
@@ -101,25 +103,8 @@ export function webTrackers(
       stamp++;
       return Promise.resolve({ stamp: String(stamp), linked });
     },
-    write: (_f, _rel, patches) => {
-      const tree = session.get().tree;
-      if (!tree) return Promise.resolve(false);
-      const { ids } = session.store.read();
-      let wrote = false;
-      for (const [i, s] of tree.sections.entries()) {
-        const id = ids[i];
-        const patch = s.marks?.issue ? patches.get(s.marks.issue) : undefined;
-        if (!id || !patch || i === 0) continue;
-        // Only the fields the issue changed: an absent one stays as the map has it.
-        session.store.mark(
-          id,
-          Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)),
-        );
-        wrote = true;
-      }
-      if (wrote) emit("map:marks-changed", { path: FILE });
-      return Promise.resolve(wrote);
-    },
+    // Into the headings, as the Mac writes the file: a heading's own mark is the one the map shows.
+    write: (_f, _rel, patches) => Promise.resolve(session.writeIssueMarks(patches)),
     changed: () => {
       emit("tracker:changed", {});
     },

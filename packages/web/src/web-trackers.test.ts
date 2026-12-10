@@ -6,10 +6,12 @@ import {
   type TrackerIssue,
   type TrackerPatch,
   type TrackerStatus,
+  withIssueMarks,
 } from "@anur/core";
 import { FILE } from "./agent-changes.ts";
 import { codeFrom } from "./linear-sign-in.ts";
 import { webTrackers, type TrackedMap } from "./web-trackers.ts";
+import { linkedHeadings } from "../../desktop/src/main/trackers/trackers.ts";
 
 const url = (id: string) => `https://linear.app/w/issue/${id}/x`;
 
@@ -51,14 +53,21 @@ function fakeLinear(has: Record<string, TrackerStatus>) {
   return { t, sent };
 }
 
-/** The web map as the sync sees it: one linked box, and the marks kept beside the text. */
-function mapWith(text: string) {
+/** The web map as the sync sees it: its text, with marks in the headings, and marks kept beside it. */
+function mapWith(first: string) {
+  let text = first;
   const marks: Record<string, SectionMarks> = {};
   const people: { name: string }[] = [];
-  const tree = buildSectionTree(text, { fileName: FILE });
-  const ids = tree.sections.map((_, i) => (i === 0 ? "title" : `box${String(i)}`));
+  const tree = () => buildSectionTree(text, { fileName: FILE });
+  const ids = tree().sections.map((_, i) => (i === 0 ? "title" : `box${String(i)}`));
   const map: TrackedMap = {
-    get: () => ({ text, tree }),
+    get: () => ({ text, tree: tree() }),
+    writeIssueMarks: (patches) => {
+      const next = withIssueMarks(text, FILE, patches);
+      const wrote = next !== text;
+      text = next;
+      return wrote;
+    },
     store: {
       read: () => ({ ids, positions: {}, marks: { ...marks } }),
       mark: (id, set) => {
@@ -75,7 +84,15 @@ function mapWith(text: string) {
       },
     },
   };
-  return { map, marks };
+  return {
+    map,
+    /** What the map shows for its linked headings. */
+    linked: () => linkedHeadings(text, FILE),
+    /** A status set on the map, written into the heading as the page writes it. */
+    setStatus: (url: string, status: TrackerStatus) => {
+      text = withIssueMarks(text, FILE, new Map([[url, { status }]]));
+    },
+  };
 }
 
 function memory(): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
@@ -90,31 +107,28 @@ function memory(): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
 const TEXT = `# Launch\n\n## Logos [PIC-1](${url("PIC-1")})\n\n## Copy\n`;
 
 describe("Linear on the web map", () => {
-  it("brings an issue's status onto its box, and tells the map to read its marks again", async () => {
+  it("writes an issue's status into its box's heading", async () => {
     const linear = fakeLinear({ "PIC-1": "done" });
-    const { map, marks } = mapWith(TEXT);
-    const events: string[] = [];
-    const web = webTrackers(map, (e) => events.push(e), {
-      signIn: { redirect: "", wait: () => Promise.resolve(null) },
-      store: memory(),
-      tracker: linear.t,
-    });
-    await web.calls["tracker:sync"]();
-    expect(marks.box1?.status).toBe("done");
-    expect(marks.box2).toBeUndefined();
-    expect(events).toContain("map:marks-changed");
-  });
-
-  it("sends a status set on the map to its issue", async () => {
-    const linear = fakeLinear({ "PIC-1": "pending" });
-    const { map } = mapWith(TEXT);
+    const { map, linked } = mapWith(TEXT);
     const web = webTrackers(map, () => undefined, {
       signIn: { redirect: "", wait: () => Promise.resolve(null) },
       store: memory(),
       tracker: linear.t,
     });
     await web.calls["tracker:sync"]();
-    map.store.mark("box1", { status: "blocked" });
+    expect(linked()).toEqual([expect.objectContaining({ url: url("PIC-1"), status: "done" })]);
+  });
+
+  it("sends a status set on the map to its issue", async () => {
+    const linear = fakeLinear({ "PIC-1": "pending" });
+    const { map, setStatus } = mapWith(TEXT);
+    const web = webTrackers(map, () => undefined, {
+      signIn: { redirect: "", wait: () => Promise.resolve(null) },
+      store: memory(),
+      tracker: linear.t,
+    });
+    await web.calls["tracker:sync"]();
+    setStatus(url("PIC-1"), "blocked");
     await web.calls["tracker:sync"]();
     expect(linear.sent.map((s) => s.patch.status)).toContain("blocked");
   });

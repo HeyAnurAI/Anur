@@ -3,6 +3,8 @@ import path from "node:path";
 import {
   buildSectionTree,
   marksEdit,
+  withIssueMarks,
+  type IssueMarks,
   type MarksPatch,
   type SectionMarks,
   type SectionTree,
@@ -71,33 +73,7 @@ export async function writeHeadingMarks(
 }
 
 /** What a tracker's issue sets on the headings linked to it: any of status, owner, priority, due. */
-export type IssueMarks = Pick<MarksPatch, "status" | "owner" | "priority" | "due">;
-
-/**
- * `text` with the marks of every heading linked to one of these issues set
- * to what its issue holds, by issue address, so every reader of the file sees it.
- */
-export function withIssueMarks(
-  text: string,
-  fileName: string,
-  patches: ReadonlyMap<string, IssueMarks>,
-): string {
-  // One heading at a time, each on the text the last one left: a heading's offsets move.
-  for (let from = 1; ;) {
-    const sections = buildSectionTree(text, { fileName }).sections;
-    let edited = false;
-    for (let i = from; i < sections.length && !edited; i++) {
-      const s = sections[i];
-      const patch = s?.marks?.issue ? patches.get(s.marks.issue) : undefined;
-      const edit = s && patch ? marksEdit(text, s, patch) : null;
-      from = i + 1;
-      if (!edit) continue;
-      text = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
-      edited = true;
-    }
-    if (!edited) return text;
-  }
-}
+export { withIssueMarks, type IssueMarks } from "@anur/core";
 
 /**
  * Writes linked headings' marks into a doc on disk (`withIssueMarks`).

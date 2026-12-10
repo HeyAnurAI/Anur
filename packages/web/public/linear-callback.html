@@ -4,6 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
     <title>Anur</title>
     <!-- Linear's sign-in comes back here: the code goes to the map on this site, and the window closes. -->
     <style>
@@ -24,9 +28,6 @@
   </head>
   <body>
     <p>Connecting Linear. If this window stays open, close it and go back to Anur.</p>
-    <script>
-      new BroadcastChannel("anur-linear").postMessage(location.href);
-      setTimeout(() => window.close(), 300);
-    </script>
+    <script src="/linear-callback.js"></script>
   </body>
 </html>

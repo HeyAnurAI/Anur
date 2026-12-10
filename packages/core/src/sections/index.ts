@@ -31,6 +31,8 @@ export {
   marksText,
   ownerWritable,
   splitMarks,
+  withIssueMarks,
+  type IssueMarks,
   type MarksPatch,
 } from "./heading-marks.ts";
 export {

@@ -48,7 +48,10 @@ export function popupSignIn(win: Window = window): SignIn {
           finish(null);
         }, WAIT_MS);
         heard.onmessage = (e: MessageEvent) => {
-          const code = typeof e.data === "string" ? codeFrom(e.data, origin, state) : undefined;
+          if (typeof e.data !== "string") return;
+          // An earlier sign-in's window, still open: not this one's answer.
+          if (new URL(e.data).searchParams.get("state") !== state) return;
+          const code = codeFrom(e.data, origin, state);
           if (code !== undefined) finish(code);
         };
       }),

@@ -9,7 +9,7 @@ import type {
 } from "../map/marks.ts";
 import { isHexColor, issueKey } from "../map/marks.ts";
 import type { TextEdit } from "./bullets.ts";
-import { BULLET_LINE, isBullet, type SectionNode } from "./tree.ts";
+import { BULLET_LINE, buildSectionTree, isBullet, type SectionNode } from "./tree.ts";
 
 /**
  * A section's marks are written at the end of its heading, so Obsidian and
@@ -236,4 +236,32 @@ export function marksEdit(text: string, s: SectionNode, patch: MarksPatch): Text
   const insert = written ? ` ${written}` : "";
   if (text.slice(parts.to, parts.marksTo) === insert) return null;
   return { from: parts.to, to: parts.marksTo, insert };
+}
+
+export type IssueMarks = Pick<MarksPatch, "status" | "owner" | "priority" | "due">;
+
+/**
+ * `text` with the marks of every heading linked to one of these issues set
+ * to what its issue holds, by issue address, so every reader of the file sees it.
+ */
+export function withIssueMarks(
+  text: string,
+  fileName: string,
+  patches: ReadonlyMap<string, IssueMarks>,
+): string {
+  // One heading at a time, each on the text the last one left: a heading's offsets move.
+  for (let from = 1; ;) {
+    const sections = buildSectionTree(text, { fileName }).sections;
+    let edited = false;
+    for (let i = from; i < sections.length && !edited; i++) {
+      const s = sections[i];
+      const patch = s?.marks?.issue ? patches.get(s.marks.issue) : undefined;
+      const edit = s && patch ? marksEdit(text, s, patch) : null;
+      from = i + 1;
+      if (!edit) continue;
+      text = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
+      edited = true;
+    }
+    if (!edited) return text;
+  }
 }
