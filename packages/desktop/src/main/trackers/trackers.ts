@@ -175,6 +175,10 @@ export function mapSide(
 /** What both sides last agreed on for an issue, and the headings (doc and name) that held it then. */
 export type Agreed = Fields & { headings?: string[] };
 
+/** An issue number's team prefix: "PIC" of PIC-148; null for anything else. */
+export const teamOf = (issue: string): string | null =>
+  /^([A-Z0-9]+)-\d+$/.exec(issue)?.[1] ?? null;
+
 /** How long a tracker's sign-in state is trusted before it's asked again. */
 const STATE_MS = 60_000;
 /** The least time between two reads of a folder's issues, unless one is asked for. */
@@ -194,6 +198,8 @@ type FolderTrackers = {
   sentAt: Map<string, number>;
   /** The stop for each plugin's `watch`, by plugin ID. */
   watching: Map<string, () => void>;
+  /** Teams heard from live, by an issue number's prefix ("PIC" of PIC-148). */
+  heard: Set<string>;
   /** What both sides last agreed on, by issue address; read once from where it's kept. */
   agreed: Record<string, Agreed> | null;
   /** A sync waiting for saves to settle. */
@@ -222,6 +228,7 @@ export class Trackers {
         sending: new Map(),
         sentAt: new Map(),
         watching: new Map(),
+        heard: new Set(),
         agreed: null,
         soon: null,
       };
@@ -244,14 +251,32 @@ export class Trackers {
       if (!r.tracker.watch || f.watching.has(r.plugin.id)) continue;
       f.watching.set(
         r.plugin.id,
-        r.tracker.watch(() => void this.sync(folder, true)),
+        r.tracker.watch((issue) => {
+          const team = issue ? teamOf(issue) : null;
+          if (team) f.heard.add(team);
+          void this.sync(folder, true);
+        }),
       );
     }
   }
 
-  /** Whether a tracker in the folder is listening for changes, so its timer can wait longer. */
-  watched(folder: string): boolean {
-    return (this.folders.get(folder)?.watching.size ?? 0) > 0;
+  /**
+   * Whether every team linked in the folder has been heard from live, so its timer can wait
+   * longer. A team that never sends anything (a private one Linear's webhook may not cover)
+   * keeps the 5-minute read: hearing live is never slower than not.
+   */
+  heardLive(folder: string): boolean {
+    const f = this.folders.get(folder);
+    if (!f?.watching.size) return false;
+    const teams = new Set(
+      [...f.docs.values()].flatMap((d) =>
+        d.linked.flatMap((h) => {
+          const t = teamOf(issueKey(h.url) ?? "");
+          return t ? [t] : [];
+        }),
+      ),
+    );
+    return teams.size > 0 && [...teams].every((t) => f.heard.has(t));
   }
 
   /** When the folder's issues were last read, in ms; 0 for never. */

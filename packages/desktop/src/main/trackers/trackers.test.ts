@@ -592,3 +592,31 @@ describe("an agent's new issue", () => {
     );
   });
 });
+
+describe("hearing live, team by team", () => {
+  it("waits longer only once every linked team has been heard from, never for one that's silent", async () => {
+    const { t } = tracker({ "PIC-1": "pending", "SEC-4": "pending" });
+    let heard: ((issue?: string) => void) | null = null;
+    t.watch = (changed) => {
+      heard = changed;
+      return () => undefined;
+    };
+    t.owns = (u) => u.startsWith("https://linear.app/");
+    const f = folderWith(
+      {
+        "plan.md": `# Plan\n\n## A ◌ [PIC-1](${url("PIC-1")})\n\n## B ◌ [SEC-4](${url("SEC-4")})\n`,
+      },
+      t,
+    );
+    await f.trackers.sync(f.folder);
+    expect(f.trackers.heardLive(f.folder)).toBe(false);
+    const say = (issue?: string) => heard?.(issue);
+    say("PIC-1");
+    // SEC, a private team, may never be heard: the folder keeps its five-minute read.
+    expect(f.trackers.heardLive(f.folder)).toBe(false);
+    say();
+    expect(f.trackers.heardLive(f.folder)).toBe(false);
+    say("SEC-9");
+    expect(f.trackers.heardLive(f.folder)).toBe(true);
+  });
+});

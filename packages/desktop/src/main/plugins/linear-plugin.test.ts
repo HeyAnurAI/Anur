@@ -263,14 +263,14 @@ describe("Linear heard live", () => {
         };
       },
     );
-    let changed = 0;
-    const stop = tracker.watch?.(() => {
-      changed++;
+    const changed: (string | undefined)[] = [];
+    const stop = tracker.watch?.((issue) => {
+      changed.push(issue);
     });
     await new Promise((r) => setTimeout(r, 0));
     expect(heard.map((h) => h.channel)).toEqual(["/linear/org-1/*"]);
     heard[0]?.fn({ type: "issue.changed", ids: { issue: "PIC-1" } });
-    expect(changed).toBe(1);
+    expect(changed).toEqual(["PIC-1"]);
     stop?.();
     expect(stopped).toBe(1);
   });

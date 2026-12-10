@@ -4324,8 +4324,8 @@ void app.whenReady().then(async () => {
     );
     for (const f of open) {
       if ((only && f !== only) || !trackers.has(f)) continue;
-      // Hearing changes live, the timer is only a backstop: every half hour, not every five minutes.
-      const heard = !only && live?.live && trackers.watched(f);
+      // Hearing every linked team live, the timer is only a backstop: every half hour, not five minutes.
+      const heard = !only && live?.live && trackers.heardLive(f);
       if (heard && Date.now() - trackers.syncedAt(f) < LIVE_BACKSTOP_MS) continue;
       void trackers.sync(f);
     }
