@@ -15,7 +15,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { shared } from "../src/shared.ts";
-import { HOST, buildHost } from "./build-host.mjs";
+import { HOST, buildHost, nativeFiles } from "./build-host.mjs";
 
 const { values: o } = parseArgs({
   options: {
@@ -91,6 +91,8 @@ const sign = (target) =>
     identity,
     target,
   ]);
+// Voice's ONNX runtime, signed as Anur's own: the hardened runtime loads no one else's library.
+for (const lib of nativeFiles(path.join(resources, HOST.dir, "node_modules"))) sign(lib);
 // The host first, with the two exceptions Bun needs under the hardened runtime.
 run("codesign", [
   "--force",

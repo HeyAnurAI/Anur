@@ -1,12 +1,12 @@
 // Before anything uses Node's worker threads.
-import { voiceMessage } from "../shared/voice-ask.ts";
-import { voiceNamed } from "../shared/voices.ts";
+import { voiceMessage, voiceTold } from "../shared/voice-ask.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { moonshine } from "./voice/hear-moonshine.ts";
 import { whisperSmall } from "./voice/hear-whisper.ts";
 import { silero } from "./voice/speech.ts";
 import { phonon } from "./voice/speak-phonon.ts";
-import { Voice } from "./voice/voice.ts";
+import { sharedVoiceDir, Voice } from "./voice/voice.ts";
+import { voiceCalls } from "./voice/voice-calls.ts";
 import { INTENT_MODEL } from "../shared/intent-models.ts";
 import "./threadpool.ts";
 import { logLine, startLog } from "./log.ts";
@@ -324,14 +324,11 @@ let plugins: Plugins;
 const actionsAsked = new Map<string, (r: { ok: boolean; says: string }) => void>();
 /** Voice mode: hearing and speaking, their models fetched behind the app. */
 let voice: Voice | null = null;
-/** What a voice chat was last told of the map (offered ideas, runs): told again only when it changes, so its chat isn't filled with it. */
-const voiceSeen = new Map<string, string>();
-const newly = (thread: string, what: "seen" | "runs", now = ""): string | undefined => {
-  const key = what === "seen" ? thread : `${thread}:runs`;
-  if ((voiceSeen.get(key) ?? "") === now) return undefined;
-  voiceSeen.set(key, now);
-  return now || (what === "seen" ? "none now" : undefined);
-};
+/** Voice mode's calls, as Anur Connect answers the web map's too (voice/voice-calls.ts). */
+const voiceOf = voiceCalls(() => voice);
+/** What each voice chat was last told of the map: told again only when it changes (shared/voice-ask.ts). */
+const told = voiceTold();
+const newly = told.newly;
 /** The folders' task trackers, such as Linear, and the headings kept in step with them. */
 let trackers: Trackers;
 /**
@@ -2341,54 +2338,20 @@ const handlers: { [C in Channel]: Handler<C> } = {
     actionsAsked.delete(id);
     return Promise.resolve({});
   },
-  "voice:status": async () =>
-    (await voice?.look()) ?? {
-      hear: "none",
-      speak: "none",
-      turn: "none",
-      on: false,
-      progress: null,
-    },
+  "voice:status": () => voiceOf.status(),
   "voice:warm": ({ agent }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (folder && runsThreads(agent)) threadsFor(folder)?.warm(agent);
-    void voice?.warm();
+    void voiceOf.warm();
     return Promise.resolve({});
   },
   "voice:set": async ({ on }) => {
     await appSettings.set({ voice: on });
-    await voice?.setOn(on);
-    return (
-      (await voice?.look()) ?? {
-        hear: "none",
-        speak: "none",
-        turn: "none",
-        on: false,
-        progress: null,
-      }
-    );
+    return voiceOf.set({ on });
   },
-  "voice:hear": async ({ pcm, turn }) => {
-    if (!voice) return { text: "" };
-    const bytes = Buffer.from(pcm, "base64");
-    const sound = new Float32Array(Math.floor(bytes.length / 2));
-    for (let i = 0; i < sound.length; i++) sound[i] = bytes.readInt16LE(i * 2) / 32768;
-    const text = await voice.hear(sound, turn === true).catch(() => "");
-    return { text };
-  },
-  "voice:listen": async ({ pcm, fresh }) => {
-    if (!voice) return { sure: null };
-    const bytes = Buffer.from(pcm, "base64");
-    const sound = new Float32Array(Math.floor(bytes.length / 2));
-    for (let i = 0; i < sound.length; i++) sound[i] = bytes.readInt16LE(i * 2) / 32768;
-    return { sure: await voice.listen(sound, fresh === true) };
-  },
-  "voice:speak": async ({ text, voice: name }) => {
-    // One piece today; a part that streams gives several, and this call grows an event then.
-    const pieces: Buffer[] = [];
-    const ok = voice ? await voice.speak(text, (wav) => pieces.push(wav), voiceNamed(name)) : false;
-    return { wav: ok && pieces[0] ? pieces[0].toString("base64") : null };
-  },
+  "voice:hear": (r) => voiceOf.hear(r),
+  "voice:listen": (r) => voiceOf.listen(r),
+  "voice:speak": (r) => voiceOf.speak(r),
   "intent:ask": async ({ system, text, warm }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
@@ -3005,7 +2968,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       byVoice ? { seen: seen ?? "" } : false,
       privateLocked ? "locked" : (privately ?? false),
     );
-    if (byVoice && r.kind === "started") voiceSeen.set(r.thread.id, seen ?? "");
+    if (byVoice && r.kind === "started") told.started(r.thread.id, seen ?? "");
     // A proposed action run from the map: its box points at the Build now.
     if (fromAction && r.kind === "started")
       await t.actionRun(doc, text, fromAction.thread, fromAction.action, r.thread.id);
@@ -4245,11 +4208,13 @@ void app.whenReady().then(async () => {
   });
   // Which model hears and which speaks is said here, and nowhere else (main/voice/parts.ts).
   voice = new Voice(
-    path.join(app.getPath("userData"), "voice"),
+    // One folder for Anur, Anur Dev and Anur Connect, so voice's files are fetched once; a check run's own.
+    isCheck ? path.join(app.getPath("userData"), "voice") : sharedVoiceDir(app.getPath("appData")),
     moonshine(meaningAt.onnx),
     whisperSmall(meaningAt.onnx),
     phonon(),
     silero(meaningAt.onnx),
+    isRelease ? "anur" : "anur-dev",
   );
   // Switched on in Settings → Voice; its files come a little after launch if any are missing.
   const voiceOn = isCheck ? process.env.ANUR_VOICE === "1" : appSettings.get().voice;

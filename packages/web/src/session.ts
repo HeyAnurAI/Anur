@@ -44,7 +44,17 @@ import { draftEnd, draftStep, heldWhileDrafting, type Drafting } from "./map-dra
 import { nextBoxes, TITLE_ID, type Kept } from "./box-ids.ts";
 import { carriedFor, inputsText, keepStep, listInputs, readInput, usedOf } from "./carried.ts";
 import { connectHelper, readyAgent, type Link } from "./connection.ts";
-import type { AgentInfo } from "@anur/helper/protocol";
+import { voiceMessage, voiceTold } from "../../desktop/src/shared/voice-ask.ts";
+import { RUN_ACTION, runActionAnswer } from "../../desktop/src/shared/run-action-tool.ts";
+/** An agent's action for the page to run, as the Mac app's `actions:run`. */
+export type ActionAsk = {
+  id: string;
+  action: string;
+  value: string | null;
+  text: string | null;
+  boxes: string[];
+};
+import type { AgentInfo, VoiceCall } from "@anur/helper/protocol";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
 import {
@@ -242,6 +252,10 @@ export type StartRequest = {
   earlier?: readonly EarlierStep[] | undefined;
   /** The agent to run it on (34.5); Connect's default when left out. */
   agent?: string | undefined;
+  /** Said aloud: the agent is told its answer is heard, and the chat shows only the words said. */
+  voice?: boolean | undefined;
+  /** Ideas offered on the map and not kept, for a voice chat to name. */
+  seen?: string | undefined;
 };
 
 /**
@@ -508,6 +522,19 @@ export function createSession(
       case "read_map":
         change(id, () => ({ seen: text }));
         return { ok: true, text };
+      case RUN_ACTION: {
+        // The page runs it as a told line is run, and answers (`actionDone`).
+        if (!askAction) return { ok: false, text: "The map can't run the app's actions here." };
+        const a = tool.args;
+        askAction({
+          id: call,
+          action: a.action,
+          value: a.value ?? null,
+          text: a.text ?? null,
+          boxes: a.boxes ?? [],
+        });
+        return null;
+      }
       case "name_thread":
         // A command's or a question's chat keeps its name: on the map it reads as asked.
         if (thread.title.startsWith("/") || thread.asked || thread.purpose)
@@ -633,7 +660,42 @@ export function createSession(
     });
   }
 
+  /** What each voice chat was last told of the map, as the Mac app keeps it. */
+  const told = voiceTold();
+
+  /** Where an agent's `anur_run_action` goes: the page, which runs it (layout/app-actions.ts). */
+  let askAction: ((ask: ActionAsk) => void) | null = null;
+
+  /** Voice calls waiting on Anur Connect, by id. */
+  const voicing = new Map<string, (result: unknown) => void>();
+  /**
+   * One of voice mode's calls, as the Mac app's `voice:*`, answered by Anur Connect;
+   * null when it can't be (no Connect, an older one, or it didn't answer in a minute).
+   */
+  function voice(call: VoiceCall, args: Record<string, unknown>): Promise<unknown> {
+    const link = shown.link;
+    if (link.kind !== "on" || !link.voice) return Promise.resolve(null);
+    const id = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        voicing.delete(id);
+        resolve(null);
+      }, 60_000);
+      voicing.set(id, (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      });
+      if (!helper.send({ type: "voice", id, call, args })) voicing.get(id)?.(null);
+    });
+  }
+
   function heard(message: ToPage) {
+    if (message.type === "voice") {
+      const answer = voicing.get(message.id);
+      voicing.delete(message.id);
+      answer?.(message.error ? null : (message.result ?? null));
+      return;
+    }
     if (message.type === "options") {
       const options = message.options as SessionOption[];
       const asked = message.request ? probing.get(message.request) : undefined;
@@ -898,12 +960,14 @@ export function createSession(
     first: { shown: string; prompt: string; files?: readonly Upload[] },
     over: Partial<Thread>,
     options?: readonly { id: string; value: string }[],
+    /** A voice chat's quick model and low thinking are voice's own: not what the next chat starts on. */
+    keep = true,
   ): Thread | string {
     const why = cantAsk(first.prompt);
     if (why) return why;
     if (!view) start(`# ${UNNAMED}\n`);
     const picks = picked(options, lastPicks());
-    keepPicks(picks);
+    if (keep) keepPicks(picks);
     const now = new Date().toISOString();
     const thread: Thread = {
       id: crypto.randomUUID(),
@@ -1084,7 +1148,11 @@ export function createSession(
         earlier: r.earlier ?? [],
         ...(node ? { sectionText: sectionBody(markdown, node) } : {}),
       });
-      const first = { shown: start.shown, prompt: start.prompt };
+      // Said aloud, as the Mac app's: the words shown, the voice ask sent (shared/voice-ask.ts).
+      const spoken = r.voice && !r.purpose && !r.plan && !r.asked;
+      const first = spoken
+        ? { shown: r.message, prompt: voiceMessage(r.message, r.seen) }
+        : { shown: start.shown, prompt: start.prompt };
       const made = newThread(
         box.id,
         first,
@@ -1105,7 +1173,9 @@ export function createSession(
             : {}),
         },
         r.options,
+        !spoken,
       );
+      if (spoken && typeof made !== "string") told.started(made.id, r.seen ?? "");
       return typeof made === "string"
         ? made
         : (viewNow(made.id) ?? "The chat couldn't be read back.");
@@ -1113,6 +1183,36 @@ export function createSession(
 
     reply(id: string, message: string): string | null {
       return send(id, message);
+    },
+    /**
+     * A line said aloud in a voice session's chat: shown as said, sent with the voice ask and
+     * what changed on the map since the last line, on voice's agent and picks for a new chat.
+     */
+    replyByVoice(
+      id: string,
+      said: string,
+      more: {
+        seen?: string | undefined;
+        runs?: string | undefined;
+        agent?: string | undefined;
+        options?: readonly { id: string; value: string }[] | undefined;
+      },
+    ): string | null {
+      const thread = threadOf(id);
+      const answered = shown.turns.some((t) => t.thread === id) || thread?.session;
+      const agent = more.agent;
+      if (thread && !answered && agent)
+        change(id, () => ({
+          agent,
+          ...(more.options?.length
+            ? { chosen: more.options.map((o) => ({ id: o.id, value: o.value })) }
+            : {}),
+        }));
+      return send(
+        id,
+        said,
+        voiceMessage(said, told.newly(id, "seen", more.seen), told.newly(id, "runs", more.runs)),
+      );
     },
     stop(thread: string) {
       stopTurn(thread);
@@ -1234,6 +1334,15 @@ export function createSession(
 
     /** What the map asks of the desktop's main process, kept here instead. */
     writeIssueMarks,
+    voice,
+    /** The page runs an agent's actions: each is handed to it here. */
+    onAction(run: ((ask: ActionAsk) => void) | null) {
+      askAction = run;
+    },
+    /** An agent's action ran on the page, or didn't: the agent hears which. */
+    actionDone(call: string, ok: boolean, says: string) {
+      helper.send({ type: "tool-result", call, ok, text: runActionAnswer({ ok, says }) });
+    },
     store: {
       /** IDs and places; marks as the headings carry them, over any kept from before. */
       read: () => {

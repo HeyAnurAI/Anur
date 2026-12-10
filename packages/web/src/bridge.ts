@@ -46,6 +46,22 @@ function printPage(html: string): boolean {
   return true;
 }
 
+/** Voice mode's state as Anur Connect says it; off and missing without one that can. */
+function voiceNow(got: unknown) {
+  const g = (got ?? {}) as Partial<Record<"hear" | "speak" | "turn", string>> & {
+    on?: unknown;
+    progress?: unknown;
+  };
+  const part = (p: string | undefined) => (p === "ready" || p === "getting" ? p : "none");
+  return {
+    hear: part(g.hear),
+    speak: part(g.speak),
+    turn: part(g.turn),
+    on: g.on === true,
+    progress: typeof g.progress === "number" ? g.progress : null,
+  };
+}
+
 export function installBridge(
   session: Session,
   usage: Pick<Analytics, "track"> & { reports: Reports },
@@ -140,14 +156,27 @@ export function installBridge(
       plan?: boolean;
       options?: { id: string; value: string }[];
       agent?: string;
+      voice?: boolean;
+      seen?: string;
     }) => {
       const made = session.startThread({ ...r, ...r.section });
       return typeof made === "string"
         ? { kind: "refused", reason: made }
         : { kind: "started", thread: made };
     },
-    "thread:send": ({ thread, message }: { thread: string; message: string }) => {
-      const why = session.reply(thread, message);
+    "thread:send": (r: {
+      thread: string;
+      message: string;
+      voice?: boolean;
+      seen?: string;
+      runs?: string;
+      agent?: string;
+      options?: { id: string; value: string }[];
+    }) => {
+      // Said aloud, as the Mac app sends it: the voice ask, and what changed on the map.
+      const why = r.voice
+        ? session.replyByVoice(r.thread, r.message, r)
+        : session.reply(r.thread, r.message);
       return why ? { kind: "refused", reason: why } : { kind: "sent" };
     },
     "thread:stop": ({ thread }: { thread: string }) => {
@@ -227,6 +256,32 @@ export function installBridge(
     // Linear signs in and syncs on the Mac: here a linked task shows its number and opens it.
     // The agents Anur Connect can run on this Mac, each switched on or off there (34.5).
     "agents:list": () => ({ agents: agentRows(session.get().link) }),
+    // Voice mode, heard and said by Anur Connect with the Mac app's own models.
+    "voice:status": async () => voiceNow(await session.voice("status", {})),
+    "voice:set": async ({ on }: { on: boolean }) => voiceNow(await session.voice("set", { on })),
+    "voice:warm": async () => {
+      await session.voice("warm", {});
+      return {};
+    },
+    "voice:hear": async (r: { pcm: string; turn?: boolean }) => {
+      const got = (await session.voice("hear", r)) as { text?: unknown } | null;
+      return { text: typeof got?.text === "string" ? got.text : "" };
+    },
+    "voice:listen": async (r: { pcm: string; fresh?: boolean }) => {
+      const got = (await session.voice("listen", r)) as { sure?: unknown } | null;
+      return { sure: Array.isArray(got?.sure) ? (got.sure as number[]) : null };
+    },
+    "voice:speak": async (r: { text: string; voice?: string }) => {
+      const got = (await session.voice("speak", r)) as { wav?: unknown } | null;
+      return { wav: typeof got?.wav === "string" ? got.wav : null };
+    },
+    // An agent's action ran on the page (`actions:run`): its agent hears how it went.
+    "actions:done": ({ id, ok, says }: { id: string; ok: boolean; says: string }) => {
+      session.actionDone(id, ok, says);
+      return {};
+    },
+    // No agent kept open for a quick question here: a line it can't read is a chat.
+    "intent:ask": () => ({ answer: null }),
     "settings:get": () => settings(),
     // What the web map's Settings change: the agent new chats start on, and usage sharing.
     "settings:set": (r: { defaultAgent?: string; shareUsage?: boolean }) => {
@@ -369,6 +424,10 @@ export function installBridge(
   const choicesWere = new Map<string, string>();
   let rowsWere = JSON.stringify(agentRows(session.get().link));
   trackers.keepInStep();
+  // The agent's actions run on the page, as the Mac app's window runs them.
+  session.onAction((ask) => {
+    emit("actions:run", ask);
+  });
   // A heading renamed, linked or unlinked: its issue hears in seconds.
   let textWas = session.get().text;
   session.subscribe(() => {

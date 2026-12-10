@@ -21,7 +21,8 @@ export async function fetchTo(
   const res = await fetch(url, signal ? { signal } : {});
   if (!res.ok || !res.body) throw new Error(`${url}: ${String(res.status)}`);
   await mkdir(path.dirname(file), { recursive: true });
-  const part = `${file}.part`;
+  // Its own name while it comes: another app on this computer may be fetching the same file.
+  const part = `${file}.${String(process.pid)}-${Math.random().toString(36).slice(2, 8)}.part`;
   const hash = createHash("sha256");
   const body = Readable.fromWeb(res.body as never);
   body.on("data", (chunk: Buffer) => hash.update(chunk));

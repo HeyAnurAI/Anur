@@ -156,7 +156,7 @@ export function VoicePicker() {
               ? `Downloading… ${String(pct)}%`
               : busy && !now.on
                 ? "Removing voice mode from this computer…"
-                : "Talk to the map and hear it answer. Turning it on downloads its files; turning it off removes them."}
+                : "Talk to the map and hear it answer. Turning it on downloads its files; turning it off removes them, unless another Anur app on this computer still uses them."}
           </div>
           {coming ? (
             <div

@@ -8,14 +8,47 @@
  *   import { buildHost } from "./build-host.mjs"; buildHost(dir)
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const desktop = path.resolve(here, "..", "..", "desktop");
 
-/** The file Connect runs, the folder it's in, and the two scripts beside it. */
-export const HOST = { dir: "host", file: "anur-agent-host" };
+/** The file Connect runs, the folder it's in, and the scripts beside it. */
+export const HOST = { dir: "host", file: "anur-agent-host", voice: "voice-host.js" };
+
+/**
+ * Voice mode's ONNX runtime, beside the host as the Mac app ships it beside itself:
+ * its Apple silicon build only (about 88 MB of its 300). The voice script loads it from here.
+ */
+function copyOnnx(dir) {
+  const node = realpathSync(path.join(desktop, "node_modules", "onnxruntime-node"));
+  const common = path.join(path.dirname(node), "onnxruntime-common");
+  const into = path.join(dir, "node_modules");
+  rmSync(into, { recursive: true, force: true });
+  cpSync(common, path.join(into, "onnxruntime-common"), { recursive: true, dereference: true });
+  cpSync(node, path.join(into, "onnxruntime-node"), {
+    recursive: true,
+    dereference: true,
+    // Other systems' and chips' builds stay behind.
+    filter: (from) => {
+      const rel = path.relative(node, from).split(path.sep);
+      if (rel[0] !== "bin" || rel.length < 3) return true;
+      return rel[2] === "darwin" && (rel.length < 4 || rel[3] === "arm64");
+    },
+  });
+}
+
+/** Every native library under a folder: each is signed before the app, as notarising needs. */
+export function nativeFiles(dir) {
+  const out = [];
+  for (const name of readdirSync(dir)) {
+    const at = path.join(dir, name);
+    if (statSync(at).isDirectory()) out.push(...nativeFiles(at));
+    else if (/\.(node|dylib)$/.test(name)) out.push(at);
+  }
+  return out;
+}
 
 export function buildHost(dir) {
   try {
@@ -39,4 +72,14 @@ export function buildHost(dir) {
     path.join(dir, "acp-adapter.js"),
   ]);
   bun(["src/agent/hook.ts", "--target=bun", "--outfile", path.join(dir, "hook.js")]);
+  // Voice mode for the web map: the Mac app's own, run by the host as a script (voice-stdio.ts).
+  bun([
+    "src/main/voice/voice-stdio.ts",
+    "--target=bun",
+    "--external",
+    "onnxruntime-node",
+    "--outfile",
+    path.join(dir, HOST.voice),
+  ]);
+  copyOnnx(dir);
 }

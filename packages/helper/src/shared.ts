@@ -3,6 +3,7 @@
  * the protocol have one source: `node scripts/shared.ts` writes it as JSON.
  */
 import { z } from "zod";
+import { RUN_ACTION } from "../../desktop/src/shared/run-action-tool.ts";
 import { THINKING_TOOLS } from "../../desktop/src/agent/thinking-tools.ts";
 import { COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN } from "../../desktop/src/shared/agents.ts";
 import { CODE_MS, DEFAULT_PORT, PROTOCOL_VERSION, SUBPROTOCOL, TOOLS } from "./protocol.ts";
@@ -64,5 +65,7 @@ export function shared() {
       ...(UP_FRONT.has(name) ? { _meta: { "anthropic/alwaysLoad": true } } : {}),
     })),
     thinkingTools: THINKING_TOOLS,
+    // While voice mode is on, as the Mac's agent has it then: spoken asks run actions at once.
+    voiceUpFront: [RUN_ACTION],
   };
 }

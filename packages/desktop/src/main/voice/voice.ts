@@ -1,4 +1,5 @@
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { bytesIn } from "./fetch-to.ts";
 import type { HearingPart, SpeakingPart } from "./parts.ts";
 import { hasSpeech, type Listener, type SpeechPart } from "./speech.ts";
@@ -8,6 +9,15 @@ export type VoicePart = "ready" | "getting" | "none";
 export type VoiceStatus = { hear: VoicePart; speak: VoicePart; turn: VoicePart };
 /** With the switch, and how much of the download is here (0 to 1) while it comes. */
 export type VoiceNow = VoiceStatus & { on: boolean; progress: number | null };
+
+/** The folder inside the voice folder noting which apps have voice on, one empty file each. */
+const USERS = ".on";
+
+/**
+ * The one voice folder on a Mac, for Anur, Anur Dev and Anur Connect alike: where Anur
+ * has always kept it, in its "Anur Desktop" profile (`appData` is ~/Library/Application Support).
+ */
+export const sharedVoiceDir = (appData: string) => path.join(appData, "Anur Desktop", "voice");
 
 /** All of voice mode on disk, about: the models that hear, the runner, and the voice's model. */
 export const VOICE_BYTES = 403_000_000;
@@ -25,7 +35,10 @@ export class Voice {
   private now: VoiceStatus = { hear: "none", speak: "none", turn: "none" };
 
   constructor(
-    /** Where the parts keep their files: a folder of the app's own. */
+    /**
+     * Where the parts keep their files: one folder for Anur, Anur Dev and Anur Connect
+     * (`sharedVoiceDir`), so a computer fetches them once.
+     */
     private readonly dir: string,
     /** The words as they come: quick, for the captions; and the turn until the other is here. */
     private readonly hearing: HearingPart,
@@ -34,7 +47,22 @@ export class Voice {
     private readonly speaking: SpeakingPart,
     /** Whether sound is a voice at all: without it, loudness decides as before. */
     private readonly speech?: SpeechPart,
+    /** Which app this is, for the folder's note of who has voice on: "anur", "anur-dev", "connect". */
+    private readonly who = "anur",
   ) {}
+
+  /** The folder's notes of which apps have voice on: its files go only once none does. */
+  private get users() {
+    return path.join(this.dir, USERS);
+  }
+
+  /** Whether this app had voice on when it last ran, from the folder's note. */
+  async wasOn(): Promise<boolean> {
+    return readFile(path.join(this.users, this.who)).then(
+      () => true,
+      () => false,
+    );
+  }
   private speechReady = false;
   /** The open microphone's listener: one, kept while its sound keeps coming. */
   private live: Listener | null = null;
@@ -55,6 +83,8 @@ export class Voice {
     if (on === this.on) return;
     this.on = on;
     if (on) {
+      await mkdir(this.users, { recursive: true }).catch(() => undefined);
+      await writeFile(path.join(this.users, this.who), "").catch(() => undefined);
       this.tries = 0;
       this.stop = new AbortController();
       void this.fetchBehind();
@@ -65,6 +95,9 @@ export class Voice {
     this.now = { hear: "none", speak: "none", turn: "none" };
     this.speechReady = false;
     this.live = null;
+    await rm(path.join(this.users, this.who), { force: true }).catch(() => undefined);
+    // Another app on this computer still has voice on: its files stay for it.
+    if ((await readdir(this.users).catch(() => [] as string[])).length) return;
     // Each try can fail on a file still held open (Windows): what is left goes on the next off.
     await rm(this.dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
     await mkdir(this.dir, { recursive: true }).catch(() => undefined);

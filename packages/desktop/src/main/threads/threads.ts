@@ -1,4 +1,5 @@
 import { voiceMessage } from "../../shared/voice-ask.ts";
+import { runActionAnswer } from "../../shared/run-action-tool.ts";
 import { draftOver } from "../../agent/draft-write.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { marksById, writeHeadingMarks } from "../folder/heading-marks.ts";
@@ -3448,7 +3449,7 @@ export class Threads {
         ? a.boxes.filter((x): x is string => typeof x === "string")
         : [],
     });
-    return done.ok ? { text: `Done: ${done.says}. Say so in a few words.` } : { error: done.says };
+    return done.ok ? { text: runActionAnswer(done) } : { error: runActionAnswer(done) };
   }
 
   /** The chats made this turn to hold what is proposed for other boxes: one a box. */
