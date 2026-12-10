@@ -485,10 +485,11 @@ describe("the Git plugin", () => {
     await b.tick();
     expect(b.statuses.at(-1)?.text).toBe("1 to resolve");
     expect(existsSync(path.join(priya, ".git", "MERGE_HEAD"))).toBe(true);
-    // Priya keeps her side on the page. Just written, it waits; once still, the merge finishes.
+    // Priya keeps her side on the page. The item says so at once; the merge waits for the pause.
     writeFileSync(plan, "# Plan\n\nPrice: £6.\n");
     await b.tick();
-    expect(b.statuses.at(-1)?.text).toBe("1 to resolve");
+    expect(b.statuses.at(-1)?.text).toBe("Resolved · syncs when you pause");
+    expect(existsSync(path.join(priya, ".git", "MERGE_HEAD"))).toBe(true);
     still();
     await b.tick();
     expect(b.statuses.at(-1)?.text).toBe("Synced just now");
@@ -512,6 +513,52 @@ describe("the Git plugin", () => {
     await b.tick();
     expect(b.statuses.at(-1)?.text).toBe("Synced just now");
     expect(git(origin, "show", "main:plan.md")).toBe("# Plan\n\nPrice: £8.");
+  }, 60_000);
+
+  // "1 to resolve" stayed a minute after Keep both on the map (Harshit, 2026-12-10).
+  it("says a clash is resolved at its next check, without syncing, and only once no marker is left", async () => {
+    const origin = temp("anur-git-settle-origin-");
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    const sam = temp("anur-git-settle-sam-");
+    writeFileSync(path.join(sam, "plan.md"), "# Plan\n\n## Price\n\n£5.\n\n## Date\n\nMay.\n");
+    const a = open(sam, "Sam");
+    await settle();
+    git(sam, "remote", "add", "origin", origin);
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    const priya = path.join(temp("anur-git-settle-priya-"), "plan");
+    execFileSync("git", ["clone", "-q", origin, priya]);
+    // Syncs when she chooses: only the check while a clash is open runs on its own.
+    const b = open(priya, "Priya");
+    await settle();
+    const plan = path.join(priya, "plan.md");
+    writeFileSync(path.join(sam, "plan.md"), "# Plan\n\n## Price\n\n£4.\n\n## Date\n\nJune.\n");
+    expect(await a.act("syncNow")).toBe("Synced with GitHub.");
+    writeFileSync(plan, "# Plan\n\n## Price\n\n£6.\n\n## Date\n\nJuly.\n");
+    expect(await b.act("syncNow")).toMatch(/changed the same lines in plan\.md/);
+    expect(b.statuses.at(-1)?.text).toBe("1 to resolve");
+    const markers = (t: string) => (t.match(/^<{7} /gm) ?? []).length;
+    expect(markers(readFileSync(plan, "utf8"))).toBe(2);
+    // One of two conflicts kept: a marker is left, so it still says so.
+    const text = readFileSync(plan, "utf8");
+    const first = text.indexOf("<<<<<<< ");
+    const end = text.indexOf("\n", text.indexOf(">>>>>>> ", first)) + 1;
+    writeFileSync(plan, text.slice(0, first) + "£6.\n" + text.slice(end));
+    await b.tick();
+    expect(b.statuses.at(-1)).toMatchObject({ text: "1 to resolve", tone: "warn" });
+    // The last one kept: resolved at the next check, the merge left for Sync now.
+    writeFileSync(plan, "# Plan\n\n## Price\n\n£6.\n\n## Date\n\nJuly.\n");
+    await b.tick();
+    expect(b.statuses.at(-1)).toMatchObject({
+      text: "Resolved · syncs when you pause",
+      tone: "ok",
+    });
+    expect((b.statuses.at(-1)?.actions ?? []).map((x) => x.id)).not.toContain("keepMine");
+    expect(existsSync(path.join(priya, ".git", "MERGE_HEAD"))).toBe(true);
+    expect(await b.act("syncNow")).toBe("Synced with GitHub.");
+    expect(b.statuses.at(-1)?.text).toBe("Synced just now");
+    expect(git(origin, "show", "main:plan.md")).toBe(
+      "# Plan\n\n## Price\n\n£6.\n\n## Date\n\nJuly.",
+    );
   }, 60_000);
 
   it("puts back a branch a cut-off commit left as a stale lock, and says when a commit fails", async () => {

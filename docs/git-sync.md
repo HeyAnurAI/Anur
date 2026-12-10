@@ -16,7 +16,7 @@ What syncs by itself waits until the person has paused: no changed file written 
 
 Conflicts inside `.anur/` are never shown: the plugin settles them itself, keeping both sides' lines of a log and never losing a file (`docs/anur-folder.md`, "Nobody is asked to merge `.anur/`"). A conflict left by a merge in a doc shows on the page with its bar, and on the map as a badge on its box (`docs/maps.md`). The Git panel, while one is open, offers **Keep all mine** and **Keep all theirs**, which settle only the conflicting lines of every file (`keepSide`), so the rest of the merge stays, then finish the merge and sync; and **Undo this pull** (`git merge --abort`), which goes back to before that pull, keeps the person's changes and stops syncing by itself until Sync now.
 
-The panel's notice lasts only as long as the clash. While a file still has markers, nothing syncs by itself. Once the last marker is gone, kept on the page or settled outside Anur (an agent's `git commit`, another syncer), the timer's next check after the usual pause finishes the merge and syncs, so the notice goes without a button.
+The panel's notice lasts only as long as the clash. While a file still has markers, nothing syncs by itself. While a clash is open the plugin looks for markers every 2 seconds (`settled`), so the last choice shows at once as "Resolved · syncs when you pause", without the Keep all buttons. Once the last marker is gone, kept on the page or settled outside Anur (an agent's `git commit`, another syncer), the timer's next check after the usual pause finishes the merge and syncs; on When you choose, Sync now does.
 
 ## One syncer per repo
 
@@ -47,3 +47,4 @@ Checked on 8,850 random two-sided edits of the vault's real docs (adds, edits, d
 - 2026-12-04: Pull now; syncing waits for a pause and runs when you pause by default; Keep all mine, Keep all theirs and Undo this pull in the panel; a note when Obsidian Git also syncs. Harshit's list after the Team Mindmap day.
 - 2026-12-04: Markdown merges by section, Harshit's call after three people's edits to the Team Mindmap clashed in sections none of them shared.
 - 2026-12-04: Git turns itself on for a GitHub folder whose plugins nobody chose, Harshit's call.
+- 2026-12-10: a settled clash says Resolved within 2 seconds; "1 to resolve" had stayed about a minute after Keep both on the map (Harshit).

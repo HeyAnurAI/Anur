@@ -1093,14 +1093,20 @@ export function Page({
     });
   }, [docs, doc.path]);
 
+  /** The conflict Next last went to: the map, picking its box, puts the cursor back above it. */
+  const lastConflict = useRef<number | null>(null);
   /** Put the cursor on the next conflict after it, or the first. */
   const nextConflict = () => {
     const editor = view.current;
     if (!editor) return;
     const all = conflictsIn(editor.state.doc.toString());
     const head = editor.state.selection.main.head;
-    const next = all.find((c) => c.from > head) ?? all[0];
+    const last = lastConflict.current;
+    // From the conflict shown last, unless the cursor has been moved on past it since.
+    const from = last !== null && head <= last ? last : head;
+    const next = all.find((c) => c.from > from) ?? all[0];
     if (!next) return;
+    lastConflict.current = next.from;
     editor.dispatch({ selection: { anchor: next.from }, scrollIntoView: true });
     editor.focus();
     // The map, when it shows, picks the box this conflict is in.

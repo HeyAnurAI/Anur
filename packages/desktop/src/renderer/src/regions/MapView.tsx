@@ -158,6 +158,7 @@ import { LinkDialog, LinkMark } from "./BoxLink.tsx";
 import { Markdown, bodyOf } from "./Markdown.tsx";
 import { EXECUTE_TIP, FACT_TIP, PURPOSE, ThreadName } from "./ThreadList.tsx";
 import { startupMark } from "../startup.ts";
+import { ClashPick } from "./MapClashPick.tsx";
 import { when } from "./thread-time.ts";
 import { track } from "../usage.ts";
 import { IS_MAC, keyLabel, modHeld } from "../keys.ts";
@@ -715,9 +716,14 @@ export function MapView({
       if (!(e.target as Element | null)?.closest(".map-clash-pick, .map-mark.conflict"))
         setClashAt(null);
     };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setClashAt(null);
+    };
     document.addEventListener("pointerdown", away);
+    window.addEventListener("keydown", esc, true);
     return () => {
       document.removeEventListener("pointerdown", away);
+      window.removeEventListener("keydown", esc, true);
     };
   }, [clashAt]);
   // A click anywhere else closes a mark's picker.
@@ -1156,8 +1162,8 @@ export function MapView({
       window.clearTimeout(peekClose.current);
       return;
     }
-    // A box's link mark shows its own card, never the box's text.
-    if (target.closest(".map-weblink")) {
+    // A box's link mark shows its own card, never the box's text; nor does its conflict's picker.
+    if (target.closest(".map-weblink, .map-clash-pick")) {
       peekWant.current = null;
       window.clearTimeout(peekTimer.current);
       window.clearTimeout(peekClose.current);
@@ -1616,6 +1622,8 @@ export function MapView({
   const count = boxes.length;
   /** Where a Keep will land (smart map 31.1): followed into view and marked once it's there. */
   const followKeep = useRef<{ path: string[]; until: number } | null>(null);
+  /** Asks the follow below to run now, for a box already laid out (a conflict shown). */
+  const [followAsk, setFollowAsk] = useState(0);
   const [flashId, setFlashId] = useState<string | null>(null);
   const [gliding, setGliding] = useState(false);
   useEffect(() => {
@@ -1647,7 +1655,7 @@ export function MapView({
     window.setTimeout(() => {
       setFlashId((f) => (f === b.id ? null : f));
     }, 1600);
-  }, [boxes, tree, view, idOf]);
+  }, [boxes, tree, view, idOf, followAsk]);
   const lastCount = useRef(count);
   const lastIds = useRef(new Set(boxes.map((b) => b.id)));
   useEffect(() => {
@@ -3542,22 +3550,34 @@ export function MapView({
       userEvent: "input.resolve",
     });
   };
-  // The conflict bar's Show it, while the map shows: its box is picked with its choices open.
+  /**
+   * The box a conflict is in, shown: picked, its folded branch opened (the selection does that),
+   * the map following it into view, and its choices open.
+   */
+  const showClash = (at: number) => {
+    const s = tree.sections
+      .filter((x) => x.ownRange.from <= at && at < Math.max(x.ownRange.to, x.ownRange.from + 1))
+      .at(-1);
+    if (!s) return;
+    onSelect(s.index);
+    setClashAt(idOf(s.index));
+    followKeep.current = { path: s.path, until: Date.now() + 6000 };
+    setFollowAsk((n) => n + 1);
+  };
+  const showClashNow = useRef(showClash);
+  showClashNow.current = showClash;
+  // The conflict bar's Show it and Next conflict, while the map shows.
   useEffect(() => {
     const on = (e: Event) => {
-      const at = (e as CustomEvent<{ from: number }>).detail.from;
-      const s = tree.sections
-        .filter((x) => x.ownRange.from <= at && at < Math.max(x.ownRange.to, x.ownRange.from + 1))
-        .at(-1);
-      if (!s) return;
-      onSelect(s.index);
-      setClashAt(idOf(s.index));
+      showClashNow.current((e as CustomEvent<{ from: number }>).detail.from);
     };
     window.addEventListener("anur:conflict-shown", on);
     return () => {
       window.removeEventListener("anur:conflict-shown", on);
     };
-  }, [tree, idOf, onSelect]);
+  }, []);
+  /** The conflict after this one in the doc, else the first: the picker's Next. */
+  const nextClash = (c: Conflict) => clashes.find((x) => x.from > c.from) ?? clashes[0];
 
   const onKey = (e: React.KeyboardEvent) => {
     // Presenting (36.2): arrows, space and Return step; Escape ends; no other key edits.
@@ -4980,7 +5000,7 @@ export function MapView({
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
               data-box={b.id}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id || issueOpen === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id || asked.has(b.id) ? " list-hover" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id || issueOpen === b.id || clashAt === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id || asked.has(b.id) ? " list-hover" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -5550,51 +5570,26 @@ export function MapView({
                         Conflict
                       </button>
                     ) : null}
-                    {clashAt === b.id && b.kind === "section" ? (
-                      <div
-                        className="map-mark-pick map-clash-pick"
-                        role="menu"
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
+                    {clashAt === b.id && b.kind === "section" && clashOf(b.index)[0] ? (
+                      <ClashPick
+                        place={placeOf(b, 300, 400)}
+                        clash={clashOf(b.index)[0] as Conflict}
+                        all={clashes}
+                        writable={writable}
+                        onKeep={(keep) => {
+                          keepClash(b.index, keep);
                         }}
-                      >
-                        {(
-                          [
-                            ["ours", "Keep yours"],
-                            ["theirs", "Keep theirs"],
-                            ["both", "Keep both"],
-                          ] as const
-                        ).map(([keep, label]) => (
-                          <button
-                            key={keep}
-                            type="button"
-                            role="menuitem"
-                            disabled={!writable}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              keepClash(b.index, keep);
-                            }}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                        <hr className="map-mark-line" />
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const c = clashOf(b.index)[0];
-                            setClashAt(null);
-                            if (c)
-                              window.dispatchEvent(
-                                new CustomEvent("anur:page-at", { detail: { at: c.from } }),
-                              );
-                          }}
-                        >
-                          Show on the page
-                        </button>
-                      </div>
+                        onPage={(c) => {
+                          setClashAt(null);
+                          window.dispatchEvent(
+                            new CustomEvent("anur:page-at", { detail: { at: c.from } }),
+                          );
+                        }}
+                        onNext={(c) => {
+                          const n = nextClash(c);
+                          if (n) showClash(n.from);
+                        }}
+                      />
                     ) : null}
                     {/* Status, then owner, then priority, as Linear reads a row. */}
                     {marks !== null && b.side !== 0 ? (
