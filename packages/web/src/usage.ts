@@ -64,7 +64,7 @@ async function signedInLogin() {
 /** The signed-in person's id from their sign-in token, else this browser's own. */
 async function usageId(): Promise<string> {
   const login = await signedInLogin().catch(() => null);
-  const sub = login ? subOf(login.idToken) : null;
+  const sub = login ? claimOf(login.idToken, "sub") : null;
   if (sub) return sub;
   let id = read(USAGE_KEY);
   if (!id) {
@@ -74,15 +74,24 @@ async function usageId(): Promise<string> {
   return id;
 }
 
-export function subOf(idToken: string): string | null {
+/** A claim from a sign-in token, such as `sub` or `name`; null when it has none. */
+export function claimOf(idToken: string, claim: "sub" | "name"): string | null {
   try {
     const part = idToken.split(".")[1] ?? "";
-    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/"));
-    const sub = (JSON.parse(json) as { sub?: unknown }).sub;
-    return typeof sub === "string" && sub ? sub : null;
+    const bytes = Uint8Array.from(atob(part.replace(/-/g, "+").replace(/_/g, "/")), (c) =>
+      c.charCodeAt(0),
+    );
+    const value = (JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>)[claim];
+    return typeof value === "string" && value ? value : null;
   } catch {
     return null;
   }
+}
+
+/** The signed-in person's name, for usage events as the Mac app sends it. */
+async function personName(): Promise<string | null> {
+  const login = await signedInLogin().catch(() => null);
+  return login ? claimOf(login.idToken, "name") : null;
 }
 
 // Usage events from the web map: localhost sends them as `dev`, the hosted map as `release`.
@@ -106,6 +115,7 @@ export function startWebUsage(): Analytics & { first: boolean; reports: Reports 
     platform: "web",
     appVersion,
     enabled: shareUsage,
+    personName,
     log: (message) => {
       console.warn(message);
     },
