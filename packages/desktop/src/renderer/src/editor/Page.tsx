@@ -151,6 +151,13 @@ export function Page({
   savedViewNow.current = savedView;
   const onLeaveNow = useRef(onLeave);
   onLeaveNow.current = onLeave;
+  /**
+   * The tab this page shows the doc for now. Two tabs on one doc share this
+   * editor, so a switch between them swaps its place rather than sharing it.
+   */
+  const shownKey = useRef(viewKey);
+  /** The line at the top, kept as it changes: a hidden page's scroller reads 0. */
+  const topLine = useRef<SavedView["top"]>(null);
   const openLinkNow = useRef(onOpenLink);
   const onCursorRef = useRef(onCursor);
   onCursorRef.current = onCursor;
@@ -203,7 +210,6 @@ export function Page({
     if (!host.current) return;
     const fileName = doc.path.split("/").pop() ?? doc.path;
     const markdownDoc = doc.mode !== "plain-text";
-    let topLine: SavedView["top"] = null;
     const editable = doc.mode === "editable";
     let sectionsTimer: ReturnType<typeof setTimeout> | undefined;
     let saver: Autosaver | null = null;
@@ -743,7 +749,7 @@ export function Page({
             if (u.selectionSet || u.docChanged)
               onCursorRef.current?.(u.state.selection.main.head, u.docChanged);
             if (!u.docChanged) return;
-            topLine = topLine?.map(u.changes) ?? null;
+            topLine.current = topLine.current?.map(u.changes) ?? null;
             if (!u.transactions.every((t) => t.isUserEvent("outside.draft"))) saver?.changed();
             // The outline follows the text, a moment after typing; at once
             // after an edit from the map or a used option, which wait to show the new box.
@@ -966,12 +972,12 @@ export function Page({
     // Back where this tab left this doc: cursor, then the line at the top, once laid out.
     // The key is the one the page opened with: by the time it closes, the
     // app may already have moved on to another tab.
-    const key = viewKeyNow.current;
+    shownKey.current = viewKeyNow.current;
     const back = savedViewNow.current;
     // Kept as it changes: once the page closes, or hides behind the map, its scroller reads 0.
-    topLine = back?.top ?? null;
+    topLine.current = back?.top ?? null;
     const onScroll = () => {
-      if (editor.scrollDOM.clientHeight > 0) topLine = editor.scrollSnapshot();
+      if (editor.scrollDOM.clientHeight > 0) topLine.current = editor.scrollSnapshot();
     };
     editor.scrollDOM.addEventListener("scroll", onScroll, { passive: true });
     if (back) {
@@ -983,7 +989,7 @@ export function Page({
       requestAnimationFrame(() => {
         // A link, a search hit or a bookmark that moved the cursor since asked for its own place.
         if (closed || editor.state.selection.main.anchor !== anchor) return;
-        if (topLine) editor.dispatch({ effects: topLine });
+        if (topLine.current) editor.dispatch({ effects: topLine.current });
       });
     }
     view.current = editor;
@@ -1031,8 +1037,9 @@ export function Page({
       }
       const sel = editor.state.selection.main;
       editor.scrollDOM.removeEventListener("scroll", onScroll);
-      onLeaveNow.current(key, {
-        top: topLine,
+      // Under the tab it shows now: the app may already have moved on to another.
+      onLeaveNow.current(shownKey.current, {
+        top: topLine.current,
         anchor: sel.anchor,
         head: sel.head,
       });
@@ -1041,6 +1048,37 @@ export function Page({
       editor.destroy();
     };
   }, [doc, onSections, onView, onSaveStatus]);
+
+  // Another tab on this same doc: this editor serves both, so where the one left
+  // is kept for it, and the other's own place comes back. A tab new to the doc
+  // (a duplicate, a link opened beside) starts where the doc already is.
+  useEffect(() => {
+    const editor = view.current;
+    const was = shownKey.current;
+    // A new doc has just opened an editor of its own, which put back its own place.
+    if (!editor || was === viewKey) return;
+    // Same tab, new path: the doc was renamed, and stays where it is.
+    const tabOf = (key: string) => key.slice(0, key.indexOf("|"));
+    if (tabOf(was) === tabOf(viewKey)) {
+      shownKey.current = viewKey;
+      return;
+    }
+    const sel = editor.state.selection.main;
+    onLeaveNow.current(was, { top: topLine.current, anchor: sel.anchor, head: sel.head });
+    shownKey.current = viewKey;
+    const back = savedViewNow.current;
+    if (!back) return;
+    const len = editor.state.doc.length;
+    editor.dispatch({
+      selection: { anchor: Math.min(back.anchor, len), head: Math.min(back.head, len) },
+    });
+    topLine.current = back.top;
+    const { anchor } = editor.state.selection.main;
+    requestAnimationFrame(() => {
+      if (view.current !== editor || editor.state.selection.main.anchor !== anchor) return;
+      if (topLine.current) editor.dispatch({ effects: topLine.current });
+    });
+  }, [viewKey]);
 
   // ⌘E: switch between live preview and source without reopening the doc.
   useEffect(() => {

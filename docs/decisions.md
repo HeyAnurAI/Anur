@@ -626,3 +626,9 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - **The tab menu adds Duplicate tab, Close tabs to the left, and Copy path and Reveal in Finder** (Copy link for a website).
 - **Renaming a group picks its old name**, so typing replaces it; Return and Esc stop at the field. Found by hand: Return there also added a box on the map behind it.
 - Not done: double-clicking the empty bar for a new tab. That space drags the window, and on a Mac a double-click there zooms it, which Chrome does too.
+
+## Two tabs on one doc keep their own place (2026-12-10)
+
+- **Each tab keeps its own scroll and cursor on the Page, and its own pan and zoom on the Map**, even on the same doc (Harshit: scrolling one tab scrolled its twin). A tab new to the doc (a duplicate, a link opened beside) starts where the doc already is.
+- **The Page keeps one editor per doc and swaps its place between tabs** (`editor/Page.tsx`, the effect on `viewKey`): it is not rebuilt per tab, which would drop undo and could reopen it on text older than what's typed. A doc renamed in its tab keeps its place.
+- **The Map is drawn afresh for each tab** (`key` is the tab and the doc) and keeps its place under the tab and doc (`placeKey`), and under the doc alone as its latest. The web map, with no tabs, keeps it by doc as before.
