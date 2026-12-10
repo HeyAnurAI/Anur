@@ -350,15 +350,21 @@ export class CommittedDecisions {
 
   /**
    * Taken back: a line not yet committed comes out of the file; one already
-   * committed gets a "dropped" line, so history keeps both.
+   * committed gets a "dropped" line, so history keeps both. `ref` is the one it
+   * was kept under, or the entry's own ID as its file and `CLAUDE.md`'s source
+   * show it. Resolves with whether anything was taken back.
    */
-  async drop(rel: string, ref: string): Promise<void> {
+  async drop(rel: string, ref: string): Promise<boolean> {
+    const named = (x: CommittedEntry) => x.ref === ref || x.id === ref;
+    let dropped = false;
     const at = await this.place(rel);
-    if (!at) return;
-    for (const e of (await this.current(at.home)).filter((x) => x.ref === ref))
-      await this.dropEntry(at, e);
-    // Kept for everywhere: never committed, so it simply comes out.
-    for (const e of (await this.personal()).filter((x) => x.ref === ref)) {
+    if (at)
+      for (const e of (await this.current(at.home)).filter(named)) {
+        await this.dropEntry(at, e);
+        dropped = true;
+      }
+    // Kept for everywhere: never committed, so it simply comes out, wherever it is asked from.
+    for (const e of (await this.personal()).filter(named)) {
       const own = path.join(this.personalHome, ANUR_DIR, anurPaths.decisions(e.person));
       const text = await readFile(own, "utf8").catch(() => "");
       await writeFile(
@@ -369,8 +375,10 @@ export class CommittedDecisions {
           .join("\n"),
       );
       this.refreshEverywhere();
+      dropped = true;
     }
-    this.refreshLocal(at.home);
+    if (at) this.refreshLocal(at.home);
+    return dropped;
   }
 
   /**

@@ -269,6 +269,17 @@ describe("how far a decision reaches (18.3)", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(everywhere.at(-1)).toEqual([]);
   });
+
+  it("says whether anything was taken back, and takes one back by its own ID too", async () => {
+    const { store, everywhere } = stores();
+    const id = await store.keep("notes.md", "Checkout", "r-e", decision, "everywhere");
+    expect(await store.drop("notes.md", "no-such-ref")).toBe(false);
+    expect((await store.all([])).map((e) => e.ref)).toEqual(["r-e"]);
+    expect(await store.drop("notes.md", id ?? "")).toBe(true);
+    expect(await store.all([])).toEqual([]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(everywhere.at(-1)).toEqual([]);
+  });
 });
 
 describe("a decision on a call reaches the other end (23.10)", () => {

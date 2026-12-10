@@ -40,6 +40,7 @@ import {
   type Seeded,
 } from "./fixture.ts";
 import { tempDir } from "../temp.ts";
+import { alone } from "../alone.ts";
 
 type Acp =
   typeof import("../../packages/desktop/node_modules/@agentclientprotocol/sdk/dist/v1/stable/acp.js");
@@ -92,7 +93,7 @@ const threads = new Threads({
   defaultAgent: () => "claude-code",
   committed: {
     keep: () => Promise.resolve(null),
-    drop: () => Promise.resolve(),
+    drop: () => Promise.resolve(true),
     collected: () => store.all(["api", "web"]),
   },
 });
@@ -268,7 +269,11 @@ async function connect() {
   const cwd = await tempDir("anur-carry-agent-");
   return {
     async ask(prompt: string): Promise<string> {
-      const s = await conn.agent.request(acp.methods.agent.session.new, { cwd, mcpServers: [] });
+      const s = await conn.agent.request(acp.methods.agent.session.new, {
+        cwd,
+        mcpServers: [],
+        ...alone(),
+      });
       await conn.agent.request(acp.methods.agent.session.prompt, {
         sessionId: s.sessionId,
         prompt: [{ type: "text", text: prompt }],
