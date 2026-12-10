@@ -17,6 +17,7 @@ import type { Session } from "./session.ts";
 import type { Analytics, UsageEventName } from "@anur/services";
 import { webTrackers } from "./web-trackers.ts";
 import { popupSignIn } from "./linear-sign-in.ts";
+import { pngBlob } from "./png-blob.ts";
 
 type Call = (request: never) => unknown;
 declare const __ANUR_WEB_VERSION__: string | undefined;
@@ -320,7 +321,8 @@ export function installBridge(
       return { ok: true };
     },
     "clipboard:write-image": async ({ dataUrl }: { dataUrl: string }) => {
-      const png = await (await fetch(dataUrl)).blob();
+      // Decoded here: the page's policy lets fetch reach no data: address.
+      const png = pngBlob(dataUrl);
       await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
       return { ok: true };
     },
