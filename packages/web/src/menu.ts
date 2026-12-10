@@ -32,7 +32,11 @@ const keyLabel = (key: string) =>
 
 let close: (() => void) | null = null;
 
-export function popupMenu(items: MenuEntry[]): Promise<{ id: string | null }> {
+export function popupMenu(
+  items: MenuEntry[],
+  place?: { x: number; y: number },
+): Promise<{ id: string | null }> {
+  if (place) at = place;
   close?.();
   return new Promise((resolve) => {
     const layers: HTMLElement[] = [];

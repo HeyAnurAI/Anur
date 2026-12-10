@@ -1733,7 +1733,13 @@ export const ipcContract = {
   },
   /** Show a native context menu at the pointer; resolves with the chosen item's id, or null. */
   "menu:popup": {
-    request: z.object({ items: z.array(MenuEntry).max(300) }).strict(),
+    request: z
+      .object({
+        items: z.array(MenuEntry).max(300),
+        /** Where its top-left goes, in the window; else at the pointer. */
+        at: z.object({ x: z.number(), y: z.number() }).optional(),
+      })
+      .strict(),
     response: z.object({ id: z.string().nullable() }),
   },
   /**
