@@ -46,8 +46,16 @@ export type PerfEvents = {
     why: "found" | "late" | "not_indexed" | "not_ready";
     ms: number;
   };
-  /** An agent turn: its first words, and the whole turn. */
-  "perf.turn": { first_ms?: number; ms: number };
+  /** An agent turn: its first words and the whole turn, with the agent, model, mode and effort it ran on. */
+  "perf.turn": {
+    first_ms?: number;
+    ms: number;
+    agent?: string;
+    model?: string;
+    mode?: string;
+    effort?: string;
+    purpose?: "ask" | "build" | "check";
+  };
   /** Hearing a whole voice turn, and how much sound it was. */
   "perf.hear": { ms: number; audio_ms: number };
   /** A voice turn, from the person going quiet to the reply's first sound, and its parts. */
@@ -114,3 +122,5 @@ export function sectionCount(markdown: string): SectionCount {
 
 /** Where usage events go; the page and the Mac app each plug theirs in. */
 export type Track = <N extends UsageEventName>(name: N, props: UsageEvents[N]) => void;
+
+export { turnLabels } from "./turn-labels.ts";

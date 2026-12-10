@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventUsage, ipcUsage } from "./usage-events.ts";
+import { turnLabels, eventUsage, ipcUsage } from "./usage-events.ts";
 
 describe("ipcUsage", () => {
   it("names what a call did, from labels in its request and response only", () => {
@@ -61,14 +61,35 @@ describe("eventUsage", () => {
     expect(usage("thread:event", { kind: "text", thread: "t1", text: "y" }, 2_500)).toBeNull();
     expect(usage("thread:event", thread(false), 4_500)).toEqual([
       { name: "thread.replied", props: { ok: true, ms: 3_500 } },
-      { name: "perf.turn", props: { ms: 3_500, first_ms: 800 } },
+      { name: "perf.turn", props: { ms: 3_500, first_ms: 800, purpose: "ask" } },
     ]);
     expect(usage("thread:event", thread(false), 5_000)).toBeNull();
     // A turn with no words says so by leaving first_ms out.
     expect(usage("thread:event", thread(true), 6_000)).toBeNull();
     expect(usage("thread:event", thread(false), 7_000)).toEqual([
       { name: "thread.replied", props: { ok: true, ms: 6_000 } },
-      { name: "perf.turn", props: { ms: 6_000 } },
+      { name: "perf.turn", props: { ms: 6_000, purpose: "ask" } },
     ]);
+  });
+
+  it("labels a turn with its agent, model, mode, effort and purpose, from its thread", () => {
+    const opt = (id: string, current: string) => ({ id, name: id, current, choices: [] });
+    expect(
+      turnLabels({
+        agent: "claude-code",
+        purpose: null,
+        options: [opt("mode", "default"), opt("model", "opus"), opt("thought_level", "high")],
+      }),
+    ).toEqual({
+      agent: "claude-code",
+      model: "opus",
+      mode: "default",
+      effort: "high",
+      purpose: "ask",
+    });
+    expect(turnLabels({ agent: "codex", purpose: "build", options: [] })).toEqual({
+      agent: "codex",
+      purpose: "build",
+    });
   });
 });

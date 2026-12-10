@@ -1,4 +1,11 @@
-import { sectionCount, type UsageEventName, type UsageEvents } from "@anur/services/usage-events";
+import {
+  sectionCount,
+  turnLabels,
+  type UsageEventName,
+  type UsageEvents,
+} from "@anur/services/usage-events";
+
+export { turnLabels };
 
 export type Tracked = { [N in UsageEventName]: { name: N; props: UsageEvents[N] } }[UsageEventName];
 
@@ -99,7 +106,11 @@ export function eventUsage() {
         { name: "thread.replied", props: { ok: true, ms } },
         {
           name: "perf.turn",
-          props: { ms, ...(first !== undefined ? { first_ms: Math.max(0, first - since) } : {}) },
+          props: {
+            ms,
+            ...(first !== undefined ? { first_ms: Math.max(0, first - since) } : {}),
+            ...turnLabels(thread),
+          },
         },
       ];
     }

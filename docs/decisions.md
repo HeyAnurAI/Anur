@@ -583,7 +583,7 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - **One shared services package**: `packages/services` holds the AWS layer, the guest API and the queue, so both apps send the same way. AWS SDK v3, not Amplify: one client that runs in the browser and in Electron's main.
 - **Dev and release apart by channel**, not by account: see HiAnur/AnurService's decisions.
 - **Events go straight to PostHog** (2026-12-10, Harshit: free, no backend in between). The apps post batches to PostHog US (project 805960) with its public project key; the queue, batching and the switch stay in `packages/services`. Each event carries `platform`, `app_version`, `channel` and the run's `session`; who it is about is the install's own id on the Mac, the signed-in person or the browser's id on the web; with sharing on, the person's name goes too (on the web, from their sign-in). Bug reports still go through AnurService.
-- **Perf events go even with sharing off** (Harshit): `perf.search` (meaning answered within its second, or the words alone), `perf.turn` (first words and whole turn), `perf.hear` and `perf.voice_turn` (quiet to first sound, and its parts). Times and labels only, and never with the person's name; the Share usage data row says so.
+- **Perf events go even with sharing off** (Harshit): `perf.search` (meaning answered within its second, or the words alone), `perf.turn` (first words and whole turn, with the agent, model, mode, effort and purpose it ran on, on the Mac and the web), `perf.hear` and `perf.voice_turn` (quiet to first sound, and its parts). Times and labels only, and never with the person's name; the Share usage data row says so.
 
 ## Bug reports (2026-11-23)
 
