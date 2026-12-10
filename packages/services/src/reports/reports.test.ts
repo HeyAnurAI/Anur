@@ -14,6 +14,7 @@ const sender = (status = 201) =>
   );
 const aws = (send = sender()): AwsService => ({
   identityId: () => Promise.resolve("us-east-1:x"),
+  signEvents: () => Promise.resolve({}),
   send,
 });
 

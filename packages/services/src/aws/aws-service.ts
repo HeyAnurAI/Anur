@@ -18,6 +18,11 @@ export type AwsService = {
   identityId(): Promise<string>;
   /** Signs the request with guest credentials and sends it to the guest API. */
   send(request: SignedRequest): Promise<SignedResponse>;
+  /**
+   * The headers that sign one AppSync Events request (POST /event on its HTTP host, with
+   * this body), as its realtime socket takes them to connect and subscribe.
+   */
+  signEvents(body: string): Promise<Record<string, string>>;
 };
 
 /** Someone signed in to Anur's user pool: its provider name and their current ID token. */
@@ -160,5 +165,35 @@ export function createAwsService(
     }
   }
 
-  return { identityId, send };
+  async function signEvents(body: string): Promise<Record<string, string>> {
+    const host = config.eventsHttpHost;
+    if (!host) throw new Error("No events API is set");
+    const c = await credentials();
+    const signer = new SignatureV4({
+      service: "appsync",
+      region: config.region,
+      credentials: {
+        accessKeyId: c.accessKeyId,
+        secretAccessKey: c.secretAccessKey,
+        sessionToken: c.sessionToken,
+      },
+      sha256: Sha256,
+    });
+    const signed = await signer.sign({
+      method: "POST",
+      protocol: "https:",
+      hostname: host,
+      path: "/event",
+      headers: {
+        host,
+        accept: "application/json, text/javascript",
+        "content-encoding": "amz-1.0",
+        "content-type": "application/json; charset=UTF-8",
+      },
+      body,
+    });
+    return signed.headers;
+  }
+
+  return { identityId, send, signEvents };
 }

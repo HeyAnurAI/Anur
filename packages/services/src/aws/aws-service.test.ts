@@ -7,6 +7,8 @@ const config = {
   region: "us-east-1",
   identityPoolId: "us-east-1:pool",
   guestApiUrl: "https://api.example.com/prod",
+  eventsHttpHost: "events.example.com",
+  eventsRealtimeHost: "events-rt.example.com",
 };
 
 function memoryStore(start: string | null = null): IdentityStore & { id: string | null } {
@@ -125,5 +127,22 @@ describe("createAwsService", () => {
     const res = await aws.send({ method: "POST", path: "/events", body: "{}" });
     expect(res.kind).toBe("answered");
     expect(store.id).toBe("id-1");
+  });
+
+  it("signs an events request for AppSync, over the body it'll carry", async () => {
+    const aws = createAwsService(config, memoryStore(), { cognito: cognito() });
+    const headers = await aws.signEvents('{"channel":"/linear/org/*"}');
+    expect(headers.host).toBe("events.example.com");
+    expect(headers["x-amz-security-token"]).toBeTruthy();
+    expect(headers.authorization).toMatch(
+      /^AWS4-HMAC-SHA256 Credential=.*\/us-east-1\/appsync\/aws4_request/,
+    );
+  });
+
+  it("refuses to sign when no events API is set", async () => {
+    const aws = createAwsService({ ...config, eventsHttpHost: "" }, memoryStore(), {
+      cognito: cognito(),
+    });
+    await expect(aws.signEvents("{}")).rejects.toThrow("No events API");
   });
 });
