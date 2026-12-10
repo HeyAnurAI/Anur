@@ -249,6 +249,16 @@ export class Trackers {
     }
   }
 
+  /** Whether a tracker in the folder is listening for changes, so its timer can wait longer. */
+  watched(folder: string): boolean {
+    return (this.folders.get(folder)?.watching.size ?? 0) > 0;
+  }
+
+  /** When the folder's issues were last read, in ms; 0 for never. */
+  syncedAt(folder: string): number {
+    return this.folders.get(folder)?.syncedAt ?? 0;
+  }
+
   /** Whether a folder has a task tracker on. */
   has(folder: string): boolean {
     return this.d.running(folder).length > 0;

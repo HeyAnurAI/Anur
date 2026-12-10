@@ -123,6 +123,12 @@ export type PluginContext = {
   secret: { get(): Promise<string | null>; set(value: string | null): Promise<void> };
   /** Opens a web address in the person's browser, as a sign-in does. */
   openExternal(url: string): Promise<void>;
+  /**
+   * Optional, from apps that have it: hears notices said live on a channel of Anur's
+   * backend, such as `/linear/<workspace>/*` when a webhook says an issue changed. A
+   * notice says what happened, never content. Returns the stop.
+   */
+  subscribe?(channel: string, onNotice: (notice: unknown) => void): () => void;
 };
 
 /** A plugin's item in the status bar and the panel a click opens. */

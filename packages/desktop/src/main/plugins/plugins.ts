@@ -41,6 +41,8 @@ export type PluginsDeps = {
   /** A plugin's one secret on this Mac, kept encrypted outside every folder. */
   secret: (plugin: string) => PluginContext["secret"];
   openExternal: (url: string) => Promise<void>;
+  /** Notices said live on a backend channel (LiveEvents); absent where nothing listens. */
+  subscribe?: (channel: string, onNotice: (notice: unknown) => void) => () => void;
   /** A folder's task trackers started or stopped. */
   trackersChanged?: (folder: string) => void;
   feed?: string;
@@ -200,6 +202,7 @@ export class Plugins {
       },
       secret: this.d.secret(p.id),
       openExternal: this.d.openExternal,
+      ...(this.d.subscribe ? { subscribe: this.d.subscribe } : {}),
     };
     await this.runtime.start(folder, p, file, host);
     if (p.tracker) this.d.trackersChanged?.(folder);

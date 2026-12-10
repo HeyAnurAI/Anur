@@ -25,6 +25,8 @@ export type Usage = {
   flush(): Promise<void>;
   /** Bug reports, through the same guest identity. */
   reports: Reports;
+  /** Signs a live-events request with the same guest identity (LiveEvents). */
+  signEvents: (body: string) => Promise<Record<string, string>>;
 };
 
 // Usage events from the Mac app: Anur Dev sends them as `dev`, the released app as `release`.
@@ -85,6 +87,7 @@ export function startUsage(o: {
       if (t) analytics.track(t.name, t.props);
     },
     flush: () => analytics.flush(),
+    signEvents: (body) => aws.signEvents(body),
     reports: createReports({
       aws,
       channel: o.release ? "release" : "dev",

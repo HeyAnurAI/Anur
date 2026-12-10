@@ -12,7 +12,11 @@ const request: SendEventsRequest = {
 };
 
 function answering(res: SignedResponse): AwsService {
-  return { identityId: () => Promise.resolve("id"), send: () => Promise.resolve(res) };
+  return {
+    identityId: () => Promise.resolve("id"),
+    send: () => Promise.resolve(res),
+    signEvents: () => Promise.resolve({}),
+  };
 }
 
 describe("guestService.sendEvents", () => {

@@ -136,7 +136,10 @@ describe("Linear's refusals", () => {
 });
 
 /** The plugin with a secret kept in memory and Linear's API answered by `answer`. */
-function signedIn(answer: (query: string) => unknown) {
+function signedIn(
+  answer: (query: string) => unknown,
+  subscribe?: (channel: string, fn: (n: unknown) => void) => () => void,
+) {
   let secret: string | null = JSON.stringify({
     access: "tok",
     refresh: "r",
@@ -161,6 +164,7 @@ function signedIn(answer: (query: string) => unknown) {
         },
       },
       openExternal: () => Promise.resolve(),
+      ...(subscribe ? { subscribe } : {}),
     },
     "client-1",
   );
@@ -243,5 +247,36 @@ describe("the stand-in Linear of a check run", () => {
     expect(await t.read(["CHK-128"])).toMatchObject([{ status: "in_progress" }]);
     await expect(t.setStatus("NOB-1", "blocked")).rejects.toThrow("no Blocked state");
     await expect(t.setStatus("CHK-999", "done")).rejects.toThrow("isn't in Linear any more");
+  });
+});
+
+describe("Linear heard live", () => {
+  it("listens on its workspace's channel, and a notice reads the folder again", async () => {
+    const heard: { channel: string; fn: (n: unknown) => void }[] = [];
+    let stopped = 0;
+    const { tracker } = signedIn(
+      () => ({ data: { viewer: { organization: { id: "org-1" } } } }),
+      (channel, fn) => {
+        heard.push({ channel, fn });
+        return () => {
+          stopped++;
+        };
+      },
+    );
+    let changed = 0;
+    const stop = tracker.watch?.(() => {
+      changed++;
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(heard.map((h) => h.channel)).toEqual(["/linear/org-1/*"]);
+    heard[0]?.fn({ type: "issue.changed", ids: { issue: "PIC-1" } });
+    expect(changed).toBe(1);
+    stop?.();
+    expect(stopped).toBe(1);
+  });
+
+  it("has nothing to watch with where the app can't listen", () => {
+    const { tracker } = signedIn(() => ({}));
+    expect("watch" in tracker).toBe(false);
   });
 });

@@ -68,6 +68,8 @@ import {
 } from "../shared/ipc-contract.ts";
 import { AppSettingsStore, commitsAnur, setCommitsAnur } from "./app-settings.ts";
 import { startUsage, type Usage } from "./usage.ts";
+import { AWS_CONFIG } from "@anur/services";
+import { LiveEvents } from "./live/live-events.ts";
 import { devVersion } from "./dev-version.ts";
 import { fetchOffloaded } from "./folder/offloaded.ts";
 import { keepAnurCopiesIn } from "../vault/anur-copy.ts";
@@ -310,6 +312,8 @@ let journal: Journal;
 let appSettings: AppSettingsStore;
 /** Usage events, always on; null until the app is ready. */
 let usage: Usage | null = null;
+/** Live notices from Anur's backend, as a webhook says an issue changed (AnurService's RealtimeStack). */
+let live: LiveEvents | null = null;
 /** Plugins from Anur's feed (Plugins and Git mock). */
 let plugins: Plugins;
 /** Actions an agent asked the page to run, waiting on its answer, by request ID. */
@@ -351,6 +355,8 @@ const trackerAgreedFile = (folder: string) =>
   );
 /** How often a folder's linked issues are read again while it's open. */
 const TRACKER_EVERY_MS = 5 * 60_000;
+/** With live notices coming, how long a folder's issues may go unread. */
+const LIVE_BACKSTOP_MS = 30 * 60_000;
 /** Each folder's plugins' last status, for a window that asks after they reported. */
 const pluginStatuses = new Map<string, Map<string, PluginStatusView>>();
 let device: string | null = null;
@@ -4173,6 +4179,16 @@ void app.whenReady().then(async () => {
         logLine("warn", "usage", message);
       },
     });
+  const signer = usage;
+  live = signer
+    ? new LiveEvents({
+        realtimeHost: AWS_CONFIG.eventsRealtimeHost,
+        sign: (body) => signer.signEvents(body),
+        log: (message) => {
+          logLine("warn", "live", message);
+        },
+      })
+    : null;
   device = await loadDeviceId(app.getPath("userData")).catch((e: unknown) => {
     console.error("Anur couldn't read this install's device ID:", e);
     return null;
@@ -4306,7 +4322,13 @@ void app.whenReady().then(async () => {
         return f ? [f] : [];
       }),
     );
-    for (const f of open) if ((!only || f === only) && trackers.has(f)) void trackers.sync(f);
+    for (const f of open) {
+      if ((only && f !== only) || !trackers.has(f)) continue;
+      // Hearing changes live, the timer is only a backstop: every half hour, not every five minutes.
+      const heard = !only && live?.live && trackers.watched(f);
+      if (heard && Date.now() - trackers.syncedAt(f) < LIVE_BACKSTOP_MS) continue;
+      void trackers.sync(f);
+    }
   };
   setInterval(syncTrackers, TRACKER_EVERY_MS);
   app.on("browser-window-focus", (_e, win) => {
@@ -4338,6 +4360,7 @@ void app.whenReady().then(async () => {
         if (folders.current(id)?.path === f) send(win, "plugin:notify", { plugin: "", text, tone });
     },
     secret: (plugin) => secrets.of(plugin),
+    subscribe: (channel, onNotice) => live?.subscribe(channel, onNotice) ?? (() => undefined),
     openExternal: async (url) => {
       // A sign-in page on the web, never anything on this Mac.
       if (/^https:\/\//.test(url)) await shell.openExternal(url);
@@ -4567,6 +4590,7 @@ function watchForQuietRestart() {
 }
 
 app.on("before-quit", () => {
+  live?.stop();
   if (!quitting) {
     const saving = remembered.atQuit(openWindowsNow());
     if (saving) quitNotes.add(saving.catch(() => undefined));
