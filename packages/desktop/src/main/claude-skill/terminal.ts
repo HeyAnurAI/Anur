@@ -487,8 +487,12 @@ async function decisionTool(
   if (tool === "anur_drop_decision") {
     const id = str(args.id);
     if (!id) return { error: "Give the id Anur gave when it was recorded." };
-    await store.drop(doc ? doc.rel : path.join(dir, ".anur-here"), id);
-    return { text: "Taken back. It no longer reaches anyone's agent." };
+    // Said only when something was taken back: "Taken back" for an ID that matched nothing left it in place (2026-12-09).
+    return (await store.drop(doc ? doc.rel : path.join(dir, ".anur-here"), id))
+      ? { text: "Taken back. It no longer reaches anyone's agent." }
+      : {
+          error: `No decision or finding with id ${id} is kept here. Give the id Anur gave when it was recorded, from the session it was recorded in.`,
+        };
   }
 
   const confirmed = args.confirmed === true;

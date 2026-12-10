@@ -54,7 +54,12 @@ describe("decisions from a plain Claude Code session (23.4, 23.11)", () => {
     expect(line).toMatchObject({ kind: "decision", scope: "repo", who: "Sam" });
     // Taken back before a commit: the line comes out.
     const id = "text" in r ? /id (term-\S+?)\.$/.exec(r.text)?.[1] : undefined;
-    await call("anur_drop_decision", { id, _cwd: api });
+    // An ID that names nothing is said to: not "Taken back" with the line still there.
+    const miss = await call("anur_drop_decision", { id: "term-not-one", _cwd: api });
+    expect("error" in miss && miss.error).toContain("No decision or finding with id term-not-one");
+    expect(lines(path.join(api, ".anur/decisions/sam.jsonl"))).toHaveLength(1);
+    const took = await call("anur_drop_decision", { id, _cwd: api });
+    expect("text" in took && took.text).toContain("Taken back");
     expect(readFileSync(path.join(api, ".anur/decisions/sam.jsonl"), "utf8").trim()).toBe("");
   });
 

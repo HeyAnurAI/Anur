@@ -64,7 +64,7 @@ export async function threadFor(
     defaultAgent: () => "claude-code",
     committed: {
       keep: () => Promise.resolve(null),
-      drop: () => Promise.resolve(),
+      drop: () => Promise.resolve(true),
       collected: () => Promise.resolve([]),
     },
     folderState: () => state,

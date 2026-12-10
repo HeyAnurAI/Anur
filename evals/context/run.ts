@@ -39,6 +39,7 @@ import {
   leaks,
 } from "./scenario.ts";
 import { tempDir } from "../temp.ts";
+import { alone } from "../alone.ts";
 
 type Acp =
   typeof import("../../packages/desktop/node_modules/@agentclientprotocol/sdk/dist/v1/stable/acp.js");
@@ -101,6 +102,7 @@ async function connect() {
     async session(mcp: Mcp = null) {
       const s = await conn.agent.request(acp.methods.agent.session.new, {
         cwd,
+        ...alone(),
         mcpServers: mcp
           ? [
               {

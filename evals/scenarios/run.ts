@@ -40,6 +40,7 @@ import {
 import { readSection } from "../../packages/desktop/src/main/threads/read-section.ts";
 import { SCENARIOS, type Scenario } from "./scenarios.ts";
 import { tempDir } from "../temp.ts";
+import { alone } from "../alone.ts";
 
 type Acp =
   typeof import("../../packages/desktop/node_modules/@agentclientprotocol/sdk/dist/v1/stable/acp.js");
@@ -139,6 +140,7 @@ async function connect(socket: AnurSocket) {
       const token = socket.issue(handlerFor(doc, file, calls));
       const s = await conn.agent.request(acp.methods.agent.session.new, {
         cwd,
+        ...alone(),
         mcpServers: [
           {
             name: "anur",

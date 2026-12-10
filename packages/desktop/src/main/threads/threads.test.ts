@@ -1742,7 +1742,7 @@ describe("Threads", () => {
     const { threads: t, sent } = await setup({
       committed: {
         keep: () => Promise.resolve(null),
-        drop: () => Promise.resolve(),
+        drop: () => Promise.resolve(true),
         collected: () => Promise.resolve([teammate, elsewhere]),
       },
     });
@@ -1796,7 +1796,7 @@ describe("Threads", () => {
     const { threads: t, sent } = await setup({
       committed: {
         keep: () => Promise.resolve(null),
-        drop: () => Promise.resolve(),
+        drop: () => Promise.resolve(true),
         collected: () => Promise.resolve([holds, passed, gone]),
         revise: (home: string, id: string, change: unknown) => {
           revised.push([home, id, change]);
@@ -1856,7 +1856,7 @@ describe("Threads", () => {
     } = await setup({
       committed: {
         keep: () => Promise.resolve(null),
-        drop: () => Promise.resolve(),
+        drop: () => Promise.resolve(true),
         collected: () => Promise.resolve([teammate]),
       },
     });
@@ -2635,7 +2635,7 @@ describe("where a committed decision reaches (23.4)", () => {
     const { threads: t, sent } = await setup({
       committed: {
         keep: () => Promise.resolve(null),
-        drop: () => Promise.resolve(),
+        drop: () => Promise.resolve(true),
         collected: () => Promise.resolve([repoWide]),
       },
     });
@@ -2698,7 +2698,7 @@ describe("carried nearest first (18.3)", () => {
     const { threads: t, sent } = await setup({
       committed: {
         keep: () => Promise.resolve(null),
-        drop: () => Promise.resolve(),
+        drop: () => Promise.resolve(true),
         collected: () => Promise.resolve(entries),
       },
     });
@@ -2721,7 +2721,7 @@ describe("carried nearest first (18.3)", () => {
           kept.push(scope ?? "section");
           return Promise.resolve(null);
         },
-        drop: () => Promise.resolve(),
+        drop: () => Promise.resolve(true),
       },
     });
     const a = await t.start("plan.md", DOC, risks, "What does the host cost?");
@@ -2754,7 +2754,7 @@ describe("a thread that isn't open still reaches the committed copy", () => {
       },
       drop: (rel: string) => {
         calls.push(`drop ${rel}`);
-        return Promise.resolve();
+        return Promise.resolve(true);
       },
     };
     const versions = new HomeVersions(folder, "dev1");
@@ -2817,7 +2817,7 @@ describe("a thread on a box of the system map (29.1)", () => {
       systemShape: () => sysShape,
       committed: {
         keep: () => Promise.resolve(null),
-        drop: () => Promise.resolve(),
+        drop: () => Promise.resolve(true),
         keepFor: (dir, ref, entry, about) => {
           kept.push({ dir, ref, kind: entry.kind, about });
           return Promise.resolve("id");
@@ -2958,7 +2958,7 @@ describe("a thread on the whole folder, and every thread newest first", () => {
           kept.push(`folder:${dir}`);
           return Promise.resolve(null);
         },
-        drop: () => Promise.resolve(),
+        drop: () => Promise.resolve(true),
       },
     });
     const r = await t.start(FOLDER_DOC, WHOLE, top, "Use British spelling everywhere.");
