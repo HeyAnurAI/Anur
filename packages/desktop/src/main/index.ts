@@ -2225,7 +2225,15 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const win = windows.get(webContentsId);
     if (!win) return { error: "The window closed." };
     const outcome = await openFolderIn(win, at);
-    if (outcome.kind === "refused") return { error: outcome.reason };
+    if (outcome.kind === "refused") {
+      // As Open folder does: a click on a space never does nothing.
+      await dialog.showMessageBox(win, {
+        type: "warning",
+        message: "Anur can't open this space",
+        detail: outcome.reason,
+      });
+      return { error: outcome.reason };
+    }
     if (outcome.kind === "elsewhere") windows.get(outcome.windowId)?.focus();
     return { error: null };
   },
