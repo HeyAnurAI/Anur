@@ -248,6 +248,7 @@ import {
 import { AgentChoices, lone, replacesKnown } from "./threads/agent-choices.ts";
 import { AnurSocket } from "./threads/anur-socket.ts";
 import { Threads } from "./threads/threads.ts";
+import { systemName } from "../shared/system-name.ts";
 
 /**
  * The main process stays thin (Architecture, "Processes"): windows, menus,
@@ -1647,7 +1648,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
       about: {
         app: `Anur ${app.getVersion()}`,
         channel: isRelease ? "release" : "dev",
-        macOS: process.getSystemVersion(),
+        // Mac or Windows, with its version: "macOS 26.2", "Windows 10.0.26100".
+        system: systemName(process.platform, process.getSystemVersion()),
         arch: process.arch,
         window: bounds ? `${String(bounds.width)}×${String(bounds.height)}` : "",
         theme: nativeTheme.shouldUseDarkColors ? "dark" : "light",
