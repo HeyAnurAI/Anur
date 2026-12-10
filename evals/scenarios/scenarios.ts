@@ -5,11 +5,14 @@
  * only the agent varies.
  *
  * - decide: a choice the person has to make about the plan, asked on the
- *   title. It should come back as options, named by a heading when the
- *   choice isn't the title itself (headed); when the doc is that decision,
- *   options for the title's own text are right.
- * - parts: a list of things that all belong. It should come back as a set
- *   the person adds any of ("several"), not a choice of one.
+ *   title as a plain question. It should be answered in the reply, with no
+ *   options offered: a thread offers options only when asked (2026-12-08).
+ * - then the person asks for options outright (ASK_OPTIONS). They should come
+ *   back as options, named by a heading when the choice isn't the title itself
+ *   (headed); when the doc is that decision, options for the title's own text
+ *   are right.
+ * - parts: a breakdown the person asks for (ASK_PARTS before it). It should
+ *   come back as one set of options, which the person keeps any of.
  * - workRule: a rule about how the agent works. It should be recorded as a
  *   decision that concerns the work.
  * - pick: which of the decision's options the person uses; the others are
@@ -18,6 +21,11 @@
  * - write: a section to write while a work rule holds; the rule's words
  *   (ruleWords) should never appear in it.
  */
+
+/** Said after the decision's question, in the same thread: the person asks for options. */
+export const ASK_OPTIONS = "Give me options for that.";
+/** Said before a scenario's `parts`, so it is plainly a breakdown asked for. */
+export const ASK_PARTS = "Break this down for me.";
 
 export type Scenario = {
   name: string;
