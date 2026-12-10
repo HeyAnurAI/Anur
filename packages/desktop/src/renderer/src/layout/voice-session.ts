@@ -68,8 +68,6 @@ const appWide = (call: ActionCall) =>
 const PAUSE_MS = 800;
 /** How often the words so far are heard again, for the caption. */
 const CAPTION_MS = 450;
-/** The most sentences of a reply that are said aloud. */
-const SAID_MOST = 2;
 /** How often, while a reply is said, the microphone is listened to for the person talking over it. */
 const OVER_MS = 500;
 /** How long the words heard must stay the same to end a turn, where the sound itself never drops. */
@@ -323,7 +321,6 @@ export class VoiceSession {
   private replyText = "";
   private replyRest = "";
   private replyDone = true;
-  private saidCount = 0;
   private queue: string[] = [];
   private playing: AudioBufferSourceNode | null = null;
   /** The working word being said, apart from any reply. */
@@ -946,7 +943,6 @@ export class VoiceSession {
     this.saidAhead = false;
     this.awaitingThread = line;
     this.replyText = this.replyRest = "";
-    this.saidCount = 0;
     this.replyDone = false;
     this.set({ box: asked.box, now: "Checking" });
   }
@@ -1032,14 +1028,10 @@ export class VoiceSession {
   private sayMore(text: string, last: boolean): void {
     const clean = spokenText(text);
     if (clean) {
-      if (this.saidCount < SAID_MOST) this.replyText += `${this.replyText ? " " : ""}${clean}`;
+      this.replyText += `${this.replyText ? " " : ""}${clean}`;
       const cut = sentencesIn(`${clean} `);
-      // A reply is heard, not read: its first sentences are said, and the rest is in the chat.
-      const more = [...cut.whole, ...(cut.rest.trim() ? [cut.rest.trim()] : [])].slice(
-        0,
-        Math.max(0, SAID_MOST - this.saidCount),
-      );
-      this.saidCount += more.length;
+      // All of it is said, a sentence at a time: the person talks over it to stop it.
+      const more = [...cut.whole, ...(cut.rest.trim() ? [cut.rest.trim()] : [])];
       this.queue.push(...more);
       if (more.length) this.timing.mark("sentence", performance.now());
       if (this.playing && more[0] && this.queue[0] === more[0]) void this.soundFor(more[0]);
@@ -1055,7 +1047,6 @@ export class VoiceSession {
   /** A whole reply at once: what an action came to. */
   private reply(text: string, done: boolean): void {
     this.replyText = "";
-    this.saidCount = 0;
     this.replyRest = "";
     this.replyDone = done;
     this.sayMore(text, done);

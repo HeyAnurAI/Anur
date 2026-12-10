@@ -426,6 +426,11 @@ export function installBridge(
   const choicesWere = new Map<string, string>();
   let rowsWere = JSON.stringify(agentRows(session.get().link));
   trackers.keepInStep();
+  // A reply's words and steps as they come, ahead of the thread's whole view, as main tells the
+  // Mac's window: voice mode says the answer as it is written, not the turn's last word.
+  session.onStream((e) => {
+    emit("thread:event", e);
+  });
   // The agent's actions run on the page, as the Mac app's window runs them.
   session.onAction((ask) => {
     emit("actions:run", ask);
@@ -437,6 +442,18 @@ export function installBridge(
       textWas = session.get().text;
       trackers.soon();
     }
+  });
+  // Voice is Anur Connect's: the map's voice button asks again once Connect is there (or gone),
+  // since it first asks at page load, before the connection is made.
+  const hasVoice = () => {
+    const link = session.get().link;
+    return link.kind === "on" && link.voice;
+  };
+  let voiceWas = hasVoice();
+  session.subscribe(() => {
+    if (hasVoice() === voiceWas) return;
+    voiceWas = hasVoice();
+    window.dispatchEvent(new CustomEvent("anur:voice-changed"));
   });
   session.subscribe(() => {
     // The agents and which are on, as Connect says: the chat's agent menu follows (34.5).

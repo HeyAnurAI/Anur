@@ -121,6 +121,7 @@ import { provideCamera } from "../layout/map-camera.ts";
 import { flight, focusView, zoomedView, ZOOM_STEP } from "../layout/map-focus.ts";
 import { VoiceBar } from "./VoiceBar.tsx";
 import { voiceAnswering } from "../layout/voice-session.ts";
+import { ideasSeen } from "../layout/voice-seen.ts";
 import {
   provideActions,
   provideOneStep,
@@ -6299,17 +6300,15 @@ export function MapView({
                 : "";
               // Who answers, with which model and thinking level: Settings → Voice.
               const picks = voicePicksNow();
-              // Ideas offered and not kept are on the map but not in the doc: the agent is told
-              // them, so "keep the first two" or "drop those" has something to name.
-              const ideas = new Map<string, string[]>();
-              for (const b of laid.filter(isIdea)) {
-                const under = tree.sections[b.index]?.path.at(-1) ?? "";
-                ideas.set(under, [...(ideas.get(under) ?? []), b.heading]);
-              }
-              const seen = [...ideas]
-                .map(([under, names]) => `under "${under}": ${names.join("; ")}`)
-                .join(". ")
-                .slice(0, 3000);
+              // Ideas offered and not kept are on the map but not in the doc: the agent is told them
+              // and what each says, so "what did the deeper look find" and "keep the first two" have answers.
+              const seen = ideasSeen(
+                laid.filter(isIdea).map((b) => ({
+                  under: tree.sections[b.index]?.path.at(-1) ?? "",
+                  title: b.heading,
+                  text: b.option?.text ?? "",
+                })),
+              );
               if (thread && docPath)
                 void anur.call("thread:send", {
                   thread,

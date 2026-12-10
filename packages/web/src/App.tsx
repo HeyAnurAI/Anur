@@ -258,6 +258,9 @@ const OPENS_CHAT = [
   "anur:map-new-thread",
 ];
 
+/** Of those, what a spoken line or the agent's own action sets off: these leave the chat closed in voice mode. */
+const VOICE_QUIET = ["anur:map-section-action", "anur:map-ask"];
+
 /** The chat beside the map: its width and whether it shows, kept in this browser. */
 const CHAT = { width: "anur-map.chat-width", shown: "anur-map.chat-shown" };
 function kept(key: string): string | null {
@@ -577,16 +580,33 @@ export function App({ session, history }: { session: Session; history: History }
       session.updateConnect();
     },
   });
+  /** Voice mode is on: kept across this effect's runs. */
+  const voiceOnNow = useRef(false);
   // Execute, Check, /deeper or /plan on a box, or a chat's label: the chat opens on it, as on the Mac.
   useEffect(() => {
-    const open = () => {
+    // Voice mode has its own bar on the map: the chat closes as it starts, as on the Mac, and
+    // what is said or done by voice doesn't open it. It stays the person's to open.
+    const open = (e: Event) => {
+      if (voiceOnNow.current && VOICE_QUIET.includes(e.type)) return;
       peek.reset();
       setDocked(true);
       keep(CHAT.shown, "1");
     };
+    const voiceOn = () => {
+      voiceOnNow.current = true;
+      setDocked(false);
+      keep(CHAT.shown, "0");
+    };
+    const voiceOff = () => {
+      voiceOnNow.current = false;
+    };
     for (const e of OPENS_CHAT) window.addEventListener(e, open);
+    window.addEventListener("anur:voice-on", voiceOn);
+    window.addEventListener("anur:voice-off", voiceOff);
     return () => {
       for (const e of OPENS_CHAT) window.removeEventListener(e, open);
+      window.removeEventListener("anur:voice-on", voiceOn);
+      window.removeEventListener("anur:voice-off", voiceOff);
     };
   }, [peek]);
 
