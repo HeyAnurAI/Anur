@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../bridge.ts", () => ({ anur: { call: vi.fn(), on: vi.fn() } }));
 
 import {
+  levelShown,
   aloud,
   interrupts,
   namesFixed,
@@ -110,5 +111,15 @@ describe("words made up from noise", () => {
     expect(closing("That box isn't on the map.")).toBe(false);
     expect(interrupts("Thank you.", "Launch day has four tasks.")).toBe(false);
     expect(interrupts("Thank you, now zoom out.", "Launch day has four tasks.")).toBe(true);
+  });
+});
+
+describe("the mic's level on the meter", () => {
+  it("moves only when the scaled level changes enough, so quiet ticks change nothing", () => {
+    expect(levelShown(0.01, 0)).toBe(0.06);
+    expect(levelShown(0.01, 0.06)).toBeNull();
+    expect(levelShown(0.012, 0.06)).toBeNull();
+    expect(levelShown(0.5, 0.06)).toBe(1);
+    expect(levelShown(0, 0.06)).toBe(0);
   });
 });
