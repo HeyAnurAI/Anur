@@ -455,6 +455,11 @@ export const ThreadView = z.object({
   /** When it started (ISO). */
   startedAt: z.string().optional(),
   agent: AgentIdSchema,
+  /**
+   * Where its Claude Code conversation is, for Open in Claude: on this Mac, or only on the
+   * Mac that ran it; null on another agent, or before its first turn.
+   */
+  claude: z.enum(["here", "elsewhere"]).nullable().optional(),
   /** The agent each turn ran on, by turn: a thread switched to another agent keeps the earlier replies' marks. */
   turnAgents: z.record(z.string(), AgentIdSchema).optional(),
 });
@@ -827,6 +832,14 @@ export const ipcContract = {
       .object({ thread: z.string().max(200), path: z.string().max(4096).nullable() })
       .strict(),
     response: z.object({ text: z.string() }),
+  },
+  /** Open a chat's Claude Code conversation in the Claude app, as Anur My Team's Open Claude does. */
+  "thread:open-in-claude": {
+    request: z.object({ thread: z.string().max(200) }).strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("ok") }),
+      z.object({ kind: z.literal("refused"), reason: z.string() }),
+    ]),
   },
   "thread:rename": {
     request: z

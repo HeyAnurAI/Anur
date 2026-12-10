@@ -1575,6 +1575,37 @@ export function Think({
                       Start fresh
                     </button>
                   ) : null}
+                  {thread.claude ? (
+                    // As Anur My Team's Open Claude: greyed while it works, so two places never
+                    // type into one conversation; a chat run on another Mac has it there.
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="panel-menu-item open-in-claude"
+                      disabled={thread.busy || thread.claude !== "here"}
+                      title={
+                        thread.busy || thread.claude !== "here"
+                          ? undefined
+                          : "Keep talking in the Claude app"
+                      }
+                      onClick={() => {
+                        close();
+                        void anur.call("thread:open-in-claude", { thread: thread.id }).then((r) => {
+                          setError(r.kind === "refused" ? r.reason : null);
+                        });
+                      }}
+                    >
+                      <AgentMark agent="claude-code" />
+                      <span>
+                        Open in Claude
+                        {thread.busy || thread.claude !== "here" ? (
+                          <span className="open-in-claude-why">
+                            {thread.busy ? "Waits until this chat stops" : "It ran on another Mac"}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  ) : null}
                   <hr className="panel-menu-rule" />
                   <button
                     type="button"

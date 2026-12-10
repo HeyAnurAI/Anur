@@ -225,7 +225,7 @@ import {
 } from "@anur/system";
 import { AgentChoices, lone, replacesKnown } from "./threads/agent-choices.ts";
 import { AnurSocket } from "./threads/anur-socket.ts";
-import { Threads } from "./threads/threads.ts";
+import { claudeResumeUrl, Threads } from "./threads/threads.ts";
 
 /**
  * The main process stays thin (Architecture, "Processes"): windows, menus,
@@ -1779,6 +1779,25 @@ const handlers: { [C in Channel]: Handler<C> } = {
     );
     return { text };
   },
+  "thread:open-in-claude": async ({ thread }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    if (t?.isBusy(thread))
+      return {
+        kind: "refused",
+        reason: "This chat is still working: open it in Claude when it stops.",
+      };
+    const session = t ? await t.claudeSession(thread) : null;
+    if (!session)
+      return { kind: "refused", reason: "This chat has no Claude conversation on this Mac." };
+    if (!app.getApplicationNameForProtocol("claude://"))
+      return {
+        kind: "refused",
+        reason: "The Claude app isn't on this Mac. Get it from claude.ai/download, then try again.",
+      };
+    await shell.openExternal(claudeResumeUrl(session));
+    return { kind: "ok" };
+  },
   "thread:rename": async ({ thread, path: rel, text, title }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
@@ -2206,7 +2225,15 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const win = windows.get(webContentsId);
     if (!win) return { error: "The window closed." };
     const outcome = await openFolderIn(win, at);
-    if (outcome.kind === "refused") return { error: outcome.reason };
+    if (outcome.kind === "refused") {
+      // As Open folder does: a click on a space never does nothing.
+      await dialog.showMessageBox(win, {
+        type: "warning",
+        message: "Anur can't open this space",
+        detail: outcome.reason,
+      });
+      return { error: outcome.reason };
+    }
     if (outcome.kind === "elsewhere") windows.get(outcome.windowId)?.focus();
     return { error: null };
   },
