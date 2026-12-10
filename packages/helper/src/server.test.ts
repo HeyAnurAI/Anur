@@ -517,6 +517,7 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       "session",
       "message",
       "text",
+      "usage",
       "done",
     ]);
     const [turn] = turns();
@@ -672,6 +673,15 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       output: "mcp__claude_ai_Gmail__send_email done",
     });
     expect(steps[0]).not.toHaveProperty("output");
+    // The turn's tokens reach the page before its end, for its timings.
+    const usage = page.got.findIndex((m) => m.type === "usage");
+    expect(page.got[usage]).toMatchObject({
+      input: 1200,
+      output: 80,
+      cacheRead: 1000,
+      cacheWrite: 20,
+    });
+    expect(usage).toBeLessThan(page.got.findIndex((m) => m.type === "done"));
   });
 
   it("asks the page before a tool runs, and passes its answer back (32.6)", async () => {
