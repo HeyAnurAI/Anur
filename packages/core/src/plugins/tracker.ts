@@ -85,9 +85,10 @@ export type TaskTracker = {
   setStatus(id: string, status: TrackerStatus): Promise<void>;
   /**
    * Optional: calls `changed` when the tracker hears an issue changed (a
-   * webhook relay), so Anur reads it then, not only on its timer. Returns the stop.
+   * webhook relay), with the issue's number when it knows it, so Anur reads it
+   * then, not only on its timer. Returns the stop.
    */
-  watch?(changed: () => void): () => void;
+  watch?(changed: (issue?: string) => void): () => void;
   /** Optional: changes several fields at once; a plugin without it gets status only. */
   update?(id: string, patch: TrackerPatch): Promise<void>;
   /** Optional: issues in a place whose number or title matches, to link one that exists. */
