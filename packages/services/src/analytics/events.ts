@@ -65,6 +65,14 @@ export type PerfEvents = {
     tokens?: number;
     cached_tokens?: number;
     context_tokens?: number;
+    /** The context the turn started from (Mac), which grows with every turn and step. */
+    context_start_tokens?: number;
+    /** Tool calls: how many, their time with overlaps counted once, when the first began, and the rest. */
+    tools?: number;
+    tool_ms?: number;
+    first_tool_ms?: number;
+    /** The turn's time outside its tools: the model thinking and writing, and waiting on it. */
+    think_ms?: number;
     agent?: string;
     model?: string;
     mode?: string;
@@ -149,3 +157,4 @@ export type Track = <N extends UsageEventName>(name: N, props: UsageEvents[N]) =
 
 export { turnLabels } from "./turn-labels.ts";
 export { errorEvent, errorLimit, scrub } from "./errors.ts";
+export { toolClock } from "./tool-time.ts";

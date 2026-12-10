@@ -61,7 +61,7 @@ export type ActionAsk = {
 import type { AgentInfo, VoiceCall } from "@anur/helper/protocol";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
-import { turnLabels, type UsageEvents } from "@anur/services/usage-events";
+import { toolClock, turnLabels, type UsageEvents } from "@anur/services/usage-events";
 import {
   explorePrompt,
   findOption,
@@ -99,6 +99,8 @@ export type Turn = {
   thread: string;
   since: number;
   firstAt?: number;
+  /** Its tool calls, timed, for the perf event. */
+  clock?: ReturnType<typeof toolClock>;
   /** What it was sent to run on, for the perf event. */
   labels?: Omit<UsageEvents["perf.turn"], "ms" | "first_ms">;
 };
@@ -767,6 +769,8 @@ export function createSession(
         break;
       }
       case "step": {
+        if (message.status === "running") turn.clock?.start(message.id, Date.now());
+        else turn.clock?.end(message.id, Date.now());
         const items = threadOf(id)?.items ?? [];
         const had = items.find((i) => i.kind === "tool" && i.toolUse === message.id);
         const status = message.status === "running" ? "in_progress" : message.status;
@@ -827,19 +831,24 @@ export function createSession(
       case "tool": {
         // Its changes so far go: the call lands as one step.
         endDraft(turn.id);
+        turn.clock?.start(message.call, Date.now());
         const answer = runTool(id, turn.id, message.call, message.tool);
+        turn.clock?.end(message.call, Date.now());
         if (answer) helper.send({ type: "tool-result", call: message.call, ...answer });
         break;
       }
-      case "done":
+      case "done": {
         endDraft(turn.id);
         endOffers(id, turn.id);
         track("thread.replied", {
           ok: !message.error && !message.stopped,
           ms: Math.max(0, Date.now() - turn.since),
         });
+        const ms = Math.max(0, Date.now() - turn.since);
+        const tools = turn.clock?.read(Date.now());
         track("perf.turn", {
-          ms: Math.max(0, Date.now() - turn.since),
+          ms,
+          ...(tools ? { ...tools, think_ms: Math.max(0, ms - tools.tool_ms) } : {}),
           outcome: message.error ? "error" : message.stopped ? "stopped" : "done",
           ...(turn.firstAt !== undefined
             ? { first_ms: Math.max(0, turn.firstAt - turn.since) }
@@ -851,6 +860,8 @@ export function createSession(
         if (message.error || message.stopped) change(id, () => ({ seen: null, inputsSent: null }));
         if (message.error) say(id, { kind: "error", turn: turn.id, text: message.error });
         ended(turn, message.error ? "error" : message.stopped ? "stopped" : "done");
+        break;
+      }
     }
   }
 
@@ -946,6 +957,7 @@ export function createSession(
       id: crypto.randomUUID(),
       thread: id,
       since: Date.now(),
+      clock: toolClock(Date.now()),
       // What the chat shows it runs on, which is what Connect uses (34.5), not older picks.
       labels: turnLabels({
         agent:
