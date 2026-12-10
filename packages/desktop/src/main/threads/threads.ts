@@ -248,6 +248,35 @@ export type ThreadDeps = {
 const agentOfLine = (l: KnownThreadLine): AgentId | null =>
   l.kind === "session" ? (isAgentId(l.agent) ? l.agent : DEFAULT_AGENT) : null;
 
+/**
+ * A thread's Claude Code conversation, for Open in Claude: the last one whose transcript is on
+ * this Mac, whichever Anur ran it (Anur and Anur Dev are two devices on one Mac), else
+ * "elsewhere" when only another Mac has one. Null on another agent, or before a turn.
+ */
+export function claudeSessionOf(
+  lines: readonly KnownThreadLine[],
+  agent: AgentId,
+  onThisMac: (session: string) => boolean,
+): { where: "here"; session: string } | { where: "elsewhere" } | null {
+  if (agent !== "claude-code") return null;
+  const sessions = lines.flatMap((l) =>
+    l.kind === "session" && agentOfLine(l) === "claude-code" ? [l.session] : [],
+  );
+  const here = sessions.findLast(onThisMac);
+  if (here) return { where: "here", session: here };
+  return sessions.length ? { where: "elsewhere" } : null;
+}
+
+/** Where Claude Code keeps a conversation's transcript, for one run in `cwd`. */
+export function claudeTranscript(cwd: string, session: string): string {
+  const config = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude");
+  return path.join(config, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${session}.jsonl`);
+}
+
+/** The link the Claude app takes a Claude Code conversation over from. */
+export const claudeResumeUrl = (session: string): string =>
+  `claude://resume?session=${encodeURIComponent(session)}`;
+
 /** What a running thread holds in memory: the turn in flight and what it has said so far. */
 /** A thread in Think's Recent list: where it lives and when it last moved. */
 export type RecentThread = {
@@ -1005,6 +1034,7 @@ export class Threads {
       items,
       options: this.optionsOf(thread, this.agentOf(thread, lines)),
       agent: this.agentOf(thread, lines),
+      claude: this.claudeOf(lines, this.agentOf(thread, lines))?.where ?? null,
       turnAgents: Object.fromEntries(
         lines.flatMap((l) =>
           l.kind === "turn" && l.event === "start" && l.agent && isAgentId(l.agent.name)
@@ -4030,6 +4060,25 @@ export class Threads {
     return true;
   }
 
+  /** A turn of the thread is running on this Mac now. */
+  isBusy(thread: string): boolean {
+    return Boolean(this.live.get(thread)?.turn);
+  }
+
+  /** This Mac's Claude Code conversation for a thread, for Open in Claude; null when there is none. */
+  async claudeSession(thread: string): Promise<string | null> {
+    const doc = await this.docOfThread(thread);
+    if (!doc) return null;
+    const lines = await this.linesOf(doc, thread);
+    const found = this.claudeOf(lines, this.agentOf(thread, lines));
+    return found?.where === "here" ? found.session : null;
+  }
+
+  private claudeOf(lines: readonly KnownThreadLine[], agent: AgentId) {
+    const cwd = this.cwdOf(lines);
+    return claudeSessionOf(lines, agent, (s) => existsSync(claudeTranscript(cwd, s)));
+  }
+
   /**
    * Dev mode: where a thread's pieces live on this Mac, for debugging. The
    * agent's session is this Mac's last one; Claude Code's transcript is named
@@ -4054,13 +4103,7 @@ export class Threads {
     if (session?.kind === "session") {
       info["Agent session"] =
         session.dev === this.d.device ? session.session : `${session.session} (on another Mac)`;
-      const config = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude");
-      const transcript = path.join(
-        config,
-        "projects",
-        cwd.replace(/[^a-zA-Z0-9]/g, "-"),
-        `${session.session}.jsonl`,
-      );
+      const transcript = claudeTranscript(cwd, session.session);
       if (existsSync(transcript)) info["Agent transcript"] = transcript;
     }
     return info;
