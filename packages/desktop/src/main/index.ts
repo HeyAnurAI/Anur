@@ -453,6 +453,9 @@ const meaning = new MeaningProcess(
   { model: meaningAt.model, onnx: meaningAt.onnx },
   meaningAt.store,
 );
+meaning.onSearch = (r) => {
+  usage?.track("perf.search", r);
+};
 /** New task reports in a folder reach its windows (group 21). */
 const reportWatch = new ReportWatch((changed) => {
   for (const win of windows.values())

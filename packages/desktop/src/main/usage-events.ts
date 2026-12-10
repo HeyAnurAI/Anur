@@ -63,7 +63,8 @@ export function ipcUsage(channel: string, request: unknown, response: unknown): 
 export function eventUsage() {
   const signedIn = new Map<string, boolean>();
   const busySince = new Map<string, number>();
-  return (event: string, payload: unknown, now = Date.now()): Tracked | null => {
+  const firstWords = new Map<string, number>();
+  return (event: string, payload: unknown, now = Date.now()): Tracked | Tracked[] | null => {
     if (event === "agent:auth") {
       const agent = field(payload, "agent");
       const state = field(field(payload, "auth"), "state");
@@ -72,6 +73,12 @@ export function eventUsage() {
       if (signedIn.get(agent) === on) return null;
       signedIn.set(agent, on);
       return { name: "agent.connected", props: { agent, ok: on } };
+    }
+    if (event === "thread:event" && ok(payload, "kind", "text")) {
+      const id = field(payload, "thread");
+      if (typeof id === "string" && busySince.has(id) && !firstWords.has(id))
+        firstWords.set(id, now);
+      return null;
     }
     if (event === "thread:event" && ok(payload, "kind", "thread")) {
       const thread = field(payload, "thread");
@@ -85,7 +92,16 @@ export function eventUsage() {
       const since = busySince.get(id);
       if (since === undefined) return null;
       busySince.delete(id);
-      return { name: "thread.replied", props: { ok: true, ms: Math.max(0, now - since) } };
+      const first = firstWords.get(id);
+      firstWords.delete(id);
+      const ms = Math.max(0, now - since);
+      return [
+        { name: "thread.replied", props: { ok: true, ms } },
+        {
+          name: "perf.turn",
+          props: { ms, ...(first !== undefined ? { first_ms: Math.max(0, first - since) } : {}) },
+        },
+      ];
     }
     if (event === "app:notice") return { name: "notice.shown", props: { where: "app" } };
     return null;

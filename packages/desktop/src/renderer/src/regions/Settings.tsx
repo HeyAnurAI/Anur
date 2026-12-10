@@ -1213,7 +1213,7 @@ function ShareUsageRow({
   return (
     <Row
       title="Share usage data"
-      detail="Sends Anur which features you use, with your account, such as opening the map or starting a chat, so we can make it better. Never your docs, their names or what you type."
+      detail="Sends Anur which features you use, with your account, such as opening the map or starting a chat, so we can make it better. Never your docs, their names or what you type. How fast answers come is sent either way, without your name."
     >
       <Switch
         on={on}

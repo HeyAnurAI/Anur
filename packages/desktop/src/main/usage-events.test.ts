@@ -46,8 +46,8 @@ describe("eventUsage", () => {
     expect(usage("agent:auth", signedIn)).toBeNull();
     expect(usage("agent:auth", { agent: "claude-code", auth: { state: "unknown" } })).toBeNull();
     expect(
-      usage("agent:auth", { agent: "claude-code", auth: { state: "unauthenticated" } })?.props,
-    ).toEqual({ agent: "claude-code", ok: false });
+      usage("agent:auth", { agent: "claude-code", auth: { state: "unauthenticated" } }),
+    ).toMatchObject({ props: { agent: "claude-code", ok: false } });
   });
 
   it("times a thread's turn from busy to idle, once", () => {
@@ -57,11 +57,18 @@ describe("eventUsage", () => {
       thread: { id: "t1", busy, busySince: 1_000 },
     });
     expect(usage("thread:event", thread(true), 1_000)).toBeNull();
-    expect(usage("thread:event", thread(false), 4_500)).toEqual({
-      name: "thread.replied",
-      props: { ok: true, ms: 3_500 },
-    });
+    expect(usage("thread:event", { kind: "text", thread: "t1", text: "x" }, 1_800)).toBeNull();
+    expect(usage("thread:event", { kind: "text", thread: "t1", text: "y" }, 2_500)).toBeNull();
+    expect(usage("thread:event", thread(false), 4_500)).toEqual([
+      { name: "thread.replied", props: { ok: true, ms: 3_500 } },
+      { name: "perf.turn", props: { ms: 3_500, first_ms: 800 } },
+    ]);
     expect(usage("thread:event", thread(false), 5_000)).toBeNull();
-    expect(usage("thread:event", { kind: "text", thread: "t1", text: "x" })).toBeNull();
+    // A turn with no words says so by leaving first_ms out.
+    expect(usage("thread:event", thread(true), 6_000)).toBeNull();
+    expect(usage("thread:event", thread(false), 7_000)).toEqual([
+      { name: "thread.replied", props: { ok: true, ms: 6_000 } },
+      { name: "perf.turn", props: { ms: 6_000 } },
+    ]);
   });
 });

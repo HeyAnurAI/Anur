@@ -33,7 +33,37 @@ export type UsageEvents = {
   "work.acted": { act: "stop" | "approve" | "decline" };
   /** A problem or note shown to the person; where it came from, never its text. */
   "notice.shown": { where: string };
+} & PerfEvents;
+
+/**
+ * How fast the agent works: times and labels only. These go even with Share usage data off,
+ * without the person's name.
+ */
+export type PerfEvents = {
+  /** A search: whether meaning answered within its second, or the words answered alone, and why. */
+  "perf.search": {
+    by: "meaning" | "words";
+    why: "found" | "late" | "not_indexed" | "not_ready";
+    ms: number;
+  };
+  /** An agent turn: its first words, and the whole turn. */
+  "perf.turn": { first_ms?: number; ms: number };
+  /** Hearing a whole voice turn, and how much sound it was. */
+  "perf.hear": { ms: number; audio_ms: number };
+  /** A voice turn, from the person going quiet to the reply's first sound, and its parts. */
+  "perf.voice_turn": {
+    ms: number;
+    pause_ms?: number;
+    hear_ms?: number;
+    to_agent_ms?: number;
+    agent_ms?: number;
+    first_words_ms?: number;
+    voice_ms?: number;
+    asked: boolean;
+  };
 };
+
+export const isPerfEvent = (name: string): boolean => name.startsWith("perf.");
 
 export type UsageEventName = keyof UsageEvents;
 
@@ -70,6 +100,10 @@ export const USAGE_EVENT_NAMES = [
   "choice.acted",
   "work.acted",
   "notice.shown",
+  "perf.search",
+  "perf.turn",
+  "perf.hear",
+  "perf.voice_turn",
 ] as const satisfies readonly UsageEventName[];
 
 /** A doc's size as a bucket, from its Markdown: the count of headings, never their names. */

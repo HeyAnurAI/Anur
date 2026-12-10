@@ -112,6 +112,22 @@ describe("createAnalytics", () => {
     await a.flush();
     expect(g.sent).toHaveLength(0);
   });
+
+  it("sends perf events while sharing is off, without the person's name", async () => {
+    const g = guest();
+    const a = createAnalytics({
+      ...base,
+      guest: g.service,
+      enabled: () => false,
+      personName: () => "Ada",
+    });
+    a.track("app.opened", { first: true });
+    a.track("perf.search", { by: "words", why: "late", ms: 1000 });
+    await a.flush();
+    expect(g.sent).toHaveLength(1);
+    expect(g.sent[0]?.events.map((e) => e.name)).toEqual(["perf.search"]);
+    expect(g.sent[0]).not.toHaveProperty("personName");
+  });
 });
 
 describe("sectionCount", () => {

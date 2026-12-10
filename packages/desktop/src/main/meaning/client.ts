@@ -7,6 +7,12 @@ import type { FromMeaning, ToMeaning } from "./protocol.ts";
 /** The meaning process's entry, built beside main's own. */
 export const meaningEntry = (mainDir: string) => path.join(mainDir, "meaning-process.js");
 
+export type SearchTiming = {
+  by: "meaning" | "words";
+  why: "found" | "late" | "not_indexed" | "not_ready";
+  ms: number;
+};
+
 /** Longest a search waits for meaning hits before answering with its words alone. */
 const WAIT_MS = 1_000;
 
@@ -20,6 +26,8 @@ export class MeaningProcess {
   private next = 1;
   private readonly waiting = new Map<number, (hits: MeaningHit[] | null) => void>();
   private readonly folders = new Map<string, string[]>();
+  /** Each search's outcome and time, for the perf events. */
+  onSearch: (r: SearchTiming) => void = () => undefined;
 
   constructor(
     private readonly entry: string,
@@ -41,15 +49,28 @@ export class MeaningProcess {
     skip: string[],
     max: number,
   ): Promise<MeaningHit[] | null> {
-    if (!this.folders.has(folder)) return Promise.resolve(null);
+    const started = performance.now();
+    const told = (why: SearchTiming["why"]) => {
+      this.onSearch({
+        by: why === "found" ? "meaning" : "words",
+        why,
+        ms: Math.round(performance.now() - started),
+      });
+    };
+    if (!this.folders.has(folder)) {
+      told("not_indexed");
+      return Promise.resolve(null);
+    }
     const id = this.next++;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.waiting.delete(id);
+        told("late");
         resolve(null);
       }, WAIT_MS);
       this.waiting.set(id, (hits) => {
         clearTimeout(timer);
+        told(hits ? "found" : "not_ready");
         resolve(hits);
       });
       this.post({ type: "search", id, folder, query, skip, max });

@@ -21,3 +21,5 @@ export { WAITLIST_CONFIG, type WaitlistConfig } from "./waitlist/config.ts";
 export { createWaitlistService, type WaitlistService } from "./waitlist/waitlist-service.ts";
 export type { CheckLinkRequest, JoinWaitlistRequest } from "./waitlist/request.ts";
 export type { CheckLinkResponse, JoinWaitlistResponse } from "./waitlist/response.ts";
+export { POSTHOG_CONFIG, type PostHogConfig } from "./posthog/config.ts";
+export { createPostHogService, type PostHogOptions } from "./posthog/posthog-service.ts";

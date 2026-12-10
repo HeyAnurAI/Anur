@@ -1,7 +1,7 @@
 import type { GuestService } from "../guest/guest-service.ts";
 import type { Channel, Platform, UsageEvent } from "../guest/model.ts";
 import { MAX_EVENTS_PER_REQUEST } from "../guest/request.ts";
-import type { UsageEventName, UsageEvents } from "./events.ts";
+import { isPerfEvent, type UsageEventName, type UsageEvents } from "./events.ts";
 
 /** Events wait this long for more before they go, so a burst is one call. */
 const BATCH_MS = 30_000;
@@ -21,7 +21,7 @@ export type AnalyticsOptions = {
   channel: Channel;
   platform: Platform;
   appVersion: string;
-  /** The person's "Share usage data", on unless they turn it off; read on every event. */
+  /** The person's "Share usage data", on unless they turn it off; read on every event. Perf events go regardless. */
   enabled?: () => boolean;
   /** The person's name, read for each send; the web leaves it out, as its sign-in names them. */
   personName?: () => Promise<string | null> | string | null;
@@ -55,12 +55,15 @@ export function createAnalytics(o: AnalyticsOptions): Analytics {
 
   async function sendAll(keepalive: boolean) {
     while (queue.length > 0) {
-      // Turned off since these were queued: they go nowhere.
-      if (!enabled()) {
+      const sharing = enabled();
+      // Turned off since these were queued: only perf events still go.
+      if (!sharing) {
+        const perf = queue.filter((e) => isPerfEvent(e.name));
         queue.length = 0;
-        return;
+        queue.push(...perf);
+        if (queue.length === 0) return;
       }
-      const name = await nameNow();
+      const name = sharing ? await nameNow() : undefined;
       const events = queue.splice(0, MAX_EVENTS_PER_REQUEST);
       const res = await o.guest.sendEvents(
         {
@@ -92,7 +95,7 @@ export function createAnalytics(o: AnalyticsOptions): Analytics {
 
   return {
     track(name, props) {
-      if (!enabled()) return;
+      if (!isPerfEvent(name) && !enabled()) return;
       const clean = Object.fromEntries(
         Object.entries(props as Record<string, unknown>).filter(([, v]) => v !== undefined),
       ) as UsageEvent["props"];

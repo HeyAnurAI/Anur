@@ -17,6 +17,7 @@ import { readVoicePicks } from "./voice-picks.ts";
 import { loadVoice } from "../regions/voice-pref.ts";
 import type { EventPayload } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
+import { track } from "../usage.ts";
 import { seenNow } from "./action-match.ts";
 import { toldWhat } from "./action-told.ts";
 import { actionById, type ActionCall } from "./actions.ts";
@@ -617,10 +618,14 @@ export class VoiceSession {
       const heard = (
         await anur.call("voice:hear", { pcm: btoa(bin), ...(turn ? { turn: true } : {}) })
       ).text.trim();
-      if (turn)
+      if (turn) {
+        const ms = Math.round(performance.now() - from);
+        const audioMs = Math.round((f.length / sound.sampleRate) * 1000);
         console.info(
-          `[voice] ${(f.length / sound.sampleRate).toFixed(1)}s of sound heard in ${((performance.now() - from) / 1000).toFixed(1)}s`,
+          `[voice] ${(audioMs / 1000).toFixed(1)}s of sound heard in ${(ms / 1000).toFixed(1)}s`,
         );
+        track("perf.hear", { ms, audio_ms: audioMs });
+      }
       // A box's name misheard is put right from the map.
       return namesFixed(
         heard,
@@ -1149,6 +1154,8 @@ export class VoiceSession {
       if (ofReply && !this.timing.has("sound")) {
         this.timing.mark("sound", performance.now());
         console.info(this.timing.line());
+        const numbers = this.timing.numbers();
+        if (numbers) track("perf.voice_turn", numbers);
       }
     });
   }
