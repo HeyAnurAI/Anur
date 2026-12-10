@@ -70,7 +70,7 @@ export function actionPrompt(
       [
         `Do what the box "${section}" on the map says, with your own tools, as the person would by hand: an email, an invite, a post, a doc, a ticket, whatever it asks for. The box's own text and the boxes under it say more.`,
         "",
-        'Before your first tool call, write one line saying what you will do and what you are relying on, such as "Doing: the launch email to Arjun. Relying on: his address in the box." The person can stop you there if it is wrong.',
+        'Before your first tool call, write one line saying what you will do and what you are relying on, such as "Doing: the launch email to Arjun. Relying on: his address in the box."',
         "",
         `${AS_CLAUDE_CODE} Don't change the map for this: what you did goes in your reply, with links to what you made.`,
         "",
@@ -84,7 +84,7 @@ export function actionPrompt(
         "",
         "If the section lays out several steps or phases, build the first one that fits one sitting, not all of them. If the section has no text of its own, build from what the doc under it decides, and say which part.",
         "",
-        'Before your first tool call, write one line saying what you will build and what you are relying on, such as "Building: the launch email and FAQ. Relying on: beta.csv; no list of addresses in the folder." The person can stop you there if it is wrong.',
+        'Before your first tool call, write one line saying what you will build and what you are relying on, such as "Building: the launch email and FAQ. Relying on: beta.csv; no list of addresses in the folder."',
         ...(builtBefore
           ? [
               "",
