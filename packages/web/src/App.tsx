@@ -133,6 +133,10 @@ function TheMap({
       } else if (k === "g" && findingNow.current?.query) {
         e.preventDefault();
         run(findingNow.current.query, e.shiftKey ? -1 : 1, foundNow.current.at);
+      } else if (k === "p" && !e.shiftKey) {
+        // The browser's own print shows the bare app, which prints white: the map and doc instead.
+        e.preventDefault();
+        mapTool("export-pdf");
       }
     };
     window.addEventListener("keydown", onKey);
@@ -286,7 +290,7 @@ const mapTools = (): { id: MapToolId; label: string; checked?: boolean; key?: st
   { id: "present", label: "Present", key: "⌥⌘P" },
   // For people without Anur (35.3): the map as a picture or a PDF, the doc as rich text.
   { id: "copy-image", label: "Copy Map as Image" },
-  { id: "export-pdf", label: "Export Map as PDF…" },
+  { id: "export-pdf", label: "Export Map as PDF…", key: "⌘P" },
   // The map's own file, which the header's Export button used to save.
   { id: "export-md", label: "Export as Markdown" },
   { id: "copy-rich", label: "Copy for Docs or Notion" },
