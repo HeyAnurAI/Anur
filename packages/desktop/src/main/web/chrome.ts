@@ -37,6 +37,29 @@ const cookiesFile = (root: string, dir: string) =>
     existsSync(f),
   ) ?? null;
 
+/**
+ * Whether Anur may read Chrome's folder. From macOS 27 the system blocks one
+ * app reading another's data ("blocked") until the person opens the folder
+ * in the Mac's own file picker, which grants it until Anur quits.
+ */
+export async function chromeAccess(root = CHROME_ROOT): Promise<"ok" | "blocked" | "missing"> {
+  if (!existsSync(root)) return "missing";
+  try {
+    await readFile(path.join(root, "Local State"));
+    return "ok";
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "EPERM" || code === "EACCES" ? "blocked" : "missing";
+  }
+}
+
+/** The Chrome folder in what the person picked: Chrome's own, its parent, or one of its profiles. */
+export function chromeRootIn(picked: string): string | null {
+  for (const dir of [picked, path.join(picked, "Chrome"), path.dirname(picked)])
+    if (existsSync(path.join(dir, "Local State"))) return dir;
+  return null;
+}
+
 /** Chrome's profiles that have cookies, by the names Chrome shows. */
 export async function chromeProfiles(root = CHROME_ROOT): Promise<ChromeProfile[]> {
   try {

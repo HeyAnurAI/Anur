@@ -1,6 +1,9 @@
 import { session, type BrowserWindow, type WebContents } from "electron";
+import { dialog, type BaseWindow } from "electron";
 import {
   CHROME_ROOT,
+  chromeAccess,
+  chromeRootIn,
   chromeCookies,
   chromePassword,
   chromeProfiles,
@@ -84,14 +87,39 @@ export class WebTabs {
     );
   }
 
+  /** Chrome's folder, as the person last opened it in the picker. */
+  private chromeRoot = CHROME_ROOT;
+
+  /** Chrome's profiles, or why they can't be read: not installed, or blocked by macOS. */
   async chromeProfiles() {
-    return chromeProfiles(CHROME_ROOT);
+    const access = await chromeAccess(this.chromeRoot);
+    return { access, profiles: access === "ok" ? await chromeProfiles(this.chromeRoot) : [] };
+  }
+
+  /**
+   * The Mac's own file picker, open in Chrome's folder: choosing it there is
+   * what lets Anur read it on macOS 27 and later (until Anur quits).
+   */
+  async chooseChromeFolder(win: BaseWindow | null) {
+    const options = {
+      defaultPath: CHROME_ROOT,
+      properties: ["openDirectory" as const],
+      buttonLabel: "Open",
+      message: "Choose Open to let Anur read Chrome's sign-ins.",
+    };
+    const r = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options);
+    const picked = r.canceled ? null : (r.filePaths[0] ?? null);
+    if (!picked) return this.chromeProfiles();
+    this.chromeRoot = chromeRootIn(picked) ?? this.chromeRoot;
+    return this.chromeProfiles();
   }
 
   /** A Chrome profile's sites, by name only: nothing is decrypted, so macOS asks nothing. */
   async chromeSites(profile: string) {
-    if (!(await chromeProfiles(CHROME_ROOT)).some((p) => p.dir === profile)) return [];
-    return chromeSites(CHROME_ROOT, profile);
+    if (!(await chromeProfiles(this.chromeRoot)).some((p) => p.dir === profile)) return [];
+    return chromeSites(this.chromeRoot, profile);
   }
 
   /**
@@ -104,11 +132,11 @@ export class WebTabs {
   ): Promise<
     { kind: "done"; sites: number } | { kind: "denied" } | { kind: "failed"; reason: string }
   > {
-    if (!(await chromeProfiles(CHROME_ROOT)).some((p) => p.dir === profile))
+    if (!(await chromeProfiles(this.chromeRoot)).some((p) => p.dir === profile))
       return { kind: "failed", reason: "That Chrome profile isn't on this Mac." };
     const password = await chromePassword();
     if (!password) return { kind: "denied" };
-    const cookies = await chromeCookies(CHROME_ROOT, profile, sites, keyFrom(password));
+    const cookies = await chromeCookies(this.chromeRoot, profile, sites, keyFrom(password));
     const ses = webSession();
     const landed = new Set<string>();
     for (const c of cookies) {
