@@ -10,9 +10,9 @@
     "./usage-events": "./src/analytics/events.ts"
   },
   "dependencies": {
-    "@aws-crypto/sha256-js": "5.2.0",
-    "@aws-sdk/client-cognito-identity": "3.1177.0",
-    "@smithy/signature-v4": "5.7.5",
-    "fflate": "0.8.3"
+    "@aws-crypto/sha256-js": "6.0.0",
+    "@aws-sdk/client-cognito-identity": "3.1187.0",
+    "@smithy/signature-v4": "5.7.6",
+    "fflate": "0.8.4"
   }
 }
