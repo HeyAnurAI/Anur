@@ -432,7 +432,7 @@ function BringIn({ onClose }: { onClose: () => void }) {
         ) : access === "ok" ? (
           <>
             <select
-              className="settings-input site-profile"
+              className="settings-select site-profile"
               aria-label="Chrome profile"
               value={profile}
               onChange={(e) => {
