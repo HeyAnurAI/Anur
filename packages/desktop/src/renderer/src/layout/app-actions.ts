@@ -13,7 +13,6 @@ import {
 import { saveMapShape } from "../regions/map-shape-pref.ts";
 import { saveMapStyle } from "../regions/map-style-pref.ts";
 import { hearTold } from "./action-told.ts";
-import { warmIntent } from "./intent.ts";
 import { boxesNamed, seenNow } from "./action-match.ts";
 import { actionById, provideActions, runActions, type ActionResult } from "./actions.ts";
 import { anur } from "../bridge.ts";
@@ -75,7 +74,6 @@ export function provideAppActions(own: {
       says: done.ok ? done.says : done.why,
     });
   });
-  warmIntent();
   const off = provideActions({
     "theme.set": ({ value }) => {
       const pref = (value ?? "system") as ThemePref;

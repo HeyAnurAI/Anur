@@ -76,9 +76,11 @@ export function Composer({
     box.current?.focus();
   }, [inserted]);
   const canQueue = busy && Boolean(onQueue);
+  // A send not yet answered: Enter again must not send the same words twice.
+  const sending = useRef(false);
   const send = () => {
     const t = text.trim();
-    if (!t || disabled) return;
+    if (!t || disabled || sending.current) return;
     if (busy) {
       if (!onQueue) return;
       onQueue(t);
@@ -87,10 +89,18 @@ export function Composer({
     }
     // Sent, it's no longer a draft: a new thread's box goes before the send answers.
     if (draftKey) saveDraft(window.localStorage, draftKey, "");
-    void onSend(t).then((ok) => {
-      if (ok) setText("");
-      else if (draftKey) saveDraft(window.localStorage, draftKey, t);
-    });
+    // The box empties at once, so the Enter is seen to have worked.
+    sending.current = true;
+    setText("");
+    void onSend(t)
+      .catch(() => false)
+      .then((ok) => {
+        sending.current = false;
+        if (ok) return;
+        // Not sent: the words come back, ahead of anything typed since.
+        setText((now) => (now.trim() ? `${t}\n\n${now}` : t));
+        if (draftKey) saveDraft(window.localStorage, draftKey, t);
+      });
   };
   const edit = (i: number) => {
     const q = queue[i];
