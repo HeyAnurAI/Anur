@@ -175,10 +175,12 @@ import { RecoveryStore } from "./folder/recovery.ts";
 import { saveDoc } from "./folder/save-doc.ts";
 import { readRecent } from "./folder/recent.ts";
 import {
+  fitted,
   readOpenWindows,
   saveOpenWindows,
   type OpenWindow,
   type WindowBounds,
+  type WindowFilling,
 } from "./folder/open-windows.ts";
 import { windowMemory } from "./folder/window-memory.ts";
 import { AWAY_MS, quietToRestart } from "./quiet-restart.ts";
@@ -4454,7 +4456,11 @@ void app.whenReady().then(async () => {
           const outcome = await openFolderIn(win, w.folder, { ask }).catch(() => null);
           const id = outcome?.kind === "opened" ? folders.windowFor(outcome.folder.path) : null;
           const at = id === null ? undefined : windows.get(id);
-          if (at && w.bounds && onSomeScreen(w.bounds)) at.setBounds(w.bounds);
+          if (at && w.bounds && onSomeScreen(w.bounds))
+            at.setBounds(fitted(w.bounds, screen.getDisplayMatching(w.bounds).workArea));
+          // One that filled its screen does again, with its smaller size to go back to.
+          if (at && w.filling === "maximized") at.maximize();
+          if (at && w.filling === "fullscreen") at.setFullScreen(true);
         }
         if (reopenAll.length > 1 && !win.isDestroyed()) win.focus();
         startupMark(`${String(reopenAll.length)} folders reopened`, app.getVersion());
@@ -4534,8 +4540,13 @@ const openWindowsNow = () => {
   const order = [...windows.values()].sort((a, b) => Number(b === front) - Number(a === front));
   return order.flatMap((w) => {
     const folder = folders.current(w.webContents.id)?.path;
-    // Where it sits when not full screen or maximized, as macOS restores a window.
-    return folder ? [{ folder, bounds: w.getNormalBounds() }] : [];
+    // Where it sits when not full screen or maximized, and which of those it was.
+    const filling: WindowFilling | null = w.isFullScreen()
+      ? "fullscreen"
+      : w.isMaximized()
+        ? "maximized"
+        : null;
+    return folder ? [{ folder, bounds: w.getNormalBounds(), ...(filling ? { filling } : {}) }] : [];
   });
 };
 const remembered = windowMemory((open) =>

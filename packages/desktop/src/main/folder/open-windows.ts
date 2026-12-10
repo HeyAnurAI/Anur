@@ -10,19 +10,47 @@ import { writeFileAtomic } from "../../vault/anur-folder.ts";
  */
 const Bounds = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() });
 export type WindowBounds = z.infer<typeof Bounds>;
-export type OpenWindow = { folder: string; bounds: WindowBounds | null };
+/** A window that filled its screen (zoomed) or had a screen to itself; `bounds` is its size when it doesn't. */
+const Filling = z.enum(["maximized", "fullscreen"]);
+export type WindowFilling = z.infer<typeof Filling>;
+export type OpenWindow = { folder: string; bounds: WindowBounds | null; filling?: WindowFilling };
 
 const OpenWindows = z.object({
-  windows: z.array(z.object({ folder: z.string(), bounds: Bounds.nullable() })).max(20),
+  windows: z
+    .array(z.object({ folder: z.string(), bounds: Bounds.nullable(), filling: Filling.optional() }))
+    .max(20),
 });
 const FILE = "open-windows.json";
+
+/**
+ * A remembered window as it fits a screen's usable area: one bigger than the screen (kept
+ * from a larger display) is made its size and moved inside; one that fits is left where it was.
+ */
+export function fitted(b: WindowBounds, area: WindowBounds): WindowBounds {
+  if (b.width <= area.width && b.height <= area.height) return b;
+  const width = Math.min(b.width, area.width);
+  const height = Math.min(b.height, area.height);
+  const within = (at: number, size: number, from: number, room: number) =>
+    Math.min(Math.max(at, from), from + room - size);
+  return {
+    x: within(b.x, width, area.x, area.width),
+    y: within(b.y, height, area.y, area.height),
+    width,
+    height,
+  };
+}
 
 export async function readOpenWindows(appSupportDir: string): Promise<OpenWindow[]> {
   try {
     const parsed = OpenWindows.safeParse(
       JSON.parse(await readFile(path.join(appSupportDir, FILE), "utf8")),
     );
-    return parsed.success ? parsed.data.windows : [];
+    if (!parsed.success) return [];
+    return parsed.data.windows.map(({ folder, bounds, filling }) => ({
+      folder,
+      bounds,
+      ...(filling ? { filling } : {}),
+    }));
   } catch {
     return [];
   }
