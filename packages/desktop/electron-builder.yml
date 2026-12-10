@@ -45,7 +45,12 @@ mac:
   identity: null
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
+  # The same as Anur Connect's (packages/helper/mac/Info.plist).
+  minimumSystemVersion: "13.0"
   extraResources:
+    # Voice's hearing with macOS's own speech model (scripts/apple-hear.mjs).
+    - from: build/apple-hear
+      to: apple-hear
     - from: node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64
       to: meaning/node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64
       filter:
@@ -55,6 +60,7 @@ mac:
   extendInfo:
     # Voice mode hears what is said to the map; the sound stays on this Mac.
     NSMicrophoneUsageDescription: Anur listens when you press the microphone, to do what you say on the map. What it hears stays on this Mac.
+    NSSpeechRecognitionUsageDescription: Anur turns what you say to the map into words on this Mac. Nothing you say leaves it.
     CFBundleDocumentTypes:
       - CFBundleTypeName: Markdown document
         CFBundleTypeRole: Editor

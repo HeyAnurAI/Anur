@@ -43,6 +43,8 @@ final class VoiceHost {
     // The host is Bun: this runs it as Bun, on the script.
     env["BUN_BE_BUN"] = "1"
     env["ANUR_ONNX"] = hostDir.appendingPathComponent("node_modules/onnxruntime-node").path
+    // Captions heard with macOS's own speech model where it can (hear-apple.ts).
+    env["ANUR_APPLE_HEAR"] = hostDir.appendingPathComponent("anur-hear").path
     p.environment = env
     let stdin = Pipe(), stdout = Pipe()
     p.standardInput = stdin

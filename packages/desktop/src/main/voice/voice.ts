@@ -21,6 +21,8 @@ export const sharedVoiceDir = (appData: string) => path.join(appData, "Anur Desk
 
 /** All of voice mode on disk, about: the models that hear, the runner, and the voice's model. */
 export const VOICE_BYTES = 403_000_000;
+/** Of that, Moonshine's: not fetched where macOS hears instead (hear-apple.ts). */
+const MOONSHINE_BYTES = 63_000_000;
 
 /**
  * Voice mode in the main process: one part that hears and one that speaks
@@ -74,7 +76,8 @@ export class Voice {
   /** The status with the switch and, while files come, how far along they are by what is on disk. */
   async look(): Promise<VoiceNow> {
     const coming = this.on && Object.values(this.now).some((p) => p !== "ready");
-    const progress = coming ? Math.min(0.99, (await bytesIn(this.dir)) / VOICE_BYTES) : null;
+    const all = VOICE_BYTES - (this.hearing.name === "apple-speech" ? MOONSHINE_BYTES : 0);
+    const progress = coming ? Math.min(0.99, (await bytesIn(this.dir)) / all) : null;
     return { ...this.now, on: this.on, progress };
   }
 

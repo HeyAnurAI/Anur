@@ -1,7 +1,8 @@
 // Before anything uses Node's worker threads.
 import { voiceMessage, voiceTold } from "../shared/voice-ask.ts";
 import { createHash, randomBytes } from "node:crypto";
-import { moonshine } from "./voice/hear-moonshine.ts";
+import { MOONSHINE_DIR, moonshine } from "./voice/hear-moonshine.ts";
+import { preferApple } from "./voice/hear-apple.ts";
 import { whisperSmall } from "./voice/hear-whisper.ts";
 import { silero } from "./voice/speech.ts";
 import { phonon } from "./voice/speak-phonon.ts";
@@ -450,6 +451,13 @@ const meaningAt = {
     : path.join(app.getAppPath(), "node_modules", "onnxruntime-node"),
   store: path.join(app.getPath("userData"), "meaning"),
 };
+/** Voice's hearing with macOS's own speech model (scripts/apple-hear.mjs); none on Windows. */
+const appleHear =
+  process.platform === "darwin"
+    ? app.isPackaged
+      ? path.join(process.resourcesPath, "apple-hear", "anur-hear")
+      : path.join(app.getAppPath(), "build", "apple-hear", "anur-hear")
+    : null;
 const meaning = new MeaningProcess(
   meaningEntry(here),
   { model: meaningAt.model, onnx: meaningAt.onnx },
@@ -4218,7 +4226,8 @@ void app.whenReady().then(async () => {
   voice = new Voice(
     // One folder for Anur, Anur Dev and Anur Connect, so voice's files are fetched once; a check run's own.
     isCheck ? path.join(app.getPath("userData"), "voice") : sharedVoiceDir(app.getPath("appData")),
-    moonshine(meaningAt.onnx),
+    // macOS 26 and later hear the captions with their own model; Moonshine elsewhere (Windows).
+    preferApple(appleHear, moonshine(meaningAt.onnx), MOONSHINE_DIR),
     whisperSmall(meaningAt.onnx),
     phonon(),
     silero(meaningAt.onnx),
