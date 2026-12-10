@@ -262,6 +262,7 @@ This is the one move the map makes that the person's own hand didn't: `docs/maps
 - A block widget (an image, a diagram, a preview) must put its vertical space in `padding`, never `margin`: CodeMirror's height map misses the margin below it, so every widget above a line shifts where the editor thinks that line is, and Up and Down land several lines away. A `figure` also carries a browser margin of its own, so set `margin: 0px` (style-mod drops a bare `0`). A widget with a border or background draws it on `::before`, inset by what was the margin. `block-widgets.browser.test.ts` checks every kind.
 
 - A line of text with "-" under it is a heading in Markdown (setext), and the outline reads setext headings, so it becomes a section and a box. Typing "-" or "- " on the line under text puts a blank line in first, so it starts a bullet instead (`editor/bullet-under-text.ts`, in every editor through `markdownEditing`). Found 2026-11-24: Duy typed "- " under his text in a box's card and the text turned into a big heading.
+- A window is remembered by its size when it doesn't fill the screen (`getNormalBounds`), so whether it was zoomed or full screen is kept beside it (`filling` in `main/folder/open-windows.ts`) and set again at launch; without it every restart brought a zoomed window back smaller. A remembered size bigger than the screen it opens on (kept from a larger display) is fitted to it (`fitted`); one that fits is left where it was, even partly off the side. Found 2026-12-10.
 
 ## Layout checks
 
