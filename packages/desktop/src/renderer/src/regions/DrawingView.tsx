@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { anur } from "../bridge.ts";
+import { keepPlace, placeOf } from "../layout/view-places.ts";
 
 import "../editor/drawings/assets.ts";
 /**
@@ -23,7 +24,11 @@ const isDark = () => {
   return forced ? forced === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
 };
 
-export function DrawingView({ path }: { path: string }) {
+type DrawingPlace = { scrollX: number; scrollY: number; zoom: number };
+
+export function DrawingView({ path, placeKey }: { path: string; placeKey: string }) {
+  // Opens where this tab, or else the last tab on it, left it; new, it fits the drawing.
+  const [came] = useState(() => placeOf("drawing", placeKey, path) as DrawingPlace | undefined);
   const [state, setState] = useState<
     | { kind: "loading" }
     | { kind: "failed"; reason: string }
@@ -97,9 +102,15 @@ export function DrawingView({ path }: { path: string }) {
         <Editor
           initialData={{
             elements: (state.scene.elements ?? []) as never,
-            appState: { ...(state.scene.appState ?? {}), collaborators: new Map() },
+            appState: {
+              ...(state.scene.appState ?? {}),
+              collaborators: new Map(),
+              ...((came
+                ? { scrollX: came.scrollX, scrollY: came.scrollY, zoom: { value: came.zoom } }
+                : {}) as object),
+            },
             files: (state.scene.files ?? {}) as never,
-            scrollToContent: true,
+            scrollToContent: !came,
           }}
           excalidrawAPI={(api) => {
             // Labels measured before the hand-drawn font loaded come out clipped:
@@ -126,6 +137,11 @@ export function DrawingView({ path }: { path: string }) {
           theme={isDark() ? "dark" : "light"}
           viewModeEnabled={!state.editable}
           onChange={(elements, appState, files) => {
+            keepPlace("drawing", placeKey, path, {
+              scrollX: appState.scrollX,
+              scrollY: appState.scrollY,
+              zoom: appState.zoom.value,
+            });
             save(elements, appState as unknown as Record<string, unknown>, files);
           }}
         />

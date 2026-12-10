@@ -580,3 +580,8 @@
   width: 100%;
   background: #fff;
 }
+
+/* Only keeps a file view's scroll (KeepsScroll.tsx): it adds no box of its own. */
+.keeps-scroll {
+  display: contents;
+}

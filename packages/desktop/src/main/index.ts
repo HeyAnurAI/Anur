@@ -1745,6 +1745,22 @@ const handlers: { [C in Channel]: Handler<C> } = {
     );
     return { kind: "page", url, changed };
   },
+  "page:place": async ({ url, at }, { webContentsId }) => {
+    const win = windows.get(webContentsId);
+    const frame = win?.webContents.mainFrame.framesInSubtree.find((f) => f.url === url);
+    // Only a folder's page, in this window: nothing but numbers go into it.
+    if (!frame || !url.startsWith(`${PAGE_SCHEME}://`)) return {};
+    const to = at ? `scrollTo(${String(at.x)}, ${String(at.y)});` : "";
+    await frame
+      .executeJavaScript(
+        `(() => { if (!window.__anurPlace) { window.__anurPlace = true; let t;
+          addEventListener("scroll", () => { clearTimeout(t); t = setTimeout(() =>
+            parent.postMessage({ anurPlace: [scrollX, scrollY] }, "*"), 150); }, { passive: true }); }
+          ${to} })()`,
+      )
+      .catch(() => undefined);
+    return {};
+  },
   "drawing:read": async ({ target, from }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder) return { kind: "failed", reason: "No folder is open." };

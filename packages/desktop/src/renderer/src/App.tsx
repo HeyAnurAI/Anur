@@ -35,6 +35,7 @@ import type { FileActions } from "./regions/FileTree.tsx";
 import type { FileNotice } from "./regions/Regions.tsx";
 import { isDrawing, isViewable, isWebPage, opensInTab } from "./layout/file-tree.ts";
 import { DrawingView } from "./regions/DrawingView.tsx";
+import { KeepsScroll } from "./regions/KeepsScroll.tsx";
 import { WebPageView } from "./regions/WebPageView.tsx";
 import {
   FileHistory,
@@ -2290,11 +2291,25 @@ export function App() {
           ) : selected && isWebLink(selected) ? (
             <BrowserView url={selected} />
           ) : selected && isViewable(selected) ? (
-            <ImageView path={selected} />
+            <KeepsScroll
+              key={`${tabs.active ?? ""}|${selected}`}
+              placeKey={`${tabs.active ?? ""}|${selected}`}
+              path={selected}
+            >
+              <ImageView path={selected} />
+            </KeepsScroll>
           ) : selected && isWebPage(selected) ? (
-            <WebPageView path={selected} />
+            <WebPageView
+              key={`${tabs.active ?? ""}|${selected}`}
+              path={selected}
+              placeKey={`${tabs.active ?? ""}|${selected}`}
+            />
           ) : selected && isDrawing(selected) ? (
-            <DrawingView key={selected} path={selected} />
+            <DrawingView
+              key={`${tabs.active ?? ""}|${selected}`}
+              path={selected}
+              placeKey={`${tabs.active ?? ""}|${selected}`}
+            />
           ) : doc && !holding && doc.path === selected ? (
             <Page
               doc={doc}

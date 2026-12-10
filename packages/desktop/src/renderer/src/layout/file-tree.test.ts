@@ -13,7 +13,7 @@ import {
 } from "./file-tree.ts";
 
 describe("the file tree", () => {
-  it("leaves Excalidraw drawings out, and a folder that held only drawings", () => {
+  it("lists Excalidraw drawings as files that open in a tab", () => {
     const tree = buildTree(
       ["Plan.md", "Excalidraw/Sketch.excalidraw.md", "notes/Idea.md", "notes/Flow.excalidraw.md"],
       ["Excalidraw", "notes", "Empty"],
@@ -23,7 +23,24 @@ describe("the file tree", () => {
     );
     const names = (nodes: typeof tree): string[] =>
       nodes.flatMap((n) => [n.name, ...(n.kind === "folder" ? names(n.children) : [])]);
-    expect(names(tree)).toEqual(["Empty", "notes", "Idea", "photo", "Plan"]);
+    expect(names(tree)).toEqual([
+      "Empty",
+      "Excalidraw",
+      "Sketch",
+      "notes",
+      "Flow",
+      "Idea",
+      "photo",
+      "board",
+      "Plan",
+    ]);
+    const sketch = tree.find((n) => n.name === "Excalidraw");
+    expect(sketch?.kind === "folder" && sketch.children[0]).toMatchObject({
+      kind: "file",
+      ext: "excalidraw",
+      path: "Excalidraw/Sketch.excalidraw.md",
+    });
+    expect(opensInTab("notes/Flow.excalidraw.md")).toBe(true);
   });
 
   it("nests docs under their folders, folders first, names without .md", () => {
