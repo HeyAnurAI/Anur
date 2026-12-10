@@ -671,6 +671,10 @@ export function Think({
   /** The open chat's name, for Rename in its menu. */
   const titleEl = useRef<HTMLHeadingElement>(null);
   const following = useRef(true);
+  /** Scrolled up from the chat's end: the arrow over the reply box takes it back. */
+  const [away, setAway] = useState(false);
+  /** The arrow's smooth scroll under way: its own steps aren't the person scrolling away. */
+  const toEnd = useRef(false);
   /** The thread whose place has been set since it was drawn. */
   const placedFor = useRef<string | null>(null);
   const scrollerOf = () => chatRef.current?.closest<HTMLElement>(".right-main") ?? null;
@@ -680,12 +684,19 @@ export function Think({
     if (!scroller || !open || !shown) return;
     const onScroll = () => {
       const atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
-      following.current = atEnd;
+      if (atEnd) toEnd.current = false;
+      following.current = atEnd || toEnd.current;
+      setAway(!following.current);
       if (placedFor.current === open) chatScroll.set(open, { top: scroller.scrollTop, atEnd });
     };
+    const onWheel = () => {
+      toEnd.current = false;
+    };
     scroller.addEventListener("scroll", onScroll, { passive: true });
+    scroller.addEventListener("wheel", onWheel, { passive: true });
     return () => {
       scroller.removeEventListener("scroll", onScroll);
+      scroller.removeEventListener("wheel", onWheel);
     };
   }, [open, shown]);
   useLayoutEffect(() => {
@@ -706,6 +717,7 @@ export function Think({
       requestAnimationFrame(back);
       following.current = was.atEnd;
     } else following.current = true;
+    setAway(!following.current);
     placedFor.current = open;
   }, [open, shown]);
   useEffect(() => {
@@ -2296,6 +2308,33 @@ export function Think({
           ) : null}
           {/* Pinned at the panel's foot, the thread scrolling under it, as the list's box is. */}
           <div className="think-reply-foot">
+            {away ? (
+              <button
+                type="button"
+                className={`think-to-end${thread.busy ? " working" : ""}`}
+                aria-label={thread.busy ? "Working. Go to the end" : "Go to the end"}
+                title="Go to the end"
+                onClick={() => {
+                  const scroller = scrollerOf();
+                  if (!scroller) return;
+                  following.current = true;
+                  toEnd.current = true;
+                  setAway(false);
+                  scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                  <path
+                    d="M8 3v10M3.5 8.5 8 13l4.5-4.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            ) : null}
             {agentsOn?.length === 0
               ? noAgent("Turn on an agent to reply in this chat.")
               : (signedOut(thread.agent) ?? (

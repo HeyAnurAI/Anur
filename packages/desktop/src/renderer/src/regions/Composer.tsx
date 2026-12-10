@@ -1,7 +1,7 @@
 /**
  * Think's box for writing to the agent: text, attachments and the queue of messages waiting their turn.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { loadDraft, saveDraft } from "./think-memory.ts";
 import { anur } from "../bridge.ts";
 import { Icon, type Attachment, type Queued, FileCard } from "./think-parts.tsx";
@@ -70,6 +70,13 @@ export function Composer({
     if (draftKey) saveDraft(window.localStorage, draftKey, text);
   }, [draftKey, text]);
   const box = useRef<HTMLTextAreaElement>(null);
+  // Fits what's in it, up to a point, however the text changed: typed, sent, quoted, inserted.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${String(Math.min(el.scrollHeight, 220))}px`;
+  }, [text]);
   useEffect(() => {
     if (!inserted) return;
     setText((t) => (t && !/\s$/.test(t) ? `${t} ${inserted.text}` : t + inserted.text));
@@ -211,10 +218,6 @@ export function Composer({
           disabled={disabled}
           onChange={(e) => {
             setText(e.target.value);
-            // Grows with what's typed, up to a point, instead of a resize handle.
-            const el = e.currentTarget;
-            el.style.height = "auto";
-            el.style.height = `${String(Math.min(el.scrollHeight, 220))}px`;
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -235,13 +238,16 @@ export function Composer({
                   : "Attach files or folders (or drop them here)"
               }
               disabled={disabled}
-              onClick={() => {
+              onClick={(e) => {
                 if (!pastChats) {
                   onAttach(null);
                   return;
                 }
+                // Opens from the button, not wherever macOS last saw the pointer.
+                const r = e.currentTarget.getBoundingClientRect();
                 void anur
                   .call("menu:popup", {
+                    at: { x: Math.round(r.left), y: Math.round(r.bottom + 4) },
                     items: [
                       { id: "files", label: "Files or folders…" },
                       { separator: true },

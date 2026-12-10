@@ -2305,6 +2305,52 @@ button.file-card-name:hover {
   background: var(--sheet);
 }
 
+/* Scrolled up: a round arrow over the reply box goes to the chat's end; a ring turns round it
+   while the agent works. */
+.think-to-end {
+  position: absolute;
+  top: -40px;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: var(--sheet);
+  box-shadow: 0 2px 8px var(--shadow);
+  color: var(--ink);
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
+.think-to-end:hover {
+  background: var(--hover);
+}
+
+.think-to-end.working::after {
+  position: absolute;
+  inset: -3px;
+  border: 2px solid transparent;
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: think-to-end-spin 0.9s linear infinite;
+  content: "";
+}
+
+@keyframes think-to-end-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .think-to-end.working::after {
+    animation-duration: 2.4s;
+  }
+}
+
 .think-foot {
   position: sticky;
   bottom: -16px;

@@ -365,7 +365,8 @@ export function installBridge(
     }),
     "drawing:read": () => failed,
     "drawing:create": () => failed,
-    "menu:popup": ({ items }: { items: MenuEntry[] }) => popupMenu(items),
+    "menu:popup": ({ items, at }: { items: MenuEntry[]; at?: { x: number; y: number } }) =>
+      popupMenu(items, at),
     // A bug report: the browser has no screenshot without asking, so it sends the rest.
     "report:prepare": () => ({
       screenshot: null,

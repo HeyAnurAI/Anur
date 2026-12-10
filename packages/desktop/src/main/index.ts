@@ -1668,7 +1668,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       })),
     );
   },
-  "menu:popup": ({ items }, { webContentsId }) =>
+  "menu:popup": ({ items, at }, { webContentsId }) =>
     new Promise((resolve) => {
       const win = windows.get(webContentsId);
       if (!win) {
@@ -1705,6 +1705,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       // a moment after the close, so the close waits briefly for it.
       Menu.buildFromTemplate(build(items)).popup({
         window: win,
+        ...(at ? { x: at.x, y: at.y } : {}),
         callback: () => {
           setTimeout(() => {
             resolve({ id: chosen });
