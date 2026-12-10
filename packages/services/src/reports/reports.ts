@@ -38,6 +38,8 @@ export function createReports(o: {
   channel: Channel;
   platform: Platform;
   appVersion: string;
+  /** The computer's system, from the Mac and Windows app; the web map sends none. */
+  os?: "mac" | "windows" | undefined;
   fetch?: typeof fetch;
 }): Reports {
   const fetchFn = o.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
@@ -50,6 +52,7 @@ export function createReports(o: {
           channel: o.channel,
           appVersion: o.appVersion,
           platform: o.platform,
+          ...(o.os ? { os: o.os } : {}),
           expected: expected.trim().slice(0, 500),
           parts: files.map((f) => ({ name: f.name.slice(0, 64), bytes: bytesOf(f) })),
         }),

@@ -38,9 +38,25 @@ describe("bug reports", () => {
     };
     expect(body.expected).toBe("The line should move");
     expect(body.parts).toEqual([{ name: "map.json", bytes: 2 }]);
+    // The web map has no system to send.
+    expect(body).not.toHaveProperty("os");
     const form = fetchFn.mock.calls[0]?.[1]?.body as FormData;
     expect(form.get("key")).toBe("reports/R-ABCDEF.zip");
     expect(form.get("file")).toBeInstanceOf(Blob);
+  });
+
+  it("sends the computer's system when the app gives one", async () => {
+    const send = sender();
+    const r = createReports({
+      aws: aws(send),
+      channel: "release",
+      platform: "desktop",
+      appVersion: "1",
+      os: "windows",
+      fetch: () => Promise.resolve(new Response(null, { status: 204 })),
+    });
+    await r.send("", []);
+    expect(JSON.parse(send.mock.calls[0]?.[0].body ?? "{}")).toMatchObject({ os: "windows" });
   });
 
   it("says why when the API or the upload refuses", async () => {
