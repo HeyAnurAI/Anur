@@ -524,6 +524,22 @@ a.settings-button {
   background: var(--hover);
 }
 
+/* Beside the status while a newer Anur Connect is ready: a quiet accent, not an alarm. */
+.web-update {
+  flex: none;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--blue-wash);
+  color: var(--blue);
+  font: 500 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.web-update:hover {
+  background: color-mix(in srgb, var(--blue) 18%, var(--blue-wash));
+}
+
 .web-agents-list {
   font: 13px var(--font-ui);
 }
