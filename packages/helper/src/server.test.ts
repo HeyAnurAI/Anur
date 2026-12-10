@@ -618,6 +618,7 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       "ask_permission",
       "anur_list_inputs",
       "anur_read_input",
+      "anur_run_action",
       "name_thread",
     ]);
     // The ones called on most turns load with the prompt; the rest wait for a tool search.

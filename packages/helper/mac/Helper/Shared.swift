@@ -15,6 +15,19 @@ struct Shared {
   let tools: [[String: Any]]
   /// Claude Code's own tools a thinking chat gets, as on the Mac; empty in an older shared.json.
   let thinkingTools: [String]
+  /// Loaded with the prompt while voice mode is on (VoiceHost.swift); empty in an older shared.json.
+  let voiceUpFront: [String]
+
+  /// The tools a turn lists, with voice's loaded up front while voice mode is on.
+  func toolsFor(voiceOn: Bool) -> [[String: Any]] {
+    guard voiceOn else { return tools }
+    return tools.map { t in
+      guard let name = t["name"] as? String, voiceUpFront.contains(name) else { return t }
+      var up = t
+      up["_meta"] = ["anthropic/alwaysLoad": true]
+      return up
+    }
+  }
 
   var toolNames: [String] { tools.compactMap { $0["name"] as? String } }
   /// Claude Code's permission prompts come here (32.6): the page answers them.
@@ -36,7 +49,8 @@ struct Shared {
     return Shared(
       subprotocol: subprotocol, defaultPort: defaultPort, protocolVersion: protocolVersion,
       codeMs: codeMs, system: system, agent: agent, agents: agents, server: server, tools: tools,
-      thinkingTools: j["thinkingTools"] as? [String] ?? [])
+      thinkingTools: j["thinkingTools"] as? [String] ?? [],
+      voiceUpFront: j["voiceUpFront"] as? [String] ?? [])
   }
 }
 

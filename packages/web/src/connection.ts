@@ -66,6 +66,8 @@ export type Link =
       probes: boolean;
       /** It keeps files a turn brings for its agent to read (35.7). */
       files: boolean;
+      /** It hears and speaks for voice mode, with the Mac app's models. */
+      voice: boolean;
     };
 
 type Paired = { port: number; token: string };
@@ -88,6 +90,7 @@ export function linkOf(ready: Extract<ToPage, { type: "ready" }>): Link {
     updates: ready.updates === true,
     probes: ready.probes === true,
     files: ready.files === true,
+    voice: ready.voice === true,
   };
 }
 type Code = { code: string; port: number; until: number | null };

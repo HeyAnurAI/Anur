@@ -2,6 +2,11 @@
  * What the page and the helper say to each other, and the map's tools. No Node
  * in this file: the page imports it.
  */
+import {
+  RUN_ACTION,
+  RUN_ACTION_DESCRIPTION,
+  RunActionInput,
+} from "../../desktop/src/shared/run-action-tool.ts";
 import { z } from "zod";
 import {
   OfferedOptions,
@@ -91,6 +96,8 @@ export const TOOLS = {
   },
   anur_list_inputs: { description: LIST_INPUTS_DESCRIPTION, input: ListInputsInput },
   anur_read_input: { description: READ_INPUT_DESCRIPTION, input: ReadInputInput },
+  /** The app's own actions, as the Mac app's agent has them (shared/run-action-tool.ts). */
+  [RUN_ACTION]: { description: RUN_ACTION_DESCRIPTION, input: RunActionInput },
   name_thread: {
     description:
       "Name this thread in two to five words, for its label on the map. Once, in a new thread, along with your first other tool call.",
@@ -104,6 +111,7 @@ export const ToolCall = z.discriminatedUnion("name", [
   z.object({ name: z.literal("change_map"), args: TOOLS.change_map.input }),
   z.object({ name: z.literal("offer_options"), args: TOOLS.offer_options.input }),
   z.object({ name: z.literal("name_thread"), args: TOOLS.name_thread.input }),
+  z.object({ name: z.literal(RUN_ACTION), args: TOOLS[RUN_ACTION].input }),
   z.object({ name: z.literal("anur_report_run"), args: TOOLS.anur_report_run.input }),
   z.object({ name: z.literal("ask_permission"), args: TOOLS.ask_permission.input }),
   z.object({ name: z.literal("anur_list_inputs"), args: TOOLS.anur_list_inputs.input }),
@@ -157,6 +165,10 @@ export const SessionChoice = z.object({
     .array(z.object({ value: z.string(), name: z.string(), description: z.string().nullable() }))
     .max(100),
 });
+
+/** Voice mode's calls, as the Mac app's `voice:*`. */
+export const VOICE_CALLS = ["status", "set", "warm", "hear", "listen", "speak"] as const;
+export type VoiceCall = (typeof VOICE_CALLS)[number];
 
 export const ToHelper = z.discriminatedUnion("type", [
   z.object({
@@ -236,6 +248,16 @@ export const ToHelper = z.discriminatedUnion("type", [
     ok: z.boolean(),
     text: z.string().max(MAP_MAX + 2_000),
   }),
+  /**
+   * One of voice mode's calls, as the Mac app's `voice:*` (status, set, warm, hear,
+   * listen, speak) with the same arguments; Connect answers with `voice`, the same `id`.
+   */
+  z.object({
+    type: z.literal("voice"),
+    id: z.string().min(1).max(64),
+    call: z.enum(VOICE_CALLS),
+    args: z.record(z.string(), z.unknown()),
+  }),
 ]);
 export type ToHelper = z.infer<typeof ToHelper>;
 export type Ask = Extract<ToHelper, { type: "ask" }>;
@@ -296,6 +318,8 @@ export const ToPage = z.discriminatedUnion("type", [
     probes: z.boolean().optional(),
     /** It keeps files a turn brings for its agent to read (35.7); an older Connect drops them. */
     files: z.boolean().optional(),
+    /** It hears and speaks for voice mode, with the Mac app's models; an older Connect can't. */
+    voice: z.boolean().optional(),
   }),
   /** A chat's session, its own choices as they stand, as the Mac app shows a thread's (34.5). */
   z.object({
@@ -367,6 +391,13 @@ export const ToPage = z.discriminatedUnion("type", [
     turn: z.string(),
     stopped: z.boolean(),
     error: z.string().nullable(),
+  }),
+  /** A voice call's answer: what the Mac app's `voice:*` gives, or why there is none. */
+  z.object({
+    type: z.literal("voice"),
+    id: z.string(),
+    result: z.unknown().optional(),
+    error: z.string().optional(),
   }),
 ]);
 export type ToPage = z.infer<typeof ToPage>;

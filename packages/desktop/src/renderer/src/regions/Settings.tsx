@@ -49,6 +49,8 @@ const SECTIONS: Section[] = [
 export type WebSettings = {
   /** Its agents, as Anur Connect found them on this computer. */
   agents: React.ReactNode;
+  /** Why voice mode can't be on here yet (no Anur Connect, or an older one); null when it can. */
+  voice: string | null;
 };
 
 type MainSettings = {
@@ -1425,13 +1427,11 @@ export function Settings({
           </>
         );
       case "voice":
-        if (web)
+        if (web?.voice)
           return (
             <>
               <h2>Voice</h2>
-              <Row title="Talk to the map" detail="In Anur for Mac for now.">
-                <span className="settings-status">Not on the web yet</span>
-              </Row>
+              <Row title="Voice mode" detail={web.voice} />
             </>
           );
         return (
@@ -1528,7 +1528,7 @@ export function Settings({
                 }}
               >
                 {s.label}
-                {s.beta && !web ? <span className="settings-beta">Beta</span> : null}
+                {s.beta ? <span className="settings-beta">Beta</span> : null}
               </button>
             </div>
           ))}

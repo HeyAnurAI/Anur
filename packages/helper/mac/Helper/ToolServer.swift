@@ -147,7 +147,7 @@ func answerMcp(_ body: Data, shared: Shared, run: @escaping (_ name: String, _ a
   case "ping":
     result([:])
   case "tools/list":
-    result(["tools": shared.tools])
+    result(["tools": shared.toolsFor(voiceOn: voiceIsOn())])
   case "tools/call":
     let name = params["name"] as? String ?? ""
     let text = { (ok: Bool, text: String) in

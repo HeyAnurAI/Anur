@@ -20,3 +20,25 @@ export const voiceMessage = (said: string, seen?: string, runs?: string) =>
       ? `\n\nThe runs you started for them, each in a chat of its own, as they stand now: ${runs}. Say how one is going only when asked.`
       : ""
   }\n\n${said}`;
+
+/**
+ * What each voice chat was last told of the map (offered ideas, runs), so it is told again
+ * only when that changes and its chat isn't filled with it. One per app: the Mac's main
+ * process and the web map each keep theirs.
+ */
+export function voiceTold() {
+  const told = new Map<string, string>();
+  return {
+    /** The thread's first turn told it this much: the next says only what changed. */
+    started: (thread: string, seen = "") => {
+      told.set(thread, seen);
+    },
+    /** `now`, if it differs from what was told last; "none now" for ideas that all went. */
+    newly: (thread: string, what: "seen" | "runs", now = ""): string | undefined => {
+      const key = what === "seen" ? thread : `${thread}:runs`;
+      if ((told.get(key) ?? "") === now) return undefined;
+      told.set(key, now);
+      return now || (what === "seen" ? "none now" : undefined);
+    },
+  };
+}

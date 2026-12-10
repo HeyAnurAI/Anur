@@ -73,6 +73,8 @@ enum ToHelper {
   case ask(Ask), stop(String), checkAgent, signIn, update, setAgent(String, Bool), setDefault(String)
   case probe(agent: String, picks: [[String: String]], request: String)
   case toolResult(call: String, ok: Bool, text: String)
+  /// One of voice mode's calls, answered as `voice` with the same `id`.
+  case voice(id: String, call: String, args: [String: Any])
 
   /// The page's message, checked as the TypeScript protocol says; nil if it's not one.
   static func read(_ raw: String) -> ToHelper? {
@@ -140,6 +142,11 @@ enum ToHelper {
     case "tool-result":
       guard isUUID(j["call"]), let ok = j["ok"] as? Bool, let t = text(j["text"], max: MAP_MAX + 2_000) else { return nil }
       return .toolResult(call: j["call"] as! String, ok: ok, text: t)
+    case "voice":
+      guard let id = text(j["id"], min: 1, max: 64), let call = j["call"] as? String, VOICE_CALLS.contains(call),
+        let args = j["args"] as? [String: Any]
+      else { return nil }
+      return .voice(id: id, call: call, args: args)
     default:
       return nil
     }
@@ -205,6 +212,10 @@ final class Helper {
   private let agent: ClaudeCode
   /// Where every chat runs: the Mac app's own agent host (34.11).
   private let host: HostAgent
+  /// Voice mode for the web map, run by the same host (VoiceHost.swift).
+  private let voice: VoiceHost
+  /// This build has voice: its script is beside the host.
+  private let hasVoice: Bool
   private let pairing: Pairing
   private let sessions: OwnSessions
   /// Files web chats bring for their agent (35.7).
@@ -235,6 +246,11 @@ final class Helper {
     token = try keptToken(dir)
     agent = ClaudeCode(dir: dir, model: model, shared: shared)
     host = HostAgent(dir: dir, shared: shared)
+    // Beside the host in the app; where ANUR_HOST says, run from the repo or a test.
+    let hostDir = ProcessInfo.processInfo.environment["ANUR_HOST"].map { URL(fileURLWithPath: $0) }
+      ?? Bundle.main.resourceURL!.appendingPathComponent("host")
+    voice = VoiceHost(hostDir: hostDir)
+    hasVoice = FileManager.default.fileExists(atPath: hostDir.appendingPathComponent("voice-host.js").path)
     switches = AgentSwitches(dir, first: shared.agent["id"] ?? "claude-code")
     // Kiro's and Copilot's guards back in place if they were left on (34.5).
     for id in HostAgent.globalGuards where switches.on.contains(id) { host.guardAgent(id, true) }
@@ -295,6 +311,7 @@ final class Helper {
     for page in pages.values { page.close() }
     pageListener?.stop()
     tools.stop()
+    voice.stop()
   }
 
   private func status() { onStatus(Status(pages: pageCount, agent: lastAgent)) }
@@ -519,6 +536,18 @@ final class Helper {
         }
         if let update = self.update { update(tell) } else { tell(.unsupported, nil) }
       case .toolResult(let call, let ok, let text): waiting[call]?(ok, text)
+      case .voice(let id, let call, let args):
+        self.voice.call(call, args) { result, error in
+          var m: [String: Any] = ["type": "voice", "id": id]
+          if let result { m["result"] = result }
+          if let error { m["error"] = error }
+          send(m)
+          // Voice's action tool loads with the prompt only while it is on: the session opened ahead lists it again.
+          if call == "set" {
+            dropSpare()
+            warmSpare()
+          }
+        }
       }
     }
     page.onGone = { [weak self] wasOpen in
@@ -541,6 +570,8 @@ final class Helper {
         ready["probes"] = true
         // It keeps files a turn brings, for its agent to read (35.7).
         ready["files"] = true
+        // It hears and speaks, as the Mac app's voice mode does.
+        ready["voice"] = self.hasVoice
         if let newer = self.newer() { ready["newer"] = newer }
         page.send(ready)
         warmSpare()

@@ -675,6 +675,12 @@ export function App({ session, history }: { session: Session; history: History }
               ) : (
                 <p className="settings-row-detail">{status(link)}.</p>
               ),
+            voice:
+              link.kind !== "on"
+                ? "Talk to the map and hear it answer, with Anur Connect on your Mac. Connect it first."
+                : link.voice
+                  ? null
+                  : "Talk to the map and hear it answer: update Anur Connect to the latest version first.",
           }}
         />
       ) : null}
