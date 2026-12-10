@@ -13,6 +13,10 @@ enum TurnEvent {
   case options([[String: Any]])
   /// A call's input so far, for the calls the host streams: the page shows them as they come.
   case draft(String, [String: Any])
+  /// The turn's tokens, as the agent reported them at its end.
+  case usage(input: Int, output: Int, cacheRead: Int, cacheWrite: Int)
+  /// The session's context in use and its model's window, as the agent reports them.
+  case context(used: Int, size: Int)
 }
 /// A finished step's tool, as the agent host reported it: what the page keeps as an input.
 struct Finished { let name: String; let input: [String: Any]; let output: Any }

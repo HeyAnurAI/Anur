@@ -392,6 +392,22 @@ export const ToPage = z.discriminatedUnion("type", [
     stopped: z.boolean(),
     error: z.string().nullable(),
   }),
+  /** The turn's tokens, as the agent reported them at its end; before its `done`. */
+  z.object({
+    type: z.literal("usage"),
+    turn: z.string(),
+    input: z.number().int().nonnegative(),
+    output: z.number().int().nonnegative(),
+    cacheRead: z.number().int().nonnegative(),
+    cacheWrite: z.number().int().nonnegative(),
+  }),
+  /** The session's context in use and its model's window: first as a turn starts. */
+  z.object({
+    type: z.literal("context"),
+    turn: z.string(),
+    used: z.number().int().nonnegative(),
+    size: z.number().int().nonnegative(),
+  }),
   /** A voice call's answer: what the Mac app's `voice:*` gives, or why there is none. */
   z.object({
     type: z.literal("voice"),

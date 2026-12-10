@@ -481,6 +481,13 @@ final class Helper {
               send(["type": "session-options", "turn": a.turn, "options": options])
             case .draft(let tool, let args):
               send(["type": "draft", "turn": a.turn, "tool": tool, "args": args])
+            case .usage(let input, let output, let cacheRead, let cacheWrite):
+              send([
+                "type": "usage", "turn": a.turn, "input": input, "output": output,
+                "cacheRead": cacheRead, "cacheWrite": cacheWrite,
+              ])
+            case .context(let used, let size):
+              send(["type": "context", "turn": a.turn, "used": used, "size": size])
             }
           }, end: then)
       }

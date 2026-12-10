@@ -99,6 +99,10 @@ export type Turn = {
   thread: string;
   since: number;
   firstAt?: number;
+  /** Its tokens and context, as Anur Connect passes the agent's reports on. */
+  tokens?: { used: number; cached: number };
+  contextStart?: number;
+  contextEnd?: number;
   /** Its tool calls, timed, for the perf event. */
   clock?: ReturnType<typeof toolClock>;
   /** What it was sent to run on, for the perf event. */
@@ -726,6 +730,21 @@ export function createSession(
       return;
     }
     if (message.type === "ready" || message.type === "agent" || message.type === "update") return;
+    if (message.type === "usage" || message.type === "context") {
+      const turn = shown.turns.find((t) => t.id === message.turn);
+      if (!turn) return;
+      if (message.type === "context") {
+        // Reported as the turn starts: what it began from.
+        turn.contextStart ??= message.used;
+        turn.contextEnd ??= message.used;
+      } else {
+        const used = message.input + message.output + message.cacheRead + message.cacheWrite;
+        turn.tokens = { used, cached: message.cacheRead };
+        // After the turn: what it sent and got back, as the Mac counts a context.
+        turn.contextEnd = used;
+      }
+      return;
+    }
     if (message.type === "session-options") {
       const turn = shown.turns.find((t) => t.id === message.turn);
       if (turn) change(turn.thread, () => ({ sessionOptions: message.options }));
@@ -856,6 +875,9 @@ export function createSession(
             : {}),
           ...turn.labels,
           ...(ending ? labelsOf(ending) : {}),
+          ...(turn.tokens ? { tokens: turn.tokens.used, cached_tokens: turn.tokens.cached } : {}),
+          ...(turn.contextStart !== undefined ? { context_start_tokens: turn.contextStart } : {}),
+          ...(turn.contextEnd !== undefined ? { context_tokens: turn.contextEnd } : {}),
         });
         broke.delete(turn.id);
         // It may not have read what it was sent: send the map again next time.

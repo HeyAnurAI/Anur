@@ -243,7 +243,13 @@ final class HostAgent {
           if let options = m["options"] as? [[String: Any]] { on(.options(options)) }
         case "draft-call":
           if let tool = m["tool"] as? String, let args = m["args"] as? [String: Any] { on(.draft(tool, args)) }
+        case "context":
+          if let used = m["used"] as? Int, let size = m["size"] as? Int { on(.context(used: used, size: size)) }
         case "turn-end":
+          if let u = m["usage"] as? [String: Any] {
+            let n = { (k: String) in u[k] as? Int ?? 0 }
+            on(.usage(input: n("input"), output: n("output"), cacheRead: n("cacheRead"), cacheWrite: n("cacheWrite")))
+          }
           finish((m["stopReason"] as? String) == "cancelled" || running.stopped ? .stopped : .done)
         case "error":
           let said = m["message"] as? String ?? "The agent stopped with an error."

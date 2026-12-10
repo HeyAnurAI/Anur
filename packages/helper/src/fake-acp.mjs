@@ -188,7 +188,14 @@ async function prompt(m, sessionId, s, text) {
   if (mode === "hang") while (!cancelled.has(sessionId)) await sleep(50);
   if (cancelled.delete(sessionId)) return write({ id: m.id, result: { stopReason: "cancelled" } });
   said("Done.");
-  write({ id: m.id, result: { stopReason: "end_turn" } });
+  // The turn's tokens, as Claude Code's adapter reports them.
+  write({
+    id: m.id,
+    result: {
+      stopReason: "end_turn",
+      usage: { inputTokens: 1200, outputTokens: 80, cachedReadTokens: 1000, cachedWriteTokens: 20 },
+    },
+  });
 }
 
 const modes = {
