@@ -5,15 +5,16 @@ import {
   AWS_CONFIG,
   createAnalytics,
   createAwsService,
-  createGuestService,
+  createPostHogService,
   createReports,
+  POSTHOG_CONFIG,
   type Reports,
   type Track,
 } from "@anur/services";
 import { eventUsage, ipcUsage } from "./usage-events.ts";
 
-/** What this install keeps for usage events, in app support: its anonymous id and last version. */
-type Kept = { identityId?: string | null; lastVersion?: string };
+/** What this install keeps, in app support: its guest id (reports), usage id and last version. */
+type Kept = { identityId?: string | null; installId?: string; lastVersion?: string };
 
 export type Usage = {
   track: Track;
@@ -55,8 +56,17 @@ export function startUsage(o: {
       save();
     },
   });
+  const first = !kept.identityId && !kept.installId;
+  if (!kept.installId) {
+    kept = { ...kept, installId: crypto.randomUUID() };
+    save();
+  }
+  const installId = kept.installId;
   const analytics = createAnalytics({
-    guest: createGuestService(aws),
+    guest: createPostHogService({
+      config: POSTHOG_CONFIG,
+      distinctId: () => installId ?? "unknown",
+    }),
     channel: o.release ? "release" : "dev",
     platform: "desktop",
     appVersion: o.version,
@@ -66,7 +76,7 @@ export function startUsage(o: {
   });
   const fromEvents = eventUsage();
 
-  analytics.track("app.opened", { first: !kept.identityId });
+  analytics.track("app.opened", { first });
   if (kept.lastVersion && kept.lastVersion !== o.version)
     analytics.track("app.updated", { from: kept.lastVersion });
   if (kept.lastVersion !== o.version) {
@@ -84,7 +94,7 @@ export function startUsage(o: {
     },
     fromEvent(event, payload) {
       const t = fromEvents(event, payload);
-      if (t) analytics.track(t.name, t.props);
+      for (const e of Array.isArray(t) ? t : t ? [t] : []) analytics.track(e.name, e.props);
     },
     flush: () => analytics.flush(),
     signEvents: (body) => aws.signEvents(body),

@@ -1,3 +1,5 @@
+import type { UsageEvents } from "@anur/services/usage-events";
+
 /**
  * Where a voice turn's time went, from the person's last word to Anur's first:
  * each stage is marked once as it is reached, and the turn is one line in the
@@ -36,6 +38,26 @@ export class TurnTiming {
 
   has(stage: Stage): boolean {
     return this.at[stage] !== undefined;
+  }
+
+  /** The turn in milliseconds, for the perf event; null until its sound has begun. */
+  numbers(): UsageEvents["perf.voice_turn"] | null {
+    const t = this.at;
+    const from = t.quiet ?? t.ended;
+    if (from === undefined || t.sound === undefined) return null;
+    const ms = (a?: number, b?: number) =>
+      a !== undefined && b !== undefined ? Math.max(0, Math.round(b - a)) : undefined;
+    const asked = t.asked !== undefined;
+    const parts = {
+      pause_ms: ms(t.quiet, t.ended),
+      hear_ms: ms(t.ended, t.heard),
+      to_agent_ms: asked ? ms(t.heard, t.asked) : undefined,
+      agent_ms: asked ? ms(t.asked, t.sentence) : ms(t.heard, t.sentence),
+      first_words_ms: asked ? ms(t.asked, t.text) : undefined,
+      voice_ms: ms(t.sentence, t.sound),
+    };
+    const kept = Object.fromEntries(Object.entries(parts).filter(([, v]) => v !== undefined));
+    return { ms: ms(from, t.sound) ?? 0, asked, ...kept };
   }
 
   /** The turn as one line; null until its sound has begun. */

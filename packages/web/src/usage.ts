@@ -2,8 +2,9 @@ import {
   AWS_CONFIG,
   createAnalytics,
   createAwsService,
-  createGuestService,
+  createPostHogService,
   createReports,
+  POSTHOG_CONFIG,
   type Analytics,
   type Reports,
 } from "@anur/services";
@@ -11,8 +12,10 @@ import { SIGN_IN_CONFIG, signedIn, storeIn } from "./sign-in.ts";
 
 declare const __ANUR_WEB_VERSION__: string | undefined;
 
-/** This browser's anonymous Cognito id. */
+/** This browser's anonymous Cognito id, for bug reports. */
 const ID_KEY = "anur.usageIdentity";
+/** This browser's usage id, when no one is signed in. */
+const USAGE_KEY = "anur.usageId";
 /**
  * Share Usage Data in the ⋯ menu: the hosted map shares unless this is "off";
  * a map on localhost (`dev`) shares only once this is "on", so dev runs send few events.
@@ -58,9 +61,33 @@ async function signedInLogin() {
     : null;
 }
 
+/** The signed-in person's id from their sign-in token, else this browser's own. */
+async function usageId(): Promise<string> {
+  const login = await signedInLogin().catch(() => null);
+  const sub = login ? subOf(login.idToken) : null;
+  if (sub) return sub;
+  let id = read(USAGE_KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    write(USAGE_KEY, id);
+  }
+  return id;
+}
+
+export function subOf(idToken: string): string | null {
+  try {
+    const part = idToken.split(".")[1] ?? "";
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/"));
+    const sub = (JSON.parse(json) as { sub?: unknown }).sub;
+    return typeof sub === "string" && sub ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
 // Usage events from the web map: localhost sends them as `dev`, the hosted map as `release`.
 export function startWebUsage(): Analytics & { first: boolean; reports: Reports } {
-  const first = read(ID_KEY) === null;
+  const first = read(ID_KEY) === null && read(USAGE_KEY) === null;
   const local = isLocal();
   const aws = createAwsService(
     AWS_CONFIG,
@@ -74,7 +101,7 @@ export function startWebUsage(): Analytics & { first: boolean; reports: Reports 
   );
   const appVersion = typeof __ANUR_WEB_VERSION__ === "string" ? __ANUR_WEB_VERSION__ : "local";
   const analytics = createAnalytics({
-    guest: createGuestService(aws),
+    guest: createPostHogService({ config: POSTHOG_CONFIG, distinctId: usageId }),
     channel: local ? "dev" : "release",
     platform: "web",
     appVersion,
