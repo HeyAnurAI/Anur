@@ -147,6 +147,7 @@ import { notePerson, peopleIn, personName, setPerson } from "./folder/people.ts"
 import { Plugins } from "./plugins/plugins.ts";
 import { PluginSecrets } from "./plugins/secrets.ts";
 import { Trackers } from "./trackers/trackers.ts";
+import { readLinked } from "./trackers/read-linked.ts";
 import { inICloud, onSyncedHome } from "./folder/icloud.ts";
 import { inOrder } from "./folder/in-order.ts";
 import { CommittedDecisions, personIn } from "./committed-decisions.ts";
@@ -4247,6 +4248,7 @@ void app.whenReady().then(async () => {
       const at = folderAt(f);
       return at?.mode === "writable" ? at.docs : [];
     },
+    read: readLinked,
     write: (f, rel, statuses) =>
       mapInOrder(`${f}\u0000${rel}`, async () => {
         const at = folderAt(f);

@@ -24,15 +24,30 @@ import { VoicePicker } from "./VoicePicker.tsx";
 export type SettingsSection =
   "general" | "appearance" | "voice" | "agent" | "storage" | "core" | "community";
 
-const SECTIONS: { id: SettingsSection; label: string; group?: string; beta?: boolean }[] = [
-  { id: "general", label: "General" },
-  { id: "appearance", label: "Appearance" },
-  { id: "voice", label: "Voice", beta: true },
+type Section = {
+  id: SettingsSection;
+  label: string;
+  group?: string;
+  beta?: boolean;
+  web?: boolean;
+};
+
+/** `web`: also in the web map's settings, which has no folder, Anur updates or Mac voices. */
+const SECTIONS: Section[] = [
+  { id: "general", label: "General", web: true },
+  { id: "appearance", label: "Appearance", web: true },
+  { id: "voice", label: "Voice", beta: true, web: true },
   { id: "storage", label: "Storage" },
-  { id: "agent", label: "Agents", group: "Plugins" },
+  { id: "agent", label: "Agents", group: "Plugins", web: true },
   { id: "core", label: "Core plugins" },
-  { id: "community", label: "Plugins" },
+  { id: "community", label: "Plugins", web: true },
 ];
+
+/** What the web map puts in its settings that the Mac app draws its own way. */
+export type WebSettings = {
+  /** Its agents, as Anur Connect found them on this computer. */
+  agents: React.ReactNode;
+};
 
 type MainSettings = {
   commitAnur: boolean | null;
@@ -886,19 +901,49 @@ function InstalledPlugin({
   );
 }
 
+function ShareUsageRow({
+  on,
+  ready,
+  change,
+}: {
+  on: boolean;
+  ready: boolean;
+  change: (c: { shareUsage: boolean }) => void;
+}) {
+  return (
+    <Row
+      title="Share usage data"
+      detail="Sends Anur which features you use, with your account, such as opening the map or starting a chat, so we can make it better. Never your docs, their names or what you type."
+    >
+      <Switch
+        on={on}
+        label="Share usage data"
+        disabled={!ready}
+        onChange={(next) => {
+          change({ shareUsage: next });
+        }}
+      />
+    </Row>
+  );
+}
+
 export function Settings({
   section,
   onSection,
   onClose,
   folder,
   onOpenFolder,
+  web,
 }: {
   section: SettingsSection;
   onSection: (s: SettingsSection) => void;
   onClose: () => void;
   folder: FolderState | null;
   onOpenFolder: () => void;
+  /** The web map's settings: only what means something there. */
+  web?: WebSettings;
 }) {
+  const sections = web ? SECTIONS.filter((s) => s.web) : SECTIONS;
   const [main, setMain] = useState<MainSettings | null>(null);
   const features = useFeatures();
   const [theme, setTheme] = useState<ThemePref>(() => loadTheme(window.localStorage));
@@ -943,6 +988,13 @@ export function Settings({
   const body = (() => {
     switch (section) {
       case "general":
+        if (web)
+          return (
+            <>
+              <h2>General</h2>
+              <ShareUsageRow on={main?.shareUsage ?? true} ready={!!main} change={change} />
+            </>
+          );
         return (
           <>
             <h2>General</h2>
@@ -995,19 +1047,7 @@ export function Settings({
               />
             </Row>
             <UpdateRows />
-            <Row
-              title="Share usage data"
-              detail="Sends Anur which features you use, with your account, such as opening the map or starting a chat, so we can make it better. Never your docs, their names or what you type."
-            >
-              <Switch
-                on={main?.shareUsage ?? true}
-                label="Share usage data"
-                disabled={!main}
-                onChange={(on) => {
-                  change({ shareUsage: on });
-                }}
-              />
-            </Row>
+            <ShareUsageRow on={main?.shareUsage ?? true} ready={!!main} change={change} />
             <OpenerRow />
             <Row
               title="Commit Anur's data with git"
@@ -1094,6 +1134,15 @@ export function Settings({
           </>
         );
       case "voice":
+        if (web)
+          return (
+            <>
+              <h2>Voice</h2>
+              <Row title="Talk to the map" detail="In Anur for Mac for now.">
+                <span className="settings-status">Not on the web yet</span>
+              </Row>
+            </>
+          );
         return (
           <>
             <h2>
@@ -1103,6 +1152,13 @@ export function Settings({
           </>
         );
       case "agent":
+        if (web)
+          return (
+            <>
+              <h2>Agents</h2>
+              {web.agents}
+            </>
+          );
         return (
           <>
             <h2>Agents</h2>
@@ -1139,6 +1195,17 @@ export function Settings({
           </>
         );
       case "community":
+        if (web)
+          return (
+            <>
+              <h2>Plugins</h2>
+              <Row
+                title="Linear"
+                detail="File tasks as Linear issues. Status, owner, priority and due date stay in step both ways."
+              />
+              <TrackerRows plugin="linear" name="Linear" place="team" />
+            </>
+          );
         return (
           <>
             <h2>Plugins</h2>
@@ -1158,7 +1225,7 @@ export function Settings({
     >
       <div className="settings" role="dialog" aria-modal="true" aria-label="Settings">
         <nav className="settings-nav" aria-label="Settings sections">
-          {SECTIONS.map((s) => (
+          {sections.map((s) => (
             <div key={s.id}>
               {s.group ? <div className="settings-nav-group">{s.group}</div> : null}
               <button
@@ -1170,7 +1237,7 @@ export function Settings({
                 }}
               >
                 {s.label}
-                {s.beta ? <span className="settings-beta">Beta</span> : null}
+                {s.beta && !web ? <span className="settings-beta">Beta</span> : null}
               </button>
             </div>
           ))}

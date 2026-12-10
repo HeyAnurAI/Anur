@@ -15,8 +15,8 @@ import { fakeLinear } from "../../../../../plugins/linear/src/fake.ts";
 import { linear } from "../../../../../plugins/linear/src/index.ts";
 
 describe("Linear sign-in", () => {
-  it("makes a PKCE pair whose challenge is the verifier's SHA-256", () => {
-    const { verifier, challenge } = pkce();
+  it("makes a PKCE pair whose challenge is the verifier's SHA-256", async () => {
+    const { verifier, challenge } = await pkce();
     expect(verifier).toMatch(/^[\w-]{43}$/);
     expect(challenge).toBe(createHash("sha256").update(verifier).digest("base64url"));
   });
