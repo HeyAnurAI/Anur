@@ -353,7 +353,7 @@ function AnswersStyle() {
               saveVoiceStyle("");
             }}
           >
-            Reset
+            Reset to default
           </button>
         ) : null}
       </div>
