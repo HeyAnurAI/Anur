@@ -97,9 +97,7 @@ export function reportRows(
     key: "about",
     mark: "⚙︎",
     label: "Anur and this machine",
-    detail: [about.app, about.macOS ? `macOS ${about.macOS}` : about.browser, about.window]
-      .filter(Boolean)
-      .join(", "),
+    detail: [about.app, about.system ?? about.browser, about.window].filter(Boolean).join(", "),
     look: { text: aboutText },
     files: [{ name: "about.json", text: aboutText }],
   });
