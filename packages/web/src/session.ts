@@ -61,6 +61,7 @@ export type ActionAsk = {
 import type { AgentInfo, VoiceCall } from "@anur/helper/protocol";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
+import type { UsageEvents } from "@anur/services/usage-events";
 import {
   explorePrompt,
   findOption,
@@ -93,7 +94,14 @@ const HISTORY_ITEMS = 30;
 /** The mode and model last picked, for the next new chat. */
 const PICKS = "anur-map.picks";
 
-export type Turn = { id: string; thread: string; since: number };
+export type Turn = {
+  id: string;
+  thread: string;
+  since: number;
+  firstAt?: number;
+  /** What it was sent to run on, for the perf event. */
+  labels?: Omit<UsageEvents["perf.turn"], "ms" | "first_ms">;
+};
 
 /** One of the agent's permission prompts, waiting on the person (32.6), as the side chat shows it. */
 export type Prompt = {
@@ -739,6 +747,7 @@ export function createSession(
         broke.add(turn.id);
         break;
       case "text": {
+        turn.firstAt ??= Date.now();
         tellStream?.({ kind: "text", thread: id, turn: turn.id, text: message.text });
         const items = threadOf(id)?.items ?? [];
         const end = items.at(-1);
@@ -826,6 +835,13 @@ export function createSession(
         track("thread.replied", {
           ok: !message.error && !message.stopped,
           ms: Math.max(0, Date.now() - turn.since),
+        });
+        track("perf.turn", {
+          ms: Math.max(0, Date.now() - turn.since),
+          ...(turn.firstAt !== undefined
+            ? { first_ms: Math.max(0, turn.firstAt - turn.since) }
+            : {}),
+          ...turn.labels,
         });
         broke.delete(turn.id);
         // It may not have read what it was sent: send the map again next time.
@@ -923,7 +939,18 @@ export function createSession(
     // As the Mac sends them: what it used, for a fresh session, and the inputs carried to it.
     const used = usedOf(thread);
     const inputs = inputsText(carriedFor(shown.threads, boxes, thread));
-    const turn = { id: crypto.randomUUID(), thread: id, since: Date.now() };
+    const turn: Turn = {
+      id: crypto.randomUUID(),
+      thread: id,
+      since: Date.now(),
+      labels: {
+        purpose: "ask",
+        mode: picks.mode,
+        ...(thread.agent ? { agent: thread.agent } : {}),
+        ...(picks.model ? { model: picks.model } : {}),
+        ...(picks.effort ? { effort: picks.effort } : {}),
+      },
+    };
     const sent = helper.send({
       type: "ask",
       turn: turn.id,
