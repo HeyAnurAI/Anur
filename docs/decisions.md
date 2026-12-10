@@ -614,3 +614,15 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - **Its chat is about the page**: the chip says the site and the menu "This page"; the agent is told the address, to read it there (Claude Code reads it with WebFetch, signed out).
 - **A chat started on a website is private for good** (Harshit: the page may hold the person's own data): its lock is shut and can't be clicked, Make public isn't offered, and main refuses it (`privateLocked`, a `private-locked` file in the chat's private folder). It's not tied to websites: any place that may hold the person's own data can start chats this way (Harshit asked for it to be reusable).
 - Not yet: a webview reloads when its tab is shown again, and the tab keeps the address it opened on, not where the page went. "Signed-in" means the site still holds a cookie, so a site visited but not signed in can be listed. Agent tools that work in the tab come later.
+
+## Tabs work as Chrome's do (2026-12-10)
+
+- **Pins, groups and the keys work as in Chrome** (Harshit asked; he picked the shortcuts and menu items below, and asked that pins and groups be thought through as a person uses them). `layout/tabs.ts`, `regions/TabBar.tsx`.
+- **A pin shows its doc's first letter on a colour taken from its name**, not one doc icon for every pin, so pins tell apart as Chrome's favicons do. Not the site's favicon: the page loads no pictures from the network.
+- **Dragging a tab among the pins pins it, and dragging a pin past them unpins it.** A group drags by its name, all its tabs with it, and never lands inside another group.
+- **⌘-click and ⇧-click pick several tabs**; the right-click menu then pins, groups or closes them all (Add N tabs to new group).
+- **⌘⇧T reopens what was closed, latest first**, where it stood: pinned, or in its group, made again if it went. A close of several (others, to the left or right, a group) comes back as one. Kept for the window's life, never saved; a tab closed because its doc was deleted isn't offered.
+- **⌘1 to ⌘8 show that tab on show, ⌘9 the last**, even while typing.
+- **The tab menu adds Duplicate tab, Close tabs to the left, and Copy path and Reveal in Finder** (Copy link for a website).
+- **Renaming a group picks its old name**, so typing replaces it; Return and Esc stop at the field. Found by hand: Return there also added a box on the map behind it.
+- Not done: double-clicking the empty bar for a new tab. That space drags the window, and on a Mac a double-click there zooms it, which Chrome does too.

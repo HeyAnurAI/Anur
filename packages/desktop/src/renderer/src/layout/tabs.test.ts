@@ -27,6 +27,15 @@ import {
   ungroup,
   updateGroup,
   renamePaths,
+  reopen,
+  goTo,
+  duplicate,
+  closeToLeft,
+  closeMany,
+  moveGroup,
+  setPinnedMany,
+  newGroupOf,
+  joinGroupMany,
   type Tabs,
 } from "./tabs.ts";
 
@@ -80,7 +89,9 @@ describe("tabs", () => {
     t = close(t, t.active ?? "");
     expect(currentDoc(t)).toBe("a.md");
     t = close(t, a?.id ?? "");
-    expect(t).toEqual(noTabs);
+    // No tabs left; the closed one waits for ⌘⇧T.
+    expect({ ...t, closed: undefined }).toEqual(noTabs);
+    expect(t.closed).toHaveLength(3);
   });
 
   it("close: a tab just opened goes back to the tab it came from, as in a browser", () => {
@@ -317,5 +328,138 @@ describe("a website's tab", () => {
     expect(
       titleOf({ id: "w", history: ["https://www.linear.app/anur/issue/PIC-1"], index: 0 }),
     ).toBe("linear.app");
+  });
+});
+
+describe("Chrome's tab moves", () => {
+  // a b c d e, with b pinned and c, d in group g.
+  const base = (): Tabs => ({
+    tabs: [
+      { id: "b", history: ["b.md"], index: 0, pinned: true },
+      { id: "a", history: ["a.md"], index: 0 },
+      { id: "c", history: ["c.md"], index: 0, group: "g" },
+      { id: "d", history: ["d.md"], index: 0, group: "g" },
+      { id: "e", history: ["x.md", "e.md"], index: 1 },
+    ],
+    active: "a",
+    groups: [{ id: "g", name: "Hiring", color: "green", folded: false }],
+  });
+  const ids = (t: Tabs) => t.tabs.map((x) => x.id).join(" ");
+
+  it("reopens a closed tab where it was, and shows it", () => {
+    const t = reopen(close(base(), "e"));
+    expect(ids(t)).toBe("b a c d e");
+    expect(t.active).toBe("e");
+    expect(t.tabs.at(-1)?.history).toEqual(["x.md", "e.md"]);
+  });
+
+  it("reopens a closed group as a group, and the closes one by one, latest first", () => {
+    let t = closeGroup(base(), "g");
+    expect(t.groups).toEqual([]);
+    t = close(t, "a");
+    t = reopen(t);
+    expect(ids(t)).toBe("b a e");
+    t = reopen(t);
+    expect(ids(t)).toBe("b a c d e");
+    expect(t.groups.map((g) => g.name)).toEqual(["Hiring"]);
+    expect(t.tabs.find((x) => x.id === "c")?.group).toBe("g");
+    expect(reopen(t)).toBe(t);
+  });
+
+  it("reopens a pinned tab pinned, and a tab back into a group still open", () => {
+    let t = reopen(close(base(), "b"));
+    expect(t.tabs[0]).toMatchObject({ id: "b", pinned: true });
+    t = reopen(close(t, "d"));
+    expect(ids(t)).toBe("b a c d e");
+    expect(t.tabs.find((x) => x.id === "d")?.group).toBe("g");
+  });
+
+  it("doesn't offer to reopen a tab whose doc was deleted", () => {
+    const t = prune(base(), ["a.md", "b.md", "c.md", "d.md", "x.md"]);
+    expect(ids(t)).toBe("b a c d");
+    expect(t.closed ?? []).toEqual([]);
+  });
+
+  it("closes several as one step to reopen, and tabs to the left but not pins", () => {
+    const many = closeMany(base(), ["a", "e"]);
+    expect(ids(many)).toBe("b c d");
+    expect(ids(reopen(many))).toBe("b a c d e");
+    expect(ids(closeToLeft(base(), "d"))).toBe("b d e");
+  });
+
+  it("goes to tab n with ⌘1 to ⌘8, and the last with ⌘9, skipping folded ones", () => {
+    expect(goTo(base(), 1).active).toBe("b");
+    expect(goTo(base(), 3).active).toBe("c");
+    expect(goTo(base(), 9).active).toBe("e");
+    expect(goTo(base(), 8).active).toBe("a");
+    const folded = {
+      ...base(),
+      groups: [{ id: "g", name: "", color: "green", folded: true }],
+    } as Tabs;
+    expect(goTo(folded, 3).active).toBe("e");
+  });
+
+  it("duplicates a tab beside it, with its history and group", () => {
+    const t = duplicate(base(), "c");
+    expect(t.tabs.map((x) => x.group ?? "-").join(" ")).toBe("- - g g g -");
+    const copy = t.tabs[3];
+    expect(copy?.id).not.toBe("c");
+    expect(t.active).toBe(copy?.id);
+    expect(copy?.history).toEqual(["c.md"]);
+  });
+
+  it("pins a tab dropped among the pins, and unpins one dropped past them", () => {
+    const pinned = move(base(), "e", "b", undefined, true);
+    expect(ids(pinned)).toBe("e b a c d");
+    expect(pinned.tabs[0]?.pinned).toBe(true);
+    const unpinned = move(base(), "b", "c", undefined, false);
+    expect(ids(unpinned)).toBe("a b c d e");
+    expect(unpinned.tabs[1]?.pinned).toBeUndefined();
+    expect(unpinned.tabs[1]?.group).toBeUndefined();
+    // Dropped inside a group, it joins it.
+    expect(move(base(), "b", "d", "g", false).tabs.find((x) => x.id === "b")?.group).toBe("g");
+    // A grouped tab pinned leaves its group.
+    expect(move(base(), "c", null, undefined, true).tabs[1]).toMatchObject({
+      id: "c",
+      pinned: true,
+      group: undefined,
+    });
+  });
+
+  it("moves a whole group by its name, never into another group or among pins", () => {
+    expect(ids(moveGroup(base(), "g", null))).toBe("b a e c d");
+    expect(ids(moveGroup(base(), "g", "b"))).toBe("b c d a e");
+    const two: Tabs = {
+      ...base(),
+      tabs: [
+        ...base().tabs,
+        { id: "f", history: ["f.md"], index: 0, group: "h" },
+        { id: "h", history: ["h.md"], index: 0, group: "h" },
+      ],
+      groups: [...base().groups, { id: "h", name: "", color: "amber", folded: false }],
+    };
+    // Dropped before h's second tab: it lands after group h, not inside it.
+    expect(ids(moveGroup(two, "g", "h"))).toBe("b a e f h c d");
+  });
+
+  it("pins, groups and joins several tabs at once, keeping their order", () => {
+    expect(ids(setPinnedMany(base(), ["e", "a"], true))).toBe("b a e c d");
+    expect(setPinnedMany(base(), ["e", "a"], true).tabs.filter((x) => x.pinned).length).toBe(3);
+    expect(ids(setPinnedMany(setPinnedMany(base(), ["a", "e"], true), ["a", "e"], false))).toBe(
+      "b a e c d",
+    );
+    const made = newGroupOf(base(), ["e", "a", "b"]);
+    expect(made.tabs.tabs.filter((x) => x.group === made.group).map((x) => x.id)).toEqual([
+      "a",
+      "e",
+    ]);
+    expect(made.tabs.tabs[0]).toMatchObject({ id: "b", pinned: true });
+    const joined = joinGroupMany(base(), ["e", "a"], "g");
+    expect(joined.tabs.filter((x) => x.group === "g").map((x) => x.id)).toEqual([
+      "c",
+      "d",
+      "a",
+      "e",
+    ]);
   });
 });

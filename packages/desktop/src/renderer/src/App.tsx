@@ -67,6 +67,7 @@ import {
   cycle,
   docOf,
   forward,
+  goTo,
   listItems,
   loadTabs,
   newTab,
@@ -75,6 +76,7 @@ import {
   showSystem,
   prune,
   renamePaths,
+  reopen,
   saveTabs,
   select,
   type Tabs,
@@ -141,7 +143,7 @@ const RAIL = 48;
 import { redoStep as redoEdit, undoStep as undoEdit } from "./editor/map-history.ts";
 import { loadAhead } from "./editor/drawings/drawing-widget.ts";
 import { startupMark, watchLongTasks } from "./startup.ts";
-import { keyLabel } from "./keys.ts";
+import { keyLabel, modHeld } from "./keys.ts";
 
 /** After an answer ends, before its map takes the agent's name. */
 const NAME_AFTER_MS = 1500;
@@ -1887,9 +1889,17 @@ export function App() {
       setTabs(e.key === "ArrowLeft" ? back : forward);
     };
     window.addEventListener("keydown", onNavKey);
+    // ⌘1 to ⌘8 show that tab, ⌘9 the last, as in Chrome, even while typing.
+    const onTabNumber = (e: KeyboardEvent) => {
+      if (!modHeld(e) || e.altKey || e.shiftKey || !/^[1-9]$/.test(e.key)) return;
+      e.preventDefault();
+      setTabs((t) => goTo(t, Number(e.key)));
+    };
+    window.addEventListener("keydown", onTabNumber);
     const offCommand = anur.on("app:command", ({ command }) => {
       if (command === "tab-new") addTabNow.current();
       else if (command === "tab-close") setTabs((t) => (t.active ? close(t, t.active) : t));
+      else if (command === "tab-reopen") setTabs(reopen);
       else if (command === "back") setTabs(back);
       else if (command === "forward") setTabs(forward);
       else if (command === "report-bug") setReporting(true);
@@ -1912,6 +1922,7 @@ export function App() {
     });
     return () => {
       window.removeEventListener("keydown", onNavKey);
+      window.removeEventListener("keydown", onTabNumber);
       offInsert();
       offFolder();
       offOpenDoc();
