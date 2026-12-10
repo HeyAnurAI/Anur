@@ -1,4 +1,5 @@
 import { personSaid, whoseSays } from "../layout/person-said.ts";
+import { openWebLink } from "./open-link.ts";
 import { taskRun } from "../layout/task-run.ts";
 import { type RunNow, runNews, runsLine, runsSince } from "../layout/voice-runs.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
@@ -3000,7 +3001,7 @@ export function MapView({
   };
   const issuePicked = (picked: string, index: number, id: string) => {
     const url = marks?.[id]?.issue;
-    if (picked === "tracker-open" && url) void anur.call("link:open-external", { url });
+    if (picked === "tracker-open" && url) void openWebLink(url);
     else if (picked === "tracker-unlink") setMark(id, { issue: null });
     // Connecting only connects: an issue is made when Create issue is picked.
     else if (picked.startsWith("tracker-connect:")) connect(picked.slice(16));
@@ -5715,7 +5716,7 @@ export function MapView({
                       <LinkMark
                         links={b.webLinks}
                         onOpen={(url) => {
-                          void anur.call("link:open-external", { url });
+                          void openWebLink(url);
                         }}
                       />
                     ) : null}

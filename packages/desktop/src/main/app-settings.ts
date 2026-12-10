@@ -36,6 +36,8 @@ export type AppSettings = {
   plugins: Record<string, string[]>;
   /** Voice mode (Settings → Voice, beta): on fetches its models, off removes them; off by default. */
   voice: boolean;
+  /** Where links in docs, maps and chats open: the Mac's browser (the default) or a tab in Anur. */
+  openLinksIn: "browser" | "anur";
 };
 
 const DEFAULTS: AppSettings = {
@@ -48,6 +50,7 @@ const DEFAULTS: AppSettings = {
   name: null,
   plugins: {},
   voice: false,
+  openLinksIn: "browser",
 };
 
 /** The limits Settings offers; anything else saved reads as the default. */
@@ -94,6 +97,7 @@ export class AppSettingsStore {
         name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 80) : null,
         plugins: pluginsFrom(raw.plugins),
         voice: raw.voice === true,
+        openLinksIn: raw.openLinksIn === "anur" ? "anur" : "browser",
       };
     } catch {
       this.current = { ...DEFAULTS, shareUsage: !this.dev };

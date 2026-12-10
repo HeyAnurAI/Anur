@@ -361,6 +361,9 @@ const WATCH_AFTER_TURN_MS = 10 * 60_000;
 const newThreadId = () => `t${randomBytes(9).toString("hex")}`;
 const newTurnId = () => `u${randomBytes(6).toString("hex")}`;
 
+/** In a private chat's folder: it was started locked, as on a website, and stays private. */
+const LOCKED_PRIVATE = "private-locked";
+
 export class Threads {
   private readonly live = new Map<string, Live>();
   /** Sends waiting for a thread's running turn to end, by thread. */
@@ -587,6 +590,11 @@ export class Threads {
 
   /** Private chats started here and not written yet: their first line goes to the private place. */
   private readonly startingPrivate = new Set<string>();
+
+  /** Started private for good, as on a website (`LOCKED_PRIVATE` in its private folder). */
+  private lockedPrivate(doc: DocId, thread: string): boolean {
+    return existsSync(path.join(this.privateThreadsDir(doc), thread, LOCKED_PRIVATE));
+  }
 
   private isPrivate(doc: DocId, thread: string): boolean {
     return (
@@ -1103,6 +1111,7 @@ export class Threads {
       // Someone else's, by name: only they delete, rename or hide it.
       owner: who(start.dev) === OTHER_DEVICE ? null : who(start.dev),
       ...(this.isPrivate(at.doc, thread) ? { private: true } : {}),
+      ...(this.lockedPrivate(at.doc, thread) ? { privateLocked: true } : {}),
       startedAt: start.at,
     };
     return view;
@@ -1137,8 +1146,8 @@ export class Threads {
     earlier: readonly EarlierStep[] = [],
     /** Asked by voice: the agent is told its answer is heard, and the chat shows only the words said. */
     byVoice: false | { seen: string } = false,
-    /** Private (owned chats): kept on this Mac, never in the folder. */
-    privately = false,
+    /** Private (owned chats): kept on this Mac, never in the folder; "locked" stays private for good. */
+    privately: boolean | "locked" = false,
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     if (purpose && this.d.features?.().actions === false)
       return { kind: "refused", reason: "Build and check is off in Settings → Core plugins." };
@@ -1186,6 +1195,8 @@ export class Threads {
       ...(asked ? { asks: true } : {}),
       ...(cwd ? { cwd } : {}),
     });
+    if (privately === "locked")
+      await writeFile(path.join(this.threadDir(at.doc, thread), LOCKED_PRIVATE), "");
     this.startingPrivate.delete(thread);
     if (files.length) await this.addTo(at, rel, section, thread, files, []);
     // A branch's agent starts from the bundle and the chat up to the branch point, quoted (10.5).
@@ -4368,6 +4379,8 @@ export class Threads {
     if (owner) return { kind: "refused", reason: `Only ${owner} can change who sees this chat.` };
     if (this.live.get(thread)?.turn) return { kind: "refused", reason: "Stop the chat first." };
     if (this.isPrivate(doc, thread) === on) return { kind: "ok" };
+    if (!on && this.lockedPrivate(doc, thread))
+      return { kind: "refused", reason: "This chat stays private." };
     const from = this.threadDir(doc, thread);
     const to = path.join(on ? this.privateThreadsDir(doc) : this.threadsDir(doc), thread);
     for (const [file, w] of this.writers) {

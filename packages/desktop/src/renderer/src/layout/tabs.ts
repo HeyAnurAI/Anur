@@ -5,6 +5,7 @@
  * Tabs move by dragging, pin to the left, and gather in named groups that fold.
  */
 
+import { isWebLink, webTitle } from "./web-link.ts";
 import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { SYSTEM_TAB } from "./system-levels.ts";
 
@@ -79,6 +80,7 @@ export function titleOf(tab: Tab): string {
   if (!path) return "New tab";
   if (path === SYSTEM_TAB) return "Repos";
   if (path.startsWith("anur:task/")) return "Task";
+  if (isWebLink(path)) return webTitle(path);
   return (path.split("/").pop() ?? path).replace(/(\.excalidraw)?(\.md)?$/i, "");
 }
 
@@ -345,11 +347,11 @@ export function renamePaths(t: Tabs, moves: readonly { from: string; to: string 
  * tab whose own doc is gone closes.
  */
 export function prune(t: Tabs, docs: readonly string[]): Tabs {
-  // The system tab and task tabs are no files, and stay.
+  // The system tab, task tabs and websites are no files, and stay.
   const has = new Set([
     ...docs,
     SYSTEM_TAB,
-    ...t.tabs.flatMap((x) => x.history).filter((p) => p.startsWith("anur:task/")),
+    ...t.tabs.flatMap((x) => x.history).filter((p) => p.startsWith("anur:task/") || isWebLink(p)),
   ]);
   let result = t;
   for (const tab of t.tabs) {

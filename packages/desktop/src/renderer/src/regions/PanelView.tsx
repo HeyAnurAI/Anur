@@ -1,3 +1,4 @@
+import { BackIcon } from "./Icons.tsx";
 import type { HTMLAttributes, ReactNode } from "react";
 
 /**
@@ -25,11 +26,12 @@ export function PanelView({
         <div className="think-head">
           <button
             type="button"
-            className="think-back"
+            className="think-back think-back-named"
             aria-label={`Back to ${back.label}`}
             onClick={back.onBack}
           >
-            ←<span className="think-back-to">{back.label}</span>
+            <BackIcon />
+            <span className="think-back-to">{back.label}</span>
           </button>
         </div>
       ) : null}

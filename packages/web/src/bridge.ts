@@ -78,6 +78,8 @@ export function installBridge(
     autoApply: true,
     shareUsage: shareUsage(),
     name: "",
+    // The web map's links open in the browser it's in: Anur's own tabs are the Mac app's.
+    openLinksIn: "browser" as const,
   });
   const calls: Record<string, Call> = {
     ...trackers.calls,

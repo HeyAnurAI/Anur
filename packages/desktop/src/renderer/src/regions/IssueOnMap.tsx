@@ -6,6 +6,7 @@
  * (`main/trackers`). Which tracker (Linear, later Jira or Asana) is a plugin's
  * business: nothing here knows one from another.
  */
+import { openWebLink } from "./open-link.ts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { issueKey, type SectionStatus } from "@anur/core";
 import type { Response } from "../../../shared/ipc-contract.ts";
@@ -192,7 +193,7 @@ export function IssueCard({
   const home = tracker.home;
   const read = link?.read ?? false;
   const open = () => {
-    void anur.call("link:open-external", { url: issue?.url ?? url });
+    void openWebLink(issue?.url ?? url);
   };
   return (
     <div
