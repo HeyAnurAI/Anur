@@ -823,10 +823,10 @@
 }
 
 /* A section's text in its hover card: a faint tint says it can be typed in; a ring while it is. */
-/* Room for a few lines from the start; its bottom edge drags to give more or less. */
+/* Room for a few lines from the start; its corner drags to give more or less. */
 .map-peek-edit {
   /* One line when empty, eight at most on hover (three until 2026-12-09, which hid the rest);
-     its corner drags it taller. */
+     its corner drags it taller, and wider in a section's card. */
   max-height: 12em;
   overflow: auto;
   resize: vertical;
@@ -860,10 +860,20 @@
 /* A section's card: the size of what it holds, its name being on its box. Between the
    340px it was and the 244px that hid too much (Priyanka, 2026-12-09). */
 .map-peek-small {
-  width: 292px;
+  /* As wide as its text, which sets the width: 292px, wider by its corner or a click. */
+  width: min-content;
   padding: 6px 12px 7px;
   font-size: 12.5px;
   line-height: 1.5;
+}
+.map-peek-small .map-peek-edit {
+  width: 278px;
+  max-width: calc(100vw - 64px);
+  resize: both;
+}
+/* Asked for with long text: about 68 characters a line, not 45. */
+.map-peek-small .map-peek-edit.wide {
+  width: 426px;
 }
 /* New chat sits in the top right corner; the first line of what follows runs up to it. */
 .map-peek-small > .map-peek-new {

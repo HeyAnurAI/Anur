@@ -93,7 +93,7 @@ import { waitsOn } from "../layout/run-waits.ts";
 import { checkState } from "../layout/check-state.ts";
 import { sourceLabel } from "../layout/check-fixes.ts";
 import { cardPlace, type Rect } from "../layout/card-place.ts";
-import { MapCard } from "./MapCard.tsx";
+import { CORNER, MapCard } from "./MapCard.tsx";
 import { KINDS, kindOf } from "../layout/map-kinds.ts";
 import { deletable, deleteAct, nextSuggestion } from "../layout/map-delete.ts";
 import {
@@ -216,8 +216,6 @@ const HOVER_MS = 700;
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 /** The hover card's width with its edge, as `.map-peek` draws it. */
 const PEEK_W = 342;
-/** A section's card, as `.map-peek-small` draws it. */
-const PEEK_SMALL_W = 246;
 
 /** A change to a heading's marks; null clears one, one left out stays. */
 type MarkPatch = { [K in MarkKey]?: Marks[K] | null };
@@ -6113,7 +6111,7 @@ export function MapView({
           <MapCard
             // One card per thing: it keeps its place from hover into typing.
             key={s ? keyOf(s) : b.id}
-            place={(h) => cardAt(b, h, opt ? PEEK_W : PEEK_SMALL_W)}
+            place={(h, w) => cardAt(b, h, w)}
             box={onScreen(b)}
             small={!opt}
             label={`${name}: its text`}
@@ -6629,11 +6627,17 @@ function PeekEditor({
   // More text below what shows: its last line fades, until it's scrolled to the end.
   const box = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
+  // More than the hover's 12em holds: asked for, it reads wider. Kept once seen, as wider is shorter.
+  const [long, setLong] = useState(false);
+  // Its corner pressed, to drag a size of its own: no jump to the wider one first.
+  const [sized, setSized] = useState(false);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
     const read = () => {
       setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 2);
+      const em = parseFloat(getComputedStyle(el).fontSize);
+      if (el.scrollHeight > em * 12 + 2) setLong(true);
     };
     read();
     const seen = new ResizeObserver(read);
@@ -6653,6 +6657,7 @@ function PeekEditor({
         "map-peek-edit",
         held === null ? "" : "held",
         full ? "full" : "",
+        full && long && !sized ? "wide" : "",
         more ? "more" : "",
       ]
         .filter(Boolean)
@@ -6660,6 +6665,8 @@ function PeekEditor({
       style={typeof held === "number" && !full ? { height: held } : undefined}
       onPointerDown={(e) => {
         e.stopPropagation();
+        const r = e.currentTarget.getBoundingClientRect();
+        if (r.right - e.clientX <= CORNER && r.bottom - e.clientY <= CORNER) setSized(true);
         hold(e.currentTarget);
         onHold();
       }}
