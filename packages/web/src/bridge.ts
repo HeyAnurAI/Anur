@@ -11,10 +11,12 @@ import { popupMenu } from "./menu.ts";
 import type { MenuEntry } from "../../desktop/src/shared/ipc-contract.ts";
 import type { Reports } from "@anur/services";
 import { recentLog } from "./recent-log.ts";
+import { setShareUsage, shareUsage } from "./usage.ts";
 import { listenForChatSteps } from "../../desktop/src/renderer/src/editor/chat-undo.ts";
 import type { Session } from "./session.ts";
 import type { Analytics, UsageEventName } from "@anur/services";
-import { webTrackerView } from "./tracker-view.ts";
+import { webTrackers } from "./web-trackers.ts";
+import { popupSignIn } from "./linear-sign-in.ts";
 
 type Call = (request: never) => unknown;
 declare const __ANUR_WEB_VERSION__: string | undefined;
@@ -62,7 +64,25 @@ export function installBridge(
     const { link } = session.get();
     return readyAgent(link) !== null;
   };
+  // Linear, signed in and kept in step here, as the Mac app does it.
+  const trackers = webTrackers(
+    session,
+    (event, payload) => {
+      emit(event, payload);
+    },
+    { signIn: popupSignIn() },
+  );
+  const settings = () => ({
+    commitAnur: null,
+    defaultAgent: defaultAgentOf(session.get().link),
+    autoApply: true,
+    shareUsage: shareUsage(),
+    name: "",
+    // The web map's links open in the browser it's in: Anur's own tabs are the Mac app's.
+    openLinksIn: "browser" as const,
+  });
   const calls: Record<string, Call> = {
+    ...trackers.calls,
     "usage:track": ({ name, props }: { name: UsageEventName; props?: Record<string, unknown> }) => {
       usage.track(name, (props ?? {}) as never);
       return {};
@@ -87,6 +107,7 @@ export function installBridge(
         ...(r.due !== undefined ? { due: r.due } : {}),
         ...(r.color !== undefined ? { color: r.color } : {}),
       });
+      trackers.soon();
       return { ok: true };
     },
     "people:list": () => ({ people: session.store.people() }),
@@ -204,15 +225,15 @@ export function installBridge(
     "preview:list": () => ({ previews: [] }),
     "features:get": () => ({ links: false, history: false, actions: true }),
     // Linear signs in and syncs on the Mac: here a linked task shows its number and opens it.
-    "tracker:view": ({ urls }: { urls: string[] }) => webTrackerView(urls),
     // The agents Anur Connect can run on this Mac, each switched on or off there (34.5).
     "agents:list": () => ({ agents: agentRows(session.get().link) }),
-    "settings:get": () => ({
-      commitAnur: null,
-      defaultAgent: defaultAgentOf(session.get().link),
-      autoApply: true,
-      name: "",
-    }),
+    "settings:get": () => settings(),
+    // What the web map's Settings change: the agent new chats start on, and usage sharing.
+    "settings:set": (r: { defaultAgent?: string; shareUsage?: boolean }) => {
+      if (r.defaultAgent) session.setDefault(r.defaultAgent);
+      if (r.shareUsage !== undefined) setShareUsage(r.shareUsage);
+      return settings();
+    },
     "agent:status": () => ({ id: "claude-code", connected: null, reason: null, agent: null }),
     // Each agent's own choices, read once through Anur Connect, as the Mac app reads them (34.5).
     "agent:options": ({ agent }: { agent: string }) => {
@@ -347,6 +368,15 @@ export function installBridge(
   let promptsWere = session.get().prompts;
   const choicesWere = new Map<string, string>();
   let rowsWere = JSON.stringify(agentRows(session.get().link));
+  trackers.keepInStep();
+  // A heading renamed, linked or unlinked: its issue hears in seconds.
+  let textWas = session.get().text;
+  session.subscribe(() => {
+    if (session.get().text !== textWas) {
+      textWas = session.get().text;
+      trackers.soon();
+    }
+  });
   session.subscribe(() => {
     // The agents and which are on, as Connect says: the chat's agent menu follows (34.5).
     const rows = JSON.stringify(agentRows(session.get().link));

@@ -7,6 +7,8 @@ import {
   buildSectionTree,
   defaultIcon,
   marksEdit,
+  withIssueMarks,
+  type IssueMarks,
   next,
   optionsSoFar,
   readOptions,
@@ -466,6 +468,30 @@ export function createSession(
       userEvent: "input.marks",
     });
     window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: FILE } }));
+  }
+
+  /**
+   * Linked headings' marks set to what their issues hold (core's `withIssueMarks`, as the
+   * Mac writes the file), in the editor; the tracker's, so ⌘Z doesn't take it back.
+   */
+  function writeIssueMarks(patches: ReadonlyMap<string, IssueMarks>): boolean {
+    if (!view) return false;
+    const text = view.state.doc.toString();
+    const next = withIssueMarks(text, FILE, patches);
+    if (next === text) return false;
+    // Only the span that differs, so the cursor and the rest of the text stay put.
+    let from = 0;
+    while (from < text.length && text[from] === next[from]) from++;
+    let end = 0;
+    while (end < text.length - from && text[text.length - 1 - end] === next[next.length - 1 - end])
+      end++;
+    view.dispatch({
+      changes: { from, to: text.length - end, insert: next.slice(from, next.length - end) },
+      annotations: Transaction.addToHistory.of(false),
+      userEvent: "input.marks",
+    });
+    window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: FILE } }));
+    return true;
   }
 
   /** The answer to one of the agent's tool calls; null when it waits on the person. */
@@ -1207,6 +1233,7 @@ export function createSession(
     },
 
     /** What the map asks of the desktop's main process, kept here instead. */
+    writeIssueMarks,
     store: {
       /** IDs and places; marks as the headings carry them, over any kept from before. */
       read: () => {

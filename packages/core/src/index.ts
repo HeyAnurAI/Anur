@@ -37,6 +37,8 @@ export {
   headingParts,
   marksEdit,
   marksText,
+  withIssueMarks,
+  type IssueMarks,
   ownerWritable,
   splitMarks,
   type MarksPatch,

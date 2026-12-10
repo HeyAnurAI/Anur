@@ -515,40 +515,17 @@ a.settings-button {
   }
 }
 
-/* The agents on this Mac, off the header's status (34.3). */
-.web-agents {
-  position: relative;
-  flex: none;
-}
-
+/* The status opens Settings → Agents: the agents on this computer (34.3). */
 .web-status.opens {
   cursor: pointer;
 }
 
-.web-status.opens:hover,
-.web-status.opens[aria-expanded="true"] {
+.web-status.opens:hover {
   background: var(--hover);
 }
 
-.web-agents-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  /* Above the right rail (31) and the floating chat (30), as the ⋯ menu. */
-  z-index: var(--z-menu);
-  width: 320px;
-  padding: 6px 0;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--sheet);
-  box-shadow: 0 6px 18px var(--shadow);
-  color: var(--ink);
+.web-agents-list {
   font: 13px var(--font-ui);
-}
-
-.web-agents-head {
-  padding: 6px 14px 4px;
-  font-weight: 600;
 }
 
 .web-agent {
@@ -556,7 +533,8 @@ a.settings-button {
   grid-template-columns: 20px 1fr auto;
   align-items: center;
   gap: 10px;
-  padding: 7px 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
 }
 
 .web-agent.off .web-agent-mark,
@@ -580,23 +558,22 @@ a.settings-button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 14px;
-  border-top: 1px solid var(--rule);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
 }
 
 .web-agents-foot {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 14px 4px;
-  border-top: 1px solid var(--rule);
+  padding: 12px 0 0;
   color: var(--slate);
   font-size: 12px;
 }
 
 .web-agents-foot .web-agents-line {
   padding: 0;
-  border-top: 0;
+  border-bottom: 0;
 }
 
 .web-also {

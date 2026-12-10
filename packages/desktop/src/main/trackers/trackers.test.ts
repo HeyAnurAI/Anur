@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { FeedPlugin, TaskTracker, TrackerIssue, TrackerStatus } from "@anur/core";
 import { writeIssueMarks } from "../folder/heading-marks.ts";
 import { Trackers, linkedHeadings, type Home } from "./trackers.ts";
+import { readLinked } from "./read-linked.ts";
 
 const url = (id: string) => `https://linear.app/w/issue/${id}/x`;
 const issue = (id: string, status: TrackerStatus): TrackerIssue => ({
@@ -78,6 +79,7 @@ function folderWith(
   const trackers = new Trackers({
     running: () => (t ? [{ plugin, tracker: t }] : []),
     docs: () => Object.keys(docs),
+    read: readLinked,
     write: async (f, rel, marks) => (await writeIssueMarks(f, rel, marks)).text !== null,
     changed: () => {
       changed++;

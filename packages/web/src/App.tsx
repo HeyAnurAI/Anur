@@ -3,7 +3,7 @@ import appIcon from "../../../brand/app-icon-1024.png";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FILE } from "./agent-changes.ts";
 import { openLink } from "./bridge.ts";
-import { AgentsMenu } from "./Agents.tsx";
+import { AgentsList } from "./Agents.tsx";
 import { Panel } from "./Panel.tsx";
 import type { History } from "./history-store.ts";
 import { whenLabel, type MapEntry } from "./map-history.ts";
@@ -29,7 +29,11 @@ import { track } from "../../desktop/src/renderer/src/usage.ts";
 import { useMapLook } from "../../desktop/src/renderer/src/regions/map-background-pref.ts";
 import { provideAppActions } from "../../desktop/src/renderer/src/layout/app-actions.ts";
 import { setPanelFace } from "../../desktop/src/renderer/src/layout/panel-face.ts";
-import { setShareUsage, shareUsage } from "./usage.ts";
+import {
+  Settings,
+  type SettingsSection,
+} from "../../desktop/src/renderer/src/regions/Settings.tsx";
+import { SettingsIcon } from "../../desktop/src/renderer/src/regions/Icons.tsx";
 
 function status(link: Link): string {
   switch (link.kind) {
@@ -306,7 +310,6 @@ function MoreMenu({
   onHistory: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [sharing, setSharing] = useState(shareUsage);
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => {
@@ -382,20 +385,6 @@ function MoreMenu({
           >
             <span className="web-more-check" />
             Report a bug
-          </button>
-          <button
-            type="button"
-            role="menuitemcheckbox"
-            aria-checked={sharing}
-            title="Sends Anur which features you use with your account, never your map or what you type."
-            onClick={() => {
-              setShareUsage(!sharing);
-              setSharing(!sharing);
-              setOpen(false);
-            }}
-          >
-            <span className="web-more-check">{sharing ? "✓" : ""}</span>
-            Share Usage Data
           </button>
         </div>
       ) : null}
@@ -514,6 +503,7 @@ export function App({ session, history }: { session: Session; history: History }
   }, [deleted]);
   const [notice, setNotice] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
+  const [settings, setSettings] = useState<SettingsSection | null>(null);
   const reportText = useCallback(() => session.get().text ?? "", [session]);
   const { text, tree, link } = shown;
 
@@ -602,28 +592,34 @@ export function App({ session, history }: { session: Session; history: History }
         <img className="web-mark" src={appIcon} alt="" width={24} height={24} />
         <span className="web-name truncate">{title || "Anur"}</span>
         {link.kind === "on" ? (
-          // Connected: the status opens the agents on this Mac (34.3).
-          <AgentsMenu
-            link={link}
-            label={status(link)}
-            acts={{
-              setAgent: (id, value) => {
-                session.setAgent(id, value);
-              },
-              setDefault: (id) => {
-                session.setDefault(id);
-              },
-              update: () => {
-                session.updateConnect();
-              },
+          // Connected: the status opens the agents on this computer, in Settings (34.3).
+          <button
+            type="button"
+            className="web-status opens"
+            onClick={() => {
+              setSettings("agent");
             }}
-          />
+          >
+            <i className={link.agent.state === "ready" ? "on" : ""} />
+            <span role="status">{status(link)}</span>
+          </button>
         ) : (
           <span className="web-status" role="status">
             <i className={on ? "on" : ""} />
             {status(link)}
           </span>
         )}
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Settings"
+          title="Settings"
+          onClick={() => {
+            setSettings("general");
+          }}
+        >
+          <SettingsIcon />
+        </button>
         {text === null ? null : (
           <button
             type="button"
@@ -650,6 +646,38 @@ export function App({ session, history }: { session: Session; history: History }
           }}
         />
       </header>
+      {settings ? (
+        <Settings
+          section={settings}
+          onSection={setSettings}
+          onClose={() => {
+            setSettings(null);
+          }}
+          folder={null}
+          onOpenFolder={() => undefined}
+          web={{
+            agents:
+              link.kind === "on" ? (
+                <AgentsList
+                  link={link}
+                  acts={{
+                    setAgent: (id, value) => {
+                      session.setAgent(id, value);
+                    },
+                    setDefault: (id) => {
+                      session.setDefault(id);
+                    },
+                    update: () => {
+                      session.updateConnect();
+                    },
+                  }}
+                />
+              ) : (
+                <p className="settings-row-detail">{status(link)}.</p>
+              ),
+          }}
+        />
+      ) : null}
       {reporting ? (
         <ReportBug
           docPath={text === null ? null : FILE}

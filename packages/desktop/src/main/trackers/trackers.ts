@@ -1,5 +1,3 @@
-import { readFile, stat } from "node:fs/promises";
-import path from "node:path";
 import {
   buildSectionTree,
   issueKey,
@@ -11,8 +9,8 @@ import {
   type TrackerPerson,
   type TrackerPlace,
   type TrackerStatus,
+  type SectionMarks,
 } from "@anur/core";
-import { decodeDoc } from "../../vault/doc-file.ts";
 import type { IssueMarks } from "../folder/heading-marks.ts";
 import {
   FIELD_NAMES,
@@ -74,6 +72,11 @@ export type TrackersDeps = {
   /** The folder's docs, by their paths in it; none for a folder that can't be written. */
   docs: (folder: string) => readonly string[];
   /**
+   * One doc's linked headings, with a stamp that changes when the doc does: the
+   * Mac reads the file (`readLinked`), the web map its own text. Null when it can't be read.
+   */
+  read: (folder: string, rel: string, stamp: string | null) => Promise<DocRead | null>;
+  /**
    * Writes linked headings' marks in one doc on disk: by issue address, what
    * its headings take. Resolves with whether the file changed.
    */
@@ -98,6 +101,9 @@ export type TrackersDeps = {
   now?: () => number;
 };
 
+/** A doc as the sync last read it: its stamp, and its linked headings when they were read again. */
+export type DocRead = { stamp: string; linked?: Linked[] };
+
 /** A heading linked to an issue, as the file has it: its marks and its name. */
 export type Linked = {
   url: string;
@@ -110,8 +116,16 @@ export type Linked = {
   parent: string | null;
 };
 
-/** Every heading in a doc that is linked to an issue, with what its marks say. */
-export function linkedHeadings(text: string, fileName: string): Linked[] {
+/**
+ * Every heading in a doc that is linked to an issue, with what its marks say.
+ * `kept` adds marks held beside the text, by section index, as the web map keeps
+ * them; the heading's own win.
+ */
+export function linkedHeadings(
+  text: string,
+  fileName: string,
+  kept?: (index: number) => SectionMarks | undefined,
+): Linked[] {
   // Most docs link to no issue: skip the parse.
   if (!text.includes("](https://")) return [];
   const tree = buildSectionTree(text, { fileName });
@@ -126,15 +140,16 @@ export function linkedHeadings(text: string, fileName: string): Linked[] {
   return tree.sections.flatMap((s, i) => {
     const url = i > 0 ? s.marks?.issue : undefined;
     if (!url) return [];
-    const st = s.marks?.status;
+    const marks = { ...kept?.(i), ...s.marks };
+    const st = marks.status;
     const status = st === "quarter" || st === "three_quarters" ? "in_progress" : (st ?? null);
     return [
       {
         url,
         status,
-        owner: s.marks?.owner ?? null,
-        priority: s.marks?.priority ?? null,
-        due: s.marks?.due ?? null,
+        owner: marks.owner ?? null,
+        priority: marks.priority ?? null,
+        due: marks.due ?? null,
         title: s.path.at(-1) ?? "",
         parent: above(i),
       },
@@ -317,20 +332,15 @@ export class Trackers {
     const out = new Map<string, Linked[]>();
     const docs = this.d.docs(folder);
     const one = async (rel: string) => {
-      const file = path.join(folder, rel);
       try {
-        const st = await stat(file);
-        const stamp = `${String(st.size)}:${String(st.mtimeMs)}`;
-        let had = f.docs.get(rel);
-        if (had?.stamp !== stamp) {
-          const doc = decodeDoc(new Uint8Array(await readFile(file)));
-          had = {
-            stamp,
-            linked: doc.mode === "editable" ? linkedHeadings(doc.text, path.basename(rel)) : [],
-          };
-          f.docs.set(rel, had);
-        }
-        if (had.linked.length) out.set(rel, had.linked);
+        const had = f.docs.get(rel);
+        const got = await this.d.read(folder, rel, had?.stamp ?? null);
+        if (!got) throw new Error("unread");
+        // The same stamp: what was read last time stands.
+        const now = got.linked ? { stamp: got.stamp, linked: got.linked } : had;
+        if (!now || now.stamp !== got.stamp) throw new Error("unread");
+        f.docs.set(rel, now);
+        if (now.linked.length) out.set(rel, now.linked);
       } catch {
         f.docs.delete(rel);
       }
@@ -526,7 +536,9 @@ export class Trackers {
       if (!want.size) continue;
       if (await this.d.write(folder, rel, want).catch(() => false)) {
         wrote = true;
-        f.docs.delete(rel);
+        // Read again next time; its links still count meanwhile.
+        const had = f.docs.get(rel);
+        if (had) f.docs.set(rel, { ...had, stamp: "" });
       }
     }
     if (agreedChanged) await this.d.saveAgreed?.(folder, agreedNow).catch(() => undefined);
