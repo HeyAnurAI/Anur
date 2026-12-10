@@ -3,6 +3,7 @@
  * has shown, so back and forward move within the tab. Which tabs are open is
  * remembered per folder, on this device, in the page's own storage.
  * Tabs move by dragging, pin to the left, and gather in named groups that fold.
+ * Closed tabs can be reopened (⌘⇧T) where they were, with their group.
  */
 
 import { isWebLink, webTitle } from "./web-link.ts";
@@ -28,9 +29,14 @@ export type Tabs = {
    * goes back there, as in a browser. Switching to any tab forgets it.
    */
   opener?: { tab: string; from: string } | null | undefined;
+  /** What was closed, the latest last, for ⌘⇧T; this session only. */
+  closed?: Closed[] | undefined;
 };
+/** One close: every tab it took, each with where it stood, and the groups they were in. */
+export type Closed = { tabs: { tab: Tab; at: number }[]; groups: Group[] };
 
 export const noTabs: Tabs = { tabs: [], active: null, groups: [], opener: null };
+const KEEP_CLOSED = 25;
 
 let counter = 0;
 const newId = (prefix = "t") => `${prefix}${String(Date.now())}-${String(++counter)}`;
@@ -166,15 +172,29 @@ export function closeWhere(t: Tabs, gone: (tab: Tab) => boolean): Tabs {
   });
 }
 
+/** Close tabs as a person does: one entry ⌘⇧T can bring back. */
+function closeRemembered(t: Tabs, gone: (tab: Tab) => boolean): Tabs {
+  const tabs = t.tabs.flatMap((tab, at) => (gone(tab) ? [{ tab, at }] : []));
+  if (tabs.length === 0) return t;
+  const ids = new Set(tabs.map((x) => x.tab.group));
+  const entry: Closed = { tabs, groups: t.groups.filter((g) => ids.has(g.id)) };
+  return { ...closeWhere(t, gone), closed: [...(t.closed ?? []), entry].slice(-KEEP_CLOSED) };
+}
+
 /** Close a tab; focus goes as `closeWhere` says. */
 export function close(t: Tabs, id: string): Tabs {
-  if (!t.tabs.some((x) => x.id === id)) return t;
-  return closeWhere(t, (x) => x.id === id);
+  return closeRemembered(t, (x) => x.id === id);
+}
+
+/** Close these tabs, as one step to reopen. */
+export function closeMany(t: Tabs, ids: readonly string[]): Tabs {
+  const set = new Set(ids);
+  return closeRemembered(t, (x) => set.has(x.id));
 }
 
 /** Close every tab but this one and the pinned ones. */
 export function closeOthers(t: Tabs, id: string): Tabs {
-  return { ...closeWhere(t, (x) => x.id !== id && !x.pinned), active: id };
+  return { ...closeRemembered(t, (x) => x.id !== id && !x.pinned), active: id };
 }
 
 /** Close the unpinned tabs to the right of this one. */
@@ -182,7 +202,53 @@ export function closeToRight(t: Tabs, id: string): Tabs {
   const at = t.tabs.findIndex((x) => x.id === id);
   if (at < 0) return t;
   const right = new Set(t.tabs.slice(at + 1).map((x) => x.id));
-  return closeWhere(t, (x) => right.has(x.id) && !x.pinned);
+  return closeRemembered(t, (x) => right.has(x.id) && !x.pinned);
+}
+
+/** Close the unpinned tabs to the left of this one. */
+export function closeToLeft(t: Tabs, id: string): Tabs {
+  const at = t.tabs.findIndex((x) => x.id === id);
+  if (at < 0) return t;
+  const left = new Set(t.tabs.slice(0, at).map((x) => x.id));
+  return closeRemembered(t, (x) => left.has(x.id) && !x.pinned);
+}
+
+/**
+ * Bring back the last close: its tabs where they stood, pinned or in their
+ * group (made again if it went), the last of them shown.
+ */
+export function reopen(t: Tabs): Tabs {
+  const last = t.closed?.at(-1);
+  if (!last) return t;
+  const closed = t.closed?.slice(0, -1);
+  const groups = [...t.groups, ...last.groups.filter((g) => !t.groups.some((x) => x.id === g.id))];
+  const tabs = [...t.tabs];
+  let shown = "";
+  for (const { tab, at } of last.tabs) {
+    const back = { ...tab, id: tabs.some((x) => x.id === tab.id) ? newId() : tab.id };
+    tabs.splice(Math.min(at, tabs.length), 0, back);
+    shown = back.id;
+  }
+  return select(tidy({ ...t, tabs, groups, closed }), shown);
+}
+
+/** ⌘1 to ⌘8: that tab on show; ⌘9: the last, as in Chrome. */
+export function goTo(t: Tabs, n: number): Tabs {
+  const shown = t.tabs.filter((x) => isShown(t, x));
+  const tab = n >= 9 ? shown.at(-1) : shown[n - 1];
+  return tab ? select(t, tab.id) : t;
+}
+
+/** The same doc, with its back and forward, in a new tab just after this one. */
+export function duplicate(t: Tabs, id: string): Tabs {
+  const at = t.tabs.findIndex((x) => x.id === id);
+  const tab = t.tabs[at];
+  if (!tab) return t;
+  const copy: Tab = { ...tab, id: newId(), history: [...tab.history] };
+  return select(
+    tidy({ ...t, tabs: [...t.tabs.slice(0, at + 1), copy, ...t.tabs.slice(at + 1)] }),
+    copy.id,
+  );
 }
 
 /**
@@ -191,14 +257,25 @@ export function closeToRight(t: Tabs, id: string): Tabs {
  * it joins that group, and null means no group. Without it, a drop between
  * two tabs of one group joins it. A group's only tab takes the group along.
  */
-export function move(t: Tabs, id: string, before: string | null, over?: string | null): Tabs {
-  const tab = t.tabs.find((x) => x.id === id);
-  if (!tab || before === id) return t;
+export function move(
+  t: Tabs,
+  id: string,
+  before: string | null,
+  over?: string | null,
+  /** Dropped among the pins (true) or past them (false): it pins or unpins, as in Chrome. */
+  pin?: boolean,
+): Tabs {
+  const found = t.tabs.find((x) => x.id === id);
+  if (!found || before === id) return t;
+  const tab =
+    pin === undefined || pin === Boolean(found.pinned)
+      ? found
+      : { ...found, pinned: pin || undefined, group: pin ? undefined : found.group };
   const rest = t.tabs.filter((x) => x.id !== id);
   const zoneEnd = tab.pinned ? rest.filter((x) => x.pinned).length : rest.length;
-  const found = before === null ? -1 : rest.findIndex((x) => x.id === before);
+  const target = before === null ? -1 : rest.findIndex((x) => x.id === before);
   const firstUnpinned = rest.filter((x) => x.pinned).length;
-  let at = found < 0 ? zoneEnd : found;
+  let at = target < 0 ? zoneEnd : target;
   at = tab.pinned ? Math.min(at, firstUnpinned) : Math.max(at, firstUnpinned);
   let group = tab.group;
   if (!tab.pinned) {
@@ -223,6 +300,45 @@ export function setPinned(t: Tabs, id: string, pinned: boolean): Tabs {
   const pins = rest.filter((x) => x.pinned).length;
   rest.splice(pins, 0, { ...tab, pinned: pinned || undefined, group: undefined });
   return tidy({ ...t, tabs: rest });
+}
+
+/** Move a whole group, dragged by its name, to just before `before` (null: the end). */
+export function moveGroup(t: Tabs, group: string, before: string | null): Tabs {
+  const members = t.tabs.filter((x) => x.group === group);
+  if (members.length === 0 || members.some((x) => x.id === before)) return t;
+  const rest = t.tabs.filter((x) => x.group !== group);
+  const pins = rest.filter((x) => x.pinned).length;
+  let at = before === null ? rest.length : rest.findIndex((x) => x.id === before);
+  if (at < 0) at = rest.length;
+  at = Math.max(at, pins);
+  // Never inside another group: past its end.
+  const inside = rest[at]?.group;
+  while (inside && rest[at - 1]?.group === inside && rest[at]?.group === inside) at++;
+  rest.splice(at, 0, ...members);
+  return tidy({ ...t, tabs: rest });
+}
+
+/** Pin or unpin several tabs, keeping their order. */
+export function setPinnedMany(t: Tabs, ids: readonly string[], pinned: boolean): Tabs {
+  const ordered = t.tabs.filter((x) => ids.includes(x.id)).map((x) => x.id);
+  return (pinned ? ordered : ordered.reverse()).reduce((acc, id) => setPinned(acc, id, pinned), t);
+}
+
+/** Put several tabs in one new group, in their order; pinned ones stay pinned. */
+export function newGroupOf(t: Tabs, ids: readonly string[]): { tabs: Tabs; group: string | null } {
+  const ordered = t.tabs.filter((x) => ids.includes(x.id) && !x.pinned).map((x) => x.id);
+  const [first, ...rest] = ordered;
+  if (!first) return { tabs: t, group: null };
+  const made = newGroup(t, first);
+  const group = made.group;
+  if (!group) return made;
+  return { tabs: rest.reduce((acc, id) => joinGroup(acc, id, group), made.tabs), group };
+}
+
+/** Add several tabs to the end of a group, in their order. */
+export function joinGroupMany(t: Tabs, ids: readonly string[], group: string): Tabs {
+  const ordered = t.tabs.filter((x) => ids.includes(x.id)).map((x) => x.id);
+  return ordered.reduce((acc, id) => joinGroup(acc, id, group), t);
 }
 
 /** Put a tab in a new group with the next free colour; returns the group's id too. */
@@ -284,7 +400,7 @@ export function ungroup(t: Tabs, group: string): Tabs {
 }
 
 export function closeGroup(t: Tabs, group: string): Tabs {
-  return closeWhere(t, (x) => x.group === group);
+  return closeRemembered(t, (x) => x.group === group);
 }
 
 /** The ⌄ list: pins, then each group's tabs under its name, the active one checked. */
@@ -357,7 +473,8 @@ export function prune(t: Tabs, docs: readonly string[]): Tabs {
   for (const tab of t.tabs) {
     const current = docOf(tab);
     if (current !== null && !has.has(current)) {
-      result = close(result, tab.id);
+      // Its doc is gone, so there is nothing to reopen.
+      result = closeWhere(result, (x) => x.id === tab.id);
       continue;
     }
     const before = tab.history.slice(0, tab.index).filter((p) => has.has(p));

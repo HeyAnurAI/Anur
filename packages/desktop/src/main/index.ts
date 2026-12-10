@@ -257,6 +257,10 @@ import { Threads } from "./threads/threads.ts";
 const here = import.meta.dirname;
 const devUrl = process.env.ELECTRON_RENDERER_URL;
 const isCheck = Boolean(process.env.ANUR_SCREENSHOT);
+/** Check mode: what the page's next right-click menus answer, as if picked (ANUR_SCREENSHOT_POPUP="pin,rename"). */
+const checkPopups = isCheck
+  ? (process.env.ANUR_SCREENSHOT_POPUP?.split(",").filter(Boolean) ?? [])
+  : [];
 /** A check run that asks, as a person's open does, before a folder inside a space opens. */
 const checkAsks = isCheck && process.env.ANUR_CHECK_ASK === "1";
 /** Windows reopen at launch as they were; checks opt in with ANUR_CHECK_RESTORE. */
@@ -1667,6 +1671,12 @@ const handlers: { [C in Channel]: Handler<C> } = {
       const win = windows.get(webContentsId);
       if (!win) {
         resolve({ id: null });
+        return;
+      }
+      // Check mode: ANUR_SCREENSHOT_POPUP answers the next menus with these ids, in order.
+      const popped = isCheck ? checkPopups.shift() : undefined;
+      if (popped !== undefined) {
+        resolve({ id: popped });
         return;
       }
       let chosen: string | null = null;
@@ -4059,9 +4069,15 @@ function screenshotThenQuit(win: BrowserWindow, file: string) {
         const clicks = process.env.ANUR_SCREENSHOT_CLICK;
         if (clicks) {
           // Click buttons by the start of their visible text (or, for an icon, its label), in order, such as "Engineering,Archive,Old".
-          for (const label of clicks.split(",")) {
+          for (const entry of clicks.split(",")) {
+            // "right:Label" right-clicks it instead, for its menu (answered by ANUR_SCREENSHOT_POPUP).
+            const right = entry.startsWith("right:");
+            const label = right ? entry.slice(6) : entry;
+            const act = right
+              ? `dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, button: 2 }))`
+              : "click()";
             await win.webContents.executeJavaScript(
-              `[...document.querySelectorAll("button, input[type=checkbox]")].find((b) => (b.textContent.trim() || b.getAttribute("aria-label") || "").startsWith(${JSON.stringify(label)}))?.click()`,
+              `[...document.querySelectorAll("button, input[type=checkbox]")].find((b) => (b.textContent.trim() || b.getAttribute("aria-label") || "").startsWith(${JSON.stringify(label)}))?.${act}`,
             );
             await new Promise((r) => setTimeout(r, 150));
           }
@@ -4074,10 +4090,11 @@ function screenshotThenQuit(win: BrowserWindow, file: string) {
         const keys = process.env.ANUR_SCREENSHOT_KEYS;
         if (typed !== undefined || keys) {
           // The line drawn on the page, or the table cell, whose text starts with
-          // ANUR_SCREENSHOT_LINE; a cell gets focus with the caret at its end.
+          // ANUR_SCREENSHOT_LINE; a cell gets focus with the caret at its end. With no
+          // line, a field already focused (opened by a click) keeps it.
           const line = JSON.stringify(process.env.ANUR_SCREENSHOT_LINE ?? "");
           await win.webContents.executeJavaScript(
-            `new Promise((done) => { document.querySelector(".cm-content")?.focus(); setTimeout(() => { const el = [...document.querySelectorAll(".cm-line, [data-row]")].find((l) => l.textContent.startsWith(${line})); if (el && el.dataset.row) el.focus(); else if (el) { const r = document.createRange(); r.setStart(el, 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } setTimeout(done, 50); }, 100); })`,
+            `new Promise((done) => { if (!${line} && document.activeElement?.matches("input, textarea")) { done(); return; } document.querySelector(".cm-content")?.focus(); setTimeout(() => { const el = [...document.querySelectorAll(".cm-line, [data-row]")].find((l) => l.textContent.startsWith(${line})); if (el && el.dataset.row) el.focus(); else if (el) { const r = document.createRange(); r.setStart(el, 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } setTimeout(done, 50); }, 100); })`,
           );
           await new Promise((r) => setTimeout(r, 100));
           // One keystroke per character, as typing is, so typing-only features react.
