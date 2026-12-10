@@ -174,7 +174,7 @@ import { SnapshotStore } from "../vault/snapshot-store.ts";
 import { loadDeviceId } from "../device/device-id.ts";
 import { RecoveryStore } from "./folder/recovery.ts";
 import { saveDoc } from "./folder/save-doc.ts";
-import { readRecent } from "./folder/recent.ts";
+import { forgetFolder, readRecent } from "./folder/recent.ts";
 import {
   fitted,
   readOpenWindows,
@@ -2327,9 +2327,22 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const roots = await spacesIn(await readRecent(app.getPath("userData")).catch(() => []));
     return {
       spaces: await Promise.all(
-        roots.map(async (p) => ({ path: p, name: path.basename(p), github: await onGitHub(p) })),
+        roots.map(async (p) => ({
+          path: p,
+          name: path.basename(p),
+          github: await onGitHub(p),
+          open: await openInWindow(p),
+        })),
       ),
     };
+  },
+  "spaces:forget": async ({ path: at }) => {
+    // The space you're in can't go from under its window: close the window first.
+    if (await openInWindow(at)) return { error: "It's open in a window. Close it first." };
+    await forgetFolder(app.getPath("userData"), at);
+    await refreshAppMenu();
+    await refreshDockMenu();
+    return { error: null };
   },
   "spaces:open": async ({ path: at }, { webContentsId }) => {
     const win = windows.get(webContentsId);
@@ -3899,6 +3912,12 @@ async function openDocIn(win: BrowserWindow, rel: string, section: string | null
     if (now) send(win, "folder:changed", now);
   }
   send(win, "app:open-doc", { path: rel, section, ...(view ? { view } : {}) });
+}
+
+/** Whether a window has this space open: a folder is known to windows by its real path. */
+async function openInWindow(folder: string): Promise<boolean> {
+  const real = await realpath(folder).catch(() => folder);
+  return folders.windowFor(real) !== null;
 }
 
 /** A saved window spot still on a screen: one left on an unplugged display opens where new ones do. */

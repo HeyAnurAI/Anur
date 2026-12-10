@@ -24,6 +24,11 @@ Three different things share one folder name. Mixing them up is how a parent fol
 - **Anything else** becomes a space (`space.json` written). A space inside it stops being one, with no question asked: only its marker goes. Its `.anur/` stays as it is: its threads and decisions are read by the new space as part of it, its plugin settings sit unused while it's part of the bigger space, and opening it on its own again makes it a space again with everything it had.
 - **No space sits inside another.**
 
+## Removing a space (2026-12-10)
+
+- **Hovering a space shows an ×**, on "Open a space" and in the space switcher. It takes the space off Anur's list of spaces (`recent-folders.json`, which Open Recent and the Dock read too) at once, with no question (Harshit: nothing is deleted, so nothing to warn about). The folder, its `space.json` and `.anur/` stay: opening it again brings it back as it was.
+- **A space open in a window has no ×**, and `spaces:forget` refuses one: close its window first.
+
 The engineering workspace (`~/workspace`, many repos) is one space; its code repos are homes and parts on its system map, not spaces.
 
 ## What's in `.anur/`
