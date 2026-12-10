@@ -69,6 +69,7 @@ import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
 import { told, toldElsewhere } from "../layout/action-told.ts";
 import { VOICE_EFFORT } from "../../../shared/voice-ask.ts";
+import { loadVoiceStyle } from "./voice-pref.ts";
 import {
   type ThreadState,
   GroupedThreads,
@@ -913,6 +914,7 @@ export function Think({
       };
       setStarting(placeholder);
       setOpen(placeholder.id);
+      const voiceStyle = byVoice ? loadVoiceStyle() : "";
       const r = await anur.call("thread:start", {
         path: docPath,
         text: docText(),
@@ -928,6 +930,7 @@ export function Think({
         ...(earlier.length ? { earlier: [...earlier] } : {}),
         ...(byVoice ? { voice: true } : {}),
         ...(byVoice && seen ? { seen } : {}),
+        ...(voiceStyle ? { style: voiceStyle } : {}),
         ...(privateNext || alwaysPrivate ? { private: true } : {}),
         ...(alwaysPrivate ? { privateLocked: true } : {}),
       });

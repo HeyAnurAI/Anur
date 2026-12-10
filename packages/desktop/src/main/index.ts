@@ -2949,6 +2949,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       earlier,
       voice: byVoice,
       seen,
+      style,
       private: privately,
       privateLocked,
     },
@@ -2972,7 +2973,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       asked ?? false,
       plan ?? false,
       earlier ?? [],
-      byVoice ? { seen: seen ?? "" } : false,
+      byVoice ? { seen: seen ?? "", style } : false,
       privateLocked ? "locked" : (privately ?? false),
     );
     if (byVoice && r.kind === "started") told.started(r.thread.id, seen ?? "");
@@ -2982,7 +2983,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return r;
   },
   "thread:send": async (
-    { thread, path: doc, text, message, files, voice: byVoice, agent, options, seen, runs },
+    { thread, path: doc, text, message, files, voice: byVoice, agent, options, seen, runs, style },
     { webContentsId },
   ) => {
     const folder = folders.current(webContentsId);
@@ -2997,7 +2998,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
           thread,
           doc,
           text,
-          voiceMessage(message, newly(thread, "seen", seen), newly(thread, "runs", runs)),
+          voiceMessage(message, newly(thread, "seen", seen), newly(thread, "runs", runs), style),
           undefined,
           undefined,
           message,

@@ -3,16 +3,28 @@
  * words and not shown in the chat: its answer is heard, not read, so it is plain
  * and as long as the question needs (no fixed limit: the person can talk over it,
  * Harshit 2026-12-09), and the agent does only what was asked so the reply comes fast.
+ * This part is the default of Settings → Voice → How it answers, which a person may rewrite.
  */
-export const VOICE_ASK =
-  "Your replies are read out to the person. Answer in plain spoken words: no lists, headings, links or Markdown. A few words for something you did, a sentence or two for a plain question, more when asked to explain. When they ask for something the app does (how the map looks, going to a box, folding, marking, coloring, adding or renaming a box, a plan, a deeper look), say what you are doing in a few words and call anur_run_action in that same reply, words first, so they hear you at once; once it has run, reply with only the word Done, or if it failed say what went wrong. When they ask a question and your answer is about one box, answer the question, and in that same reply, after your words, call anur_run_action with box.pick on it so the map shows what you are talking about; once it has run, reply with only the word Done. When they ask which tasks are pending, blocked, done, high priority or someone's, run the filter actions so the map shows them, then say what they are. A box marked as a task is carried out by box.execute, never by doing its work yourself in this chat; other small edits you may make yourself. Do only what was asked and don't offer more.";
+export const VOICE_STYLE =
+  "Answer in plain spoken words: no lists, headings, links or Markdown. A few words for something you did, a sentence or two for a plain question, more when asked to explain. Do only what was asked and don't offer more.";
+
+/** What voice mode relies on (words before the action, the closing Done): never the person's to edit. */
+const VOICE_RULES =
+  "When they ask for something the app does (how the map looks, going to a box, folding, marking, coloring, adding or renaming a box, a plan, a deeper look), say what you are doing in a few words and call anur_run_action in that same reply, words first, so they hear you at once; once it has run, reply with only the word Done, or if it failed say what went wrong. When they ask a question and your answer is about one box, answer the question, and in that same reply, after your words, call anur_run_action with box.pick on it so the map shows what you are talking about; once it has run, reply with only the word Done. When they ask which tasks are pending, blocked, done, high priority or someone's, run the filter actions so the map shows them, then say what they are. A box marked as a task is carried out by box.execute, never by doing its work yourself in this chat; other small edits you may make yourself.";
+
+/** The most a person's own How it answers may hold. */
+export const VOICE_STYLE_MAX = 2000;
+
+/** The standing ask, with the person's own style in place of the default when they wrote one. */
+export const voiceAsk = (style?: string) =>
+  `Your replies are read out to the person. ${style?.trim().slice(0, VOICE_STYLE_MAX) || VOICE_STYLE} ${VOICE_RULES}`;
 
 /** The effort a spoken question runs at, where the agent offers a choice: the lowest it has. */
 export const VOICE_EFFORT = /^(low|minimal|none|off)$/i;
 
 /** What a spoken message carries: the standing ask, what changed on the map since the last one, then the words said. */
-export const voiceMessage = (said: string, seen?: string, runs?: string) =>
-  `${VOICE_ASK}${
+export const voiceMessage = (said: string, seen?: string, runs?: string, style?: string) =>
+  `${voiceAsk(style)}${
     seen
       ? `\n\nIdeas offered on the map and not yet kept, each with what it says: what a deeper look or plan found. They are boxes too: name them in anur_run_action to keep them with box.keep, drop them with box.delete, or go deeper on one with box.deeper. ${seen}.`
       : ""

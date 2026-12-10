@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { VOICES, type VoiceChoice } from "../../../shared/voices.ts";
 import { anur } from "../bridge.ts";
 import { Switch } from "./Switch.tsx";
-import { loadVoice, saveVoice } from "./voice-pref.ts";
+import { loadVoice, loadVoiceStyle, saveVoice, saveVoiceStyle } from "./voice-pref.ts";
+import { VOICE_STYLE, VOICE_STYLE_MAX } from "../../../shared/voice-ask.ts";
 import {
   type Choice,
   type VoicePicks,
@@ -230,6 +231,7 @@ export function VoicePicker() {
         </div>
       ) : null}
       {all && now.on ? <AnswersWith /> : null}
+      {all && now.on ? <AnswersStyle /> : null}
     </>
   );
 }
@@ -331,5 +333,45 @@ function AnswersWith() {
           )
         : null}
     </>
+  );
+}
+
+/** How spoken answers sound: the default until the person writes their own; what voice relies on stays fixed. */
+function AnswersStyle() {
+  const [text, setText] = useState(() => loadVoiceStyle() || VOICE_STYLE);
+  const mine = text.trim() !== VOICE_STYLE;
+  return (
+    <div className="settings-row settings-row-stacked">
+      <div className="settings-row-head">
+        <div className="settings-row-title">How it answers</div>
+        {mine ? (
+          <button
+            type="button"
+            className="settings-link"
+            onClick={() => {
+              setText(VOICE_STYLE);
+              saveVoiceStyle("");
+            }}
+          >
+            Reset
+          </button>
+        ) : null}
+      </div>
+      <textarea
+        className="settings-textarea"
+        aria-label="How it answers"
+        rows={4}
+        maxLength={VOICE_STYLE_MAX}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          saveVoiceStyle(e.target.value);
+        }}
+        // An emptied box is the default again, shown as soon as it's left.
+        onBlur={() => {
+          if (!text.trim()) setText(VOICE_STYLE);
+        }}
+      />
+    </div>
   );
 }
