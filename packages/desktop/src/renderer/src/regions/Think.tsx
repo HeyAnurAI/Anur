@@ -675,6 +675,8 @@ export function Think({
   const [away, setAway] = useState(false);
   /** The arrow's smooth scroll under way: its own steps aren't the person scrolling away. */
   const toEnd = useRef(false);
+  /** Where the chat was last scrolled to: a move up from it is the person leaving the end. */
+  const lastTop = useRef(0);
   /** The thread whose place has been set since it was drawn. */
   const placedFor = useRef<string | null>(null);
   const scrollerOf = () => chatRef.current?.closest<HTMLElement>(".right-main") ?? null;
@@ -683,9 +685,14 @@ export function Think({
     const scroller = scrollerOf();
     if (!scroller || !open || !shown) return;
     const onScroll = () => {
-      const atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
-      if (atEnd) toEnd.current = false;
-      following.current = atEnd || toEnd.current;
+      const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      const atEnd = gap < 80;
+      // Any scroll up stops following, even within reach of the end: else the next words
+      // pulled the chat back down. Only Anur scrolls down by itself, never up.
+      const wentUp = scroller.scrollTop < lastTop.current - 1 && gap > 2;
+      lastTop.current = scroller.scrollTop;
+      if (wentUp || atEnd) toEnd.current = false;
+      following.current = !wentUp && (atEnd || toEnd.current);
       setAway(!following.current);
       if (placedFor.current === open) chatScroll.set(open, { top: scroller.scrollTop, atEnd });
     };
@@ -711,12 +718,14 @@ export function Think({
     if (was) {
       const back = () => {
         scroller.scrollTop = was.atEnd ? scroller.scrollHeight : was.top;
+        lastTop.current = scroller.scrollTop;
       };
       back();
       // Again once text and cards have settled their heights.
       requestAnimationFrame(back);
       following.current = was.atEnd;
     } else following.current = true;
+    lastTop.current = scroller.scrollTop;
     setAway(!following.current);
     placedFor.current = open;
   }, [open, shown]);
