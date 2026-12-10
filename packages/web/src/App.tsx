@@ -9,6 +9,7 @@ import type { History } from "./history-store.ts";
 import { whenLabel, type MapEntry } from "./map-history.ts";
 import { ConnectScreen, useConnect } from "./Connect.tsx";
 import { readyAgent, type Link } from "./connection.ts";
+import { useConnectRelease } from "./connect-release.ts";
 import type { Session, Shown } from "./session.ts";
 import * as edits from "./shared.ts";
 import { mapMatches, stepHit } from "../../desktop/src/renderer/src/layout/map-find.ts";
@@ -512,7 +513,8 @@ export function App({ session, history }: { session: Session; history: History }
   const [reporting, setReporting] = useState(false);
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const reportText = useCallback(() => session.get().text ?? "", [session]);
-  const { text, tree, link } = shown;
+  const { text, tree, link: told } = shown;
+  const link = useConnectRelease(told);
 
   useEffect(() => {
     if (!notice) return;
