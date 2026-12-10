@@ -1,6 +1,14 @@
 import { redoStep, undoStep } from "../../desktop/src/renderer/src/editor/map-history.ts";
 import appIcon from "../../../brand/app-icon-1024.png";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ComponentProps,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { FILE } from "./agent-changes.ts";
 import { openLink } from "./bridge.ts";
 import { AgentsList } from "./Agents.tsx";
@@ -86,6 +94,10 @@ function download(text: string, title: string) {
   }, 10_000);
 }
 
+type MapProps = ComponentProps<typeof MapView>;
+/** The web map has one doc: no others to link to. One array, so the map sees no change. */
+const NO_DOCS: MapProps["docs"] = [];
+
 function TheMap({
   session,
   shown,
@@ -158,11 +170,89 @@ function TheMap({
       current: hits[found.at]?.index ?? null,
     };
   }, [finding?.query, tree, found.at, docText]);
-  if (!tree) return null;
-  const step = (run: typeof undoStep) => () => {
+  // Stable handlers: new ones on each render (each streamed reply chunk) made the map lay
+  // itself out again, a cascade React stopped as an infinite loop (#185, 2026-12-10).
+  const onSelect = useCallback<NonNullable<MapProps["onSelect"]>>(
+    (i) => {
+      session.select(i);
+    },
+    [session],
+  );
+  const onAddSection = useCallback<NonNullable<MapProps["onAddSection"]>>(
+    (parent, name, by) => {
+      const f = fresh();
+      return f && edits.addBox(f, parent, name, by);
+    },
+    [fresh],
+  );
+  const onDelete = useCallback<NonNullable<MapProps["onDelete"]>>(
+    (i) => {
+      const f = fresh();
+      return f ? edits.deleteBox(f, i) : "failed";
+    },
+    [fresh],
+  );
+  const onRename = useCallback<NonNullable<MapProps["onRename"]>>(
+    (i, name) => {
+      const f = fresh();
+      if (f) edits.renameBox(f, i, name);
+    },
+    [fresh],
+  );
+  const onMoveSection = useCallback<NonNullable<MapProps["onMoveSection"]>>(
+    (i, place) => {
+      const f = fresh();
+      if (f) edits.moveBox(f, i, place);
+    },
+    [fresh],
+  );
+  const onMoveUnder = useCallback<NonNullable<MapProps["onMoveUnder"]>>(
+    (i, parent, place) => {
+      const f = fresh();
+      return f ? edits.moveBoxUnder(f, i, parent, place) : edits.GONE;
+    },
+    [fresh],
+  );
+  const onCopyBranch = useCallback<NonNullable<MapProps["onCopyBranch"]>>(
+    (i) => {
+      const f = fresh();
+      return f ? edits.copyBox(f, i) : "";
+    },
+    [fresh],
+  );
+  const onPasteBranch = useCallback<NonNullable<MapProps["onPasteBranch"]>>(
+    (parent, md) => {
+      const f = fresh();
+      return f ? edits.pasteBox(f, parent, md) : edits.GONE;
+    },
+    [fresh],
+  );
+  const onOpenLink = useCallback<NonNullable<MapProps["onOpenLink"]>>(
+    (link) => {
+      if (link.kind !== "href" || !openLink(link.href))
+        notify("Only web links open in the web map.");
+    },
+    [notify],
+  );
+  const onUndo = useCallback<NonNullable<MapProps["onUndo"]>>(() => {
     const v = session.view();
-    if (v) run(v);
-  };
+    if (v) undoStep(v);
+  }, [session]);
+  const onRedo = useCallback<NonNullable<MapProps["onRedo"]>>(() => {
+    const v = session.view();
+    if (v) redoStep(v);
+  }, [session]);
+  const onMenu = useCallback<NonNullable<MapProps["onMenu"]>>(() => {
+    // The canvas's right-click: the ⋯ menu's tools.
+    void window.anur
+      .call("menu:popup", {
+        items: mapTools(),
+      })
+      .then(({ id }) => {
+        if (mapTools().some((t) => t.id === id)) mapTool(id as MapToolId);
+      });
+  }, []);
+  if (!tree) return null;
   return (
     <>
       {finding ? (
@@ -191,61 +281,26 @@ function TheMap({
         tree={tree}
         docText={docText}
         selected={shown.selected}
-        onSelect={(i) => {
-          session.select(i);
-        }}
-        onAddSection={(parent, name, by) => {
-          const f = fresh();
-          return f && edits.addBox(f, parent, name, by);
-        }}
-        onDelete={(i) => {
-          const f = fresh();
-          return f ? edits.deleteBox(f, i) : "failed";
-        }}
-        onRename={(i, name) => {
-          const f = fresh();
-          if (f) edits.renameBox(f, i, name);
-        }}
-        onMoveSection={(i, place) => {
-          const f = fresh();
-          if (f) edits.moveBox(f, i, place);
-        }}
-        onMoveUnder={(i, parent, place) => {
-          const f = fresh();
-          return f ? edits.moveBoxUnder(f, i, parent, place) : edits.GONE;
-        }}
-        onCopyBranch={(i) => {
-          const f = fresh();
-          return f ? edits.copyBox(f, i) : "";
-        }}
-        onPasteBranch={(parent, md) => {
-          const f = fresh();
-          return f ? edits.pasteBox(f, parent, md) : edits.GONE;
-        }}
+        onSelect={onSelect}
+        onAddSection={onAddSection}
+        onDelete={onDelete}
+        onRename={onRename}
+        onMoveSection={onMoveSection}
+        onMoveUnder={onMoveUnder}
+        onCopyBranch={onCopyBranch}
+        onPasteBranch={onPasteBranch}
         page={page}
-        onOpenLink={(link) => {
-          if (link.kind !== "href" || !openLink(link.href))
-            notify("Only web links open in the web map.");
-        }}
+        onOpenLink={onOpenLink}
         notify={notify}
-        onUndo={step(undoStep)}
-        onRedo={step(redoStep)}
+        onUndo={onUndo}
+        onRedo={onRedo}
         writable
-        docs={[]}
+        docs={NO_DOCS}
         find={mapFind}
         show={showAt}
         copyLinks={false}
         drawings={false}
-        onMenu={() => {
-          // The canvas's right-click: the ⋯ menu's tools.
-          void window.anur
-            .call("menu:popup", {
-              items: mapTools(),
-            })
-            .then(({ id }) => {
-              if (mapTools().some((t) => t.id === id)) mapTool(id as MapToolId);
-            });
-        }}
+        onMenu={onMenu}
       />
     </>
   );

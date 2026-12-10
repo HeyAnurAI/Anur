@@ -12,6 +12,7 @@ import type { MenuEntry } from "../../desktop/src/shared/ipc-contract.ts";
 import type { Reports } from "@anur/services";
 import { recentLog } from "./recent-log.ts";
 import { setShareUsage, shareUsage } from "./usage.ts";
+import { latestEvery } from "./latest-every.ts";
 import { listenForChatSteps } from "../../desktop/src/renderer/src/editor/chat-undo.ts";
 import type { Session } from "./session.ts";
 import type { Analytics, UsageEventName } from "@anur/services";
@@ -62,6 +63,9 @@ function voiceNow(got: unknown) {
     progress: typeof g.progress === "number" ? g.progress : null,
   };
 }
+
+/** How often a changed thread goes to the page as a whole view, at most. */
+const VIEWS_MS = 100;
 
 export function installBridge(
   session: Session,
@@ -457,6 +461,24 @@ export function installBridge(
     voiceWas = hasVoice();
     window.dispatchEvent(new CustomEvent("anur:voice-changed"));
   });
+  // Each changed thread as a whole view, at most every VIEWS_MS and always the latest: a reply
+  // streamed in a burst changed its thread per chunk, and a view per chunk had the map reload its
+  // chats dozens of times in a few hundred ms, which React stopped as an infinite loop (#185).
+  // The words themselves go at once, as text events (onStream).
+  const sendViews = latestEvery(VIEWS_MS, () => {
+    const views = session.views();
+    for (const v of views) {
+      const now = JSON.stringify(v);
+      if (sent.get(v.id) === now) continue;
+      sent.set(v.id, now);
+      emit("thread:event", { kind: "thread", path: FILE, thread: v });
+    }
+    for (const id of sent.keys())
+      if (!views.some((v) => v.id === id)) {
+        sent.delete(id);
+        window.dispatchEvent(new CustomEvent("anur:thread-deleted", { detail: { thread: id } }));
+      }
+  });
   session.subscribe(() => {
     // The agents and which are on, as Connect says: the chat's agent menu follows (34.5).
     const rows = JSON.stringify(agentRows(session.get().link));
@@ -478,18 +500,7 @@ export function installBridge(
       choicesWere.set(agent, now);
       if (isAgentId(agent)) emit("agent:options", { agent, options });
     }
-    const views = session.views();
-    for (const v of views) {
-      const now = JSON.stringify(v);
-      if (sent.get(v.id) === now) continue;
-      sent.set(v.id, now);
-      emit("thread:event", { kind: "thread", path: FILE, thread: v });
-    }
-    for (const id of sent.keys())
-      if (!views.some((v) => v.id === id)) {
-        sent.delete(id);
-        window.dispatchEvent(new CustomEvent("anur:thread-deleted", { detail: { thread: id } }));
-      }
+    sendViews();
     const { prompts } = session.get();
     if (prompts === promptsWere) return;
     for (const p of prompts)
