@@ -1384,18 +1384,28 @@
   gap: 6px;
   margin-bottom: 6px;
 }
-.think-head .think-back {
+/* Back with where it goes named beside it: the page's arrow, then the name. */
+.think-head .think-back-named {
   display: flex;
   flex: 0 1 auto;
   align-items: center;
   min-width: 0;
+  height: 28px;
   margin-left: -6px;
-  padding: 0 6px 2px;
+  padding: 0 6px;
   border-radius: 6px;
   color: var(--slate);
-  font-size: 18px;
-  line-height: 1.4;
   white-space: nowrap;
+}
+
+.think-head .think-back-named:hover {
+  background: var(--hover);
+}
+
+/* The page's own back button, as in the path bar. */
+.think-head .think-back {
+  flex: none;
+  margin-left: -6px;
 }
 /* Where back goes, named beside the arrow where the header has nothing else (PanelView). */
 .think-head .think-back-to {

@@ -2447,6 +2447,7 @@ export function App() {
               ) : null}
               <Think
                 key={wholeFolder ? "folder" : "doc"}
+                alwaysPrivate={!!selected && isWebLink(selected)}
                 space={folder?.path ?? ""}
                 docPath={wholeFolder ? FOLDER_DOC : doc && sections ? doc.path : null}
                 docText={wholeFolder ? () => folderText : docText}

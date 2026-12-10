@@ -2643,6 +2643,9 @@ const handlers: { [C in Channel]: Handler<C> } = {
   },
   "web:sites": async () => ({ sites: await webTabs.sites() }),
   "web:sign-out": async ({ site }) => ({ sites: await webTabs.signOut(site) }),
+  "web:chrome-profiles": async () => ({ profiles: await webTabs.chromeProfiles() }),
+  "web:chrome-sites": async ({ profile }) => ({ sites: await webTabs.chromeSites(profile) }),
+  "web:bring-in": ({ profile, sites }) => webTabs.bringIn(profile, sites),
   "web:browser": async () => {
     try {
       const info = await app.getApplicationInfoForProtocol("https://");
@@ -2976,6 +2979,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       voice: byVoice,
       seen,
       private: privately,
+      privateLocked,
     },
     { webContentsId },
   ) => {
@@ -2998,7 +3002,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       plan ?? false,
       earlier ?? [],
       byVoice ? { seen: seen ?? "" } : false,
-      privately ?? false,
+      privateLocked ? "locked" : (privately ?? false),
     );
     if (byVoice && r.kind === "started") voiceSeen.set(r.thread.id, seen ?? "");
     // A proposed action run from the map: its box points at the Build now.

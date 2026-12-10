@@ -465,6 +465,8 @@ export const ThreadView = z.object({
   by: z.string().nullable().optional(),
   /** Kept on this Mac only, out of the folder: no one else sees it. */
   private: z.boolean().optional(),
+  /** Started locked (a website's chat, or anything else that may hold the person's own data): private for good. */
+  privateLocked: z.boolean().optional(),
   /** Whose it is, when it's someone else's: only they delete, rename or make it private. */
   owner: z.string().nullable().optional(),
   /** When it started (ISO). */
@@ -1389,6 +1391,27 @@ export const ipcContract = {
     request: z.object({ site: z.string().max(253).optional() }).strict(),
     response: z.object({ sites: z.array(WebSite) }),
   },
+  /** Chrome's profiles on this Mac, by the names Chrome shows. */
+  "web:chrome-profiles": {
+    request: z.object({}).strict(),
+    response: z.object({ profiles: z.array(z.object({ dir: z.string(), name: z.string() })) }),
+  },
+  /** A Chrome profile's sites, most used first; names only, so macOS asks nothing. */
+  "web:chrome-sites": {
+    request: z.object({ profile: z.string().max(200) }).strict(),
+    response: z.object({ sites: z.array(z.string()) }),
+  },
+  /** Bring the picked sites' sign-ins in from Chrome; macOS asks for the password first. */
+  "web:bring-in": {
+    request: z
+      .object({ profile: z.string().max(200), sites: z.array(z.string().max(253)).max(1000) })
+      .strict(),
+    response: z.union([
+      z.object({ kind: z.literal("done"), sites: z.number() }),
+      z.object({ kind: z.literal("denied") }),
+      z.object({ kind: z.literal("failed"), reason: z.string() }),
+    ]),
+  },
   /** The Mac's browser, for the button that opens a tab's page there: its name and icon. */
   "web:browser": {
     request: z.object({}).strict(),
@@ -1916,6 +1939,8 @@ export const ipcContract = {
         voice: z.boolean().optional(),
         /** Kept on this Mac only, out of the folder (owned chats). */
         private: z.boolean().optional(),
+        /** Private for good, never made public: a website's chat, or any caller that asks. */
+        privateLocked: z.boolean().optional(),
         /** With `voice`: the ideas offered on the map now and not kept, for the agent to name. */
         seen: z.string().max(3000).optional(),
         /** A proposed action this Build runs (Mock 10): the thread that proposed it, and its ID. */

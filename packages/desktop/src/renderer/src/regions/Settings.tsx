@@ -22,13 +22,14 @@ import { VoicePicker } from "./VoicePicker.tsx";
  */
 
 export type SettingsSection =
-  "general" | "appearance" | "voice" | "agent" | "storage" | "core" | "community";
+  "general" | "appearance" | "voice" | "agent" | "storage" | "browser" | "core" | "community";
 
 const SECTIONS: { id: SettingsSection; label: string; group?: string; beta?: boolean }[] = [
   { id: "general", label: "General" },
   { id: "appearance", label: "Appearance" },
   { id: "voice", label: "Voice", beta: true },
   { id: "storage", label: "Storage" },
+  { id: "browser", label: "Browser" },
   { id: "agent", label: "Agents", group: "Plugins" },
   { id: "core", label: "Core plugins" },
   { id: "community", label: "Plugins" },
@@ -174,56 +175,265 @@ function Row({
   );
 }
 
-/** The sites signed in to in Anur's tabs, each with Sign out; their sign-ins live only on this Mac. */
-function SignedInSites() {
+/** Settings → Browser: the sites signed in to in Anur's tabs, and bringing sign-ins in from Chrome. */
+function BrowserRows() {
   const [sites, setSites] = useState<{ site: string; at: number }[]>([]);
-  useEffect(() => {
+  const [sheet, setSheet] = useState<"manage" | "bring" | null>(null);
+  const read = () => {
     void anur.call("web:sites", {}).then((r) => {
       setSites(r.sites);
     });
+  };
+  useEffect(read, []);
+  const count = `${String(sites.length)} ${sites.length === 1 ? "site" : "sites"}`;
+  return (
+    <>
+      <Row title="Signed-in sites" detail={`${count}. Your sign-ins stay on this Mac.`}>
+        <button
+          type="button"
+          className="settings-button"
+          disabled={!sites.length}
+          onClick={() => {
+            setSheet("manage");
+          }}
+        >
+          Manage…
+        </button>
+      </Row>
+      <Row title="Bring in sign-ins" detail="Sign in to sites you pick, from Chrome.">
+        <button
+          type="button"
+          className="settings-button"
+          onClick={() => {
+            setSheet("bring");
+          }}
+        >
+          Bring in…
+        </button>
+      </Row>
+      {sheet === "manage" ? (
+        <ManageSites
+          sites={sites}
+          onSites={setSites}
+          onClose={() => {
+            setSheet(null);
+          }}
+        />
+      ) : sheet === "bring" ? (
+        <BringIn
+          onClose={() => {
+            setSheet(null);
+            read();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** A list of sites to tick, with a search above it and Select all. */
+function SiteChecklist({
+  sites,
+  picked,
+  onPicked,
+  note,
+}: {
+  sites: readonly string[];
+  picked: ReadonlySet<string>;
+  onPicked: (next: Set<string>) => void;
+  note?: (site: string) => string;
+}) {
+  const [q, setQ] = useState("");
+  const shown = sites.filter((s) => s.includes(q.trim().toLowerCase()));
+  const all = shown.length > 0 && shown.every((s) => picked.has(s));
+  return (
+    <>
+      <input
+        className="settings-input site-search"
+        aria-label="Search sites"
+        placeholder={`Search ${String(sites.length)} sites`}
+        value={q}
+        onChange={(e) => {
+          setQ(e.currentTarget.value);
+        }}
+      />
+      <label className="site-pick site-pick-all">
+        <input
+          type="checkbox"
+          checked={all}
+          onChange={() => {
+            const next = new Set(picked);
+            for (const s of shown) {
+              if (all) next.delete(s);
+              else next.add(s);
+            }
+            onPicked(next);
+          }}
+        />
+        Select all
+      </label>
+      <div className="site-picks">
+        {shown.map((s) => (
+          <label key={s} className="site-pick">
+            <input
+              type="checkbox"
+              checked={picked.has(s)}
+              onChange={() => {
+                const next = new Set(picked);
+                if (next.has(s)) next.delete(s);
+                else next.add(s);
+                onPicked(next);
+              }}
+            />
+            <span className="site-pick-name">{s}</span>
+            {note ? <span className="site-pick-note">{note(s)}</span> : null}
+          </label>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** When a site was last opened, in whole units. */
+function whenOpened(at: number, now = Date.now()) {
+  const days = Math.floor((now - at) / 86_400_000);
+  if (days < 1) return "Today";
+  if (days < 2) return "Yesterday";
+  if (days < 7) return `${String(days)} days ago`;
+  if (days < 14) return "Last week";
+  return `${String(Math.floor(days / 7))} weeks ago`;
+}
+
+function ManageSites({
+  sites,
+  onSites,
+  onClose,
+}: {
+  sites: { site: string; at: number }[];
+  onSites: (s: { site: string; at: number }[]) => void;
+  onClose: () => void;
+}) {
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const at = new Map(sites.map((s) => [s.site, s.at]));
+  const signOut = async () => {
+    let left = sites;
+    for (const site of picked) left = (await anur.call("web:sign-out", { site })).sites;
+    setPicked(new Set());
+    onSites(left);
+    if (!left.length) onClose();
+  };
+  return (
+    <div className="site-sheet" role="dialog" aria-label="Signed-in sites">
+      <div className="site-sheet-body">
+        <h3>Signed-in sites</h3>
+        <SiteChecklist
+          sites={sites.map((s) => s.site)}
+          picked={picked}
+          onPicked={setPicked}
+          note={(s) => whenOpened(at.get(s) ?? 0)}
+        />
+      </div>
+      <div className="site-sheet-foot">
+        <span />
+        <button type="button" className="settings-link" onClick={onClose}>
+          Done
+        </button>
+        <button
+          type="button"
+          className="settings-button"
+          disabled={!picked.size}
+          onClick={() => {
+            void signOut();
+          }}
+        >
+          Sign out of {String(picked.size)}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function BringIn({ onClose }: { onClose: () => void }) {
+  const [profiles, setProfiles] = useState<{ dir: string; name: string }[] | null>(null);
+  const [profile, setProfile] = useState("");
+  const [sites, setSites] = useState<string[] | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [state, setState] = useState<string>("idle");
+  useEffect(() => {
+    void anur.call("web:chrome-profiles", {}).then((r) => {
+      setProfiles(r.profiles);
+      setProfile(r.profiles[0]?.dir ?? "");
+    });
   }, []);
-  const signOut = (site?: string) => {
-    void anur.call("web:sign-out", site ? { site } : {}).then((r) => {
+  useEffect(() => {
+    if (!profile) return;
+    setSites(null);
+    setPicked(new Set());
+    void anur.call("web:chrome-sites", { profile }).then((r) => {
       setSites(r.sites);
+    });
+  }, [profile]);
+  const bring = () => {
+    setState("asking");
+    void anur.call("web:bring-in", { profile, sites: [...picked] }).then((r) => {
+      if (r.kind === "done") onClose();
+      else setState(r.kind === "denied" ? "denied" : r.reason);
     });
   };
   return (
-    <>
-      <Row
-        title="Signed-in sites"
-        detail="Sites you signed in to in Anur. Your sign-ins stay on this Mac."
-      >
-        {sites.length ? (
-          <button
-            type="button"
-            className="settings-button"
-            onClick={() => {
-              signOut();
-            }}
-          >
-            Sign out of all
-          </button>
-        ) : null}
-      </Row>
-      {sites.length ? (
-        <ul className="settings-sites" aria-label="Signed-in sites">
-          {sites.map((s) => (
-            <li key={s.site}>
-              <span>{s.site}</span>
-              <button
-                type="button"
-                className="settings-link"
-                onClick={() => {
-                  signOut(s.site);
-                }}
-              >
-                Sign out
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </>
+    <div className="site-sheet" role="dialog" aria-label="Bring in sign-ins">
+      <div className="site-sheet-body">
+        <h3>Bring in sign-ins</h3>
+        {profiles && !profiles.length ? (
+          <p className="settings-row-detail">Chrome isn't on this Mac.</p>
+        ) : (
+          <>
+            <select
+              className="settings-input site-profile"
+              aria-label="Chrome profile"
+              value={profile}
+              onChange={(e) => {
+                setProfile(e.currentTarget.value);
+              }}
+            >
+              {(profiles ?? []).map((p) => (
+                <option key={p.dir} value={p.dir}>
+                  Chrome · {p.name}
+                </option>
+              ))}
+            </select>
+            {sites ? (
+              <SiteChecklist
+                sites={sites}
+                picked={picked}
+                onPicked={setPicked}
+                note={(s) => (s === "google.com" ? "May not stay signed in" : "")}
+              />
+            ) : null}
+          </>
+        )}
+      </div>
+      <div className="site-sheet-foot">
+        <span className="settings-row-detail">
+          {state === "denied"
+            ? "macOS didn't allow it, so nothing was brought in."
+            : state !== "idle" && state !== "asking"
+              ? state
+              : "macOS will ask for your password so Anur can read Chrome's sign-ins."}
+        </span>
+        <button type="button" className="settings-link" onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="settings-button primary"
+          disabled={!picked.size || state === "asking"}
+          onClick={bring}
+        >
+          {state === "denied" ? "Try again" : `Bring in ${String(picked.size)}`}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -1028,26 +1238,6 @@ export function Settings({
                 ))}
               </div>
             </Row>
-            <Row title="Open links in" detail="Links in docs, maps and chats.">
-              <div className="segmented" role="radiogroup" aria-label="Open links in">
-                {(["browser", "anur"] as const).map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    role="radio"
-                    aria-checked={(main?.openLinksIn ?? "browser") === v}
-                    className="segmented-option"
-                    disabled={!main}
-                    onClick={() => {
-                      change({ openLinksIn: v });
-                    }}
-                  >
-                    {v === "browser" ? "Your browser" : "Anur"}
-                  </button>
-                ))}
-              </div>
-            </Row>
-            {main?.openLinksIn === "anur" ? <SignedInSites /> : null}
             <Row
               title="Your name"
               detail="Shown on chats you start, to others who open a shared folder. Empty uses git's name, else your Mac account's."
@@ -1113,6 +1303,32 @@ export function Settings({
                 }}
               />
             </Row>
+          </>
+        );
+      case "browser":
+        return (
+          <>
+            <h2>Browser</h2>
+            <Row title="Open links in" detail="Links in docs, maps and chats.">
+              <div className="segmented" role="radiogroup" aria-label="Open links in">
+                {(["browser", "anur"] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={(main?.openLinksIn ?? "browser") === v}
+                    className="segmented-option"
+                    disabled={!main}
+                    onClick={() => {
+                      change({ openLinksIn: v });
+                    }}
+                  >
+                    {v === "browser" ? "Your browser" : "Anur"}
+                  </button>
+                ))}
+              </div>
+            </Row>
+            <BrowserRows />
           </>
         );
       case "storage":

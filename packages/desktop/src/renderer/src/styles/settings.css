@@ -961,21 +961,83 @@ button.settings-attachment-path {
   vertical-align: middle;
 }
 
-/* Settings → General: the sites signed in to in Anur's tabs, under their row. */
-.settings-sites {
-  margin: 0;
-  padding: 4px 0 8px;
-  list-style: none;
-  border-bottom: 1px solid var(--rule);
+/* Settings → Browser: Manage… and Bring in…, a sheet over the settings. */
+.site-sheet {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(520px, calc(100% - 48px));
+  height: min(560px, calc(100% - 48px));
+  margin: auto;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow:
+    0 0 0 100vmax rgb(0 0 0 / 18%),
+    0 12px 40px rgb(0 0 0 / 22%);
+  overflow: hidden;
 }
 
-.settings-sites li {
+.site-sheet-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 18px 22px 0;
+}
+
+.site-sheet-body h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.site-search,
+.site-profile {
+  width: 100%;
+}
+
+.site-picks {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.site-pick {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 6px 0;
+  gap: 10px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--rule);
   color: var(--ink);
   font-size: 13px;
+}
+
+.site-pick-all {
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+.site-pick-name {
+  flex: 1;
+}
+
+.site-pick-note {
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+.site-sheet-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 22px;
+  border-top: 1px solid var(--rule);
+}
+
+.site-sheet-foot > :first-child {
+  flex: 1;
+  margin: 0;
 }
 
 .settings-link {
@@ -987,5 +1049,4 @@ button.settings-attachment-path {
 
 .settings-link:hover {
   color: var(--ink);
-  text-decoration: underline;
 }

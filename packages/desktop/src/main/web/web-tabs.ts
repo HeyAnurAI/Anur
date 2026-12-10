@@ -1,4 +1,12 @@
 import { session, type BrowserWindow, type WebContents } from "electron";
+import {
+  CHROME_ROOT,
+  chromeCookies,
+  chromePassword,
+  chromeProfiles,
+  chromeSites,
+  keyFrom,
+} from "./chrome.ts";
 import { cookieUnder, signedIn, type VisitStore } from "./sites.ts";
 
 /** Websites in Anur's tabs share one session of their own, kept on this Mac; Anur's page never sees it. */
@@ -74,6 +82,46 @@ export class WebTabs {
       await this.visits.all(),
       cookies.map((c) => c.domain ?? ""),
     );
+  }
+
+  async chromeProfiles() {
+    return chromeProfiles(CHROME_ROOT);
+  }
+
+  /** A Chrome profile's sites, by name only: nothing is decrypted, so macOS asks nothing. */
+  async chromeSites(profile: string) {
+    if (!(await chromeProfiles(CHROME_ROOT)).some((p) => p.dir === profile)) return [];
+    return chromeSites(CHROME_ROOT, profile);
+  }
+
+  /**
+   * Bring the sign-ins of `sites` in from a Chrome profile. macOS asks for the
+   * person's password here, once; a no brings nothing in.
+   */
+  async bringIn(
+    profile: string,
+    sites: readonly string[],
+  ): Promise<
+    { kind: "done"; sites: number } | { kind: "denied" } | { kind: "failed"; reason: string }
+  > {
+    if (!(await chromeProfiles(CHROME_ROOT)).some((p) => p.dir === profile))
+      return { kind: "failed", reason: "That Chrome profile isn't on this Mac." };
+    const password = await chromePassword();
+    if (!password) return { kind: "denied" };
+    const cookies = await chromeCookies(CHROME_ROOT, profile, sites, keyFrom(password));
+    const ses = webSession();
+    const landed = new Set<string>();
+    for (const c of cookies) {
+      try {
+        await ses.cookies.set(c);
+        const site = sites.find((s) => cookieUnder(c.domain ?? new URL(c.url).hostname, s));
+        if (site) landed.add(site);
+      } catch {
+        // One Chromium refuses (an odd prefix or flag) doesn't stop the rest.
+      }
+    }
+    for (const site of landed) await this.visits.note(`https://${site}/`);
+    return { kind: "done", sites: landed.size };
   }
 
   /** Sign out of `site`: its cookies and its pages' storage go; with none, everything goes. */
