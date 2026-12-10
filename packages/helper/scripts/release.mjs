@@ -6,16 +6,15 @@
  * the DMG, uploads them, and uploads the update feed last, since the feed is
  * what tells installed copies to update. Then tags the commit connect-vX.
  *
- * Needs, once per Mac, as Anur's own release does:
- *   xcrun notarytool store-credentials anur-notary --apple-id <id> --team-id D3YY6RV4C3
- *   aws sso login --profile aws-anur
+ * Needs AWS signed in (aws sso login --profile aws-anur), as Anur's own release does:
+ * uploads go there, and the notarising key is read from its Secrets Manager (scripts/notary.mjs).
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { notaryKey } from "../../../scripts/notary.mjs";
 
 const IDENTITY = "Developer ID Application: Harshit Khandelwal (D3YY6RV4C3)";
-const NOTARY_PROFILE = "anur-notary";
 const BUCKET = "anur-releases";
 const DISTRIBUTION = "EVKBSGJARHF1U";
 const SITE = "https://apps.heyanur.ai";
@@ -63,16 +62,20 @@ if (!newer(version, live)) stop(`${version} isn't newer than the live ${live}.`)
 
 // 2. The tools it needs, checked before the long part.
 try {
-  read("xcrun", ["notarytool", "history", "--keychain-profile", NOTARY_PROFILE]);
-} catch {
-  stop(
-    `No notarytool credentials named ${NOTARY_PROFILE}. Run once:\n  xcrun notarytool store-credentials ${NOTARY_PROFILE} --apple-id <your Apple ID> --team-id D3YY6RV4C3`,
-  );
-}
-try {
   read("aws", ["sts", "get-caller-identity"], { env: AWS });
 } catch {
   stop("AWS isn't signed in. Run: aws sso login --profile aws-anur");
+}
+let notary;
+try {
+  notary = notaryKey(AWS);
+  read("xcrun", ["notarytool", "history", ...notary.args]);
+} catch (e) {
+  stop(
+    e instanceof Error && e.message.includes("anur/notary-key")
+      ? e.message
+      : "Apple didn't take the notarising key in anur/notary-key.",
+  );
 }
 
 // 3. Checks, then the app and its disk image, signed.
@@ -83,8 +86,7 @@ run("node", [path.join(here, "build-app.mjs"), "--identity", IDENTITY, "--versio
 if (!existsSync(app) || !existsSync(dmg)) stop(`Expected the app and its DMG in ${dist}.`);
 
 // 4. Notarised: the app (sent as a zip, then stapled), then the DMG, stapled.
-const notarise = (file) =>
-  run("xcrun", ["notarytool", "submit", file, "--keychain-profile", NOTARY_PROFILE, "--wait"]);
+const notarise = (file) => run("xcrun", ["notarytool", "submit", file, ...notary.args, "--wait"]);
 step("Notarise the app (a few minutes)");
 const sent = path.join(dist, "notarise.zip");
 run("ditto", ["-c", "-k", "--keepParent", app, sent]);
