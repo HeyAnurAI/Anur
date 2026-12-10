@@ -10,6 +10,7 @@ import { isOneChat, isOwnChat, sharedChat, withThreads } from "./upgrade.ts";
 import { createSession, type Session } from "./session.ts";
 import "./shared-ui.ts";
 import { startWebUsage } from "./usage.ts";
+import { reportErrors } from "../../desktop/src/renderer/src/error-reports.ts";
 import { keepRecentLog } from "./recent-log.ts";
 import { checkGate, inviteIn, keptInBrowser } from "./gate.ts";
 import { Waitlist } from "./Waitlist.tsx";
@@ -21,6 +22,7 @@ keepRecentLog();
 import { sectionCount } from "@anur/services/usage-events";
 
 const usage = startWebUsage();
+reportErrors("web");
 import "./web.css";
 
 const host = document.getElementById("root");

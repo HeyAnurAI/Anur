@@ -1,4 +1,6 @@
 import type { GuestService } from "../guest/guest-service.ts";
+import { framesOf } from "../analytics/errors.ts";
+import type { PropValue } from "../guest/model.ts";
 import type { PostHogConfig } from "./config.ts";
 
 export type PostHogOptions = {
@@ -26,7 +28,7 @@ export function createPostHogService(o: PostHogOptions): GuestService {
         timestamp: e.time,
         properties: {
           distinct_id: distinctId,
-          ...e.props,
+          ...(e.name === "$exception" ? exceptionOf(e.props ?? {}) : e.props),
           session: e.sessionId,
           channel: request.channel,
           platform: request.platform,
@@ -51,5 +53,22 @@ export function createPostHogService(o: PostHogOptions): GuestService {
         return { kind: "failed", error: String(e) };
       }
     },
+  };
+}
+
+/** An error event in PostHog's own shape, so its error tracking groups and shows it. */
+function exceptionOf(p: Record<string, PropValue>) {
+  const stack = typeof p.stack === "string" ? p.stack : undefined;
+  return {
+    where: p.where,
+    $exception_level: "error",
+    $exception_list: [
+      {
+        type: String(p.type ?? "Error"),
+        value: String(p.message ?? ""),
+        mechanism: { handled: false, synthetic: false },
+        stacktrace: { type: "raw", frames: framesOf(stack) },
+      },
+    ],
   };
 }

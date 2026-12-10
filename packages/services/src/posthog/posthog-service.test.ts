@@ -71,4 +71,41 @@ describe("createPostHogService", () => {
     expect((await send(429)).kind).toBe("failed");
     expect(await send(400)).toEqual({ kind: "rejected", status: 400, error: "HTTP 400" });
   });
+
+  it("sends an error in PostHog's error-tracking shape", async () => {
+    const f = fake(200);
+    const ph = createPostHogService({ config, distinctId: () => "id", fetch: f.fetch });
+    await ph.sendEvents({
+      ...request,
+      events: [
+        {
+          name: "$exception",
+          time: "2026-12-10T00:00:00.000Z",
+          sessionId: "s1",
+          props: {
+            type: "TypeError",
+            message: "x is null",
+            stack: "TypeError: x is null\n    at f (app.asar/out/main/a.js:3:4)",
+            where: "main",
+          },
+        },
+      ],
+    });
+    const sent = JSON.parse(f.calls[0]?.init.body as string) as {
+      batch: { event: string; properties: Record<string, unknown> }[];
+    };
+    expect(sent.batch[0]?.event).toBe("$exception");
+    expect(sent.batch[0]?.properties).toMatchObject({
+      where: "main",
+      $exception_level: "error",
+      $exception_list: [
+        {
+          type: "TypeError",
+          value: "x is null",
+          stacktrace: { type: "raw", frames: [{ function: "f", lineno: 3, colno: 4 }] },
+        },
+      ],
+    });
+    expect(sent.batch[0]?.properties).not.toHaveProperty("stack");
+  });
 });

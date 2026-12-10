@@ -838,6 +838,7 @@ export function createSession(
         });
         track("perf.turn", {
           ms: Math.max(0, Date.now() - turn.since),
+          outcome: message.error ? "error" : message.stopped ? "stopped" : "done",
           ...(turn.firstAt !== undefined
             ? { first_ms: Math.max(0, turn.firstAt - turn.since) }
             : {}),

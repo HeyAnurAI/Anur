@@ -61,14 +61,14 @@ describe("eventUsage", () => {
     expect(usage("thread:event", { kind: "text", thread: "t1", text: "y" }, 2_500)).toBeNull();
     expect(usage("thread:event", thread(false), 4_500)).toEqual([
       { name: "thread.replied", props: { ok: true, ms: 3_500 } },
-      { name: "perf.turn", props: { ms: 3_500, first_ms: 800, purpose: "ask" } },
+      { name: "perf.turn", props: { ms: 3_500, outcome: "done", first_ms: 800, purpose: "ask" } },
     ]);
     expect(usage("thread:event", thread(false), 5_000)).toBeNull();
     // A turn with no words says so by leaving first_ms out.
     expect(usage("thread:event", thread(true), 6_000)).toBeNull();
     expect(usage("thread:event", thread(false), 7_000)).toEqual([
       { name: "thread.replied", props: { ok: true, ms: 6_000 } },
-      { name: "perf.turn", props: { ms: 6_000, purpose: "ask" } },
+      { name: "perf.turn", props: { ms: 6_000, outcome: "done", purpose: "ask" } },
     ]);
   });
 
@@ -91,5 +91,65 @@ describe("eventUsage", () => {
       agent: "codex",
       purpose: "build",
     });
+  });
+
+  it("says how a turn ended and the tokens it used: done, an error, or stopped", () => {
+    const usage = eventUsage();
+    const view = (busy: boolean, used: number, last?: object) => ({
+      kind: "thread",
+      thread: {
+        id: "t1",
+        busy,
+        busySince: 0,
+        items: last ? [last] : [],
+        tokens: { used, cached: used / 2, context: used, first: 0, window: null },
+      },
+    });
+    const turn = (end: ReturnType<typeof view>) =>
+      (usage("thread:event", end, 1_000) as { name: string; props: object }[] | null)?.[1]?.props;
+    usage("thread:event", view(true, 100), 0);
+    expect(turn(view(false, 400))).toMatchObject({
+      outcome: "done",
+      tokens: 300,
+      cached_tokens: 150,
+      context_tokens: 400,
+    });
+    usage("thread:event", view(true, 400), 0);
+    expect(turn(view(false, 400, { kind: "error", turn: "x", text: "boom" }))).toMatchObject({
+      outcome: "error",
+    });
+    usage("thread:event", view(true, 400), 0);
+    usage.stop("t1");
+    expect(turn(view(false, 450))).toMatchObject({ outcome: "stopped", tokens: 50 });
+    // A stop for a thread that isn't running is nothing.
+    usage.stop("t1");
+    usage("thread:event", view(true, 450), 0);
+    expect(turn(view(false, 450))).toMatchObject({ outcome: "done" });
+    expect(turn(view(false, 450))).toBeUndefined();
+  });
+
+  it("counts websites opened in tabs and sign-ins brought in or signed out, never which sites", () => {
+    expect(ipcUsage("link:open", { url: "https://a.com" }, { tab: true })).toEqual({
+      name: "web_tab.opened",
+      props: { from: "link" },
+    });
+    expect(ipcUsage("link:open", { url: "https://a.com" }, { tab: false })).toBeNull();
+    expect(eventUsage()("web:open", { url: "https://a.com" })).toEqual({
+      name: "web_tab.opened",
+      props: { from: "site" },
+    });
+    expect(
+      ipcUsage(
+        "web:bring-in",
+        { profile: "Default", sites: ["a.com"] },
+        { kind: "done", sites: 4 },
+      ),
+    ).toEqual({ name: "web_tab.signins_brought", props: { sites: 4 } });
+    expect(ipcUsage("web:bring-in", {}, { kind: "denied" })).toBeNull();
+    expect(ipcUsage("web:sign-out", { site: "a.com" }, { sites: [] })).toEqual({
+      name: "web_tab.signed_out",
+      props: { all: false },
+    });
+    expect(ipcUsage("web:sign-out", {}, { sites: [] })?.props).toEqual({ all: true });
   });
 });
