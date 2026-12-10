@@ -49,7 +49,7 @@
     "dev": "pnpm ensure-electron && electron-vite dev --watch",
     "build": "electron-vite build",
     "start": "pnpm ensure-electron && electron-vite preview",
-    "package": "electron-vite build && electron-builder --mac --dir -c.productName=\"Anur Dev\" -c.appId=ai.heyanur.anur-desktop.dev -c.extraMetadata.productName=\"Anur Dev\"",
+    "package": "electron-vite build && electron-builder --mac --dir -c.productName=\"Anur Dev\" -c.appId=ai.heyanur.anur-desktop.dev -c.extraMetadata.productName=\"Anur Dev\" ${ANUR_DEV_IDENTITY:+\"-c.mac.identity=$ANUR_DEV_IDENTITY\"}",
     "ensure-electron": "node node_modules/electron/install.js",
     "release": "node scripts/release.mjs",
     "test:browser": "vitest run --config vitest.browser.config.ts"

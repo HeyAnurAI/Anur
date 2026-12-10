@@ -1,4 +1,7 @@
-# A local, unsigned build: `pnpm package` makes "Anur Dev.app" from this.
+# A local build: `pnpm package` makes "Anur Dev.app" from this, unsigned, or
+# signed with the key ANUR_DEV_IDENTITY names (`security find-identity -v -p
+# codesigning` lists them). Signed, macOS keeps its Allow for the Documents
+# folder and the keychain through every rebuild; unsigned, each build asks again.
 # `pnpm release <version>` adds signing, notarising, the DMG and the update
 # feed on top of it (scripts/release.mjs) and makes "Anur.app".
 appId: ai.heyanur.anur-desktop
