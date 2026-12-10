@@ -368,6 +368,9 @@ export class VoiceSession {
   private saidAhead = false;
   /** Where this turn's time went: one line in the console when its answer starts. */
   private readonly timing = new TurnTiming();
+  /** When voice mode came on, and the replies it has spoken since, for its usage events. */
+  private voiceSince: number | null = null;
+  private replies = 0;
 
   constructor(private readonly host: VoiceHost) {}
 
@@ -414,6 +417,9 @@ export class VoiceSession {
     // A session is a chat of its own: what "it" meant last time is rarely what is meant now.
     this.thread = null;
     this.awaitingThread = null;
+    this.voiceSince = performance.now();
+    this.replies = 0;
+    track("voice.started", {});
     this.set({
       on: true,
       phase: "listening",
@@ -566,6 +572,12 @@ export class VoiceSession {
     this.cut = null;
     this.tick = this.offEvents = null;
     this.host.working([]);
+    if (this.voiceSince !== null)
+      track("voice.ended", {
+        ms: Math.round(performance.now() - this.voiceSince),
+        turns: this.replies,
+      });
+    this.voiceSince = null;
     this.set({ on: false, you: "", now: "", settled: 0, box: null, level: 0 });
   }
 
@@ -1156,6 +1168,7 @@ export class VoiceSession {
         console.info(this.timing.line());
         const numbers = this.timing.numbers();
         if (numbers) track("perf.voice_turn", numbers);
+        this.replies += 1;
       }
     });
   }

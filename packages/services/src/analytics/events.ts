@@ -33,6 +33,15 @@ export type UsageEvents = {
   "work.acted": { act: "stop" | "approve" | "decline" };
   /** A problem or note shown to the person; where it came from, never its text. */
   "notice.shown": { where: string };
+  /** Voice mode was turned on, and turned off after so many replies. */
+  "voice.started": Record<string, never>;
+  "voice.ended": { ms: number; turns: number };
+  /** A website opened in an Anur tab: from a link, or by a website in a tab. Never its address. */
+  "web_tab.opened": { from: "link" | "site" };
+  /** Sign-ins brought in from Chrome, as a count of sites, never which. */
+  "web_tab.signins_brought": { sites: number };
+  /** Signed out of one site, or all of them. */
+  "web_tab.signed_out": { all: boolean };
 } & PerfEvents;
 
 /**
@@ -50,6 +59,12 @@ export type PerfEvents = {
   "perf.turn": {
     first_ms?: number;
     ms: number;
+    /** How it ended: done, an error, or stopped by the person. */
+    outcome?: "done" | "error" | "stopped";
+    /** Tokens the turn used, of them read from the cache, and the context after it. */
+    tokens?: number;
+    cached_tokens?: number;
+    context_tokens?: number;
     agent?: string;
     model?: string;
     mode?: string;
@@ -58,6 +73,8 @@ export type PerfEvents = {
   };
   /** Hearing a whole voice turn, and how much sound it was. */
   "perf.hear": { ms: number; audio_ms: number };
+  /** An error nothing caught, for PostHog's error tracking: scrubbed of paths and quoted text. */
+  $exception: { type: string; message: string; stack?: string; where: "main" | "window" | "web" };
   /** A voice turn, from the person going quiet to the reply's first sound, and its parts. */
   "perf.voice_turn": {
     ms: number;
@@ -71,7 +88,8 @@ export type PerfEvents = {
   };
 };
 
-export const isPerfEvent = (name: string): boolean => name.startsWith("perf.");
+export const isPerfEvent = (name: string): boolean =>
+  name.startsWith("perf.") || name === "$exception";
 
 export type UsageEventName = keyof UsageEvents;
 
@@ -108,10 +126,16 @@ export const USAGE_EVENT_NAMES = [
   "choice.acted",
   "work.acted",
   "notice.shown",
+  "voice.started",
+  "voice.ended",
+  "web_tab.opened",
+  "web_tab.signins_brought",
+  "web_tab.signed_out",
   "perf.search",
   "perf.turn",
   "perf.hear",
   "perf.voice_turn",
+  "$exception",
 ] as const satisfies readonly UsageEventName[];
 
 /** A doc's size as a bucket, from its Markdown: the count of headings, never their names. */
@@ -124,3 +148,4 @@ export function sectionCount(markdown: string): SectionCount {
 export type Track = <N extends UsageEventName>(name: N, props: UsageEvents[N]) => void;
 
 export { turnLabels } from "./turn-labels.ts";
+export { errorEvent, errorLimit, scrub } from "./errors.ts";

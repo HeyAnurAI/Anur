@@ -52,6 +52,16 @@ export function ipcUsage(channel: string, request: unknown, response: unknown): 
       return ok(response, "kind", "ok") ? { name: "choice.acted", props: { act: "apply" } } : null;
     case "thread:stop":
       return { name: "work.acted", props: { act: "stop" } };
+    case "link:open":
+      return ok(response, "tab", true) ? { name: "web_tab.opened", props: { from: "link" } } : null;
+    case "web:bring-in": {
+      const sites = field(response, "sites");
+      return ok(response, "kind", "done") && typeof sites === "number"
+        ? { name: "web_tab.signins_brought", props: { sites } }
+        : null;
+    }
+    case "web:sign-out":
+      return { name: "web_tab.signed_out", props: { all: field(request, "site") === undefined } };
     case "thread:permission":
       return {
         name: "work.acted",
@@ -71,7 +81,10 @@ export function eventUsage() {
   const signedIn = new Map<string, boolean>();
   const busySince = new Map<string, number>();
   const firstWords = new Map<string, number>();
-  return (event: string, payload: unknown, now = Date.now()): Tracked | Tracked[] | null => {
+  /** The thread's tokens when its turn began: the turn's own are what it adds. */
+  const tokensAt = new Map<string, { used: number; cached: number }>();
+  const stopped = new Set<string>();
+  const read = (event: string, payload: unknown, now = Date.now()): Tracked | Tracked[] | null => {
     if (event === "agent:auth") {
       const agent = field(payload, "agent");
       const state = field(field(payload, "auth"), "state");
@@ -94,6 +107,8 @@ export function eventUsage() {
       if (field(thread, "busy") === true) {
         const since = field(thread, "busySince");
         busySince.set(id, typeof since === "number" ? since : now);
+        tokensAt.set(id, tokensIn(thread));
+        stopped.delete(id);
         return null;
       }
       const since = busySince.get(id);
@@ -102,19 +117,53 @@ export function eventUsage() {
       const first = firstWords.get(id);
       firstWords.delete(id);
       const ms = Math.max(0, now - since);
+      const items = field(thread, "items");
+      const last: unknown = Array.isArray(items) ? items.at(-1) : undefined;
+      const outcome = stopped.delete(id) ? "stopped" : ok(last, "kind", "error") ? "error" : "done";
+      const before = tokensAt.get(id) ?? { used: 0, cached: 0 };
+      tokensAt.delete(id);
+      const after = tokensIn(thread);
+      const context = field(field(thread, "tokens"), "context");
+      const tokens =
+        after.used > before.used
+          ? {
+              tokens: after.used - before.used,
+              cached_tokens: Math.max(0, after.cached - before.cached),
+              ...(typeof context === "number" ? { context_tokens: context } : {}),
+            }
+          : {};
       return [
-        { name: "thread.replied", props: { ok: true, ms } },
+        { name: "thread.replied", props: { ok: outcome === "done", ms } },
         {
           name: "perf.turn",
           props: {
             ms,
+            outcome,
             ...(first !== undefined ? { first_ms: Math.max(0, first - since) } : {}),
+            ...tokens,
             ...turnLabels(thread),
           },
         },
       ];
     }
+    if (event === "web:open") return { name: "web_tab.opened", props: { from: "site" } };
     if (event === "app:notice") return { name: "notice.shown", props: { where: "app" } };
     return null;
+  };
+  /** The person stopped a thread's turn: it ends as stopped, not done. */
+  const stop = (thread: string) => {
+    if (busySince.has(thread)) stopped.add(thread);
+  };
+  return Object.assign(read, { stop });
+}
+
+/** A thread view's tokens so far: all it has used, and of those, read from the cache. */
+function tokensIn(thread: unknown): { used: number; cached: number } {
+  const t = field(thread, "tokens");
+  const used = field(t, "used");
+  const cached = field(t, "cached");
+  return {
+    used: typeof used === "number" ? used : 0,
+    cached: typeof cached === "number" ? cached : 0,
   };
 }

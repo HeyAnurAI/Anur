@@ -11,6 +11,7 @@ import {
   type Reports,
   type Track,
 } from "@anur/services";
+import { errorEvent, errorLimit } from "@anur/services/usage-events";
 import { eventUsage, ipcUsage } from "./usage-events.ts";
 
 /** What this install keeps, in app support: its guest id (reports), usage id and last version. */
@@ -85,6 +86,14 @@ export function startUsage(o: {
     log: o.log,
   });
   const fromEvents = eventUsage();
+  // Errors nothing caught in main go to PostHog's error tracking too (log.ts still writes them).
+  const allow = errorLimit();
+  const reportError = (e: unknown) => {
+    const event = errorEvent(e, "main");
+    if (allow(event)) analytics.track("$exception", event);
+  };
+  process.on("uncaughtException", reportError);
+  process.on("unhandledRejection", reportError);
 
   analytics.track("app.opened", { first });
   if (kept.lastVersion && kept.lastVersion !== o.version)
@@ -99,6 +108,10 @@ export function startUsage(o: {
       analytics.track(name, props);
     },
     fromIpc(channel, request, response) {
+      if (channel === "thread:stop") {
+        const thread = (request as { thread?: unknown } | null)?.thread;
+        if (typeof thread === "string") fromEvents.stop(thread);
+      }
       const t = ipcUsage(channel, request, response);
       if (t) analytics.track(t.name, t.props);
     },
