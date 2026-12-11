@@ -240,7 +240,7 @@ Not built yet: a known command run before the pause, and these files on Anur's o
 
 ## Focus
 
-The map's camera goes to boxes when asked: a module of its own, apart from voice, which is its first caller (`layout/map-focus.ts` for where and how, `layout/map-camera.ts` for asking, the flight in `MapView.tsx`). A list, a search or an agent at work asks the same way: `camera().focus(ids)`.
+The camera goes to boxes when asked: a module of its own, apart from voice, which is its first caller (`layout/map-focus.ts` for where and how on the map, `layout/map-camera.ts` for asking, the flight in `MapView.tsx`). The page answers it too, where a box is its section (below); the map's own answers while the map is up. A list, a search or an agent at work asks the same way: `camera().focus(ids)`.
 
 - It moves only when it has to. Boxes already in sight and readable (at 75% or more, clear of the window's edges) are left where they are and only ringed; `go` moves regardless, as when the person says "go to pricing".
 - A box is shown with what sits directly under it, in the window's middle, as far in as leaves room around it: between 75% and 135%.
@@ -248,6 +248,8 @@ The map's camera goes to boxes when asked: a module of its own, apart from voice
 - The person's hand wins: a pan or a zoom of their own stops a flight, and the camera follows nothing until something new is asked for (`resume`, which voice calls as each turn ends).
 - "Zoom in" and "zoom out" are an action (`map.zoom`), a step of 1.3 times from where the map is, and again when said again; "show the whole map" is Fit. Typed, spoken or run by an agent.
 - In voice mode the camera goes to the box a turn acts on, and to the box an agent's action touched.
+- On the page a box is its section, and showing it is scrolling its heading to the top of the view (Harshit, 2026-12-10: `provideCamera(…, "page")` in `editor/Page.tsx`, the rules in `layout/page-camera.ts`). A section is found by the ID the map keeps for it (`map:read`). The same manners as the map's: a heading already in sight is left where it is, the person's own scroll (wheel, touch, Page Up and Down) stops the following until something new is asked (`resume`), and the cursor is never moved. A jump, not a glide: the editor lays out far text only as it is reached.
+- In voice mode on the page it goes to the section the session's chat is changing: each new edit of that chat (`preview:changed`, the chat known through `layout/voice-chat.ts`), at the edit's first section, or the nearest one above a section the edit adds. No other chat's edits move the page, and nothing does without voice mode: the agent is told nothing new for this, so a question it only answers moves nothing (naming a section is the map's `box.pick`, not offered on the page).
 - A task picked in View's list goes through it too (Harshit, 2026-12-10): `resume`, then `focus` on its box (`pickFromList` in `MapView.tsx`). Before, the pick only selected the box, and the selection's own pan slid it just inside the frame, at whatever zoom the map was at. That pan is kept out for a pick from the list, which counts as a click.
 
 This is the one move the map makes that the person's own hand didn't: `docs/maps.md` holds that the map moves only when the person moves it, and a focus is a move they asked for, in words or by picking a task in a list.

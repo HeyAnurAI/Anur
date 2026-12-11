@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { anur } from "../bridge.ts";
+import { camera } from "../layout/map-camera.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { useVoiceOffer, voiceBarHere, type VoiceChat } from "../layout/voice-offer.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
@@ -334,7 +335,8 @@ const Talk = () => (
 
 /**
  * Voice mode on the page: one chat on the doc itself, as on the map, shown in the
- * panel beside the page as it goes. There are no boxes here to ring or fly to.
+ * panel beside the page as it goes. There are no boxes here to ring: a box worked on is
+ * its section, which the page scrolls to.
  */
 export function PageVoice({
   docPath,
@@ -384,7 +386,10 @@ export function PageVoice({
             );
           return { box: "" };
         },
-        working: () => undefined,
+        // No boxes to ring here: the page goes to the section of the box worked on (the camera's page side).
+        working: (ids) => {
+          if (ids.length) camera().focus(ids);
+        },
         note: async (thread, said, did) =>
           (
             await anur

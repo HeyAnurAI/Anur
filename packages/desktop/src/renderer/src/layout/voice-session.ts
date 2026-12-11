@@ -10,6 +10,7 @@
  */
 import { localCommand } from "./voice-local.ts";
 import { FILLERS, fillerShown, nextFiller } from "./voice-fillers.ts";
+import { setVoiceChat } from "./voice-chat.ts";
 import { Heard } from "./voice-heard.ts";
 import { TurnTiming } from "./voice-timing.ts";
 import tapUrl from "./voice-tap.worklet.js?url&no-inline";
@@ -461,7 +462,7 @@ export class VoiceSession {
     }, TICK_MS);
     // A session is a chat of its own, unless it was started from one: what "it" meant last
     // time is rarely what is meant now.
-    this.thread = thread;
+    this.chatIs(thread);
     this.awaitingThread = null;
     this.voiceSince = performance.now();
     this.replies = 0;
@@ -611,6 +612,7 @@ export class VoiceSession {
     // it. Left running, a session started again on the same chat would wait behind it.
     if (this.state.on && !this.replyDone && this.thread)
       void anur.call("thread:stop", { thread: this.thread }).catch(() => undefined);
+    setVoiceChat(null);
     // Nothing of this session's answer is left for the next one to say.
     this.replyDone = true;
     this.replyText = this.replyRest = "";
@@ -641,6 +643,12 @@ export class VoiceSession {
     this.voiceSince = null;
     this.set({ on: false, you: "", now: "", settled: 0, box: null, who: null });
     this.meterTo(0);
+  }
+
+  /** The session's chat, known: said too to what follows that chat's work (voice-chat.ts). */
+  private chatIs(thread: string | null): void {
+    this.thread = thread;
+    setVoiceChat(thread);
   }
 
   /** Who answers in the chat this session goes on in, once that is worked out; null for voice's own. */
@@ -1019,7 +1027,7 @@ export class VoiceSession {
       // Kept in the session's chat, which is made now if this is its first line: the whole
       // conversation is there to read, and the agent has it when it is next asked.
       void this.host.note(this.thread, line, said).then((chat) => {
-        if (chat && !this.thread && this.state.on) this.thread = chat;
+        if (chat && !this.thread && this.state.on) this.chatIs(chat);
       });
       this.reply(said, true);
       return;
@@ -1046,14 +1054,14 @@ export class VoiceSession {
       if (this.awaitingThread !== null && !this.thread) {
         const asked = e.thread.items.findLast((i) => i.kind === "message" && i.role === "person");
         if (asked?.kind === "message" && asked.text.trim() === this.awaitingThread.trim())
-          this.thread = e.thread.id;
+          this.chatIs(e.thread.id);
       }
       // Stopped before its chat was known: known now. Later lines go to the same chat.
       if (this.stopFirst && !this.thread) {
         const mine = e.thread.items.findLast((i) => i.kind === "message" && i.role === "person");
         if (mine?.kind === "message" && mine.text.trim() === this.stoppedLine.trim()) {
           this.stopFirst = false;
-          this.thread = e.thread.id;
+          this.chatIs(e.thread.id);
           void anur.call("thread:stop", { thread: e.thread.id }).catch(() => undefined);
         }
       }
