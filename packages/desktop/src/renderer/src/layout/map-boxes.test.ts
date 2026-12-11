@@ -405,3 +405,47 @@ describe("a heading's status and owner", () => {
     expect(all.find((b) => b.id === title)?.marks).toBeUndefined();
   });
 });
+
+describe("a map focused on one branch", () => {
+  const DEEP = `# Launch Plan
+
+## Product
+
+### Onboarding
+
+#### Sign-up flow
+
+### Pricing
+
+## Marketing
+
+### Website
+`;
+  const deep = buildSectionTree(DEEP, { fileName: "Launch Plan.md" });
+  const at = (name: string) => deep.sections.findIndex((s) => s.path.at(-1) === name);
+  const focused = (name: string | null) =>
+    boxes({ tree: deep, docText: () => DEEP, focus: name === null ? null : at(name) });
+
+  it("draws only the branch, its top as the centre", () => {
+    const shown = focused("Product");
+    expect(shown.map((b) => b.heading).sort()).toEqual(
+      ["Onboarding", "Pricing", "Product", "Sign-up flow"].sort(),
+    );
+    expect(shown.find((b) => b.heading === "Product")?.side).toBe(0);
+    expect(shown.find((b) => b.heading === "Product")?.parent ?? null).toBeNull();
+  });
+
+  it("draws the branch's first level as boxes and deeper levels as text, as the title's", () => {
+    const shown = focused("Product");
+    expect(shown.find((b) => b.heading === "Onboarding")?.textual).toBeFalsy();
+    expect(shown.find((b) => b.heading === "Sign-up flow")?.textual).toBe(true);
+  });
+
+  it("draws a heading with nothing under it alone", () => {
+    expect(focused("Sign-up flow").map((b) => b.heading)).toEqual(["Sign-up flow"]);
+  });
+
+  it("draws the whole map with no focus", () => {
+    expect(focused(null)).toHaveLength(deep.sections.length);
+  });
+});
