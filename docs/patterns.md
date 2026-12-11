@@ -100,6 +100,7 @@ ANUR_SCREENSHOT=/tmp/shot.png ANUR_OPEN_FOLDER=/path/to/folder ANUR_SCREENSHOT_C
 | `ANUR_SCREENSHOT_PROBE=<js>`                        | Evaluates an expression (it may return a promise) in the page and prints `probe: <json>` |
 | `ANUR_SCREENSHOT_TYPE`, `_LINE`, `_KEYS`            | Types into the page at a line, then presses keys                                         |
 | `ANUR_SCREENSHOT_MENU=<id>`                         | Clicks a menu-bar item by its id                                                         |
+| `ANUR_SCREENSHOT_POPUP=<id>`                        | A right-click menu that holds that item picks it, without showing                        |
 | `ANUR_SCREENSHOT_COPY=1`                            | Copies the page's selection                                                              |
 | `ANUR_SCREENSHOT_PALETTE=1`, `_DRAG=1` or `=narrow` | Opens the palette, or drags the dividers                                                 |
 | `ANUR_CHECK_PROFILE=<dir>`                          | Shares one profile across runs, to test what is remembered, such as resuming a thread    |

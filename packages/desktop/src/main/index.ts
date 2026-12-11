@@ -1579,6 +1579,12 @@ const handlers: { [C in Channel]: Handler<C> } = {
         resolve({ id: null });
         return;
       }
+      // Check mode: ANUR_SCREENSHOT_POPUP picks that item from the next menu that has it.
+      const pick = isCheck ? process.env.ANUR_SCREENSHOT_POPUP : undefined;
+      if (pick && items.some((i) => "id" in i && i.id === pick && i.enabled !== false)) {
+        resolve({ id: pick });
+        return;
+      }
       let chosen: string | null = null;
       const build = (entries: MenuEntry[]): MenuItemConstructorOptions[] =>
         entries.map((item) =>

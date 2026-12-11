@@ -102,6 +102,8 @@ export type Box = {
   status?: BoxStatus | null;
   /** A section's links to other docs (8.6), shown as one badge with a list. */
   outLinks?: { doc: string | null; heading: string | null; label: string }[];
+  /** A branch moved to its own page: the doc its only text links to, which one click opens. */
+  page?: string;
   /** Links to outside addresses in a section's own text, shown as one mark with a card on hover. */
   webLinks?: { label: string; url: string }[];
   /** Moved off the layout by a drag: its lines go back to curves. */
@@ -222,6 +224,9 @@ const TEXT_LINE = lineY({ x: 0, y: 0, w: 0, h: TEXT_H, textual: true });
 /** A text heading's width: its name at 13px medium, and its links badge. */
 /** A check fix's widest (31.9): a long correction ends in "…", its whole text on hover. */
 const FIX_MAX = 380;
+
+/** How much narrower a page's mark is than the "↗ 1" badge the box sizes leave room for. */
+const PAGE_NARROWER = 24;
 
 export const textWidth = (heading: string, links: number) => {
   const badge = links > 0 ? 52 : 0;
@@ -447,9 +452,24 @@ export function mapBoxes({
     }
     if (own && outLinks.length > 0) {
       own.outLinks = outLinks;
-      // Room for the badge beside the name.
+      const only = outLinks[0];
+      const ownText = text()
+        .slice(s.headingRange?.to ?? s.ownRange.from, s.ownRange.to)
+        .trim();
+      if (
+        s.children.length === 0 &&
+        outLinks.length === 1 &&
+        only?.doc &&
+        !only.heading &&
+        /^\[\[[^\]]+\]\]$/.test(ownText)
+      )
+        own.page = only.doc;
+      // Room for the badge beside the name; a page's mark is narrower than "↗ 1".
       const node = nodes.find((n) => n.id === id);
-      if (node) Object.assign(node, sectionSize(heading, null, "", outLinks.length, isRoot(s)));
+      if (node) {
+        const size = sectionSize(heading, null, "", outLinks.length, isRoot(s));
+        Object.assign(node, own.page ? { ...size, w: size.w - PAGE_NARROWER } : size);
+      }
     }
     if (run?.action && run.purpose) {
       const own = info.get(id);
@@ -909,7 +929,10 @@ export function mapBoxes({
         i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 - baseDepth : 0;
       if (!i || level < 2) return n;
       i.textual = true;
-      const w = textWidth(i.heading, i.outLinks?.length ?? 0) + (markW.get(n.id) ?? 0);
+      const w =
+        textWidth(i.heading, i.outLinks?.length ?? 0) -
+        (i.page ? PAGE_NARROWER : 0) +
+        (markW.get(n.id) ?? 0);
       return { ...n, w, h: TEXT_H, line: TEXT_LINE };
     });
   const placed = mindLayout(visible, sides);

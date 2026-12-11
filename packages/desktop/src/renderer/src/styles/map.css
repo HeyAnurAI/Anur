@@ -748,6 +748,27 @@
   pointer-events: none;
 }
 
+/* A note with a step back, as after a branch moved to its own page. */
+.map-note-act {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px 4px 12px;
+  pointer-events: auto;
+}
+
+.map-note-act button {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--sheet);
+  font: 600 12.5px var(--font-ui);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .map-peek {
   position: absolute;
   z-index: var(--z-map-card);
@@ -1024,6 +1045,18 @@
   color: var(--graphite);
   font: 500 11.5px/16px var(--font-ui);
   cursor: pointer;
+}
+
+/* A branch on its own page: the doc's mark, which opens it. */
+.map-pagemark {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 3px;
+}
+
+.map-pagemark svg {
+  width: 13px;
+  height: 13px;
 }
 
 .map-linkcount:hover,
