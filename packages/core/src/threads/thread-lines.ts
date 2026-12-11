@@ -46,6 +46,12 @@ export const ThreadStartLine = LineEnvelope.extend({
    * such as a repo (18.15.6); absent for the opened folder itself.
    */
   cwd: z.string().optional(),
+  /**
+   * A whole-folder thread started about one file with no map (a drawing, a
+   * picture, a page, a website's tab): its path from the opened folder, or the
+   * website's address. Its chats are listed on that file; absent for the folder's own.
+   */
+  about: z.string().min(1).max(4096).optional(),
 });
 
 /** An agent session this thread runs in; a new line each time one starts, resumes or is rebuilt. */

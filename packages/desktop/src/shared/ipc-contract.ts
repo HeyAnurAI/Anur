@@ -479,6 +479,8 @@ export const ThreadView = z.object({
   owner: z.string().nullable().optional(),
   /** When it started (ISO). */
   startedAt: z.string().optional(),
+  /** A whole-folder chat started about one file with no map: that file's path, or a website's address. */
+  about: z.string().optional(),
   agent: AgentIdSchema,
   /** The agent each turn ran on, by turn: a thread switched to another agent keeps the earlier replies' marks. */
   turnAgents: z.record(z.string(), AgentIdSchema).optional(),
@@ -1969,6 +1971,8 @@ export const ipcContract = {
           by: z.string().nullable(),
           /** Kept on this Mac only: no one else sees it. */
           private: z.boolean().optional(),
+          /** A whole-folder chat started about one file with no map: where it lives is that file. */
+          about: z.string().optional(),
           messages: z.number(),
         }),
       ),
@@ -2019,6 +2023,8 @@ export const ipcContract = {
         private: z.boolean().optional(),
         /** Private for good, never made public: a website's chat, or any caller that asks. */
         privateLocked: z.boolean().optional(),
+        /** On the whole folder: the file with no map it's about (its path, or a website's address), whose chat it is. */
+        about: z.string().min(1).max(4096).optional(),
         /** With `voice`: the ideas offered on the map now and not kept, for the agent to name. */
         seen: z.string().max(3000).optional(),
         /** With `voice`: the person's own How it answers (Settings → Voice), in place of the default. */

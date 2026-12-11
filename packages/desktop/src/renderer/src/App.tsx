@@ -1859,7 +1859,8 @@ export function App() {
     };
   }, []);
   const wholeFolder = !!folder && (scope === "folder" || !doc || !sections);
-  // A file with no map (a page, a picture, a drawing): its chat is the space's, about that file.
+  // A file with no map (a page, a picture, a drawing): its chats hang on the space's doc, each
+  // recording the file it was started about, and the panel lists only that file's.
   const mapless = fileShown ?? (selected && isWebLink(selected) ? selected : null);
   const aboutFile = mapless && scope !== "folder" ? mapless : null;
   const folderText = useMemo(
@@ -2515,6 +2516,7 @@ export function App() {
               <Think
                 key={wholeFolder ? "folder" : "doc"}
                 alwaysPrivate={!!selected && isWebLink(selected)}
+                about={wholeFolder ? aboutFile : null}
                 space={folder?.path ?? ""}
                 docPath={wholeFolder ? FOLDER_DOC : doc && sections ? doc.path : null}
                 docText={wholeFolder ? () => folderText : docText}

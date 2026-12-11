@@ -7,6 +7,7 @@ import { placeCard } from "./ThreadList.tsx";
 import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
 import { countOf } from "./think-parts.tsx";
 import { LockIcon } from "./Icons.tsx";
+import { isWebLink, webTitle } from "../layout/web-link.ts";
 
 /** What a new thread is about (Mock: Think scope and history, option A). */
 export type Scope = "section" | "doc" | "folder";
@@ -146,25 +147,43 @@ function ago(at: string): string {
   return new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
+/** A file with no map, as its chats name it: its file name, or a website's title. */
+export function aboutName(about: string): string {
+  return isWebLink(about) ? webTitle(about) : (about.split("/").pop() ?? about);
+}
+
 /** Where a recent thread lives, in a word or two. */
 function whereOf(t: Recent): string {
+  if (t.about) return aboutName(t.about);
   if (t.where.kind === "folder") return "Whole space";
   const doc = (t.path.split("/").pop() ?? t.path).replace(/\.md$/i, "");
   return t.where.kind === "doc" ? doc : (t.where.path.at(-1) ?? doc);
 }
 
-/** Opens a thread wherever it lives: this doc, another doc, or the whole folder. */
-export function openRecent(t: Recent, docPath: string | null) {
+/**
+ * Opens a thread wherever it lives: this doc, another doc, the whole folder, or
+ * the file with no map it was started about.
+ */
+export function openRecent(t: Recent, docPath: string | null, about: string | null = null) {
   const thread = () => {
     window.dispatchEvent(new CustomEvent("anur:open-thread", { detail: { thread: t.id } }));
   };
-  if (t.path === docPath) {
-    thread();
+  if (t.path === FOLDER_DOC) {
+    const own = t.about ?? null;
+    if (docPath === FOLDER_DOC && own === about) {
+      thread();
+      return;
+    }
+    // Its file opens, asked about as itself, with the chat; or the space's, for the space's own.
+    if (own) window.dispatchEvent(new CustomEvent("anur:open-path", { detail: { path: own } }));
+    window.dispatchEvent(
+      new CustomEvent(SCOPE_EVENT, { detail: { scope: own ? "section" : "folder" } }),
+    );
+    window.setTimeout(thread, own ? 500 : 150);
     return;
   }
-  if (t.path === FOLDER_DOC) {
-    window.dispatchEvent(new CustomEvent(SCOPE_EVENT, { detail: { scope: "folder" } }));
-    window.setTimeout(thread, 150);
+  if (t.path === docPath) {
+    thread();
     return;
   }
   const heading = t.where.kind === "section" ? t.where.path.slice(1).join("#") : null;
@@ -180,9 +199,12 @@ const SHOWN = 12;
 export function RecentThreads({
   hide,
   docPath,
+  about = null,
 }: {
   hide: ReadonlySet<string>;
   docPath: string | null;
+  /** The file with no map that's open and picked, whose chats are listed above. */
+  about?: string | null;
 }) {
   const [all, setAll] = useState<Recent[]>([]);
   const [more, setMore] = useState(false);
@@ -226,7 +248,7 @@ export function RecentThreads({
               type="button"
               className="think-thread"
               onClick={() => {
-                openRecent(t, docPath);
+                openRecent(t, docPath, about);
               }}
               onPointerEnter={(e) => {
                 placeCard(e.currentTarget);
