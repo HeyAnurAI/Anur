@@ -42,6 +42,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 - `pnpm test`, `pnpm lint`, `pnpm typecheck` and `pnpm format` run one step each.
 - `pnpm dev` runs the app with live reload (it's `pnpm --filter @anur/desktop dev`); `build` then `start` in `packages/desktop` runs the built app.
 - `pnpm release` releases the Mac app, the Windows app at the same version, then the web map; `pnpm release:mac` releases only the Mac app, and `pnpm release:web` only the web map (it moves `web-live` to `origin/main`). With no version given, the Mac app takes the next patch after the newest `v*` tag and asks first; `pnpm release 0.2.0` names one. Run them from a clean checkout of `origin/main`.
+- `pnpm release:brew <version>` points the Homebrew cask (`brew install hianur/tap/anur`) at a version the Mac app has; `pnpm release` and `release:mac` do it after the Mac app.
 - `pnpm release:connect` releases Anur Connect, the web map's helper on the Mac, on its own: with no version it takes the next patch after its live update feed's and asks first. `pnpm release` doesn't include it.
 - Upgrades, on a branch: `pnpm upgrade:list` shows what's newer, `pnpm upgrade:latest` updates everything but TypeScript (it stays on 6 until typescript-eslint supports 7), and `pnpm upgrade:test` installs, checks and builds.
 - `pnpm --filter @anur/desktop package` builds an unsigned `Anur.app` in `packages/desktop/dist/mac-arm64/`; signing and notarising come with group 13.

@@ -648,6 +648,15 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - The DMG is LZFSE (`ULFO`), about 10% smaller than the default zlib; it opens on macOS 10.11 and later.
 - The app's code is minified (`electron.vite.config.ts`): 30 MB down to 18 MB. Stack traces in the logs show short names.
 
+## Homebrew: our own tap, a cask (2026-12-11)
+
+- `brew install hianur/tap/anur` installs the signed DMG through a cask in our own public tap, `HiAnur/homebrew-tap` (Harshit, 2026-12-11). Homebrew's official list comes later, once Anur meets its notability bar; its bot would then follow our feed and the tap retires.
+- The release writes the whole cask (`src/shared/brew-cask.ts`) after the Mac app is out. A failure there doesn't stop the rest, as with Windows.
+- The cask names the versioned DMG, not `mac/Anur.dmg`, which changes every release and would stop matching its sha256.
+- `auto_updates true`: Anur updates itself, so `brew upgrade` leaves it alone unless given `--greedy`.
+- Homebrew 7 asks people to trust a tap that isn't Homebrew's own. A named install (`brew install hianur/tap/anur`) still goes through, with a note; other commands on the cask want `brew trust hianur/tap` first.
+- No pip or npm package: they install into a language's environment, not a Mac app into Applications.
+
 ## The map on the web reuses the desktop's map
 
 - `packages/web` is one map in the browser and `packages/helper` runs the person's own Claude Code on their Mac (2026-11-22, a demo). No account and no server of ours: the page is static.

@@ -12,6 +12,7 @@
     "release": "node scripts/release.mjs all",
     "release:mac": "node scripts/release.mjs mac",
     "release:win": "node scripts/release.mjs win",
+    "release:brew": "node scripts/release.mjs brew",
     "release:web": "node scripts/release.mjs web",
     "release:connect": "node scripts/release.mjs connect",
     "typecheck": "node scripts/typecheck.mjs",
