@@ -1608,6 +1608,68 @@ describe("Threads", () => {
     expect(await t.listFindings("plan.md", DOC, risks.index, risks.path)).toEqual([]);
   });
 
+  it("turns back a finding that says again what the chat already decided or found", async () => {
+    const { threads: t, reply } = await setup();
+    const said = "I could get this on Slack preferably, in a private channel just for me.";
+    const a = await t.start("plan.md", DOC, risks, said);
+    if (a.kind !== "started") throw new Error(a.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(a.thread.id, "anur_note_decision", {
+      quote: said,
+      decision: "X drafts arrive in private Slack channel.",
+      confidence: 0.9,
+    });
+    // The decision said again, with a channel ID: turned back, naming what it repeats.
+    const again = (await tool(a.thread.id, "anur_propose_finding", {
+      claim:
+        "X drafts go to #self-distribution, a private channel in the Anur Slack, ID C0CRPC769PD.",
+      source: "Slack channel search",
+    })) as { error?: string };
+    expect(again.error).toContain('"X drafts arrive in private Slack channel."');
+    // Something new is shown; then saying that again is turned back too.
+    const fresh = (await tool(a.thread.id, "anur_propose_finding", {
+      claim: "Slack file uploads from cloud tasks need files.slack.com allowed.",
+      source: "the cloud task's run",
+    })) as { error?: string; text?: string };
+    expect(fresh.error).toBeUndefined();
+    const twice = (await tool(a.thread.id, "anur_propose_finding", {
+      claim: "Cloud tasks need files.slack.com allowed for Slack file uploads.",
+      source: "the cloud task's run",
+    })) as { error?: string };
+    expect(twice.error).toContain("already holds");
+    await reply(a.thread.id, "Done.");
+    const view = (await t.list("plan.md", DOC)).find((x) => x.id === a.thread.id);
+    expect(
+      (view?.items ?? []).flatMap((i) => (i.kind === "finding" && !i.by ? [i.claim] : [])),
+    ).toEqual(["Slack file uploads from cloud tasks need files.slack.com allowed."]);
+  });
+
+  it("lets a finding through again once the one it repeated was dropped", async () => {
+    const { threads: t, reply } = await setup();
+    const a = await t.start("plan.md", DOC, risks, "What does the host cost?");
+    if (a.kind !== "started") throw new Error(a.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(a.thread.id, "anur_propose_finding", {
+      claim: "The host costs £40 a month in Frankfurt.",
+      source: "invoice.pdf",
+    });
+    await reply(a.thread.id, "Proposed.");
+    const view = (await t.list("plan.md", DOC)).find((x) => x.id === a.thread.id);
+    const f = (view?.items ?? []).find((i) => i.kind === "finding");
+    if (f?.kind !== "finding") throw new Error("no finding");
+    await t.decideFinding(a.thread.id, { id: f.id, status: "dropped", claim: null });
+    await t.send(a.thread.id, "plan.md", DOC, "Check the invoice again.");
+    const back = (await tool(a.thread.id, "anur_propose_finding", {
+      claim: "The Frankfurt host costs £40 a month.",
+      source: "invoice.pdf, page 2",
+    })) as { error?: string };
+    expect(back.error).toBeUndefined();
+  });
+
   it("tells the window a finding was kept though the thread isn't running, so it isn't asked again", async () => {
     const {
       folder,

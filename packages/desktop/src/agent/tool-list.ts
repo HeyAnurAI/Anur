@@ -149,7 +149,7 @@ export const TOOLS = [
   {
     name: "anur_propose_finding",
     description:
-      "Propose a finding: a fact this thread established that later threads on this section should know, such as a corrected price or a confirmed date, with the file, doc or page it came from. The person keeps or drops it; kept findings reach every new thread on this section. Propose only what you checked against a source, one claim per call.",
+      "Propose a finding: a fact a later thread on this section would otherwise get wrong or have to find again, such as a corrected price or a confirmed date, with the file, doc or page it came from. The person keeps or drops each one, so most turns have none. Not a finding: what you looked up because you were asked (your reply already holds it), counts or ratings gathered for this task, whether a service works today, IDs or results of checking your own work, or what a decision already says. Propose only what you checked against a source, one claim per call.",
     inputSchema: {
       type: "object",
       properties: {

@@ -46,6 +46,7 @@ import {
   settleRule,
   DocId,
   decisionWordingProblem,
+  findingRepeats,
   scopeFromWords,
   withCreatedProperties,
   type CreatedProperties,
@@ -2987,6 +2988,22 @@ export class Threads {
     const a = (args ?? {}) as { claim?: unknown; source?: unknown };
     if (typeof a.claim !== "string" || !a.claim.trim())
       return { error: "Give the claim, one or two sentences." };
+    // Not one the chat already holds: its decisions and findings not dropped, and those carried in.
+    const lines = await this.linesOf(live.doc, thread);
+    const dropped = new Set(
+      lines.flatMap((l) =>
+        l.kind === "finding-decided" && l.status === "dropped" ? [l.finding] : [],
+      ),
+    );
+    const held = [
+      ...lines.flatMap((l) => (l.kind === "finding" && !dropped.has(l.id) ? [l.claim] : [])),
+      ...(live.findings ?? []).map((f) => f.claim),
+    ];
+    const repeats = findingRepeats(a.claim, held);
+    if (repeats)
+      return {
+        error: `That says again what this chat already holds: "${repeats}". Leave it out; propose a finding only for what it adds that a later chat would need.`,
+      };
     await this.append(live.doc, thread, {
       kind: "finding",
       turn: live.turn,

@@ -1370,6 +1370,65 @@
   margin: 4px 0;
 }
 
+/* A finding the agent offers, and one decided: one quiet line, not a card. Keep, Edit and
+   Drop float above it on hover or focus, so nothing moves; left alone, it isn't kept. */
+.think-finding.quiet-finding {
+  position: relative;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--slate);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.think-finding.quiet-finding .think-finding-label {
+  margin: 0 6px 0 0;
+  color: var(--graphite);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.think-finding.quiet-finding.kept .think-finding-label {
+  color: var(--green);
+}
+
+/* Above the row's top right, as the map's bars sit above a box: never over its words. */
+.quiet-finding-actions {
+  position: absolute;
+  z-index: var(--z-raised);
+  top: 0;
+  right: 0;
+  margin: 0;
+  padding: 2px 4px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: 0 2px 8px var(--shadow);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-70%);
+  transition: opacity 0.12s;
+}
+
+.quiet-finding:hover .quiet-finding-actions,
+.quiet-finding:focus-within .quiet-finding-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Being reworded: the box and its buttons sit in the line, as a form does. */
+.quiet-finding.editing .quiet-finding-actions {
+  position: static;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
 .think-kept {
   color: var(--green);
 }
