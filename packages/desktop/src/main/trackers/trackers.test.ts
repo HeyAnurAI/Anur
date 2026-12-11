@@ -587,6 +587,38 @@ describe("a new issue made from a box", () => {
   });
 });
 
+describe("a new issue made from a box, with a tracker that starts it in its own default", () => {
+  // This tracker makes every issue To do, whatever the box says: a team with no state for it, or a tracker that doesn't take a status on create.
+  const made = async (sign: string, refuse?: string) => {
+    const tr = tracker({});
+    const told: string[] = [];
+    const f = folderWith({ "plan.md": `# Plan\n\n## Set up cal.com ${sign}\n` }, tr.t, (x) =>
+      told.push(x),
+    );
+    await f.trackers.create(f.folder, "linear", "Set up cal.com", "t1");
+    writeFileSync(
+      path.join(f.folder, "plan.md"),
+      `# Plan\n\n## Set up cal.com ${sign} [PIC-9](${url("PIC-9")})\n`,
+    );
+    if (refuse) tr.refuseWith(refuse);
+    await f.trackers.sync(f.folder, true);
+    return { ...f, calls: tr.calls, told };
+  };
+
+  it("sends the box's status on the first sync, instead of taking the tracker's", async () => {
+    const f = await made("🚧");
+    expect(f.calls.set).toEqual(["PIC-9:in_progress"]);
+    expect(f.text("plan.md")).toContain("## Set up cal.com 🚧");
+  });
+
+  it("says why when the tracker refuses it, and the box takes the issue's own", async () => {
+    const f = await made("⛔", "This issue's team has no Blocked state in Linear.");
+    expect(f.calls.set).toEqual(["PIC-9:blocked"]);
+    expect(f.told.join(" ")).toContain("no Blocked state");
+    expect(f.text("plan.md")).toContain("## Set up cal.com ◌");
+  });
+});
+
 describe("an agent's new issue", () => {
   it("is made in the space's team, and refused with a reason before one is picked", async () => {
     const { t } = tracker({});

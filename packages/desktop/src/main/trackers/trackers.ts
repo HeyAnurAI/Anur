@@ -723,6 +723,11 @@ export class Trackers {
     const f = this.of(folder);
     f.issues.set(issue.url, issue);
     f.read.add(issue.url);
+    // What the new issue holds is the agreement, so the first sync reads the box's own status as
+    // the change and sends it, rather than taking a default the tracker picked (or saying why not).
+    f.agreed ??= (await this.d.loadAgreed?.(folder).catch(() => null)) ?? {};
+    f.agreed[issue.url] = await this.fieldsOf(folder, issue);
+    await this.d.saveAgreed?.(folder, f.agreed).catch(() => undefined);
     return issue;
   }
 
