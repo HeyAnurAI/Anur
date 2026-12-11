@@ -4,9 +4,20 @@
  * where a box is its section; callers only ask. While the map is up it is the
  * map's that answers. With neither open, asking does nothing.
  */
+/**
+ * How a box the camera has come to is marked for a moment: plainly, or in green as something
+ * just kept (the brand's green is "applied, kept").
+ */
+export type CameraTone = "shown" | "kept";
+/** How long the mark stays, fading. */
+export const SHOWN_MS = 1500;
+
 export type Camera = {
-  /** Show these boxes, moving only if they aren't already in sight and readable; `go` moves regardless. */
-  focus: (boxes: readonly string[], go?: boolean) => void;
+  /**
+   * Show these boxes, moving only if they aren't already in sight and readable; `go` moves
+   * regardless. Moved to or not, they are marked for a moment (`tone`), so the eye finds them.
+   */
+  focus: (boxes: readonly string[], go?: boolean, tone?: CameraTone) => void;
   /** A new thing was asked for: following starts again, though the person moved the map by hand. */
   resume: () => void;
 };

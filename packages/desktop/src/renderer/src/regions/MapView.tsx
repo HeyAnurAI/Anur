@@ -118,7 +118,7 @@ import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
 import { branches, pickAfter, shiftClicked, tops, touched } from "../layout/map-group.ts";
 import { landingAt, type Landing } from "../layout/map-landing.ts";
 import { provideSeen, type Seen } from "../layout/action-match.ts";
-import { camera, provideCamera } from "../layout/map-camera.ts";
+import { camera, provideCamera, SHOWN_MS, type CameraTone } from "../layout/map-camera.ts";
 import { flight, focusView, zoomedView, ZOOM_STEP } from "../layout/map-focus.ts";
 import { VoiceBar } from "./VoiceBar.tsx";
 import { voiceAnswering } from "../layout/voice-session.ts";
@@ -1622,9 +1622,12 @@ export function MapView({
   const count = boxes.length;
   /** Where a Keep will land (smart map 31.1): followed into view and marked once it's there. */
   const followKeep = useRef<{ path: string[]; until: number } | null>(null);
-  /** Asks the follow below to run now, for a box already laid out (a conflict shown). */
-  const [followAsk, setFollowAsk] = useState(0);
-  const [flashId, setFlashId] = useState<string | null>(null);
+  /** The boxes the camera has just come to, marked for a moment (`SHOWN_MS`), and how. */
+  const [shownBoxes, setShownBoxes] = useState<{
+    ids: ReadonlySet<string>;
+    tone: CameraTone;
+  } | null>(null);
+  const shownTimer = useRef<number | undefined>(undefined);
   const [gliding, setGliding] = useState(false);
   useEffect(() => {
     const want = followKeep.current;
@@ -1641,21 +1644,11 @@ export function MapView({
     followKeep.current = null;
     // The person's own move: no other rule pans the view meanwhile.
     ownMoveUntil.current = Date.now() + 900;
-    const pad = 80;
-    const sx = b.x * view.z + view.x;
-    const sy = b.y * view.z + view.y;
-    if (sx < pad || sx > r.width - pad || sy < pad || sy > r.height - pad) {
-      setGliding(true);
-      setView({ ...view, x: r.width / 2 - b.x * view.z, y: r.height / 2 - b.y * view.z });
-      window.setTimeout(() => {
-        setGliding(false);
-      }, 500);
-    }
-    setFlashId(b.id);
-    window.setTimeout(() => {
-      setFlashId((f) => (f === b.id ? null : f));
-    }, 1600);
-  }, [boxes, tree, view, idOf, followAsk]);
+    // The camera goes to it and marks it, as it does any box asked for (layout/map-camera.ts):
+    // a Keep is something new asked for, so it follows though the map was moved by hand.
+    followOff.current = false;
+    focusNow.current([b.id], false, "kept");
+  }, [boxes, tree, view, idOf]);
   const lastCount = useRef(count);
   const lastIds = useRef(new Set(boxes.map((b) => b.id)));
   useEffect(() => {
@@ -3552,17 +3545,29 @@ export function MapView({
   };
   /**
    * The box a conflict is in, shown: picked, its folded branch opened (the selection does that),
-   * the map following it into view, and its choices open.
+   * its choices open, and the camera gone to it and marking it (layout/map-camera.ts). Asked of
+   * the camera straight away, not through the Keep's follow, which waits for a box's lasting
+   * ID: a doc in conflict has none to give, so that follow never ran and the box only edged
+   * into the frame.
    */
   const showClash = (at: number) => {
     const s = tree.sections
       .filter((x) => x.ownRange.from <= at && at < Math.max(x.ownRange.to, x.ownRange.from + 1))
       .at(-1);
     if (!s) return;
+    const id = idOf(s.index);
     onSelect(s.index);
-    setClashAt(idOf(s.index));
-    followKeep.current = { path: s.path, until: Date.now() + 6000 };
-    setFollowAsk((n) => n + 1);
+    setClashAt(id);
+    // The showing counts as a click, so the selection's own pan stays out; and it is something
+    // new asked for, so the camera follows though the map was moved by hand.
+    clickedAt.current = Date.now();
+    const show = () => {
+      followOff.current = false;
+      focusNow.current([id]);
+    };
+    // A branch the selection has just opened is laid out by the next draw.
+    if (laid.some((b) => b.id === id)) show();
+    else requestAnimationFrame(() => requestAnimationFrame(show));
   };
   const showClashNow = useRef(showClash);
   showClashNow.current = showClash;
@@ -4269,10 +4274,16 @@ export function MapView({
     };
     requestAnimationFrame(step);
   };
-  const focusOn = (ids: readonly string[], go = false) => {
+  const focusOn = (ids: readonly string[], go = false, tone: CameraTone = "shown") => {
     const el = host.current;
     const from = viewNow.current;
     if (!el || !from || (followOff.current && !go)) return;
+    // Flown to or already in sight, the boxes asked for are marked for a moment.
+    setShownBoxes({ ids: new Set(ids), tone });
+    window.clearTimeout(shownTimer.current);
+    shownTimer.current = window.setTimeout(() => {
+      setShownBoxes(null);
+    }, SHOWN_MS);
     // A box is shown with what sits directly under it.
     const shown = laid.filter(
       (b) =>
@@ -4554,8 +4565,8 @@ export function MapView({
       asOneStep(pageNow.current(), run);
     });
     provideCamera({
-      focus: (ids, go) => {
-        focusNow.current(ids, go);
+      focus: (ids, go, tone) => {
+        focusNow.current(ids, go, tone);
       },
       resume: () => {
         followOff.current = false;
@@ -5011,7 +5022,7 @@ export function MapView({
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
               data-box={b.id}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id || issueOpen === b.id || clashAt === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${flashId === b.id ? " kept-flash" : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id || asked.has(b.id) ? " list-hover" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id || issueOpen === b.id || clashAt === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${shownBoxes?.ids.has(b.id) ? (shownBoxes.tone === "kept" ? " kept-flash" : " camera-shown") : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id || asked.has(b.id) ? " list-hover" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.

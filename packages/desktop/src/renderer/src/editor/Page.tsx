@@ -55,7 +55,8 @@ import {
 import { markPicked, type Marks, ownerMenu, PRIORITIES, statusMenu } from "../layout/marks.tsx";
 import { knownPeople } from "../layout/people.ts";
 import { fixHunks, withFixes } from "../layout/check-fixes.ts";
-import { cameraPlace, provideCamera } from "../layout/map-camera.ts";
+import { cameraPlace, provideCamera, SHOWN_MS, type CameraTone } from "../layout/map-camera.ts";
+import { showLine, shownLine } from "./shown-line.ts";
 import { headingInSight, sectionAtPath } from "../layout/page-camera.ts";
 import { voiceChat } from "../layout/voice-chat.ts";
 import { marksEdit, type MarksPatch } from "@anur/core";
@@ -254,14 +255,23 @@ export function Page({
      * heading near the top. Left where it is when the heading is already in sight, unless `go`.
      * The cursor stays where the person left it.
      */
-    const showSection = (from: number, go = false) => {
+    let shownTimer: ReturnType<typeof setTimeout> | undefined;
+    const showSection = (from: number, go = false, tone: CameraTone = "shown") => {
       if (followOff && !go) return;
       const line = editor.lineBlockAt(Math.min(from, editor.state.doc.length));
       const top = line.top + editor.documentTop - editor.scrollDOM.getBoundingClientRect().top;
-      if (!go && headingInSight(top, line.height, editor.scrollDOM.clientHeight)) return;
+      const there = !go && headingInSight(top, line.height, editor.scrollDOM.clientHeight);
+      // Gone to or already in sight, its heading is marked for a moment (editor/shown-line.ts).
       editor.dispatch({
-        effects: EditorView.scrollIntoView(line.from, { y: "start", yMargin: 40 }),
+        effects: [
+          ...(there ? [] : [EditorView.scrollIntoView(line.from, { y: "start", yMargin: 40 })]),
+          showLine.of({ from: line.from, tone }),
+        ],
       });
+      clearTimeout(shownTimer);
+      shownTimer = setTimeout(() => {
+        if (!closed) editor.dispatch({ effects: showLine.of(null) });
+      }, SHOWN_MS);
     };
     /** The edit of voice mode's chat last gone to, so the page doesn't go back to it again. */
     let followed = "";
@@ -736,6 +746,7 @@ export function Page({
         extensions: [
           EditorState.readOnly.of(!editable),
           editorFilter,
+          shownLine,
           // While a chat writes a new map, only its text changes the page.
           EditorState.changeFilter.of(
             (tr) => !drafting || !tr.docChanged || tr.isUserEvent("outside.draft"),
@@ -1052,7 +1063,7 @@ export function Page({
         editor.scrollDOM.addEventListener(kind, scrolledByHand, { passive: true });
       provideCamera(
         {
-          focus: (boxes, go) => {
+          focus: (boxes, go, tone) => {
             void anur
               .call("map:read", { path: doc.path, text: editor.state.doc.toString() })
               .then(({ ids }) => {
@@ -1061,7 +1072,7 @@ export function Page({
                 const first = sectionsOf(editor.state, fileName).sections.find((x) =>
                   boxes.includes(ids[x.index] ?? ""),
                 );
-                if (first) showSection(first.headingRange?.from ?? first.ownRange.from, go);
+                if (first) showSection(first.headingRange?.from ?? first.ownRange.from, go, tone);
               })
               .catch(() => undefined);
           },
@@ -1074,6 +1085,7 @@ export function Page({
     }
 
     return () => {
+      clearTimeout(shownTimer);
       if (markdownDoc) {
         provideCamera(null, "page");
         for (const kind of ["wheel", "touchmove", "keydown"] as const)
