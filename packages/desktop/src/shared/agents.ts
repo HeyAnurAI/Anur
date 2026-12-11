@@ -29,6 +29,46 @@ export const DEFAULT_AGENT: AgentId = "claude-code";
  */
 export type Listed = "available" | "soon" | "hidden";
 
+/**
+ * Where an agent keeps its own settings on this Mac: `env` when the person set
+ * it, else `dir` under their home (or under `$XDG_CONFIG_HOME`, else ~/.config).
+ * Nothing of Anur's is written for an agent whose folder isn't there.
+ */
+export type AgentHome = { env: string | null; under: "home" | "xdg-config"; dir: string };
+
+/**
+ * What decisions need from an agent (2026-12-11). Every agent has both, and
+ * "none" is a value with its reason, never a missing entry: an agent added to
+ * `AGENTS` without them doesn't build.
+ */
+export type AgentDecisions = {
+  /**
+   * The user-level instructions file every session of it reads, where the
+   * person's "everywhere" decisions go while it's switched on:
+   * - "block": Anur's block, between its markers, in the person's own file.
+   * - "own": a file of Anur's own, with `head` first, gone with the last decision.
+   * `onlyIfExists`: written only into a file the person has; `otherwise`, the
+   * agent whose file it reads without one.
+   */
+  everywhere:
+    | {
+        home: AgentHome;
+        file: string;
+        kind: "block" | "own";
+        head?: string;
+        onlyIfExists?: true;
+        otherwise?: AgentId;
+      }
+    | { none: string };
+  /**
+   * How a terminal's agent records a decision: "installed" is Anur's `anur`
+   * skill and MCP server, put in when switched on (`main/agents/installs.ts`).
+   */
+  tools: "installed" | { none: string };
+};
+
+const CLAUDE_HOME: AgentHome = { env: "CLAUDE_CONFIG_DIR", under: "home", dir: ".claude" };
+
 export const AGENTS = {
   "claude-code": {
     name: "Claude Code",
@@ -36,8 +76,28 @@ export const AGENTS = {
     why: null,
     // The page for a first install: its first step is the one line to run, per system.
     install: "https://code.claude.com/docs/en/quickstart",
+    decisions: {
+      // The markers kept from before 2026-12-11 are the team's; both kinds read the same.
+      everywhere: { home: CLAUDE_HOME, file: "CLAUDE.md", kind: "block" },
+      tools: "installed",
+    },
   },
-  kiro: { name: "Kiro", listed: "available", why: null, install: null },
+  kiro: {
+    name: "Kiro",
+    listed: "available",
+    why: null,
+    install: null,
+    decisions: {
+      // A global steering file, always included.
+      everywhere: {
+        home: { env: null, under: "home", dir: ".kiro" },
+        file: "steering/anur-decisions.md",
+        kind: "own",
+        head: "---\ninclusion: always\n---\n\n",
+      },
+      tools: "installed",
+    },
+  },
   grok: {
     name: "Grok",
     listed: "available",
@@ -45,6 +105,15 @@ export const AGENTS = {
     install: null,
     autoOnly: true,
     copiesNeverAsk: true,
+    decisions: {
+      // Every `*.md` in `$GROK_HOME/rules/` loads as a global rule (its own docs; `grok inspect`, 2.0.15).
+      everywhere: {
+        home: { env: "GROK_HOME", under: "home", dir: ".grok" },
+        file: "rules/anur-decisions.md",
+        kind: "own",
+      },
+      tools: "installed",
+    },
   },
   copilot: {
     name: "Copilot",
@@ -53,6 +122,14 @@ export const AGENTS = {
     install: null,
     autoOnly: true,
     copiesNeverAsk: true,
+    decisions: {
+      everywhere: {
+        home: { env: "COPILOT_HOME", under: "home", dir: ".copilot" },
+        file: "copilot-instructions.md",
+        kind: "block",
+      },
+      tools: "installed",
+    },
   },
   opencode: {
     name: "OpenCode",
@@ -60,39 +137,70 @@ export const AGENTS = {
     why: null,
     install: null,
     copiesNeverAsk: true,
+    decisions: {
+      // Without its own AGENTS.md it reads Claude Code's; making one would stop that.
+      everywhere: {
+        home: { env: null, under: "xdg-config", dir: "opencode" },
+        file: "AGENTS.md",
+        kind: "block",
+        onlyIfExists: true,
+        otherwise: "claude-code",
+      },
+      tools: "installed",
+    },
   },
   codex: {
     name: "Codex",
     listed: "soon",
     why: "Not yet: its ACP adapter is too old to run its hooks, so Anur can't keep other threads out.",
     install: null,
+    decisions: {
+      everywhere: {
+        home: { env: "CODEX_HOME", under: "home", dir: ".codex" },
+        file: "AGENTS.md",
+        kind: "block",
+      },
+      tools: { none: "It can't be switched on yet, so Anur installs nothing into it." },
+    },
   },
   "gemini-cli": {
     name: "Gemini CLI",
     listed: "hidden",
     why: "Not yet: its adapter has no hook before tool calls, so Anur can't keep other threads out.",
     install: null,
+    decisions: {
+      everywhere: {
+        home: { env: null, under: "home", dir: ".gemini" },
+        file: "GEMINI.md",
+        kind: "block",
+      },
+      tools: { none: "It can't be switched on yet, so Anur installs nothing into it." },
+    },
   },
-} as const satisfies Record<
-  AgentId,
-  {
-    name: string;
-    listed: Listed;
-    why: string | null;
-    /** The maker's own page that installs it, offered when it isn't on this computer. */
-    install: string | null;
-    /**
-     * Its threads always run in its own auto mode, as the picker can't show its modes:
-     * its edits land as they're made, with Undo, as in Claude Code's auto (2026-12-08).
-     */
-    autoOnly?: boolean;
-    /**
-     * Its edits to a thread's working copies never ask, in any mode: they land only
-     * through Anur, with Undo (2026-12-08).
-     */
-    copiesNeverAsk?: boolean;
-  }
->;
+} as const satisfies Record<AgentId, AgentEntry>;
+
+/** One agent's entry in `AGENTS`. */
+export type AgentEntry = {
+  name: string;
+  listed: Listed;
+  why: string | null;
+  /** The maker's own page that installs it, offered when it isn't on this computer. */
+  install: string | null;
+  /**
+   * Its threads always run in its own auto mode, as the picker can't show its modes:
+   * its edits land as they're made, with Undo, as in Claude Code's auto (2026-12-08).
+   */
+  autoOnly?: boolean;
+  /**
+   * Its edits to a thread's working copies never ask, in any mode: they land only
+   * through Anur, with Undo (2026-12-08).
+   */
+  copiesNeverAsk?: boolean;
+  decisions: AgentDecisions;
+};
+
+/** What decisions need from an agent, whatever its entry's literal type. */
+export const decisionsOf = (id: AgentId): AgentDecisions => AGENTS[id].decisions;
 
 /**
  * The agents that run threads in this release. Each must have Anur set up in

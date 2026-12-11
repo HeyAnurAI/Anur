@@ -165,7 +165,7 @@ import { CommittedDecisions, personIn } from "./committed-decisions.ts";
 import { publicRepoFor } from "./public-repo.ts";
 import { writeShim } from "./pre-commit-shim.ts";
 import { recentRows } from "./folder/recent-menu.ts";
-import { PluginHost, PluginRefused } from "@anur/core";
+import { PluginHost, PluginRefused, type CommittedEntry } from "@anur/core";
 import { FIRST_PARTY, pluginById } from "../plugins/index.ts";
 import {
   devicesStillOpen,
@@ -230,7 +230,8 @@ import { TaskHooks, taskHooksRun } from "./claude-plugin/task-hooks.ts";
 import { CopilotInstall } from "./agents/copilot-install.ts";
 import { OpencodeInstall } from "./agents/opencode-install.ts";
 import { GrokInstall } from "./agents/grok-install.ts";
-import type { Installs } from "./agents/installs.ts";
+import { switchAgent, type Installs } from "./agents/installs.ts";
+import { wireEverywhere } from "./agents/decisions.ts";
 import { KiroInstall } from "./agents/kiro-install.ts";
 import { agentRowsKept } from "./agents/rows.ts";
 import { claudeWatch } from "./agents/claude-watch.ts";
@@ -700,15 +701,7 @@ async function startClaudeSkill(): Promise<void> {
         return [];
       },
     },
-    kiro: {
-      add: () => kiro.add(),
-      remove: () => kiro.remove(),
-      check: async () => {
-        const fixed = await kiro.check();
-        void kiro.refreshMcp();
-        return fixed;
-      },
-    },
+    kiro,
     copilot: new CopilotInstall({
       dir: copilotDir(app.getPath("userData")),
       node: process.execPath,
@@ -837,6 +830,8 @@ async function startClaudeSkill(): Promise<void> {
       if (fixed.length > 0)
         logLine("info", "agents", `${AGENTS[id].name} brought up to date: ${fixed.join(", ")}`);
     }
+  // And each has the decisions kept for everywhere; one switched off, none of them.
+  if (!isCheck) await rewireDecisions(appSettings.get().agents);
 }
 
 /** Every look for Claude Code passes through here (agents/claude-watch.ts). */
@@ -856,13 +851,29 @@ const noteClaude = claudeWatch({
 
 /**
  * An agent switched on has Anur in it, and one switched off has none of it:
- * Claude Code gets the /anur skill, Anur's tools and the task hooks; Kiro
- * the skill, the tools and the guard that lets it run threads; Grok the
- * skill and the tools (`installs`).
+ * its install (`installs`: the /anur skill and Anur's tools, and for some a
+ * guard or Claude Code's task hooks), then the decisions kept for everywhere
+ * in its user-level file (`agents/decisions.ts`).
  */
 async function syncAgent(id: AgentId, on: boolean): Promise<void> {
-  if (!installs || !runsThreads(id)) return;
-  await (on ? installs[id].add() : installs[id].remove());
+  if (!installs) return;
+  await switchAgent({ installs, was: appSettings.get().agents, rewire: rewireDecisions }, id, on);
+}
+
+/** Decisions kept for everywhere, in what each agent in `on` reads and out of the rest (18.3). */
+function wireDecisions(entries: readonly CommittedEntry[], on: readonly AgentId[]): void {
+  const changed = wireEverywhere(entries, on);
+  if (changed.length > 0) logLine("info", "agents", `decisions written: ${changed.join(", ")}`);
+}
+
+/** The same, read afresh: when an agent is switched on or off, and on launch. */
+async function rewireDecisions(on: readonly AgentId[]): Promise<void> {
+  try {
+    const home = homedir();
+    wireDecisions(await storeFor(home, device ?? "terminal").current(home), on);
+  } catch (e) {
+    logLine("warn", "agents", `decisions not written: ${(e as Error).message}`);
+  }
 }
 
 /** Agents whose choices were read this run, or are being read; once per run is enough. */
@@ -929,7 +940,9 @@ function storeFor(base: string, dev: string): CommittedDecisions {
     undefined,
     undefined,
     undefined,
-    undefined,
+    (entries) => {
+      wireDecisions(entries, appSettings.get().agents);
+    },
     () => {
       edgeSidesSoon(base);
     },

@@ -1,13 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import {
-  installPreCommit,
-  writeEverywhere,
-  writeLocalMd,
-  writePersonalMd,
-  type About,
-} from "@anur/system";
+import { installPreCommit, writeLocalMd, writePersonalMd, type About } from "@anur/system";
 import os from "node:os";
 import { loginPath } from "../agent/find-claude.ts";
 import { mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
@@ -195,8 +189,12 @@ export class CommittedDecisions {
      * their home folder, never committed with any repo.
      */
     private readonly personalHome: string = os.homedir(),
-    /** Decisions kept for everywhere, in each agent's own user-level file (18.3). */
-    private readonly everywhereFor: (entries: CommittedEntry[]) => void = writeEverywhere,
+    /**
+     * Decisions kept for everywhere, in the user-level file of each agent
+     * switched on (18.3, `agents/decisions.ts`); a store that isn't the app's
+     * or the terminal's own writes none, so no check reaches a real home.
+     */
+    private readonly everywhereFor: (entries: CommittedEntry[]) => void = () => undefined,
     /**
      * A decision on a call changed: the repo at the other end lists it in its
      * own `CLAUDE.local.md` (23.10). Only a system folder knows both ends.

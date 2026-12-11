@@ -56,6 +56,14 @@ renderer  Think.tsx ──IPC──▶ main  threads/threads.ts   one per folder
 - The host, hook, MCP server and Claude Code's ACP adapter are each their own build entry in `electron.vite.config.ts`, so `out/main` (and the packaged app) carries them. They run with Electron as Node (`ELECTRON_RUN_AS_NODE=1`).
 - The hook's decisions are pure (`hook-rules.ts`, `deny-rules.ts`) and tested without an agent. `hook.ts` only reads stdin, logs and answers.
 - A new agent that runs threads needs three things: an adapter in `agent/adapters.ts` (its launch and its guard), its sample calls in the thread check (`self-test.ts`), and an install in `main/agents/installs.ts` that puts the `anur` skill and Anur's MCP server into its own config when switched on, and takes them out when off. The install is keyed by `ThreadAgent`, so listing an agent "available" in `shared/agents.ts` without one doesn't build. Never lean on another agent's config: Grok read Claude Code's `/anur`, which went when Claude Code was switched off (2026-12-08).
+- **Adding an agent**, in order:
+  1. Its ID in `AGENT_IDS` and its entry in `AGENTS` (`shared/agents.ts`), `listed` "hidden" until it passes its thread check.
+  2. Its `decisions`: its user-level instructions file, from its own docs or by running it, else `{ none: "<why>" }`; and `tools`. Without it, it doesn't build.
+  3. An adapter in `agent/adapters.ts` and its sample calls in `self-test.ts`.
+  4. An install in `main/agents/installs.ts` (`AgentInstall`: `add`, `remove`, `check`, safe to run again) for the `anur` skill and MCP server; set `tools: "installed"`. Listed "available" without one, it doesn't build.
+  5. Its row in `main/agents/rows.ts` (find it, its version, its fix).
+  6. Its entries in `docs/decisions.md`, with what was confirmed by running it.
+     Switching it on then writes its skill, tools and decisions with no more code (`switchAgent`).
 - Thread lines, previews and history use core's formats and `JsonlWriter`. One writer per file per process; a second `open` of the same file throws.
 - A tool the agent gets on both the Mac (`agent/tool-list.ts`) and the web (`helper/src/protocol.ts`) takes its inputs, limits, argument reading and answer from `core/src/runs/agent-tools.ts`; only its name and its wording about where things land differ by host. A new shared tool goes there and into `SHARED_TOOLS`; `web/src/agent-tools-parity.test.ts` holds both hosts, and the arguments Anur's prompts name, to it.
 - **A thread's context is the same on the Mac and the web** (2026-12-08). What counts as an input (`captureCall`), the inputs list and read wording, and what a rebuilt session is told it used (`usedText`) live in `core/src/threads/`; the Mac (`threads.ts`) and the web (`web/src/carried.ts`) only store and send them. `web/src/context-parity.test.ts` runs the same tool calls through both and expects the same result: change context on one host and it fails until the other matches.

@@ -132,13 +132,13 @@ Harshit, 2026-12-10: also write the block to `AGENTS.md`, the file most other ag
 
 What each agent reads in a terminal, from its own docs (2026-12-10):
 
-| Agent       | In the repo                                                                           | Everywhere                                                 |
-| ----------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Claude Code | `CLAUDE.md`, `CLAUDE.local.md`; `AGENTS.md` only when neither exists; `@file` imports | `~/.claude/CLAUDE.md`                                      |
-| Kiro        | `AGENTS.md`, `.kiro/steering/*.md`; `CLAUDE.md` not listed                            | `~/.kiro/steering/*.md`                                    |
-| Copilot CLI | `AGENTS.md` and `CLAUDE.md`, both; `.github/copilot-instructions.md`; `@file` imports | `~/.copilot/copilot-instructions.md`                       |
-| OpenCode    | `AGENTS.md`; `CLAUDE.md` only in a folder without one                                 | `~/.config/opencode/AGENTS.md`, else `~/.claude/CLAUDE.md` |
-| Grok Build  | `AGENTS.md` and `CLAUDE.md`, both; `CLAUDE.local.md` unless git ignores it            | "rules in `~/.grok/`", files not named: not confirmed      |
+| Agent       | In the repo                                                                           | Everywhere                                                                 |
+| ----------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Claude Code | `CLAUDE.md`, `CLAUDE.local.md`; `AGENTS.md` only when neither exists; `@file` imports | `~/.claude/CLAUDE.md`                                                      |
+| Kiro        | `AGENTS.md`, `.kiro/steering/*.md`; `CLAUDE.md` not listed                            | `~/.kiro/steering/*.md`                                                    |
+| Copilot CLI | `AGENTS.md` and `CLAUDE.md`, both; `.github/copilot-instructions.md`; `@file` imports | `~/.copilot/copilot-instructions.md`                                       |
+| OpenCode    | `AGENTS.md`; `CLAUDE.md` only in a folder without one                                 | `~/.config/opencode/AGENTS.md`, else `~/.claude/CLAUDE.md`                 |
+| Grok Build  | `AGENTS.md` and `CLAUDE.md`, both; `CLAUDE.local.md` unless git ignores it            | `$GROK_HOME/rules/*.md` (else `~/.grok/rules/`), and `~/.claude/CLAUDE.md` |
 
 - **Where the block goes** (`teamFiles` in `packages/core/src/decisions/claude-md.ts`), so each agent reads it once:
   - In `AGENTS.md` when the repo has one, or when neither file has the person's own text (a new `AGENTS.md`).
@@ -147,8 +147,20 @@ What each agent reads in a terminal, from its own docs (2026-12-10):
   - Both come from one render, so they can't drift. Copilot and Grok read both files, so they see the block twice where both carry it or Copilot follows the import; nothing worse.
 - A file that held only Anur's block goes with the last decision, in the commit too: an empty `CLAUDE.md` would stop Claude Code reading `AGENTS.md`.
 - Existing repos move on their next commit through the hook: nothing to run. A `CLAUDE.md` that was only Anur's block becomes the import, and the block moves to `AGENTS.md`.
-- **Everywhere**: the same block in each agent's own user file, only where that agent is set up on the Mac (`writeUserAgentFiles`): Copilot's `copilot-instructions.md`; OpenCode's `AGENTS.md` only when the person has one, since without it OpenCode reads `~/.claude/CLAUDE.md`; and a steering file of Anur's own for Kiro, `~/.kiro/steering/anur-decisions.md`. Not Grok: its user files aren't documented.
+- **Everywhere**: the same block in each agent's own user file, only where that agent is set up on the Mac: Copilot's `copilot-instructions.md`; OpenCode's `AGENTS.md` only when the person has one, since without it OpenCode reads `~/.claude/CLAUDE.md`; and a steering file of Anur's own for Kiro, `~/.kiro/steering/anur-decisions.md`. Since 2026-12-11 each agent's file is named in its entry in `AGENTS` and written only while it's switched on; Grok's is `~/.grok/rules/anur-decisions.md` (next entry).
 - **Not yet merged** (`CLAUDE.local.md`): Claude Code only. Grok reads it only when git doesn't ignore it, and Anur makes git ignore it; Kiro, Copilot and OpenCode have no per-person file in a repo. Listed in `docs/todo.md`.
+
+## An agent's entry says what decisions need, and switching it on wires them (2026-12-11)
+
+Harshit, 2026-12-11: an agent added later should get decisions with nothing more to remember; hook it onto how its skill is installed.
+
+- Each entry in `AGENTS` (`shared/agents.ts`) has `decisions`: `everywhere`, its user-level file (its folder, the file, whether Anur's block goes in the person's file or a file of Anur's own), and `tools`, `"installed"` when its install puts in the `anur` skill and MCP server. Either can be `{ none: "<why>" }`, never left out: `AGENTS` satisfies `Record<AgentId, AgentEntry>`, so an agent without it doesn't build, and `main/agents/decisions.test.ts` fails on a reason left empty or an agent that runs threads without `"installed"`.
+- `packages/system`'s `writeEverywhere` takes files, not agents; `main/agents/decisions.ts` reads the entries. Nothing names an agent by hand any more.
+- Written only for agents switched on and set up (their folder is there). Switching one on (`switchAgent` in `main/agents/installs.ts`) adds its install, then writes the decisions into what it reads; off removes both, Anur's lines only. Launch puts back both for every agent on, and takes Anur's lines out of every other agent's file. The same on every decision kept, with Anur open or closed (the terminal's MCP program reads which agents are on from app settings).
+- Claude Code switched off takes the block out of `~/.claude/CLAUDE.md`, as it takes the skill out. OpenCode without an `AGENTS.md` of its own reads Claude Code's, so with OpenCode on that file keeps the block even with Claude Code off (`otherwise`).
+- Grok: every `*.md` in `$GROK_HOME/rules/` loads as a global rule, from Grok's own bundled docs (`~/.grok/docs/user-guide/12-project-rules.md`) and `grok inspect` on 2.0.15 with a stand-in `GROK_HOME`. It also reads `~/.claude/CLAUDE.md` while its Claude compatibility is on (the default), so with Claude Code on too it reads the list twice; nothing worse.
+- Codex (`~/.codex/AGENTS.md`, or in `CODEX_HOME`) and Gemini CLI (`~/.gemini/GEMINI.md`) are described from their docs, not run; neither can be switched on yet, so nothing is written for them and their `tools` say why.
+- A store that isn't the app's or the terminal's own (tests) writes no agent's file: `CommittedDecisions` writes none unless given how. Before, a test that kept an everywhere decision would have written to the real `~/.claude/CLAUDE.md`.
 
 ## What a thread reads (2026-11-17)
 
