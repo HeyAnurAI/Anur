@@ -10,6 +10,7 @@ import {
 import { revealRow } from "../layout/reveal-row.ts";
 import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { bookmarks } from "./Bookmarks.tsx";
+import { OPEN_IN_APP, runWhere, whereItems } from "./file-menu.ts";
 import { anur } from "../bridge.ts";
 import {
   buildTree,
@@ -343,9 +344,7 @@ export function FileTree({
             { separator: true },
             ...clipItems,
             { separator: true },
-            { id: "reveal", label: "Reveal in Finder" },
-            { id: "copy-path", label: "Copy path" },
-            { id: "copy-full-path", label: "Copy full path", enabled: !!root },
+            ...whereItems("folder", root ?? null),
             { separator: true },
             { id: "trash", label: "Move to Trash", enabled: editable },
           ]
@@ -353,7 +352,7 @@ export function FileTree({
             ...(node.kind === "doc" || opensInTab(node.path)
               ? [{ id: "open-tab", label: "Open in new tab" }]
               : []),
-            ...(node.kind === "file" ? [{ id: "open-app", label: "Open in default app" }] : []),
+            ...(node.kind === "file" ? [OPEN_IN_APP] : []),
             ...(node.kind === "doc" && root
               ? [
                   {
@@ -370,33 +369,20 @@ export function FileTree({
             { separator: true },
             ...clipItems,
             { separator: true },
-            { id: "reveal", label: "Reveal in Finder" },
-            { id: "copy-path", label: "Copy path" },
-            { id: "copy-full-path", label: "Copy full path", enabled: !!root },
-            { id: "copy-anur-link", label: "Copy Anur link" },
-            { id: "copy-anur-app-link", label: "Copy Anur app link" },
+            ...whereItems(node.kind, root ?? null),
             { separator: true },
             { id: "trash", label: "Move to Trash", enabled: editable },
           ];
     void anur.call("menu:popup", { items }).then(({ id }) => {
+      if (runWhere(id, node.path, root ?? null)) return;
       if (id === "new-doc") void make("doc", node.path);
       else if (id === "new-folder") void make("folder", node.path);
       else if (id === "rename") setEditing(node.path);
-      else if (id === "reveal") void anur.call("doc:reveal", { path: node.path, how: "finder" });
-      else if (id === "copy-path") void anur.call("clipboard:write", { text: node.path });
-      else if (id === "copy-anur-link")
-        void anur.call("link:copy", { path: node.path, heading: null });
-      else if (id === "copy-anur-app-link")
-        void anur.call("link:copy", { path: node.path, heading: null, form: "app" });
-      else if (id === "copy-full-path" && root)
-        void anur.call("clipboard:write", { text: `${root}/${node.path}` });
       else if (id === "trash") trash([node.path]);
       else if (id === "cut") copyOut([node.path], "cut");
       else if (id === "copy") copyOut([node.path], "copy");
       else if (id === "paste") void paste(intoFor(node.path));
       else if (id === "open-tab") onSelect(node.path, true);
-      else if (id === "open-app")
-        void anur.call("doc:reveal", { path: node.path, how: "default-app" });
       else if (id === "duplicate") void actions?.duplicate(node.path);
       else if (id === "bookmark" && root) bookmarks.toggle(root, { path: node.path, box: null });
     });

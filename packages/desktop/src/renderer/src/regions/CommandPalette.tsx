@@ -5,12 +5,16 @@ import { inlineRuns, splitMatches } from "../layout/inline-markdown.ts";
 import { findDocs } from "../layout/find-docs.ts";
 import { keyLabel } from "../keys.ts";
 import { opensInTab } from "../layout/file-tree.ts";
+import type { MenuEntry } from "../../../shared/ipc-contract.ts";
+import { bookmarks } from "./Bookmarks.tsx";
+import { OPEN_IN_APP, runWhere, whereItems } from "./file-menu.ts";
 
 /**
  * 7. Command palette, from the magnifier or ⌘K. Typing searches the folder:
  * docs by name, then lines that hold the words (2.26), then commands. The
- * arrows move, Enter runs, ⌘Enter opens a doc in a new tab. Commands that
- * arrive with later groups are listed, dimmed.
+ * arrows move, Enter runs, ⌘Enter opens a doc in a new tab. Right-click on a
+ * doc, a file or a line opens that file's menu, as in the file list. Commands
+ * that arrive with later groups are listed, dimmed.
  */
 
 type Found = Response<"folder:search">;
@@ -165,6 +169,40 @@ export function CommandPalette({
     else return;
     onClose();
   };
+  // A doc's, file's or line's own menu: how to open it, then where it is, as the file list has.
+  const fileMenu = (it: Item) => {
+    if (it.kind === "command") return;
+    const path = it.path;
+    const isDoc = /\.md$/i.test(path);
+    const root = folder?.path ?? null;
+    const items: MenuEntry[] = [
+      ...(isDoc || opensInTab(path)
+        ? [
+            { id: "open", label: "Open" },
+            { id: "open-tab", label: "Open in new tab" },
+          ]
+        : []),
+      ...(isDoc ? [] : [OPEN_IN_APP]),
+      ...(isDoc && root
+        ? [
+            {
+              id: "bookmark",
+              label: bookmarks.has(root, { path, box: null }) ? "Remove bookmark" : "Bookmark",
+            },
+          ]
+        : []),
+      { separator: true },
+      ...whereItems(isDoc ? "doc" : "file", root),
+    ];
+    void anur.call("menu:popup", { items }).then(({ id }) => {
+      if (id === "open") run(it, false);
+      else if (id === "open-tab") {
+        onOpen(path, true);
+        onClose();
+      } else if (id === "bookmark" && root) bookmarks.toggle(root, { path, box: null });
+      else runWhere(id, path, root);
+    });
+  };
   const move = (by: number) => {
     if (live.length === 0) return;
     const at = live.indexOf(shown);
@@ -232,6 +270,12 @@ export function CommandPalette({
                         }}
                         onClick={(e) => {
                           run(it, e.metaKey || e.ctrlKey);
+                        }}
+                        onContextMenu={(e) => {
+                          // A command has no menu of its own; the text menu would only offer Look Up.
+                          e.preventDefault();
+                          setActive(i);
+                          fileMenu(it);
                         }}
                       >
                         {it.kind === "doc" ? (
