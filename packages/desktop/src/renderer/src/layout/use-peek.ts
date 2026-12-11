@@ -3,12 +3,27 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export type PeekState = "off" | "on" | "leaving";
 
 /**
- * An undocked panel floating over the page while hovered: it slides in on
- * hover, stays while held (a drag or a resize) or typed in, and slides away
+ * How long the pointer rests on what opens a panel before the panel slides out.
+ * A pointer only passing by (on its way to Back, a tab, the page's edge) opens
+ * nothing. NN/g puts hover intent at 0.3 to 0.5 s, and longer for a panel that
+ * covers the page, which this one does (nngroup.com/articles/timing-exposing-content).
+ * Duy kept opening the files on his way to Back, 2026-12-11.
+ */
+export const PEEK_OPEN_WAIT_MS = 500;
+
+/**
+ * An undocked panel floating over the page while hovered: it slides in after
+ * the pointer rests a moment (PEEK_OPEN_WAIT_MS), stays while held (a drag or a resize) or typed in, and slides away
  * a moment after the pointer leaves. `panel` is the floating panel's selector.
  */
 export function usePeek(panel: string) {
-  const [state, setState] = useState<PeekState>("off");
+  const [state, setStateNow] = useState<PeekState>("off");
+  // What's showing, read in timers, where `state` would be the stale one.
+  const shown = useRef<PeekState>("off");
+  const setState = useCallback((next: PeekState) => {
+    shown.current = next;
+    setStateNow(next);
+  }, []);
   const hover = useRef(false);
   const hold = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -18,14 +33,23 @@ export function usePeek(panel: string) {
     timer.current = setTimeout(() => {
       setState("off");
     }, 180);
-  }, []);
+  }, [setState]);
   const check = useCallback(() => {
     clearTimeout(timer.current);
     if (hover.current) {
-      setState("on");
+      // Showing, or sliding away: it stays or comes back at once.
+      if (shown.current !== "off") {
+        setState("on");
+        return;
+      }
+      timer.current = setTimeout(() => {
+        setState("on");
+      }, PEEK_OPEN_WAIT_MS);
       return;
     }
     if (hold.current) return;
+    // Passed by before it opened: nothing to close.
+    if (shown.current === "off") return;
     // A moment's grace, so passing over the edge doesn't flicker it.
     const close = () => {
       // Still under the pointer, whatever React's leave said: the Style tab is the map's,
@@ -44,7 +68,7 @@ export function usePeek(panel: string) {
       leave();
     };
     timer.current = setTimeout(close, 300);
-  }, [panel, leave]);
+  }, [panel, leave, setState]);
   const onHover = useCallback(
     (over: boolean) => {
       hover.current = over;
@@ -65,7 +89,7 @@ export function usePeek(panel: string) {
     hover.current = false;
     hold.current = false;
     setState("off");
-  }, []);
+  }, [setState]);
   useEffect(() => {
     if (state !== "on") return;
     const onKey = (e: KeyboardEvent) => {
