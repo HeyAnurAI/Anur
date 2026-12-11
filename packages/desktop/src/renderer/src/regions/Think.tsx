@@ -2930,6 +2930,7 @@ export function Think({
           <RecentThreads
             hide={new Set([...here, ...closedHere].map((t) => t.id))}
             docPath={docPath}
+            menuOf={{ writable, shared, docText }}
           />
         ) : null}
       </PanelView>

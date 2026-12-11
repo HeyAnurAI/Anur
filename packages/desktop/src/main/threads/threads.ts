@@ -286,6 +286,13 @@ export type RecentThread = {
   agent: AgentId;
   /** Who started it, when it wasn't this person, and how many messages it has: said beside its row. */
   by: string | null;
+  /** Someone else's, by name, as a box's own chats say it: only they rename, delete or hide it. */
+  owner: string | null;
+  /** A turn is running: its menu waits, as a box's own chat's does. */
+  busy?: true;
+  /** Kept on this Mac only, and whether it must stay so. */
+  private?: true;
+  privateLocked?: true;
   messages: number;
 };
 
@@ -820,7 +827,10 @@ export class Threads {
                   : [],
               )[0] ?? this.agentOf(thread, lines),
             by: who(start.dev),
-            ...(this.isPrivate(doc, thread) ? { private: true } : {}),
+            owner: who(start.dev) === OTHER_DEVICE ? null : who(start.dev),
+            ...(this.live.get(thread)?.turn ? { busy: true as const } : {}),
+            ...(this.isPrivate(doc, thread) ? { private: true as const } : {}),
+            ...(this.lockedPrivate(doc, thread) ? { privateLocked: true as const } : {}),
             messages: lines.filter((l) => l.kind === "message").length,
           });
         }
@@ -1118,7 +1128,16 @@ export class Threads {
     return view;
   }
 
-  private async refresh(rel: string, text: string, thread: string): Promise<void> {
+  /**
+   * Sends a thread's view as it is now. Without the page's text (a change from Recent,
+   * on a doc that isn't open) only a running thread's is known; the others are read fresh
+   * when their doc opens.
+   */
+  private async refresh(rel: string, said: string | undefined, thread: string): Promise<void> {
+    const live = said === undefined ? this.live.get(thread) : undefined;
+    if (said === undefined && !live) return;
+    if (live) rel = live.rel;
+    const text = said ?? live?.docText ?? "";
     const at = await this.d.locate(rel, text);
     const v = at ? await this.view(at, rel, text, thread) : null;
     if (v) this.d.emit({ kind: "thread", path: rel, thread: v });
@@ -4381,7 +4400,7 @@ export class Threads {
   /** Private chats move to this Mac's app data, out of the folder; public ones move back. */
   async setPrivate(
     rel: string,
-    text: string,
+    text: string | undefined,
     thread: string,
     on: boolean,
   ): Promise<{ kind: "ok" } | { kind: "refused"; reason: string }> {
@@ -4421,7 +4440,12 @@ export class Threads {
     return { kind: "ok" };
   }
 
-  async rename(rel: string, text: string, thread: string, title: string): Promise<boolean> {
+  async rename(
+    rel: string,
+    text: string | undefined,
+    thread: string,
+    title: string,
+  ): Promise<boolean> {
     const own = await this.docOfThread(thread);
     const name = title.replace(/\s+/g, " ").trim().slice(0, 200);
     if (!own || !name) return false;
@@ -5017,7 +5041,12 @@ export class Threads {
   // ---- Closing, deleting and orphans (group 11) ----
 
   /** Close or reopen a thread (11.3): a closed one is hidden, never deleted by this. */
-  async setClosed(rel: string, text: string, thread: string, closed: boolean): Promise<boolean> {
+  async setClosed(
+    rel: string,
+    text: string | undefined,
+    thread: string,
+    closed: boolean,
+  ): Promise<boolean> {
     const own = await this.docOfThread(thread);
     if (!own) return false;
     await this.append(own, thread, { kind: "state", state: closed ? "closed" : "open" });

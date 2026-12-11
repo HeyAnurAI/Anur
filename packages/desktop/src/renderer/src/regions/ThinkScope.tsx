@@ -6,7 +6,8 @@ import { replyPreview } from "../layout/reply-preview.ts";
 import { placeCard } from "./ThreadList.tsx";
 import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
 import { countOf } from "./think-parts.tsx";
-import { LockIcon } from "./Icons.tsx";
+import { LockIcon, UnlockIcon } from "./Icons.tsx";
+import { PointMenu } from "./PanelMenu.tsx";
 
 /** What a new thread is about (Mock: Think scope and history, option A). */
 export type Scope = "section" | "doc" | "folder";
@@ -176,16 +177,30 @@ export function openRecent(t: Recent, docPath: string | null) {
 
 const SHOWN = 12;
 
+/** What a Recent row's menu needs from Think: whether the folder can change and is shared. */
+export type RecentMenuOf = {
+  writable: boolean;
+  shared: boolean;
+  /** The open page's text, for a chat on it; a chat elsewhere goes without. */
+  docText: () => string;
+};
+
 /** Every thread in the folder, newest first, but the ones listed above it (Mock A's Recent). */
 export function RecentThreads({
   hide,
   docPath,
+  menuOf,
 }: {
   hide: ReadonlySet<string>;
   docPath: string | null;
+  menuOf: RecentMenuOf;
 }) {
   const [all, setAll] = useState<Recent[]>([]);
   const [more, setMore] = useState(false);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const loadRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -194,6 +209,7 @@ export function RecentThreads({
         if (current) setAll(r.threads);
       });
     };
+    loadRef.current = load;
     // A burst of thread events, as a reply streams, reloads once it settles.
     const soon = () => {
       clearTimeout(timer);
@@ -211,6 +227,155 @@ export function RecentThreads({
       window.removeEventListener("anur:thread-deleted", soon);
     };
   }, [docPath]);
+  const patch = (id: string, change: Partial<Recent> | null) => {
+    setAll((ts) =>
+      change === null
+        ? ts.filter((x) => x.id !== id)
+        : ts.map((x) => (x.id === id ? { ...x, ...change } : x)),
+    );
+  };
+  /** The page's text when the chat is on the open page, so its box there changes too. */
+  const textFor = (t: Recent) => (t.path === docPath ? menuOf.docText() : undefined);
+  const rename = (t: Recent, value: string) => {
+    setRenaming(null);
+    const title = value.replace(/\s+/g, " ").trim();
+    if (!title || title === t.title) return;
+    patch(t.id, { title });
+    void anur
+      .call("thread:rename", {
+        thread: t.id,
+        path: t.path,
+        ...(textFor(t) === undefined ? {} : { text: textFor(t) }),
+        title,
+      })
+      .then((r) => {
+        if (!r.ok) setError("That chat couldn't be renamed.");
+        loadRef.current();
+      });
+  };
+  const menuThread = menu ? all.find((x) => x.id === menu.id) : undefined;
+  /** A chat's menu from Recent: as a box's own row's, for what needs no page open. */
+  const recentMenu = (t: Recent, close: () => void) => {
+    const theirs = menuOf.shared ? t.owner : null;
+    const text = textFor(t);
+    return (
+      <>
+        {theirs ? null : (
+          <button
+            type="button"
+            role="menuitem"
+            className="panel-menu-item"
+            onClick={() => {
+              close();
+              setRenaming(t.id);
+            }}
+          >
+            Rename
+          </button>
+        )}
+        <button
+          type="button"
+          role="menuitem"
+          className="panel-menu-item"
+          onClick={() => {
+            close();
+            openRecent(t, docPath);
+          }}
+        >
+          Open chat
+        </button>
+        <hr className="panel-menu-rule" />
+        {theirs || !menuOf.shared || t.privateLocked ? null : (
+          <button
+            type="button"
+            role="menuitem"
+            className="panel-menu-item with-icon"
+            title={
+              t.private
+                ? "Put it back in the folder, for everyone who shares it"
+                : "Keep it on this Mac only: no one else sees it"
+            }
+            disabled={t.busy}
+            onClick={() => {
+              close();
+              const on = !t.private;
+              patch(t.id, { private: on });
+              void anur
+                .call("thread:private", {
+                  thread: t.id,
+                  path: t.path,
+                  ...(text === undefined ? {} : { text }),
+                  private: on,
+                })
+                .then((r) => {
+                  if (r.kind === "refused") {
+                    patch(t.id, { private: !on });
+                    setError(r.reason);
+                  }
+                });
+            }}
+          >
+            {t.private ? <UnlockIcon /> : <LockIcon />}
+            {t.private ? "Make public" : "Make private"}
+          </button>
+        )}
+        <button
+          type="button"
+          role="menuitem"
+          className="panel-menu-item"
+          title="Hide it from its box's chats and from Recent; nothing is deleted"
+          disabled={t.busy}
+          onClick={() => {
+            close();
+            patch(t.id, null);
+            void anur.call("thread:close", {
+              thread: t.id,
+              path: t.path,
+              ...(text === undefined ? {} : { text }),
+              closed: true,
+            });
+          }}
+        >
+          Close chat
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          className="panel-menu-item danger"
+          disabled={t.busy || Boolean(theirs)}
+          title={theirs ? `Only ${theirs} can delete this chat` : undefined}
+          onClick={() => {
+            close();
+            if (
+              !window.confirm(
+                `Delete “${t.title}”? Its messages and the edits it proposes go at once. This can't be undone.`,
+              )
+            )
+              return;
+            void anur.call("thread:delete", { thread: t.id }).then((r) => {
+              if (r.kind === "refused") {
+                setError(r.reason);
+                return;
+              }
+              patch(t.id, null);
+              // Its box, if open, and the map drop it too.
+              window.dispatchEvent(
+                new CustomEvent("anur:thread-deleted", { detail: { thread: t.id } }),
+              );
+            });
+          }}
+        >
+          Delete chat…
+        </button>
+        {t.by ? (
+          <>
+            <hr className="panel-menu-rule" />
+            <span className="panel-menu-note">{t.by}</span>
+          </>
+        ) : null}
+      </>
+    );
+  };
   const shown = all.filter((t) => !hide.has(t.id));
   if (shown.length === 0) return null;
   const list = more ? shown : shown.slice(0, SHOWN);
@@ -222,48 +387,90 @@ export function RecentThreads({
           <li key={t.id}>
             {/* One line, as a box's own chats are (ThreadList): where it lives, then its
                 name; its last reply opens beside the row, never over the rows below. */}
-            <button
-              type="button"
-              className="think-thread"
-              onClick={() => {
-                openRecent(t, docPath);
-              }}
-              onPointerEnter={(e) => {
-                placeCard(e.currentTarget);
-              }}
-              onFocus={(e) => {
-                placeCard(e.currentTarget);
-              }}
-            >
-              <span className="think-thread-top">
-                <span className="think-thread-agent" title={AGENT_SHORT[t.agent]}>
-                  <AgentMark agent={t.agent} />
-                </span>
-                {t.private ? (
-                  <span className="think-thread-lock" title="Private: only you see it">
-                    <LockIcon label="Private" />
+            {renaming === t.id ? (
+              <div className="think-thread renaming">
+                <input
+                  autoComplete="off"
+                  className="tree-rename"
+                  aria-label={`New name for ${t.title}`}
+                  defaultValue={t.title}
+                  autoFocus
+                  onFocus={(e) => {
+                    e.currentTarget.select();
+                  }}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === "Enter") rename(t, e.currentTarget.value);
+                    if (e.key === "Escape") setRenaming(null);
+                  }}
+                  onBlur={(e) => {
+                    rename(t, e.currentTarget.value);
+                  }}
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="think-thread"
+                onClick={() => {
+                  openRecent(t, docPath);
+                }}
+                onContextMenu={(e) => {
+                  // The same menu as a box's own chat rows, acting on the chat where it lives.
+                  if (!menuOf.writable) return;
+                  e.preventDefault();
+                  setError(null);
+                  setMenu({ id: t.id, x: e.clientX, y: e.clientY });
+                }}
+                onPointerEnter={(e) => {
+                  placeCard(e.currentTarget);
+                }}
+                onFocus={(e) => {
+                  placeCard(e.currentTarget);
+                }}
+              >
+                <span className="think-thread-top">
+                  <span className="think-thread-agent" title={AGENT_SHORT[t.agent]}>
+                    <AgentMark agent={t.agent} />
                   </span>
-                ) : null}
-                <span className="think-thread-title">
-                  {whereOf(t)}
-                  <span className="think-thread-cmd"> {t.title}</span>
+                  {t.private ? (
+                    <span className="think-thread-lock" title="Private: only you see it">
+                      <LockIcon label="Private" />
+                    </span>
+                  ) : null}
+                  <span className="think-thread-title">
+                    {whereOf(t)}
+                    <span className="think-thread-cmd"> {t.title}</span>
+                  </span>
+                  <span className="think-thread-when">{ago(t.at)}</span>
                 </span>
-                <span className="think-thread-when">{ago(t.at)}</span>
-              </span>
-              <span className="think-thread-more">
-                <span className="think-thread-last">
-                  {t.last ? replyPreview(t.last) : "No reply yet"}
+                <span className="think-thread-more">
+                  <span className="think-thread-last">
+                    {t.last ? replyPreview(t.last) : "No reply yet"}
+                  </span>
+                  <span className="think-thread-meta">
+                    {t.by ? <span className="think-thread-by">{t.by}</span> : null}
+                    {t.by ? " · " : ""}
+                    {countOf(t.messages, "message")}
+                  </span>
                 </span>
-                <span className="think-thread-meta">
-                  {t.by ? <span className="think-thread-by">{t.by}</span> : null}
-                  {t.by ? " · " : ""}
-                  {countOf(t.messages, "message")}
-                </span>
-              </span>
-            </button>
+              </button>
+            )}
           </li>
         ))}
       </ul>
+      {error ? <p className="think-error">{error}</p> : null}
+      {menu && menuThread ? (
+        <PointMenu
+          label="This chat"
+          at={menu}
+          onClose={() => {
+            setMenu(null);
+          }}
+        >
+          {(close) => recentMenu(menuThread, close)}
+        </PointMenu>
+      ) : null}
       {shown.length > SHOWN ? (
         <button
           type="button"
