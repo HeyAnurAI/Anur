@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildTree,
+  closeSprung,
   docCount,
   dropTarget,
   freeName,
@@ -143,5 +144,15 @@ describe("picking several rows", () => {
   it("a row inside a picked folder goes with the folder", () => {
     expect(topmost(["A", "A/x.md", "B.md"])).toEqual(["A", "B.md"]);
     expect(topmost(["AB.md", "A"])).toEqual(["AB.md", "A"]);
+  });
+
+  it("closes the folders a drag opened by hovering, but not the ones it landed in", () => {
+    const open = new Set(["kept", "a", "a/b", "c"]);
+    const sprung = new Set(["a", "a/b", "c"]);
+    expect([...closeSprung(open, sprung, "a/b")]).toEqual(["kept", "a", "a/b"]);
+    expect([...closeSprung(open, sprung, "")]).toEqual(["kept"]);
+    expect([...closeSprung(open, sprung, null)]).toEqual(["kept"]);
+    // A folder opened before the drag stays open wherever the drop lands.
+    expect([...closeSprung(open, new Set(["c"]), "a")]).toEqual(["kept", "a", "a/b"]);
   });
 });

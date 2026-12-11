@@ -147,3 +147,17 @@ export function rangeBetween(rows: readonly string[], a: string, b: string): str
 export function topmost(paths: readonly string[]): string[] {
   return paths.filter((p) => !paths.some((q) => q !== p && p.startsWith(`${q}/`)));
 }
+
+/**
+ * The folders still open once a drag ends: those it opened by hovering close
+ * again, except `into` and the folders around it, where the drop landed.
+ * `into` is null when the drag was let go of outside the tree or cancelled.
+ */
+export function closeSprung(
+  open: ReadonlySet<string>,
+  sprung: ReadonlySet<string>,
+  into: string | null,
+): Set<string> {
+  const keep = (p: string) => into !== null && (into === p || into.startsWith(`${p}/`));
+  return new Set([...open].filter((p) => !sprung.has(p) || keep(p)));
+}

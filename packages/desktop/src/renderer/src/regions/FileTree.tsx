@@ -14,6 +14,7 @@ import { OPEN_IN_APP, runWhere, whereItems } from "./file-menu.ts";
 import { anur } from "../bridge.ts";
 import {
   buildTree,
+  closeSprung,
   docCount,
   dropTarget,
   folderOf,
@@ -142,6 +143,8 @@ export function FileTree({
   const [clip, setClip] = useState<Clip | null>(null);
   const dragging = useRef<string[] | null>(null);
   const hold = useRef<{ path: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  /** Folders this drag opened by hovering, which close again when it ends unless it landed in them. */
+  const sprung = useRef(new Set<string>());
   const isFolder = (p: string) => folderSet.has(p);
 
   // The tree follows the doc in focus (2.15): its folders open, and its row
@@ -423,11 +426,18 @@ export function FileTree({
   // that doc's folder; onto the space below the list, to the top.
   const intoOf = (node: TreeNode | null) =>
     node === null ? "" : node.kind === "folder" ? node.path : folderOf(node.path, false);
-  const endDrag = () => {
-    dragging.current = null;
-    setDropOn(null);
+  const stopHold = () => {
     if (hold.current) clearTimeout(hold.current.timer);
     hold.current = null;
+  };
+  /** `into` is where the drop landed, or null when the drag ended anywhere else. */
+  const endDrag = (into: string | null = null) => {
+    dragging.current = null;
+    setDropOn(null);
+    stopHold();
+    const opened = sprung.current;
+    sprung.current = new Set();
+    if (opened.size) setOpen((s) => closeSprung(s, opened, into));
   };
   /** Files dragged in from Finder or another app, to be copied in. */
   const fromOutside = (e: DragEvent) =>
@@ -449,13 +459,18 @@ export function FileTree({
     e.stopPropagation();
     e.dataTransfer.dropEffect = from ? "move" : "copy";
     setDropOn(into);
-    // Holding over a closed folder opens it, so a drop can go deeper.
-    if (node?.kind === "folder" && !open.has(node.path) && hold.current?.path !== node.path) {
-      if (hold.current) clearTimeout(hold.current.timer);
+    // Holding over a closed folder opens it, so a drop can go deeper. Passing
+    // over it on the way somewhere else opens nothing: anywhere else cancels it.
+    if (node?.kind !== "folder" || open.has(node.path)) stopHold();
+    else if (hold.current?.path !== node.path) {
+      stopHold();
+      const path = node.path;
       hold.current = {
-        path: node.path,
+        path,
         timer: setTimeout(() => {
-          setOpen((s) => new Set([...s, node.path]));
+          hold.current = null;
+          sprung.current.add(path);
+          setOpen((s) => new Set([...s, path]));
         }, 600),
       };
     }
@@ -468,7 +483,7 @@ export function FileTree({
       if ((!other && !fromOutside(e)) || !actions) return;
       e.preventDefault();
       e.stopPropagation();
-      endDrag();
+      endDrag(into);
       const sources = other
         ? pathsIn(e.dataTransfer.getData(PATHS_TYPE))
         : [...e.dataTransfer.files].map((f) => anur.pathOf(f)).filter(Boolean);
@@ -487,7 +502,7 @@ export function FileTree({
     }
     e.preventDefault();
     e.stopPropagation();
-    endDrag();
+    endDrag(into);
     const moves = from.flatMap((f) => {
       const to = dropTarget(f, into);
       return to ? [{ from: f, to }] : [];
@@ -623,7 +638,9 @@ export function FileTree({
             );
           e.dataTransfer.effectAllowed = "copyMove";
         }}
-        onDragEnd={endDrag}
+        onDragEnd={() => {
+          endDrag();
+        }}
         onDragOver={(e) => {
           dragOver(e, n);
         }}
@@ -753,7 +770,11 @@ export function FileTree({
         dragOver(e, null);
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOn(null);
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setDropOn(null);
+        stopHold();
+        // A drag from another app gets no dragend here: leaving the tree ends it.
+        if (!dragging.current) endDrag();
       }}
       onDrop={(e) => {
         drop(e, null);
