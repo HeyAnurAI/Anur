@@ -1252,6 +1252,8 @@ export function App() {
   );
   /** Think on a section, ready to type: the right panel open, its box in focus. */
   const thinkOn = useCallback((index: number | null) => {
+    // A chat to type in shows in the Chat tab, even with Style or View showing.
+    setPanelFace("chat");
     if (index !== null) {
       setCursorSection(index);
       setOutlineAt(index);
