@@ -757,6 +757,16 @@ async function startClaudeSkill(): Promise<void> {
           ? { folder: f.folder.path, docs: f.folder.docs, webContentsId: f.win.webContents.id }
           : null;
       },
+      // Every window's folder, the front one first: a decision goes to the one holding the session.
+      openFolders: () => {
+        const first = front()?.win;
+        return [...windows.values()]
+          .sort((a, b) => Number(b === first) - Number(a === first))
+          .flatMap((w) => {
+            const f = folders.current(w.webContents.id);
+            return f ? [{ folder: f.path, docs: f.docs }] : [];
+          });
+      },
       // The same tools as with Anur closed (claude-skill/threads-tools.ts), on the front window's folder.
       ...threadsTools(
         () => {
