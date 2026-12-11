@@ -37,7 +37,14 @@ import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { FORMAT_VERSION, PreviewPart, docsBefore, readAnurLink } from "@anur/core";
+import {
+  FORMAT_VERSION,
+  PreviewPart,
+  docsBefore,
+  isWorkRule,
+  readAnurLink,
+  teamEntries,
+} from "@anur/core";
 import { AGENTS, runsThreads, type AgentId } from "../shared/agents.ts";
 import { TEMPLATE_FOLDER, TEMPLATES_MAX } from "../shared/templates.ts";
 import type { SessionOption } from "../agent/protocol.ts";
@@ -750,6 +757,16 @@ async function startClaudeSkill(): Promise<void> {
           ? { folder: f.folder.path, docs: f.folder.docs, webContentsId: f.win.webContents.id }
           : null;
       },
+      // Every window's folder, the front one first: a decision goes to the one holding the session.
+      openFolders: () => {
+        const first = front()?.win;
+        return [...windows.values()]
+          .sort((a, b) => Number(b === first) - Number(a === first))
+          .flatMap((w) => {
+            const f = folders.current(w.webContents.id);
+            return f ? [{ folder: f.path, docs: f.docs }] : [];
+          });
+      },
       // The same tools as with Anur closed (claude-skill/threads-tools.ts), on the front window's folder.
       ...threadsTools(
         () => {
@@ -1077,7 +1094,7 @@ async function edgeDecisions(folderPath: string) {
     .collected()
     .catch(() => []);
   for (const e of all) {
-    if (!e.scope.startsWith("edge:")) continue;
+    if (!e.scope.startsWith("edge:") || isWorkRule(e)) continue;
     const edge = e.scope.slice("edge:".length);
     const list = out.get(edge) ?? [];
     list.push({
@@ -2042,9 +2059,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
       // What each box shows on the map: its decisions, and any that disagree (29.9).
       const counts = device
         ? boxCounts(
-            await committedFor(folder.path, device)
-              .collected()
-              .catch(() => []),
+            teamEntries(
+              await committedFor(folder.path, device)
+                .collected()
+                .catch(() => []),
+            ),
             shape,
             sections.map((x) => x.id),
           )
@@ -3208,23 +3227,27 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!t) return { findings: [] };
     const list = await t.listFindings(rel, text, section.index, section.path);
     return {
-      findings: list.map((f) => ({
-        id: f.id,
-        thread: f.thread,
-        claim: f.claim,
-        source: f.source,
-        section: f.section,
-        by: f.by,
-        quote: f.quote,
-        // Names show only on someone else's decisions.
-        who: f.mine ? null : f.who,
-        instead: f.instead,
-        until: f.until,
-        at: f.at,
-        lapsed: f.lapsed,
-        ...(f.thread === "" && f.home !== undefined ? { home: f.home } : {}),
-        disputed: f.disputed ?? null,
-      })),
+      // A person's own rules for their agent aren't the doc's decisions (2026-12-11): the chat they
+      // were said in shows them, and they still reach that person's chats.
+      findings: list
+        .filter((f) => f.concerns !== "work")
+        .map((f) => ({
+          id: f.id,
+          thread: f.thread,
+          claim: f.claim,
+          source: f.source,
+          section: f.section,
+          by: f.by,
+          quote: f.quote,
+          // Names show only on someone else's decisions.
+          who: f.mine ? null : f.who,
+          instead: f.instead,
+          until: f.until,
+          at: f.at,
+          lapsed: f.lapsed,
+          ...(f.thread === "" && f.home !== undefined ? { home: f.home } : {}),
+          disputed: f.disputed ?? null,
+        })),
     };
   },
   "decision:revise": async ({ thread, home, id, action }, { webContentsId }) => {

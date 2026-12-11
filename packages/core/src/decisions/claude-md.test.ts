@@ -6,6 +6,8 @@ import {
   BLOCK_BEGIN,
   BLOCK_END,
   importsAgentsMd,
+  PERSONAL_BEGIN,
+  PERSONAL_END,
   renderBlock,
   teamFiles,
   withBlock,
@@ -201,6 +203,34 @@ describe("until and disagreements in the committed block (23.3)", () => {
     expect(block).toContain("- Use Stripe. (Sam)");
     const file = withBlock("# Api\n", block) ?? "";
     expect(await format(file, { parser: "markdown" })).toBe(file);
+  });
+});
+
+describe("a rule for how the agent works (2026-12-11)", () => {
+  const rule = decision("w-1", "pnpm check runs before every report.", { concerns: "work" });
+  const price = decision("s-1", "Price is ₹749 a month.", { concerns: "subject" });
+
+  it("is never in a block the team reads", () => {
+    for (const kind of ["team", "local", "edges"] as const) {
+      const block = renderBlock([rule, price], kind) ?? "";
+      expect(block).toContain("Price is ₹749 a month.");
+      expect(block).not.toContain("pnpm check");
+    }
+    expect(renderBlock([rule], "team")).toBeNull();
+  });
+
+  it("is listed in the person's own block, under its own markers, and everywhere's", () => {
+    const own = renderBlock([rule], "personal") ?? "";
+    expect(own.startsWith(PERSONAL_BEGIN)).toBe(true);
+    expect(own.endsWith(PERSONAL_END)).toBe(true);
+    expect(own).toContain("## Kept on this Mac");
+    expect(own).toContain("- pnpm check runs before every report. (Sam)");
+    expect(renderBlock([rule], "everywhere")).toContain("pnpm check");
+    // Beside the not-yet-merged block in CLAUDE.local.md, each replaced without the other.
+    const local = withBlock(null, renderBlock([price], "local"), "local");
+    const both = withBlock(local, own, "personal") ?? "";
+    expect(both).toContain("Price is ₹749");
+    expect(withBlock(both, null, "personal")).toBe(local);
   });
 });
 

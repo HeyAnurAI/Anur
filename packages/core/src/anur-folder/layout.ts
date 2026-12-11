@@ -12,6 +12,7 @@ import { FORMAT_VERSION } from "../format.ts";
  *     format.json                  one format number
  *     .gitignore, .ignore          each "*"
  *     decisions/<person>.jsonl     committed with the code (23.2)
+ *     personal/<person>.jsonl      a person's own rules for their agent: this Mac only
  *     open/<device>.json
  *     settings/<device>.json
  *     snapshots/<hash>
@@ -50,6 +51,9 @@ const seg = segment;
  * and its decisions are whole; only how things were arranged is lost.
  */
 const LOOKS_DIR = "layout";
+/** Where a person's own rules for their agent live; listed in `DEVICE_ONLY`. */
+export const PERSONAL_DIR = "personal";
+
 const looksDir = (doc: string) => `docs/${seg("doc", doc)}/${LOOKS_DIR}`;
 
 export const anurPaths = {
@@ -60,6 +64,12 @@ export const anurPaths = {
   attributes: () => ".gitattributes",
   /** A person's committed decisions and kept findings (23.2). */
   decisions: (person: string) => `decisions/${seg("person", person)}.jsonl`,
+  /**
+   * What a person keeps for themselves here: their rules for how their agent
+   * works (`concerns: "work"`) and what their private chats kept. On this Mac,
+   * never committed, never a teammate's (Harshit, 2026-12-11).
+   */
+  personal: (person: string) => `${PERSONAL_DIR}/${seg("person", person)}.jsonl`,
   ignore: () => ".ignore",
   open: (device: string) => `open/${seg("device", device)}.json`,
   /** Who uses a device: their handle and name, committed so teammates see names (people). */
@@ -121,6 +131,7 @@ export const ANUR_KINDS: Record<keyof typeof anurPaths, AnurKind> = {
   ignore: "housekeeping",
   space: "device",
   open: "device",
+  personal: "device",
   decisions: "knowledge",
   snapshot: "knowledge",
   deletedSnapshots: "knowledge",
@@ -148,7 +159,7 @@ export const isLooksPath = (relative: string) =>
 export const IGNORE_ALL = "*\n";
 
 /** What one Mac keeps for itself in `.anur/`: never committed, even when the rest is (18.10). */
-export const DEVICE_ONLY = ["open/", "system/last-read.json", "space.json"];
+export const DEVICE_ONLY = ["open/", "system/last-read.json", "space.json", `${PERSONAL_DIR}/`];
 
 const DEVICE_ONLY_NOTE = "# Kept on each Mac, never committed";
 

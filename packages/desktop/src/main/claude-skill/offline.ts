@@ -1,13 +1,11 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import { today, type MeaningHit } from "@anur/core";
 import type { FolderState } from "../../shared/ipc-contract.ts";
 import { loadDeviceId } from "../../device/device-id.ts";
 import { AppSettingsStore } from "../app-settings.ts";
-import { CommittedDecisions, personIn } from "../committed-decisions.ts";
+import { CommittedDecisions, personIn, repoRoot } from "../committed-decisions.ts";
 import { describeFolder } from "../folder/describe-folder.ts";
 import { HomeVersions } from "../folder/home-versions.ts";
 import { personName } from "../folder/people.ts";
@@ -18,20 +16,6 @@ import type { AgentHub } from "../threads/hub.ts";
 import { Threads } from "../threads/threads.ts";
 import { terminalHandler, type TerminalDeps } from "./terminal.ts";
 import { threadsTools } from "./threads-tools.ts";
-
-const run = promisify(execFile);
-
-/** The repo a folder is in, or the folder itself outside one. */
-async function repoOf(cwd: string): Promise<string> {
-  try {
-    const { stdout } = await run("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
-      timeout: 5000,
-    });
-    return stdout.trim() || cwd;
-  } catch {
-    return cwd;
-  }
-}
 
 /** Where Anur's meaning model and this Mac's index of it are, as Anur last wrote them. */
 export type MeaningAt = { model: string; onnx: string; store: string };
@@ -114,7 +98,7 @@ export async function closedApp(
 ): Promise<ToolAnswer> {
   // As git names it, through any symlink, so the session is found inside its repo.
   const cwd = await realpath(at.cwd).catch(() => at.cwd);
-  const root = await repoOf(cwd);
+  const root = await repoRoot(cwd);
   const device = await loadDeviceId(at.appSupport).catch(() => "terminal");
   const settings = await new AppSettingsStore(at.appSupport).load();
   const folder = await describeFolder(root, null);

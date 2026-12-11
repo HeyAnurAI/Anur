@@ -100,6 +100,7 @@ export {
   unmergedEntries,
   writeEdgeSides,
   writeLocalMd,
+  writePersonalMd,
 } from "./claude-local.ts";
 export {
   agentHomes,

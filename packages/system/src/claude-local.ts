@@ -106,6 +106,16 @@ export function writeLocalMd(repo: string): boolean {
   return writeLocalBlock(repo, renderBlock(unmergedEntries(repo), "local"), "local");
 }
 
+/**
+ * The person's own rules for how their agent works in this repo, in their
+ * `CLAUDE.local.md` (2026-12-11): terminal sessions here follow them, and
+ * the file is git-ignored, so a teammate never gets them. Whether it changed.
+ */
+export function writePersonalMd(repo: string, rules: readonly CommittedEntry[]): boolean {
+  if (git(repo, "rev-parse", "--is-inside-work-tree") === null) return false;
+  return writeLocalBlock(repo, renderBlock(rules, "personal"), "personal");
+}
+
 /** One of Anur's blocks in `CLAUDE.local.md`, the rest of the file kept; whether it changed. */
 function writeLocalBlock(repo: string, block: string | null, kind: BlockKind): boolean {
   const file = path.join(repo, LOCAL);
