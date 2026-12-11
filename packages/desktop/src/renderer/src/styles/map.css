@@ -1923,7 +1923,9 @@
   color: var(--graphite);
 }
 
-.map-run .map-option-spin {
+/* Where a row's marks are centred (a section's box, a pill, a chat's label, a run's mark),
+   the spinner is centred with them, not dropped to the name's last line. */
+:is(.map-run, .map-box, .map-option.pill, .map-thread) .map-option-spin {
   align-self: center;
   margin: 0;
 }
