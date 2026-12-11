@@ -1680,10 +1680,12 @@ const handlers: { [C in Channel]: Handler<C> } = {
       // Check mode: ANUR_SCREENSHOT_POPUP answers the next menus with these ids, in order.
       const popped = isCheck ? checkPopups.shift() : undefined;
       if (popped !== undefined) {
-        resolve({ id: popped });
+        // `mod:<id>` answers as a pick with the shortcut key held.
+        resolve(popped.startsWith("mod:") ? { id: popped.slice(4), mod: true } : { id: popped });
         return;
       }
       let chosen: string | null = null;
+      let mod = false;
       const build = (entries: MenuEntry[]): MenuItemConstructorOptions[] =>
         entries.map((item) =>
           "separator" in item
@@ -1697,9 +1699,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
                   ...(item.checked === undefined
                     ? {}
                     : { type: "checkbox" as const, checked: item.checked }),
-                  click: () => {
+                  click: (_item, _window, event) => {
                     chosen = item.id;
-                    resolve({ id: item.id });
+                    // ⌘ held on the pick (Ctrl on Windows): what was picked opens in a new tab.
+                    mod = Boolean(process.platform === "darwin" ? event.metaKey : event.ctrlKey);
+                    resolve({ id: item.id, mod });
                   },
                 },
         );
@@ -1710,7 +1714,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
         ...(at ? { x: at.x, y: at.y } : {}),
         callback: () => {
           setTimeout(() => {
-            resolve({ id: chosen });
+            resolve({ id: chosen, mod });
           }, 250);
         },
       });
