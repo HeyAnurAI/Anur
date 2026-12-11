@@ -7,7 +7,13 @@ import { anur } from "../bridge.ts";
 import { Icon, type Attachment, type Queued, FileCard } from "./think-parts.tsx";
 import { PastChats } from "./PastChats.tsx";
 import { Dictation } from "../layout/voice-dictate.ts";
-import { cantHear, openVoiceSettings, toggleVoice, useVoiceOffer } from "../layout/voice-offer.ts";
+import {
+  cantHear,
+  openVoiceSettings,
+  toggleVoice,
+  useVoiceOffer,
+  type VoiceChat,
+} from "../layout/voice-offer.ts";
 
 export function Composer({
   placeholder,
@@ -30,11 +36,11 @@ export function Composer({
   onUnqueue,
   onSendNow,
   draftKey,
-  voiceThread = null,
+  voiceChat = null,
   noVoice = false,
 }: {
   /** The chat this box replies in: voice mode started here goes on in it. None starts its own chat. */
-  voiceThread?: string | null;
+  voiceChat?: VoiceChat | null;
   /** No voice mode from this box: its chat isn't about the map or page beside it. */
   noVoice?: boolean;
   /** Where unsent text is kept across a restart; give the Composer `key={draftKey}` too. */
@@ -424,7 +430,7 @@ export function Composer({
               }
               onClick={() => {
                 if (voice.ready !== "ready") openVoiceSettings();
-                else toggleVoice(voiceThread);
+                else toggleVoice(voiceChat);
               }}
             >
               <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">

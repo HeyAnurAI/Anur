@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { anur } from "../bridge.ts";
-import { useVoiceOffer, voiceBarHere } from "../layout/voice-offer.ts";
-import { voicePicksNow } from "../layout/voice-picks.ts";
+import { AgentMark } from "./AgentMark.tsx";
+import { useVoiceOffer, voiceBarHere, type VoiceChat } from "../layout/voice-offer.ts";
+import { otherThanVoice, readVoicePicks, voicePicksNow } from "../layout/voice-picks.ts";
 import { VoiceSession, type VoiceHost } from "../layout/voice-session.ts";
 import { loadVoiceStyle } from "./voice-pref.ts";
 
@@ -82,20 +83,30 @@ export function VoiceBar({
   // The message box's voice button starts it here, or ends it (layout/voice-offer.ts).
   useEffect(() => {
     const gone = voiceBarHere();
-    const start = (thread: string | null) => {
-      void session.start(thread).catch(() => {
-        const says = "Anur can't hear: allow the microphone for it in System Settings.";
-        if (cantHearNow.current) cantHearNow.current(says);
-        else
-          window.dispatchEvent(
-            new CustomEvent("anur:action-said", { detail: { says, ok: false } }),
-          );
-      });
+    const start = (chat: VoiceChat | null) => {
+      void session.start(chat?.thread ?? null).then(
+        async () => {
+          if (!chat) return;
+          // That chat keeps its own agent: when it isn't voice's, the bar names it. Once the
+          // session is on, so the name isn't lost to a start that was still opening the microphone.
+          const picks = await readVoicePicks();
+          const label = picks ? otherThanVoice(chat, picks) : null;
+          if (label) session.setWho({ agent: chat.agent, label });
+        },
+        () => {
+          const says = "Anur can't hear: allow the microphone for it in System Settings.";
+          if (cantHearNow.current) cantHearNow.current(says);
+          else
+            window.dispatchEvent(
+              new CustomEvent("anur:action-said", { detail: { says, ok: false } }),
+            );
+        },
+      );
     };
     // From a chat open in the side panel it goes on in that chat; from the map's own button, a new one.
     const toggle = (e: Event) => {
       if (session.get().on) session.stop();
-      else start((e as CustomEvent<{ thread?: string | null } | null>).detail?.thread ?? null);
+      else start((e as CustomEvent<VoiceChat | null>).detail);
     };
     window.addEventListener("anur:voice-toggle", toggle);
     return () => {
@@ -192,6 +203,13 @@ export function VoiceBar({
           </div>
         </div>
       )}
+      {/* On the map the panel is closed, so the bar says who answers when it isn't voice's own agent. */}
+      {v.who && where === "map" ? (
+        <span className="voice-who" title={`${v.who.label} answers in this chat`}>
+          <AgentMark agent={v.who.agent} />
+          <span className="truncate">{v.who.label}</span>
+        </span>
+      ) : null}
       {v.phase !== "listening" ? (
         <button
           type="button"

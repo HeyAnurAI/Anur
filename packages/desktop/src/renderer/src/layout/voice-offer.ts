@@ -6,6 +6,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { anur } from "../bridge.ts";
+import type { ChatAgent } from "./voice-picks.ts";
 
 /**
  * ready: switched on and all of it here. getting: switched on, its files still coming.
@@ -98,12 +99,15 @@ export function voiceBarHere(): () => void {
   };
 }
 
+/** The chat a message box replies in, for voice mode to go on in: which, and who answers there. */
+export type VoiceChat = { thread: string } & ChatAgent;
+
 /**
- * Start voice mode on the bar that is on screen, or end it: the message box's button. `thread`
+ * Start voice mode on the bar that is on screen, or end it: the message box's button. `chat`
  * is the chat open in that box, which the session goes on in; none starts a chat of its own.
  */
-export const toggleVoice = (thread: string | null = null) => {
-  window.dispatchEvent(new CustomEvent("anur:voice-toggle", { detail: { thread } }));
+export const toggleVoice = (chat: VoiceChat | null = null) => {
+  window.dispatchEvent(new CustomEvent("anur:voice-toggle", { detail: chat }));
 };
 
 /** Settings → Voice, where voice mode is switched on and its files are fetched. */

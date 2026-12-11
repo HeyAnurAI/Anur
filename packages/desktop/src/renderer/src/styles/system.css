@@ -803,6 +803,19 @@
   text-align: left;
 }
 
+/* Who answers, when it isn't voice's own agent: its mark and name, quiet, before the bar's buttons. */
+.voice-who {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 40%;
+  min-width: 0;
+  color: var(--slate);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
 .voice-bar[data-mic="off"] .voice-orb {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
   color: var(--slate);
