@@ -2949,7 +2949,9 @@ export function Think({
         ) : null}
         {/* More of what this box is built from, below its threads. */}
         <div className="think-about">{extra}</div>
-        {scope && (scope.value === "folder" || !scope.docName) ? (
+        {/* Recent is the whole space's list. A doc, and a file with no map picked as what
+            the chat is about, show only their own chats (Harshit, 2026-12-11). */}
+        {scope && (scope.value === "folder" || (!scope.docName && !scope.fileName)) ? (
           <RecentThreads
             hide={new Set([...here, ...closedHere].map((t) => t.id))}
             docPath={docPath}
