@@ -2691,18 +2691,111 @@ button.file-card-name:hover {
   text-decoration: underline;
 }
 
-/* A fenced code block in an answer: each line as written, in a monospace face. */
-.md-codeblock {
-  overflow-x: auto;
+/* A fenced code block in an answer: its language and Copy above, each line as written below. */
+.md-codeblock-wrap {
   margin: 8px 0;
-  padding: 10px 12px;
+  overflow: hidden;
   border: 1px solid var(--rule);
   border-radius: 8px;
   background: var(--hover);
+}
+
+.md-codeblock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 2px 12px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--slate);
+  font-size: 11px;
+}
+
+.md-codeblock-lang {
+  overflow: hidden;
+  font-family: ui-monospace, "SF Mono", monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.md-codeblock-copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.md-codeblock-copy svg {
+  width: 13px;
+  height: 13px;
+}
+
+.md-codeblock-copy:hover {
+  background: var(--pressed);
+  color: var(--ink);
+}
+
+.md-codeblock {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
   font-family: ui-monospace, "SF Mono", monospace;
   font-size: 12px;
   line-height: 1.35;
   white-space: pre;
+  user-select: text;
+}
+
+/* Lists as Markdown nests them: numbers kept, a list inside an item indented under it. */
+.md-lists {
+  margin: 0 0 8px;
+}
+
+.md-lists .think-list {
+  margin: 0;
+}
+
+.md-lists .think-list .think-list {
+  margin: 2px 0;
+}
+
+.md-task {
+  list-style: none;
+}
+
+.md-task > input {
+  margin: 0 6px 0 -18px;
+  vertical-align: -1px;
+}
+
+.md-rule {
+  margin: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.think-heading.h1,
+.think-heading.h2 {
+  font-size: 1.1em;
+}
+
+a.md-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--pencil);
+  cursor: pointer;
+}
+
+a.md-link:hover {
+  text-decoration-color: currentcolor;
 }
 
 .think-finding-undo {

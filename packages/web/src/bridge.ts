@@ -341,6 +341,11 @@ export function installBridge(
       text: await navigator.clipboard.readText().catch(() => ""),
     }),
     "link:open-external": ({ url }: { url: string }) => ({ ok: openLink(url) }),
+    // A link in a chat's reply: the browser's own new tab, never a tab inside the map.
+    "link:open": ({ url }: { url: string }) => {
+      openLink(url);
+      return { tab: false };
+    },
     // A copied picture (36.4): the first image on the clipboard, when there's no text with it.
     "clipboard:read-image": async () => {
       const items = await navigator.clipboard.read().catch(() => []);
