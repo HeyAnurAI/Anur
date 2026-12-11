@@ -28,6 +28,7 @@ Engineering work we've decided to do but haven't, by priority. Take an item off 
 
 - **Kiro misses the team's decisions in a repo with only `CLAUDE.md`.** Anur doesn't make an `AGENTS.md` there, as OpenCode would stop reading the person's `CLAUDE.md`. Proposed: the block also in `.kiro/steering/anur-decisions.md`, a file of Anur's own that only Kiro reads, written by the hook beside the other two. Done: Kiro lists a decision kept in such a repo.
 - **Not-yet-merged decisions reach only Claude Code.** `CLAUDE.local.md` has no equivalent in Kiro, Copilot or OpenCode, and Grok skips it because git ignores it. Done: a not-yet-merged decision reaches one other agent's next session, from a file it really reads.
+- **Readable stack traces from a release, without shipping the source** (Harshit, 2026-12-11). Released code is minified with no source maps, so a bug report's stack shows short names. Maps in the app would add ~64 MB (the renderer's alone 49 MB, each embedding our source whole) and the build machine's paths, so they stay out. Proposed: build hidden maps (`sourcemap: "hidden"`), keep `!out/**/*.map` out of `files` in `electron-builder.yml`, and have `scripts/release.mjs` store each version's maps privately (beside the bug reports), to map a report's stack back to the source. Done: a release the same size as before, and a bug report from it whose stack names our files and lines.
 
 ## P3
 
