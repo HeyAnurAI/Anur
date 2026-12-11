@@ -178,30 +178,36 @@ export function FindingCard({
   if (item.by === "person") return <DecisionCard item={item} writable={writable} decide={decide} />;
   if (item.status !== "proposed")
     return (
-      <div className={`think-finding ${item.status}`} role="status">
+      <div className={`think-finding quiet-finding ${item.status}`} role="status">
         {/* Kept says what keeping does, and can be taken back (feedback 2026-11-20 #21). */}
-        {writable && item.status === "kept" ? (
-          <button
-            type="button"
-            className="think-more think-finding-undo"
-            title="New chats stop following it"
-            onClick={() => {
-              decide("dropped");
-            }}
-          >
-            Undo
-          </button>
-        ) : null}
         <span className="think-finding-label">
           {item.status === "kept" ? "Kept · new chats follow it" : "Not kept"}
         </span>{" "}
-        {item.claim}
-        {item.source ? <span className="quiet"> · {item.source}</span> : null}
+        <span title={item.source ? `From ${item.source}` : undefined}>{item.claim}</span>
+        {writable && item.status === "kept" ? (
+          <div className="think-offer-actions quiet-finding-actions">
+            <button
+              type="button"
+              className="think-more"
+              title="New chats stop following it"
+              onClick={() => {
+                decide("dropped");
+              }}
+            >
+              Undo
+            </button>
+          </div>
+        ) : null}
       </div>
     );
+  // One quiet line; Keep, Edit and Drop float above it on hover. Left alone, it isn't kept.
   return (
-    <div className="think-finding proposed" role="group" aria-label="Finding">
-      <div className="think-finding-label">Finding</div>
+    <div
+      className={`think-finding quiet-finding proposed${editing ? " editing" : ""}`}
+      role="group"
+      aria-label="Finding"
+    >
+      <span className="think-finding-label">Finding</span>
       {editing ? (
         <textarea
           autoComplete="off"
@@ -213,14 +219,13 @@ export function FindingCard({
           }}
         />
       ) : (
-        <div>{item.claim}</div>
+        <span title={item.source ? `From ${item.source}` : undefined}>{item.claim}</span>
       )}
-      {item.source ? <div className="quiet think-claim-note">From {item.source}</div> : null}
       {writable ? (
-        <div className="think-offer-actions">
+        <div className="think-offer-actions quiet-finding-actions">
           <button
             type="button"
-            className="think-button primary"
+            className={editing ? "think-button primary" : "think-more"}
             title="New chats on this box will know it"
             onClick={() => {
               decide("kept", editing && text.trim() !== item.claim ? text : null);

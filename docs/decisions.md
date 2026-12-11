@@ -420,6 +420,7 @@ Harshit, 2026-12-11: an agent added later should get decisions with nothing more
 - A Check's wrong or missing claims each offer "Keep as a finding", which keeps what the source says.
 - Think lists a section's kept findings under Context and history, each with × to drop it.
 - Not carried: unkept proposals, and conclusions in a thread's chat. A wrong finding carried forward pollutes with authority, so a person always decides.
+- Fewer, quieter findings (Harshit, 2026-12-11, after an hour's chat offered 11 findings to keep, most of them the answer he had just been given): a finding that only says again what the chat already holds (a decision, a finding not dropped, one carried in) is turned back to the agent by `findingRepeats` (`packages/core/src/decisions/repeats.ts`): three quarters of that one's meaning words, and at least three. The tool's bar is a fact a later thread would otherwise get wrong or redo; what was looked up because it was asked, counts gathered for the task, a service's state today, and a check of the agent's own work aren't findings. A test of that chat's 11 findings, asking Sonnet 5.5 three times each, had it proposing 17 of 33 times before the new wording and 12 of 33 after.
 
 ## The head-to-head eval (16.5), and a cap on the doc in full
 
