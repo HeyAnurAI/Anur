@@ -39,6 +39,7 @@ import { useMapLook } from "../../desktop/src/renderer/src/regions/map-backgroun
 import { provideAppActions } from "../../desktop/src/renderer/src/layout/app-actions.ts";
 import { setPanelFace } from "../../desktop/src/renderer/src/layout/panel-face.ts";
 import {
+  isWebSection,
   Settings,
   type SettingsSection,
 } from "../../desktop/src/renderer/src/regions/Settings.tsx";
@@ -568,6 +569,23 @@ export function App({ session, history }: { session: Session; history: History }
   const [reporting, setReporting] = useState(false);
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const reportText = useCallback(() => session.get().text ?? "", [session]);
+  // From the chat, as on the Mac: its voice buttons while voice mode is off open Settings → Voice,
+  // and a microphone that couldn't be opened for dictation is said here.
+  useEffect(() => {
+    const onSettings = (e: Event) => {
+      const { section } = (e as CustomEvent<{ section: SettingsSection }>).detail;
+      if (isWebSection(section)) setSettings(section);
+    };
+    const cantHear = (e: Event) => {
+      setNotice((e as CustomEvent<string>).detail);
+    };
+    window.addEventListener("anur:open-settings", onSettings);
+    window.addEventListener("anur:cant-hear", cantHear);
+    return () => {
+      window.removeEventListener("anur:open-settings", onSettings);
+      window.removeEventListener("anur:cant-hear", cantHear);
+    };
+  }, []);
   const { text, tree, link: told } = shown;
   const link = useConnectRelease(told);
 

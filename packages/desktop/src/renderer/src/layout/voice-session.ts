@@ -15,6 +15,7 @@ import tapUrl from "./voice-tap.worklet.js?url&no-inline";
 import { runsAsTask, taskReader } from "./task-told.ts";
 import { readVoicePicks } from "./voice-picks.ts";
 import { loadVoice } from "../regions/voice-pref.ts";
+import type { AgentId } from "../../../shared/agents.ts";
 import type { EventPayload } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
 import { track } from "../usage.ts";
@@ -40,6 +41,8 @@ export type VoiceState = {
   muted: boolean;
   /** The microphone is off: voice mode is on, but nothing is heard until it is turned back on. */
   micOff: boolean;
+  /** Who answers, when it isn't voice's own agent: a chat gone on in keeps its own (voice-picks.ts). */
+  who: { agent: AgentId; label: string } | null;
 };
 
 export type VoiceHost = {
@@ -294,6 +297,7 @@ export class VoiceSession {
     box: null,
     muted: localStorage.getItem("anur.voice.muted") === "1",
     micOff: false,
+    who: null,
   };
   private readonly heard = new Set<() => void>();
   private stream: MediaStream | null = null;
@@ -614,8 +618,13 @@ export class VoiceSession {
         turns: this.replies,
       });
     this.voiceSince = null;
-    this.set({ on: false, you: "", now: "", settled: 0, box: null });
+    this.set({ on: false, you: "", now: "", settled: 0, box: null, who: null });
     this.meterTo(0);
+  }
+
+  /** Who answers in the chat this session goes on in, once that is worked out; null for voice's own. */
+  setWho(who: { agent: AgentId; label: string } | null): void {
+    if (this.state.on) this.set({ who });
   }
 
   toggleMute(): void {

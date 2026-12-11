@@ -2357,7 +2357,11 @@ export function Think({
                     placeholder="Reply in this chat"
                     sendLabel="Send"
                     // Voice mode started here goes on in this chat, whose agent has the conversation.
-                    voiceThread={isDraft || thread.owner ? null : thread.id}
+                    voiceChat={
+                      isDraft || thread.owner
+                        ? null
+                        : { thread: thread.id, agent: thread.agent, options: thread.options }
+                    }
                     noVoice={noun === "space"}
                     {...composerAttach}
                     lock={

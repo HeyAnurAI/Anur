@@ -104,6 +104,32 @@ export function voiceAgent(saved: AgentId | null, rows: readonly AgentRow[], fal
       : (on[0] ?? fallback);
 }
 
+/** A chat as far as who answers in it goes: its agent, and its model and thinking level among its options. */
+export type ChatAgent = { agent: AgentId; options: readonly SessionOption[] };
+
+/**
+ * Who answers in a chat that voice mode goes on in, when that isn't voice's own agent, model
+ * and thinking level: named for the voice bar ("Opus 5.5 · High"), which is what tells the
+ * person why an answer is slower than voice's usually are. Null when it is voice's own.
+ */
+export function otherThanVoice(chat: ChatAgent, picks: VoicePicks): string | null {
+  const other = chat.agent !== picks.agent;
+  const same = picks.options.every((p) => {
+    const mine = chat.options.find((o) => o.id === p.id);
+    return !mine || mine.current === p.value;
+  });
+  if (!other && same) return null;
+  const named = (o: SessionOption | undefined) =>
+    o?.choices.find((c) => c.value === o.current)?.name;
+  const parts = [
+    // Another agent is named; the same one is known by its model.
+    other ? AGENTS[chat.agent].name : undefined,
+    named(chat.options.find((o) => o.id === "model")),
+    named(chat.options.find(isEffort)),
+  ].filter((x): x is string => !!x);
+  return parts.join(" · ") || AGENTS[chat.agent].name;
+}
+
 let now: VoicePicks | null = null;
 /** The picks last worked out, for a turn that can't wait on them. */
 export const voicePicksNow = () => now;

@@ -45,6 +45,10 @@ const SECTIONS: Section[] = [
   { id: "community", label: "Plugins", web: true },
 ];
 
+/** Whether the web map's settings have this section. */
+export const isWebSection = (id: SettingsSection): boolean =>
+  SECTIONS.some((s) => s.id === id && s.web === true);
+
 /** What the web map puts in its settings that the Mac app draws its own way. */
 export type WebSettings = {
   /** Its agents, as Anur Connect found them on this computer. */

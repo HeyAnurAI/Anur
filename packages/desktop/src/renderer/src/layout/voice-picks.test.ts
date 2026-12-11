@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AgentRow, SessionOption } from "../../../shared/ipc-contract.ts";
-import { picked, recommendedEffort, recommendedModel, voiceAgent } from "./voice-picks.ts";
+import {
+  otherThanVoice,
+  picked,
+  recommendedEffort,
+  recommendedModel,
+  voiceAgent,
+  type VoicePicks,
+} from "./voice-picks.ts";
 
 const option = (id: string, current: string, values: string[]): SessionOption => ({
   id,
@@ -46,5 +53,60 @@ describe("voice picks", () => {
     expect(voiceAgent(null, rows, "kiro")).toBe("claude-code");
     expect(voiceAgent("grok", rows, "kiro")).toBe("claude-code");
     expect(voiceAgent(null, [row("claude-code", false), row("kiro", true)], "kiro")).toBe("kiro");
+  });
+});
+
+describe("who answers in a chat voice mode goes on in", () => {
+  const named = (
+    id: string,
+    name: string,
+    current: string,
+    choices: [string, string][],
+  ): SessionOption => ({
+    id,
+    name,
+    current,
+    choices: choices.map(([value, n]) => ({ value, name: n, description: null })),
+  });
+  const models: [string, string][] = [
+    ["opus", "Opus 5.5"],
+    ["sonnet", "Sonnet 5.5"],
+  ];
+  const levels: [string, string][] = [
+    ["low", "Low"],
+    ["high", "High"],
+  ];
+  const picks: VoicePicks = {
+    agent: "claude-code",
+    agents: [],
+    model: null,
+    effort: null,
+    options: [
+      { id: "model", value: "sonnet" },
+      { id: "effort", value: "low" },
+    ],
+  };
+
+  it("is named by its model and thinking level when they aren't voice's", () => {
+    const chat = {
+      agent: "claude-code" as const,
+      options: [named("model", "Model", "opus", models), named("effort", "Effort", "high", levels)],
+    };
+    expect(otherThanVoice(chat, picks)).toBe("Opus 5.5 · High");
+  });
+
+  it("isn't named when it is voice's own agent, model and level", () => {
+    const chat = {
+      agent: "claude-code" as const,
+      options: [
+        named("model", "Model", "sonnet", models),
+        named("effort", "Effort", "low", levels),
+      ],
+    };
+    expect(otherThanVoice(chat, picks)).toBeNull();
+  });
+
+  it("names another agent, with what is known of its model", () => {
+    expect(otherThanVoice({ agent: "kiro", options: [] }, picks)).toBe("Kiro");
   });
 });
