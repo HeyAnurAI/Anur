@@ -27,11 +27,19 @@ export const BRANCH_COLORS: readonly SectionColor[] = [
  * Every colored section box's color, by box ID: its own or its branch's. With `auto`,
  * each of the title's branches with no color of its own takes the next of
  * BRANCH_COLORS, in the order they are given: only drawn, never written to the doc.
+ * With `top`, the centre is a focused branch's top, not the title: it takes the color
+ * it has on the whole map, and its branch takes it from there, so going in changes
+ * no color (Harshit, 2026-12-11).
  */
-export function tintsOf(boxes: readonly Tinted[], auto = false): Map<string, SectionColor> {
+export function tintsOf(
+  boxes: readonly Tinted[],
+  auto = false,
+  top?: SectionColor,
+): Map<string, SectionColor> {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const out = new Map<string, SectionColor>();
-  if (auto) {
+  if (top) for (const b of boxes) if (b.kind === "section" && b.side === 0) out.set(b.id, top);
+  if (auto && !top) {
     let n = 0;
     for (const b of boxes) {
       const up = b.parent ? byId.get(b.parent) : undefined;
@@ -42,8 +50,8 @@ export function tintsOf(boxes: readonly Tinted[], auto = false): Map<string, Sec
   }
   const seen = new Set<string>();
   const tint = (b: Tinted): SectionColor | undefined => {
-    if (b.kind !== "section" || b.side === 0) return undefined;
     if (out.has(b.id)) return out.get(b.id);
+    if (b.kind !== "section" || b.side === 0) return undefined;
     // A loop in a half-laid map is drawn without a color, never hangs.
     if (seen.has(b.id)) return undefined;
     seen.add(b.id);

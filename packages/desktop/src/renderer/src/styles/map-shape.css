@@ -55,6 +55,16 @@
   color: var(--sheet);
 }
 
+/* A focused branch's top, in the title's place: it keeps its branch's color (2026-12-11). */
+.map[data-shape="pills"] .map-box.title.tinted {
+  border-color: transparent;
+  background: color-mix(in oklab, var(--tint-line) 28%, var(--tint));
+}
+
+.map[data-shape="pills"] .map-box.title.tinted .map-box-name {
+  color: var(--ink);
+}
+
 /* A fold circle shows while its branch is folded, itself is under the pointer, or by the keys;
    its box under the pointer shows it too (MapView's nearStyle). */
 .map[data-shape="pills"] .map-branch-fold:not(.shut) {

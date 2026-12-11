@@ -373,14 +373,14 @@ export function mapBoxes({
   focus = null,
 }: MapInput): Box[] {
   handNow = hand;
-  // Focused: only that branch, its top as the map's centre, depth counted from it.
+  // Focused: only that branch, its top as the map's centre. Each box below keeps the
+  // shape it has on the whole map, its level counted from the title (2026-12-11).
   const branch = focus === null || !tree.sections[focus] ? null : branchOf(tree, focus);
   const top = branch && focus !== null ? focus : null;
   const isRoot = (s: { index: number; parent: number | null }) =>
     top === null ? s.parent === null : s.index === top;
   const parentOf = (s: { index: number; parent: number | null }) =>
     isRoot(s) || s.parent === null ? null : idOf(s.parent);
-  const baseDepth = top === null ? 0 : (tree.sections[top]?.path.length ?? 1) - 1;
   const nodes: MapNode[] = [];
   const info = new Map<string, Omit<Box, "x" | "y" | "w" | "h" | "side">>();
   /** The sections a chat is working on, spinning in their box. */
@@ -1004,9 +1004,9 @@ export function mapBoxes({
           // Its lines meet its name, not the middle of its picture.
           line: -PICTURE_ROOM / 2,
         };
-      const level =
-        i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 - baseDepth : 0;
-      if (!i || level < 2) return n;
+      const level = i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 : 0;
+      // The centre stays a box, however deep the focused branch's top is.
+      if (!i || level < 2 || n.parent === null) return n;
       const w =
         textWidth(i.heading, i.outLinks?.length ?? 0) -
         (i.page ? PAGE_NARROWER : 0) +

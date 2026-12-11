@@ -1545,20 +1545,57 @@ export function MapView({
   const [colorTry, setColorTry] = useState<{ ids: readonly string[]; color: HexColor } | null>(
     null,
   );
-  const tints = useMemo(
-    () =>
-      tintsOf(
-        colorTry
-          ? laid.map((b) =>
-              colorTry.ids.includes(b.id)
-                ? { ...b, marks: { ...b.marks, color: colorTry.color } }
-                : b,
-            )
-          : laid,
-        pills,
-      ),
-    [laid, pills, colorTry],
+  /** Boxes as the picker's color being tried draws them. */
+  const tried = useCallback(
+    (list: readonly Box[]) =>
+      colorTry
+        ? list.map((b) =>
+            colorTry.ids.includes(b.id)
+              ? { ...b, marks: { ...b.marks, color: colorTry.color } }
+              : b,
+          )
+        : list,
+    [colorTry],
   );
+  // Focused, the branch keeps the color it has on the whole map (Harshit, 2026-12-11).
+  // A branch's own color comes from the order the title's branches are laid out in, so
+  // the whole map is laid out again, still, without a drag, while a branch is focused.
+  const focusTint = useMemo(() => {
+    if (focus === null) return undefined;
+    const whole = mapBoxes({
+      tree,
+      threads,
+      previews,
+      idOf,
+      docs,
+      docPath,
+      links: features.links,
+      unfolded,
+      writable,
+      docText,
+      sidesKept: sidesKept.current,
+      moved,
+      drag: null,
+      keepSides: () => undefined,
+      folded,
+      marks: marksShown ?? {},
+      pills,
+      hand,
+      hideClosed: closedHidden,
+      closedKept,
+      focus: null,
+    });
+    return tintsOf(tried(whole), pills).get(idOf(focus));
+    // Read as they are when the branch, the doc or the colors change, as the layout's are.
+  }, [focus, tree, threads, previews, idOf, folded, marksShown, pills, closedHidden, tried]);
+  const tints = useMemo(
+    () => tintsOf(tried(laid), pills, focusTint),
+    [laid, pills, tried, focusTint],
+  );
+  /** The focused branch's top, drawn as the centre, and the name one level up from it. */
+  const focusTop = focus === null ? undefined : boxes.find((b) => b.side === 0);
+  const upAt = focus === null ? null : (tree.sections[focus]?.parent ?? null);
+  const upName = tree.sections[upAt ?? 0]?.path.at(-1) ?? "";
   useEffect(() => {
     if (loaded && boxes.length > 0) startupMark("map drawn");
   }, [loaded, boxes.length]);
@@ -6235,6 +6272,26 @@ export function MapView({
           })}
           {inkNow ? <path className="map-ink-stroke" d={inkPath(inkNow)} /> : null}
         </svg>
+        {/* Focused: a tab on top of the branch's top goes up one level, as XMind's drill-up (2026-12-11).
+            Not while the box's own Execute · Done sits in the same place. */}
+        {focusTop && !toolsAt(focusTop) ? (
+          <button
+            type="button"
+            className="map-focus-up"
+            style={{ left: focusTop.x, top: focusTop.y - focusTop.h / 2 - 8 }}
+            title="Up one level (⌥⌘↑)"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+            }}
+            onClick={() => {
+              focusUp();
+              host.current?.focus();
+            }}
+          >
+            <span className="map-focus-up-chev" aria-hidden="true" />
+            {upName}
+          </button>
+        ) : null}
       </div>
       {pen === "draw" ? (
         <div className="map-pen-catch" aria-label="Draw on the map" onPointerDown={onPenDown} />
@@ -6424,6 +6481,31 @@ export function MapView({
           </div>
         );
       })()}
+      {/* Focused: the map says which branch it shows, in its color, and the way out (2026-12-11). */}
+      {focus !== null ? (
+        <div
+          className="map-focus-pill"
+          style={focusTint ? (tintStyle(focusTint) as CSSProperties) : undefined}
+        >
+          <span className="map-focus-pill-dot" aria-hidden="true" />
+          <span className="truncate">
+            Inside <b>{tree.sections[focus]?.path.at(-1) ?? ""}</b>
+          </span>
+          <button
+            type="button"
+            className="map-tool"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+            }}
+            onClick={() => {
+              focusBranch(null);
+              host.current?.focus();
+            }}
+          >
+            Show whole map
+          </button>
+        </div>
+      ) : null}
       {writable && keysShown ? (
         <KeyBar
           chats={boxes.some((b) => b.kind === "thread" || !!b.chats?.length)}
@@ -6960,7 +7042,7 @@ function PeekEditor({
 /** The map's keys, in the strip on every map (⋯ → Show Shortcuts turns it off): those the map has a use for (layout/map-keys.ts). */
 function KeyBar({ chats, focused }: { chats: boolean; focused: boolean }) {
   return (
-    <div className="map-keys" aria-label="Map keys">
+    <div className={`map-keys${focused ? " focused" : ""}`} aria-label="Map keys">
       {mapKeys({ chats, focused }).map(([k, what]) => (
         <span key={k}>
           <kbd>{keyLabel(k)}</kbd>
