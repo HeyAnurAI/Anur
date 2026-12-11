@@ -15,7 +15,7 @@ import { stageClaudeMd, writeClaudeMd } from "./claude-md.ts";
 import { writeEdgeSides } from "./claude-local.ts";
 import { hookTrouble } from "./pre-commit.ts";
 import { againstPrompt, decisionsInScope, diffOf } from "./against.ts";
-import { currentEntries } from "@anur/core";
+import { currentEntries, teamEntries } from "@anur/core";
 import { decisionFiles } from "./claude-md.ts";
 import { edgesIn } from "./edges.ts";
 import { repoIdsOf } from "./system.ts";
@@ -89,8 +89,9 @@ if (cmd === "against-prompt" && folder && args[2]) {
     scan.parts,
     repoIdsOf(scan),
   );
+  // A person's rules for their own agent aren't the team's to check a change against.
   const entries = scan.repos.flatMap((r) =>
-    currentEntries(decisionFiles(path.join(folder, r.dir))).map((e) => ({
+    teamEntries(currentEntries(decisionFiles(path.join(folder, r.dir)))).map((e) => ({
       ...e,
       home: r.dir === "." ? "" : r.dir,
     })),

@@ -96,6 +96,50 @@ export type CommittedEntry = Extract<CommittedLine, { kind: "decision" | "findin
   person: string;
 };
 
+/**
+ * A rule for how the agent works here (its tools, services, where work
+ * happens, how it reports), not a decision about the product, the system or
+ * the docs: personal to whoever said it (Harshit, 2026-12-11). Kept on their
+ * Mac in `.anur/personal/`, never committed, never in the team's block.
+ */
+export function isWorkRule(e: {
+  kind: string;
+  concerns?: "work" | "subject" | undefined;
+}): boolean {
+  return e.kind === "decision" && e.concerns === "work";
+}
+
+/**
+ * What the team sees as decided: work rules left out. A work rule committed
+ * before 2026-12-11 stays in its file, untouched, and is read as personal by
+ * whoever said it (`ownRules`).
+ */
+export function teamEntries<T extends { kind: string; concerns?: "work" | "subject" | undefined }>(
+  entries: readonly T[],
+): T[] {
+  return entries.filter((e) => !isWorkRule(e));
+}
+
+/**
+ * One person's own rules in a home: those in their `.anur/personal/` file,
+ * and the work rules they committed before rules were kept apart. Each
+ * says whether it's in the personal file (`local`), so a drop knows where.
+ */
+export function ownRules(
+  committed: readonly CommittedEntry[],
+  personalText: string,
+  person: string,
+): (CommittedEntry & { local: boolean })[] {
+  const local = currentEntries([{ person, text: personalText }]);
+  const seen = new Set(local.flatMap((e) => [e.id, ...(e.ref ? [e.ref] : [])]));
+  return [
+    ...committed
+      .filter((e) => isWorkRule(e) && e.person === person && !(e.ref && seen.has(e.ref)))
+      .map((e) => ({ ...e, local: false })),
+    ...local.map((e) => ({ ...e, local: true })),
+  ];
+}
+
 /** The current decisions and findings in a repo: every person's file, less what anyone dropped. */
 export function currentEntries(
   files: readonly { person: string; text: string }[],

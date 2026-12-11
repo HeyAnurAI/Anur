@@ -3,9 +3,12 @@ import {
   currentAgainst,
   currentEntries,
   gitignoreKeepingDecisions,
+  isWorkRule,
   loginFromEmail,
+  ownRules,
   personKey,
   sectionScope,
+  teamEntries,
 } from "./committed.ts";
 
 /** A stand-in for SHA-256: hex of the text's char codes, enough to test the key's shape. */
@@ -65,6 +68,40 @@ describe("committed decisions (18.9)", () => {
       { person: "sam-copy", text: one },
     ]);
     expect(now.map((e) => e.id)).toEqual(["dec-00001"]);
+  });
+});
+
+describe("rules for how the agent works (2026-12-11)", () => {
+  const work = (id: string, at: string, text: string, dev = "mac-a") => ({
+    ...decision(id, at, text),
+    dev,
+    concerns: "work",
+  });
+  // Committed before rules were kept apart: one of Sam's, one of Priya's.
+  const committed = currentEntries([
+    {
+      person: "sam",
+      text:
+        line(work("dec-00001", "01", "Tasks stay in Linear")) +
+        line(decision("dec-00002", "02", "Three retries")),
+    },
+    { person: "priya", text: line(work("dec-00003", "03", "Drafts only, never sent", "mac-b")) },
+  ]);
+
+  it("are left out of what the team sees, a finding and a subject decision kept", () => {
+    expect(committed.filter(isWorkRule).map((e) => e.id)).toEqual(["dec-00001", "dec-00003"]);
+    expect(teamEntries(committed).map((e) => e.id)).toEqual(["dec-00002"]);
+  });
+
+  it("are each person's own: their personal file and what they committed before, never a teammate's", () => {
+    const personal = line(work("dec-00004", "04", "pnpm check before reports"));
+    const sam = ownRules(committed, personal, "sam");
+    expect(sam.map((e) => [e.id, e.local])).toEqual([
+      ["dec-00001", false],
+      ["dec-00004", true],
+    ]);
+    expect(ownRules(committed, "", "priya").map((e) => e.id)).toEqual(["dec-00003"]);
+    expect(ownRules(committed, "", "lee")).toEqual([]);
   });
 });
 

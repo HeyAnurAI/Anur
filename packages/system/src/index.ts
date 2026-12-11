@@ -93,6 +93,7 @@ export {
   unmergedEntries,
   writeEdgeSides,
   writeLocalMd,
+  writePersonalMd,
 } from "./claude-local.ts";
 export { writeUserClaudeMd } from "./claude-user.ts";
 export { aboutFiles, filesFrom, type About } from "./about.ts";

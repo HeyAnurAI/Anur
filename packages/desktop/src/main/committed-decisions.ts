@@ -1,7 +1,13 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { installPreCommit, writeLocalMd, writeUserClaudeMd, type About } from "@anur/system";
+import {
+  installPreCommit,
+  writeLocalMd,
+  writePersonalMd,
+  writeUserClaudeMd,
+  type About,
+} from "@anur/system";
 import os from "node:os";
 import { loginPath } from "../agent/find-claude.ts";
 import { mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
@@ -16,10 +22,14 @@ import {
   anurPaths,
   currentEntries,
   gitignoreKeepingDecisions,
+  gitignoreWithDeviceOnly,
+  isWorkRule,
   loginFromEmail,
   nextStamp,
   parseJsonl,
+  ownRules,
   personKey,
+  teamEntries,
 } from "@anur/core";
 
 const run = promisify(execFile);
@@ -30,7 +40,15 @@ const run = promisify(execFile);
  * only their own file; a drop is a line there, never an edit to another's.
  * An Undo before the line is committed takes it out instead, so a commit
  * never carries a decision and its own Undo.
+ *
+ * A rule for how the agent works (`concerns: "work"`) is the person's own,
+ * not the team's (2026-12-11): kept in `.anur/personal/<person>.jsonl`, which
+ * git never takes, read only for that person, and listed in their own
+ * git-ignored `CLAUDE.local.md`, never the team's `CLAUDE.md`.
  */
+
+/** An entry as read here: `local` when it's in the person's own `.anur/personal/` file. */
+export type HeldEntry = CommittedEntry & { local?: boolean };
 
 export type KeptEntry =
   | {
@@ -142,6 +160,13 @@ export class CommittedDecisions {
     private readonly sidesFor: () => void = () => undefined,
     /** The person's older name here, their email's hash, whose file joins their login's. */
     private readonly emailKeyOf: (dir: string) => Promise<string | null> = emailKeyIn,
+    /** The person's own rules for their agent in a repo, in their `CLAUDE.local.md` (2026-12-11). */
+    private readonly personalFor: (home: string, rules: CommittedEntry[]) => void = (
+      home,
+      rules,
+    ) => {
+      if (existsSync(path.join(home, ".git"))) writePersonalMd(home, rules);
+    },
   ) {}
 
   /**
@@ -178,6 +203,19 @@ export class CommittedDecisions {
     const ignore = path.join(home, ANUR_DIR, anurPaths.gitignore());
     const now = await readFile(ignore, "utf8").catch(() => null);
     const next = gitignoreKeepingDecisions(now);
+    if (next !== null) await writeFile(ignore, next);
+  }
+
+  /** Where a person's own rules live in a home: on this Mac only. */
+  private personalFile(home: string, person: string) {
+    return path.join(home, ANUR_DIR, anurPaths.personal(person));
+  }
+
+  /** `.anur/personal/` made, and `.anur/.gitignore` listing it, before a rule is written there. */
+  private async openPersonal(home: string, person: string) {
+    await mkdir(path.dirname(this.personalFile(home, person)), { recursive: true });
+    const ignore = path.join(home, ANUR_DIR, anurPaths.gitignore());
+    const next = gitignoreWithDeviceOnly(await readFile(ignore, "utf8").catch(() => null));
     if (next !== null) await writeFile(ignore, next);
   }
 
@@ -294,31 +332,37 @@ export class CommittedDecisions {
   }
 
   private async keepIn(
-    at: { home: string; file: string },
+    at: { home: string; person: string; file: string },
     scope: string,
     ref: string,
     entry: KeptEntry,
     extra: { on: string; within: string | null } | null = null,
   ): Promise<string | null> {
-    await this.openDecisions(at.home);
+    // How the agent works is the person's own: on this Mac, never committed.
+    const own = isWorkRule(entry);
+    if (own) await this.openPersonal(at.home, at.person);
+    else await this.openDecisions(at.home);
     // Kept again after an Undo: one line, not two.
     const already = (await this.current(at.home)).find((e) => e.ref === ref);
     if (already) return already.id;
-    const id = await this.append(at.file, { ...entry, scope, ref, ...extra });
-    try {
-      this.hookFor(at.home);
-    } catch {
-      // A hook that can't be written leaves the decision kept; 23.8 shows it isn't active.
-    }
-    this.refreshLocal(at.home);
+    const file = own ? this.personalFile(at.home, at.person) : at.file;
+    const id = await this.append(file, { ...entry, scope, ref, ...extra });
+    if (!own)
+      try {
+        this.hookFor(at.home);
+      } catch {
+        // A hook that can't be written leaves the decision kept; 23.8 shows it isn't active.
+      }
+    await this.refreshLocal(at.home);
     if (scope.startsWith("edge:")) this.sidesFor();
     return id;
   }
 
   /** The next session sees what changed at once, through `CLAUDE.local.md` (23.9). */
-  private refreshLocal(home: string) {
+  private async refreshLocal(home: string) {
     try {
       this.localFor(home);
+      this.personalFor(home, (await this.current(home)).filter(isWorkRule));
     } catch {
       // The decision stands; the local file catches up on the next change.
     }
@@ -377,7 +421,7 @@ export class CommittedDecisions {
       this.refreshEverywhere();
       dropped = true;
     }
-    if (at) this.refreshLocal(at.home);
+    if (at) await this.refreshLocal(at.home);
     return dropped;
   }
 
@@ -387,9 +431,22 @@ export class CommittedDecisions {
    */
   private async dropEntry(
     at: { home: string; person: string; file: string },
-    e: CommittedEntry,
+    e: HeldEntry,
   ): Promise<void> {
     if (e.scope.startsWith("edge:")) this.sidesFor();
+    // One's own rule, never committed: it simply comes out.
+    if (e.local) {
+      const own = this.personalFile(at.home, e.person);
+      const text = await readFile(own, "utf8").catch(() => "");
+      await writeFile(
+        own,
+        text
+          .split("\n")
+          .filter((row) => !row.includes(`"id":"${e.id}"`))
+          .join("\n"),
+      );
+      return;
+    }
     const ownFile = path.join(at.home, ANUR_DIR, anurPaths.decisions(e.person));
     const committed = await git(
       at.home,
@@ -430,16 +487,19 @@ export class CommittedDecisions {
     const at = { home: dir, person, file: path.join(dir, ANUR_DIR, anurPaths.decisions(person)) };
     await this.dropEntry(at, e);
     if (change !== "drop") {
-      const { id: _id, at: _at, seq: _seq, dev: _dev, person: _p, ...body } = e;
-      await this.openDecisions(dir);
-      await this.append(at.file, {
+      const { id: _id, at: _at, seq: _seq, dev: _dev, person: _p, local: _l, ...body } = e;
+      // A work rule kept again goes to the person's own file, one committed before 2026-12-11 too.
+      const own = home !== "~" && isWorkRule(body);
+      if (own) await this.openPersonal(dir, person);
+      else await this.openDecisions(dir);
+      await this.append(own ? this.personalFile(dir, person) : at.file, {
         ...body,
         ...(change.scope ? { scope: change.scope, within: null } : {}),
         ...(change.until === null && body.kind === "decision" ? { until: null } : {}),
       });
     }
     if (home === "~") this.refreshEverywhere();
-    else this.refreshLocal(dir);
+    else await this.refreshLocal(dir);
   }
 
   /**
@@ -447,7 +507,7 @@ export class CommittedDecisions {
    * home a plugin names, such as each repo in a system. Each entry says
    * which home it came from, folder-relative ("" for the folder's own).
    */
-  async all(homes: readonly string[]): Promise<(CommittedEntry & { home: string })[]> {
+  async all(homes: readonly string[]): Promise<(HeldEntry & { home: string })[]> {
     const places = ["", ...new Set(homes.filter((h) => h && h !== "."))];
     const found = await Promise.all(
       places.map(async (home) =>
@@ -462,8 +522,22 @@ export class CommittedDecisions {
     return [...found.flat(), ...personal];
   }
 
-  /** Every person's decisions and findings here, less what anyone dropped. */
-  async current(home: string) {
+  /**
+   * Every person's decisions and findings here, less what anyone dropped, and
+   * this person's own rules for their agent. A teammate's rules never count
+   * here, one they committed before 2026-12-11 included.
+   */
+  async current(home: string): Promise<HeldEntry[]> {
+    const team = await this.committedIn(home);
+    // One's own everywhere file is personal already.
+    if (path.resolve(home) === path.resolve(this.personalHome)) return team;
+    const me = await this.personOf(home).catch(() => null);
+    if (!me) return teamEntries(team);
+    const text = await readFile(this.personalFile(home, me), "utf8").catch(() => "");
+    return [...teamEntries(team), ...ownRules(team, text, me)];
+  }
+
+  private async committedIn(home: string) {
     const dir = path.join(home, ANUR_DIR, DECISIONS_DIR);
     const names = await readdir(dir).catch(() => [] as string[]);
     const files = await Promise.all(

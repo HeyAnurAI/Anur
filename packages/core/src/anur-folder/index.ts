@@ -2,6 +2,7 @@ export {
   ANUR_DIR,
   FormatFile,
   DEVICE_ONLY,
+  PERSONAL_DIR,
   GENERATED_ATTRIBUTES,
   attributesWithAnur,
   IGNORE_ALL,

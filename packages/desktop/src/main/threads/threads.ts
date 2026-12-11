@@ -120,6 +120,7 @@ import {
   type EarlierStep,
   type Purpose,
   untilPassed,
+  isWorkRule,
   type CommittedEntry,
 } from "@anur/core";
 import { withNoteLinks } from "./note-links.ts";
@@ -984,6 +985,8 @@ export class Threads {
                 until: l.until ?? null,
                 who: who(from?.dev ?? l.dev),
                 auto: last?.kind === "finding-decided" && last.how === "auto",
+                // How the agent works: the person's own rule, never a decision of the team (2026-12-11).
+                ...(l.concerns === "work" ? { personal: true } : {}),
               }
             : {}),
         });
@@ -2481,10 +2484,10 @@ export class Threads {
           by: decision ? "person" : "source",
           quote: decision ? e.quote : null,
           who: decision ? e.who : null,
-          mine: decision && !!me && e.who === me,
+          // A work rule here is one's own: the store reads no one else's.
+          mine: decision && (isWorkRule(e) || (!!me && e.who === me)),
           instead: decision ? e.instead : null,
           until: decision ? e.until : null,
-          ...(decision && e.concerns ? { concerns: e.concerns } : {}),
           ...(decision && e.concerns ? { concerns: e.concerns } : {}),
           reach: r.reach,
           lapsed: decision && untilPassed(e.until, e.at) ? "until" : null,
@@ -2509,7 +2512,7 @@ export class Threads {
         by: decision ? "person" : "source",
         quote: decision ? e.quote : null,
         who: decision ? e.who : null,
-        mine: decision && !!me && e.who === me,
+        mine: decision && (isWorkRule(e) || (!!me && e.who === me)),
         instead: decision ? e.instead : null,
         until: decision ? e.until : null,
         ...(decision && e.concerns ? { concerns: e.concerns } : {}),
@@ -2555,6 +2558,9 @@ export class Threads {
         const scope = last.scope ?? l.scope ?? "section";
         if (!onPath && scope === "section") continue;
         const from = l.from ? lines.find((m) => m.id === l.from) : undefined;
+        const mine = l.by === "person" && (await this.whoIs())(from?.dev ?? l.dev) === null;
+        // A rule for how the agent works is its person's own (2026-12-11): a teammate's never reaches here.
+        if (l.by === "person" && l.concerns === "work" && !mine) continue;
         // Kept again with a new "until" (18.2), counted from then.
         const renewed = lines.findLast(
           (d) => d.kind === "finding-decided" && d.finding === l.id && d.until !== undefined,
@@ -2573,7 +2579,7 @@ export class Threads {
           by: l.by ?? "source",
           quote: l.quote ?? null,
           who: l.by === "person" ? await this.nameOf(from?.dev ?? l.dev) : null,
-          mine: l.by === "person" && (await this.whoIs())(from?.dev ?? l.dev) === null,
+          mine,
           instead: l.instead ?? null,
           until,
           ...(l.by === "person" && l.concerns ? { concerns: l.concerns } : {}),

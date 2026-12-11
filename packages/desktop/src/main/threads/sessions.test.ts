@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -30,9 +30,14 @@ afterEach(async () => {
   open = null;
 });
 
-async function make(committed: boolean, person: string | null = "harshit") {
-  const folder = await mkdtemp(path.join(tmpdir(), "anur-reach-"));
-  const versions = new SectionVersions(folder, "dev1");
+async function make(
+  committed: boolean,
+  person: string | null = "harshit",
+  at?: { folder: string; device: string },
+) {
+  const folder = at?.folder ?? (await mkdtemp(path.join(tmpdir(), "anur-reach-")));
+  const device = at?.device ?? "dev1";
+  const versions = new SectionVersions(folder, device);
   const sent: ToHost[] = [];
   const hub = {
     status: () => ({
@@ -46,10 +51,10 @@ async function make(committed: boolean, person: string | null = "harshit") {
     send: (m: ToHost) => sent.push(m),
   } as unknown as AgentHub;
   // The person's identity comes from git or gh; CI has neither, so the test sets it.
-  const store = new CommittedDecisions(folder, "dev1", () => Promise.resolve(person));
+  const store = new CommittedDecisions(folder, device, () => Promise.resolve(person));
   open = new Threads({
     folder,
-    device: "dev1",
+    device,
     appSupport: path.join(folder, "..", `${path.basename(folder)}-support`),
     hub,
     hookScript: "/x/hook.js",
@@ -70,7 +75,7 @@ async function make(committed: boolean, person: string | null = "harshit") {
         }
       : {}),
   });
-  return { t: open, sent };
+  return { t: open, sent, folder };
 }
 
 describe("a decision for the whole doc", () => {
@@ -101,6 +106,57 @@ describe("a decision for the whole doc", () => {
       // Once, though both the committed copy and the chat's own carry it.
       expect(text.split("Price is ₹749 a month.").length - 1).toBe(1);
     });
+});
+
+describe("a rule for how the agent works (2026-12-11)", () => {
+  it("stays on its person's Mac, uncommitted, and reaches their chats but not a teammate's", async () => {
+    const quote = "Run pnpm check before you report back to me.";
+    const rule = "pnpm check runs before every report.";
+    const sam = await make(true, "sam");
+    const a = await sam.t.start("plan.md", DOC, risks, quote);
+    if (a.kind !== "started") throw new Error(a.reason);
+    const tool = (
+      sam.t as unknown as {
+        tool: (th: string, n: string, args: unknown) => Promise<{ text?: string }>;
+      }
+    ).tool.bind(sam.t);
+    const noted = await tool(a.thread.id, "anur_note_decision", {
+      quote,
+      decision: rule,
+      concerns: "work",
+      confidence: 0.95,
+    });
+    expect(noted.text).toMatch(/Recorded/);
+    // Kept in the person's own file, which git never takes; nothing in the team's.
+    const anur = path.join(sam.folder, ".anur");
+    expect(await readFile(path.join(anur, "personal/sam.jsonl"), "utf8")).toContain(rule);
+    expect(await readFile(path.join(anur, "decisions/sam.jsonl"), "utf8").catch(() => "")).toBe("");
+    expect(await readFile(path.join(anur, ".gitignore"), "utf8")).toContain("personal/");
+    // A chat card says whose rule it is, not "Decided".
+    const card = (await sam.t.list("plan.md", DOC))
+      .find((v) => v.id === a.thread.id)
+      ?.items.find((i) => i.kind === "finding");
+    expect(card).toMatchObject({ claim: rule, personal: true });
+    // Sam's next chat on another section follows it.
+    const b = await sam.t.start("plan.md", DOC, budget, "What's left?");
+    if (b.kind !== "started") throw new Error(b.reason);
+    const own = sam.sent.filter((m) => m.type === "prompt").at(-1);
+    const ownText = own?.type === "prompt" ? own.text : "";
+    expect(ownText).toContain("## How you work here");
+    expect(ownText).toContain(rule);
+    await sam.t.close();
+    open = null;
+    // Priya, on her own Mac with the same folder (the chat and all), never gets it.
+    const priya = await make(true, "priya", { folder: sam.folder, device: "dev2" });
+    const c = await priya.t.start("plan.md", DOC, budget, "What's left?");
+    if (c.kind !== "started") throw new Error(c.reason);
+    const theirs = priya.sent.filter((m) => m.type === "prompt").at(-1);
+    const theirText = theirs?.type === "prompt" ? theirs.text : "";
+    expect(theirText).not.toContain(rule);
+    expect(theirText).not.toContain("## How you work here");
+    const listed = await priya.t.listFindings("plan.md", DOC, budget.index, budget.path);
+    expect(listed.map((f) => f.claim)).not.toContain(rule);
+  });
 });
 
 describe("a session's tools", () => {

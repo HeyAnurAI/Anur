@@ -73,6 +73,24 @@ Kept short on purpose: every decision reaches every later thread in its reach, s
 - **Wording**: a statement of at most 7 words, one idea, in no one's voice. "Task lists stay in this doc.", not "Keep task lists in this doc; create nothing in Linear or Gmail." The person's own words go in `quote`, which is the evidence. `decisionWordingProblem` (`packages/core/src/decisions/wording.ts`) refuses more than 8 words, a semicolon, "I/we/you", and a leading "don't". The agent rewords and calls again.
 - **Reach**: never wider than the person said. Left out, a decision holds for its doc: a product decision is about the doc, so the FAQ follows a choice made on the reward (2026-11-19). "Section" needs "just this section" in their words. "Folder" needs the folder, the repo or "all our docs" in their words, and "everywhere" needs "always", "everywhere" or "every project". `scopeFromWords` narrows anything else to the doc. Why: "for this launch or later" was once kept for the whole of `~/workspace`, and reached unrelated plans.
 - **One name per person**: a person's file is named by their GitHub login wherever `gh` knows it, not only in a GitHub repo. A file kept earlier under their email hash joins the login's file on their next decision there.
+- **A rule for how the agent works is the person's own, not the team's** (Harshit, 2026-12-11). Decisions are about the product, the system and the docs. A rule about the agent itself (its tools and services, where the work happens, how it reports: `concerns: "work"`) is kept for whoever said it, on their Mac, never committed. See "Rules for the agent are personal" below.
+
+## Rules for the agent are personal (2026-12-11)
+
+```
+the agent records a decision ─┬─ concerns "subject" ─▶ .anur/decisions/<person>.jsonl  committed: the team's
+                              └─ concerns "work" ────▶ .anur/personal/<person>.jsonl   this Mac only
+                                                         ├─▶ their own chats: "How you work here"
+                                                         └─▶ their CLAUDE.local.md      git-ignored
+```
+
+- **Why:** a rule like "run pnpm check before you report" or "keep tasks in Linear" says how one person wants their own agent to work. Committed, it reached every teammate's agent and sat in the team's decision counts beside real decisions about the product. Harshit didn't want capture narrowed to get there: the agent still records them, and code acts on the `concerns` tag it already sets.
+- **Where:** `.anur/personal/<person>.jsonl` in the doc's home, the same reach as a decision (section, doc, folder, a part of the system). `personal/` is in `DEVICE_ONLY`, so every `.anur/.gitignore` lists it. One kept for everywhere is unchanged: `~/.anur/decisions/<person>.jsonl` and `~/.claude/CLAUDE.md` are the person's own already.
+- **Who gets it:** only the person who said it. The store reads only `personal/<me>.jsonl`, and a chat's own work rule (its thread file is committed, with the chat) carries only into chats on the same person's Macs (`findingsFor`). A teammate's clone never gets the file; a teammate's Anur ignores the chat's line.
+- **What shows:** not in Context and history, not in "N decisions", not in the map's counts or a call's list. The chat card it was said in reads "Your rule for your agent", Undo as before. The PR check (24.1) doesn't check a change against it.
+- **Terminal agents:** Anur writes the person's rules for a repo into their own `CLAUDE.local.md`, a block of its own (`<!-- anur:personal:… -->`, "How you work here"), which Claude Code reads and git ignores (23.9). The team's `CLAUDE.md` block never lists one. `anur_note_decision` from a terminal has no `concerns` yet, so a rule said there is still kept as the team's.
+- **Already committed:** a work rule committed before this stays in its file; nobody's file is rewritten and nobody runs anything. It's read as its person's own (`ownRules`): it reaches their chats and their `CLAUDE.local.md`, and leaves teammates' chats, lists and the team's `CLAUDE.md` block when that is next rebuilt. Kept again (Keep, for the doc), it moves to the person's own file and the committed line gets a "dropped" line.
+- **Changing or dropping one:** as a decision: Undo on its chat card, a new decision `against` it in a chat (one's own replaces), `anur_drop_decision` from a terminal. Not listed in Context and history yet.
 
 ## Decisions from Claude Code, outside Anur's window (2026-11-19)
 

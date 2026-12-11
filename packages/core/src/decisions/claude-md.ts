@@ -1,4 +1,4 @@
-import type { CommittedEntry } from "./committed.ts";
+import { isWorkRule, type CommittedEntry } from "./committed.ts";
 import { untilPassed } from "./until.ts";
 
 /**
@@ -15,6 +15,9 @@ export const BLOCK_END = "<!-- anur:decisions:end -->";
 /** Its own block, beside the person's own, so each is rewritten without the other (23.10). */
 export const EDGES_BEGIN = "<!-- anur:edges:begin -->";
 export const EDGES_END = "<!-- anur:edges:end -->";
+/** A person's own rules for their agent, in their `CLAUDE.local.md`: never in a block the team reads. */
+export const PERSONAL_BEGIN = "<!-- anur:personal:begin -->";
+export const PERSONAL_END = "<!-- anur:personal:end -->";
 
 /** One line of text, so an entry can't break the list or the block. */
 const flat = (s: string) => s.replace(/\s+/g, " ").replace(/-->/g, "-- >").trim();
@@ -35,10 +38,17 @@ function where(scope: string, on?: string | null): string | null {
  * How the block opens: the team's, in `CLAUDE.md`, or one person's decisions
  * not yet on the default branch, in their own `CLAUDE.local.md` (23.9).
  */
-export type BlockKind = "team" | "local" | "everywhere" | "edges";
+export type BlockKind = "team" | "local" | "everywhere" | "edges" | "personal";
 
 const markers = (kind: BlockKind) =>
-  kind === "edges" ? ([EDGES_BEGIN, EDGES_END] as const) : ([BLOCK_BEGIN, BLOCK_END] as const);
+  kind === "edges"
+    ? ([EDGES_BEGIN, EDGES_END] as const)
+    : kind === "personal"
+      ? ([PERSONAL_BEGIN, PERSONAL_END] as const)
+      : ([BLOCK_BEGIN, BLOCK_END] as const);
+
+/** Blocks that are one person's own, so their rules for the agent belong in them. */
+const OWN_KINDS: readonly BlockKind[] = ["everywhere", "personal"];
 
 const HEADINGS: Record<BlockKind, { title: string; intro: string; facts?: string }> = {
   edges: {
@@ -58,6 +68,11 @@ const HEADINGS: Record<BlockKind, { title: string; intro: string; facts?: string
     intro:
       "Decided in Anur for every project, not one repo. Follow them in any work: when your work relies on one, say so in one line; if a task can't be done without going against one, don't: say which, and ask. A person changes these in Anur.",
   },
+  personal: {
+    title: "## How you work here",
+    intro:
+      "Rules the person on this Mac gave for how you work in this repo: kept on this Mac, never committed. Follow them in every task here. A person changes these in Anur.",
+  },
   local: {
     title: "## Decisions not yet merged",
     intro:
@@ -72,7 +87,9 @@ export function renderBlock(
   /** Today, for an "until" that has passed (23.3); the same all day on every Mac. */
   now: Date = new Date(),
 ): string | null {
-  const sorted = [...entries].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // Rules for how the agent works are one person's own (2026-12-11): never in a block the team reads.
+  const kept = OWN_KINDS.includes(kind) ? entries : entries.filter((e) => !isWorkRule(e));
+  const sorted = [...kept].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const all = sorted.flatMap((e) => (e.kind === "decision" ? [e] : []));
   // Past its "until": listed apart, no longer followed (18.2, 23.3).
   const lapsed = all.filter((d) => untilPassed(d.until, d.at, now));
@@ -100,7 +117,9 @@ export function renderBlock(
     "",
     HEADINGS[kind].title,
     "",
-    `Made by Anur from ${kind === "edges" ? "the other repos' " : ""}\`.anur/decisions/\`; edits between these markers are replaced.`,
+    kind === "personal"
+      ? "Made by Anur from `.anur/personal/`; edits between these markers are replaced."
+      : `Made by Anur from ${kind === "edges" ? "the other repos' " : ""}\`.anur/decisions/\`; edits between these markers are replaced.`,
     "",
   ];
   if (decisions.length) {

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { FORMAT_VERSION } from "../format.ts";
-import { ANUR_KINDS, accessFor, anurPaths, formatFileText, isLooksPath } from "./layout.ts";
+import {
+  ANUR_KINDS,
+  DEVICE_ONLY,
+  accessFor,
+  anurPaths,
+  formatFileText,
+  gitignoreWithDeviceOnly,
+  isLooksPath,
+} from "./layout.ts";
 
 describe("the .anur/ layout", () => {
   it("puts the writing device in every file that changes often", () => {
@@ -74,4 +82,17 @@ describe("format.json", () => {
       expect(accessFor(text).mode).toBe("read-only");
     },
   );
+});
+
+describe("a person's own rules for their agent (2026-12-11)", () => {
+  it("live in personal/, which every .anur/.gitignore keeps on the Mac", () => {
+    expect(anurPaths.personal("sam")).toBe("personal/sam.jsonl");
+    expect(ANUR_KINDS.personal).toBe("device");
+    expect(DEVICE_ONLY).toContain("personal/");
+    expect(gitignoreWithDeviceOnly("open/\n")).toContain("personal/\n");
+    // A folder that keeps all of .anur/ out still keeps it out.
+    expect(gitignoreWithDeviceOnly("*\n!decisions/\n")).toMatch(
+      /^\*\n!decisions\/\n[\s\S]*personal\/\n$/,
+    );
+  });
 });

@@ -30,7 +30,7 @@ describe("opening .anur/", () => {
     expect(opened).toMatchObject({ mode: "writable", format: 1, created: true });
     expect(JSON.parse(read("format.json"))).toEqual({ format: 1 });
     expect(read(".gitignore")).toBe(
-      "# Kept on each Mac, never committed\nopen/\nsystem/last-read.json\nspace.json\n",
+      "# Kept on each Mac, never committed\nopen/\nsystem/last-read.json\nspace.json\npersonal/\n",
     );
     expect(read(".gitattributes")).toBe("** linguist-generated=true\n*.jsonl merge=union\n");
     expect(read(".ignore")).toBe("*\n");
@@ -71,13 +71,13 @@ describe("opening .anur/", () => {
     writeFileSync(anur(".gitattributes"), "*.jsonl -diff\n");
     await openAnurFolder(root);
     expect(read(".gitignore")).toBe(
-      "scratch/\n# Kept on each Mac, never committed\nopen/\nsystem/last-read.json\nspace.json\n",
+      "scratch/\n# Kept on each Mac, never committed\nopen/\nsystem/last-read.json\nspace.json\npersonal/\n",
     );
     // Their line stays, and the one line a pull needs is added after it.
     expect(read(".gitattributes")).toBe("*.jsonl -diff\n*.jsonl merge=union\n");
     await openAnurFolder(root);
     expect(read(".gitignore")).toBe(
-      "scratch/\n# Kept on each Mac, never committed\nopen/\nsystem/last-read.json\nspace.json\n",
+      "scratch/\n# Kept on each Mac, never committed\nopen/\nsystem/last-read.json\nspace.json\npersonal/\n",
     );
   });
 
@@ -113,6 +113,8 @@ describe("git and .anur/", () => {
     mkdirSync(anur("system"));
     writeFileSync(anur("system", "last-read.json"), "{}");
     writeFileSync(anur("system", "review.jsonl"), "");
+    mkdirSync(anur("personal"));
+    writeFileSync(anur("personal", "sam.jsonl"), "");
     expect(untracked()).toEqual(
       expect.arrayContaining([
         "?? doc.md",
@@ -123,7 +125,11 @@ describe("git and .anur/", () => {
       ]),
     );
     // What one Mac keeps for itself stays out (18.10).
-    expect(untracked().filter((l) => l.includes("open/") || l.includes("last-read"))).toEqual([]);
+    expect(
+      untracked().filter(
+        (l) => l.includes("open/") || l.includes("last-read") || l.includes("personal/"),
+      ),
+    ).toEqual([]);
     expect(git("check-attr", "linguist-generated", ".anur/system/review.jsonl").trim()).toBe(
       ".anur/system/review.jsonl: linguist-generated: true",
     );
