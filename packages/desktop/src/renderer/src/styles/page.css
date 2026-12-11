@@ -585,3 +585,53 @@
 .keeps-scroll {
   display: contents;
 }
+
+/*
+ * The section the camera came to on the page (editor/shown-line.ts): its heading is marked
+ * for a moment, as a box is on the map, in the same grey; green for something just kept.
+ */
+@keyframes camera-shown-line {
+  0%,
+  35% {
+    background: var(--accent-wash);
+    box-shadow: 0 0 0 4px var(--accent-wash);
+  }
+
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 4px transparent;
+  }
+}
+
+@keyframes camera-kept-line {
+  0%,
+  35% {
+    background: var(--green-wash);
+    box-shadow: 0 0 0 4px var(--green-wash);
+  }
+
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 4px transparent;
+  }
+}
+
+.cm-line.cm-camera-shown {
+  border-radius: 4px;
+  animation: camera-shown-line 1.5s ease-out;
+}
+
+.cm-line.cm-camera-shown.kept {
+  animation-name: camera-kept-line;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-line.cm-camera-shown {
+    animation: none;
+    background: var(--accent-wash);
+  }
+
+  .cm-line.cm-camera-shown.kept {
+    background: var(--green-wash);
+  }
+}

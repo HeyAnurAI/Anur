@@ -2273,6 +2273,34 @@
 }
 
 /* Where a Keep landed, marked once as the map follows it there (31.1). */
+/*
+ * A box the camera has come to (layout/map-camera.ts): marked for a moment so the eye finds
+ * it, then left as it was. Quiet, in the grey the list's hover uses; a box just kept is the
+ * same mark in green, below.
+ */
+@keyframes camera-shown {
+  0%,
+  35% {
+    background: var(--accent-wash);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
+.map-box.camera-shown {
+  animation: camera-shown 1.5s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-box.camera-shown {
+    animation: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+}
+
 @keyframes kept-flash {
   0%,
   40% {
@@ -2286,7 +2314,7 @@
 }
 
 .map-box.kept-flash {
-  animation: kept-flash 1.6s ease-out;
+  animation: kept-flash 1.5s ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
