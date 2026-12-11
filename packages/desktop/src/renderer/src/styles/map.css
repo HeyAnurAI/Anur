@@ -731,6 +731,82 @@
   cursor: default;
 }
 
+/* Focused, the strip leaves the top's middle to the Inside pill. */
+.map-keys.focused {
+  max-width: calc(50% - 150px);
+}
+
+/* Focused on a branch (2026-12-11): which one, in its color, and the way out. */
+.map-focus-pill {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: var(--z-map-hover);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--tint-line, var(--rule));
+  border-radius: 999px;
+  background: var(--sheet);
+  font: 12px var(--font-ui);
+  color: var(--ink);
+  cursor: default;
+  transform: translateX(-50%);
+}
+
+.map-focus-pill-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tint-line, var(--graphite));
+}
+
+.map-focus-pill .map-tool {
+  flex: none;
+  border-radius: 999px;
+  background: var(--hover);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* On top of the focused branch's top: one level up, by name. */
+.map-focus-up {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 220px;
+  padding: 2px 10px 2px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--sheet);
+  font: 11px var(--font-ui);
+  color: var(--graphite);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transform: translate(-50%, -100%);
+}
+
+.map-focus-up:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.map-focus-up-chev {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: 3px;
+  border-top: 1.5px solid currentcolor;
+  border-left: 1.5px solid currentcolor;
+  transform: rotate(45deg);
+}
+
 .map-keys > span {
   display: flex;
   align-items: center;

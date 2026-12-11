@@ -56,6 +56,22 @@ describe("tintsOf (36.3)", () => {
     expect([...t.keys()]).toEqual(["a"]);
   });
 
+  it("gives a focused branch's top its whole-map color, and its branch takes it from there", () => {
+    const boxes = [
+      box("sales", null),
+      box("pilots", "sales"),
+      box("calls", "pilots"),
+      box("own", "sales", "red"),
+    ];
+    // No turns start again from the focused top: every box keeps the branch's green.
+    expect(Object.fromEntries(tintsOf(boxes, true, "green"))).toEqual({
+      sales: "green",
+      pilots: "green",
+      calls: "green",
+      own: "red",
+    });
+  });
+
   it("draws a loop without a color instead of hanging", () => {
     expect(tintsOf([box("x", "y"), box("y", "x")]).size).toBe(0);
   });

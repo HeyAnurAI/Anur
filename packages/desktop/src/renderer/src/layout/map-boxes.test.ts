@@ -435,8 +435,18 @@ describe("a map focused on one branch", () => {
     expect(shown.find((b) => b.heading === "Product")?.parent ?? null).toBeNull();
   });
 
-  it("draws the branch's first level as boxes and deeper levels as text, as the title's", () => {
+  it("draws each box in the branch in the shape it has on the whole map", () => {
     const shown = focused("Product");
+    const whole = focused(null);
+    for (const name of ["Onboarding", "Pricing", "Sign-up flow"])
+      expect(shown.find((b) => b.heading === name)?.textual).toBe(
+        whole.find((b) => b.heading === name)?.textual,
+      );
+    expect(shown.find((b) => b.heading === "Onboarding")?.textual).toBe(true);
+  });
+
+  it("keeps the branch's top a box, however deep it is", () => {
+    const shown = focused("Onboarding");
     expect(shown.find((b) => b.heading === "Onboarding")?.textual).toBeFalsy();
     expect(shown.find((b) => b.heading === "Sign-up flow")?.textual).toBe(true);
   });
