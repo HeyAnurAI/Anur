@@ -1065,9 +1065,13 @@ export function App() {
     (inside: string) => {
       if (!folder) return;
       void anur
-        .call("menu:popup", { items: folderMenu(folder.docs, inside, selected) })
+        .call("menu:popup", { items: folderMenu(folder.docs, inside, selected, folder.files) })
         .then(({ id }) => {
-          if (id?.startsWith(DOC_ITEM)) openDoc(id.slice(DOC_ITEM.length), false);
+          if (!id?.startsWith(DOC_ITEM)) return;
+          const path = id.slice(DOC_ITEM.length);
+          // As in the files panel: a doc, a picture or a page opens in the tab; any other file in its own app.
+          if (/\.md$/i.test(path) || opensInTab(path)) openDoc(path, false);
+          else void anur.call("doc:reveal", { path, how: "default-app" });
         });
     },
     [folder, selected, openDoc],
