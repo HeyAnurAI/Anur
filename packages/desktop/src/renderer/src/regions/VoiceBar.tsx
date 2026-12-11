@@ -35,7 +35,7 @@ export function VoiceBar({
   const session = useMemo(
     () =>
       new VoiceSession({
-        ask: (line, thread, given) => hostNow.current.ask(line, thread, given),
+        ask: (line, thread, own) => hostNow.current.ask(line, thread, own),
         working: (boxes) => {
           hostNow.current.working(boxes);
         },
@@ -84,7 +84,7 @@ export function VoiceBar({
   useEffect(() => {
     const gone = voiceBarHere();
     const start = (chat: VoiceChat | null) => {
-      void session.start(chat?.thread ?? null).then(
+      void session.start(chat?.thread ?? null, chat !== null).then(
         async () => {
           if (!chat) return;
           // That chat keeps its own agent: when it isn't voice's, the bar names it. Once the
@@ -203,8 +203,8 @@ export function VoiceBar({
           </div>
         </div>
       )}
-      {/* On the map the panel is closed, so the bar says who answers when it isn't voice's own agent. */}
-      {v.who && where === "map" ? (
+      {/* Who answers, when it isn't voice's own agent: why an answer may take longer than voice's do. */}
+      {v.who ? (
         <span className="voice-who" title={`${v.who.label} answers in this chat`}>
           <AgentMark agent={v.who.agent} />
           <span className="truncate">{v.who.label}</span>
@@ -369,7 +369,7 @@ export function PageVoice({
       where="page"
       cantHear={cantHear}
       host={{
-        ask: (line, thread, given) => {
+        ask: (line, thread, own) => {
           if (!first) return null;
           // Who answers, with which model and thinking level: Settings → Voice.
           const picks = voicePicksNow();
@@ -382,8 +382,8 @@ export function PageVoice({
               message: line,
               voice: true,
               page: true,
-              // A chat that was there before keeps its own agent and model.
-              ...(picks && !given ? { agent: picks.agent, options: picks.options } : {}),
+              // Started from the panel, the chat keeps what its box shows.
+              ...(picks && !own ? { agent: picks.agent, options: picks.options } : {}),
               ...(style ? { style } : {}),
             });
           // The panel starts it, so the chat opens there and its words are seen as they come.
@@ -395,7 +395,12 @@ export function PageVoice({
                   path: first.path,
                   question: line,
                   voice: true,
-                  ...(picks ? { picks: { agent: picks.agent, options: picks.options } } : {}),
+                  // Started from the panel's box, the chat runs on what that box shows.
+                  ...(own
+                    ? { own: true }
+                    : picks
+                      ? { picks: { agent: picks.agent, options: picks.options } }
+                      : {}),
                 },
               }),
             );

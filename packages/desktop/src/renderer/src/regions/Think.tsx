@@ -665,6 +665,9 @@ export function Think({
     (starting && starting.id === open ? starting : null) ??
     (draft && draft.id === open ? draft : null);
   const isDraft = thread !== null && thread === draft;
+  /** The branch not sent yet, while it is the chat shown: a line said to it starts it. */
+  const draftOpen = useRef<ThreadView | null>(null);
+  draftOpen.current = isDraft ? thread : null;
   // Each thread opens where it was left. While a reply streams, the panel keeps
   // its end in view, unless the person scrolled up.
   const chatRef = useRef<HTMLDivElement>(null);
@@ -883,6 +886,8 @@ export function Think({
       voice?: { agent: AgentId; options: { id: string; value: string }[] },
       /** With `byVoice`: the ideas offered on the map now, for the agent to name. */
       seen?: string,
+      /** With `byVoice`: started from this panel's message box, so it runs on what the box shows, its thinking level too. */
+      asPicked = false,
     ) => {
       const at = on ?? section;
       if (!docPath || !at) return false;
@@ -900,7 +905,7 @@ export function Think({
           .filter((o) => !voice?.options.some((v) => v.id === o.id))
           .map((o) => {
             const low =
-              byVoice && /effort|thinking/i.test(`${o.id} ${o.name}`)
+              byVoice && !asPicked && /effort|thinking/i.test(`${o.id} ${o.name}`)
                 ? o.choices.find((c) => VOICE_EFFORT.test(c.value) || VOICE_EFFORT.test(c.name))
                 : undefined;
             return { id: o.id, value: low?.value ?? o.current };
@@ -1063,6 +1068,8 @@ export function Think({
           plan?: boolean;
           voice?: boolean;
           picks?: { agent: AgentId; options: { id: string; value: string }[] };
+          /** With `voice`: started from this panel's message box, which says who answers. */
+          own?: boolean;
           seen?: string;
         }>
       ).detail;
@@ -1071,7 +1078,20 @@ export function Think({
       const on = { index: node.index, path: node.path };
       // Said aloud (voice mode): a plain question, answered short; not parts to keep.
       if (d.voice)
-        void start(d.question, undefined, undefined, on, false, false, [], true, d.picks, d.seen);
+        void start(
+          d.question,
+          undefined,
+          // From a branch not sent yet, the chat is that branch's, on the agent picked in it.
+          d.own ? (draftOpen.current ?? undefined) : undefined,
+          on,
+          false,
+          false,
+          [],
+          true,
+          d.picks,
+          d.seen,
+          d.own === true,
+        );
       else void start(d.question, undefined, undefined, on, !d.plan, d.plan ?? false);
     };
     window.addEventListener("anur:map-ask", on);
@@ -1691,6 +1711,8 @@ export function Think({
                 chip={o.chip}
                 sendLabel="Start chat"
                 noVoice={noun === "space"}
+                // Voice mode started here makes its chat on what this box shows.
+                voiceChat={{ thread: null, agent: newAgent, options: newChoices }}
                 {...composerAttach}
                 pickers={newPickers}
                 lock={
@@ -2358,9 +2380,14 @@ export function Think({
                     sendLabel="Send"
                     // Voice mode started here goes on in this chat, whose agent has the conversation.
                     voiceChat={
-                      isDraft || thread.owner
-                        ? null
-                        : { thread: thread.id, agent: thread.agent, options: thread.options }
+                      // Someone else's chat isn't gone on in: a chat of the person's own, on their picks.
+                      thread.owner
+                        ? { thread: null, agent: newAgent, options: newChoices }
+                        : {
+                            thread: isDraft ? null : thread.id,
+                            agent: thread.agent,
+                            options: thread.options,
+                          }
                     }
                     noVoice={noun === "space"}
                     {...composerAttach}

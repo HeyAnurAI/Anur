@@ -6322,7 +6322,7 @@ export function MapView({
       {writable ? (
         <VoiceBar
           host={{
-            ask: (line, thread, given) => {
+            ask: (line, thread, own) => {
               // The session's chat is on the doc itself, not on a section: it is about the whole map.
               const s = tree.sections[0];
               if (!s) return null;
@@ -6349,8 +6349,8 @@ export function MapView({
                   text: docText(),
                   message: line,
                   voice: true,
-                  // A chat that was there before the session keeps its own agent and model.
-                  ...(picks && !given ? { agent: picks.agent, options: picks.options } : {}),
+                  // Started from the side panel, the chat keeps what its box shows.
+                  ...(picks && !own ? { agent: picks.agent, options: picks.options } : {}),
                   ...(seen ? { seen } : {}),
                   ...(runs ? { runs } : {}),
                   ...(style ? { style } : {}),
@@ -6363,7 +6363,12 @@ export function MapView({
                       path: s.path,
                       question: line,
                       voice: true,
-                      ...(picks ? { picks: { agent: picks.agent, options: picks.options } } : {}),
+                      // Started from the side panel's box, the chat runs on what that box shows.
+                      ...(own
+                        ? { own: true }
+                        : picks
+                          ? { picks: { agent: picks.agent, options: picks.options } }
+                          : {}),
                       ...(seen ? { seen } : {}),
                     },
                   }),
