@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { BLOCK_BEGIN } from "@anur/core";
+import { AGENTS_POINTER, BLOCK_BEGIN } from "@anur/core";
 import {
   HOOK_BEGIN,
   HOOK_LINES,
@@ -268,5 +268,100 @@ describe("whether a repo's hook is rebuilding its block (23.8)", () => {
     );
     expect(committed(dir)).toContain("- Freeze deploys. Until: 2026-01-05. (sam)");
     expect(hookTrouble(dir, shim)).toBeNull();
+  });
+});
+
+describe("a commit writes the block where every agent reads it: CLAUDE.md and AGENTS.md (2026-12-10)", () => {
+  const MINE = "# Api\n\nRun the tests first.\n";
+  const THEIRS = "# Agents\n\nUse pnpm.\n";
+  /** A repo whose first commit holds these files; null leaves one out. */
+  function repoWith(files: { claude: string | null; agents: string | null }) {
+    const dir = mkdtempSync(path.join(tmpdir(), "anur-precommit-"));
+    execFileSync("git", ["-C", dir, "init", "-q", "-b", "main"]);
+    writeFileSync(path.join(dir, "README.md"), "# Repo\n");
+    if (files.claude !== null) writeFileSync(path.join(dir, "CLAUDE.md"), files.claude);
+    if (files.agents !== null) writeFileSync(path.join(dir, "AGENTS.md"), files.agents);
+    execFileSync("git", ["-C", dir, "add", "-A"]);
+    run(dir, {}, "commit", "-q", "-m", "First");
+    installPreCommit(dir);
+    return dir;
+  }
+  const at = (dir: string, name: string) => {
+    try {
+      return execFileSync("git", ["-C", dir, "show", `HEAD:${name}`], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+    } catch {
+      return null;
+    }
+  };
+  const blocks = (t: string | null) => (t ?? "").split(BLOCK_BEGIN).length - 1;
+  /** Decide, commit through the hook; then drop it and commit again. What each commit held. */
+  function decideThenDrop(dir: string) {
+    const h = home();
+    decide(dir, "sam", "d-0000001", "Three retries.");
+    run(dir, {}, "add", ".anur/decisions/sam.jsonl");
+    run(dir, { HOME: h }, "commit", "-q", "-m", "A decision");
+    const kept = { claude: at(dir, "CLAUDE.md"), agents: at(dir, "AGENTS.md") };
+    expect(run(dir, {}, "status", "--porcelain")).toBe("");
+    expect(hookTrouble(dir, path.join(h, ".anur", "bin", "anur-pre-commit"))).toBeNull();
+    writeFileSync(path.join(dir, ".anur", "decisions", "sam.jsonl"), "");
+    run(dir, {}, "add", ".anur/decisions/sam.jsonl");
+    run(dir, { HOME: h }, "commit", "-q", "-m", "Dropped");
+    expect(run(dir, {}, "status", "--porcelain")).toBe("");
+    return { kept, dropped: { claude: at(dir, "CLAUDE.md"), agents: at(dir, "AGENTS.md") } };
+  }
+
+  it("only CLAUDE.md: the block stays there, and no AGENTS.md is made", () => {
+    const { kept, dropped } = decideThenDrop(repoWith({ claude: MINE, agents: null }));
+    expect(kept.claude?.startsWith(MINE)).toBe(true);
+    expect(kept.claude).toContain("- Three retries. (sam)");
+    expect(kept.agents).toBeNull();
+    expect(dropped).toEqual({ claude: MINE, agents: null });
+  });
+
+  it("only AGENTS.md: the block goes there, and a CLAUDE.md importing it is made, then taken away", () => {
+    const { kept, dropped } = decideThenDrop(repoWith({ claude: null, agents: THEIRS }));
+    expect(kept.agents?.startsWith(THEIRS)).toBe(true);
+    expect(kept.agents).toContain("- Three retries. (sam)");
+    expect(kept.claude).toBe(`${AGENTS_POINTER}\n`);
+    expect(dropped).toEqual({ claude: null, agents: THEIRS });
+  });
+
+  it("both: the same block in each, the person's lines kept", () => {
+    const { kept, dropped } = decideThenDrop(repoWith({ claude: MINE, agents: THEIRS }));
+    expect(kept.claude?.startsWith(MINE)).toBe(true);
+    expect(kept.agents?.startsWith(THEIRS)).toBe(true);
+    expect(kept.claude?.slice(MINE.length)).toBe(kept.agents?.slice(THEIRS.length));
+    expect(dropped).toEqual({ claude: MINE, agents: THEIRS });
+  });
+
+  it("CLAUDE.md importing AGENTS.md, as this repo's does: the block only in AGENTS.md, read once", () => {
+    const { kept, dropped } = decideThenDrop(repoWith({ claude: "@AGENTS.md\n", agents: THEIRS }));
+    expect(kept.claude).toBe("@AGENTS.md\n");
+    expect(blocks(kept.agents)).toBe(1);
+    expect(dropped).toEqual({ claude: "@AGENTS.md\n", agents: THEIRS });
+  });
+
+  it("neither: AGENTS.md holds the block, CLAUDE.md imports it, and both go with the last decision", () => {
+    const { kept, dropped } = decideThenDrop(repoWith({ claude: null, agents: null }));
+    expect(blocks(kept.agents)).toBe(1);
+    expect(kept.agents).toContain("- Three retries. (sam)");
+    expect(kept.claude).toBe(`${AGENTS_POINTER}\n`);
+    expect(dropped).toEqual({ claude: null, agents: null });
+  });
+
+  it("an older repo, its block only in CLAUDE.md, gets the AGENTS.md side on its next commit", () => {
+    const dir = repoWith({ claude: null, agents: THEIRS });
+    // As Anur wrote it before: the whole block in a CLAUDE.md of its own.
+    decide(dir, "sam", "d-0000001", "Three retries.");
+    run(dir, {}, "add", "-A");
+    run(dir, {}, "commit", "-q", "--no-verify", "-m", "Old Anur");
+    writeFileSync(path.join(dir, "x.txt"), "x\n");
+    run(dir, {}, "add", "x.txt");
+    run(dir, { HOME: home() }, "commit", "-q", "-m", "Next commit");
+    expect(at(dir, "AGENTS.md")).toContain("- Three retries. (sam)");
+    expect(at(dir, "CLAUDE.md")).toBe(`${AGENTS_POINTER}\n`);
   });
 });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { BLOCK_BEGIN } from "@anur/core";
-import { claudeMdFor, decisionFiles, writeClaudeMd } from "./claude-md.ts";
+import { decisionFiles, teamMdFor, writeClaudeMd } from "./claude-md.ts";
 
 const git = (dir: string, ...args: string[]) =>
   execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" });
@@ -101,7 +101,7 @@ describe("the CLAUDE.md block from a repo's decisions (23.5)", () => {
       decision("d-0000002", "02", "mac-b", "Not staged.", "Priya"),
     );
     expect(decisionFiles(dir, true).map((f) => f.person)).toEqual(["sam"]);
-    const { next } = claudeMdFor(dir, { staged: true });
+    const next = teamMdFor(dir, { staged: true }).files.find((f) => f.name === "CLAUDE.md")?.next;
     expect(next).toContain("Staged one.");
     expect(next).not.toContain("Not staged.");
   });
@@ -126,9 +126,30 @@ describe("the CLAUDE.md block from a repo's decisions (23.5)", () => {
     );
   });
 
-  it("makes no CLAUDE.md in a repo without one and without decisions", () => {
+  it("makes no CLAUDE.md or AGENTS.md in a repo without them and without decisions", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "anur-claudemd-"));
     git(dir, "init", "-q");
-    expect(claudeMdFor(dir)).toMatchObject({ next: null, changed: false });
+    const { files, changed } = teamMdFor(dir);
+    expect(changed).toBe(false);
+    expect(files.map((f) => f.next)).toEqual([null, null]);
+  });
+
+  it("puts it in AGENTS.md too when the repo has one, and CLAUDE.md importing it gets nothing of its own", () => {
+    const dir = repo();
+    writeFileSync(path.join(dir, "CLAUDE.md"), "@AGENTS.md\n");
+    writeFileSync(path.join(dir, "AGENTS.md"), "# Agents\n\nUse pnpm.\n");
+    writeFileSync(
+      path.join(dir, ".anur/decisions/sam.jsonl"),
+      decision("d-0000001", "01", "mac-a", "Three retries.", "Sam"),
+    );
+    expect(writeClaudeMd(dir)).toBe(true);
+    expect(readFileSync(path.join(dir, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
+    const agents = readFileSync(path.join(dir, "AGENTS.md"), "utf8");
+    expect(agents.startsWith("# Agents\n\nUse pnpm.\n\n" + BLOCK_BEGIN)).toBe(true);
+    expect(agents).toContain("- Three retries. (Sam)");
+    // The last one dropped: AGENTS.md as it was.
+    writeFileSync(path.join(dir, ".anur/decisions/sam.jsonl"), "");
+    expect(writeClaudeMd(dir)).toBe(true);
+    expect(readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toBe("# Agents\n\nUse pnpm.\n");
   });
 });

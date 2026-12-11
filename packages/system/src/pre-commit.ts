@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { renderBlock, withBlock } from "@anur/core";
+import { renderBlock, teamFiles } from "@anur/core";
 import { entriesAt } from "./claude-local.ts";
 
 /**
@@ -135,7 +135,7 @@ export function hookTrouble(
     return { why: "Anur's pre-commit script is missing on this Mac; reopen Anur", fix: false };
   if (blockBehind(repo))
     return {
-      why: "the last commit's CLAUDE.md doesn't list its decisions: it was made without the hook (--no-verify, or a tool that skips hooks). The next commit puts them back",
+      why: "the last commit's CLAUDE.md or AGENTS.md doesn't list its decisions: it was made without the hook (--no-verify, or a tool that skips hooks). The next commit puts them back",
       fix: false,
     };
   return null;
@@ -150,20 +150,25 @@ function executable(file: string): boolean {
   }
 }
 
-/** Whether `CLAUDE.md` at HEAD lacks the block its committed decisions make. */
+/** Whether `CLAUDE.md` or `AGENTS.md` at HEAD lacks the block its committed decisions make. */
 function blockBehind(repo: string): boolean {
   if (git(repo, "rev-parse", "--verify", "--quiet", "HEAD") === null) return false;
   const entries = entriesAt(repo, "HEAD");
   if (!entries.length) return false;
-  const now = git(repo, "show", "HEAD:CLAUDE.md");
-  const text = now === null ? null : `${now}\n`;
+  const atHead = (name: string) => {
+    const now = git(repo, "show", `HEAD:${name}`);
+    return now === null ? null : `${now}\n`;
+  };
+  const claude = atHead("CLAUDE.md");
+  const agents = atHead("AGENTS.md");
   // As of the commit's own day: a decision whose "until" passed since isn't the hook's fault.
   const when = git(repo, "log", "-1", "--format=%cI", "HEAD");
   const at = when ? new Date(when) : new Date();
-  const want = withBlock(
-    text,
+  const want = teamFiles(
+    { claude, agents },
     renderBlock(entries, "team", Number.isNaN(at.getTime()) ? new Date() : at),
   );
   // git trims nothing but the final newline here; compare without it.
-  return (want ?? "").trimEnd() !== (text ?? "").trimEnd();
+  const same = (a: string | null, b: string | null) => (a ?? "").trimEnd() === (b ?? "").trimEnd();
+  return !same(want.claude, claude) || !same(want.agents, agents);
 }

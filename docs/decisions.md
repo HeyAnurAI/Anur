@@ -91,7 +91,7 @@ any Claude Code session, any folder
         ▼
 <repo>/.anur/decisions/<person>.jsonl   committed with the code
         │   first decision in a repo also adds:
-        ├─ git pre-commit hook ─▶ the CLAUDE.md block, for people without Anur
+        ├─ git pre-commit hook ─▶ the block in CLAUDE.md and AGENTS.md, for people without Anur
         └─ CLAUDE.local.md ─────▶ the person's own not-yet-merged decisions
 ```
 
@@ -99,6 +99,30 @@ any Claude Code session, any folder
 - Where it lands: the folder open in Anur when the session is inside it; otherwise the session's own repo. Left unscoped it holds for that repo, or for the part the touched files name (`about`): a system decision. Named on a doc in the folder open in Anur, it's a product decision and holds for that whole doc, a section only when the person says "just this section", as in a thread. It holds everywhere only when the person's words say so. With Anur closed, the folder is the session's repo, so a doc in it can be named.
 - `main/claude-skill/terminal.ts` runs `settleRule`, `decisionWordingProblem` and `scopeFromWords`, the same as a thread. The skill text in `skill-files.ts` carries the same "what counts" rule, so a session never records a pick, its own assumption or a one-off.
 - With Anur closed, every `/anur` tool still works (P0.5): the MCP program runs the same `terminal.ts` path itself (`main/claude-skill/offline.ts`), loaded only then, on the session's repo found by `git rev-parse --show-toplevel`, read from disk. The reads and writes go through the same `Threads` code as with Anur open (`main/claude-skill/threads-tools.ts`), with this Mac's device ID, so Anur shows a decision as the person's own when it opens. Search by meaning uses this Mac's index, brought up to date first, from where Anur last said its model is (the terminal file); without it the search is by words and says so. Only `anur_open` needs Anur.
+
+## The team's decisions reach every agent: `AGENTS.md` as well as `CLAUDE.md` (2026-12-10)
+
+Harshit, 2026-12-10: also write the block to `AGENTS.md`, the file most other agents read.
+
+What each agent reads in a terminal, from its own docs (2026-12-10):
+
+| Agent       | In the repo                                                                           | Everywhere                                                 |
+| ----------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Claude Code | `CLAUDE.md`, `CLAUDE.local.md`; `AGENTS.md` only when neither exists; `@file` imports | `~/.claude/CLAUDE.md`                                      |
+| Kiro        | `AGENTS.md`, `.kiro/steering/*.md`; `CLAUDE.md` not listed                            | `~/.kiro/steering/*.md`                                    |
+| Copilot CLI | `AGENTS.md` and `CLAUDE.md`, both; `.github/copilot-instructions.md`; `@file` imports | `~/.copilot/copilot-instructions.md`                       |
+| OpenCode    | `AGENTS.md`; `CLAUDE.md` only in a folder without one                                 | `~/.config/opencode/AGENTS.md`, else `~/.claude/CLAUDE.md` |
+| Grok Build  | `AGENTS.md` and `CLAUDE.md`, both; `CLAUDE.local.md` unless git ignores it            | "rules in `~/.grok/`", files not named: not confirmed      |
+
+- **Where the block goes** (`teamFiles` in `packages/core/src/decisions/claude-md.ts`), so each agent reads it once:
+  - In `AGENTS.md` when the repo has one, or when neither file has the person's own text (a new `AGENTS.md`).
+  - Never a new `AGENTS.md` beside a `CLAUDE.md` of the person's: OpenCode would stop reading their `CLAUDE.md`. There the block stays in `CLAUDE.md`, which Copilot, Grok and OpenCode read too; only Kiro misses it.
+  - `CLAUDE.md` then imports it, Anur's markers around `@AGENTS.md`, unless the person's own `CLAUDE.md` already imports it (as this repo's does), when it gets nothing. When both files have the person's own text and theirs doesn't import, `CLAUDE.md` gets a copy instead, so Claude never starts reading their `AGENTS.md`.
+  - Both come from one render, so they can't drift. Copilot and Grok read both files, so they see the block twice where both carry it or Copilot follows the import; nothing worse.
+- A file that held only Anur's block goes with the last decision, in the commit too: an empty `CLAUDE.md` would stop Claude Code reading `AGENTS.md`.
+- Existing repos move on their next commit through the hook: nothing to run. A `CLAUDE.md` that was only Anur's block becomes the import, and the block moves to `AGENTS.md`.
+- **Everywhere**: the same block in each agent's own user file, only where that agent is set up on the Mac (`writeUserAgentFiles`): Copilot's `copilot-instructions.md`; OpenCode's `AGENTS.md` only when the person has one, since without it OpenCode reads `~/.claude/CLAUDE.md`; and a steering file of Anur's own for Kiro, `~/.kiro/steering/anur-decisions.md`. Not Grok: its user files aren't documented.
+- **Not yet merged** (`CLAUDE.local.md`): Claude Code only. Grok reads it only when git doesn't ignore it, and Anur makes git ignore it; Kiro, Copilot and OpenCode have no per-person file in a repo. Listed in `docs/todo.md`.
 
 ## What a thread reads (2026-11-17)
 

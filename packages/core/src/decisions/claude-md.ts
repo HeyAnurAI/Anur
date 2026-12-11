@@ -182,3 +182,78 @@ export function withBlock(
   if (!text.trim()) return `${block}\n`;
   return `${text.replace(/\n*$/, "")}\n\n${block}\n`;
 }
+
+/**
+ * What Claude Code reads in `CLAUDE.md` when the team's decisions live in
+ * `AGENTS.md`: an import of it, inside Anur's markers (2026-12-10).
+ */
+export const AGENTS_POINTER = [
+  BLOCK_BEGIN,
+  "",
+  "Anur keeps this repo's decisions in `AGENTS.md`, read here:",
+  "",
+  "@AGENTS.md",
+  "",
+  BLOCK_END,
+].join("\n");
+
+/** The person's own text: the file without Anur's team block; null when there's none. */
+function ownText(file: string | null): string | null {
+  if (file === null) return null;
+  const own = withBlock(file, null) ?? "";
+  return own.trim() ? own : null;
+}
+
+/** Whether the person's own `CLAUDE.md` already imports `AGENTS.md`, outside code fences. */
+export function importsAgentsMd(claude: string | null): boolean {
+  const own = ownText(claude);
+  if (!own) return false;
+  let fenced = false;
+  for (const line of own.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    else if (!fenced && /^\s*@(\.\/)?AGENTS\.md\s*$/.test(line)) return true;
+  }
+  return false;
+}
+
+/** A file with the block put in or taken out; null when Anur's content was all it held. */
+function placed(file: string | null, block: string | null): string | null {
+  const next = withBlock(file, block);
+  if (next !== null && !next.trim() && file !== null && file !== next) return null;
+  return next;
+}
+
+/**
+ * The team's block in a repo's two instruction files (2026-12-10), so every
+ * agent reads it once: `AGENTS.md` (Kiro, OpenCode, Copilot, Grok) and
+ * `CLAUDE.md` (Claude Code). Null means the file shouldn't exist: never made,
+ * or taken away once Anur's block was all it held. The rules:
+ * - The block goes in `AGENTS.md` when it exists, or when neither file has
+ *   the person's own text. Never a new `AGENTS.md` beside a `CLAUDE.md` of the
+ *   person's: OpenCode would stop reading that `CLAUDE.md`.
+ * - `CLAUDE.md` then imports it (`@AGENTS.md`) unless the person's own text
+ *   already does, so Claude Code reads it once. When both files have the
+ *   person's own text and theirs doesn't import, `CLAUDE.md` gets its own copy
+ *   instead, so Claude never starts reading an `AGENTS.md` it didn't before.
+ * Both copies come from the one block, so they can't drift.
+ */
+export function teamFiles(
+  files: { claude: string | null; agents: string | null },
+  block: string | null,
+): { claude: string | null; agents: string | null } {
+  const claudeOwn = ownText(files.claude);
+  const agentsOwn = ownText(files.agents);
+  const inAgents = files.agents !== null || claudeOwn === null;
+  const claudeBlock =
+    !block || !inAgents
+      ? block
+      : importsAgentsMd(files.claude)
+        ? null
+        : agentsOwn !== null && claudeOwn !== null
+          ? block
+          : AGENTS_POINTER;
+  return {
+    claude: placed(files.claude, claudeBlock),
+    agents: inAgents ? placed(files.agents, block) : files.agents,
+  };
+}

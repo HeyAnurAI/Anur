@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { currentEntries, renderBlock, withBlock } from "@anur/core";
+import { currentEntries, renderBlock, teamFiles } from "@anur/core";
 import { writeLocalMd } from "./claude-local.ts";
 
 /**
- * The `CLAUDE.md` block for one repo (23.5), from its `.anur/decisions/`
+ * The team's block for one repo (23.5), in its `CLAUDE.md` and `AGENTS.md`
+ * (2026-12-10; `teamFiles` in core says which gets what), from its `.anur/decisions/`
  * files: as they are in the working tree, or, with `staged`, as they are
  * about to be committed, so the pre-commit hook (23.6) writes what the
  * commit holds and every Mac writes the same bytes.
@@ -63,73 +64,117 @@ export function decisionFiles(repo: string, staged = false): { person: string; t
   }));
 }
 
+/** The instruction files the team's block goes in (2026-12-10): Claude Code's, and every other agent's. */
+export const TEAM_FILES = ["CLAUDE.md", "AGENTS.md"] as const;
+export type TeamFile = (typeof TEAM_FILES)[number];
+
+type Texts = Record<TeamFile, string | null>;
+
+function readOrNull(file: string): string | null {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** Both files with the block brought up to date; null for a file that shouldn't exist. */
+function nextTexts(now: Texts, block: string | null): Texts {
+  const next = teamFiles({ claude: now["CLAUDE.md"], agents: now["AGENTS.md"] }, block);
+  return { "CLAUDE.md": next.claude, "AGENTS.md": next.agents };
+}
+
 /**
- * The repo's `CLAUDE.md` with its block brought up to date: `next` is null
- * when the file needn't exist, and `changed` says whether it differs.
+ * The repo's `CLAUDE.md` and `AGENTS.md` with the block brought up to date:
+ * each file's text now and next (null when it needn't exist), and whether
+ * either changed.
  */
-export function claudeMdFor(
+export function teamMdFor(
   repo: string,
   opts: { staged?: boolean } = {},
-): { file: string; next: string | null; changed: boolean } {
-  const file = path.join(repo, "CLAUDE.md");
-  let now: string | null;
-  try {
-    now = readFileSync(file, "utf8");
-  } catch {
-    now = null;
-  }
-  const next = withBlock(
+): {
+  files: { name: TeamFile; file: string; now: string | null; next: string | null }[];
+  changed: boolean;
+} {
+  const now = Object.fromEntries(
+    TEAM_FILES.map((n) => [n, readOrNull(path.join(repo, n))]),
+  ) as Texts;
+  const next = nextTexts(
     now,
     renderBlock(currentEntries(decisionFiles(repo, opts.staged)), "team", commitDay()),
   );
-  return { file, next, changed: next !== now };
+  const files = TEAM_FILES.map((name) => ({
+    name,
+    file: path.join(repo, name),
+    now: now[name],
+    next: next[name],
+  }));
+  return { files, changed: files.some((f) => f.next !== f.now) };
 }
 
-/** Write the block into the repo's `CLAUDE.md` when it changed; whether it did. */
+/** Put each file as it should be in the working tree; whether any changed. */
+function writeWorking(repo: string, want: (now: Texts) => Texts): boolean {
+  const now = Object.fromEntries(
+    TEAM_FILES.map((n) => [n, readOrNull(path.join(repo, n))]),
+  ) as Texts;
+  const next = want(now);
+  let changed = false;
+  for (const name of TEAM_FILES) {
+    if (next[name] === now[name]) continue;
+    const file = path.join(repo, name);
+    // Taken away only when Anur's block was all it held.
+    if (next[name] === null) rmSync(file, { force: true });
+    else writeFileSync(file, next[name]);
+    changed = true;
+  }
+  return changed;
+}
+
+/** Write the block into the repo's `CLAUDE.md` and `AGENTS.md` when it changed; whether it did. */
 export function writeClaudeMd(repo: string, opts: { staged?: boolean } = {}): boolean {
-  const { file, next, changed } = claudeMdFor(repo, opts);
-  if (!changed || next === null) return false;
-  writeFileSync(file, next);
-  return true;
+  const block = renderBlock(currentEntries(decisionFiles(repo, opts.staged)), "team", commitDay());
+  return writeWorking(repo, (now) => nextTexts(now, block));
 }
 
 /**
  * For the pre-commit hook (23.6): the block from the staged decisions,
- * written into git's index as `CLAUDE.md` with the rest of the staged file
- * as it was, so only the block is staged and none of the person's own
- * unstaged edits; then the same block in the working file, so it matches.
- * Whether the commit's `CLAUDE.md` changed.
+ * written into git's index as `CLAUDE.md` and `AGENTS.md` with the rest of
+ * each staged file as it was, so only the block is staged and none of the
+ * person's own unstaged edits; then the same block in the working files, so
+ * they match. Whether the commit's files changed.
  */
 export function stageClaudeMd(repo: string): boolean {
   const block = renderBlock(currentEntries(decisionFiles(repo, true)), "team", commitDay());
-  const staged =
-    git(repo, "cat-file", "-e", ":CLAUDE.md") === null ? null : git(repo, "show", ":CLAUDE.md");
-  const next = withBlock(staged, block);
+  const staged = Object.fromEntries(
+    TEAM_FILES.map((n) => [
+      n,
+      git(repo, "cat-file", "-e", `:${n}`) === null ? null : git(repo, "show", `:${n}`),
+    ]),
+  ) as Texts;
+  const next = nextTexts(staged, block);
   let changed = false;
-  if (next !== null && next !== staged) {
-    const sha = execFileSync("git", ["-C", repo, "hash-object", "-w", "--stdin"], {
-      input: next,
-      encoding: "utf8",
-    }).trim();
-    execFileSync("git", [
-      "-C",
-      repo,
-      "update-index",
-      "--add",
-      "--cacheinfo",
-      `100644,${sha},CLAUDE.md`,
-    ]);
+  for (const name of TEAM_FILES) {
+    const text = next[name];
+    if (text === staged[name]) continue;
+    if (text === null) {
+      execFileSync("git", ["-C", repo, "update-index", "--force-remove", "--", name]);
+    } else {
+      const sha = execFileSync("git", ["-C", repo, "hash-object", "-w", "--stdin"], {
+        input: text,
+        encoding: "utf8",
+      }).trim();
+      execFileSync("git", [
+        "-C",
+        repo,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        `100644,${sha},${name}`,
+      ]);
+    }
     changed = true;
   }
-  const file = path.join(repo, "CLAUDE.md");
-  let now: string | null;
-  try {
-    now = readFileSync(file, "utf8");
-  } catch {
-    now = null;
-  }
-  const working = withBlock(now, block);
-  if (working !== null && working !== now) writeFileSync(file, working);
+  writeWorking(repo, (now) => nextTexts(now, block));
   // The person's own not-yet-merged list catches up too (23.9).
   try {
     writeLocalMd(repo);
