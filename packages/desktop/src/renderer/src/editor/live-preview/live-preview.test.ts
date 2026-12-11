@@ -367,9 +367,58 @@ describe("an empty pair left by ⌘B", () => {
     expect(decorations(doc).some((d) => d.cls === "cm-lp-tag" && d.text === "#tag")).toBe(true);
   });
 
-  it("shows math, comments and footnotes as written on the cursor line", () => {
-    const doc = "A $x^2$ %%c%% end[^1].\n\nlast";
-    expect(hidden(doc, 3)).toEqual([]);
+  // A product lead never has to read Markdown: only a cursor in math or a comment shows its source.
+  it("shows math and a comment as written only to a cursor in them", () => {
+    const doc = "A $x^2$ %%c%% end[^1].\n\n[^1]: Note.\n\nlast";
+    expect(hidden(doc, 0)).toEqual(["$x^2$", "%%c%%", "[^1]", "[^1]: "]);
+    expect(hidden(doc, doc.indexOf("x^2"))).toEqual(["%%c%%", "[^1]", "[^1]: "]);
+    expect(hidden(doc, doc.indexOf("$"))).toEqual(["%%c%%", "[^1]", "[^1]: "]);
+    expect(hidden(doc, doc.indexOf("%%c") + 3)).toEqual(["$x^2$", "[^1]", "[^1]: "]);
+  });
+
+  it("never shows a footnote's mark, even with the cursor on it", () => {
+    const doc = "End[^1].\n\n[^1]: Note.\n";
+    expect(hidden(doc, doc.indexOf("[^1]") + 2)).toEqual(["[^1]", "[^1]: "]);
+    expect(hidden(doc, doc.indexOf("Note"))).toEqual(["[^1]", "[^1]: "]);
+  });
+
+  it("draws a rule as a rule with the cursor on its line", () => {
+    const doc = "Above\n\n---\n\nBelow";
+    expect(hidden(doc, doc.indexOf("---") + 3)).toEqual(["---"]);
+    expect(hidden(doc)).toEqual(["---"]);
+  });
+
+  it("puts what is typed after a rule on the next line, and keeps a longer rule a rule", () => {
+    const doc = "Above\n\n---\n\nBelow";
+    const at = doc.indexOf("---") + 3;
+    const typed = (text: string, userEvent = "input.type") =>
+      EditorState.create({
+        doc,
+        selection: EditorSelection.cursor(at),
+        extensions: [markdownSupport(), livePreview],
+      }).update({
+        changes: { from: at, insert: text },
+        selection: { anchor: at + text.length },
+        userEvent,
+      }).state;
+    expect(typed("N").doc.toString()).toBe("Above\n\n---\nN\n\nBelow");
+    expect(typed("N").selection.main.head).toBe(at + 2);
+    expect(typed("Pasted words", "input.paste").doc.toString()).toBe(
+      "Above\n\n---\nPasted words\n\nBelow",
+    );
+    expect(typed("-").doc.toString()).toBe("Above\n\n----\n\nBelow");
+    expect(typed("\n").doc.toString()).toBe("Above\n\n---\n\n\nBelow");
+  });
+
+  it("rests the cursor after a rule, never before it", () => {
+    const doc = "Above\n\n---\n\nBelow";
+    const from = doc.indexOf("---");
+    const state = EditorState.create({
+      doc,
+      selection: EditorSelection.cursor(0),
+      extensions: [markdownSupport(), livePreview],
+    });
+    expect(state.update({ selection: { anchor: from } }).state.selection.main.head).toBe(from + 3);
   });
 
   it("draws a math block and hides a comment block", () => {

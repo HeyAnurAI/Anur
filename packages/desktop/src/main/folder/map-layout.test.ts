@@ -43,4 +43,19 @@ describe("where people moved boxes on a map", () => {
     await mine.write(DOC, { a: { x: 1, y: 2 } });
     expect(await readdir(dir)).toEqual(["dev1.offsets.json"]);
   });
+
+  // Box places share the layout folder with the doc's other looks (2026-12-10).
+  it("leaves the folder's other looks alone when boxes move", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "anur-offsets-"));
+    const dir = path.join(folder, ".anur", "docs", "d1", "layout");
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "dev1.ink.json"), "{}");
+    await writeFile(path.join(dir, "dev1.tables.json"), "{}");
+    await new MapLayouts(folder, "dev1").write(DOC, { a: { x: 1, y: 2 } });
+    expect((await readdir(dir)).sort()).toEqual([
+      "dev1.ink.json",
+      "dev1.offsets.json",
+      "dev1.tables.json",
+    ]);
+  });
 });

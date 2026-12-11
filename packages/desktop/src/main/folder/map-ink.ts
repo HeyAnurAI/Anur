@@ -1,4 +1,4 @@
-import { mkdir, readdir } from "node:fs/promises";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { ANUR_DIR, anurPaths, type DocId } from "@anur/core";
@@ -6,10 +6,14 @@ import { writeFileAtomic } from "../../vault/anur-folder.ts";
 import { readFile } from "../../vault/anur-copy.ts";
 
 /**
- * Pen strokes drawn on a doc's map, in `.anur/docs/<doc>/ink/<device>.json`.
- * Each device writes its own file, so two Macs never fight over one; erasing
- * someone else's stroke is kept as an erased ID in your own file. A stroke
- * is anchored to the box it was drawn nearest, so it moves with that box.
+ * Pen strokes drawn on a doc's map, in `.anur/docs/<doc>/layout/<device>.ink.json`,
+ * with the doc's other looks. Each device writes its own file, so two Macs never
+ * fight over one; erasing someone else's stroke is kept as an erased ID in your
+ * own file. A stroke is anchored to the box it was drawn nearest, so it moves
+ * with that box.
+ *
+ * Before 2026-12-10 they were in `docs/<doc>/ink/<device>.json`. Those are still
+ * read, and a device's own moves to the new place the next time it draws.
  */
 
 export const InkStroke = z.object({
@@ -21,6 +25,8 @@ export const InkStroke = z.object({
   color: z.string().max(32),
 });
 export type InkStroke = z.infer<typeof InkStroke>;
+
+const INK = ".ink.json";
 
 const InkFile = z.object({
   strokes: z.array(InkStroke).max(2000),
@@ -34,8 +40,12 @@ export class MapInk {
     private readonly device: string,
   ) {}
 
-  private dir(doc: DocId) {
-    return path.join(this.folder, ANUR_DIR, anurPaths.doc(doc), "ink");
+  private mine(doc: DocId) {
+    return path.join(this.folder, ANUR_DIR, anurPaths.ink(doc, this.device));
+  }
+
+  private mineBefore(doc: DocId) {
+    return path.join(this.folder, ANUR_DIR, anurPaths.inkBefore(doc, this.device));
   }
 
   private async file(p: string): Promise<InkFile> {
@@ -47,29 +57,46 @@ export class MapInk {
     }
   }
 
+  /** Every device's ink files for the doc, in the looks folder and where ink was before. */
+  private async all(doc: DocId): Promise<InkFile[]> {
+    const from = async (dir: string, ending: string) => {
+      const names = await readdir(dir).catch(() => [] as string[]);
+      return Promise.all(
+        names.filter((n) => n.endsWith(ending)).map((n) => this.file(path.join(dir, n))),
+      );
+    };
+    const [now, before] = await Promise.all([
+      from(path.dirname(this.mine(doc)), INK),
+      from(path.dirname(this.mineBefore(doc)), ".json"),
+    ]);
+    return [...before, ...now];
+  }
+
   /** Every device's strokes, less any a device erased. */
   async read(doc: DocId): Promise<InkStroke[]> {
-    let names: string[];
-    try {
-      names = (await readdir(this.dir(doc))).filter((n) => n.endsWith(".json"));
-    } catch {
-      return [];
-    }
-    const files = await Promise.all(names.map((n) => this.file(path.join(this.dir(doc), n))));
+    const files = await this.all(doc);
     const erased = new Set(files.flatMap((f) => f.erased));
-    return files.flatMap((f) => f.strokes).filter((s) => !erased.has(s.id));
+    const seen = new Set<string>();
+    return files
+      .flatMap((f) => f.strokes)
+      .filter((s) => !erased.has(s.id) && !seen.has(s.id) && seen.add(s.id));
   }
 
   /** New strokes from this device, and strokes (anyone's) erased here. */
   async change(doc: DocId, add: InkStroke[], erase: string[]): Promise<void> {
-    const p = path.join(this.dir(doc), `${this.device}.json`);
-    const mine = await this.file(p);
+    // This device's own ink, from before the move too, which then goes.
+    const [before, now] = await Promise.all([
+      this.file(this.mineBefore(doc)),
+      this.file(this.mine(doc)),
+    ]);
     const gone = new Set(erase);
+    const had = new Map([...before.strokes, ...now.strokes].map((s) => [s.id, s]));
     const next: InkFile = {
-      strokes: [...mine.strokes.filter((s) => !gone.has(s.id)), ...add].slice(-2000),
-      erased: [...new Set([...mine.erased, ...erase])].slice(-10000),
+      strokes: [...[...had.values()].filter((s) => !gone.has(s.id)), ...add].slice(-2000),
+      erased: [...new Set([...before.erased, ...now.erased, ...erase])].slice(-10000),
     };
-    await mkdir(this.dir(doc), { recursive: true });
-    await writeFileAtomic(p, JSON.stringify(next));
+    await mkdir(path.dirname(this.mine(doc)), { recursive: true });
+    await writeFileAtomic(this.mine(doc), JSON.stringify(next));
+    await rm(this.mineBefore(doc), { force: true });
   }
 }

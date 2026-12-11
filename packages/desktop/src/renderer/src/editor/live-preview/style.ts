@@ -408,33 +408,87 @@ export const livePreviewTheme = EditorView.theme({
     borderRadius: "6px",
     padding: "2px 8px",
   },
-  // Room on the left and top for the + handles, which the scroll box would clip.
+  // Room on the left and top for the grips, which the scroll box would clip.
   ".cm-lp-table-wrap": {
     position: "relative",
     overflowX: "auto",
     margin: "0 0 0 -24px",
     padding: "12px 0 8px 24px",
   },
-  ".cm-lp-table th:focus, .cm-lp-table td:focus": {
+  // The cell being typed in (table/cell-editor.ts).
+  ".cm-lp-table .cm-lp-editing": {
     outline: "2px solid var(--accent)",
     outlineOffset: "-2px",
     backgroundColor: "var(--sheet)",
   },
-  ".cm-lp-add": {
-    position: "absolute",
-    width: "18px",
-    height: "18px",
-    padding: "0",
-    border: "1px solid var(--rule)",
-    borderRadius: "50%",
-    background: "var(--sheet)",
-    color: "var(--slate)",
-    font: "600 13px/16px var(--font-ui)",
-    cursor: "pointer",
+  // Its editor sits in the cell as the cell's own text does: the page's column,
+  // padding and type size are the page's, not a cell's.
+  ".cm-lp-table .cm-scroller": {
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    lineHeight: "inherit",
+    overflow: "visible",
   },
-  ".cm-lp-add:hover": { color: "var(--accent)", borderColor: "var(--accent)" },
-  ".cm-lp-add-row": { left: "2px" },
-  ".cm-lp-add-col": { top: "0" },
+  ".cm-lp-table .cm-content": {
+    maxWidth: "none",
+    margin: "0px",
+    padding: "0px",
+    minHeight: "0px",
+    flex: "1 1 auto",
+  },
+  ".cm-lp-table .cm-line": { padding: "0px" },
+  ".cm-lp-table .cm-lineWrapping": { wordBreak: "normal", overflowWrap: "normal" },
+  // An empty cell is still a line tall, typed in or not.
+  ".cm-lp-table th:empty::before, .cm-lp-table td:empty::before": { content: '"\\200b"' },
+  // The grip a row or a column is dragged by: dots, quiet until the pointer is on it.
+  ".cm-lp-grip": {
+    position: "absolute",
+    padding: "0",
+    border: "none",
+    borderRadius: "3px",
+    backgroundColor: "transparent",
+    backgroundImage: "radial-gradient(circle, currentColor 1px, transparent 1.3px)",
+    backgroundSize: "5px 5px",
+    color: "var(--pencil)",
+    cursor: "grab",
+  },
+  ".cm-lp-grip:hover, .cm-lp-moving .cm-lp-grip": { color: "var(--accent)" },
+  ".cm-lp-grip-row": { left: "6px", width: "10px", height: "15px" },
+  ".cm-lp-grip-col": { top: "0", width: "15px", height: "10px" },
+  ".cm-lp-table-wrap.cm-lp-moving, .cm-lp-moving .cm-lp-grip": { cursor: "grabbing" },
+  // A table whose columns someone dragged: each as wide as it was left, the text wrapping inside.
+  ".cm-lp-table.cm-lp-sized": { tableLayout: "fixed", minWidth: "0" },
+  ".cm-lp-table.cm-lp-sized th, .cm-lp-table.cm-lp-sized td": {
+    minWidth: "0",
+    overflowWrap: "anywhere",
+  },
+  // A column's right edge, to drag: nothing to see until the pointer is on it.
+  ".cm-lp-col-resize": {
+    position: "absolute",
+    width: "9px",
+    cursor: "col-resize",
+    touchAction: "none",
+  },
+  ".cm-lp-col-resize::after": {
+    content: '""',
+    position: "absolute",
+    top: "0",
+    bottom: "0",
+    left: "3px",
+    width: "2px",
+    borderRadius: "1px",
+    backgroundColor: "transparent",
+  },
+  ".cm-lp-col-resize:hover::after, .cm-lp-col-resize.cm-lp-sizing::after": {
+    backgroundColor: "var(--accent)",
+  },
+  // Where a dragged row or column will land.
+  ".cm-lp-drop": {
+    position: "absolute",
+    backgroundColor: "var(--accent)",
+    borderRadius: "1px",
+    pointerEvents: "none",
+  },
   ".cm-lp-table": {
     borderCollapse: "collapse",
     fontSize: "15px",

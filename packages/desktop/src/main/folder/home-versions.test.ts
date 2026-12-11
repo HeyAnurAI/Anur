@@ -166,8 +166,11 @@ describe("map layout and ink in each doc's home (18.15.4)", () => {
       ],
       [],
     );
-    expect(existsSync(path.join(ws, "api", ".anur", "docs", at.doc, "layout"))).toBe(true);
-    expect(existsSync(path.join(ws, "api", ".anur", "docs", at.doc, "ink"))).toBe(true);
+    // Both are looks, so both are in the doc's layout folder (2026-12-10: ink had its own).
+    const layout = path.join(ws, "api", ".anur", "docs", at.doc, "layout");
+    expect(existsSync(path.join(layout, "dev1.offsets.json"))).toBe(true);
+    expect(existsSync(path.join(layout, "dev1.ink.json"))).toBe(true);
+    expect(existsSync(path.join(ws, "api", ".anur", "docs", at.doc, "ink"))).toBe(false);
     expect(existsSync(path.join(ws, ".anur", "docs"))).toBe(false);
     // Opened at the repo: the same doc, the same layout and ink.
     const repo = path.join(ws, "api");

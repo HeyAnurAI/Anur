@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FORMAT_VERSION } from "../format.ts";
-import { accessFor, anurPaths, formatFileText } from "./layout.ts";
+import { ANUR_KINDS, accessFor, anurPaths, formatFileText, isLooksPath } from "./layout.ts";
 
 describe("the .anur/ layout", () => {
   it("puts the writing device in every file that changes often", () => {
@@ -9,6 +9,8 @@ describe("the .anur/ layout", () => {
     expect(anurPaths.deletedSnapshots("dev1")).toBe("snapshots/deleted/dev1.jsonl");
     expect(anurPaths.ids("d1", "dev1")).toBe("docs/d1/ids/dev1.jsonl");
     expect(anurPaths.layout("d1", "dev1")).toBe("docs/d1/layout/dev1.offsets.json");
+    expect(anurPaths.ink("d1", "dev1")).toBe("docs/d1/layout/dev1.ink.json");
+    expect(anurPaths.tableWidths("d1", "dev1")).toBe("docs/d1/layout/dev1.tables.json");
     expect(anurPaths.thread("d1", "t1", "dev1")).toBe("docs/d1/threads/t1/dev1.jsonl");
     expect(anurPaths.inputs("d1", "dev1")).toBe("docs/d1/inputs/dev1.jsonl");
     expect(anurPaths.preview("d1", "dev1", "p1")).toBe("docs/d1/previews/dev1/p1.json");
@@ -23,6 +25,31 @@ describe("the .anur/ layout", () => {
       expect(() => anurPaths.ids(bad, "dev1")).toThrow(/unsafe/);
     },
   );
+});
+
+describe("what each thing in .anur/ is", () => {
+  // Every path, made with plain names, so its place can be read.
+  const made = Object.fromEntries(
+    Object.entries(anurPaths).map(([name, make]) => [name, make("a1", "b2", "c3")]),
+  ) as Record<keyof typeof anurPaths, string>;
+
+  it("keeps every look in a doc's layout folder, and nothing else there", () => {
+    for (const [name, where] of Object.entries(made)) {
+      const kind = ANUR_KINDS[name as keyof typeof anurPaths];
+      // Ink's old place is only read, to move it.
+      if (name === "inkBefore") continue;
+      expect([name, isLooksPath(where)]).toEqual([name, kind === "looks"]);
+    }
+  });
+
+  it("gives each look its own file name in that folder, so one never reads another's", () => {
+    const looks = Object.entries(made)
+      .filter(([name]) => ANUR_KINDS[name as keyof typeof anurPaths] === "looks")
+      .filter(([name]) => name !== "inkBefore")
+      .map(([, where]) => where.split("/").pop()?.replace("b2", ""));
+    expect(new Set(looks).size).toBe(looks.length);
+    expect(looks.every((n) => /^\.[a-z]+\.json$/.test(n ?? ""))).toBe(true);
+  });
 });
 
 describe("format.json", () => {

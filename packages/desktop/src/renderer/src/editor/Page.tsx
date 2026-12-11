@@ -42,6 +42,8 @@ import { markdownEditing } from "./editing.ts";
 import type { ClickedLink } from "./link-click.ts";
 import { knownDocs, livePreview } from "./live-preview/live-preview.ts";
 import { restoreFolds, sectionFolding } from "./fold/section-fold.ts";
+import { formatBar } from "./format-bar.ts";
+import { tableWidthsOf } from "./table/table-widths.ts";
 import { livePreviewTheme } from "./live-preview/style.ts";
 import { pageOutline } from "./live-preview/outline.ts";
 import {
@@ -189,7 +191,16 @@ export function Page({
   ).current;
   /** Preview, with the outline past the third heading level only while Lines is on, and the marks. */
   const previewFor = (src: boolean, withLines = linesNow.current) =>
-    src ? [] : [livePreview, livePreviewTheme, ...(withLines ? [pageOutline] : []), marksOn];
+    src
+      ? []
+      : [
+          livePreview,
+          livePreviewTheme,
+          ...(withLines ? [pageOutline] : []),
+          marksOn,
+          // Over a selection: bold, a link, headings, lists (format-bar.ts).
+          formatBar,
+        ];
   const [notice, setNotice] = useState<{ text: string; undo: (() => void) | null } | null>(null);
   /** Typing kept from a clash with a change made outside Anur (2.18). */
   const [kept, setKept] = useState<KeptEntry[]>([]);
@@ -790,6 +801,8 @@ export function Page({
               ]
             : []),
           pagePath.of(doc.path),
+          // Widths people dragged its tables' columns to, kept beside the doc.
+          ...(markdownDoc ? [tableWidthsOf(doc.path)] : []),
           ...(threadsOn ? [previewExtension, previewActions.of(actions)] : []),
           EditorView.contentAttributes.of({
             "aria-label": `Page: ${fileName}`,
