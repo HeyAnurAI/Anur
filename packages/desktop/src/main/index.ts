@@ -2399,7 +2399,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
     actionsAsked.delete(id);
     return Promise.resolve({});
   },
-  "voice:status": () => voiceOf.status(),
+  "voice:status": async () => {
+    const now = await voiceOf.status();
+    // Switched on in Settings counts as on from launch, though its files are only looked for a
+    // few seconds in: told "off" meanwhile, the page's voice buttons stayed faint until Settings
+    // was opened again. Told "on and not ready", it asks again until it is.
+    const switchedOn = isCheck ? process.env.ANUR_VOICE === "1" : appSettings.get().voice;
+    return switchedOn && !now.on ? { ...now, on: true } : now;
+  },
   "voice:warm": ({ agent, thread, options }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (folder && runsThreads(agent)) threadsFor(folder)?.warm(agent);
