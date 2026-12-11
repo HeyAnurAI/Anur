@@ -38,6 +38,24 @@ describe("the path row", () => {
     expect(folderMenu(DOCS, "Missing", null)).toEqual([]);
   });
 
+  it("lists a folder's other files beside its docs, each with its ending", () => {
+    const files = ["Ideas/Agent/Debate.png", "Ideas/Mocks/login.html", "Ideas/plan.pdf"];
+    expect(folderMenu(DOCS, "Ideas/Agent", "Ideas/Agent/Debate.png", files)).toEqual([
+      { id: "doc:Ideas/Agent/Debate.md", label: "Debate", checked: false },
+      { id: "doc:Ideas/Agent/Debate.png", label: "Debate.png", checked: true },
+      { id: "doc:Ideas/Agent/Notes.md", label: "Notes", checked: false },
+    ]);
+    // A folder that holds only files is listed too.
+    expect(folderMenu(DOCS, "Ideas/Mocks", null, files)).toEqual([
+      { id: "doc:Ideas/Mocks/login.html", label: "login.html", checked: false },
+    ]);
+    expect(folderMenu(DOCS, "Ideas", null, files).at(-1)).toEqual({
+      id: "doc:Ideas/plan.pdf",
+      label: "plan.pdf",
+      checked: false,
+    });
+  });
+
   it("writes a link as Obsidian does: by name, or by path when names clash", () => {
     expect(wikiLinkTo(DOCS, "Ideas/Agent/Debate.md", "Scoreboard")).toBe("[[Debate#Scoreboard]]");
     expect(wikiLinkTo(DOCS, "Top.md", null)).toBe("[[Top]]");

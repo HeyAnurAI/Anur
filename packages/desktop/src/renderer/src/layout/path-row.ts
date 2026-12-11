@@ -15,17 +15,26 @@ function entries(nodes: TreeNode[], current: string | null): MenuEntry[] {
   return nodes.map((n) =>
     n.kind === "folder"
       ? { label: n.name, submenu: entries(n.children, current) }
-      : { id: `${DOC_ITEM}${n.path}`, label: n.name, checked: n.path === current },
+      : {
+          id: `${DOC_ITEM}${n.path}`,
+          // A file keeps its ending, so a picture is told from the doc of the same name.
+          label: n.kind === "file" && n.ext ? `${n.name}.${n.ext}` : n.name,
+          checked: n.path === current,
+        },
   );
 }
 
-/** What is directly inside `folder` ("" for the top): its folders as submenus, then its docs. */
+/**
+ * What is directly inside `folder` ("" for the top): its folders as submenus, then its docs
+ * and its other files together by name, as the files panel lists them.
+ */
 export function folderMenu(
   docs: readonly string[],
   folder: string,
   current: string | null,
+  files: readonly string[] = [],
 ): MenuEntry[] {
-  let nodes = buildTree(docs);
+  let nodes = buildTree(docs, [], "name", {}, files);
   for (const part of folder ? folder.split("/") : []) {
     const next = nodes.find((n) => n.kind === "folder" && n.name === part);
     if (!next || next.kind !== "folder") return [];
