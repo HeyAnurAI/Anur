@@ -4,6 +4,7 @@
  *   pnpm release [0.2.0]       the Mac app (with its plugins), the Windows app, then the web map
  *   pnpm release:mac [0.2.0]   the Mac app only
  *   pnpm release:win 0.2.0     the Windows app only, at a version the Mac app has
+ *   pnpm release:brew 0.2.0    the Homebrew cask only, pointed at a version the Mac app has
  *   pnpm release:web           the web map only
  *   pnpm release:connect [0.4.2]  Anur Connect only, the web map's helper on the Mac
  *
@@ -12,7 +13,9 @@
  * takes the next patch after the version its live update feed names.
  *
  * The Mac app is packages/desktop/scripts/release.mjs, which stops unless HEAD
- * is origin/main. The Windows app is packages/desktop/scripts/release-win.mjs,
+ * is origin/main. Right after it, packages/desktop/scripts/release-brew.mjs points
+ * the Homebrew cask (HiAnur/homebrew-tap) at it; like Windows, a failure there
+ * leaves the rest going and names the line to run again. The Windows app is packages/desktop/scripts/release-win.mjs,
  * built here on the Mac from the same commit and given the Mac's version; if it
  * fails, the Mac release stands, the web map still goes out, and this exits 1. The web map is deployed by moving `web-live` to origin/main
  * (Amplify builds that branch; see packages/web/README.md). The push is
@@ -26,8 +29,8 @@ const [what, version] = process.argv.slice(2);
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: "inherit" });
 const read = (cmd, args) => execFileSync(cmd, args, { encoding: "utf8" }).trim();
 
-if (!["all", "mac", "win", "web", "connect"].includes(what)) {
-  console.error("Usage: node scripts/release.mjs all|mac|win|web|connect [version]");
+if (!["all", "mac", "win", "brew", "web", "connect"].includes(what)) {
+  console.error("Usage: node scripts/release.mjs all|mac|win|brew|web|connect [version]");
   process.exit(1);
 }
 
@@ -63,10 +66,11 @@ async function confirm(question) {
 }
 
 let windowsFailed = false;
+let brewFailed = false;
 let v = version;
 try {
-  if (what === "win" && !v) {
-    console.error("Say the version the Mac app has: pnpm release:win 0.2.0");
+  if ((what === "win" || what === "brew") && !v) {
+    console.error(`Say the version the Mac app has: pnpm release:${what} 0.2.0`);
     process.exit(1);
   }
   if (what === "all" || what === "mac") {
@@ -76,6 +80,14 @@ try {
       if (!(await confirm(`Release Anur ${v}${also}? [Y/n] `))) process.exit(1);
     }
     run("pnpm", ["--filter", "@anur/desktop", "release", v]);
+  }
+  if (what === "all" || what === "mac" || what === "brew") {
+    try {
+      run("pnpm", ["--filter", "@anur/desktop", "release:brew", v]);
+    } catch (e) {
+      if (what === "brew") throw e;
+      brewFailed = true;
+    }
   }
   if (what === "all" || what === "win") {
     try {
@@ -103,7 +115,10 @@ try {
 } catch (e) {
   process.exit(typeof e.status === "number" ? e.status : 1);
 }
-if (windowsFailed) {
+if (brewFailed)
+  console.error(
+    `\n✗ The Homebrew cask wasn't updated. The rest is out; run: pnpm release:brew ${v}`,
+  );
+if (windowsFailed)
   console.error(`\n✗ Windows wasn't released. The rest is out; run: pnpm release:win ${v}`);
-  process.exit(1);
-}
+if (brewFailed || windowsFailed) process.exit(1);

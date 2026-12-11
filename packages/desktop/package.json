@@ -57,6 +57,7 @@
     "ensure-electron": "node node_modules/electron/install.js",
     "release": "node scripts/release.mjs",
     "release:win": "node scripts/release-win.mjs",
+    "release:brew": "node scripts/release-brew.mjs",
     "test:browser": "vitest run --config vitest.browser.config.ts"
   },
   "productName": "Anur",
