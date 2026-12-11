@@ -300,7 +300,20 @@ export type MapInput = {
   folded?: ReadonlySet<string>;
   /** Each heading's status and its owner, by section ID. */
   marks?: Readonly<Record<string, Marks>>;
+  /** The section the map is focused on: only it and what's under it are drawn, it as the centre. */
+  focus?: number | null;
 };
+
+/** The sections in `focus`'s branch, it included: every one whose parents lead to it. */
+export function branchOf(tree: SectionTree, focus: number): Set<number> {
+  const inside = new Set<number>();
+  for (const s of tree.sections) {
+    let at: number | null = s.index;
+    while (at !== null && at !== focus) at = tree.sections[at]?.parent ?? null;
+    if (at === focus) inside.add(s.index);
+  }
+  return inside;
+}
 
 /** Every box on the map, laid out, with the person's moves applied. */
 export function mapBoxes({
@@ -319,7 +332,16 @@ export function mapBoxes({
   keepSides,
   folded = new Set(),
   marks = {},
+  focus = null,
 }: MapInput): Box[] {
+  // Focused: only that branch, its top as the map's centre, depth counted from it.
+  const branch = focus === null || !tree.sections[focus] ? null : branchOf(tree, focus);
+  const top = branch && focus !== null ? focus : null;
+  const isRoot = (s: { index: number; parent: number | null }) =>
+    top === null ? s.parent === null : s.index === top;
+  const parentOf = (s: { index: number; parent: number | null }) =>
+    isRoot(s) || s.parent === null ? null : idOf(s.parent);
+  const baseDepth = top === null ? 0 : (tree.sections[top]?.path.length ?? 1) - 1;
   const nodes: MapNode[] = [];
   const info = new Map<string, Omit<Box, "x" | "y" | "w" | "h" | "side">>();
   /** The sections a chat is working on, spinning in their box. */
@@ -328,21 +350,22 @@ export function mapBoxes({
   /** The doc's text, read once however many sections ask. */
   const text = () => (read ??= docText());
   for (const s of tree.sections) {
+    if (branch && !branch.has(s.index)) continue;
     const id = idOf(s.index);
     const heading = s.path.at(-1) ?? "";
     const here = threads.filter((t) => samePath(t.path, s.path));
     nodes.push({
       id,
-      parent: s.parent === null ? null : idOf(s.parent),
+      parent: parentOf(s),
       // Just its name (Mock 10): what hangs off it says what's happening there.
-      ...sectionSize(heading, null, "", 0, s.parent === null),
+      ...sectionSize(heading, null, "", 0, isRoot(s)),
     });
     info.set(id, {
       id,
       kind: "section",
       index: s.index,
       heading,
-      parent: s.parent === null ? null : idOf(s.parent),
+      parent: parentOf(s),
     });
     // A branch hangs off the thread it came from (10.5), so each comes after its source.
     const onSection = new Set(here.map((t) => t.id));
@@ -426,8 +449,7 @@ export function mapBoxes({
       own.outLinks = outLinks;
       // Room for the badge beside the name.
       const node = nodes.find((n) => n.id === id);
-      if (node)
-        Object.assign(node, sectionSize(heading, null, "", outLinks.length, s.parent === null));
+      if (node) Object.assign(node, sectionSize(heading, null, "", outLinks.length, isRoot(s)));
     }
     if (run?.action && run.purpose) {
       const own = info.get(id);
@@ -788,7 +810,8 @@ export function mapBoxes({
   const markW = new Map<string, number>();
   const marksRoom = (n: MapNode) => {
     const i = info.get(n.id);
-    const m = i?.kind === "section" && n.parent !== null ? marks[n.id] : undefined;
+    // Every heading but the title shows its marks, a focused branch's top too.
+    const m = i?.kind === "section" && i.index !== 0 ? marks[n.id] : undefined;
     const ran = runMark(i?.run);
     const linked = !!i?.webLinks;
     // A chat on it working, as /plan or /deeper does: a spinner, for the whole run.
@@ -882,7 +905,8 @@ export function mapBoxes({
           // Its lines meet its name, not the middle of its picture.
           line: -PICTURE_ROOM / 2,
         };
-      const level = i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 : 0;
+      const level =
+        i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 - baseDepth : 0;
       if (!i || level < 2) return n;
       i.textual = true;
       const w = textWidth(i.heading, i.outLinks?.length ?? 0) + (markW.get(n.id) ?? 0);

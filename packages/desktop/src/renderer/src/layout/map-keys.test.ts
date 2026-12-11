@@ -25,3 +25,14 @@ describe("the strip of keys on a map", () => {
     expect(keys({ chats: true, tasks: true })).toHaveLength(8);
   });
 });
+
+describe("the strip while the map shows one branch", () => {
+  it("adds Escape, which goes up one level, right after the actions", () => {
+    expect(mapKeys({ chats: false, tasks: false, focused: true }).map(([k]) => k)).toEqual([
+      "Tab",
+      "Enter",
+      "/",
+      "Esc",
+    ]);
+  });
+});

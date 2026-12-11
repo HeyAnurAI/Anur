@@ -50,7 +50,9 @@ export type MapTool =
   | "copy_image"
   | "export_pdf"
   | "copy_rich"
-  | "present";
+  | "present"
+  | "focus"
+  | "whole_map";
 
 export const USAGE_EVENT_NAMES = [
   "app.opened",

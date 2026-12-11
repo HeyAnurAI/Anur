@@ -1,7 +1,8 @@
 import { Menu, app, type MenuItemConstructorOptions } from "electron";
 import { INSERT_ITEMS, type InsertId } from "../shared/insert-items.ts";
 
-type MapKey = "map-add-under" | "map-add-below" | "map-rename" | "map-delete";
+type MapKey =
+  "map-add-under" | "map-add-below" | "map-rename" | "map-delete" | "map-focus" | "map-focus-up";
 
 /**
  * The map's keys, listed in Help rather than drawn on the map. The map handles
@@ -12,6 +13,8 @@ const MAP_KEYS: readonly { id: MapKey; label: string; accelerator: string }[] = 
   { id: "map-add-below", label: "Add Below", accelerator: "Enter" },
   { id: "map-rename", label: "Rename", accelerator: "CmdOrCtrl+Enter" },
   { id: "map-delete", label: "Delete", accelerator: "Backspace" },
+  { id: "map-focus", label: "Focus on This Branch", accelerator: "Alt+CmdOrCtrl+Down" },
+  { id: "map-focus-up", label: "Up One Level", accelerator: "Alt+CmdOrCtrl+Up" },
 ];
 
 /**

@@ -147,3 +147,57 @@ export function useMapViewSet(
   };
   return [ids, set, follow];
 }
+
+const focusKeyOf = (docPath: string) => `anur.map-focus:${docPath}`;
+
+/** A focused branch: its section's ID, and its place (keysOf) for when the ID changes. */
+export type Focus = { id: string; place: string };
+
+/**
+ * The branch the map is focused on in this doc, or null for the whole map. Kept
+ * per person on this Mac, as folds are, so a map returned to shows the branch
+ * it was left on.
+ */
+export function keptFocus(docPath: string, store: Storage = localStorage): Focus | null {
+  try {
+    const f: unknown = JSON.parse(store.getItem(focusKeyOf(docPath)) ?? "null");
+    if (!f || typeof f !== "object") return null;
+    const { id, place } = f as Record<string, unknown>;
+    return typeof id === "string" && typeof place === "string" ? { id, place } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function keepFocus(docPath: string, focus: Focus | null, store: Storage = localStorage) {
+  try {
+    if (focus === null) store.removeItem(focusKeyOf(docPath));
+    else store.setItem(focusKeyOf(docPath), JSON.stringify(focus));
+  } catch {
+    // A remembered focus is a nicety.
+  }
+}
+
+/**
+ * The section a focus means now, by index: the one with its ID (a rename keeps
+ * it), else the one at its place, else the nearest heading above that place
+ * still in the doc (its branch was deleted), else null: the whole map. Never
+ * the title, since focused on the title is the whole map.
+ */
+export function focusIndex(
+  keys: readonly string[],
+  ids: readonly string[],
+  focus: Focus | null,
+): number | null {
+  if (focus === null) return null;
+  const byId = ids.indexOf(focus.id);
+  if (byId >= 0) return byId > 0 ? byId : null;
+  const at = keys.indexOf(focus.place);
+  if (at >= 0) return at > 0 ? at : null;
+  const path = focus.place.split("\u0001")[0]?.split("\u0000") ?? [];
+  for (let n = path.length - 1; n > 1; n--) {
+    const up = keys.indexOf(`${path.slice(0, n).join("\u0000")}\u00010`);
+    if (up > 0) return up;
+  }
+  return null;
+}
