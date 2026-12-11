@@ -98,6 +98,7 @@ the agent records a decision ─┬─ concerns "subject" ─▶ .anur/decisions
 - **Why:** a private chat already lives in this Mac's app data, but its decisions went to the shared `.anur/decisions/` and the team's block, so what was said in private reached the team.
 - **Decided when kept, never moved.** A decision stays where it was kept: making the chat public later doesn't commit its decisions, and making a chat private doesn't take back what it already committed. Kept again (Keep, for the doc), a decision in the person's own file stays there.
 - Unlike a work rule, one from a private chat is the doc's decision for that person: it shows in their own Context and history and counts.
+- **Its lock (2026-12-11).** Wherever it's listed to its person (Context and history, its card in the chat, a call's card on the system map) it carries the private chats' lock, "Private: only you see it"; a team decision carries none. The mark comes from where it's read, never a guess: an entry from the person's own `.anur/personal/` file, or a line of a chat whose lines live in this Mac's app data. A teammate never sees it at all, so never sees the lock. A person's own rule for their agent is kept there too and gets the lock on its card; where such rules are listed is left to the decisions view.
 
 ## Decisions from Claude Code, outside Anur's window (2026-11-19)
 

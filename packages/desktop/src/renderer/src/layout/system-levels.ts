@@ -116,6 +116,8 @@ export type SystemEdge = {
     text: string;
     who: string | null;
     repo: string;
+    /** Kept in this person's `.anur/personal/`: only they see it. */
+    private?: boolean | undefined;
   }[];
 };
 

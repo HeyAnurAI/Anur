@@ -1102,7 +1102,14 @@ function committedFor(folderPath: string, device: string) {
 async function edgeDecisions(folderPath: string) {
   const out = new Map<
     string,
-    { id: string; kind: "decision" | "finding"; text: string; who: string | null; repo: string }[]
+    {
+      id: string;
+      kind: "decision" | "finding";
+      text: string;
+      who: string | null;
+      repo: string;
+      private?: boolean;
+    }[]
   >();
   if (!device) return out;
   const all = await committedFor(folderPath, device)
@@ -1118,6 +1125,7 @@ async function edgeDecisions(folderPath: string) {
       text: e.kind === "decision" ? e.decision : e.claim,
       who: e.kind === "decision" ? e.who : null,
       repo: e.home,
+      ...(e.local === true ? { private: true } : {}),
     });
     out.set(edge, list);
   }
@@ -3261,6 +3269,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
           at: f.at,
           lapsed: f.lapsed,
           ...(f.thread === "" && f.home !== undefined ? { home: f.home } : {}),
+          ...(f.private ? { private: true } : {}),
           disputed: f.disputed ?? null,
         })),
     };

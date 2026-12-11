@@ -2514,6 +2514,11 @@ button.file-card-name:hover {
   align-items: baseline;
 }
 
+/* The claim shrinks, with the full text in its tooltip, so a lock before it never pushes Undo down. */
+.think-follows li > .truncate {
+  flex: 1 1 0;
+}
+
 .think-follows-undo {
   flex: none;
   margin-left: auto;
@@ -3122,4 +3127,19 @@ button.file-card-name:hover {
 
 .panel-menu-item.danger:disabled {
   color: var(--pencil);
+}
+
+/* A decision only its person sees: the private chats' lock, inline before its text, never moving it. */
+.private-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-right: 4px;
+  color: var(--slate);
+  vertical-align: -1px;
+}
+
+.private-mark .icon {
+  width: 11px;
+  height: 11px;
 }

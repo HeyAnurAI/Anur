@@ -82,6 +82,7 @@ import { PrivacyLock } from "./PrivacyLock.tsx";
 import { useKeptWord } from "./kept-open.ts";
 import { PanelMenu, PointMenu } from "./PanelMenu.tsx";
 import { BackIcon, LockIcon, MoreIcon, UnlockIcon } from "./Icons.tsx";
+import { PrivateMark } from "./PrivateMark.tsx";
 import { aboutParts, openPart } from "../layout/about-line.ts";
 import { chatsOfBox } from "../layout/file-chats.ts";
 import {
@@ -793,6 +794,8 @@ export function Think({
       at?: string | undefined;
       lapsed?: "until" | "gone" | null | undefined;
       home?: string | undefined;
+      /** Only this person sees it: kept in `.anur/personal/` or in a private chat. */
+      private?: boolean | undefined;
       disputed?:
         | {
             id: string;
@@ -2553,6 +2556,7 @@ export function Think({
                 : f.claim
           }
         >
+          {f.private ? <PrivateMark /> : null}
           {f.by === "person" ? <span className="think-decided-tag">Decided</span> : null}
           {f.claim}
           {f.by === "person" && f.who ? <span className="quiet"> · {f.who}</span> : null}
