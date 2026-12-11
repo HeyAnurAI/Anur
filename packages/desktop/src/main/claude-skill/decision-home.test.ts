@@ -69,11 +69,30 @@ async function record(
       { cwd: at.cwd, appSupport: tmp("support"), meaning: null },
       deps(quote),
     );
+  return windowsOpen([at.front], at.cwd, args, quote);
+}
+
+/** Anur open with these windows' folders, the first in front; none is Anur with no window. */
+function windowsOpen(
+  folders: readonly string[],
+  cwd: string,
+  args: Record<string, unknown>,
+  quote = QUOTE,
+  docs: string[] = [],
+) {
+  const open = folders.map((folder) => ({ folder, docs }));
   const call = terminalHandler({
-    front: () => ({ folder: at.front, docs: [], webContentsId: 1 }),
+    front: () => (open[0] ? { ...open[0], webContentsId: 1 } : null),
+    openFolders: () => open,
     ...deps(quote),
   } as unknown as TerminalDeps);
-  return call("anur_note_decision", { ...args, _cwd: at.cwd });
+  return call("anur_note_decision", {
+    decision: "Three retries, not infinite.",
+    confidence: 0.9,
+    quote,
+    ...args,
+    _cwd: cwd,
+  });
 }
 
 /** Every `.anur/decisions/` under a folder, as paths from it. */
@@ -224,6 +243,76 @@ describe("where a decision from a plain Claude Code session lands", () => {
       const after = existsSync(path.join(HOME, ".anur/decisions/sam.jsonl")) ? linesIn(HOME) : [];
       expect(after).toHaveLength(before);
     });
+});
+
+describe("which Anur window is in front never changes where it lands (2026-12-10)", () => {
+  const both = async (
+    folders: [string, string],
+    cwd: string,
+    args: Record<string, unknown> = {},
+    docs: string[] = [],
+  ) => {
+    const [a, b] = folders;
+    const one = await windowsOpen([a, b], cwd, args, QUOTE, docs);
+    const two = await windowsOpen([b, a], cwd, args, QUOTE, docs);
+    return [one, two];
+  };
+
+  it("a folder with no git, the session in a subfolder of it, either window in front", async () => {
+    const notes = tmp("notes");
+    const cwd = dirIn(notes, "drafts");
+    const answers = await both([tmp("elsewhere"), notes], cwd);
+    for (const r of answers) expect("text" in r && r.text).toContain("Recorded on");
+    expect(decisionDirs(notes)).toEqual([path.join(".anur", "decisions")]);
+    expect(linesIn(notes).map((l) => l.scope)).toEqual(["folder:drafts", "folder:drafts"]);
+  });
+
+  it("a repo open in one window, the session in its subfolder, either window in front", async () => {
+    const root = repo(tmp("two-win"));
+    const cwd = dirIn(root, "src");
+    await both([tmp("elsewhere"), root], cwd);
+    expect(decisionDirs(root)).toEqual([path.join(".anur", "decisions")]);
+    expect(linesIn(root).map((l) => l.scope)).toEqual(["folder:src", "folder:src"]);
+  });
+
+  it("the deepest open folder that holds the session, either in front", async () => {
+    const outer = tmp("outer");
+    const inner = dirIn(outer, "notes");
+    const cwd = dirIn(inner, "drafts");
+    await both([outer, inner], cwd);
+    expect(decisionDirs(outer)).toEqual([path.join("notes", ".anur", "decisions")]);
+    expect(linesIn(inner).map((l) => l.scope)).toEqual(["folder:drafts", "folder:drafts"]);
+  });
+
+  it("a space in a repo's subfolder hands a decision about no doc to the repo's root", async () => {
+    const root = repo(tmp("space-in-repo"));
+    const space = dirIn(root, "packages", "desktop");
+    writeFileSync(path.join(dirIn(space, ".anur"), "space.json"), "{}\n");
+    const cwd = dirIn(space, "src");
+    await both([tmp("elsewhere"), space], cwd);
+    expect(decisionDirs(root)).toEqual([path.join(".anur", "decisions")]);
+    expect(linesIn(root).map((l) => l.scope)).toEqual([
+      "folder:packages/desktop/src",
+      "folder:packages/desktop/src",
+    ]);
+  });
+
+  it("a decision on a doc in that space stays with the space, where Anur reads it", async () => {
+    const root = repo(tmp("space-doc"));
+    const space = dirIn(root, "docs");
+    writeFileSync(path.join(dirIn(space, ".anur"), "space.json"), "{}\n");
+    writeFileSync(path.join(space, "plan.md"), "# Plan\n\nShip it.\n");
+    const answers = await both([tmp("elsewhere"), space], space, { doc: "plan.md" }, ["plan.md"]);
+    for (const r of answers) expect("text" in r && r.text).toContain("Recorded on plan.md");
+    expect(decisionDirs(root)).toEqual([path.join("docs", ".anur", "decisions")]);
+  });
+
+  it("with Anur open and no window, it goes to the session's repo", async () => {
+    const root = repo(tmp("no-window"));
+    const r = await windowsOpen([], dirIn(root, "src"), {});
+    expect("text" in r && r.text).toContain("Recorded on");
+    expect(linesIn(root)).toEqual([expect.objectContaining({ scope: "folder:src" })]);
+  });
 });
 
 describe("a decision an earlier version filed in a repo's subfolder", () => {

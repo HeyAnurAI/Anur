@@ -34,6 +34,11 @@ export type TerminalDeps = {
   about?: (folder: string, files: string[]) => About | null;
   /** The folder open in the front window, and that window's id; null when none. */
   front: () => { folder: string; docs: string[]; webContentsId: number } | null;
+  /**
+   * Every open window's folder, the front one first. Decisions go to the one that
+   * holds the session, whichever is in front; the front one alone when not given.
+   */
+  openFolders?: () => { folder: string; docs: string[] }[];
   outline: (folder: string, rel: string, text: string) => Promise<string | null>;
   /** Sections' marks set together; each one's heading path, or null when there's no such section. */
   mark: (
@@ -276,6 +281,14 @@ export function terminalHandler(d: TerminalDeps) {
           : { text: `Opened ${file} in Anur${at ? `, at "${at}"` : ""}.` };
       }
     }
+    // Recorded where the session works, whichever window is in front, or none (2026-12-10).
+    if (
+      tool === "anur_note_decision" ||
+      tool === "anur_propose_finding" ||
+      tool === "anur_drop_decision"
+    )
+      return decisionTool(d, tool, args, d.openFolders?.() ?? (front ? [front] : []));
+
     if (!front)
       return { error: "Anur has no folder open. Ask the person to open one, then try again." };
     const { folder, docs, webContentsId } = front;
@@ -348,13 +361,6 @@ export function terminalHandler(d: TerminalDeps) {
       const words = str(args.words);
       return words ? d.search(words) : { error: "Say which words to look for." };
     }
-
-    if (
-      tool === "anur_note_decision" ||
-      tool === "anur_propose_finding" ||
-      tool === "anur_drop_decision"
-    )
-      return decisionTool(d, tool, args, front);
 
     const given = str(args.doc);
     if (!given) return { error: "Say which doc." };
@@ -429,6 +435,21 @@ export async function writeTerminalFile(
   await chmod(file, 0o600);
 }
 
+/** The open folder holding a session's folder, the deepest of several; null when none does. */
+async function holdingFolder(
+  open: readonly { folder: string; docs: string[] }[],
+  cwd: string,
+): Promise<{ folder: string; docs: string[]; at: string; dir: string } | null> {
+  let best: { folder: string; docs: string[]; at: string; dir: string } | null = null;
+  for (const f of open) {
+    const at = await realpath(f.folder).catch(() => f.folder);
+    const dir = path.relative(at, cwd);
+    if (dir === ".." || dir.startsWith(`..${path.sep}`) || path.isAbsolute(dir)) continue;
+    if (!best || at.length > best.at.length) best = { ...f, at, dir };
+  }
+  return best;
+}
+
 /**
  * Decisions and findings from a plain Claude Code session (23.4, 23.11),
  * written to the committed file where the session works: the doc's repo
@@ -441,38 +462,62 @@ async function decisionTool(
   d: TerminalDeps,
   tool: "anur_note_decision" | "anur_propose_finding" | "anur_drop_decision",
   args: Record<string, unknown>,
-  front: { folder: string; docs: string[] },
+  open: readonly { folder: string; docs: string[] }[],
 ): Promise<ToolAnswer> {
   const asSent = str(args._cwd);
-  // As git names them, through any symlink, so inside reads the same as with Anur closed.
+  // As git names it, through any symlink, so inside reads the same as with Anur closed.
   const cwd = asSent ? await realpath(asSent).catch(() => asSent) : null;
-  const frontAt = await realpath(front.folder).catch(() => front.folder);
-  const fromFolder = cwd ? path.relative(frontAt, cwd) : "";
-  // The folder open in Anur when the session works inside it; else the session's own
-  // repo, from its root, as offline.ts finds it: never a .anur/ in a repo's subfolder.
-  const inside = !fromFolder.startsWith("..") && !path.isAbsolute(fromFolder);
-  const base = inside || !cwd ? front.folder : await repoRoot(cwd);
-  const dir = inside ? fromFolder : cwd ? path.relative(base, cwd) : "";
-  // Where the session is, from base as given, so files it names read from there.
-  const sessionAt = path.join(base, dir);
-  const store = d.committed(base);
+  // The open folder that holds the session, the deepest when several do, so which window
+  // is in front never matters (2026-12-10); with no session folder, the front one.
+  const holding = cwd
+    ? await holdingFolder(open, cwd)
+    : open[0]
+      ? { ...open[0], at: open[0].folder, dir: "" }
+      : null;
+  if (!holding && !cwd)
+    return { error: "Anur has no folder open. Ask the person to open one, then try again." };
 
   const given = str(args.doc);
   let doc: { rel: string; path: string[] } | null = null;
   if (given) {
-    if (base !== front.folder)
+    if (!holding)
       return {
-        error: `${given} isn't in the folder open in Anur; leave out doc to record it for this repo.`,
+        error: `${given} isn't in a folder open in Anur; leave out doc to record it for this repo.`,
       };
-    const rel = resolveDoc(front.folder, front.docs, given);
-    if (!rel) return { error: `There's no ${given} in ${front.folder}.` };
-    const text = await readFile(path.join(front.folder, rel), "utf8").catch(() => null);
+    const rel = resolveDoc(holding.folder, holding.docs, given);
+    if (!rel) return { error: `There's no ${given} in ${holding.folder}.` };
+    const text = await readFile(path.join(holding.folder, rel), "utf8").catch(() => null);
     const section = str(args.section);
     const at =
-      text === null || !section ? [] : await d.sectionPath(front.folder, rel, text, section);
+      text === null || !section ? [] : await d.sectionPath(holding.folder, rel, text, section);
     if (at === null) return { error: `There's no section "${section ?? ""}" in ${rel}.` };
     doc = { rel, path: at };
   }
+
+  // Outside every open folder: the session's own repo, from its root, as offline.ts finds it.
+  // Inside one: that folder, or the repo within it nearest above the session (decisionsHome),
+  // except that a space sitting in a repo's subfolder hands a decision about no doc to its
+  // repo's root, so recording never makes a .anur/ in a repo's subfolder.
+  let base = holding?.folder ?? "";
+  let dir = holding?.dir ?? "";
+  if (cwd && (!holding || !doc)) {
+    const within = holding
+      ? await decisionsHome(holding.folder, path.join(holding.dir, ".anur-here"))
+      : null;
+    const repo = !holding
+      ? await repoRoot(cwd)
+      : within === path.resolve(holding.folder)
+        ? await repoRoot(holding.at)
+        : null;
+    if (repo !== null && (!holding || repo !== holding.at)) {
+      base = repo;
+      dir = path.relative(repo, cwd);
+    }
+  }
+  // Where the session is, from base as given, so files it names read from there.
+  const sessionAt = path.join(base, dir);
+  const store = d.committed(base);
+
   // Everywhere only when the person's words say so (2026-11-19 review).
   const everywhere =
     DecisionScope.safeParse(args.scope).data === "everywhere" &&
