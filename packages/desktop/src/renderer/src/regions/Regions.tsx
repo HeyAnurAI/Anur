@@ -580,7 +580,7 @@ export function Center({
             {isSystem ? (
               <span className="crumb">{selected === SYSTEM_TAB ? "Repos" : "Task report"}</span>
             ) : selected ? (
-              crumbs(selected).map((c, i) => (
+              crumbs(selected).map((c, i, arr) => (
                 <Fragment key={`${String(i)}-${c.label}`}>
                   {i > 0 ? (
                     <span className="crumb-sep" aria-hidden="true">
@@ -592,6 +592,12 @@ export function Center({
                     className="crumb truncate"
                     title={c.lists ? `What's in ${c.lists}` : `What's in ${folder.name}`}
                     onClick={() => {
+                      // While the map shows one branch, the doc's name is the way back to the whole map.
+                      const branch = document.getElementById("map-branch-crumbs");
+                      if (i === arr.length - 1 && branch?.childElementCount) {
+                        window.dispatchEvent(new CustomEvent("anur:map-whole"));
+                        return;
+                      }
                       onCrumb(c.lists);
                     }}
                   >
@@ -599,6 +605,10 @@ export function Center({
                   </button>
                 </Fragment>
               ))
+            ) : null}
+            {/* The map fills this with the branch it's focused on (MapView's BranchCrumbs). */}
+            {!isSystem && selected ? (
+              <span id="map-branch-crumbs" className="crumbs-branch" />
             ) : null}
           </nav>
           <div className="path-actions" hidden={isSystem}>

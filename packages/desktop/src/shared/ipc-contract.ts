@@ -2387,6 +2387,8 @@ export const ipcEvents = {
       "map-add-below",
       "map-rename",
       "map-delete",
+      "map-focus",
+      "map-focus-up",
     ]),
   }),
   /** Insert in the menu bar: put this block where the page's cursor is. */
