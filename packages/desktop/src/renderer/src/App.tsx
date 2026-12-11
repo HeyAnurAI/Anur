@@ -1066,11 +1066,12 @@ export function App() {
       if (!folder) return;
       void anur
         .call("menu:popup", { items: folderMenu(folder.docs, inside, selected, folder.files) })
-        .then(({ id }) => {
+        .then(({ id, mod }) => {
           if (!id?.startsWith(DOC_ITEM)) return;
           const path = id.slice(DOC_ITEM.length);
-          // As in the files panel: a doc, a picture or a page opens in the tab; any other file in its own app.
-          if (/\.md$/i.test(path) || opensInTab(path)) openDoc(path, false);
+          // As in the files panel: a doc, a picture or a page opens in the tab, or in a new one
+          // with ⌘ held on the pick; any other file in its own app.
+          if (/\.md$/i.test(path) || opensInTab(path)) openDoc(path, mod === true);
           else void anur.call("doc:reveal", { path, how: "default-app" });
         });
     },

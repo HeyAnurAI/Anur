@@ -1753,7 +1753,11 @@ export const ipcContract = {
         at: z.object({ x: z.number(), y: z.number() }).optional(),
       })
       .strict(),
-    response: z.object({ id: z.string().nullable() }),
+    response: z.object({
+      id: z.string().nullable(),
+      /** The shortcut key (⌘ on a Mac, Ctrl elsewhere) was held on the pick, as for a new tab. */
+      mod: z.boolean().optional(),
+    }),
   },
   /**
    * The doc's map (task 7): each section's ID, in the order of the page's
