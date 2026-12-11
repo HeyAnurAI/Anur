@@ -1691,6 +1691,7 @@ export function Think({
                 chip={o.chip}
                 sendLabel="Start chat"
                 noVoice={noun === "space"}
+                voiceChat={{ thread: null, agent: newAgent, options: newChoices }}
                 {...composerAttach}
                 pickers={newPickers}
                 lock={
@@ -2356,12 +2357,13 @@ export function Think({
                     draftKey={`thread:${thread.id}`}
                     placeholder="Reply in this chat"
                     sendLabel="Send"
-                    // Voice mode started here goes on in this chat, whose agent has the conversation.
-                    voiceChat={
-                      isDraft || thread.owner
-                        ? null
-                        : { thread: thread.id, agent: thread.agent, options: thread.options }
-                    }
+                    // Voice mode started here goes on in this chat, which has the conversation.
+                    voiceChat={{
+                      // Someone else's chat, or a branch not sent yet, isn't gone on in.
+                      thread: isDraft || thread.owner ? null : thread.id,
+                      agent: thread.agent,
+                      options: thread.options,
+                    }}
                     noVoice={noun === "space"}
                     {...composerAttach}
                     lock={

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { anur } from "../bridge.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { useVoiceOffer, voiceBarHere, type VoiceChat } from "../layout/voice-offer.ts";
-import { otherThanVoice, readVoicePicks, voicePicksNow } from "../layout/voice-picks.ts";
+import { voicePicksNow } from "../layout/voice-picks.ts";
 import { VoiceSession, type VoiceHost } from "../layout/voice-session.ts";
 import { loadVoiceStyle } from "./voice-pref.ts";
 
@@ -35,7 +35,7 @@ export function VoiceBar({
   const session = useMemo(
     () =>
       new VoiceSession({
-        ask: (line, thread, given) => hostNow.current.ask(line, thread, given),
+        ask: (line, thread) => hostNow.current.ask(line, thread),
         working: (boxes) => {
           hostNow.current.working(boxes);
         },
@@ -83,25 +83,18 @@ export function VoiceBar({
   // The message box's voice button starts it here, or ends it (layout/voice-offer.ts).
   useEffect(() => {
     const gone = voiceBarHere();
+    // Voice always answers on its own agent now, so the bar has nobody else to name: a chat
+    // gone on in is switched to voice's agent as the session starts (`voice:warm`). The naming
+    // itself is kept (`who`, `otherThanVoice` in voice-picks.ts) for when that changes again.
     const start = (chat: VoiceChat | null) => {
-      void session.start(chat?.thread ?? null).then(
-        async () => {
-          if (!chat) return;
-          // That chat keeps its own agent: when it isn't voice's, the bar names it. Once the
-          // session is on, so the name isn't lost to a start that was still opening the microphone.
-          const picks = await readVoicePicks();
-          const label = picks ? otherThanVoice(chat, picks) : null;
-          if (label) session.setWho({ agent: chat.agent, label });
-        },
-        () => {
-          const says = "Anur can't hear: allow the microphone for it in System Settings.";
-          if (cantHearNow.current) cantHearNow.current(says);
-          else
-            window.dispatchEvent(
-              new CustomEvent("anur:action-said", { detail: { says, ok: false } }),
-            );
-        },
-      );
+      void session.start(chat?.thread ?? null).catch(() => {
+        const says = "Anur can't hear: allow the microphone for it in System Settings.";
+        if (cantHearNow.current) cantHearNow.current(says);
+        else
+          window.dispatchEvent(
+            new CustomEvent("anur:action-said", { detail: { says, ok: false } }),
+          );
+      });
     };
     // From a chat open in the side panel it goes on in that chat; from the map's own button, a new one.
     const toggle = (e: Event) => {
@@ -129,7 +122,7 @@ export function VoiceBar({
             window.dispatchEvent(new CustomEvent("anur:voice-toggle"));
           }}
         >
-          <Mic />
+          <Talk />
         </button>
       </div>
     );
@@ -203,8 +196,8 @@ export function VoiceBar({
           </div>
         </div>
       )}
-      {/* On the map the panel is closed, so the bar says who answers when it isn't voice's own agent. */}
-      {v.who && where === "map" ? (
+      {/* Who answers, when it isn't voice's own agent: why an answer may take longer than voice's do. */}
+      {v.who ? (
         <span className="voice-who" title={`${v.who.label} answers in this chat`}>
           <AgentMark agent={v.who.agent} />
           <span className="truncate">{v.who.label}</span>
@@ -326,23 +319,14 @@ export function VoiceBar({
   );
 }
 
-const Mic = () => (
+/** Voice mode's mark, as on the message box's button: the microphone alone is dictation's. */
+const Talk = () => (
   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-    <rect
-      x="5.5"
-      y="1.5"
-      width="5"
-      height="8"
-      rx="2.5"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.3"
-    />
     <path
-      d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"
+      d="M2 7.2v1.6M5 5v6M8 2.5v11M11 5v6M14 7.2v1.6"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.3"
+      strokeWidth="1.4"
       strokeLinecap="round"
     />
   </svg>
@@ -369,7 +353,7 @@ export function PageVoice({
       where="page"
       cantHear={cantHear}
       host={{
-        ask: (line, thread, given) => {
+        ask: (line, thread) => {
           if (!first) return null;
           // Who answers, with which model and thinking level: Settings → Voice.
           const picks = voicePicksNow();
@@ -382,8 +366,7 @@ export function PageVoice({
               message: line,
               voice: true,
               page: true,
-              // A chat that was there before keeps its own agent and model.
-              ...(picks && !given ? { agent: picks.agent, options: picks.options } : {}),
+              ...(picks ? { agent: picks.agent, options: picks.options } : {}),
               ...(style ? { style } : {}),
             });
           // The panel starts it, so the chat opens there and its words are seen as they come.

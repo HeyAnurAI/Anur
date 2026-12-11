@@ -2400,9 +2400,12 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return Promise.resolve({});
   },
   "voice:status": () => voiceOf.status(),
-  "voice:warm": ({ agent }, { webContentsId }) => {
+  "voice:warm": ({ agent, thread, options }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (folder && runsThreads(agent)) threadsFor(folder)?.warm(agent);
+    // Started in a chat: it is on voice's agent from now, before the first line is said.
+    if (folder && thread && runsThreads(agent))
+      threadsFor(folder)?.voiceTakes(thread, agent, options ?? []);
     endStartupProfile();
     void voiceOf.warm();
     return Promise.resolve({});
@@ -3068,7 +3071,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!folder || !t || !threadable(folder, doc))
       return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
     if (files?.length) await t.attach(doc, text, thread, files);
-    if (byVoice && agent) t.pickFor(thread, agent, options ?? []);
+    if (byVoice && agent) t.voiceTakes(thread, agent, options ?? []);
     // Said aloud: the agent is reminded its answer is heard, and the chat shows only the words said.
     return byVoice
       ? t.send(

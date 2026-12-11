@@ -1231,7 +1231,17 @@ export const ipcContract = {
   "voice:status": { request: z.object({}).strict(), response: VoiceNow },
   /** Voice mode was turned on at the map: the session kept open ahead is on voice's agent. */
   "voice:warm": {
-    request: z.object({ agent: AgentIdSchema }).strict(),
+    request: z
+      .object({
+        agent: AgentIdSchema,
+        /** The chat voice mode goes on in, if it was started in one: it takes voice's agent and these picks. */
+        thread: z.string().max(200).optional(),
+        options: z
+          .array(z.object({ id: z.string().max(200), value: z.string().max(500) }))
+          .max(8)
+          .optional(),
+      })
+      .strict(),
     response: z.object({}),
   },
   /** Settings → Voice: on fetches voice mode's files, off removes them from this computer. */
