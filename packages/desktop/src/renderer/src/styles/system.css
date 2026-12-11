@@ -687,6 +687,11 @@
   anchor-name: --voice-bar;
 }
 
+/* On the page there are no map tools under it: it sits nearer the foot. */
+.voice-bar[data-where="page"] {
+  bottom: 20px;
+}
+
 .voice-orb {
   display: grid;
   flex: none;

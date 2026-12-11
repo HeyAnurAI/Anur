@@ -55,8 +55,13 @@ export function busyStretches(p: Profile, minMs = 250): Stretch[] {
     });
 }
 
-/** Profile main for its first `ms` and log each long busy stretch. Never throws. */
-export function profileStartup(version: string, ms = 20_000): void {
+/**
+ * Profile main for its first `ms` and log each long busy stretch. Never throws. The return
+ * ends it early: the profiler interrupts main's thread every millisecond, and an interrupt
+ * that lands while the ONNX runtime is in its SME code (voice's models, run in main) is an
+ * illegal instruction that takes the app down (2026-12-10).
+ */
+export function profileStartup(version: string, ms = 20_000): () => void {
   try {
     const s = new Session();
     s.connect();
@@ -64,7 +69,11 @@ export function profileStartup(version: string, ms = 20_000): void {
     s.post("Profiler.enable");
     s.post("Profiler.setSamplingInterval", { interval: 1000 });
     s.post("Profiler.start");
-    setTimeout(() => {
+    let over = false;
+    const end = () => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
       s.post("Profiler.stop", (err, res) => {
         s.disconnect();
         if (err) return;
@@ -75,8 +84,12 @@ export function profileStartup(version: string, ms = 20_000): void {
             `main busy ${String(Math.round(b.ms))} ms at ${String(Math.round(from + b.at))} ms (${version}): ${b.top.join(" · ")}`,
           );
       });
-    }, ms).unref();
+    };
+    const timer = setTimeout(end, ms);
+    timer.unref();
+    return end;
   } catch {
     // Profiling is only a diagnostic.
+    return () => undefined;
   }
 }

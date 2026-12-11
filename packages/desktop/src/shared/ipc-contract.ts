@@ -1979,6 +1979,8 @@ export const ipcContract = {
         plan: z.boolean().optional(),
         /** Asked by voice: answered short and plain, to be heard (shared/voice-ask.ts). */
         voice: z.boolean().optional(),
+        /** With `voice`: asked on the page, with no map in view to show boxes on. */
+        page: z.boolean().optional(),
         /** Kept on this Mac only, out of the folder (owned chats). */
         private: z.boolean().optional(),
         /** Private for good, never made public: a website's chat, or any caller that asks. */
@@ -2010,6 +2012,8 @@ export const ipcContract = {
         files: z.array(z.string().max(4096)).max(50).optional(),
         /** Said aloud in voice mode: answered short and plain, to be heard (shared/voice-ask.ts). */
         voice: z.boolean().optional(),
+        /** With `voice`: said on the page, with no map in view to show boxes on. */
+        page: z.boolean().optional(),
         /** With `voice`: the ideas offered on the map now and not kept, for the agent to name. */
         seen: z.string().max(3000).optional(),
         /** With `voice`: the person's own How it answers (Settings → Voice), in place of the default. */

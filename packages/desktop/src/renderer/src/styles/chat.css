@@ -1582,6 +1582,11 @@
   color: var(--ink);
 }
 
+/* The reply being read out: its speaker stays lit, and stops it. */
+.think-reply-actions button[aria-pressed="true"] {
+  color: var(--accent);
+}
+
 /* A step in words: ✓ done, ● going, × failed. */
 .think-step {
   display: flex;
@@ -1857,6 +1862,73 @@ button.file-card-name:hover {
 
 .think-send.think-stop:hover {
   background: var(--paper);
+}
+
+/*
+ * Nothing typed: voice mode's button in the arrow's place, drawn as the row's other icons
+ * are (the paperclip, the lock) and lit while voice mode is on.
+ */
+.think-send.think-voice {
+  background: transparent;
+  color: var(--slate);
+}
+
+.think-send.think-voice:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.think-send.think-voice.on {
+  background: var(--accent);
+  color: var(--sheet);
+}
+
+/* Dictation's microphone, before send: lit while its words are being written into the box. */
+.think-mic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  /* Beside send as the lock is beside the pickers, not a gap away. */
+  margin: 0 -4px 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.think-mic + .think-send {
+  margin-left: 0;
+}
+
+.think-mic:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.think-mic.on {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.think-mic:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* The lock sits with the paperclip, as close to it as the pickers are to the lock. */
+.think-composer-foot > .think-lock {
+  margin: 0 0 0 -6px;
+}
+
+/* Voice mode switched off or still fetching: faint, and a click opens Settings → Voice. */
+.think-send.think-voice.off,
+.think-mic.off,
+.think-reply-actions button.off {
+  opacity: 0.45;
 }
 
 /* Steps as one quiet line, like a single step. */

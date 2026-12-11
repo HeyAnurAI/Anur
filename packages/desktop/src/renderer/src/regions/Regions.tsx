@@ -500,6 +500,7 @@ export function Center({
   docError,
   spaceNotice = null,
   overlay = null,
+  foot = null,
   spaceOpening = null,
   openOnMap = false,
   onOpenFolder,
@@ -539,6 +540,8 @@ export function Center({
   spaceNotice?: string | null;
   /** Over the top of the page or the map, as ⌘F's bar. */
   overlay?: ReactNode;
+  /** Over the foot of the page, as voice mode's bar there. */
+  foot?: ReactNode;
   /** The space this window is opening, before it's in: shown in place of the start page. */
   spaceOpening?: string | null;
   /** Docs open on the map by default: a space opening shows on the map's canvas. */
@@ -738,6 +741,7 @@ export function Center({
           {overlay ? <div className="center-overlay">{overlay}</div> : null}
           {page}
           {map}
+          {foot ? <div className="center-foot">{foot}</div> : null}
         </>
       ) : map ? (
         // The doc is away for a moment (moved, renamed, reopening): the map stays.

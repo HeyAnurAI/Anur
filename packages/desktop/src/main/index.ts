@@ -334,6 +334,8 @@ const actionsAsked = new Map<string, (r: { ok: boolean; says: string }) => void>
 let voice: Voice | null = null;
 /** Voice mode's calls, as Anur Connect answers the web map's too (voice/voice-calls.ts). */
 const voiceOf = voiceCalls(() => voice);
+/** Ends the startup profile, which must not be running while voice's models are (startup-profile.ts). */
+let endStartupProfile: () => void = () => undefined;
 /** What each voice chat was last told of the map: told again only when it changes (shared/voice-ask.ts). */
 const told = voiceTold();
 const newly = told.newly;
@@ -2397,6 +2399,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "voice:warm": ({ agent }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (folder && runsThreads(agent)) threadsFor(folder)?.warm(agent);
+    endStartupProfile();
     void voiceOf.warm();
     return Promise.resolve({});
   },
@@ -2404,8 +2407,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
     await appSettings.set({ voice: on });
     return voiceOf.set({ on });
   },
-  "voice:hear": (r) => voiceOf.hear(r),
-  "voice:listen": (r) => voiceOf.listen(r),
+  "voice:hear": (r) => {
+    endStartupProfile();
+    return voiceOf.hear(r);
+  },
+  "voice:listen": (r) => {
+    endStartupProfile();
+    return voiceOf.listen(r);
+  },
   "voice:speak": (r) => voiceOf.speak(r),
   "intent:ask": async ({ system, text, warm }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -2998,6 +3007,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       plan,
       earlier,
       voice: byVoice,
+      page: onPage,
       seen,
       style,
       private: privately,
@@ -3023,7 +3033,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       asked ?? false,
       plan ?? false,
       earlier ?? [],
-      byVoice ? { seen: seen ?? "", style } : false,
+      byVoice ? { seen: seen ?? "", style, page: onPage ?? false } : false,
       privateLocked ? "locked" : (privately ?? false),
     );
     if (byVoice && r.kind === "started") told.started(r.thread.id, seen ?? "");
@@ -3033,7 +3043,20 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return r;
   },
   "thread:send": async (
-    { thread, path: doc, text, message, files, voice: byVoice, agent, options, seen, runs, style },
+    {
+      thread,
+      path: doc,
+      text,
+      message,
+      files,
+      voice: byVoice,
+      page: onPage,
+      agent,
+      options,
+      seen,
+      runs,
+      style,
+    },
     { webContentsId },
   ) => {
     const folder = folders.current(webContentsId);
@@ -3048,7 +3071,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
           thread,
           doc,
           text,
-          voiceMessage(message, newly(thread, "seen", seen), newly(thread, "runs", runs), style),
+          voiceMessage(
+            message,
+            newly(thread, "seen", seen),
+            newly(thread, "runs", runs),
+            style,
+            onPage ?? false,
+          ),
           undefined,
           undefined,
           message,
@@ -4204,7 +4233,7 @@ app.on("child-process-gone", (_e, d) => {
 
 // Anur sets its own menu once ready: Electron needn't build its default first.
 Menu.setApplicationMenu(null);
-if (!isCheck) profileStartup(app.getVersion());
+if (!isCheck) endStartupProfile = profileStartup(app.getVersion());
 // Before the app is ready: the address folders' pages are shown from, an origin of its own.
 protocol.registerSchemesAsPrivileged([
   { scheme: PAGE_SCHEME, privileges: { standard: true, secure: true } },

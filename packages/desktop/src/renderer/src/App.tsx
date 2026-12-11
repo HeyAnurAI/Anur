@@ -128,6 +128,7 @@ import { useTips } from "./layout/use-tips.ts";
 import { BlankMap, BlankPage } from "./regions/BlankMap.tsx";
 import { loadDocView, useDocView } from "./regions/doc-view-pref.ts";
 import { MapView, type BoxMenuExtras } from "./regions/MapView.tsx";
+import { PageVoice } from "./regions/VoiceBar.tsx";
 import { ReportBug } from "./regions/ReportBug.tsx";
 import { FindBar } from "./regions/FindBar.tsx";
 import { endFind, findOnPage } from "./editor/find/find.ts";
@@ -662,6 +663,16 @@ export function App() {
     },
     [show],
   );
+  // The message box's dictation couldn't open the microphone (layout/voice-offer.ts).
+  useEffect(() => {
+    const on = (e: Event) => {
+      tell((e as CustomEvent<string>).detail);
+    };
+    window.addEventListener("anur:cant-hear", on);
+    return () => {
+      window.removeEventListener("anur:cant-hear", on);
+    };
+  }, [tell]);
   /** After a rename or move: if links to those docs broke, offer to write them again. */
   const offerLinks = useCallback(
     async (moves: { from: string; to: string }[]) => {
@@ -1763,7 +1774,9 @@ export function App() {
     };
     window.addEventListener("anur:open-panel", onPanel);
     // Voice mode has its own bar on the map: the side panel closes as it starts, and stays the person's to open.
+    // On the page it stays: the session's chat is read there as it goes.
     const onVoice = () => {
+      if (centerNow.current !== "map") return;
       setOpen((o) => {
         if (!o.right) return o;
         const next = { ...o, right: false };
@@ -2406,6 +2419,25 @@ export function App() {
                 if (finding.query) runFind(finding.query, dir);
               }}
               onClose={closeFind}
+            />
+          ) : null
+        }
+        foot={
+          // Voice mode on the page, for a doc that has a map: the map has its own bar.
+          centerView === "page" &&
+          doc &&
+          !holding &&
+          doc.path === selected &&
+          sections &&
+          !wholeFolder &&
+          folder?.mode === "writable" &&
+          doc.mode === "editable" ? (
+            <PageVoice
+              key={`${tabs.active ?? ""}|${doc.path}`}
+              docPath={doc.path}
+              docText={docText}
+              first={sections.sections[0] ?? null}
+              cantHear={tell}
             />
           ) : null
         }
