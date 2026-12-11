@@ -344,6 +344,8 @@ export const ThreadItem = z.discriminatedUnion("kind", [
     auto: z.boolean().optional(),
     /** A rule for how its person's agent works: theirs alone, never the team's (2026-12-11). */
     personal: z.boolean().optional(),
+    /** Said in a private chat: only this person sees it once kept. */
+    private: z.boolean().optional(),
   }),
   /** An edit this thread proposed to another doc: shown on that doc's page. */
   z.object({
@@ -962,6 +964,8 @@ export const ipcContract = {
                 who: z.string().nullable(),
                 /** The repo it's kept in, from the opened folder. */
                 repo: z.string(),
+                /** Kept in this person's `.anur/personal/`: only they see it. */
+                private: z.boolean().optional(),
               }),
             ),
           }),
@@ -2442,6 +2446,8 @@ export const ipcContract = {
           lapsed: z.enum(["until", "gone"]).nullable().optional(),
           /** For one only committed: the home it's in, to keep or drop it. */
           home: z.string().optional(),
+          /** Only this person sees it: kept in `.anur/personal/` or in a private chat of theirs. */
+          private: z.boolean().optional(),
           /** Another decision here that disagrees with it (18.4), and where that one lives. */
           disputed: z
             .object({

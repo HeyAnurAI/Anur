@@ -10,6 +10,7 @@ import { dotsAt } from "../layout/map-dots.ts";
 import { zoomAfter } from "../layout/map-zoom.ts";
 import { endName, type SystemEdge, type SystemSection } from "../layout/system-levels.ts";
 import { SystemIcon } from "../icons/system/index.tsx";
+import { PrivateMark } from "./PrivateMark.tsx";
 
 type View = { x: number; y: number; z: number };
 type Offset = { dx: number; dy: number };
@@ -551,6 +552,7 @@ function LineCard({
               <ul className="edge-decisions" aria-label="Decided on this call">
                 {e.decisions.map((d) => (
                   <li key={d.id} className={`edge-decision ${d.kind}`}>
+                    {d.private ? <PrivateMark /> : null}
                     {d.text}
                     <span className="quiet">
                       {" "}

@@ -24,6 +24,8 @@ export type KeptFinding = {
   until: string | null;
   /** "work": how the agent works, never what the doc says (kept apart in the bundle). */
   concerns?: "work" | "subject";
+  /** Only this person sees it: kept in `.anur/personal/`, or in a chat of theirs that's private. */
+  private?: boolean;
   /**
    * How near it is (18.3), for carrying nearest first within the budget:
    * 0 this section, 1 a section above, 2 the doc, 2.5 the part of the

@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { anur } from "../bridge.ts";
 import { Markdown } from "./Markdown.tsx";
+import { PrivateMark } from "./PrivateMark.tsx";
 import { countOf, type Prompt } from "./think-parts.tsx";
 import type { CheckState } from "../layout/check-state.ts";
 
@@ -277,6 +278,8 @@ export function DecisionCard({
     auto?: boolean | undefined;
     /** How its person's agent works: their own rule, not the team's decision. */
     personal?: boolean | undefined;
+    /** Said in a private chat: kept where only this person sees it. */
+    private?: boolean | undefined;
   };
   writable: boolean;
   decide: (status: "kept" | "dropped", claim?: string | null, scope?: Scope) => void;
@@ -297,6 +300,10 @@ export function DecisionCard({
           {item.status === "dropped" ? "·" : "✓"}
         </span>
         <span>
+          {/* Kept in `.anur/personal/`: a private chat's, or this person's own rule (a teammate's shows no lock). */}
+          {item.status === "kept" && (item.private || (item.personal && !item.who)) ? (
+            <PrivateMark />
+          ) : null}
           {item.status === "dropped"
             ? "Not kept: "
             : item.personal

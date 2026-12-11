@@ -177,7 +177,7 @@ export type ThreadDeps = {
   /** Decisions and kept findings committed with the folder or its repo (18.9). */
   committed?: Pick<CommittedDecisions, "keep" | "drop"> & {
     /** Every committed decision and finding the opened folder collects (18.14). */
-    collected?: () => Promise<(CommittedEntry & { home: string })[]>;
+    collected?: () => Promise<(CommittedEntry & { home: string; local?: boolean })[]>;
     /** Kept for a place, not a doc's section: a box on the system map (29.1). */
     keepFor?: CommittedDecisions["keepFor"];
     /** Keep one again, as it is or for the whole doc, or drop it (18.2), by its home and ID. */
@@ -987,6 +987,8 @@ export class Threads {
                 auto: last?.kind === "finding-decided" && last.how === "auto",
                 // How the agent works: the person's own rule, never a decision of the team (2026-12-11).
                 ...(l.concerns === "work" ? { personal: true } : {}),
+                // Said in a private chat: kept in `.anur/personal/`, only this person sees it.
+                ...(this.isPrivate(at.doc, thread) ? { private: true } : {}),
               }
             : {}),
         });
@@ -2489,6 +2491,8 @@ export class Threads {
           instead: decision ? e.instead : null,
           until: decision ? e.until : null,
           ...(decision && e.concerns ? { concerns: e.concerns } : {}),
+          // Read from the person's own `.anur/personal/` file: never anyone else's.
+          ...(e.local === true ? { private: true } : {}),
           reach: r.reach,
           lapsed: decision && untilPassed(e.until, e.at) ? "until" : null,
           home: e.home,
@@ -2516,6 +2520,8 @@ export class Threads {
         instead: decision ? e.instead : null,
         until: decision ? e.until : null,
         ...(decision && e.concerns ? { concerns: e.concerns } : {}),
+        // Read from the person's own `.anur/personal/` file: never anyone else's.
+        ...(e.local === true ? { private: true } : {}),
         reach: reachOf(e.scope, here),
         lapsed: gone !== null ? "gone" : decision && untilPassed(e.until, e.at) ? "until" : null,
         home: e.home,
@@ -2583,6 +2589,7 @@ export class Threads {
           instead: l.instead ?? null,
           until,
           ...(l.by === "person" && l.concerns ? { concerns: l.concerns } : {}),
+          ...(this.isPrivate(at.doc, t) ? { private: true } : {}),
           reach: !onPath ? 2 : canonIn(at, start.section) === canonIn(at, section) ? 0 : 1,
           lapsed: untilPassed(until, renewed?.at ?? l.at) ? "until" : null,
           against: l.against ?? null,

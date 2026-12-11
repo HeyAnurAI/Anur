@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -76,7 +76,7 @@ async function make(
         }
       : {}),
   });
-  return { t: open, sent, folder };
+  return { t: open, sent, folder, store };
 }
 
 describe("a decision for the whole doc", () => {
@@ -215,6 +215,77 @@ describe("a decision kept in a private chat (2026-12-11)", () => {
     if (c.kind !== "started") throw new Error(c.reason);
     const theirs = priya.sent.filter((m) => m.type === "prompt").at(-1);
     expect(theirs?.type === "prompt" ? theirs.text : "").not.toContain(price);
+  });
+
+  it("shows its lock to its person, read from where it's kept, and a team decision none", async () => {
+    const team = "Ship on Fridays.";
+    const price = "Price is ₹749 a month.";
+    const sam = await make(true, "sam");
+    const tool = (
+      sam.t as unknown as {
+        tool: (th: string, n: string, args: unknown) => Promise<{ text?: string }>;
+      }
+    ).tool.bind(sam.t);
+    const pub = await sam.t.start("plan.md", DOC, risks, "We ship on Fridays.");
+    if (pub.kind !== "started") throw new Error(pub.reason);
+    await tool(pub.thread.id, "anur_note_decision", {
+      quote: "We ship on Fridays.",
+      decision: team,
+      confidence: 0.95,
+    });
+    const priv = await sam.t.start(
+      "plan.md",
+      DOC,
+      risks,
+      "The price is ₹749 a month.",
+      undefined,
+      [],
+      undefined,
+      undefined,
+      [],
+      undefined,
+      false,
+      false,
+      [],
+      false,
+      true,
+    );
+    if (priv.kind !== "started") throw new Error(priv.reason);
+    await tool(priv.thread.id, "anur_note_decision", {
+      quote: "The price is ₹749 a month.",
+      decision: price,
+      confidence: 0.95,
+    });
+    const marks = async (t: Threads) =>
+      Object.fromEntries(
+        (await t.listFindings("plan.md", DOC, risks.index, risks.path))
+          .filter((f) => f.claim === team || f.claim === price)
+          .map((f) => [f.claim, f.private === true]),
+      );
+    // From the chat it was said in: the private one's card and its row carry the lock.
+    expect(await marks(sam.t)).toEqual({ [team]: false, [price]: true });
+    const card = (await sam.t.list("plan.md", DOC))
+      .find((v) => v.id === priv.thread.id)
+      ?.items.find((i) => i.kind === "finding");
+    expect(card).toMatchObject({ claim: price, private: true });
+    const teamCard = (await sam.t.list("plan.md", DOC))
+      .find((v) => v.id === pub.thread.id)
+      ?.items.find((i) => i.kind === "finding");
+    expect(teamCard).not.toHaveProperty("private");
+    await sam.t.close();
+    open = null;
+    // With the private chat gone, it's read from `.anur/personal/` alone, and still locked.
+    await rm(path.join(sam.folder, "..", `${path.basename(sam.folder)}-dev1-support`), {
+      recursive: true,
+      force: true,
+    });
+    const again = await make(true, "sam", { folder: sam.folder, device: "dev1" });
+    expect(await marks(again.t)).toEqual({ [team]: false, [price]: true });
+    await again.t.close();
+    open = null;
+    // Priya sees the team's, unlocked, and never Sam's private one.
+    const priya = await make(true, "priya", { folder: sam.folder, device: "dev2" });
+    expect(await marks(priya.t)).toEqual({ [team]: false });
   });
 });
 
