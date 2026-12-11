@@ -1864,14 +1864,18 @@ button.file-card-name:hover {
   background: var(--paper);
 }
 
-/* Nothing typed: voice mode's button in the arrow's place, lit while voice mode is on. */
+/*
+ * Nothing typed: voice mode's button in the arrow's place, drawn as the row's other icons
+ * are (the paperclip, the lock) and lit while voice mode is on.
+ */
 .think-send.think-voice {
   background: transparent;
-  color: var(--ink2);
+  color: var(--slate);
 }
 
 .think-send.think-voice:hover {
-  background: var(--paper);
+  background: var(--hover);
+  color: var(--ink);
 }
 
 .think-send.think-voice.on {
@@ -1884,14 +1888,15 @@ button.file-card-name:hover {
   flex: none;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  /* Beside send as the lock is beside the pickers, not a gap away. */
+  margin: 0 -4px 0 auto;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: 6px;
   background: none;
-  color: var(--ink2);
+  color: var(--slate);
   cursor: pointer;
 }
 
@@ -1900,7 +1905,8 @@ button.file-card-name:hover {
 }
 
 .think-mic:hover {
-  background: var(--paper);
+  background: var(--hover);
+  color: var(--ink);
 }
 
 .think-mic.on {
@@ -1911,6 +1917,11 @@ button.file-card-name:hover {
 .think-mic:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+/* The lock keeps no space of its own before the microphone. */
+.think-lock:has(+ .think-mic) {
+  margin-right: 0;
 }
 
 /* Voice mode switched off or still fetching: faint, and a click opens Settings → Voice. */

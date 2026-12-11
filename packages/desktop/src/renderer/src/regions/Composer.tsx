@@ -364,7 +364,7 @@ export function Composer({
                 else startDictation();
               }}
             >
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <rect
                   x="5.75"
                   y="1.75"
@@ -421,12 +421,12 @@ export function Composer({
                 else toggleVoice(voiceThread);
               }}
             >
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
                 <path
                   d="M2 7.2v1.6M5 5v6M8 2.5v11M11 5v6M14 7.2v1.6"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="1.6"
+                  strokeWidth="1.4"
                   strokeLinecap="round"
                 />
               </svg>
