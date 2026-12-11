@@ -1,4 +1,4 @@
-import type { ThreadAgent } from "../../shared/agents.ts";
+import { runsThreads, type AgentId, type ThreadAgent } from "../../shared/agents.ts";
 
 /**
  * Anur in an agent the person switched on (Settings → Agents): what a terminal's
@@ -17,3 +17,22 @@ export interface AgentInstall {
  * agent listed "available" without one is a type error, not a missing /anur.
  */
 export type Installs = Readonly<Record<ThreadAgent, AgentInstall>>;
+
+/**
+ * An agent switched on gets Anur's skill and tools, then the decisions kept
+ * for everywhere in its user-level file; switched off, it loses both. `was`
+ * is who was on before; `rewire` writes the decisions for who is on now.
+ */
+export async function switchAgent(
+  d: {
+    installs: Installs;
+    was: readonly AgentId[];
+    rewire: (on: AgentId[]) => Promise<void> | void;
+  },
+  id: AgentId,
+  on: boolean,
+): Promise<void> {
+  if (!runsThreads(id)) return;
+  await (on ? d.installs[id].add() : d.installs[id].remove());
+  await d.rewire(on ? [...new Set([...d.was, id])] : d.was.filter((a) => a !== id));
+}

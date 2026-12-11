@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { wireEverywhere } from "../agents/decisions.ts";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { today, type MeaningHit } from "@anur/core";
@@ -106,7 +107,18 @@ export async function closedApp(
     memoryFor: (home) => lastSavedIn(at.appSupport, home),
     recording: () => settings.features.history,
   });
-  const committed = new CommittedDecisions(root, device);
+  // Decisions kept for everywhere reach the agents switched on, as with Anur open.
+  const committed = new CommittedDecisions(
+    root,
+    device,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    (entries) => {
+      wireEverywhere(entries, settings.agents);
+    },
+  );
   const createdBy = async (p: string) => ({
     owner: (await personIn(p).catch(() => null)) ?? (await personName(p, settings.name)),
     created: today(),

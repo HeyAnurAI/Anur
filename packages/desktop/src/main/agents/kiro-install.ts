@@ -10,6 +10,7 @@ import {
   removeKiroHook,
 } from "../../agent/kiro-hook.ts";
 import type { McpEntry } from "../claude-skill/install.ts";
+import type { AgentInstall } from "./installs.ts";
 
 /**
  * Anur in the person's Kiro, all of it or none, as the Agents switch says:
@@ -27,7 +28,7 @@ const run = (file: string, args: string[]) =>
     });
   });
 
-export class KiroInstall {
+export class KiroInstall implements AgentInstall {
   constructor(
     private readonly d: {
       /** Anur's folder for Kiro, in the app's data. */
@@ -149,6 +150,8 @@ export class KiroInstall {
       await this.writeSkill();
       fixed.push("skill");
     }
+    // Re-registered every launch, as the app moves or updates; it doesn't hold the launch up.
+    void this.refreshMcp();
     return fixed;
   }
 

@@ -1,100 +1,76 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { renderBlock, withBlock, type CommittedEntry } from "@anur/core";
 
 /**
- * Decisions a person kept for everywhere (18.3), in Claude Code's own user
- * `CLAUDE.md` (`~/.claude/CLAUDE.md`, or inside `CLAUDE_CONFIG_DIR`), which
- * every session reads in every folder: the same block markers, so the
- * person's own text there is never touched. Nothing is written when Claude
- * Code isn't set up on this Mac. Whether it changed.
+ * One agent's user-level instructions file, where the person's decisions kept
+ * for everywhere (18.3) go. The app says which agent has which, in its agent
+ * list; this only writes them.
  */
-export function writeUserClaudeMd(
-  entries: readonly CommittedEntry[],
-  claudeDir: string = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude"),
-): boolean {
-  if (!existsSync(claudeDir)) return false;
-  const file = path.join(claudeDir, "CLAUDE.md");
-  let now: string | null;
+export type UserFile = {
+  /** The agent's own folder: nothing is written unless it's there, as the agent isn't set up. */
+  home: string;
+  file: string;
+  /** "block": Anur's block in the person's own file, their text kept. "own": a file of Anur's own. */
+  kind: "block" | "own";
+  /** Put before the block in an "own" file. */
+  head?: string;
+};
+
+const read = (file: string) => {
   try {
-    now = readFileSync(file, "utf8");
+    return readFileSync(file, "utf8");
   } catch {
-    now = null;
+    return null;
   }
-  const next = withBlock(now, renderBlock(entries, "everywhere"));
-  if (next === null || next === now) return false;
-  writeFileSync(file, next);
-  return true;
-}
+};
 
-/** Where each other agent keeps its user-level instructions; a test passes its own. */
-export type AgentHomes = { copilot: string; opencode: string; kiro: string };
-
-export const agentHomes = (env = process.env, home = os.homedir()): AgentHomes => ({
-  copilot: env.COPILOT_HOME ?? path.join(home, ".copilot"),
-  opencode: path.join(env.XDG_CONFIG_HOME ?? path.join(home, ".config"), "opencode"),
-  kiro: path.join(home, ".kiro"),
-});
-
-/** The block put in a file of the person's, their own text kept; whether it changed. */
-function blockIn(file: string, block: string | null): boolean {
-  let now: string | null;
-  try {
-    now = readFileSync(file, "utf8");
-  } catch {
-    now = null;
+/** Anur's lines in one file as `block` says: in, changed or out. Whether it changed. */
+function put(f: UserFile, block: string | null): boolean {
+  const now = read(f.file);
+  if (f.kind === "own") {
+    const want = block ? `${f.head ?? ""}${block}\n` : null;
+    if (want === now) return false;
+    if (want === null) rmSync(f.file, { force: true });
+    else {
+      mkdirSync(path.dirname(f.file), { recursive: true });
+      writeFileSync(f.file, want);
+    }
+    return true;
   }
+  // Taking out never makes a file the person doesn't have.
+  if (!block && now === null) return false;
   const next = withBlock(now, block, "everywhere");
   if (next === null || next === now) return false;
-  writeFileSync(file, next);
+  writeFileSync(f.file, next);
   return true;
 }
 
 /**
- * The same decisions for every other agent that reads a user-level file of
- * its own (2026-12-10), only where that agent is set up on this Mac:
- * - Copilot CLI: `~/.copilot/copilot-instructions.md` (or in `COPILOT_HOME`).
- * - OpenCode: its `AGENTS.md`, only when the person has one; without it
- *   OpenCode reads `~/.claude/CLAUDE.md`, which has them already, and making
- *   one would stop that.
- * - Kiro: a global steering file of Anur's own, `~/.kiro/steering/anur-decisions.md`,
- *   taken away when none are left.
- * Grok's user-level files aren't documented, so it has none. The files changed.
+ * The decisions kept for everywhere in each `wanted` file whose agent is set
+ * up on this Mac, and Anur's lines out of every other `known` one: an agent
+ * switched off keeps none of them, and the person's own text is never
+ * touched. Each file on its own, so one that can't be written never holds
+ * back another. The files changed.
  */
-export function writeUserAgentFiles(
+export function writeEverywhere(
   entries: readonly CommittedEntry[],
-  homes: AgentHomes = agentHomes(),
+  wanted: readonly UserFile[],
+  known: readonly UserFile[],
 ): string[] {
   const block = renderBlock(entries, "everywhere");
+  const want = new Set(wanted.map((f) => f.file));
   const changed: string[] = [];
-  const copilot = path.join(homes.copilot, "copilot-instructions.md");
-  if (existsSync(homes.copilot) && blockIn(copilot, block)) changed.push(copilot);
-  const opencode = path.join(homes.opencode, "AGENTS.md");
-  if (existsSync(opencode) && blockIn(opencode, block)) changed.push(opencode);
-  if (existsSync(homes.kiro)) {
-    const kiro = path.join(homes.kiro, "steering", "anur-decisions.md");
-    const want = block ? `---\ninclusion: always\n---\n\n${block}\n` : null;
-    const now = existsSync(kiro) ? readFileSync(kiro, "utf8") : null;
-    if (want !== now) {
-      if (want === null) rmSync(kiro, { force: true });
-      else {
-        mkdirSync(path.dirname(kiro), { recursive: true });
-        writeFileSync(kiro, want);
-      }
-      changed.push(kiro);
-    }
-  }
-  return changed;
-}
-
-/** Decisions kept for everywhere, in every agent's user-level file this Mac has. */
-export function writeEverywhere(entries: readonly CommittedEntry[]): void {
-  // Each on its own: one agent's file that can't be written never holds back another's.
-  for (const write of [writeUserClaudeMd, writeUserAgentFiles])
+  const seen = new Set<string>();
+  for (const f of [...wanted, ...known]) {
+    if (seen.has(f.file)) continue;
+    seen.add(f.file);
+    if (!existsSync(f.home)) continue;
     try {
-      write(entries);
+      if (put(f, want.has(f.file) ? block : null)) changed.push(f.file);
     } catch {
       // Caught up on the next change.
     }
+  }
+  return changed;
 }

@@ -102,13 +102,7 @@ export {
   writeLocalMd,
   writePersonalMd,
 } from "./claude-local.ts";
-export {
-  agentHomes,
-  writeEverywhere,
-  writeUserAgentFiles,
-  writeUserClaudeMd,
-  type AgentHomes,
-} from "./claude-user.ts";
+export { writeEverywhere, type UserFile } from "./claude-user.ts";
 export { aboutFiles, filesFrom, type About } from "./about.ts";
 export {
   AGAINST_SURE,
