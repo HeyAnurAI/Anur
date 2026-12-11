@@ -6,19 +6,32 @@
  */
 
 export type Mark = "bold" | "italic" | "strike" | "highlight" | "code" | "link";
-export type Run = { text: string; marks: Mark[] };
+/** `href` is a Markdown link's address, on each run of its text; wiki links and images have none. */
+export type Run = { text: string; marks: Mark[]; href?: string };
 
 const BLOCK = /^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+(?:\[[ xX]\]\s+)?)/;
 
 /** The patterns, in the order they win when two start at the same place. */
-const INLINE: { re: RegExp; mark: Mark | null; inner: (m: RegExpExecArray) => string }[] = [
+const INLINE: {
+  re: RegExp;
+  mark: Mark | null;
+  inner: (m: RegExpExecArray) => string;
+  href?: (m: RegExpExecArray) => string | undefined;
+}[] = [
   { re: /`([^`]+)`/y, mark: "code", inner: (m) => m[1] ?? "" },
   {
     re: /!?\[\[([^\]|#]*)(?:#([^\]|]*))?(?:\|([^\]]*))?\]\]/y,
     mark: "link",
     inner: (m) => m[3] ?? (m[1] ? (m[1].split("/").pop() ?? m[1]) : (m[2] ?? "")),
   },
-  { re: /!?\[([^\]]*)\]\([^)]*\)/y, mark: "link", inner: (m) => m[1] ?? "" },
+  {
+    re: /!?\[([^\]]*)\]\(([^)]*)\)/y,
+    mark: "link",
+    inner: (m) => m[1] ?? "",
+    // The address, without a title after it; an image's source isn't a link.
+    href: (m) =>
+      m[0].startsWith("!") ? undefined : (m[2] ?? "").trim().split(/\s+/)[0] || undefined,
+  },
   { re: /\*\*(?=\S)(.+?)\*\*/y, mark: "bold", inner: (m) => m[1] ?? "" },
   { re: /__(?=\S)(.+?)__(?!\w)/y, mark: "bold", inner: (m) => m[1] ?? "" },
   { re: /~~(?=\S)(.+?)~~/y, mark: "strike", inner: (m) => m[1] ?? "" },
@@ -27,10 +40,10 @@ const INLINE: { re: RegExp; mark: Mark | null; inner: (m: RegExpExecArray) => st
   { re: /_(?=\S)([^_]+?)_(?!\w)/y, mark: "italic", inner: (m) => m[1] ?? "" },
 ];
 
-function parse(text: string, marks: Mark[], out: Run[]): void {
+function parse(text: string, marks: Mark[], out: Run[], href?: string): void {
   let plain = "";
   const flush = () => {
-    if (plain) out.push({ text: plain, marks });
+    if (plain) out.push(href ? { text: plain, marks, href } : { text: plain, marks });
     plain = "";
   };
   let i = 0;
@@ -38,13 +51,14 @@ function parse(text: string, marks: Mark[], out: Run[]): void {
     const ch = text[i] ?? "";
     // "_" opens emphasis only at the start of a word, so snake_case stays as it is.
     const canOpen = !(ch === "_" && /\w/.test(text[i - 1] ?? ""));
-    let hit: { mark: Mark | null; inner: string; length: number } | null = null;
+    let hit: { mark: Mark | null; inner: string; length: number; href: string | undefined } | null =
+      null;
     if (canOpen && "`![*_~=".includes(ch)) {
       for (const p of INLINE) {
         p.re.lastIndex = i;
         const m = p.re.exec(text);
         if (m) {
-          hit = { mark: p.mark, inner: p.inner(m), length: m[0].length };
+          hit = { mark: p.mark, inner: p.inner(m), length: m[0].length, href: p.href?.(m) };
           break;
         }
       }
@@ -56,8 +70,12 @@ function parse(text: string, marks: Mark[], out: Run[]): void {
     }
     flush();
     const inner = hit.mark ? [...marks, hit.mark] : marks;
-    if (hit.mark === "code") out.push({ text: hit.inner, marks: inner });
-    else parse(hit.inner, inner, out);
+    const at = hit.href ?? href;
+    if (hit.mark === "code")
+      out.push(
+        at ? { text: hit.inner, marks: inner, href: at } : { text: hit.inner, marks: inner },
+      );
+    else parse(hit.inner, inner, out, at);
     i += hit.length;
   }
   flush();

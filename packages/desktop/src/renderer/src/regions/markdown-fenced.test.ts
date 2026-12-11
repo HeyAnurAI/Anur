@@ -20,7 +20,7 @@ describe("code in an answer", () => {
   it("finds a block indented in a list", () => {
     expect(fenced("- Run:\n  ```\n  pnpm test\n  ```")).toEqual([
       { prose: "- Run:" },
-      { code: "  pnpm test", lang: "" },
+      { code: "pnpm test", lang: "" },
     ]);
   });
 });

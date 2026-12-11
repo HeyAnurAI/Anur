@@ -2,7 +2,11 @@
  * Markdown as Think and the map show it: tables, lists, quotes and callouts, from an agent's reply or a section's text.
  */
 import { sectionBody, type SectionNode } from "@anur/core";
-import { inlineRuns } from "../layout/inline-markdown.ts";
+import { useState } from "react";
+import { anur } from "../bridge.ts";
+import { inlineRuns, type Run } from "../layout/inline-markdown.ts";
+import { openWebLink } from "./open-link.ts";
+import { Icon } from "./think-parts.tsx";
 
 /** A section's own text, without its heading line; a bullet's, flush left. */
 export function bodyOf(text: string, s: SectionNode): string {
@@ -39,22 +43,29 @@ export function splitTable(lines: string[]) {
 /** Light Markdown for a reply: paragraphs, bullets, tables and inline styles. */
 export const BULLET = /^\s*(?:[-*+]|\d+[.)])\s/;
 
+/** A thematic break: three or more `-`, `*` or `_` alone on a line, spaces between allowed. */
+export const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+
 /**
  * A block split where its kind changes, as Markdown reads it: a heading is
  * its own block, and a list right after a line of text starts a new one.
  */
 export function byKind(block: string): string[] {
   const out: string[][] = [];
-  let kind: "heading" | "list" | "text" | "quote" | null = null;
+  type Kind = "heading" | "list" | "text" | "quote" | "rule";
+  let kind: Kind | null = null;
   for (const line of block.split("\n")) {
-    const next: "heading" | "list" | "text" | "quote" = /^\s*>/.test(line)
-      ? "quote"
-      : /^#{1,6}\s/.test(line)
-        ? "heading"
-        : BULLET.test(line) || (kind === "list" && /^\s+\S/.test(line))
-          ? "list"
-          : "text";
-    if (next !== kind || next === "heading") out.push([]);
+    // A rule first: "* * *" would read as a bullet, "---" under text as more text.
+    const next: Kind = RULE.test(line)
+      ? "rule"
+      : /^\s*>/.test(line)
+        ? "quote"
+        : /^#{1,6}\s/.test(line)
+          ? "heading"
+          : BULLET.test(line) || (kind === "list" && /^\s+\S/.test(line))
+            ? "list"
+            : "text";
+    if (next !== kind || next === "heading" || next === "rule") out.push([]);
     out.at(-1)?.push(line);
     kind = next;
   }
@@ -110,12 +121,16 @@ export function Quote({ block }: { block: string }) {
 /** Text split at its fenced code blocks: prose, and code with its language. */
 export function fenced(text: string): ({ code: string; lang: string } | { prose: string })[] {
   const out: ({ code: string; lang: string } | { prose: string })[] = [];
-  const fence = /^[ \t]*(`{3,}|~{3,})([^\n`]*)\n([\s\S]*?)(?:^[ \t]*\1[ \t]*$|(?![\s\S]))/gm;
+  const fence = /^([ \t]*)(`{3,}|~{3,})([^\n`]*)\n([\s\S]*?)(?:^[ \t]*\2[ \t]*$|(?![\s\S]))/gm;
   let at = 0;
   for (const m of text.matchAll(fence)) {
     const before = text.slice(at, m.index).trim();
     if (before) out.push({ prose: before });
-    out.push({ code: (m[3] ?? "").replace(/\n$/, ""), lang: (m[2] ?? "").trim() });
+    // A fence indented in a list: its lines lose that indent, as CommonMark reads them.
+    const indent = (m[1] ?? "").length;
+    const strip = new RegExp(`^[ \\t]{0,${String(indent)}}`, "gm");
+    const body = (m[4] ?? "").replace(/\n$/, "");
+    out.push({ code: indent ? body.replace(strip, "") : body, lang: (m[3] ?? "").trim() });
     at = m.index + m[0].length;
   }
   const after = text.slice(at).trim();
@@ -133,14 +148,174 @@ export function Markdown({ text }: { text: string }) {
     <>
       {fenced(text).map((part, i) =>
         "code" in part ? (
-          <pre key={i} className="md-codeblock" data-lang={part.lang || undefined}>
-            <code>{part.code}</code>
-          </pre>
+          <CodeBlock key={i} code={part.code} lang={part.lang} />
         ) : (
           <Prose key={i} text={part.prose} />
         ),
       )}
     </>
+  );
+}
+
+/** A fenced block, its language and a Copy button over it, as in Claude's apps. */
+function CodeBlock({ code, lang }: { code: string; lang: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="md-codeblock-wrap">
+      <div className="md-codeblock-head">
+        <span className="md-codeblock-lang">{lang.split(/\s/)[0]}</span>
+        <button
+          type="button"
+          className="md-codeblock-copy"
+          aria-label={copied ? "Copied" : "Copy code"}
+          title={copied ? "Copied" : "Copy code"}
+          onClick={() => {
+            void anur.call("clipboard:write", { text: code }).then(() => {
+              setCopied(true);
+              setTimeout(() => {
+                setCopied(false);
+              }, 1500);
+            });
+          }}
+        >
+          <Icon name={copied ? "copied" : "copy"} />
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre className="md-codeblock" data-lang={lang || undefined}>
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+export type ListItem = { text: string; task: boolean | null; lists: List[] };
+export type List = { ordered: boolean; start: number; items: ListItem[] };
+
+const ITEM = /^(\s*)(?:([-*+])|(\d{1,9})[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/;
+const width = (indent: string) => indent.replace(/\t/g, "    ").length;
+
+/**
+ * A list block as nested lists: an item indented two or more past the one
+ * above starts a list inside it; a numbered list keeps its first number; a
+ * line under an item that isn't one continues it.
+ */
+export function listTree(lines: string[]): List[] {
+  const roots: List[] = [];
+  const stack: { indent: number; list: List; holder: List[] }[] = [];
+  for (const line of lines) {
+    const m = ITEM.exec(line);
+    const top = stack.at(-1);
+    if (!m) {
+      const last = top?.list.items.at(-1);
+      if (last && line.trim()) last.text = `${last.text} ${line.trim()}`;
+      continue;
+    }
+    const indent = width(m[1] ?? "");
+    const ordered = m[3] !== undefined;
+    const item: ListItem = {
+      text: m[5] ?? "",
+      task: m[4] === undefined ? null : m[4] !== " ",
+      lists: [],
+    };
+    while (stack.length > 1 && indent < (stack.at(-1)?.indent ?? 0)) stack.pop();
+    const at = stack.at(-1);
+    const parent = at?.list.items.at(-1);
+    if (!at || (parent && indent >= at.indent + 2)) {
+      const holder = at && parent ? parent.lists : roots;
+      const list: List = { ordered, start: ordered ? Number(m[3]) : 1, items: [item] };
+      holder.push(list);
+      stack.push({ indent, list, holder });
+    } else if (at.list.ordered !== ordered) {
+      // A bullet after numbers, or numbers after bullets, at one level: a new list beside it.
+      const list: List = { ordered, start: ordered ? Number(m[3]) : 1, items: [item] };
+      at.holder.push(list);
+      stack[stack.length - 1] = { indent, list, holder: at.holder };
+    } else at.list.items.push(item);
+  }
+  return roots;
+}
+
+const SAFE_LINK = /^(?:https?:|mailto:)/i;
+const BARE_URL = /\bhttps?:\/\/[^\s<>()[\]{}"']+[^\s<>()[\]{}"'.,;:!?*_~]/g;
+
+/** One run's text with its bare web addresses as links, as chat apps show them. */
+function withBareLinks(text: string): { text: string; href?: string }[] {
+  const out: { text: string; href?: string }[] = [];
+  let at = 0;
+  for (const m of text.matchAll(BARE_URL)) {
+    if (m.index > at) out.push({ text: text.slice(at, m.index) });
+    out.push({ text: m[0], href: m[0] });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at) });
+  return out;
+}
+
+/** A line's inline Markdown as spans; web and mail links open as Settings says. */
+export function Inline({ text }: { text: string }) {
+  const runs: Run[] = inlineRuns(text).flatMap((r) =>
+    r.href || r.marks.includes("code")
+      ? [r]
+      : withBareLinks(r.text).map((p) =>
+          p.href
+            ? { ...r, text: p.text, marks: [...r.marks, "link" as const], href: p.href }
+            : r.text === p.text
+              ? r
+              : { ...r, text: p.text },
+        ),
+  );
+  return (
+    <>
+      {runs.map((r, j) => {
+        const className = r.marks.map((m) => `md-${m}`).join(" ") || undefined;
+        const href = r.href;
+        return href && SAFE_LINK.test(href) ? (
+          <a
+            key={j}
+            className={className}
+            href={href}
+            title={href}
+            onClick={(e) => {
+              e.preventDefault();
+              void openWebLink(href);
+            }}
+          >
+            {r.text}
+          </a>
+        ) : (
+          <span key={j} className={className}>
+            {r.text}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+function ListView({ list }: { list: List }) {
+  const items = list.items.map((item, i) => (
+    <li key={i} className={item.task === null ? undefined : "md-task"}>
+      {item.task === null ? null : (
+        <input
+          type="checkbox"
+          checked={item.task}
+          disabled
+          aria-label={item.task ? "Done" : "Not done"}
+        />
+      )}
+      <Inline text={item.text} />
+      {item.lists.map((l, j) => (
+        <ListView key={j} list={l} />
+      ))}
+    </li>
+  ));
+  return list.ordered ? (
+    <ol className="think-list" start={list.start === 1 ? undefined : list.start}>
+      {items}
+    </ol>
+  ) : (
+    <ul className="think-list">{items}</ul>
   );
 }
 
@@ -163,13 +338,10 @@ function Prose({ text }: { text: string }) {
         const lines = block.split("\n");
         if (/^\s*>/.test(lines[0] ?? "")) return <Quote key={b} block={block} />;
         const bullets = BULLET.test(lines[0] ?? "");
+        if (RULE.test(block)) return <hr key={b} className="md-rule" />;
         const render = (line: string, i: number) => (
           <span key={i}>
-            {inlineRuns(line).map((r, j) => (
-              <span key={j} className={r.marks.map((m) => `md-${m}`).join(" ") || undefined}>
-                {r.text}
-              </span>
-            ))}
+            <Inline text={line} />
           </span>
         );
         const table = splitTable(lines);
@@ -207,22 +379,15 @@ function Prose({ text }: { text: string }) {
         }
         if (bullets)
           return (
-            <ul key={b} className="think-list">
-              {lines
-                .reduce<string[]>((items, l) => {
-                  // An indented line under an item continues it.
-                  if (BULLET.test(l) || items.length === 0) items.push(l);
-                  else if (l.trim()) items.push(`${items.pop() ?? ""} ${l.trim()}`);
-                  return items;
-                }, [])
-                .map((l, i) => (
-                  <li key={i}>{render(l, i)}</li>
-                ))}
-            </ul>
+            <div key={b} className="md-lists">
+              {listTree(lines).map((l, i) => (
+                <ListView key={i} list={l} />
+              ))}
+            </div>
           );
         if (/^#{1,6}\s/.test(block))
           return (
-            <p key={b} className="think-heading">
+            <p key={b} className={`think-heading h${String(/^#+/.exec(block)?.[0].length ?? 1)}`}>
               {render(block, 0)}
             </p>
           );

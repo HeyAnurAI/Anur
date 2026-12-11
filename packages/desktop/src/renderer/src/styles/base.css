@@ -220,6 +220,11 @@ button {
     display: none !important;
   }
 
+  /* A code block's Copy button is for the screen. */
+  .md-codeblock-head {
+    display: none;
+  }
+
   /* The app's full-window frame would add an empty sheet. */
   html,
   body {
