@@ -472,3 +472,56 @@ describe("a decision kept in a private chat (2026-12-11)", () => {
     expect(existsSync(path.join(dir, ".anur/decisions/sam.jsonl"))).toBe(false);
   });
 });
+
+describe("a person's own, kept from a repo's subfolder (2026-12-11, with 830)", () => {
+  it("lands in personal/ at the repo's root, and the stray file's move carries none of it", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "anur-dec-"));
+    repo(root);
+    // A stray file an earlier version wrote where a terminal session ran, with one old work rule.
+    mkdirSync(path.join(root, "api/.anur/decisions"), { recursive: true });
+    const old = {
+      id: "old-00000001",
+      at: "2026-12-01T10:00:00.000Z",
+      seq: 0,
+      dev: "mac-a",
+      kind: "decision",
+      scope: "repo",
+      ref: "fnd-old",
+      decision: "Tasks stay in Linear",
+      quote: "keep tasks in Linear",
+      instead: null,
+      until: null,
+      who: "Sam",
+      concerns: "work",
+    };
+    writeFileSync(path.join(root, "api/.anur/decisions/sam.jsonl"), `${JSON.stringify(old)}\n`);
+    const sam = new CommittedDecisions(root, "mac-a", () => Promise.resolve("sam"));
+    const rule = { ...decision, decision: "pnpm check before reports", concerns: "work" as const };
+    await sam.keepFor("api", "fnd-w1", rule);
+    await sam.keepFor("api", "fnd-p1", { ...decision, private: true });
+    // Both at the root's personal file, none in the subfolder.
+    const own = read(path.join(root, ".anur/personal/sam.jsonl")).map(
+      (l) => JSON.parse(l) as { ref: string; scope: string },
+    );
+    expect(own.map((l) => [l.ref, l.scope])).toEqual([
+      ["fnd-w1", "folder:api"],
+      ["fnd-p1", "folder:api"],
+    ]);
+    expect(existsSync(path.join(root, "api/.anur/personal"))).toBe(false);
+    // The stray file moved its own line only, rerooted; nothing personal is committed.
+    const team = read(path.join(root, ".anur/decisions/sam.jsonl")).join("\n");
+    expect(team).toContain("old-00000001");
+    expect(team).not.toContain("fnd-w1");
+    expect(team).not.toContain("fnd-p1");
+    commitAll(root);
+    expect(git(root, "ls-files")).not.toContain("personal");
+    // Sam's own, the moved old rule included; a teammate reads none of them.
+    expect((await sam.current(root)).map((e) => e.ref).sort()).toEqual([
+      "fnd-old",
+      "fnd-p1",
+      "fnd-w1",
+    ]);
+    const priya = new CommittedDecisions(root, "mac-b", () => Promise.resolve("priya"));
+    expect(await priya.current(root)).toEqual([]);
+  });
+});
