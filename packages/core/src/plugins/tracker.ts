@@ -64,6 +64,8 @@ export type TrackerPatch = {
 export type TrackerNew = {
   /** Where the box sits, its text and the way back to it (core's `issueDescription`). */
   description?: string;
+  /** The box's status, so a new issue doesn't start in the team's default and pull the box back to it. */
+  status?: TrackerStatus;
 };
 
 /**

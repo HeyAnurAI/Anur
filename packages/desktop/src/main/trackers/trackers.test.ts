@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { FeedPlugin, TaskTracker, TrackerIssue, TrackerStatus } from "@anur/core";
 import { writeIssueMarks } from "../folder/heading-marks.ts";
-import { Trackers, linkedHeadings, type Home } from "./trackers.ts";
+import { Trackers, linkedHeadings, statusAt, type Home } from "./trackers.ts";
 import { readLinked } from "./read-linked.ts";
 
 const url = (id: string) => `https://linear.app/w/issue/${id}/x`;
@@ -572,6 +572,18 @@ describe("tasks under tasks become issues under issues", () => {
     expect(told).toHaveLength(1);
     expect(updates).toEqual([]);
     expect(parents["PIC-5"]).toBe("PIC-9");
+  });
+});
+
+describe("a new issue made from a box", () => {
+  const doc = "# Plan\n\n## Launch 🚧\n\n### Set up cal.com ✅\n\n## Ideas\n";
+  it("starts with the box's status, so the sync doesn't take the team's default back", () => {
+    expect(statusAt(doc, "Plan.md", ["Plan", "Launch"])).toBe("in_progress");
+    expect(statusAt(doc, "Plan.md", ["Plan", "Launch", "Set up cal.com"])).toBe("done");
+  });
+  it("has none to give for a box without a status, or one that isn't there", () => {
+    expect(statusAt(doc, "Plan.md", ["Plan", "Ideas"])).toBeNull();
+    expect(statusAt(doc, "Plan.md", ["Plan", "Gone"])).toBeNull();
   });
 });
 

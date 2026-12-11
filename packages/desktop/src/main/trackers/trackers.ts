@@ -141,8 +141,7 @@ export function linkedHeadings(
     const url = i > 0 ? s.marks?.issue : undefined;
     if (!url) return [];
     const marks = { ...kept?.(i), ...s.marks };
-    const st = marks.status;
-    const status = st === "quarter" || st === "three_quarters" ? "in_progress" : (st ?? null);
+    const status = asTracker(marks.status);
     return [
       {
         url,
@@ -155,6 +154,22 @@ export function linkedHeadings(
       },
     ];
   });
+}
+
+/** A status mark as a tracker knows it: a quarter or three-quarters done is In progress. */
+const asTracker = (st: SectionMarks["status"]): TrackerStatus | null =>
+  st === "quarter" || st === "three_quarters" ? "in_progress" : (st ?? null);
+
+/** The status of the heading at `at` in `text`, for a new issue made from it; null when it has none. */
+export function statusAt(
+  text: string,
+  fileName: string,
+  at: readonly string[],
+): TrackerStatus | null {
+  const s = buildSectionTree(text, { fileName }).sections.find(
+    (s, i) => i > 0 && s.path.length === at.length && s.path.every((p, j) => p === at[j]),
+  );
+  return asTracker(s?.marks?.status);
 }
 
 /**
