@@ -444,3 +444,31 @@ describe("a rule for how the agent works (2026-12-11)", () => {
     expect(await priya.current(dir)).toEqual([]);
   });
 });
+
+describe("a decision kept in a private chat (2026-12-11)", () => {
+  it("goes to the person's own file whatever it's about, and stays there when kept again", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "anur-dec-"));
+    repo(dir);
+    const sam = new CommittedDecisions(dir, "mac-a", () => Promise.resolve("sam"));
+    await sam.keep("notes.md", "Checkout", "fnd-p1", { ...decision, private: true }, "doc");
+    await sam.keep("notes.md", "Checkout", "fnd-p2", {
+      kind: "finding",
+      claim: "Job runs at 2am",
+      source: "cron.ts",
+      private: true,
+    });
+    const own = path.join(dir, ".anur/personal/sam.jsonl");
+    expect(read(own)).toHaveLength(2);
+    expect(read(own).join("\n")).not.toContain('"private"');
+    expect(existsSync(path.join(dir, ".anur/decisions/sam.jsonl"))).toBe(false);
+    commitAll(dir);
+    expect(git(dir, "ls-files", ".anur")).not.toContain("personal");
+    const priya = new CommittedDecisions(dir, "mac-b", () => Promise.resolve("priya"));
+    expect(await priya.current(dir)).toEqual([]);
+    // Kept again with no end date: where it was, never moved into the team's file.
+    const [kept] = (await sam.current(dir)).filter((e) => e.ref === "fnd-p1");
+    await sam.revise("", kept?.id ?? "", { until: null });
+    expect(read(own)).toHaveLength(2);
+    expect(existsSync(path.join(dir, ".anur/decisions/sam.jsonl"))).toBe(false);
+  });
+});

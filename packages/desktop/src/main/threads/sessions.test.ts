@@ -55,7 +55,8 @@ async function make(
   open = new Threads({
     folder,
     device,
-    appSupport: path.join(folder, "..", `${path.basename(folder)}-support`),
+    // Each Mac has its own app data, where private chats live.
+    appSupport: path.join(folder, "..", `${path.basename(folder)}-${device}-support`),
     hub,
     hookScript: "/x/hook.js",
     node: "/x/node",
@@ -156,6 +157,64 @@ describe("a rule for how the agent works (2026-12-11)", () => {
     expect(theirText).not.toContain("## How you work here");
     const listed = await priya.t.listFindings("plan.md", DOC, budget.index, budget.path);
     expect(listed.map((f) => f.claim)).not.toContain(rule);
+  });
+});
+
+describe("a decision kept in a private chat (2026-12-11)", () => {
+  it("is never committed, whatever it's about: it reaches its person's chats, never a teammate's", async () => {
+    const quote = "No, the price is ₹749 a month, not ₹999.";
+    const price = "Price is ₹749 a month.";
+    const sam = await make(true, "sam");
+    const a = await sam.t.start(
+      "plan.md",
+      DOC,
+      risks,
+      quote,
+      undefined,
+      [],
+      undefined,
+      undefined,
+      [],
+      undefined,
+      false,
+      false,
+      [],
+      false,
+      true,
+    );
+    if (a.kind !== "started") throw new Error(a.reason);
+    const tool = (
+      sam.t as unknown as {
+        tool: (th: string, n: string, args: unknown) => Promise<{ text?: string }>;
+      }
+    ).tool.bind(sam.t);
+    const noted = await tool(a.thread.id, "anur_note_decision", {
+      quote,
+      decision: price,
+      instead: "₹999 a month",
+      confidence: 0.95,
+    });
+    expect(noted.text).toMatch(/Recorded/);
+    // A decision about the product, not the agent: still the person's own, as its chat is.
+    const anur = path.join(sam.folder, ".anur");
+    expect(await readFile(path.join(anur, "personal/sam.jsonl"), "utf8")).toContain(price);
+    expect(await readFile(path.join(anur, "personal/sam.jsonl"), "utf8")).not.toContain(
+      '"private"',
+    );
+    expect(await readFile(path.join(anur, "decisions/sam.jsonl"), "utf8").catch(() => "")).toBe("");
+    // Sam's next chat, a public one, follows it.
+    const b = await sam.t.start("plan.md", DOC, budget, "What's our price?");
+    if (b.kind !== "started") throw new Error(b.reason);
+    const own = sam.sent.filter((m) => m.type === "prompt").at(-1);
+    expect(own?.type === "prompt" ? own.text : "").toContain(price);
+    await sam.t.close();
+    open = null;
+    // Priya, in the same folder, never gets it.
+    const priya = await make(true, "priya", { folder: sam.folder, device: "dev2" });
+    const c = await priya.t.start("plan.md", DOC, budget, "What's our price?");
+    if (c.kind !== "started") throw new Error(c.reason);
+    const theirs = priya.sent.filter((m) => m.type === "prompt").at(-1);
+    expect(theirs?.type === "prompt" ? theirs.text : "").not.toContain(price);
   });
 });
 

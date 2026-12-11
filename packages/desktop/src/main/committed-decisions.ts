@@ -41,8 +41,9 @@ const run = promisify(execFile);
  * An Undo before the line is committed takes it out instead, so a commit
  * never carries a decision and its own Undo.
  *
- * A rule for how the agent works (`concerns: "work"`) is the person's own,
- * not the team's (2026-12-11): kept in `.anur/personal/<person>.jsonl`, which
+ * A rule for how the agent works (`concerns: "work"`), and anything kept in a
+ * private chat, is the person's own, not the team's (2026-12-11): kept in
+ * `.anur/personal/<person>.jsonl`, which
  * git never takes, read only for that person, and listed in their own
  * git-ignored `CLAUDE.local.md`, never the team's `CLAUDE.md`.
  */
@@ -61,8 +62,21 @@ export type KeptEntry =
       concerns?: "work" | "subject";
       /** The decision it goes against (18.4), by ID. */
       against?: string | null;
+      /** Kept in a private chat: the person's own, never committed. Not written to the line. */
+      private?: boolean;
     }
-  | { kind: "finding"; claim: string; source: string | null };
+  | { kind: "finding"; claim: string; source: string | null; private?: boolean };
+
+/**
+ * Kept for the person alone, on this Mac: a rule for how the agent works, or
+ * anything kept in a private chat (Harshit, 2026-12-11: "in a private
+ * thread, decisions are private"). Decided when kept; it stays where it was
+ * kept if the chat is later made public or private.
+ */
+const keptOwn = (entry: KeptEntry) => isWorkRule(entry) || entry.private === true;
+
+/** What goes into the line: everything but how it was kept. */
+const lineOf = ({ private: _p, ...rest }: KeptEntry) => rest;
 
 async function git(dir: string, ...args: string[]): Promise<string | null> {
   try {
@@ -282,7 +296,7 @@ export class CommittedDecisions {
       await this.drop(rel, ref);
     if (scope === "everywhere") {
       await mkdir(path.dirname(target.file), { recursive: true });
-      const id = await this.append(target.file, { ...entry, scope: as, ref });
+      const id = await this.append(target.file, { ...lineOf(entry), scope: as, ref });
       this.refreshEverywhere();
       return id;
     }
@@ -338,15 +352,15 @@ export class CommittedDecisions {
     entry: KeptEntry,
     extra: { on: string; within: string | null } | null = null,
   ): Promise<string | null> {
-    // How the agent works is the person's own: on this Mac, never committed.
-    const own = isWorkRule(entry);
+    // How the agent works, or what a private chat kept, is the person's own: on this Mac, never committed.
+    const own = keptOwn(entry);
     if (own) await this.openPersonal(at.home, at.person);
     else await this.openDecisions(at.home);
     // Kept again after an Undo: one line, not two.
     const already = (await this.current(at.home)).find((e) => e.ref === ref);
     if (already) return already.id;
     const file = own ? this.personalFile(at.home, at.person) : at.file;
-    const id = await this.append(file, { ...entry, scope, ref, ...extra });
+    const id = await this.append(file, { ...lineOf(entry), scope, ref, ...extra });
     if (!own)
       try {
         this.hookFor(at.home);
@@ -362,7 +376,10 @@ export class CommittedDecisions {
   private async refreshLocal(home: string) {
     try {
       this.localFor(home);
-      this.personalFor(home, (await this.current(home)).filter(isWorkRule));
+      this.personalFor(
+        home,
+        (await this.current(home)).filter((e) => e.local === true || isWorkRule(e)),
+      );
     } catch {
       // The decision stands; the local file catches up on the next change.
     }
@@ -488,8 +505,9 @@ export class CommittedDecisions {
     await this.dropEntry(at, e);
     if (change !== "drop") {
       const { id: _id, at: _at, seq: _seq, dev: _dev, person: _p, local: _l, ...body } = e;
-      // A work rule kept again goes to the person's own file, one committed before 2026-12-11 too.
-      const own = home !== "~" && isWorkRule(body);
+      // Kept again where it was: one's own file stays one's own. A work rule committed before
+      // 2026-12-11 moves there too.
+      const own = home !== "~" && (e.local === true || isWorkRule(body));
       if (own) await this.openPersonal(dir, person);
       else await this.openDecisions(dir);
       await this.append(own ? this.personalFile(dir, person) : at.file, {

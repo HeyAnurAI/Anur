@@ -220,7 +220,7 @@ describe("a rule for how the agent works (2026-12-11)", () => {
     const own = renderBlock([rule], "personal") ?? "";
     expect(own.startsWith(PERSONAL_BEGIN)).toBe(true);
     expect(own.endsWith(PERSONAL_END)).toBe(true);
-    expect(own).toContain("## How you work here");
+    expect(own).toContain("## Kept on this Mac");
     expect(own).toContain("- pnpm check runs before every report. (Sam)");
     expect(renderBlock([rule], "everywhere")).toContain("pnpm check");
     // Beside the not-yet-merged block in CLAUDE.local.md, each replaced without the other.

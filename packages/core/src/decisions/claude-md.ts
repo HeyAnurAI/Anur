@@ -69,9 +69,9 @@ const HEADINGS: Record<BlockKind, { title: string; intro: string; facts?: string
       "Decided in Anur for every project, not one repo. Follow them in any work: when your work relies on one, say so in one line; if a task can't be done without going against one, don't: say which, and ask. A person changes these in Anur.",
   },
   personal: {
-    title: "## How you work here",
+    title: "## Kept on this Mac",
     intro:
-      "Rules the person on this Mac gave for how you work in this repo: kept on this Mac, never committed. Follow them in every task here. A person changes these in Anur.",
+      "The person on this Mac kept these for this repo: their rules for how you work, and decisions from their private chats. Never committed, never the team's. Follow them in every task here: when your work relies on one, say so in one line; if a task can't be done without going against one, don't: say which, and ask. A person changes these in Anur.",
   },
   local: {
     title: "## Decisions not yet merged",

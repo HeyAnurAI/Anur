@@ -65,8 +65,9 @@ export const anurPaths = {
   /** A person's committed decisions and kept findings (23.2). */
   decisions: (person: string) => `decisions/${seg("person", person)}.jsonl`,
   /**
-   * A person's own rules for how their agent works here (`concerns: "work"`):
-   * kept on this Mac, never committed, never a teammate's (Harshit, 2026-12-11).
+   * What a person keeps for themselves here: their rules for how their agent
+   * works (`concerns: "work"`) and what their private chats kept. On this Mac,
+   * never committed, never a teammate's (Harshit, 2026-12-11).
    */
   personal: (person: string) => `${PERSONAL_DIR}/${seg("person", person)}.jsonl`,
   ignore: () => ".ignore",

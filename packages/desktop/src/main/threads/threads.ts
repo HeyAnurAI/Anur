@@ -2770,8 +2770,14 @@ export class Threads {
               who: await this.nameOf(from?.dev ?? f.dev),
               ...(f.concerns ? { concerns: f.concerns } : {}),
               ...(f.against ? { against: f.against } : {}),
+              ...(this.isPrivate(doc, thread) ? { private: true } : {}),
             }
-          : ({ kind: "finding", claim, source: f.source } as const);
+          : ({
+              kind: "finding",
+              claim,
+              source: f.source,
+              ...(this.isPrivate(doc, thread) ? { private: true } : {}),
+            } as const);
       // A thread on the whole folder keeps it for the whole folder.
       if (rel === FOLDER_DOC && scope !== "everywhere" && c.keepFor)
         await c.keepFor("", finding, entry);
@@ -2833,8 +2839,14 @@ export class Threads {
             who: await this.nameOf(from?.dev ?? f.dev),
             ...(f.concerns ? { concerns: f.concerns } : {}),
             ...(f.against ? { against: f.against } : {}),
+            ...(this.isPrivate(doc, thread) ? { private: true } : {}),
           }
-        : { kind: "finding", claim, source: f.source };
+        : {
+            kind: "finding",
+            claim,
+            source: f.source,
+            ...(this.isPrivate(doc, thread) ? { private: true } : {}),
+          };
     if (scope === "everywhere") {
       await c.keep(here, "", finding, entry, "everywhere");
       return;

@@ -92,6 +92,13 @@ the agent records a decision ─┬─ concerns "subject" ─▶ .anur/decisions
 - **Already committed:** a work rule committed before this stays in its file; nobody's file is rewritten and nobody runs anything. It's read as its person's own (`ownRules`): it reaches their chats and their `CLAUDE.local.md`, and leaves teammates' chats, lists and the team's `CLAUDE.md` block when that is next rebuilt. Kept again (Keep, for the doc), it moves to the person's own file and the committed line gets a "dropped" line.
 - **Changing or dropping one:** as a decision: Undo on its chat card, a new decision `against` it in a chat (one's own replaces), `anur_drop_decision` from a terminal. Not listed in Context and history yet.
 
+## A private chat's decisions are private (2026-12-11)
+
+- **Rule:** whatever a private chat keeps, a decision about anything or a finding, goes to the same place as a rule for the agent: `.anur/personal/<person>.jsonl`, on this Mac, never committed. It reaches that person's chats and their `CLAUDE.local.md`, never a teammate's chats, the team's `CLAUDE.md` or git. Harshit: "in a private thread, decisions are private. That's it."
+- **Why:** a private chat already lives in this Mac's app data, but its decisions went to the shared `.anur/decisions/` and the team's block, so what was said in private reached the team.
+- **Decided when kept, never moved.** A decision stays where it was kept: making the chat public later doesn't commit its decisions, and making a chat private doesn't take back what it already committed. Kept again (Keep, for the doc), a decision in the person's own file stays there.
+- Unlike a work rule, one from a private chat is the doc's decision for that person: it shows in their own Context and history and counts.
+
 ## Decisions from Claude Code, outside Anur's window (2026-11-19)
 
 Decisions don't need Anur's window: any Claude Code session on the person's Mac records them.
