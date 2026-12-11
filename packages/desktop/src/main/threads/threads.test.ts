@@ -2970,6 +2970,25 @@ describe("a thread on the whole folder, and every thread newest first", () => {
       title: "Risky?",
       where: { kind: "section", path: ["Plan", "Risks"] },
     });
+    // One's own chats: no owner named, so their menu has Rename and Delete.
+    expect(recent.map((x) => x.owner)).toEqual([null, null]);
+  });
+
+  it("renames, makes private and deletes a chat from Recent, without its page's text", async () => {
+    const { t, reply } = await folderSetup();
+    const a = await t.start("plan.md", DOC, { index: 1, path: ["Plan", "Risks"] }, "Risky?");
+    if (a.kind !== "started") throw new Error(a.reason);
+    await reply(a.thread.id, "Somewhat.");
+    const id = a.thread.id;
+    expect(await t.rename("plan.md", undefined, id, "Risks, again")).toBe(true);
+    expect((await t.recent())[0]?.title).toBe("Risks, again");
+    // Its own box, opened later, says the same.
+    expect((await t.list("plan.md", DOC)).find((v) => v.id === id)?.title).toBe("Risks, again");
+    expect((await t.setPrivate("plan.md", undefined, id, true)).kind).toBe("ok");
+    expect((await t.recent())[0]?.private).toBe(true);
+    expect(await t.deleteThread(id)).toEqual({ kind: "ok" });
+    expect(await t.recent()).toEqual([]);
+    expect(await t.list("plan.md", DOC)).toEqual([]);
   });
 
   it("records the file with no map a folder chat was started about, for its list and Recent", async () => {
@@ -3186,6 +3205,8 @@ describe("Owned and private chats", () => {
       hookScript: "/x/hook.js",
       node: "/x/node",
       locate: (rel, text) => versions.locate(rel, text),
+      // The folder's one doc, for Recent.
+      relOf: () => Promise.resolve("plan.md"),
       emit: () => undefined,
       previewsChanged: () => undefined,
       defaultAgent: () => "claude-code",
@@ -3199,5 +3220,9 @@ describe("Owned and private chats", () => {
     expect(await threads.rename("plan.md", DOC, id, "Mine now")).toBe(false);
     expect((await threads.setPrivate("plan.md", DOC, id, true)).kind).toBe("refused");
     expect((await threads.list("plan.md", DOC)).map((v) => v.id)).toEqual([id]);
+    // Recent's menu says the same: the owner by name, so Rename goes and Delete is greyed.
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const [row] = await threads.recent();
+    expect(row).toMatchObject({ id, owner: "Harshit", by: "Harshit" });
   });
 });

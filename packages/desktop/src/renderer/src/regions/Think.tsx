@@ -2954,6 +2954,7 @@ export function Think({
             hide={new Set([...here, ...closedHere].map((t) => t.id))}
             docPath={docPath}
             about={about}
+            menuOf={{ writable, shared, docText }}
           />
         ) : null}
       </PanelView>

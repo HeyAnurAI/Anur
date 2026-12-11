@@ -872,7 +872,8 @@ export const ipcContract = {
       .object({
         thread: z.string().max(200),
         path: z.string().max(4096),
-        text: z.string(),
+        /** The page's text; left out from Recent, for a chat whose doc isn't open. */
+        text: z.string().optional(),
         title: z.string().max(400),
       })
       .strict(),
@@ -1036,7 +1037,8 @@ export const ipcContract = {
       .object({
         thread: z.string().max(200),
         path: z.string().max(4096),
-        text: z.string(),
+        /** The page's text; left out from Recent, for a chat whose doc isn't open. */
+        text: z.string().optional(),
         closed: z.boolean(),
       })
       .strict(),
@@ -1049,7 +1051,8 @@ export const ipcContract = {
       .object({
         thread: z.string().max(200),
         path: z.string().max(4096),
-        text: z.string(),
+        /** The page's text; left out from Recent, for a chat whose doc isn't open. */
+        text: z.string().optional(),
         private: z.boolean(),
       })
       .strict(),
@@ -1969,8 +1972,14 @@ export const ipcContract = {
           last: z.string().nullable(),
           agent: AgentIdSchema,
           by: z.string().nullable(),
+          /** Someone else's, by name: only they rename, delete or hide it. */
+          owner: z.string().nullable(),
+          /** A turn is running in it. */
+          busy: z.boolean().optional(),
           /** Kept on this Mac only: no one else sees it. */
           private: z.boolean().optional(),
+          /** It must stay private. */
+          privateLocked: z.boolean().optional(),
           /** A whole-folder chat started about one file with no map: where it lives is that file. */
           about: z.string().optional(),
           messages: z.number(),
