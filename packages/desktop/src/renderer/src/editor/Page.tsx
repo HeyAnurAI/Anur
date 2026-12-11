@@ -55,6 +55,9 @@ import {
 import { markPicked, type Marks, ownerMenu, PRIORITIES, statusMenu } from "../layout/marks.tsx";
 import { knownPeople } from "../layout/people.ts";
 import { fixHunks, withFixes } from "../layout/check-fixes.ts";
+import { cameraPlace, provideCamera } from "../layout/map-camera.ts";
+import { headingInSight, sectionAtPath } from "../layout/page-camera.ts";
+import { voiceChat } from "../layout/voice-chat.ts";
 import { marksEdit, type MarksPatch } from "@anur/core";
 import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { editorFilter } from "./editor-filter.ts";
@@ -240,8 +243,45 @@ export function Page({
         .then(({ previews }) => {
           if (closed) return;
           editor.dispatch({ effects: setPreviews.of(previews) });
+          followVoice(previews);
           void useAsTheyLand(previews);
         });
+    };
+    /** The person scrolled by hand: the camera follows nothing here until something new is asked. */
+    let followOff = false;
+    /**
+     * The camera on the page (layout/map-camera.ts): the section at `from` scrolled to, its
+     * heading near the top. Left where it is when the heading is already in sight, unless `go`.
+     * The cursor stays where the person left it.
+     */
+    const showSection = (from: number, go = false) => {
+      if (followOff && !go) return;
+      const line = editor.lineBlockAt(Math.min(from, editor.state.doc.length));
+      const top = line.top + editor.documentTop - editor.scrollDOM.getBoundingClientRect().top;
+      if (!go && headingInSight(top, line.height, editor.scrollDOM.clientHeight)) return;
+      editor.dispatch({
+        effects: EditorView.scrollIntoView(line.from, { y: "start", yMargin: 40 }),
+      });
+    };
+    /** The edit of voice mode's chat last gone to, so the page doesn't go back to it again. */
+    let followed = "";
+    /**
+     * Voice mode on the page: the page goes to the section its chat's agent is changing, as
+     * the map goes to the box a turn acts on. Only that chat's edits, and only while the page
+     * is what shows.
+     */
+    const followVoice = (
+      previews: readonly { thread: string; at?: string | undefined; parts: PreviewPart[] }[],
+    ) => {
+      const chat = voiceChat();
+      const mine = chat ? previews.find((p) => p.thread === chat) : undefined;
+      const first = mine?.parts[0];
+      if (!mine || !first || cameraPlace() !== "page") return;
+      const key = `${mine.thread}\u0000${mine.at ?? ""}\u0000${first.path.join("\u0000")}`;
+      if (key === followed) return;
+      followed = key;
+      const s = sectionAtPath(sectionsOf(editor.state, fileName).sections, first.path);
+      if (s) showSection(s.headingRange?.from ?? s.ownRange.from);
     };
     /** Each edit the setting has already tried, so a clash isn't tried again and again. */
     const autoTried = new Set<string>();
@@ -1001,7 +1041,44 @@ export function Page({
     onSections(markdownDoc ? sectionsOf(editor.state, fileName) : null);
     loadMarks();
 
+    // The page's side of the camera: a box asked for is its section, by the ID the map keeps for
+    // it. The map's own camera answers while the map is up (layout/map-camera.ts).
+    const scrolledByHand = (e: Event) => {
+      if (e instanceof KeyboardEvent && !/^(Page(Up|Down)|Home|End)$/.test(e.key)) return;
+      followOff = true;
+    };
+    if (markdownDoc) {
+      for (const kind of ["wheel", "touchmove", "keydown"] as const)
+        editor.scrollDOM.addEventListener(kind, scrolledByHand, { passive: true });
+      provideCamera(
+        {
+          focus: (boxes, go) => {
+            void anur
+              .call("map:read", { path: doc.path, text: editor.state.doc.toString() })
+              .then(({ ids }) => {
+                if (closed) return;
+                // The first of them down the page: the rest are near it or below.
+                const first = sectionsOf(editor.state, fileName).sections.find((x) =>
+                  boxes.includes(ids[x.index] ?? ""),
+                );
+                if (first) showSection(first.headingRange?.from ?? first.ownRange.from, go);
+              })
+              .catch(() => undefined);
+          },
+          resume: () => {
+            followOff = false;
+          },
+        },
+        "page",
+      );
+    }
+
     return () => {
+      if (markdownDoc) {
+        provideCamera(null, "page");
+        for (const kind of ["wheel", "touchmove", "keydown"] as const)
+          editor.scrollDOM.removeEventListener(kind, scrolledByHand);
+      }
       markClickNow.current = () => undefined;
       loadMarksNow.current = () => undefined;
       window.removeEventListener("beforeunload", beforeUnload);
