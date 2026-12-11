@@ -328,3 +328,21 @@ describe("the team's block in CLAUDE.md and AGENTS.md, so every agent reads it o
     }
   });
 });
+
+describe("a rule for how the agent works never reaches AGENTS.md either (2026-12-11)", () => {
+  it("is in neither file, whichever holds the team's block", () => {
+    const rule = decision("w-1", "pnpm check runs before every report.", { concerns: "work" });
+    const price = decision("s-1", "Price is ₹749 a month.");
+    const block = renderBlock([rule, price], "team");
+    for (const [claude, agents] of [
+      ["# Api\n", null],
+      [null, "# Agents\n"],
+      ["# Api\n", "# Agents\n"],
+      [null, null],
+    ] as const) {
+      const out = teamFiles({ claude, agents }, block);
+      expect(`${out.claude ?? ""}${out.agents ?? ""}`).toContain("Price is ₹749");
+      expect(`${out.claude ?? ""}${out.agents ?? ""}`).not.toContain("pnpm check");
+    }
+  });
+});

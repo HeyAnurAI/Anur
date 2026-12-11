@@ -152,4 +152,24 @@ describe("the CLAUDE.md block from a repo's decisions (23.5)", () => {
     expect(writeClaudeMd(dir)).toBe(true);
     expect(readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toBe("# Agents\n\nUse pnpm.\n");
   });
+
+  it("never lists the person's own kept-on-this-Mac lines in AGENTS.md or CLAUDE.md", () => {
+    const dir = repo();
+    writeFileSync(path.join(dir, "AGENTS.md"), "# Agents\n");
+    writeFileSync(
+      path.join(dir, ".anur/decisions/sam.jsonl"),
+      decision("d-0000001", "01", "mac-a", "Three retries.", "Sam"),
+    );
+    mkdirSync(path.join(dir, ".anur", "personal"), { recursive: true });
+    writeFileSync(
+      path.join(dir, ".anur/personal/sam.jsonl"),
+      decision("p-0000001", "02", "mac-a", "Answer tersely to Sam.", "Sam"),
+    );
+    writeClaudeMd(dir);
+    const both = ["AGENTS.md", "CLAUDE.md"]
+      .map((f) => readFileSync(path.join(dir, f), "utf8"))
+      .join("");
+    expect(both).toContain("Three retries.");
+    expect(both).not.toContain("Answer tersely");
+  });
 });
