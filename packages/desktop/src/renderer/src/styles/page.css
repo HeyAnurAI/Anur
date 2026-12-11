@@ -172,6 +172,26 @@
   color: var(--pencil);
 }
 
+/* The map's focused branch, after the doc (MapView's BranchCrumbs): its parts sit in the row. */
+.crumbs-branch {
+  display: contents;
+}
+
+/* With no branch focused, the doc is still the last part. */
+.crumb:has(+ .crumbs-branch:empty) {
+  color: var(--ink2);
+}
+
+/* Where the map is now: not a link. */
+.crumb.here {
+  color: var(--ink);
+  cursor: default;
+}
+
+.crumb.here:hover {
+  background: none;
+}
+
 .copied {
   position: absolute;
   top: calc(100% + 6px);

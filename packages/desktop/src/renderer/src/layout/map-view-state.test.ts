@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  focusIndex,
+  keepFocus,
+  keptFocus,
   followBoxes,
   keepPlaces,
   keepSet,
@@ -121,5 +124,37 @@ describe("the section chosen", () => {
     expect(sameChoice({ id: "a", key: "k" }, { id: "a", key: "k2" })).toBe(true);
     expect(sameChoice({ id: "new:k", key: "k" }, { id: "a", key: "k" })).toBe(true);
     expect(sameChoice({ id: "a", key: "k" }, { id: "b", key: "k2" })).toBe(false);
+  });
+});
+
+describe("the branch a map is focused on", () => {
+  const key = (...path: string[]) => `${path.join("\u0000")}\u00010`;
+  const keys = [key("Plan"), key("Plan", "Product"), key("Plan", "Product", "Onboarding")];
+  const ids = ["t", "p", "o"];
+
+  it("is kept per doc, and nothing kept is the whole map", () => {
+    const store = memory();
+    keepFocus("a.md", { id: "o", place: keys[2] ?? "" }, store);
+    expect(keptFocus("a.md", store)).toEqual({ id: "o", place: keys[2] });
+    expect(keptFocus("b.md", store)).toBeNull();
+    keepFocus("a.md", null, store);
+    expect(keptFocus("a.md", store)).toBeNull();
+  });
+
+  it("follows its section by ID through a rename, and by place before IDs are read", () => {
+    expect(focusIndex(keys, ids, { id: "o", place: key("Plan", "Product", "Old name") })).toBe(2);
+    expect(focusIndex(keys, ["new:a", "new:b", "new:c"], { id: "o", place: keys[2] ?? "" })).toBe(
+      2,
+    );
+  });
+
+  it("goes up to the nearest heading left when its branch is deleted", () => {
+    const gone = { id: "x", place: key("Plan", "Product", "Pricing") };
+    expect(focusIndex(keys, ids, gone)).toBe(1);
+    expect(focusIndex(keys, ids, { id: "y", place: key("Plan", "Sales", "Leads") })).toBeNull();
+  });
+
+  it("is the whole map when focused on the title", () => {
+    expect(focusIndex(keys, ids, { id: "t", place: keys[0] ?? "" })).toBeNull();
   });
 });

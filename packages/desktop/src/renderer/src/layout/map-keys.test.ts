@@ -17,3 +17,14 @@ describe("the strip of keys on a map", () => {
     expect(MARK_KEYS).toEqual({ owner: "⌘A", status: "⌘S", priority: "⌘⇧P", due: "⌘⇧D" });
   });
 });
+
+describe("the strip while the map shows one branch", () => {
+  it("adds Escape, which goes up one level, right after the actions", () => {
+    expect(mapKeys({ chats: false, focused: true }).map(([k]) => k)).toEqual([
+      "Tab",
+      "Enter",
+      "/",
+      "Esc",
+    ]);
+  });
+});

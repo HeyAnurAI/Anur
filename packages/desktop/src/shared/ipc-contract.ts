@@ -1346,7 +1346,8 @@ export const ipcContract = {
    */
   "doc:create": {
     request: z
-      .object({ path: z.string().max(1024), body: z.string().max(20_000).optional() })
+      // A branch moved to its own page brings its whole text.
+      .object({ path: z.string().max(1024), body: z.string().max(5_000_000).optional() })
       .strict(),
     response: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("created"), path: z.string(), folder: FolderState }),
@@ -2756,6 +2757,8 @@ export const ipcEvents = {
       "map-add-below",
       "map-rename",
       "map-delete",
+      "map-focus",
+      "map-focus-up",
     ]),
   }),
   /** Insert in the menu bar: put this block where the page's cursor is. */

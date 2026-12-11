@@ -7,11 +7,12 @@ import { loadVoiceStyle } from "./voice-pref.ts";
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
 import { ServiceIcon, serviceByKey, servicesUsed, taskService } from "../icons/services/index.tsx";
 import { docHtml, docTitle, mapPicture, printable, shareableMarkdown } from "./map-share.ts";
-import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
+import { ChevronDownIcon, DocIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
 import { DuePicker } from "./DuePicker.tsx";
 import { workingOnMap } from "../layout/working.ts";
 import {
   type CSSProperties,
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -97,10 +98,14 @@ import { CORNER, MapCard } from "./MapCard.tsx";
 import { KINDS, kindOf } from "../layout/map-kinds.ts";
 import { deletable, deleteAct, nextSuggestion } from "../layout/map-delete.ts";
 import {
+  focusIndex,
+  keepFocus,
+  keptFocus,
   sameChoice,
   useMapClosedHidden,
   useMapFilter,
   useMapViewSet,
+  type Focus,
 } from "../layout/map-view-state.ts";
 import { FOLD_AT, lineY, sideways, type Shape } from "../layout/map-lines.ts";
 import { noteAction, recordLayout } from "../layout/map-steps.ts";
@@ -130,6 +135,7 @@ import {
   type ActionResult,
 } from "../layout/actions.ts";
 import {
+  branchOf,
   HAND_FONT,
   closedChip,
   isClosed,
@@ -272,6 +278,7 @@ export function MapView({
   onMoveUnder: moveUnder,
   onCopyBranch: copyBranch,
   onPasteBranch: pasteBranch,
+  onOwnPage,
   page,
   onOpenLink,
   notify,
@@ -321,6 +328,8 @@ export function MapView({
   onCopyBranch: (index: number) => string;
   /** Paste Markdown or text under the section at `parent`; why not, if refused. */
   onPasteBranch: (parent: number, md: string) => string | null;
+  /** Move the section at `index` with everything under it to a new doc of its own; why not, if refused. */
+  onOwnPage?: (index: number) => Promise<{ moved: string; undo: () => void } | { refused: string }>;
   /** The page's editor: a section's text typed in its hover card is typed there. */
   page: () => EditorView | null;
   /** Opens a link clicked in a hover card's text; ⌘-click opens it in a new tab. */
@@ -1245,6 +1254,17 @@ export function MapView({
   const cancelRename = useRef(false);
   /** A short note on the map: what a key just did to the doc, or why it didn't. */
   const [note, setNote] = useState<string | null>(null);
+  /** A branch just moved to its own page: the note says where, with Undo. */
+  const [movedOut, setMovedOut] = useState<{ says: string; undo: () => void } | null>(null);
+  useEffect(() => {
+    if (!movedOut) return;
+    const t = window.setTimeout(() => {
+      setMovedOut(null);
+    }, 8000);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [movedOut]);
   useEffect(() => {
     if (!note) return;
     const t = window.setTimeout(() => {
@@ -1379,6 +1399,64 @@ export function MapView({
     return out;
   }, [tree, marks, idOf]);
 
+  // Focus (2026-12-11): the map shows one branch, its top as the centre, and the
+  // path row leads back. Kept per doc on this Mac, as folds are.
+  const [focusKept, setFocusKept] = useState<Focus | null>(() => keptFocus(docPath));
+  const focus = useMemo(
+    () =>
+      focusIndex(
+        keys,
+        keys.map((_, i) => idOf(i)),
+        focusKept,
+      ),
+    [keys, idOf, focusKept],
+  );
+  /** Focus on a section's branch, or on null for the whole map; framed afresh either way. */
+  const focusBranch = (index: number | null) => {
+    const place = index === null ? undefined : keys[index];
+    const next =
+      index === null || index === 0 || place === undefined ? null : { id: idOf(index), place };
+    setFocusKept(next);
+    keepFocus(docPath, next);
+    userMoved.current = false;
+    fitAll.current = true;
+    setView(null);
+    if (index !== null) onSelect(index);
+    track("map.tool_used", { tool: next ? "focus" : "whole_map" });
+  };
+  /** Up one level: the focused branch's parent, or the whole map. */
+  const focusUp = () => {
+    const up = focus === null ? null : (tree.sections[focus]?.parent ?? null);
+    const was = focus;
+    focusBranch(up === null || up === 0 ? null : up);
+    if (was !== null) onSelect(was);
+  };
+  // The focused section renamed or its ID read: followed quietly. Deleted: the map
+  // goes up to the nearest heading left, and says so once.
+  useEffect(() => {
+    if (!focusKept) return;
+    const now = focus === null ? null : { id: idOf(focus), place: keys[focus] ?? "" };
+    if (now && now.id === focusKept.id && now.place === focusKept.place) return;
+    setFocusKept(now);
+    keepFocus(docPath, now);
+    if (now && (now.id === focusKept.id || now.place === focusKept.place)) return;
+    const gone = focusKept.place.split("\u0001")[0]?.split("\u0000").at(-1) ?? "That branch";
+    const shown = now ? (tree.sections[focus ?? 0]?.path.at(-1) ?? "") : "the whole map";
+    notify(`${gone} isn't in the doc any more. Showing ${shown}.`);
+  }, [focus, keys, idOf]);
+  /** Where the path row keeps the focused branch's names: Regions draws it, the map fills it. */
+  const [crumbSlot, setCrumbSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setCrumbSlot(document.getElementById("map-branch-crumbs"));
+    const whole = () => {
+      focusBranch(null);
+    };
+    window.addEventListener("anur:map-whole", whole);
+    return () => {
+      window.removeEventListener("anur:map-whole", whole);
+    };
+  });
+
   // The layout: sections, with each section's threads as its nearest children.
   // Labels are measured in the page's font: once it has loaded, the map lays out again.
   const [fontsIn, setFontsIn] = useState(0);
@@ -1420,6 +1498,7 @@ export function MapView({
         hand,
         hideClosed: closedHidden,
         closedKept,
+        focus,
       }),
     // docText and writable are read as they are when something else changes, as before.
     [
@@ -1442,6 +1521,7 @@ export function MapView({
       handFont,
       closedHidden,
       closedKept,
+      focus,
     ],
   );
 
@@ -2328,11 +2408,13 @@ export function MapView({
 
   // Help > Map Shortcuts: a click does what its key does on the map.
   useEffect(() => {
-    const keys: Record<string, { key: string; mod?: boolean }> = {
+    const keys: Record<string, { key: string; mod?: boolean; alt?: boolean }> = {
       "map-add-under": { key: "Tab" },
       "map-add-below": { key: "Enter" },
       "map-rename": { key: "Enter", mod: true },
       "map-delete": { key: "Backspace" },
+      "map-focus": { key: "ArrowDown", mod: true, alt: true },
+      "map-focus-up": { key: "ArrowUp", mod: true, alt: true },
     };
     const on = (e: Event) => {
       const k = keys[(e as CustomEvent<string>).detail];
@@ -2340,7 +2422,12 @@ export function MapView({
       if (!k || !el) return;
       el.focus();
       el.dispatchEvent(
-        new KeyboardEvent("keydown", { key: k.key, metaKey: Boolean(k.mod), bubbles: true }),
+        new KeyboardEvent("keydown", {
+          key: k.key,
+          metaKey: Boolean(k.mod),
+          altKey: Boolean(k.alt),
+          bubbles: true,
+        }),
       );
     };
     window.addEventListener("anur:map-key", on);
@@ -3087,6 +3174,10 @@ export function MapView({
     onSelect(b.index);
     const id = b.id.startsWith("new:") ? null : b.id;
     const title = b.index === 0;
+    const sec = tree.sections[b.index];
+    // A chat working in the branch keeps it here: its working copy is of this doc.
+    const inBranch = new Set([...branchOf(tree, b.index)].map(idOf));
+    const busyIn = threads.some((t) => workingOnMap(t) && inBranch.has(t.section));
     const now = id && marks !== null && writable && !title ? (marks[id] ?? {}) : null;
     const extras = boxMenuExtras?.(b.index, id) ?? null;
     const items: MenuEntry[] = [
@@ -3133,6 +3224,21 @@ export function MapView({
             ...issueItems(now.issue, !!now.status),
           ]
         : []),
+      ...(title || b.index === focus
+        ? []
+        : [{ id: "focus", label: "Focus on This Branch", key: "Alt+CmdOrCtrl+Down" }]),
+      ...(onOwnPage && writable && !title && sec?.headingRange && sec.children.length
+        ? [
+            {
+              id: "own-page",
+              label: busyIn ? "Move to Its Own Page (a chat is working)" : "Move to Its Own Page",
+              enabled: !busyIn,
+            },
+          ]
+        : []),
+      ...(focus === null
+        ? []
+        : [{ id: "whole", label: "Show Whole Map", key: "Alt+CmdOrCtrl+Up" }]),
       ...(title || !copyLinks ? [] : [{ id: "copy-link", label: "Copy link" }]),
       ...(extras?.items ?? []),
       ...(writable && !title
@@ -3183,11 +3289,32 @@ export function MapView({
       else if (picked === "sketch") void sketchBox(b.index);
       else if (picked === "under" || picked === "beside")
         addFrom(picked === "under" ? "Tab" : "Enter", b.index);
+      else if (picked === "focus") focusBranch(b.index);
+      else if (picked === "whole") focusBranch(null);
+      else if (picked === "own-page") void moveOut(b.index);
       else if (picked === "copy-link") {
         const doc = (docPath.split("/").pop() ?? docPath).replace(/\.md$/i, "");
         void anur.call("clipboard:write", { text: `[[${doc}#${at.path.at(-1) ?? ""}]]` });
       } else if (picked === "delete") deleteNow(b);
       else extras?.pick(picked);
+    });
+  };
+
+  /** The branch at `index` to a new doc of its own; the map keeps its box, which opens it. */
+  const moveOut = async (index: number) => {
+    if (!onOwnPage) return;
+    noteAction("Move to its own page");
+    const name = tree.sections[index]?.path.at(-1) ?? "It";
+    // A box under it, focused, goes with it: the whole map comes back.
+    if (focus !== null && focus !== index && branchOf(tree, index).has(focus)) focusBranch(null);
+    const r = await onOwnPage(index);
+    if ("refused" in r) {
+      setNote(r.refused);
+      return;
+    }
+    setMovedOut({
+      says: `${name} moved to its own page, ${r.moved.split("/").pop() ?? r.moved}.`,
+      undo: r.undo,
     });
   };
 
@@ -3197,7 +3324,8 @@ export function MapView({
     noteAction(key === "Tab" ? "Add under" : "Add beside");
     const here = tree.sections[at];
     if (!here) return;
-    const parent = key === "Enter" && here.parent !== null ? here.parent : at;
+    // Focused: a box beside the branch's top would land out of sight, so it goes under it.
+    const parent = key === "Enter" && here.parent !== null && at !== focus ? here.parent : at;
     const taken = new Set(
       tree.sections.filter((x) => x.parent === parent).map((x) => x.path.at(-1) ?? ""),
     );
@@ -3694,6 +3822,22 @@ export function MapView({
     }
     const mod = e.metaKey || e.ctrlKey;
     const key = e.key.toLowerCase();
+    // ⌥⌘↓ focuses on the picked box's branch; ⌥⌘↑ goes up one level, and so does
+    // Escape once nothing is picked (2026-12-11).
+    if (e.altKey && mod && e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!unpicked && selected > 0 && selected !== focus) focusBranch(selected);
+      return;
+    }
+    if (
+      focus !== null &&
+      ((e.altKey && mod && e.key === "ArrowUp") ||
+        (e.key === "Escape" && !mod && unpicked && group.size === 0))
+    ) {
+      e.preventDefault();
+      focusUp();
+      return;
+    }
     // No box picked: an arrow picks the last one again, and only the map's own keys
     // (undo, redo, zoom, find, space to move it) do anything; a box's keys wait.
     if (unpicked) {
@@ -5923,7 +6067,28 @@ export function MapView({
                     ) : null}
                   </>
                 )}
-                {b.outLinks ? (
+                {b.page ? (
+                  <button
+                    type="button"
+                    className="map-linkcount map-pagemark"
+                    title={`Open ${b.page.split("/").pop() ?? b.page}`}
+                    aria-label={`Open ${b.page.split("/").pop() ?? b.page}`}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      window.dispatchEvent(
+                        // In this tab, so Back (⌘[) comes back to this map; ⌘-click, a new tab.
+                        new CustomEvent("anur:open-path", {
+                          detail: { path: b.page, heading: null },
+                        }),
+                      );
+                    }}
+                  >
+                    <DocIcon />
+                  </button>
+                ) : b.outLinks ? (
                   <button
                     type="button"
                     className={`map-linkcount${openLinks === b.id ? " open" : ""}`}
@@ -6260,8 +6425,27 @@ export function MapView({
         );
       })()}
       {writable && keysShown ? (
-        <KeyBar chats={boxes.some((b) => b.kind === "thread" || !!b.chats?.length)} />
+        <KeyBar
+          chats={boxes.some((b) => b.kind === "thread" || !!b.chats?.length)}
+          focused={focus !== null}
+        />
       ) : null}
+      {/* The focused branch's names in the path row, after the doc's: each one above it goes up to it. */}
+      {crumbSlot && focus !== null
+        ? createPortal(
+            <BranchCrumbs
+              names={(tree.sections[focus]?.path ?? []).slice(1)}
+              onPick={(depth) => {
+                let at: number | null = focus;
+                const steps = (tree.sections[focus]?.path.length ?? 1) - 2 - depth;
+                for (let n = 0; n < steps && at !== null; n++)
+                  at = tree.sections[at]?.parent ?? null;
+                focusBranch(at);
+              }}
+            />,
+            crumbSlot,
+          )
+        : null}
       {lineTip ? (
         <div className="map-line-tip" style={{ left: lineTip.x, top: lineTip.y }}>
           {lineTip.text}
@@ -6403,6 +6587,19 @@ export function MapView({
       {note ? (
         <div className="map-note" role="status">
           {note}
+        </div>
+      ) : movedOut ? (
+        <div className="map-note map-note-act" role="status">
+          {movedOut.says}
+          <button
+            type="button"
+            onClick={() => {
+              movedOut.undo();
+              setMovedOut(null);
+            }}
+          >
+            Undo
+          </button>
         </div>
       ) : null}
       {/* Undo and redo in the middle, as on Living Map: the arrows alone, their keys said on hover. */}
@@ -6761,16 +6958,47 @@ function PeekEditor({
 }
 
 /** The map's keys, in the strip on every map (⋯ → Show Shortcuts turns it off): those the map has a use for (layout/map-keys.ts). */
-function KeyBar({ chats }: { chats: boolean }) {
+function KeyBar({ chats, focused }: { chats: boolean; focused: boolean }) {
   return (
     <div className="map-keys" aria-label="Map keys">
-      {mapKeys({ chats }).map(([k, what]) => (
+      {mapKeys({ chats, focused }).map(([k, what]) => (
         <span key={k}>
           <kbd>{keyLabel(k)}</kbd>
           <span className="map-keys-what">{what}</span>
         </span>
       ))}
     </div>
+  );
+}
+
+/** A focused branch's path, in the path row after the doc: the last is where the map is. */
+function BranchCrumbs({ names, onPick }: { names: string[]; onPick: (depth: number) => void }) {
+  return (
+    <>
+      {names.map((name, i) => (
+        <Fragment key={`${String(i)}-${name}`}>
+          <span className="crumb-sep" aria-hidden="true">
+            ›
+          </span>
+          {i === names.length - 1 ? (
+            <span className="crumb truncate here" aria-current="location">
+              {name}
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="crumb truncate"
+              title={`Show ${name} (⌥⌘↑ goes up one level)`}
+              onClick={() => {
+                onPick(i);
+              }}
+            >
+              {name}
+            </button>
+          )}
+        </Fragment>
+      ))}
+    </>
   );
 }
 
