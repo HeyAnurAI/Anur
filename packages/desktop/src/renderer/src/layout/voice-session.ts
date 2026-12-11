@@ -43,8 +43,11 @@ export type VoiceState = {
 };
 
 export type VoiceHost = {
-  /** Ask the agent, in the session's chat (`thread`) or a new one: gives the box it is about. */
-  ask: (line: string, thread: string | null) => { box: string } | null;
+  /**
+   * Ask the agent, in the session's chat (`thread`) or a new one: gives the box it is about.
+   * `given` when that chat was there before the session, which keeps its own agent and model.
+   */
+  ask: (line: string, thread: string | null, given: boolean) => { box: string } | null;
   /** Keep a line that ran at once, and what it came to, in the session's chat: made if there is none yet. Gives the chat. */
   note: (thread: string | null, said: string, did: string) => Promise<string | null>;
   /** Mark these boxes as being worked on; none clears it. */
@@ -324,6 +327,8 @@ export class VoiceSession {
 
   // The reply being said.
   private thread: string | null = null;
+  /** The chat the session was started from, if any: not one it made. */
+  private given: string | null = null;
   private awaitingThread: string | null = null;
   private replyText = "";
   private replyRest = "";
@@ -412,7 +417,11 @@ export class VoiceSession {
     for (const tell of this.heard) tell();
   }
 
-  async start(): Promise<void> {
+  /**
+   * `thread`: the chat to go on in, when voice mode is started from one open in the side panel,
+   * whose agent already has the conversation. Without one, the session's chat is made by its first line.
+   */
+  async start(thread: string | null = null): Promise<void> {
     if (this.state.on) return;
     this.ctx = new AudioContext();
     this.decodeCtx = new AudioContext({ sampleRate: 16_000 });
@@ -439,8 +448,9 @@ export class VoiceSession {
     this.tick = setInterval(() => {
       this.onTick();
     }, TICK_MS);
-    // A session is a chat of its own: what "it" meant last time is rarely what is meant now.
-    this.thread = null;
+    // A session is a chat of its own, unless it was started from one: what "it" meant last
+    // time is rarely what is meant now.
+    this.thread = this.given = thread;
     this.awaitingThread = null;
     this.voiceSince = performance.now();
     this.replies = 0;
@@ -981,7 +991,11 @@ export class VoiceSession {
       this.reply(said, true);
       return;
     }
-    const asked = this.host.ask(line, this.thread);
+    const asked = this.host.ask(
+      line,
+      this.thread,
+      this.thread !== null && this.thread === this.given,
+    );
     this.timing.mark("asked", performance.now());
     if (!asked) {
       this.reply("There's no map open to ask about.", true);

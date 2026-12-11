@@ -16,7 +16,11 @@ export type Attachment = { path: string; name: string };
 export type Queued = { id: number; text: string; files: Attachment[] };
 
 /** The icons under a reply and on a queued message. */
-export function Icon({ name }: { name: "copy" | "copied" | "branch" | "use" | "edit" | "close" }) {
+export function Icon({
+  name,
+}: {
+  name: "copy" | "copied" | "branch" | "use" | "edit" | "close" | "speak" | "speaking";
+}) {
   const d = {
     copy: "M10.5 5V3.6A1.6 1.6 0 0 0 8.9 2H3.6A1.6 1.6 0 0 0 2 3.6v5.3A1.6 1.6 0 0 0 3.6 10.5H5M6.6 5h5.3A1.6 1.6 0 0 1 13.5 6.6v5.3a1.6 1.6 0 0 1-1.6 1.6H6.6A1.6 1.6 0 0 1 5 11.9V6.6A1.6 1.6 0 0 1 6.6 5Z",
     copied: "M3 8.5 6.5 12 13 4.5",
@@ -25,6 +29,9 @@ export function Icon({ name }: { name: "copy" | "copied" | "branch" | "use" | "e
     use: "M9.5 2H4.2A1.2 1.2 0 0 0 3 3.2v9.6A1.2 1.2 0 0 0 4.2 14h7.6a1.2 1.2 0 0 0 1.2-1.2V5.5L9.5 2ZM8 7v4.5M5.8 9.3 8 11.5l2.2-2.2",
     edit: "M10.8 2.7a1.6 1.6 0 0 1 2.3 2.3L6 12.1 3 13l.9-3 6.9-7.3Z",
     close: "M4 4l8 8M12 4l-8 8",
+    speak: "M2.5 6v4H5l3.5 3V3L5 6H2.5ZM11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.6a6 6 0 0 1 0 8.8",
+    // While a reply is read out: the speaker, and a square to stop it.
+    speaking: "M2.5 6v4H5l3.5 3V3L5 6H2.5ZM11 6.2h3.2v3.6H11Z",
   }[name];
   return (
     <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">

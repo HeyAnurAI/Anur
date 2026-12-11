@@ -1136,6 +1136,13 @@ body.resizing-rows * {
   height: 0;
 }
 
+/* Over the page's foot, as the overlay is over its top: voice mode's bar on the page. */
+.center-foot {
+  position: relative;
+  z-index: var(--z-overlay);
+  height: 0;
+}
+
 /* Style showing: the chat stays mounted under it, so a draft or an open chat is there on the way back. */
 .panel-face ~ .think {
   display: none;

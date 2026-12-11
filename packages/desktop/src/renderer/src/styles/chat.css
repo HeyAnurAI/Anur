@@ -1582,6 +1582,11 @@
   color: var(--ink);
 }
 
+/* The reply being read out: its speaker stays lit, and stops it. */
+.think-reply-actions button[aria-pressed="true"] {
+  color: var(--accent);
+}
+
 /* A step in words: ✓ done, ● going, × failed. */
 .think-step {
   display: flex;
@@ -1857,6 +1862,62 @@ button.file-card-name:hover {
 
 .think-send.think-stop:hover {
   background: var(--paper);
+}
+
+/* Nothing typed: voice mode's button in the arrow's place, lit while voice mode is on. */
+.think-send.think-voice {
+  background: transparent;
+  color: var(--ink2);
+}
+
+.think-send.think-voice:hover {
+  background: var(--paper);
+}
+
+.think-send.think-voice.on {
+  background: var(--accent);
+  color: var(--sheet);
+}
+
+/* Dictation's microphone, before send: lit while its words are being written into the box. */
+.think-mic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink2);
+  cursor: pointer;
+}
+
+.think-mic + .think-send {
+  margin-left: 0;
+}
+
+.think-mic:hover {
+  background: var(--paper);
+}
+
+.think-mic.on {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.think-mic:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Voice mode switched off or still fetching: faint, and a click opens Settings → Voice. */
+.think-send.think-voice.off,
+.think-mic.off,
+.think-reply-actions button.off {
+  opacity: 0.45;
 }
 
 /* Steps as one quiet line, like a single step. */

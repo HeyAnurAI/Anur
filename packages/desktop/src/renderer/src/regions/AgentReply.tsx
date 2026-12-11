@@ -2,7 +2,7 @@
  * An agent's turn in a thread: its reply, the steps that led to it, and what it's doing now.
  */
 import { ServiceIcon, serviceOf } from "../icons/services/index.tsx";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { SessionOption } from "../../../shared/ipc-contract.ts";
 import { type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
@@ -12,6 +12,8 @@ import { stepsSummary, toolLabel, type ToolItem } from "./thread-steps.ts";
 import { Icon } from "./think-parts.tsx";
 import { keyLabel } from "../keys.ts";
 import { sentWhen } from "./thread-time.ts";
+import { readAloud, stopAloud, useReadingAloud } from "../layout/voice-aloud.ts";
+import { openVoiceSettings, useVoiceOffer } from "../layout/voice-offer.ts";
 
 /** While a turn runs: the agent's mark, what it's doing, and for how long, as Claude shows it. */
 export function Working({
@@ -76,6 +78,21 @@ export function AgentReply({
   after?: React.ReactNode;
 }) {
   const [copied, setCopied] = useState(false);
+  // Read out in the voice picked in Settings → Voice. Not while voice mode is on, which says
+  // its replies itself and would hear this one as the person.
+  const voice = useVoiceOffer();
+  const key = useId();
+  const reading = useReadingAloud(key);
+  const readingNow = useRef(reading);
+  readingNow.current = reading;
+  // The reply goes (its chat is left): so does its voice.
+  useEffect(
+    () => () => {
+      if (readingNow.current) stopAloud();
+    },
+    [],
+  );
+  const canRead = voice.ready === "ready";
   return (
     <div className="think-reply">
       {who ? (
@@ -117,6 +134,29 @@ export function AgentReply({
             onClick={onBranch}
           >
             <Icon name="branch" />
+          </button>
+        ) : null}
+        {voice.ready !== "absent" && !voice.on && text.trim() ? (
+          <button
+            type="button"
+            className={canRead ? undefined : "off"}
+            aria-pressed={canRead ? reading : undefined}
+            aria-label={reading ? "Stop reading" : canRead ? "Read aloud" : "Turn on voice mode"}
+            title={
+              reading
+                ? "Stop reading"
+                : canRead
+                  ? "Read aloud"
+                  : voice.ready === "getting"
+                    ? "Voice mode is still downloading: see Settings"
+                    : "Reading aloud needs voice mode: turn it on in Settings"
+            }
+            onClick={() => {
+              if (canRead) void readAloud(key, text);
+              else openVoiceSettings();
+            }}
+          >
+            <Icon name={reading ? "speaking" : "speak"} />
           </button>
         ) : null}
         {onUse ? (

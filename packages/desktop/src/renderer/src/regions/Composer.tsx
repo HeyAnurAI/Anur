@@ -6,6 +6,8 @@ import { loadDraft, saveDraft } from "./think-memory.ts";
 import { anur } from "../bridge.ts";
 import { Icon, type Attachment, type Queued, FileCard } from "./think-parts.tsx";
 import { PastChats } from "./PastChats.tsx";
+import { Dictation } from "../layout/voice-dictate.ts";
+import { cantHear, openVoiceSettings, toggleVoice, useVoiceOffer } from "../layout/voice-offer.ts";
 
 export function Composer({
   placeholder,
@@ -28,7 +30,13 @@ export function Composer({
   onUnqueue,
   onSendNow,
   draftKey,
+  voiceThread = null,
+  noVoice = false,
 }: {
+  /** The chat this box replies in: voice mode started here goes on in it. None starts its own chat. */
+  voiceThread?: string | null;
+  /** No voice mode from this box: its chat isn't about the map or page beside it. */
+  noVoice?: boolean;
   /** Where unsent text is kept across a restart; give the Composer `key={draftKey}` too. */
   draftKey?: string;
   /** Messages sent while the agent works, waiting their turn (as in Claude chat). */
@@ -76,11 +84,68 @@ export function Composer({
     box.current?.focus();
   }, [inserted]);
   const canQueue = busy && Boolean(onQueue);
+  // With nothing typed there is nothing to send: the button starts voice mode instead, where
+  // there is a map or a page to talk to. Switched off or still fetching, it shows faint and
+  // opens Settings → Voice, where that is seen to.
+  const voice = useVoiceOffer();
+  const voiceShown = !noVoice && voice.here && voice.ready !== "absent" && text.trim() === "";
+  // Dictation: the microphone's words written into the box after what was there, nothing sent.
+  const [dictating, setDictating] = useState(false);
+  const dictation = useRef<{ d: Dictation; run: { live: boolean } } | null>(null);
+  /** Ends it. Kept, the last words are still written once heard for sure; dropped, the box stays as it is. */
+  const endDictation = (drop = false) => {
+    const now = dictation.current;
+    if (!now) return;
+    dictation.current = null;
+    setDictating(false);
+    if (drop) now.run.live = false;
+    void now.d.stop(drop).then(() => {
+      now.run.live = false;
+    });
+  };
+  const startDictation = () => {
+    const before = text;
+    const run = { live: true };
+    const d = new Dictation((words) => {
+      if (!run.live) return;
+      setText(before && !/\s$/.test(before) ? `${before} ${words}` : before + words);
+    });
+    dictation.current = { d, run };
+    setDictating(true);
+    box.current?.focus();
+    d.start().catch(() => {
+      if (dictation.current?.d === d) dictation.current = null;
+      run.live = false;
+      setDictating(false);
+      cantHear();
+    });
+  };
+  const endDictationNow = useRef(endDictation);
+  endDictationNow.current = endDictation;
+  // Voice mode has the microphone once it is on; and the box going takes its dictation with it.
+  useEffect(() => {
+    if (voice.on) endDictationNow.current(true);
+  }, [voice.on]);
+  useEffect(
+    () => () => {
+      endDictationNow.current(true);
+    },
+    [],
+  );
+  // Dictated words grow the box as typed ones do.
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !dictating) return;
+    el.style.height = "auto";
+    el.style.height = `${String(Math.min(el.scrollHeight, 220))}px`;
+  }, [text, dictating]);
   // A send not yet answered: Enter again must not send the same words twice.
   const sending = useRef(false);
   const send = () => {
     const t = text.trim();
     if (!t || disabled || sending.current) return;
+    // Sent as it reads now: words still being heard don't come back into the emptied box.
+    endDictation(true);
     if (busy) {
       if (!onQueue) return;
       onQueue(t);
@@ -210,6 +275,8 @@ export function Composer({
           rows={2}
           disabled={disabled}
           onChange={(e) => {
+            // Typing ends dictation: the box is the person's own again.
+            endDictation(true);
             setText(e.target.value);
             // Grows with what's typed, up to a point, instead of a resize handle.
             const el = e.currentTarget;
@@ -269,6 +336,53 @@ export function Composer({
           ) : null}
           <div className="think-pickers">{pickers}</div>
           {lock}
+          {voice.ready !== "absent" && !voice.on ? (
+            <button
+              type="button"
+              className={`think-mic${dictating ? " on" : voice.ready === "ready" ? "" : " off"}`}
+              aria-pressed={voice.ready === "ready" ? dictating : undefined}
+              aria-label={
+                dictating
+                  ? "Stop dictating"
+                  : voice.ready === "ready"
+                    ? "Dictate"
+                    : "Turn on dictation"
+              }
+              title={
+                dictating
+                  ? "Stop dictating"
+                  : voice.ready === "ready"
+                    ? "Dictate: your words are written here, not sent"
+                    : voice.ready === "getting"
+                      ? "Voice mode is still downloading: see Settings"
+                      : "Dictation needs voice mode: turn it on in Settings"
+              }
+              disabled={disabled && voice.ready === "ready"}
+              onClick={() => {
+                if (voice.ready !== "ready") openVoiceSettings();
+                else if (dictating) endDictation();
+                else startDictation();
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect
+                  x="5.75"
+                  y="1.75"
+                  width="4.5"
+                  height="7.5"
+                  rx="2.25"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                />
+                <path
+                  d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.25"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          ) : null}
           {busy && onStop && !(canQueue && text.trim()) ? (
             <button
               type="button"
@@ -279,6 +393,42 @@ export function Composer({
             >
               <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
                 <rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor" />
+              </svg>
+            </button>
+          ) : voiceShown ? (
+            <button
+              type="button"
+              className={`think-send think-voice${voice.on ? " on" : voice.ready === "ready" ? "" : " off"}`}
+              aria-pressed={voice.ready === "ready" ? voice.on : undefined}
+              aria-label={
+                voice.on
+                  ? "End voice mode"
+                  : voice.ready === "ready"
+                    ? "Voice mode"
+                    : "Turn on voice mode"
+              }
+              title={
+                voice.on
+                  ? "End voice mode"
+                  : voice.ready === "ready"
+                    ? "Talk instead of typing"
+                    : voice.ready === "getting"
+                      ? "Voice mode is still downloading: see Settings"
+                      : "Voice mode is off: turn it on in Settings"
+              }
+              onClick={() => {
+                if (voice.ready !== "ready") openVoiceSettings();
+                else toggleVoice(voiceThread);
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  d="M2 7.2v1.6M5 5v6M8 2.5v11M11 5v6M14 7.2v1.6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
               </svg>
             </button>
           ) : (

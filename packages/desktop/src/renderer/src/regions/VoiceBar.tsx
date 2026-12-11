@@ -1,26 +1,40 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { anur } from "../bridge.ts";
+import { useVoiceOffer, voiceBarHere } from "../layout/voice-offer.ts";
+import { voicePicksNow } from "../layout/voice-picks.ts";
 import { VoiceSession, type VoiceHost } from "../layout/voice-session.ts";
+import { loadVoiceStyle } from "./voice-pref.ts";
 
 /**
- * Voice mode on the map (docs/patterns.md, Voice). One button at the bottom
- * right starts it; while it is on, a bar at the map's foot says which of three
- * things is happening: it hears you (your words as you say them), it is working
- * (on which box), or it is speaking (the reply, word by word). The speaker
- * button is whether it talks back; the cross ends voice mode. With nothing heard the
- * bar is a line to type on, and while Anur works or speaks it has a stop.
+ * Voice mode on the map or the page (docs/patterns.md, Voice). On the map one
+ * button at the bottom right starts it, and so does the message box's on either;
+ * while it is on, a bar at the foot says which of three things is happening: it
+ * hears you (your words as you say them), it is working (on which box), or it is
+ * speaking (the reply, word by word). The speaker button is whether it talks back;
+ * the cross ends voice mode. With nothing heard the bar is a line to type on, and
+ * while Anur works or speaks it has a stop.
  */
 /** The four waves' sizes, from the middle out. */
 const WAVES = [0.5, 1, 0.75, 0.4];
 const waveHeight = (level: number, k: number) => `${String(Math.round(4 + level * 14 * k))}px`;
 
-export function VoiceBar({ host }: { host: VoiceHost }) {
+export function VoiceBar({
+  host,
+  where = "map",
+  cantHear,
+}: {
+  host: VoiceHost;
+  /** The page has no button of its own: the message box's starts it there. */
+  where?: "map" | "page";
+  /** Says the microphone couldn't be opened; left out, the map's note says it. */
+  cantHear?: (says: string) => void;
+}) {
   const hostNow = useRef(host);
   hostNow.current = host;
   const session = useMemo(
     () =>
       new VoiceSession({
-        ask: (line, thread) => hostNow.current.ask(line, thread),
+        ask: (line, thread, given) => hostNow.current.ask(line, thread, given),
         working: (boxes) => {
           hostNow.current.working(boxes);
         },
@@ -29,8 +43,10 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
     [],
   );
   const v = useSyncExternalStore(session.subscribe, () => session.get());
-  const [ready, setReady] = useState<"ready" | "getting" | "none" | "absent">("none");
+  const { ready } = useVoiceOffer();
   const [draft, setDraft] = useState("");
+  const cantHearNow = useRef(cantHear);
+  cantHearNow.current = cantHear;
   // The mic's level moves the waves straight on the page, never through React: it changes many
   // times a second, and redrawing the bar for each made React give up on the map (#185, 2026-12-10).
   const waves = useRef<HTMLSpanElement>(null);
@@ -56,40 +72,42 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
     el.scrollTop = said ? Math.max(0, said.offsetTop - el.offsetTop - 21) : el.scrollHeight;
   }, [v.now, v.settled, v.phase, v.box]);
 
-  // Its models are fetched behind the app: asked about until they are here.
-  useEffect(() => {
-    let stop = false;
-    const ask = async () => {
-      const s = await Promise.resolve()
-        .then(() => anur.call("voice:status", {}))
-        .catch(() => null);
-      if (stop) return;
-      // Nowhere to hear or speak from, as on the web map: no voice mode.
-      if (!s) {
-        setReady("absent");
-        return;
-      }
-      // All of it or none: the button shows once both models that hear and the voice are here,
-      // so the first thing said is heard as well as the hundredth.
-      const all = s.hear === "ready" && s.speak === "ready" && s.turn === "ready";
-      setReady(all ? "ready" : "getting");
-      // Switched on and still coming: asked again. Off, Settings says when that changes.
-      if (s.on && !all) setTimeout(() => void ask(), 3000);
-    };
-    void ask();
-    const again = () => void ask();
-    window.addEventListener("anur:voice-changed", again);
-    return () => {
-      stop = true;
-      window.removeEventListener("anur:voice-changed", again);
+  // The session ends with its bar: when the map or the page it is on goes.
+  useEffect(
+    () => () => {
       session.stop();
+    },
+    [session],
+  );
+  // The message box's voice button starts it here, or ends it (layout/voice-offer.ts).
+  useEffect(() => {
+    const gone = voiceBarHere();
+    const start = (thread: string | null) => {
+      void session.start(thread).catch(() => {
+        const says = "Anur can't hear: allow the microphone for it in System Settings.";
+        if (cantHearNow.current) cantHearNow.current(says);
+        else
+          window.dispatchEvent(
+            new CustomEvent("anur:action-said", { detail: { says, ok: false } }),
+          );
+      });
+    };
+    // From a chat open in the side panel it goes on in that chat; from the map's own button, a new one.
+    const toggle = (e: Event) => {
+      if (session.get().on) session.stop();
+      else start((e as CustomEvent<{ thread?: string | null } | null>).detail?.thread ?? null);
+    };
+    window.addEventListener("anur:voice-toggle", toggle);
+    return () => {
+      gone();
+      window.removeEventListener("anur:voice-toggle", toggle);
     };
   }, [session]);
 
   // No button until voice mode can be used: a greyed-out one only raised the question of why.
   if (ready !== "ready" && !v.on) return null;
   if (!v.on)
-    return (
+    return where === "page" ? null : (
       <div className="map-tools map-voice" data-own-keys="">
         <button
           type="button"
@@ -97,16 +115,7 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
           aria-label="Talk to the map"
           title="Talk to the map"
           onClick={() => {
-            void session.start().catch(() => {
-              window.dispatchEvent(
-                new CustomEvent("anur:action-said", {
-                  detail: {
-                    says: "Anur can't hear: allow the microphone for it in System Settings.",
-                    ok: false,
-                  },
-                }),
-              );
-            });
+            window.dispatchEvent(new CustomEvent("anur:voice-toggle"));
           }}
         >
           <Mic />
@@ -118,6 +127,7 @@ export function VoiceBar({ host }: { host: VoiceHost }) {
   return (
     <div
       className="voice-bar"
+      data-where={where}
       data-phase={v.phase}
       data-mic={v.micOff ? "off" : "on"}
       data-own-keys=""
@@ -319,3 +329,68 @@ const Mic = () => (
     />
   </svg>
 );
+
+/**
+ * Voice mode on the page: one chat on the doc itself, as on the map, shown in the
+ * panel beside the page as it goes. There are no boxes here to ring or fly to.
+ */
+export function PageVoice({
+  docPath,
+  docText,
+  first,
+  cantHear,
+}: {
+  docPath: string;
+  docText: () => string;
+  /** The doc's own section, which the session's chat is on. */
+  first: { index: number; path: string[] } | null;
+  cantHear: (says: string) => void;
+}) {
+  return (
+    <VoiceBar
+      where="page"
+      cantHear={cantHear}
+      host={{
+        ask: (line, thread, given) => {
+          if (!first) return null;
+          // Who answers, with which model and thinking level: Settings → Voice.
+          const picks = voicePicksNow();
+          const style = loadVoiceStyle();
+          if (thread)
+            void anur.call("thread:send", {
+              thread,
+              path: docPath,
+              text: docText(),
+              message: line,
+              voice: true,
+              page: true,
+              // A chat that was there before keeps its own agent and model.
+              ...(picks && !given ? { agent: picks.agent, options: picks.options } : {}),
+              ...(style ? { style } : {}),
+            });
+          // The panel starts it, so the chat opens there and its words are seen as they come.
+          else
+            window.dispatchEvent(
+              new CustomEvent("anur:map-ask", {
+                detail: {
+                  index: first.index,
+                  path: first.path,
+                  question: line,
+                  voice: true,
+                  ...(picks ? { picks: { agent: picks.agent, options: picks.options } } : {}),
+                },
+              }),
+            );
+          return { box: "" };
+        },
+        working: () => undefined,
+        note: async (thread, said, did) =>
+          (
+            await anur
+              .call("thread:note", { thread, path: docPath, text: docText(), said, did })
+              .catch(() => ({ thread }))
+          ).thread,
+      }}
+    />
+  );
+}

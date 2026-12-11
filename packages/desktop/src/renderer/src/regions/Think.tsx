@@ -929,6 +929,8 @@ export function Think({
         ...(plan ? { plan: true } : {}),
         ...(earlier.length ? { earlier: [...earlier] } : {}),
         ...(byVoice ? { voice: true } : {}),
+        // Said on the page: no map is in view for the agent to show boxes on.
+        ...(byVoice && view === "page" ? { page: true } : {}),
         ...(byVoice && seen ? { seen } : {}),
         ...(voiceStyle ? { style: voiceStyle } : {}),
         ...(privateNext || alwaysPrivate ? { private: true } : {}),
@@ -959,6 +961,7 @@ export function Think({
       attached,
       privateNext,
       alwaysPrivate,
+      view,
     ],
   );
 
@@ -1666,6 +1669,7 @@ export function Think({
                 placeholder={o.placeholder}
                 chip={o.chip}
                 sendLabel="Start chat"
+                noVoice={noun === "space"}
                 {...composerAttach}
                 pickers={newPickers}
                 lock={
@@ -2304,6 +2308,9 @@ export function Think({
                     draftKey={`thread:${thread.id}`}
                     placeholder="Reply in this chat"
                     sendLabel="Send"
+                    // Voice mode started here goes on in this chat, whose agent has the conversation.
+                    voiceThread={isDraft || thread.owner ? null : thread.id}
+                    noVoice={noun === "space"}
                     {...composerAttach}
                     lock={
                       isDraft || thread.owner || !shared ? null : (
