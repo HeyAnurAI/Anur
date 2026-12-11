@@ -246,8 +246,9 @@ The map's camera goes to boxes when asked: a module of its own, apart from voice
 - The person's hand wins: a pan or a zoom of their own stops a flight, and the camera follows nothing until something new is asked for (`resume`, which voice calls as each turn ends).
 - "Zoom in" and "zoom out" are an action (`map.zoom`), a step of 1.3 times from where the map is, and again when said again; "show the whole map" is Fit. Typed, spoken or run by an agent.
 - In voice mode the camera goes to the box a turn acts on, and to the box an agent's action touched.
+- A task picked in View's list goes through it too (Harshit, 2026-12-10): `resume`, then `focus` on its box (`pickFromList` in `MapView.tsx`). Before, the pick only selected the box, and the selection's own pan slid it just inside the frame, at whatever zoom the map was at. That pan is kept out for a pick from the list, which counts as a click.
 
-This is the one move the map makes that the person's own hand didn't: `docs/maps.md` holds that the map moves only when the person moves it, and a focus is a move they asked for in words.
+This is the one move the map makes that the person's own hand didn't: `docs/maps.md` holds that the map moves only when the person moves it, and a focus is a move they asked for, in words or by picking a task in a list.
 
 ## Styles
 
