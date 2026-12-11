@@ -22,6 +22,7 @@ import { createInterface } from "node:readline";
  * list following as an update, as Kiro just started does. FAKE_DELETES=1
  * says it deletes sessions, as Kiro does; FAKE_CALLS names a file each
  * session/close and session/delete is written to, one line each.
+ * FAKE_PROMPTS names a file each prompt's text is added to, as sent.
  */
 
 type Hook = { command: string; args?: string[] };
@@ -191,6 +192,8 @@ function handle(m: Rpc): void {
       const prompt = ((p.prompt as { text?: string }[] | undefined) ?? [])
         .map((c) => c.text ?? "")
         .join("\n");
+      if (process.env.FAKE_PROMPTS)
+        writeFileSync(process.env.FAKE_PROMPTS, `${prompt}\n---\n`, { flag: "a" });
       // FAKE_TARGET aims the edit elsewhere, as an agent that ignores the bundle might.
       const copy = process.env.FAKE_TARGET ?? /is at `([^`]+)`/.exec(prompt)?.[1];
       let said = "I had nothing to edit.";

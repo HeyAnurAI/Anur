@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,6 +11,9 @@ import type { ToHost, ToMain } from "../../agent/protocol.ts";
 import { SectionVersions } from "../folder/versions.ts";
 import type { AgentHub } from "./hub.ts";
 import { Threads } from "./threads.ts";
+import { CommittedDecisions } from "../committed-decisions.ts";
+
+const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, ...args]);
 
 /**
  * "The app works end to end" (group 3), without the window: the main loop
@@ -47,8 +51,14 @@ async function loop(edit: {
   target?: (folder: string) => string;
   /** More of the fake agent's switches, such as FAKE_ENDS. */
   env?: Record<string, string>;
+  /** The folder to use, made already; a new one when not given. */
+  folder?: string;
+  /** The decisions store the app gives threads, for that folder. */
+  committed?: (
+    folder: string,
+  ) => NonNullable<ConstructorParameters<typeof Threads>[0]["committed"]>;
 }) {
-  const folder = await realpath(await mkdtemp(path.join(tmpdir(), "anur-e2e-")));
+  const folder = edit.folder ?? (await realpath(await mkdtemp(path.join(tmpdir(), "anur-e2e-"))));
   const support = await realpath(await mkdtemp(path.join(tmpdir(), "anur-e2e-support-")));
   await writeFile(path.join(folder, "plan.md"), DOC);
   await mkdir(path.join(folder, ".anur", "docs", "other"), { recursive: true });
@@ -111,6 +121,7 @@ async function loop(edit: {
     emit: () => undefined,
     previewsChanged: () => undefined,
     defaultAgent: () => "claude-code",
+    ...(edit.committed ? { committed: edit.committed(folder) } : {}),
   });
   return { folder, threads, statuses, sessions };
 }
@@ -240,5 +251,102 @@ describe("The app works end to end", { timeout: 30_000 }, () => {
     expect(done.items.filter((i) => i.kind === "message" && i.role === "agent")).toHaveLength(2);
     expect(sessions.map((s) => s.event)).toEqual(["started", "started"]);
     expect(sessions[1]?.session).not.toBe(sessions[0]?.session);
+  });
+
+  it("sends a person's own rule and their private chat's decision in their next chat, and not on another Mac (2026-12-11)", async () => {
+    const make = async () => {
+      const folder = await realpath(await mkdtemp(path.join(tmpdir(), "anur-e2e-")));
+      git(folder, "init", "-q");
+      return folder;
+    };
+    const store = (folder: string) =>
+      new CommittedDecisions(
+        folder,
+        "dev1",
+        () => Promise.resolve("sam"),
+        () => undefined,
+        () => undefined,
+      );
+    const committed = (folder: string) => {
+      const s = store(folder);
+      return {
+        keep: s.keep.bind(s),
+        drop: s.drop.bind(s),
+        collected: () => s.all([]),
+      };
+    };
+    const kept = { instead: null, until: null, who: "Sam" };
+    const mine = await make();
+    await writeFile(path.join(mine, "plan.md"), DOC);
+    const s = store(mine);
+    await s.keep(
+      "plan.md",
+      "",
+      "r-team",
+      { kind: "decision", decision: "Two people, no more.", quote: "two people, no more", ...kept },
+      "doc",
+    );
+    await s.keep(
+      "plan.md",
+      "",
+      "r-work",
+      {
+        kind: "decision",
+        decision: "Pnpm check runs before reporting.",
+        quote: "always run pnpm check before you report",
+        concerns: "work",
+        ...kept,
+      },
+      "doc",
+    );
+    await s.keep(
+      "plan.md",
+      "",
+      "r-private",
+      {
+        kind: "decision",
+        decision: "Launch date stays secret.",
+        quote: "keep the launch date secret",
+        private: true,
+        ...kept,
+      },
+      "doc",
+    );
+    git(mine, "add", "-A");
+    git(mine, "-c", "user.email=sam@example.com", "-c", "user.name=Sam", "commit", "-qm", "kept");
+    // Another of Sam's Macs: a clone, with what git took.
+    const other = await realpath(await mkdtemp(path.join(tmpdir(), "anur-e2e-clone-")));
+    git(other, "clone", "-q", mine, ".");
+
+    const sent = async (folder: string) => {
+      const prompts = path.join(
+        await mkdtemp(path.join(tmpdir(), "anur-e2e-prompts-")),
+        "sent.txt",
+      );
+      const { threads: t } = await loop({
+        from: "Two people.",
+        to: "Two people.",
+        folder,
+        committed,
+        env: { FAKE_PROMPTS: prompts },
+      });
+      const r = await t.start("plan.md", DOC, { index: 2, path: ["Plan", "Budget"] }, "Anything?");
+      if (r.kind !== "started") throw new Error(r.reason);
+      await settled(t, DOC);
+      await t.close();
+      threads = null;
+      return readFile(prompts, "utf8");
+    };
+    const here = await sent(mine);
+    expect(here).toContain("Two people, no more.");
+    // The rule under its own heading, as the agent's way of working, not the doc's.
+    expect(here.slice(here.indexOf("## How you work here"))).toContain(
+      "Pnpm check runs before reporting.",
+    );
+    expect(here).toContain("Launch date stays secret.");
+    const there = await sent(other);
+    expect(there).toContain("Two people, no more.");
+    expect(there).not.toContain("Pnpm check runs before reporting.");
+    expect(there).not.toContain("Launch date stays secret.");
   });
 });
