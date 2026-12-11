@@ -26,6 +26,9 @@ Engineering work we've decided to do but haven't, by priority. Take an item off 
 - **Sign-off changes left waiting.** On the hiring and migration scenarios, agents recorded "emails sign off as …" under 0.7 sure, so it never reached other chats. Done: a sign-off the person states is recorded sure enough to settle, on a benchmark run.
 - **`hookups.test.ts` fails under a full test run** and passes alone. Done: it passes in `pnpm check` every time.
 
+- **Kiro misses the team's decisions in a repo with only `CLAUDE.md`.** Anur doesn't make an `AGENTS.md` there, as OpenCode would stop reading the person's `CLAUDE.md`. Proposed: the block also in `.kiro/steering/anur-decisions.md`, a file of Anur's own that only Kiro reads, written by the hook beside the other two. Done: Kiro lists a decision kept in such a repo.
+- **Not-yet-merged decisions reach only Claude Code.** `CLAUDE.local.md` has no equivalent in Kiro, Copilot or OpenCode, and Grok skips it because git ignores it. Done: a not-yet-merged decision reaches one other agent's next session, from a file it really reads.
+
 ## P3
 
 - **Search by meaning on the web map and phone.** They have no local model, so they search by words. Done when their chats need it: a browser model (transformers.js) or an index built on a server.

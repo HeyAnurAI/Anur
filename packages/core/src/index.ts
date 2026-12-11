@@ -319,13 +319,16 @@ export {
   type CommittedEntry,
 } from "./decisions/committed.ts";
 export {
+  AGENTS_POINTER,
   BLOCK_BEGIN,
   BLOCK_END,
   EDGES_BEGIN,
   EDGES_END,
+  importsAgentsMd,
   PERSONAL_BEGIN,
   PERSONAL_END,
   renderBlock,
+  teamFiles,
   withBlock,
   type BlockKind,
 } from "./decisions/claude-md.ts";

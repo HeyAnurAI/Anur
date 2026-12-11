@@ -62,7 +62,9 @@ describe("the pre-commit script repos' hooks call (23.6)", () => {
     );
     git("add", "-A");
     git("commit", "-q", "-m", "A decision");
-    expect(git("show", "HEAD:CLAUDE.md")).toContain("- Three retries. (Sam)");
+    // A repo with neither file: the block in AGENTS.md, which CLAUDE.md imports (2026-12-10).
+    expect(git("show", "HEAD:CLAUDE.md")).toContain("@AGENTS.md");
+    expect(git("show", "HEAD:AGENTS.md")).toContain("- Three retries. (Sam)");
   });
 });
 

@@ -588,7 +588,7 @@ async function decisionTool(
       against = decisionNamed(againstWords, kept);
       if (!against)
         return {
-          error: `No decision kept here reads "${againstWords}" alone. Give its words as CLAUDE.md lists them.`,
+          error: `No decision kept here reads "${againstWords}" alone. Give its words as CLAUDE.md or AGENTS.md lists them.`,
         };
     }
     entry = {

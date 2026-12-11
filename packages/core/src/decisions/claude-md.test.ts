@@ -2,11 +2,14 @@ import { format } from "prettier";
 import { describe, expect, it } from "vitest";
 import type { CommittedEntry } from "./committed.ts";
 import {
+  AGENTS_POINTER,
   BLOCK_BEGIN,
   BLOCK_END,
+  importsAgentsMd,
   PERSONAL_BEGIN,
   PERSONAL_END,
   renderBlock,
+  teamFiles,
   withBlock,
 } from "./claude-md.ts";
 
@@ -228,5 +231,118 @@ describe("a rule for how the agent works (2026-12-11)", () => {
     const both = withBlock(local, own, "personal") ?? "";
     expect(both).toContain("Price is ₹749");
     expect(withBlock(both, null, "personal")).toBe(local);
+  });
+});
+
+describe("the team's block in CLAUDE.md and AGENTS.md, so every agent reads it once (2026-12-10)", () => {
+  const block = renderBlock([decision("d-0000001", "Three retries, not infinite.")]) ?? "";
+  const mine = "# Api\n\nRun the tests first.\n";
+  const theirs = "# Agents\n\nUse pnpm.\n";
+  const both = (claude: string | null, agents: string | null) =>
+    teamFiles({ claude, agents }, block);
+  const count = (t: string | null) => (t ?? "").split(BLOCK_BEGIN).length - 1;
+
+  it("only CLAUDE.md: stays there, and no AGENTS.md is made, so OpenCode keeps reading CLAUDE.md", () => {
+    const out = both(mine, null);
+    expect(out.agents).toBeNull();
+    expect(out.claude).toBe(withBlock(mine, block));
+  });
+
+  it("only AGENTS.md: goes there, and CLAUDE.md is made to import it, as Claude Code would read it", () => {
+    const out = both(null, theirs);
+    expect(out.agents).toBe(withBlock(theirs, block));
+    expect(out.claude).toBe(`${AGENTS_POINTER}\n`);
+    expect(out.claude).not.toContain("Three retries");
+  });
+
+  it("both, the person's CLAUDE.md not importing AGENTS.md: the same block in each, byte for byte", () => {
+    const out = both(mine, theirs);
+    expect(out.claude).toBe(withBlock(mine, block));
+    expect(out.agents).toBe(withBlock(theirs, block));
+    expect(out.claude?.slice(out.claude.indexOf(BLOCK_BEGIN))).toBe(
+      out.agents?.slice(out.agents.indexOf(BLOCK_BEGIN)),
+    );
+  });
+
+  it("CLAUDE.md already imports AGENTS.md: only AGENTS.md has it, so Claude reads it once", () => {
+    for (const claude of ["@AGENTS.md\n", `${mine}\n@./AGENTS.md\n`]) {
+      expect(importsAgentsMd(claude)).toBe(true);
+      const out = both(claude, theirs);
+      expect(out.claude).toBe(claude);
+      expect(count(out.agents)).toBe(1);
+    }
+    // An old copy in the importing CLAUDE.md is taken out.
+    const out = both(withBlock("@AGENTS.md\n", block), theirs);
+    expect(out.claude).toBe("@AGENTS.md\n");
+    // A mention in a code fence isn't an import.
+    expect(importsAgentsMd("```\n@AGENTS.md\n```\n")).toBe(false);
+  });
+
+  it("neither: AGENTS.md holds the block and CLAUDE.md imports it", () => {
+    const out = both(null, null);
+    expect(out.agents).toBe(`${block}\n`);
+    expect(out.claude).toBe(`${AGENTS_POINTER}\n`);
+  });
+
+  it("an AGENTS.md of Anur's alone is imported even beside the person's own CLAUDE.md", () => {
+    const first = both(null, null);
+    const later = both(`${mine}\n${first.claude ?? ""}`, first.agents);
+    expect(later.claude).toContain("@AGENTS.md");
+    expect(later.claude).not.toContain("Three retries");
+  });
+
+  it("an older repo whose CLAUDE.md was Anur's block alone moves it to AGENTS.md on the next refresh", () => {
+    const out = both(`${block}\n`, null);
+    expect(out.agents).toBe(`${block}\n`);
+    expect(out.claude).toBe(`${AGENTS_POINTER}\n`);
+  });
+
+  it("never changes the person's own lines, and is the same when run again", () => {
+    for (const [claude, agents] of [
+      [mine, null],
+      [null, theirs],
+      [mine, theirs],
+      ["@AGENTS.md\n", theirs],
+      [null, null],
+    ] as const) {
+      const once = both(claude, agents);
+      expect(both(once.claude, once.agents)).toEqual(once);
+      if (claude) expect(once.claude?.startsWith(claude)).toBe(true);
+      if (agents) expect(once.agents?.startsWith(agents)).toBe(true);
+    }
+  });
+
+  it("with the last decision gone, comes out of both, and a file that held only Anur's goes", () => {
+    for (const [claude, agents] of [
+      [mine, null],
+      [null, theirs],
+      [mine, theirs],
+      ["@AGENTS.md\n", theirs],
+      [null, null],
+    ] as const) {
+      const once = both(claude, agents);
+      expect(teamFiles({ claude: once.claude, agents: once.agents }, null)).toEqual({
+        claude,
+        agents,
+      });
+    }
+  });
+});
+
+describe("a rule for how the agent works never reaches AGENTS.md either (2026-12-11)", () => {
+  it("is in neither file, whichever holds the team's block", () => {
+    const rule = decision("w-1", "pnpm check runs before every report.", { concerns: "work" });
+    const price = decision("s-1", "Price is ₹749 a month.");
+    const block = renderBlock([rule, price], "team");
+    for (const [claude, agents] of [
+      ["# Api\n", null],
+      [null, "# Agents\n"],
+      ["# Api\n", "# Agents\n"],
+      [null, null],
+    ] as const) {
+      const out = teamFiles({ claude, agents }, block);
+      expect(`${out.claude ?? ""}${out.agents ?? ""}`).toContain("Price is ₹749");
+      expect(`${out.claude ?? ""}${out.agents ?? ""}`).not.toContain("pnpm check");
+    }
   });
 });

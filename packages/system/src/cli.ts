@@ -5,7 +5,7 @@
  *
  *   anur-system scan <folder> [--json] [--pin] [--known <file>]
  *   anur-system hook [--folder <folder>]   (Claude Code's UserPromptSubmit and Stop, on stdin)
- *   anur-system claude-md <repo> [--staged | --stage]  (the CLAUDE.md block, 23.5; --stage writes it into the commit, 23.6)
+ *   anur-system claude-md <repo> [--staged | --stage]  (the decisions block in CLAUDE.md and AGENTS.md, 23.5; --stage writes it into the commit, 23.6)
  *   anur-system hooks <folder>  (JSON: each repo whose hook isn't rebuilding its CLAUDE.md block, and why, 23.8)
  *   anur-system against-prompt <folder> <report-id>  (JSON: the decisions a task could go against, and the question for the agent, 24.1)
  *   anur-system edge-sides <folder>  (each repo's CLAUDE.local.md lists decisions on its calls kept at the other end, 23.10)
@@ -55,7 +55,7 @@ if (cmd === "claude-md") {
   const changed = args.includes("--stage")
     ? stageClaudeMd(repo)
     : writeClaudeMd(repo, { staged: args.includes("--staged") });
-  process.stdout.write(changed ? "anur: CLAUDE.md block updated\n" : "");
+  process.stdout.write(changed ? "anur: decisions block updated in CLAUDE.md and AGENTS.md\n" : "");
   process.exit(0);
 }
 if (cmd === "hooks" && folder) {

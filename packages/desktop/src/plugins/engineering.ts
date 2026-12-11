@@ -37,7 +37,7 @@ export const engineering: Plugin = {
       "decision-homes",
     ],
     mcpPrefix: "eng_",
-    surfaces: ["CLAUDE.md", "CLAUDE.local.md"],
+    surfaces: ["CLAUDE.md", "AGENTS.md", "CLAUDE.local.md"],
     folders: ["."],
     network: false,
   },

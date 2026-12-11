@@ -75,7 +75,14 @@ export {
   type AwsResource,
   type AwsUse,
 } from "./aws.ts";
-export { claudeMdFor, decisionFiles, stageClaudeMd, writeClaudeMd } from "./claude-md.ts";
+export {
+  decisionFiles,
+  stageClaudeMd,
+  TEAM_FILES,
+  teamMdFor,
+  writeClaudeMd,
+  type TeamFile,
+} from "./claude-md.ts";
 export {
   HOOK_BEGIN,
   HOOK_LINES,
@@ -95,7 +102,13 @@ export {
   writeLocalMd,
   writePersonalMd,
 } from "./claude-local.ts";
-export { writeUserClaudeMd } from "./claude-user.ts";
+export {
+  agentHomes,
+  writeEverywhere,
+  writeUserAgentFiles,
+  writeUserClaudeMd,
+  type AgentHomes,
+} from "./claude-user.ts";
 export { aboutFiles, filesFrom, type About } from "./about.ts";
 export {
   AGAINST_SURE,

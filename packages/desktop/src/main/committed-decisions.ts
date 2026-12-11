@@ -3,9 +3,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
   installPreCommit,
+  writeEverywhere,
   writeLocalMd,
   writePersonalMd,
-  writeUserClaudeMd,
   type About,
 } from "@anur/system";
 import os from "node:os";
@@ -195,8 +195,8 @@ export class CommittedDecisions {
      * their home folder, never committed with any repo.
      */
     private readonly personalHome: string = os.homedir(),
-    /** Decisions kept for everywhere, in Claude Code's own user `CLAUDE.md` (18.3). */
-    private readonly everywhereFor: (entries: CommittedEntry[]) => void = writeUserClaudeMd,
+    /** Decisions kept for everywhere, in each agent's own user-level file (18.3). */
+    private readonly everywhereFor: (entries: CommittedEntry[]) => void = writeEverywhere,
     /**
      * A decision on a call changed: the repo at the other end lists it in its
      * own `CLAUDE.local.md` (23.10). Only a system folder knows both ends.
