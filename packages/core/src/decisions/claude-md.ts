@@ -47,6 +47,17 @@ const markers = (kind: BlockKind) =>
       ? ([PERSONAL_BEGIN, PERSONAL_END] as const)
       : ([BLOCK_BEGIN, BLOCK_END] as const);
 
+/**
+ * Whether an entry reaches the whole repo: the repo, a folder, everywhere, or a part or call
+ * of the system map. One kept on a single doc or section reaches chats there, in Anur.
+ */
+export function reachesRepo(scope: string): boolean {
+  return /^(repo|everywhere)$|^(folder|part|edge):/.test(scope);
+}
+
+/** Blocks every agent in the repo reads: only what reaches the whole repo goes in them (2026-12-11). */
+const SHARED_KINDS: readonly BlockKind[] = ["team", "local"];
+
 /** Blocks that are one person's own, so their rules for the agent belong in them. */
 const OWN_KINDS: readonly BlockKind[] = ["everywhere", "personal"];
 
@@ -88,7 +99,12 @@ export function renderBlock(
   now: Date = new Date(),
 ): string | null {
   // Rules for how the agent works are one person's own (2026-12-11): never in a block the team reads.
-  const kept = OWN_KINDS.includes(kind) ? entries : entries.filter((e) => !isWorkRule(e));
+  const notWork = OWN_KINDS.includes(kind) ? entries : entries.filter((e) => !isWorkRule(e));
+  // On one doc, it reaches chats on that doc in Anur, never every agent in the repo (2026-12-11):
+  // a team keeping a dozen a day would grow every session's CLAUDE.md by hundreds of lines a month.
+  const shared = SHARED_KINDS.includes(kind);
+  const kept = shared ? notWork.filter((e) => reachesRepo(e.scope)) : notWork;
+  const onDocs = shared ? notWork.length - kept.length : 0;
   const sorted = [...kept].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const all = sorted.flatMap((e) => (e.kind === "decision" ? [e] : []));
   // Past its "until": listed apart, no longer followed (18.2, 23.3).
@@ -108,7 +124,7 @@ export function renderBlock(
     against.set(other.id, d);
   }
   const findings = sorted.flatMap((e) => (e.kind === "finding" ? [e] : []));
-  if (!all.length && !findings.length) return null;
+  if (!all.length && !findings.length && !onDocs) return null;
   // Shaped as Prettier formats Markdown, so a repo that runs Prettier on
   // commit leaves it as written and every Mac's bytes stay the same.
   const [begin, end] = markers(kind);
@@ -197,6 +213,11 @@ export function renderBlock(
     }
     lines.push("");
   }
+  if (onDocs)
+    lines.push(
+      `${String(onDocs)} more ${onDocs === 1 ? "is" : "are"} kept on single docs, not listed here: Anur gives each to chats on its doc.`,
+      "",
+    );
   lines.push(end);
   return lines.join("\n");
 }

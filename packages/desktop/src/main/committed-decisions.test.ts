@@ -201,11 +201,23 @@ describe("one's next session sees a decision at once (23.9)", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "anur-dec-"));
     repo(dir);
     const store = new CommittedDecisions(dir, "mac-a", () => Promise.resolve("sam"));
+    await store.keep("notes.md", "Checkout", "fnd-00000020", decision, "folder");
+    const local = path.join(dir, "CLAUDE.local.md");
+    expect(readFileSync(local, "utf8")).toContain("- Three retries. Instead of: infinite. (Sam");
+    expect(git(dir, "status", "--porcelain")).not.toContain("CLAUDE.local.md");
+    await store.drop("notes.md", "fnd-00000020");
+    expect(existsSync(local)).toBe(false);
+  });
+
+  it("counts one kept on a single section there, as the team's block will (2026-12-11)", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "anur-dec-"));
+    repo(dir);
+    const store = new CommittedDecisions(dir, "mac-a", () => Promise.resolve("sam"));
     await store.keep("notes.md", "Checkout", "fnd-00000020", decision);
     const local = path.join(dir, "CLAUDE.local.md");
-    expect(readFileSync(local, "utf8")).toContain(
-      "- Three retries. Instead of: infinite. (Sam, on notes.md › Checkout)",
-    );
+    const block = readFileSync(local, "utf8");
+    expect(block).not.toContain("- Three retries");
+    expect(block).toContain("1 more is kept on single docs");
     expect(git(dir, "status", "--porcelain")).not.toContain("CLAUDE.local.md");
     await store.drop("notes.md", "fnd-00000020");
     expect(existsSync(local)).toBe(false);
