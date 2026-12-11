@@ -25,7 +25,7 @@ a thread's agent
 
 - The bundle (`packages/core/src/context/bundle.ts`, `BUNDLE_RULES`): the own text of every section above, its own section in full, and the rest of the doc in full. Past `FULL_TEXT_BUDGET`, the rest falls back to an outline, with `anur_read_section` to fetch more.
 - The folder's other notes by name (`notesNearest`): those beside the doc first, then the most recently changed, up to `NOTES_CAP` (50), then a count. Names only; `anur_search_sections` and `anur_read_section` find and read them.
-- Kept decisions and findings carried nearest first, capped (see "What counts as a decision" in `docs/decisions.md`).
+- Kept decisions and findings carried nearest first, capped (see "What counts as a decision" in `docs/decisions.md`). A rule for how the agent works reaches only the chats of the person who said it, under "How you work here"; never a teammate's ("Rules for the agent are personal").
 - Inputs the person added, and the sections the section links to.
 - Never another thread's chat. Decided text is the doc, so it isn't pollution; discussion is.
 - The standard plugins on in the folder, such as Git: what each does, its status, and the actions `anur_plugin_action` may run (`main/threads/plugin-actions.ts`). An agent gets a plugin's declared actions only, never a choice that's the person's, such as Git's Continue anyway in iCloud Drive.

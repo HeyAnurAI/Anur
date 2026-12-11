@@ -275,6 +275,8 @@ export function DecisionCard({
     until?: string | null | undefined;
     who?: string | null | undefined;
     auto?: boolean | undefined;
+    /** How its person's agent works: their own rule, not the team's decision. */
+    personal?: boolean | undefined;
   };
   writable: boolean;
   decide: (status: "kept" | "dropped", claim?: string | null, scope?: Scope) => void;
@@ -295,10 +297,14 @@ export function DecisionCard({
           {item.status === "dropped" ? "·" : "✓"}
         </span>
         <span>
-          {item.status === "dropped" ? "Not kept: " : "Decided: "}
+          {item.status === "dropped"
+            ? "Not kept: "
+            : item.personal
+              ? `${item.who ? `${item.who}’s` : "Your"} rule for ${item.who ? "their" : "your"} agent: `
+              : "Decided: "}
           {item.claim}
           {extra.length ? <span className="quiet"> ({extra.join(", ")})</span> : null}
-          {item.who ? <span className="quiet"> · {item.who}</span> : null}
+          {item.who && !item.personal ? <span className="quiet"> · {item.who}</span> : null}
         </span>
         {writable && item.status === "kept" && item.auto ? (
           <button

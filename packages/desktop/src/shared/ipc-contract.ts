@@ -342,6 +342,8 @@ export const ThreadItem = z.discriminatedUnion("kind", [
     who: z.string().nullable().optional(),
     /** It settled by itself; the card offers Undo. */
     auto: z.boolean().optional(),
+    /** A rule for how its person's agent works: theirs alone, never the team's (2026-12-11). */
+    personal: z.boolean().optional(),
   }),
   /** An edit this thread proposed to another doc: shown on that doc's page. */
   z.object({
