@@ -5,9 +5,10 @@ import {
   RangeSet,
   StateEffect,
   StateField,
+  Transaction,
   type Range,
 } from "@codemirror/state";
-import { resolveWiki } from "@anur/core";
+import { resolveWiki, tableKey } from "@anur/core";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import {
@@ -37,16 +38,18 @@ import { parseFields } from "../properties/properties-model.ts";
 import { PropertiesWidget } from "../properties/properties-widget.ts";
 import { parseTable } from "../table/table-model.ts";
 import { TableWidget } from "../table/table-widget.ts";
+import { sizesTables, tableWidths, widthsOf } from "../table/table-widths.ts";
 import { DrawingWidget } from "../drawings/drawing-widget.ts";
 import { MermaidWidget } from "../mermaid/mermaid-widget.ts";
 import { NoteEmbedWidget } from "../embeds/note-embed-widget.ts";
 import { MathWidget } from "../math/math-widget.ts";
 
 /**
- * Live preview (task 2.6): the page renders Markdown in place, as Obsidian
- * does, while the document stays the file's exact text. Wherever a cursor or
- * selection touches, the source shows, so what is being read or edited is
- * always the real characters. Everything comes from the editor's own parse.
+ * Live preview (task 2.6): the page renders Markdown in place, as a doc
+ * editor shows a doc, while the document stays the file's exact text. Marks
+ * never show. The few things only their source can edit (math, a hidden
+ * comment, a diagram) show it while the cursor is in them, and nowhere else
+ * on that line. Everything comes from the editor's own parse.
  */
 
 const hide = Decoration.replace({});
@@ -106,6 +109,9 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
     for (let n = a; n <= b; n++) if (active.has(n)) return true;
     return false;
   };
+  /** Whether a cursor or selection is in or right beside `from..to`: math and a comment in a line show their source only then. */
+  const touches = (from: number, to: number) =>
+    focused && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
   const out: Range<Decoration>[] = [];
   const text = (from: number, to: number) => doc.sliceString(from, to);
   /** Hide a mark and the spaces after it on the same line. */
@@ -165,8 +171,14 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
           // Never Markdown: its cells are typed into in place (2.9).
           const table = parseTable(text(from, to));
           if (table) {
+            // Columns someone dragged keep their widths, kept beside the doc (table-widths.ts).
+            const kept = widthsOf(state, tableKey(table.rows[0]?.cells ?? []));
+            const widths = kept?.length === table.align.length ? kept : null;
             out.push(
-              Decoration.replace({ widget: new TableWidget(table), block: true }).range(from, to),
+              Decoration.replace({
+                widget: new TableWidget(table, widths, sizesTables(state)),
+                block: true,
+              }).range(from, to),
             );
           }
           return false;
@@ -204,8 +216,9 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
           return false;
         }
         case "HorizontalRule":
-          if (!isActive(from, to))
-            out.push(Decoration.replace({ widget: new RuleWidget() }).range(from, to));
+          // Always the line it draws, never "---": the cursor rests after it,
+          // and what is typed there goes on the next line (typeAfterRule).
+          out.push(Decoration.replace({ widget: new RuleWidget() }).range(from, to));
           return false;
         case "FencedCode":
         case "CodeBlock":
@@ -517,7 +530,7 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
           return false;
         }
         // Obsidian's own syntax (core markdown/obsidian-*.ts): drawn as Obsidian
-        // draws it, its source showing on the line a cursor is on.
+        // draws it. Math and a comment show their source to a cursor in them.
         case "Highlight": {
           const marks = children(node, "HighlightMark");
           const [open, close] = [marks[0], marks.at(-1)];
@@ -532,7 +545,7 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
           return false;
         case "HiddenComment":
           out.push(
-            isActive(from, to) ? mark("cm-lp-comment").range(from, to) : hide.range(from, to),
+            touches(from, to) ? mark("cm-lp-comment").range(from, to) : hide.range(from, to),
           );
           return false;
         case "HiddenCommentBlock":
@@ -544,7 +557,7 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
         case "InlineMath":
         case "MathBlock": {
           const display = name === "MathBlock";
-          if (isActive(from, to)) {
+          if (display ? isActive(from, to) : touches(from, to)) {
             if (display)
               for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++)
                 out.push(line("cm-lp-math-source").range(doc.line(n).from));
@@ -562,7 +575,8 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
         }
         case "FootnoteRef": {
           const label = children(node, "FootnoteLabel")[0];
-          if (label && !isActive(from, to))
+          // Its number, never "[^1]": a note's mark is like a link's, which never shows.
+          if (label)
             out.push(
               Decoration.replace({
                 widget: new TextWidget(text(label.from, label.to), "cm-lp-footnote-ref"),
@@ -574,7 +588,7 @@ export function buildLivePreview(state: EditorState, focused = true): Decoration
           out.push(line("cm-lp-footnote-def").range(doc.lineAt(from).from));
           const m = children(node, "FootnoteDefinitionMark")[0];
           const label = m ? /\[\^([^\]]+)\]/.exec(text(m.from, m.to))?.[1] : undefined;
-          if (m && label && !isActive(from, to))
+          if (m && label)
             out.push(
               Decoration.replace({
                 widget: new TextWidget(`${label}.`, "cm-lp-footnote-label"),
@@ -698,6 +712,7 @@ const previewField = StateField.define<Preview>({
       tr.docChanged ||
       tr.selection ||
       tr.startState.facet(knownDocs) !== tr.state.facet(knownDocs) ||
+      tr.startState.field(tableWidths, false) !== tr.state.field(tableWidths, false) ||
       syntaxTree(tr.startState) !== syntaxTree(tr.state);
     return stale ? preview(tr.state, focused) : value;
   },
@@ -745,6 +760,36 @@ const skipPrefix = EditorState.transactionFilter.of((tr) => {
   return [tr, { selection: { anchor: target }, sequential: true }];
 });
 
+/**
+ * A rule is drawn, never shown as "---", and the cursor on its line rests
+ * after it. Text typed or pasted there goes on a line of its own under the
+ * rule, where it would otherwise be joined to the dashes and the rule lost.
+ * More of the rule's own characters, or spaces, are still the rule.
+ */
+const typeAfterRule = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || !tr.isUserEvent("input")) return tr;
+  let at = -1;
+  let typed = "";
+  let edits = 0;
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    edits++;
+    if (fromA === toA) {
+      at = fromA;
+      typed = inserted.toString();
+    }
+  });
+  if (edits !== 1 || at < 0 || typed === "" || /^[\s\-*_]*$/.test(typed)) return tr;
+  const rule = syntaxTree(tr.startState).resolveInner(at, -1);
+  if (rule.name !== "HorizontalRule" || rule.to !== at) return tr;
+  const userEvent = tr.annotation(Transaction.userEvent);
+  return {
+    changes: { from: at, insert: `\n${typed}` },
+    selection: { anchor: at + 1 + typed.length },
+    scrollIntoView: true,
+    ...(userEvent === undefined ? {} : { userEvent }),
+  };
+});
+
 /** An empty pair the cursor leaves without typing into it is removed. */
 const dropEmptyPair = EditorState.transactionFilter.of((tr) => {
   if (tr.docChanged || !tr.selection) return tr;
@@ -762,6 +807,7 @@ export const livePreview = [
   // With marks hidden, edits must keep them valid (edit-guard.ts).
   editGuard,
   skipPrefix,
+  typeAfterRule,
   dropEmptyPair,
   EditorView.focusChangeEffect.of((_, focusing) => setFocused.of(focusing)),
 ];

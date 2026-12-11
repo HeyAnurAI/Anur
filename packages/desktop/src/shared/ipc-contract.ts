@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  ColumnWidths,
   DueDate,
   IssueUrl,
   PersonIcon,
@@ -7,6 +8,7 @@ import {
   SectionColor,
   SectionPriority,
   SectionStatus,
+  TABLE_KEY_MAX,
 } from "@anur/core";
 import { USAGE_EVENT_NAMES } from "@anur/services/usage-events";
 import { AGENT_IDS } from "./agents.ts";
@@ -1914,6 +1916,24 @@ export const ipcContract = {
           .refine((r) => Object.keys(r).length <= 5000),
         /** What placed them, for the log: a drag, Tidy or an undo. */
         why: z.enum(["move", "tidy", "undo"]).optional(),
+      })
+      .strict(),
+    response: z.object({ ok: z.boolean() }),
+  },
+  /** How wide people dragged each table's columns on a doc's page, by the table's header row. */
+  "table:widths": {
+    request: z.object({ path: z.string().max(4096), text: z.string() }).strict(),
+    response: z.object({ tables: z.record(z.string(), z.array(z.number())) }),
+  },
+  /** Tables' columns sized on the page; null puts a table back to the widths its text gives it. */
+  "table:set-widths": {
+    request: z
+      .object({
+        path: z.string().max(4096),
+        text: z.string(),
+        tables: z
+          .record(z.string().max(TABLE_KEY_MAX), ColumnWidths.nullable())
+          .refine((r) => Object.keys(r).length <= 200),
       })
       .strict(),
     response: z.object({ ok: z.boolean() }),

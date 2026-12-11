@@ -70,6 +70,9 @@ export {
   attributesWithAnur,
   IGNORE_ALL,
   gitignoreCommitting,
+  isLooksPath,
+  ANUR_KINDS,
+  type AnurKind,
   gitignoreWithDeviceOnly,
   keepsAnurOut,
   accessFor,
@@ -233,6 +236,16 @@ export {
   type BundlePart,
   type BundleRule,
 } from "./context/index.ts";
+export {
+  ColumnWidths,
+  MAX_COLUMN,
+  MIN_COLUMN,
+  TABLE_KEY_MAX,
+  TableWidthsFile,
+  carryWidths,
+  mergeTableWidths,
+  tableKey,
+} from "./tables/widths.ts";
 export {
   MapOffsetsFile,
   mergeOffsets,

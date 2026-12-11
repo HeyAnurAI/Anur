@@ -66,9 +66,10 @@ export class MapLayouts {
     const out = MapOffsetsFile.parse({ v: 2, dev: this.device, boxes });
     await mkdir(path.dirname(file), { recursive: true });
     await writeFileAtomic(file, `${JSON.stringify(out, null, 1)}\n`);
-    // Places kept before offsets (whole-map spots) mean nothing to this layout.
-    const old = (await readdir(this.dir(doc)).catch(() => [] as string[])).filter(
-      (n) => n.endsWith(".json") && !n.endsWith(OFFSETS),
+    // Places kept before offsets (whole-map spots, in `<device>.json`) mean nothing to
+    // this layout. The folder's other looks (`<device>.ink.json`, `.tables.json`) stay.
+    const old = (await readdir(this.dir(doc)).catch(() => [] as string[])).filter((n) =>
+      /^[^.]+\.json$/.test(n),
     );
     await Promise.all(old.map((n) => rm(path.join(this.dir(doc), n), { force: true })));
   }

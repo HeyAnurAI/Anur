@@ -618,7 +618,7 @@ export function MapView({
       const step = (e as CustomEvent<MapStep>).detail;
       if (step.path !== docPath) return;
       if (step.kind === "marks") for (const it of step.items) applyMark(it.id, it.after);
-      else placeHere.current(step.after);
+      else if (step.kind === "places") placeHere.current(step.after);
     };
     window.addEventListener("anur:map-step", on);
     return () => {

@@ -123,6 +123,7 @@ import { MapInk } from "./folder/map-ink.ts";
 import { MapMarks } from "./folder/map-marks.ts";
 import { marksById, writeHeadingMarks, writeIssueMarks } from "./folder/heading-marks.ts";
 import { MapLayouts } from "./folder/map-layout.ts";
+import { TableWidths } from "./folder/table-widths.ts";
 import { writeFileAtomic } from "../vault/anur-folder.ts";
 import { createDoc, searchFolder } from "./folder/search.ts";
 import {
@@ -2948,6 +2949,30 @@ const handlers: { [C in Channel]: Handler<C> } = {
           "map",
           `${doc}: ${String(Object.keys(positions).length - cleared)} placed, ${String(cleared)} cleared (${why})`,
         );
+      return { ok: true };
+    });
+  },
+  "table:widths": async ({ path: doc, text }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const ids = folder ? versionsFor(folder) : null;
+    if (!folder || !ids || !device || !folder.docs.includes(doc)) return { tables: {} };
+    const me = device;
+    return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
+      const at = await ids.locate(doc, text);
+      if (!at) return { tables: {} };
+      return { tables: await new TableWidths(homeDir(folder.path, ids, doc), me).read(at.doc) };
+    });
+  },
+  "table:set-widths": async ({ path: doc, text, tables }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const ids = folder ? versionsFor(folder) : null;
+    if (!folder || !ids || !device || !folder.docs.includes(doc)) return { ok: false };
+    if (folder.mode !== "writable") return { ok: false };
+    const me = device;
+    return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
+      const at = await ids.locate(doc, text);
+      if (!at) return { ok: false };
+      await new TableWidths(homeDir(folder.path, ids, doc), me).write(at.doc, tables);
       return { ok: true };
     });
   },

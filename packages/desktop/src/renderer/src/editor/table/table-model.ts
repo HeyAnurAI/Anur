@@ -118,6 +118,65 @@ export function deleteColumn(t: Table, index: number): Table {
   };
 }
 
+const moved = <T>(xs: readonly T[], from: number, to: number): T[] => {
+  const out = [...xs];
+  const [x] = out.splice(from, 1);
+  if (x !== undefined) out.splice(to, 0, x);
+  return out;
+};
+
+/** A body row moved to sit at `to`; the header stays first. Each row keeps its line as written. */
+export function moveRow(t: Table, from: number, to: number): Table {
+  const last = t.rows.length - 1;
+  if (from < 1 || from > last || to < 1 || to > last || from === to) return t;
+  return { ...t, rows: moved(t.rows, from, to) };
+}
+
+/** A column moved to sit at `to`, its alignment with it. */
+export function moveColumn(t: Table, from: number, to: number): Table {
+  const last = width(t) - 1;
+  if (from < 0 || from > last || to < 0 || to > last || from === to) return t;
+  return {
+    rows: rewritten(t.rows.map((r) => ({ ...r, cells: moved(r.cells, from, to) }))),
+    align: moved(t.align, from, to),
+    delimiter: null,
+  };
+}
+
+/**
+ * Which column each column was, after one is added at `at`, the columns
+ * `from..to` are deleted, or one is moved: null for a new one. A sized
+ * table's widths follow its columns by these (core's `carryWidths`).
+ */
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
+export const columnsWithOneAt = (n: number, at: number): (number | null)[] => [
+  ...upTo(n).slice(0, at),
+  null,
+  ...upTo(n).slice(at),
+];
+export const columnsWithout = (n: number, from: number, to = from): number[] =>
+  upTo(n).filter((i) => i < from || i > to);
+export const columnsMoved = (n: number, from: number, to: number): number[] =>
+  moved(upTo(n), from, to);
+
+/**
+ * Where a dragged row or column would land: the gap nearest the pointer,
+ * counted from 0 before the first. `edges` are the gaps' places, in order.
+ */
+export function gapAt(edges: readonly number[], at: number): number {
+  let best = 0;
+  edges.forEach((edge, i) => {
+    if (Math.abs(edge - at) < Math.abs((edges[best] ?? edge) - at)) best = i;
+  });
+  return best;
+}
+
+/** The place a row or column at `from` takes when dropped in `gap`, or null when it wouldn't move. */
+export function placeFor(from: number, gap: number): number | null {
+  if (gap === from || gap === from + 1) return null;
+  return gap > from ? gap - 1 : gap;
+}
+
 export function setAlign(t: Table, col: number, align: Align): Table {
   if (col < 0 || col >= width(t) || t.align[col] === align) return t;
   return { ...t, align: t.align.map((a, i) => (i === col ? align : a)), delimiter: null };

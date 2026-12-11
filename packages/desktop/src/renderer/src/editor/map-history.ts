@@ -9,6 +9,7 @@ import { EditorState, StateEffect, Transaction, type Extension } from "@codemirr
 import { buildSectionTree, marksEdit } from "@anur/core";
 import { EditorView } from "@codemirror/view";
 import { anur } from "../bridge.ts";
+import { saveWidths } from "./table/widths-save.ts";
 
 type Pos = { x: number; y: number };
 /** A heading's marks as changed: a value set, null cleared. */
@@ -27,15 +28,23 @@ export type MapStep =
       before: Readonly<Record<string, Pos | null>>;
       after: Readonly<Record<string, Pos | null>>;
       why: "move" | "tidy" | "undo";
+    }
+  | {
+      /** A table's columns dragged wider or narrower on the page, by the table's header row; null is none kept. */
+      kind: "widths";
+      path: string;
+      before: Readonly<Record<string, readonly number[] | null>>;
+      after: Readonly<Record<string, readonly number[] | null>>;
     };
 
 export const mapStep = StateEffect.define<MapStep>();
 
 /** The step that takes `s` back. */
 export function invertStep(s: MapStep): MapStep {
-  return s.kind === "marks"
-    ? { ...s, items: s.items.map((i) => ({ id: i.id, before: i.after, after: i.before })) }
-    : { ...s, before: s.after, after: s.before, why: "undo" };
+  if (s.kind === "marks")
+    return { ...s, items: s.items.map((i) => ({ id: i.id, before: i.after, after: i.before })) };
+  if (s.kind === "widths") return { ...s, before: s.after, after: s.before };
+  return { ...s, before: s.after, after: s.before, why: "undo" };
 }
 
 /**
@@ -69,7 +78,7 @@ function writeMarks(view: EditorView, step: Extract<MapStep, { kind: "marks" }>)
   });
 }
 
-/** The map's step, made real: marks into the doc, places in `.anur`, and told to any map showing that doc. */
+/** The step, made real: marks into the doc, places and table widths in `.anur`, and told to any map showing that doc. */
 function apply(step: MapStep, text: string, view: EditorView | null = null) {
   if (step.kind === "marks" && view) writeMarks(view, step);
   else if (step.kind === "marks") {
@@ -81,6 +90,8 @@ function apply(step: MapStep, text: string, view: EditorView | null = null) {
             new CustomEvent("anur:marks-changed", { detail: { path: step.path } }),
           ),
         );
+  } else if (step.kind === "widths") {
+    saveWidths(step.path, text, step.after);
   } else {
     void anur.call("map:save", {
       path: step.path,

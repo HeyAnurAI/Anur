@@ -9,6 +9,7 @@ import { insertMenu } from "./insert-menu.ts";
 import { linkClicks, type ClickedLink } from "./link-click.ts";
 import { editLink, linkEditor } from "./link-editor.ts";
 import { insertNewlineContinueNumbering } from "./list-numbering.ts";
+import { richPaste } from "./paste/rich-paste.ts";
 import { markdownSupport } from "./sections.ts";
 import { pageHighlight } from "./theme.ts";
 
@@ -39,7 +40,8 @@ export function markdownEditing(o: {
     markdownSupport(),
     pageHighlight,
     ...(o.editable
-      ? [insertMenu(o.docs), linkEditor, imagePasteDrop(o.notify), bulletUnderTextInput]
+      ? // A copy with words in it pastes as text, even from an app that also copies a picture of it.
+        [insertMenu(o.docs), linkEditor, richPaste, imagePasteDrop(o.notify), bulletUnderTextInput]
       : []),
     linkClicks(o.onOpenLink),
     imageSelection,

@@ -78,6 +78,48 @@ export const pageTheme = EditorView.theme({
     outline: "none",
   },
   ".cm-lp-link-editor input:focus": { borderColor: "var(--accent)" },
+  // The bar over a selection (format-bar.ts), also in a table cell's own editor.
+  ".cm-tooltip.cm-lp-format-bar": {
+    display: "flex",
+    alignItems: "center",
+    gap: "1px",
+    padding: "3px",
+    border: "1px solid var(--rule)",
+    borderRadius: "8px",
+    backgroundColor: "var(--sheet)",
+    boxShadow: "0 6px 18px var(--shadow)",
+    fontFamily: "var(--font-ui)",
+    lineHeight: "1",
+  },
+  // The selection is still being made: the bar comes when the mouse is let go.
+  "&.cm-lp-selecting .cm-lp-format-bar, .cm-lp-selecting .cm-lp-format-bar": {
+    visibility: "hidden",
+  },
+  ".cm-lp-format-button": {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "28px",
+    height: "26px",
+    padding: "0",
+    border: "none",
+    borderRadius: "5px",
+    background: "transparent",
+    color: "var(--ink2)",
+    font: "600 13px var(--font-ui)",
+    cursor: "pointer",
+  },
+  ".cm-lp-format-button:hover": { backgroundColor: "var(--hover)", color: "var(--ink)" },
+  ".cm-lp-format-button[aria-pressed=true]": {
+    backgroundColor: "var(--accent-wash)",
+    color: "var(--ink)",
+  },
+  ".cm-lp-format-sep": {
+    width: "1px",
+    height: "16px",
+    margin: "0 3px",
+    backgroundColor: "var(--rule)",
+  },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": selection,
 });
 

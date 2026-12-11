@@ -17,7 +17,11 @@ import { FORMAT_VERSION } from "../format.ts";
  *     snapshots/<hash>
  *     snapshots/deleted/<device>.jsonl
  *     docs/<doc>/ids/<device>.jsonl
- *     docs/<doc>/layout/<device>.offsets.json
+ *     docs/<doc>/layout/               looks only (see `ANUR_KINDS`):
+ *       <device>.offsets.json            where boxes were moved on the map
+ *       <device>.ink.json                pen strokes on the map
+ *       <device>.tables.json             how wide a table's columns were dragged
+ *     docs/<doc>/ink/<device>.json     (before 2026-12-10 only: ink is in layout/ now)
  *     docs/<doc>/marks/<device>.json   (before 2026-12-02 only: marks are in the headings now)
  *     docs/<doc>/threads/<thread>/<device>.jsonl
  *     docs/<doc>/inputs/<device>.jsonl
@@ -40,6 +44,14 @@ export function segment(kind: string, value: string): string {
 
 const seg = segment;
 
+/**
+ * The one folder for a doc's looks: how it is shown, never what it says or
+ * what anyone decided. Everything in it can be deleted and the doc, its chats
+ * and its decisions are whole; only how things were arranged is lost.
+ */
+const LOOKS_DIR = "layout";
+const looksDir = (doc: string) => `docs/${seg("doc", doc)}/${LOOKS_DIR}`;
+
 export const anurPaths = {
   format: () => "format.json",
   gitignore: () => ".gitignore",
@@ -60,8 +72,16 @@ export const anurPaths = {
   doc: (doc: string) => `docs/${seg("doc", doc)}`,
   ids: (doc: string, device: string) =>
     `docs/${seg("doc", doc)}/ids/${seg("device", device)}.jsonl`,
-  layout: (doc: string, device: string) =>
-    `docs/${seg("doc", doc)}/layout/${seg("device", device)}.offsets.json`,
+  /** Where people moved boxes on a doc's map (map/layout.ts). */
+  layout: (doc: string, device: string) => `${looksDir(doc)}/${seg("device", device)}.offsets.json`,
+  /** Pen strokes drawn on a doc's map. */
+  ink: (doc: string, device: string) => `${looksDir(doc)}/${seg("device", device)}.ink.json`,
+  /** Where ink was kept before 2026-12-10: read, and moved to `ink` when next written. */
+  inkBefore: (doc: string, device: string) =>
+    `docs/${seg("doc", doc)}/ink/${seg("device", device)}.json`,
+  /** How wide people dragged each table's columns on the page (tables/widths.ts). */
+  tableWidths: (doc: string, device: string) =>
+    `${looksDir(doc)}/${seg("device", device)}.tables.json`,
   /** Each section's status and its owner, by section ID (map marks). */
   marks: (doc: string, device: string) =>
     `docs/${seg("doc", doc)}/marks/${seg("device", device)}.json`,
@@ -74,6 +94,55 @@ export const anurPaths = {
   history: (doc: string, section: string, device: string) =>
     `docs/${seg("doc", doc)}/history/${seg("section", section)}/${seg("device", device)}.jsonl`,
 } as const;
+
+/**
+ * What each thing in `.anur/` is, so the kinds stay apart as it grows (Harshit,
+ * 2026-12-10: `.anur/` was thought to hold context and decisions only, and box
+ * places had been sitting beside them unmarked).
+ *
+ * - knowledge: what was said, read, proposed and decided, and the IDs and
+ *   history those hang on. What an agent's context is built from.
+ * - looks: how a doc is shown: where a box was moved, what was drawn on the
+ *   map, how wide a column is. Never read for context. All of it lives in a
+ *   doc's `layout/` folder and nowhere else; a new one goes there.
+ * - team: who the people are and how the folder is set up.
+ * - device: one Mac's own, never committed.
+ * - housekeeping: what makes `.anur/` a well-behaved folder.
+ *
+ * A path added to `anurPaths` without a kind fails the typecheck, and
+ * `layout.test.ts` fails when a look sits outside `layout/` or anything else in it.
+ */
+export type AnurKind = "knowledge" | "looks" | "team" | "device" | "housekeeping";
+
+export const ANUR_KINDS: Record<keyof typeof anurPaths, AnurKind> = {
+  format: "housekeeping",
+  gitignore: "housekeeping",
+  attributes: "housekeeping",
+  ignore: "housekeeping",
+  space: "device",
+  open: "device",
+  decisions: "knowledge",
+  snapshot: "knowledge",
+  deletedSnapshots: "knowledge",
+  doc: "knowledge",
+  ids: "knowledge",
+  marks: "knowledge",
+  thread: "knowledge",
+  inputs: "knowledge",
+  preview: "knowledge",
+  history: "knowledge",
+  person: "team",
+  peopleAdded: "team",
+  settings: "team",
+  layout: "looks",
+  ink: "looks",
+  inkBefore: "looks",
+  tableWidths: "looks",
+};
+
+/** Whether a path inside `.anur/` is a doc's looks: under its `layout/` folder. */
+export const isLooksPath = (relative: string) =>
+  new RegExp(`^docs/[^/]+/${LOOKS_DIR}/`).test(relative);
 
 /** Both ignore files hold "*": git and ripgrep skip the whole folder, and nothing at the folder root changes. */
 export const IGNORE_ALL = "*\n";
