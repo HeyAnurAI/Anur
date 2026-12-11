@@ -3051,6 +3051,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       style,
       private: privately,
       privateLocked,
+      about,
     },
     { webContentsId },
   ) => {
@@ -3074,6 +3075,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       earlier ?? [],
       byVoice ? { seen: seen ?? "", style, page: onPage ?? false } : false,
       privateLocked ? "locked" : (privately ?? false),
+      about,
     );
     if (byVoice && r.kind === "started") told.started(r.thread.id, seen ?? "");
     // A proposed action run from the map: its box points at the Build now.

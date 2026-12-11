@@ -21,7 +21,7 @@ import {
   type SectionNode,
   type SectionTree,
 } from "@anur/core";
-import { RecentThreads, ScopeChip, type ScopeChoice } from "./ThinkScope.tsx";
+import { aboutName, RecentThreads, ScopeChip, type ScopeChoice } from "./ThinkScope.tsx";
 import type {
   AgentRow,
   AgentSignIn,
@@ -83,6 +83,7 @@ import { useKeptWord } from "./kept-open.ts";
 import { PanelMenu, PointMenu } from "./PanelMenu.tsx";
 import { BackIcon, LockIcon, MoreIcon, UnlockIcon } from "./Icons.tsx";
 import { aboutParts, openPart } from "../layout/about-line.ts";
+import { chatsOfBox } from "../layout/file-chats.ts";
 import {
   turnAgent,
   openAgents,
@@ -213,7 +214,13 @@ export function Think({
   files = true,
   shared = true,
   alwaysPrivate = false,
+  about = null,
 }: {
+  /**
+   * On the whole folder: the file with no map that's open and picked (its path, or
+   * a website's address). Its own chats are listed, and a new chat is started about it.
+   */
+  about?: string | null;
   /** New chats are private for good, as where the person's own data may be (a website's tab). */
   alwaysPrivate?: boolean;
   /**
@@ -295,6 +302,9 @@ export function Think({
   } = useThreads(docPath, docText);
   // A kept option stays kept, its box deleted or not; ⌘Z on the Keep takes it back (map-delete.ts).
   const threads = listed;
+  // On the whole folder, a file with no map lists only the chats started about it,
+  // and the space only its own; any chat still opens wherever it's asked for.
+  const boxThreads = useMemo(() => chatsOfBox(threads, docPath, about), [threads, docPath, about]);
   /** Closed threads on this section, shown on a click (11.3). */
   const [showClosed, setShowClosed] = useState(false);
   /** Which word of the grey line is open, the same on every box, kept in this browser: none at first. */
@@ -598,7 +608,7 @@ export function Think({
       t.path !== null &&
       section.path.length > t.path.length &&
       samePath(section.path.slice(0, t.path.length), t.path);
-    return threads.filter(
+    return boxThreads.filter(
       (t) =>
         samePath(t.path, section.path) ||
         t.items.some(
@@ -613,7 +623,7 @@ export function Think({
               under(t)),
         ),
     );
-  }, [threads, section]);
+  }, [boxThreads, section]);
   const here = useMemo(() => onSection.filter((t) => !t.closed), [onSection]);
   const closedHere = useMemo(() => onSection.filter((t) => t.closed), [onSection]);
   const backTo = section?.path.at(-1) ?? "";
@@ -626,7 +636,7 @@ export function Think({
     if (!section) return [];
     const top = section.path;
     const when = (t: ThreadView) => t.lastAt ?? t.startedAt ?? "";
-    return threads
+    return boxThreads
       .filter(
         (t) =>
           !onSection.includes(t) &&
@@ -636,7 +646,7 @@ export function Think({
             : top.length === 1),
       )
       .sort((a, b) => when(b).localeCompare(when(a)));
-  }, [threads, onSection, section]);
+  }, [boxThreads, onSection, section]);
   const [allUnder, setAllUnder] = useState(false);
   useEffect(() => {
     setAllUnder(false);
@@ -956,6 +966,7 @@ export function Think({
         ...(voiceStyle ? { style: voiceStyle } : {}),
         ...(privateNext || alwaysPrivate ? { private: true } : {}),
         ...(alwaysPrivate ? { privateLocked: true } : {}),
+        ...(about && docPath === FOLDER_DOC ? { about } : {}),
       });
       setStarting(null);
       if (r.kind === "refused") {
@@ -983,6 +994,7 @@ export function Think({
       privateNext,
       alwaysPrivate,
       view,
+      about,
     ],
   );
 
@@ -1844,7 +1856,10 @@ export function Think({
             ) : null}
           </div>
           {/* Where it is, only when that isn't the box picked; an explored idea's way there. */}
-          {!thread.path || thread.explores || !samePath(thread.path, section.path) ? (
+          {!thread.path ||
+          thread.explores ||
+          !samePath(thread.path, section.path) ||
+          (docPath === FOLDER_DOC && (thread.about ?? null) !== about) ? (
             <div className="think-head-where">
               {!thread.path ? (
                 <span className="think-where quiet">its section is gone</span>
@@ -1860,6 +1875,11 @@ export function Think({
                 >
                   {docPath === FOLDER_DOC ? "on the whole space" : `on ${thread.path.at(-1) ?? ""}`}
                 </button>
+              ) : (thread.about ?? null) !== about ? (
+                // A chat about another file, or the space's own, opened over this file's.
+                <span className="think-where quiet">
+                  {thread.about ? `on ${aboutName(thread.about)}` : "on the whole space"}
+                </span>
               ) : null}
               {thread.explores ? (
                 <span className="think-where quiet think-branch-path">
@@ -2638,21 +2658,24 @@ export function Think({
         ) : null}
       </li>
     );
-    const about = aboutParts({
-      decisions: findings.length,
-      sources: inputs.length,
-      history: changes.key === sectionKey ? changes.n : 0,
-      links: features.links ? links.into.length : 0,
-    });
-    const aboutOpen = openPart(about, aboutKept);
+    // A file with no map has none of these of its own: the space's are the space's, not the file's.
+    const parts = about
+      ? []
+      : aboutParts({
+          decisions: findings.length,
+          sources: inputs.length,
+          history: changes.key === sectionKey ? changes.n : 0,
+          links: features.links ? links.into.length : 0,
+        });
+    const aboutOpen = openPart(parts, aboutKept);
     // A decision whose time has passed, or left on a section that's gone.
-    const needsLook = findings.filter((f) => f.lapsed);
+    const needsLook = about ? [] : findings.filter((f) => f.lapsed);
     return (
       <PanelView
         rootProps={{ ...dropProps(), className: dropOver ? "think-drop" : "" }}
         ask={askBox({
           id: `new:${docPath}#${section.path.join(" › ")}`,
-          draftKey: `new:${space}:${docPath}#${section.path.join(" › ")}`,
+          draftKey: `new:${space}:${docPath}#${about ?? section.path.join(" › ")}`,
           placeholder: !writable
             ? "Chats need a folder Anur can write to"
             : scope?.value === "folder"
@@ -2737,7 +2760,7 @@ export function Think({
                 : undefined
             }
           >
-            {inlineRuns(section.path.at(-1) ?? "").map((r, i) => (
+            {inlineRuns((about && scope?.fileName) || (section.path.at(-1) ?? "")).map((r, i) => (
               <span key={i} className={r.marks.map((m) => `md-${m}`).join(" ") || undefined}>
                 {r.text}
               </span>
@@ -2746,9 +2769,9 @@ export function Think({
         )}
         {/* A section's text is on the page, and in the card that opens over its box on the map. */}
         {/* What the box has besides its chats, on one grey line: each word opens its list here. */}
-        {about.length > 0 ? (
+        {parts.length > 0 ? (
           <p className="think-about-line" role="group" aria-label={`About this ${part}`}>
-            {about.map((a, i) => (
+            {parts.map((a, i) => (
               <Fragment key={a.key}>
                 {i > 0 ? <span aria-hidden="true">·</span> : null}
                 <button
@@ -2864,7 +2887,7 @@ export function Think({
           </div>
         ) : null}
         <Disagreements
-          findings={findings}
+          findings={about ? [] : findings}
           writable={writable}
           onPick={(keep, drop) => {
             setFindings((all) =>
@@ -2930,6 +2953,7 @@ export function Think({
           <RecentThreads
             hide={new Set([...here, ...closedHere].map((t) => t.id))}
             docPath={docPath}
+            about={about}
             menuOf={{ writable, shared, docText }}
           />
         ) : null}

@@ -2903,6 +2903,32 @@ describe("a thread on the whole folder, and every thread newest first", () => {
     return { folder, t: threads, sent, reply };
   }
   const WHOLE = folderDocText("notes", ["plan.md", "ideas/later.md"]);
+  /** `start`'s arguments between the message and `about`, left as a plain chat has them. */
+  const NO_EXTRAS = [
+    undefined,
+    [],
+    undefined,
+    undefined,
+    [],
+    undefined,
+    false,
+    false,
+    [],
+    false,
+    false,
+  ] as [
+    undefined,
+    { id: string; value: string }[],
+    undefined,
+    undefined,
+    string[],
+    undefined,
+    boolean,
+    boolean,
+    [],
+    false,
+    false,
+  ];
   const top = { index: 0, path: ["notes"] };
 
   it("runs in the folder, told its docs, with no working copy of a doc that isn't one", async () => {
@@ -2963,6 +2989,39 @@ describe("a thread on the whole folder, and every thread newest first", () => {
     expect(await t.deleteThread(id)).toEqual({ kind: "ok" });
     expect(await t.recent()).toEqual([]);
     expect(await t.list("plan.md", DOC)).toEqual([]);
+  });
+
+  it("records the file with no map a folder chat was started about, for its list and Recent", async () => {
+    const { t } = await folderSetup();
+    const about = "design/flow.excalidraw.md";
+    const told = folderDocText("notes", ["plan.md"], about);
+    const a = await t.start(FOLDER_DOC, told, top, "What does it show?", ...NO_EXTRAS, about);
+    if (a.kind !== "started") throw new Error(a.reason);
+    expect(a.thread.about).toBe(about);
+    const b = await t.start(FOLDER_DOC, WHOLE, top, "What's in here?");
+    if (b.kind !== "started") throw new Error(b.reason);
+    expect(b.thread.about).toBeUndefined();
+    // Read back, as a chat started before files were kept reads: the file only on its own.
+    const listed = await t.list(FOLDER_DOC, WHOLE);
+    expect(listed.find((v) => v.id === a.thread.id)?.about).toBe(about);
+    expect(listed.find((v) => v.id === b.thread.id)?.about).toBeUndefined();
+    const recent = await t.recent();
+    expect(recent.find((r) => r.id === a.thread.id)).toMatchObject({ path: FOLDER_DOC, about });
+    expect(recent.find((r) => r.id === b.thread.id)?.about).toBeUndefined();
+  });
+
+  it("records no file on a doc's chat", async () => {
+    const { t } = await folderSetup();
+    const r = await t.start(
+      "plan.md",
+      DOC,
+      { index: 1, path: ["Plan", "Risks"] },
+      "Risky?",
+      ...NO_EXTRAS,
+      "design/flow.excalidraw.md",
+    );
+    if (r.kind !== "started") throw new Error(r.reason);
+    expect(r.thread.about).toBeUndefined();
   });
 
   it("keeps a decision made in a folder thread for the whole folder", async () => {

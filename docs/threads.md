@@ -13,6 +13,7 @@ a section
   └─ Build / Check ─────────── a thread too, started from an action
 ```
 
+- A file with no map (a drawing, a picture, an HTML page, a website's tab) has its own chats: each runs on the whole space, told the file is open, and is listed on that file, never under the space or another file. The space's own chats are those started with The whole space picked.
 - A follow-up on the same direction stays in the thread: you reply in it.
 - A new direction is a new thread, started on purpose. Anur never guesses which a message is, so it never moves a message into another thread.
 
@@ -58,6 +59,7 @@ Nothing but your own click on a thread moves you out of the thread you're in.
 
 ## History
 
+- 2026-12-10: a chat started about a file with no map is that file's, in the panel and in Recent; it showed under the space's name, among the space's chats, beside any such file.
 - 2026-11-24: a section's card no longer opens on hover in the app: it covered the boxes beside it (Duy, dragging on the map). It opens when asked for, with ⌘-click, ⌘I or Description in the box's menu, and New chat is still in it. A new thread on another section is also a click on its box, then ← in the open thread's header, which names that box.
 - 2026-11-22: a doc renamed or moved takes its threads with it between turns (`Threads.moved`); mid-turn a thread keeps the old path, where its working copy is. A map made from "What's on your mind?" is renamed to the agent's name for its thread once the first turn ends, so this now happens on most new maps.
 - 2026-11-20 (30.43): a thread removes pages it replaced, recoverably, and skips pages for sections removed while it ran.

@@ -293,6 +293,8 @@ export type RecentThread = {
   /** Kept on this Mac only, and whether it must stay so. */
   private?: true;
   privateLocked?: true;
+  /** A whole-folder chat started about one file with no map: that file, where it lives for the person. */
+  about?: string;
   messages: number;
 };
 
@@ -831,6 +833,7 @@ export class Threads {
             ...(this.live.get(thread)?.turn ? { busy: true as const } : {}),
             ...(this.isPrivate(doc, thread) ? { private: true as const } : {}),
             ...(this.lockedPrivate(doc, thread) ? { privateLocked: true as const } : {}),
+            ...(start.about ? { about: start.about } : {}),
             messages: lines.filter((l) => l.kind === "message").length,
           });
         }
@@ -1124,6 +1127,7 @@ export class Threads {
       ...(this.isPrivate(at.doc, thread) ? { private: true } : {}),
       ...(this.lockedPrivate(at.doc, thread) ? { privateLocked: true } : {}),
       startedAt: start.at,
+      ...(start.about ? { about: start.about } : {}),
     };
     return view;
   }
@@ -1168,6 +1172,8 @@ export class Threads {
     byVoice: false | { seen: string; style?: string | undefined; page?: boolean } = false,
     /** Private (owned chats): kept on this Mac, never in the folder; "locked" stays private for good. */
     privately: boolean | "locked" = false,
+    /** On the whole folder: the file with no map it's about, whose chat it is (a path, or a website). */
+    about?: string,
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     if (purpose && this.d.features?.().actions === false)
       return { kind: "refused", reason: "Build and check is off in Settings → Core plugins." };
@@ -1214,6 +1220,7 @@ export class Threads {
       ...(plan ? { plans: true } : {}),
       ...(asked ? { asks: true } : {}),
       ...(cwd ? { cwd } : {}),
+      ...(about && rel === FOLDER_DOC ? { about } : {}),
     });
     if (privately === "locked")
       await writeFile(path.join(this.threadDir(at.doc, thread), LOCKED_PRIVATE), "");
