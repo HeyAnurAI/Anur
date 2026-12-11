@@ -145,12 +145,12 @@ function signedIn(
     refresh: "r",
     expiresAt: Date.now() + 3_600_000,
   });
-  const asked: { query: string; auth: string | null }[] = [];
+  const asked: { query: string; auth: string | null; variables?: unknown }[] = [];
   vi.stubGlobal(
     "fetch",
     (_url: string, init: { body: string; headers: Record<string, string> }) => {
-      const { query } = JSON.parse(init.body) as { query: string };
-      asked.push({ query, auth: init.headers.Authorization ?? null });
+      const { query, variables } = JSON.parse(init.body) as { query: string; variables?: unknown };
+      asked.push({ query, auth: init.headers.Authorization ?? null, variables });
       return Promise.resolve(new Response(JSON.stringify(answer(query)), { status: 200 }));
     },
   );
@@ -212,6 +212,41 @@ describe("the Linear plugin as a task tracker", () => {
     await expect(tracker.setStatus("PIC-1", "blocked")).rejects.toThrow(
       "This issue's team has no Blocked state in Linear.",
     );
+    expect(asked).toHaveLength(1);
+  });
+
+  it("starts a new issue in the team's state for the box's status", async () => {
+    const made = {
+      identifier: "PIC-9",
+      url: "https://linear.app/w/issue/PIC-9/x",
+      title: "Set up cal.com",
+      updatedAt: "2026-12-11T10:00:00.000Z",
+      state: { name: "In Progress", type: "started" },
+      assignee: null,
+    };
+    const started = [...states, { id: "s", name: "In Progress", type: "started", position: 2 }];
+    const { tracker, asked } = signedIn((q) =>
+      q.startsWith("mutation")
+        ? { data: { issueCreate: { issue: made } } }
+        : { data: { team: { states: { nodes: started } } } },
+    );
+    const issue = await tracker.create("Set up cal.com", "team-1", { status: "in_progress" });
+    expect(issue.status).toBe("in_progress");
+    expect(asked.map((a) => a.query.split("(")[0])).toEqual(["query", "mutation"]);
+    expect(asked[1]?.variables).toMatchObject({ input: { teamId: "team-1", stateId: "s" } });
+  });
+
+  it("leaves a new To do issue to the team's own default state", async () => {
+    const made = {
+      identifier: "PIC-10",
+      url: "https://linear.app/w/issue/PIC-10/x",
+      title: "Later",
+      updatedAt: "2026-12-11T10:00:00.000Z",
+      state: { name: "Backlog", type: "backlog" },
+      assignee: null,
+    };
+    const { tracker, asked } = signedIn(() => ({ data: { issueCreate: { issue: made } } }));
+    await tracker.create("Later", "team-1", { status: "pending" });
     expect(asked).toHaveLength(1);
   });
 

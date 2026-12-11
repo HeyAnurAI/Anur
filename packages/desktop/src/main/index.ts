@@ -125,6 +125,7 @@ import {
   today,
   type CreatedProperties,
   type FeedPlugin,
+  type TrackerNew,
 } from "@anur/core";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, readImage, saveImage, savePasted } from "./folder/images.ts";
 import { PAGE_POLICY, PAGE_SCHEME, WebPages, isWebPage } from "./folder/web-page.ts";
@@ -161,7 +162,7 @@ import { closedAt, myTasks } from "./folder/my-tasks.ts";
 import { spaceDecisions } from "./space-decisions.ts";
 import { Plugins } from "./plugins/plugins.ts";
 import { PluginSecrets } from "./plugins/secrets.ts";
-import { Trackers } from "./trackers/trackers.ts";
+import { statusAt, Trackers } from "./trackers/trackers.ts";
 import { readLinked } from "./trackers/read-linked.ts";
 import { inICloud, onSyncedHome } from "./folder/icloud.ts";
 import { inOrder } from "./folder/in-order.ts";
@@ -369,6 +370,19 @@ async function describeIssue(
   if (index <= 0) return "";
   const link = await linkTo(folder, from.doc, from.path.at(-1) ?? null).catch(() => null);
   return issueDescription(from.text, tree, index, link);
+}
+/** What a new issue starts with: the box's description and its status, so the sync doesn't take Linear's default back. */
+async function newIssueFrom(
+  folder: string,
+  from: { doc: string; text: string; path: string[] },
+): Promise<TrackerNew | undefined> {
+  const description = await describeIssue(folder, from).catch(() => "");
+  const status = statusAt(from.text, path.basename(from.doc), from.path);
+  const more: TrackerNew = {
+    ...(description ? { description } : {}),
+    ...(status ? { status } : {}),
+  };
+  return Object.keys(more).length ? more : undefined;
 }
 /** Where a folder's last agreed issue fields live, on this Mac: never in the folder. */
 const trackerAgreedFile = (folder: string) =>
@@ -1147,11 +1161,10 @@ function threadsFor(folder: FolderState): Threads | null {
         if (text.includes("](https://")) trackers.soon(folder.path);
       },
       newIssue: async (rel, text, at) => {
-        const description = await describeIssue(folder.path, { doc: rel, text, path: [...at] });
         const made = await trackers.createInHome(
           folder.path,
           at.at(-1) ?? "Task",
-          description ? { description } : undefined,
+          await newIssueFrom(folder.path, { doc: rel, text, path: [...at] }),
         );
         return made.url;
       },
@@ -2661,14 +2674,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const folder = folders.current(webContentsId);
     if (!folder) return { issue: null, error: "Open a folder first." };
     try {
-      const description = from ? await describeIssue(folder.path, from).catch(() => "") : "";
       return {
         issue: await trackers.create(
           folder.path,
           plugin,
           title,
           place,
-          description ? { description } : undefined,
+          from ? await newIssueFrom(folder.path, from) : undefined,
         ),
         error: null,
       };
