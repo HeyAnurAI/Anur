@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,7 +16,12 @@ import type { ToolAnswer } from "../threads/anur-socket.ts";
 import { markedReport, marksFrom, type AgentMark } from "../threads/agent-marks.ts";
 import { readSections } from "../threads/read-section.ts";
 export type { AgentMark };
-import type { CommittedDecisions, KeptEntry } from "../committed-decisions.ts";
+import {
+  decisionsHome,
+  repoRoot,
+  type CommittedDecisions,
+  type KeptEntry,
+} from "../committed-decisions.ts";
 
 /**
  * The tools an agent in the person's own terminal reaches through the
@@ -438,12 +443,18 @@ async function decisionTool(
   args: Record<string, unknown>,
   front: { folder: string; docs: string[] },
 ): Promise<ToolAnswer> {
-  const cwd = str(args._cwd);
-  const fromFolder = cwd ? path.relative(front.folder, cwd) : "";
-  // The folder open in Anur when the session works inside it; else the session's own.
+  const asSent = str(args._cwd);
+  // As git names them, through any symlink, so inside reads the same as with Anur closed.
+  const cwd = asSent ? await realpath(asSent).catch(() => asSent) : null;
+  const frontAt = await realpath(front.folder).catch(() => front.folder);
+  const fromFolder = cwd ? path.relative(frontAt, cwd) : "";
+  // The folder open in Anur when the session works inside it; else the session's own
+  // repo, from its root, as offline.ts finds it: never a .anur/ in a repo's subfolder.
   const inside = !fromFolder.startsWith("..") && !path.isAbsolute(fromFolder);
-  const base = inside || !cwd ? front.folder : cwd;
-  const dir = inside ? fromFolder : "";
+  const base = inside || !cwd ? front.folder : await repoRoot(cwd);
+  const dir = inside ? fromFolder : cwd ? path.relative(base, cwd) : "";
+  // Where the session is, from base as given, so files it names read from there.
+  const sessionAt = path.join(base, dir);
   const store = d.committed(base);
 
   const given = str(args.doc);
@@ -466,13 +477,24 @@ async function decisionTool(
   const everywhere =
     DecisionScope.safeParse(args.scope).data === "everywhere" &&
     scopeFromWords(str(args.quote) ?? "", "everywhere", undefined) === "everywhere";
+  // The home folder's .anur/decisions/ holds what's kept for everywhere: a session there,
+  // in no repo, would file a repo's decision as everyone's.
+  if (!doc && !everywhere && tool !== "anur_drop_decision") {
+    const home = await decisionsHome(base, path.join(dir, ".anur-here"));
+    const mine = await realpath(os.homedir()).catch(() => os.homedir());
+    if ((await realpath(home).catch(() => home)) === mine)
+      return {
+        error:
+          "This session isn't in a repo, it's in the home folder, where decisions kept for every project live. Ask the person which repo it's for and record it from a session there, or, if their words say it holds everywhere, give scope everywhere.",
+      };
+  }
   // The part or line the files are about (23.1); the repo when they name none.
   const files = Array.isArray(args.about)
     ? args.about.filter((f): f is string => typeof f === "string")
     : [];
   const about: About | null =
     !doc && !everywhere && files.length
-      ? (d.about ?? aboutFiles)(base, filesFrom(base, cwd ?? base, files))
+      ? (d.about ?? aboutFiles)(base, filesFrom(base, sessionAt, files))
       : null;
   const where = everywhere
     ? "every project"
@@ -504,7 +526,7 @@ async function decisionTool(
     if (!quote || !decision) return { error: "Give the person's exact words and the decision." };
     const wording = decisionWordingProblem(decision);
     if (wording) return { error: wording };
-    const said = personSaid(cwd ? await (d.transcript ?? latestTranscript)(cwd) : null);
+    const said = personSaid(asSent ? await (d.transcript ?? latestTranscript)(asSent) : null);
     const rule = settleRule(quote, typeof args.confidence === "number" ? args.confidence : 0, said);
     if (rule.kind === "refuse") return { error: rule.reason };
     if (rule.kind === "propose" && !confirmed)

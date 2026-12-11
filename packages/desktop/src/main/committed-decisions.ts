@@ -61,6 +61,15 @@ const exists = (p: string) =>
     () => false,
   );
 
+/**
+ * The repo a folder is in, as git names it (a worktree's or a nested
+ * checkout's own root), or the folder itself outside one. Anur open and Anur
+ * closed both find a terminal session's repo this way.
+ */
+export async function repoRoot(dir: string): Promise<string> {
+  return (await git(dir, "rev-parse", "--show-toplevel")) || dir;
+}
+
 /** Where a doc's decisions go: the repo holding it inside the folder, else the folder. */
 export async function decisionsHome(folder: string, rel: string): Promise<string> {
   let dir = path.dirname(path.join(folder, rel));
@@ -115,6 +124,27 @@ export async function emailKeyIn(dir: string): Promise<string | null> {
   return email ? personKey({ login: null, email }, sha256) : null;
 }
 
+/** A line kept from a subfolder, its scope now from the repo's root. */
+function rerooted(line: Record<string, unknown>, sub: string): Record<string, unknown> {
+  const scope = line.scope;
+  const next =
+    typeof scope !== "string"
+      ? scope
+      : scope === "repo"
+        ? `folder:${sub}`
+        : scope.startsWith("folder:")
+          ? `folder:${sub}/${scope.slice("folder:".length)}`
+          : scope.startsWith("section:")
+            ? `section:${sub}/${scope.slice("section:".length)}`
+            : scope;
+  const within = typeof line.within === "string" ? `${sub}/${line.within}` : line.within;
+  return {
+    ...line,
+    ...(next === undefined ? {} : { scope: next }),
+    ...(within === undefined ? {} : { within }),
+  };
+}
+
 export class CommittedDecisions {
   constructor(
     private readonly folder: string,
@@ -163,11 +193,50 @@ export class CommittedDecisions {
     await unlink(from);
   }
 
+  /**
+   * A file an earlier version wrote into a repo's subfolder, where a terminal
+   * session ran (fixed 2026-12-10), joins the repo's: the person's own lines
+   * only, each scoped from the repo as it was meant from there, none lost. A
+   * subfolder that is a space on this Mac keeps its own.
+   */
+  private async adoptStray(home: string, dir: string, person: string) {
+    if (!dir.startsWith(home + path.sep)) return;
+    if (!(await exists(path.join(home, ".git")))) return;
+    if (await exists(path.join(dir, ANUR_DIR, anurPaths.space()))) return;
+    const from = path.join(dir, ANUR_DIR, anurPaths.decisions(person));
+    const text = await readFile(from, "utf8").catch(() => null);
+    if (text === null) return;
+    const sub = path.relative(home, dir).split(path.sep).join("/");
+    const to = path.join(home, ANUR_DIR, anurPaths.decisions(person));
+    const mine = await readFile(to, "utf8").catch(() => "");
+    const have = new Set(parseJsonl(mine, CommittedLine).lines.map((l) => l.id));
+    const add = text
+      .split("\n")
+      .filter((row) => row.trim())
+      .flatMap((row) => {
+        let line: Record<string, unknown>;
+        try {
+          line = JSON.parse(row) as Record<string, unknown>;
+        } catch {
+          return [row];
+        }
+        if (typeof line.id === "string" && have.has(line.id)) return [];
+        return [JSON.stringify(rerooted(line, sub))];
+      });
+    await this.openDecisions(home);
+    const sep = mine === "" || mine.endsWith("\n") ? "" : "\n";
+    await writeFile(to, `${mine}${sep}${add.map((r) => `${r}\n`).join("")}`);
+    await unlink(from);
+  }
+
   private async place(rel: string) {
     const home = await decisionsHome(this.folder, rel);
     const person = await this.personOf(home);
     if (!person) return null;
     await this.adoptEmailFile(home, person).catch(() => undefined);
+    await this.adoptStray(home, path.dirname(path.join(this.folder, rel)), person).catch(
+      () => undefined,
+    );
     const file = path.join(home, ANUR_DIR, anurPaths.decisions(person));
     return { home, person, file };
   }
