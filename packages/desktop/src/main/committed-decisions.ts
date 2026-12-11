@@ -194,7 +194,8 @@ export class CommittedDecisions {
      * switched on (18.3, `agents/decisions.ts`); a store that isn't the app's
      * or the terminal's own writes none, so no check reaches a real home.
      */
-    private readonly everywhereFor: (entries: CommittedEntry[]) => void = () => undefined,
+    private readonly everywhereFor: (entries: CommittedEntry[]) => void | Promise<void> = () =>
+      undefined,
     /**
      * A decision on a call changed: the repo at the other end lists it in its
      * own `CLAUDE.local.md` (23.10). Only a system folder knows both ends.
@@ -364,7 +365,7 @@ export class CommittedDecisions {
     if (scope === "everywhere") {
       await mkdir(path.dirname(target.file), { recursive: true });
       const id = await this.append(target.file, { ...lineOf(entry), scope: as, ref });
-      this.refreshEverywhere();
+      await this.refreshEverywhere();
       return id;
     }
     return this.keepIn(at, as, ref, entry);
@@ -375,12 +376,16 @@ export class CommittedDecisions {
     return this.current(this.personalHome);
   }
 
-  private refreshEverywhere() {
-    void this.personal()
-      .then((all) => {
-        this.everywhereFor(all);
-      })
-      .catch(() => undefined);
+  /**
+   * Written before the caller answers (2026-12-11): a terminal's MCP program
+   * may exit the moment its tool replies, and a write left running is lost.
+   */
+  private async refreshEverywhere(): Promise<void> {
+    try {
+      await this.everywhereFor(await this.personal());
+    } catch {
+      // Caught up on the next change.
+    }
   }
 
   /**
@@ -502,7 +507,7 @@ export class CommittedDecisions {
           .filter((row) => !row.includes(`"id":"${e.id}"`))
           .join("\n"),
       );
-      this.refreshEverywhere();
+      await this.refreshEverywhere();
       dropped = true;
     }
     if (at) await this.refreshLocal(at.home);
@@ -583,7 +588,7 @@ export class CommittedDecisions {
         ...(change.until === null && body.kind === "decision" ? { until: null } : {}),
       });
     }
-    if (home === "~") this.refreshEverywhere();
+    if (home === "~") await this.refreshEverywhere();
     else await this.refreshLocal(dir);
   }
 

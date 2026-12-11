@@ -21,7 +21,9 @@ export type Installs = Readonly<Record<ThreadAgent, AgentInstall>>;
 /**
  * An agent switched on gets Anur's skill and tools, then the decisions kept
  * for everywhere in its user-level file; switched off, it loses both. `was`
- * is who was on before; `rewire` writes the decisions for who is on now.
+ * is who was on before; `rewire` writes the decisions for who is on now. A
+ * switch-on that fails part way takes back whatever it put in, for every
+ * agent (2026-12-11), so a refused switch leaves nothing of Anur's behind.
  */
 export async function switchAgent(
   d: {
@@ -33,6 +35,14 @@ export async function switchAgent(
   on: boolean,
 ): Promise<void> {
   if (!runsThreads(id)) return;
-  await (on ? d.installs[id].add() : d.installs[id].remove());
+  const install = d.installs[id];
+  if (on)
+    try {
+      await install.add();
+    } catch (e) {
+      await install.remove().catch(() => undefined);
+      throw e;
+    }
+  else await install.remove();
   await d.rewire(on ? [...new Set([...d.was, id])] : d.was.filter((a) => a !== id));
 }

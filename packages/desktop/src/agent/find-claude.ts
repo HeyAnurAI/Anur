@@ -10,9 +10,9 @@ import path from "node:path";
  * otherwise it runs the copy bundled in its SDK (spike, 2026-11-17).
  */
 
-const run = (file: string, args: string[], timeout = 8000) =>
+const run = (file: string, args: string[], timeout = 8000, env?: NodeJS.ProcessEnv) =>
   new Promise<string>((resolve, reject) => {
-    execFile(file, args, { timeout, encoding: "utf8" }, (err, stdout) => {
+    execFile(file, args, { timeout, encoding: "utf8", env }, (err, stdout) => {
       if (err) reject(new Error(err.message));
       else resolve(stdout);
     });
@@ -35,7 +35,14 @@ export async function loginPath(platform: NodeJS.Platform = process.platform): P
   if (platform === "win32") return process.env.PATH ?? "";
   const shell = process.env.SHELL ?? "/bin/zsh";
   try {
-    const out = await run(shell, ["-ilc", 'printf "__ANUR__%s__ANUR__" "$PATH"']);
+    // A check run's home is a stand-in (main/check-home.ts): the person's PATH is read from their own.
+    const real = process.env.ANUR_REAL_HOME;
+    const out = await run(
+      shell,
+      ["-ilc", 'printf "__ANUR__%s__ANUR__" "$PATH"'],
+      8000,
+      real ? { ...process.env, HOME: real } : undefined,
+    );
     const m = /__ANUR__(.*)__ANUR__/s.exec(out);
     if (m?.[1]) return m[1];
   } catch {

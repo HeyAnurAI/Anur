@@ -150,6 +150,16 @@ What each agent reads in a terminal, from its own docs (2026-12-10):
 - **Everywhere**: the same block in each agent's own user file, only where that agent is set up on the Mac: Copilot's `copilot-instructions.md`; OpenCode's `AGENTS.md` only when the person has one, since without it OpenCode reads `~/.claude/CLAUDE.md`; and a steering file of Anur's own for Kiro, `~/.kiro/steering/anur-decisions.md`. Since 2026-12-11 each agent's file is named in its entry in `AGENTS` and written only while it's switched on; Grok's is `~/.grok/rules/anur-decisions.md` (next entry).
 - **Not yet merged** (`CLAUDE.local.md`): Claude Code only. Grok reads it only when git doesn't ignore it, and Anur makes git ignore it; Kiro, Copilot and OpenCode have no per-person file in a repo. Listed in `docs/todo.md`.
 
+## The same decision kept twice is listed once (2026-12-11)
+
+- In every block Anur writes (the team's `CLAUDE.md` and `AGENTS.md`, `CLAUDE.local.md`, each agent's user file), decisions with the same words (case and a closing full stop aside), the same place, the same "instead" and the same "until" are one line, naming each person who kept it: `- Three retries, not infinite. (Sam, Priya)`. One that disputes another always keeps its own line.
+- **Shown once, not refused or merged.** Refusing the second would need every recorder (a chat, a terminal on either Mac, a teammate's clone) to see every file first, and a teammate's agreeing again is worth keeping: it names them. Merging would rewrite a file that isn't the writer's own, against "one writer per file". Each record stays, with its own ID, Undo and drop; dropping one leaves the line while the other holds.
+
+## A failed switch-on leaves nothing of Anur's (2026-12-11)
+
+- `switchAgent` takes back an install that fails part way, for every agent: Kiro's guard and skill were left behind when `kiro-cli mcp add` refused (logged out). The decisions are written only after the install succeeds.
+- A decision for everywhere is written into the agents' files before the tool that kept it answers, with Anur open or closed: a terminal's MCP program can exit the moment it replies.
+
 ## An agent's entry says what decisions need, and switching it on wires them (2026-12-11)
 
 Harshit, 2026-12-11: an agent added later should get decisions with nothing more to remember; hook it onto how its skill is installed.

@@ -124,7 +124,30 @@ export function renderBlock(
   ];
   if (decisions.length) {
     lines.push(HEADINGS[kind].intro, "");
-    for (const d of decisions) {
+    // The same decision kept twice, by one person or two, is one line naming each (2026-12-11).
+    const same = (d: (typeof all)[number]) =>
+      JSON.stringify([
+        flat(d.decision)
+          .toLowerCase()
+          .replace(/[.!?\s]+$/, ""),
+        where(d.scope, d.on),
+        d.instead ? flat(d.instead) : null,
+        d.until ? flat(d.until) : null,
+      ]);
+    const whos = new Map<string, string[]>();
+    const shown = decisions.filter((d) => {
+      if (against.has(d.id)) return true;
+      const key = same(d);
+      const names = whos.get(key);
+      const who = d.who ? flat(d.who) : null;
+      if (names) {
+        if (who && !names.includes(who)) names.push(who);
+        return false;
+      }
+      whos.set(key, who ? [who] : []);
+      return true;
+    });
+    for (const d of shown) {
       const on = where(d.scope, d.on);
       const other = against.get(d.id);
       const tail = [
@@ -134,7 +157,10 @@ export function renderBlock(
           ? `Disagrees with "${flat(other.decision)}"${other.who ? ` (${flat(other.who)})` : ""}: neither holds until a person picks, so ask which holds.`
           : null,
       ].filter(Boolean);
-      const meta = [d.who ? flat(d.who) : null, on ? `on ${flat(on)}` : null].filter(Boolean);
+      const names = against.has(d.id) ? (d.who ? [flat(d.who)] : []) : (whos.get(same(d)) ?? []);
+      const meta = [names.length ? names.join(", ") : null, on ? `on ${flat(on)}` : null].filter(
+        Boolean,
+      );
       // A sentence of its own, so "Instead of" never runs on from it.
       const said = flat(d.decision);
       const head = tail.length && !/[.!?]$/.test(said) ? `${said}.` : said;

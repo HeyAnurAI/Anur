@@ -64,6 +64,36 @@ describe("decisions with Anur closed (2026-11-19)", () => {
   });
 });
 
+describe("a decision for everywhere with Anur closed (2026-12-11)", () => {
+  it("is in each switched-on agent's file before the tool answers, so a process that exits then loses nothing", async () => {
+    const home = process.env.HOME ?? "";
+    mkdirSync(path.join(home, ".claude"), { recursive: true });
+    const repo = mkdtempSync(path.join(tmpdir(), "anur-off-"));
+    execFileSync("git", ["-C", repo, "init", "-q"]);
+    execFileSync("git", ["-C", repo, "config", "user.email", "sam@example.com"]);
+    const at = { cwd: repo, appSupport: mkdtempSync(path.join(tmpdir(), "anur-support-")) };
+    const r = await closedApp(
+      "anur_note_decision",
+      {
+        quote: "for every project, answer in British English",
+        decision: "Answers use British English.",
+        confidence: 0.95,
+        scope: "everywhere",
+      },
+      at,
+      {
+        me: () => Promise.resolve("Sam"),
+        transcript: () => Promise.resolve(said("for every project, answer in British English")),
+      },
+    );
+    expect("text" in r && r.text).toMatch(/every project/);
+    // Read at once, as the moment the program could exit: Claude Code is on by default.
+    expect(readFileSync(path.join(home, ".claude", "CLAUDE.md"), "utf8")).toContain(
+      "- Answers use British English. (Sam)",
+    );
+  });
+});
+
 /** A repo with one doc, and Anur's support folder, as a closed Anur left them. */
 function closedRepo() {
   const repo = mkdtempSync(path.join(tmpdir(), "anur-closed-"));
