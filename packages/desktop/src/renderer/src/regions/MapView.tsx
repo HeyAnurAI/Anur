@@ -118,7 +118,7 @@ import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
 import { branches, pickAfter, shiftClicked, tops, touched } from "../layout/map-group.ts";
 import { landingAt, type Landing } from "../layout/map-landing.ts";
 import { provideSeen, type Seen } from "../layout/action-match.ts";
-import { provideCamera } from "../layout/map-camera.ts";
+import { camera, provideCamera } from "../layout/map-camera.ts";
 import { flight, focusView, zoomedView, ZOOM_STEP } from "../layout/map-focus.ts";
 import { VoiceBar } from "./VoiceBar.tsx";
 import { voiceAnswering } from "../layout/voice-session.ts";
@@ -4128,6 +4128,17 @@ export function MapView({
       at = tree.sections[at]?.parent ?? null;
     }
     if (shut.length) fold(new Set([...folded].filter((id) => !shut.includes(id))));
+    // The camera goes to it (layout/map-camera.ts), as it does to a box named by voice: flown to
+    // and readable, or left where it is when it is already in sight. Not the selection's own pan,
+    // which only edges a box into the frame: the pick counts as a click, so that pan stays out.
+    clickedAt.current = Date.now();
+    const show = () => {
+      camera().resume();
+      camera().focus([b.id]);
+    };
+    // A branch just opened is laid out by the next draw.
+    if (shut.length) requestAnimationFrame(() => requestAnimationFrame(show));
+    else show();
   };
   // A box the filter doesn't ask for; with a mark picked, ideas and chats' labels too,
   // so only the tasks asked for stand.
