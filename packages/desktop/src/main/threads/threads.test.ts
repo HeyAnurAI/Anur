@@ -1044,6 +1044,17 @@ describe("Threads", () => {
     expect(await readFile(path.join(folder, "plan.md"), "utf8")).toBe(DOC);
   });
 
+  it("reopens a closed task from My tasks: Pending, written to the file when no page has it", async () => {
+    const { folder, threads: t } = await setup();
+    const done = DOC.replace("## Risks", "## Risks ✅");
+    await writeFile(path.join(folder, "plan.md"), done);
+    expect(await t.reopen("plan.md", done, ["Plan", "Risks"])).toBe(true);
+    const file = await readFile(path.join(folder, "plan.md"), "utf8");
+    expect(file).toContain("## Risks ◌");
+    expect(file).not.toContain("✅");
+    expect(await t.reopen("plan.md", done, ["Plan", "Gone"])).toBe(false);
+  });
+
   it("puts a box's status back when its Execute is stopped", async () => {
     const { folder, threads: t, sent, tell } = await setup();
     await writeFile(path.join(folder, "plan.md"), DOC);
@@ -2972,6 +2983,26 @@ describe("a thread on the whole folder, and every thread newest first", () => {
     });
     // One's own chats: no owner named, so their menu has Rename and Delete.
     expect(recent.map((x) => x.owner)).toEqual([null, null]);
+  });
+
+  it("gives every chat with what was said in it, for searching all chats, only when asked", async () => {
+    const { t, reply } = await folderSetup();
+    const ids: string[] = [];
+    for (let n = 0; n < 3; n++) {
+      const r = await t.start(
+        "plan.md",
+        DOC,
+        { index: 1, path: ["Plan", "Risks"] },
+        `Ask ${String(n)}`,
+      );
+      if (r.kind !== "started") throw new Error(r.reason);
+      await reply(r.thread.id, `Answer ${String(n)}\n  with   space.`);
+      ids.push(r.thread.id);
+    }
+    expect((await t.recent(2)).map((x) => x.said)).toEqual([undefined, undefined]);
+    const all = await t.recent(Number.POSITIVE_INFINITY, true);
+    expect(all).toHaveLength(3);
+    expect(all.find((x) => x.id === ids[0])?.said).toBe("Ask 0\nAnswer 0 with space.");
   });
 
   it("renames, makes private and deletes a chat from Recent, without its page's text", async () => {

@@ -377,6 +377,28 @@ describe("a decision that needs a look (18.2)", () => {
   });
 });
 
+describe("a decision reworded from the Decisions view", () => {
+  it("is kept in the new words, as the one who reworded it, its old quote gone", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "anur-dec-"));
+    repo(dir);
+    const store = new CommittedDecisions(dir, "mac-a", () => Promise.resolve("sam"));
+    await store.keep("notes.md", "Checkout › Retries", "r-1", decision);
+    commitAll(dir);
+    const [first] = await store.current(dir);
+    await store.revise("", first?.id ?? "", { decision: "Retry twice, then stop.", who: "Priya" });
+    const now = await store.current(dir);
+    expect(now).toHaveLength(1);
+    expect(now[0]).toMatchObject({
+      kind: "decision",
+      decision: "Retry twice, then stop.",
+      quote: null,
+      who: "Priya",
+      ref: "r-1",
+      scope: "section:notes.md#Checkout › Retries",
+    });
+  });
+});
+
 describe("a rule for how the agent works (2026-12-11)", () => {
   const rule = { ...decision, decision: "pnpm check before reports", concerns: "work" as const };
 

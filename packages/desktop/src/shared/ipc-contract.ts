@@ -1962,7 +1962,8 @@ export const ipcContract = {
   },
   /** Every thread in the folder, newest first, for Think's Recent list. */
   "thread:recent": {
-    request: z.object({}).strict(),
+    /** `all`: every chat, with what was said in each, for the Chats view's search. */
+    request: z.object({ all: z.boolean().optional() }).strict(),
     response: z.object({
       threads: z.array(
         z.object({
@@ -1989,6 +1990,94 @@ export const ipcContract = {
           /** A whole-folder chat started about one file with no map: where it lives is that file. */
           about: z.string().optional(),
           messages: z.number(),
+          /** Everything said in it, cut short: only when `all` was asked. */
+          said: z.string().optional(),
+        }),
+      ),
+    }),
+  },
+  /** This person's open tasks across the space: owner is them, status not done or cancelled. */
+  "tasks:mine": {
+    request: z.object({}).strict(),
+    response: z.object({
+      tasks: z.array(
+        z.object({
+          doc: z.string(),
+          path: z.array(z.string()),
+          index: z.number(),
+          status: SectionStatus,
+          priority: SectionPriority.optional(),
+          due: z.string().optional(),
+          /** The address of the tracker issue it's linked to, such as a Linear issue. */
+          issue: z.string().optional(),
+        }),
+      ),
+      /** Done or cancelled in the last 7 days, newest first, with when, from the doc's versions. */
+      closed: z.array(
+        z.object({
+          doc: z.string(),
+          path: z.array(z.string()),
+          index: z.number(),
+          status: SectionStatus,
+          at: z.string(),
+        }),
+      ),
+    }),
+  },
+  /** Execute one of `tasks:mine` from the list, its doc not open: the box's Execute, on `agent`. */
+  "task:execute": {
+    request: z
+      .object({
+        path: z.string().max(4096),
+        section: SectionRef,
+        agent: AgentIdSchema.optional(),
+      })
+      .strict(),
+    response: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("started"), thread: z.string() }),
+      z.object({ kind: z.literal("refused"), reason: z.string() }),
+    ]),
+  },
+  /** A done or cancelled task from My tasks, back to Pending. */
+  "task:reopen": {
+    request: z
+      .object({ path: z.string().max(4096), section: z.array(z.string()).max(50) })
+      .strict(),
+    response: z.object({ ok: z.boolean() }),
+  },
+  /** A decision reworded from the Decisions view: kept in this person's words, the old one dropped. */
+  "decision:edit": {
+    request: z
+      .object({
+        home: z.string().max(4096),
+        id: z.string().max(200),
+        decision: z.string().min(1).max(400),
+      })
+      .strict(),
+    response: z.object({ ok: z.boolean() }),
+  },
+  /** Every decision that holds in the space: its own, its files', and this person's. */
+  "decisions:all": {
+    request: z.object({}).strict(),
+    response: z.object({
+      decisions: z.array(
+        z.object({
+          id: z.string(),
+          home: z.string(),
+          kind: z.enum(["space", "file", "me"]),
+          decision: z.string(),
+          quote: z.string().nullable(),
+          instead: z.string().nullable(),
+          until: z.string().nullable(),
+          who: z.string().nullable(),
+          at: z.string(),
+          doc: z.string().optional(),
+          section: z.array(z.string()).optional(),
+          everywhere: z.boolean().optional(),
+          lapsed: z.boolean().optional(),
+          disputes: z
+            .object({ id: z.string(), decision: z.string(), who: z.string().nullable() })
+            .optional(),
         }),
       ),
     }),

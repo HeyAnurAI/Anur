@@ -33,10 +33,21 @@ import {
   ViewIcon,
   PluginsIcon,
   SystemIcon,
+  ChatsIcon,
+  TasksIcon,
+  DecisionsIcon,
   SearchIcon,
   SettingsIcon,
 } from "./Icons.tsx";
 import { SYSTEM_TAB } from "../layout/system-levels.ts";
+import {
+  CHATS_TAB,
+  DECISIONS_TAB,
+  MY_TASKS_TAB,
+  SPACE_VIEW_TITLES,
+  isSpaceView,
+  type SpaceView,
+} from "../layout/space-views.ts";
 import type { SaveStatus } from "../editor/autosave.ts";
 import { PROVIDERS, cloudSummary, markNoticeSeen, noticeSeen } from "./cloud-notice.ts";
 import { keyLabel } from "../keys.ts";
@@ -58,6 +69,9 @@ export function Ribbon({
   onSettings,
   onPlugins,
   onReport,
+  view = null,
+  openTasks = 0,
+  onView,
 }: {
   /** A space is open, so there are files to show. */
   files: boolean;
@@ -74,6 +88,11 @@ export function Ribbon({
   onPlugins: () => void;
   /** Opens Report a Bug, as Help's menu item does. */
   onReport: () => void;
+  /** The space view the open tab shows, if any: its button shows pressed. */
+  view?: SpaceView | null;
+  /** This person's open tasks, counted on the Tasks button. */
+  openTasks?: number;
+  onView?: (view: SpaceView) => void;
 }) {
   return (
     <nav
@@ -108,6 +127,39 @@ export function Ribbon({
       >
         <SearchIcon />
       </button>
+      {files && onView ? (
+        <>
+          <div className="ribbon-rule" />
+          {(
+            [
+              [CHATS_TAB, "Chats", <ChatsIcon key="i" />],
+              [MY_TASKS_TAB, "My tasks", <TasksIcon key="i" />],
+              [DECISIONS_TAB, "Decisions", <DecisionsIcon key="i" />],
+            ] as const
+          ).map(([v, label, icon]) => (
+            <button
+              key={v}
+              className={`ribbon-button${view === v ? " active" : ""}`}
+              type="button"
+              aria-label={label}
+              aria-pressed={view === v}
+              title={
+                v === MY_TASKS_TAB && openTasks ? `${label}: ${String(openTasks)} open` : label
+              }
+              onClick={() => {
+                onView(v);
+              }}
+            >
+              {icon}
+              {v === MY_TASKS_TAB && openTasks > 0 ? (
+                <span className="ribbon-badge" aria-hidden="true">
+                  {openTasks > 99 ? "99+" : openTasks}
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </>
+      ) : null}
       <div className="ribbon-spacer" />
       <button
         className="ribbon-button"
@@ -569,7 +621,8 @@ export function Center({
     setClosed({ doc: selected, texts: new Set([...closedNow, text]) });
   };
   // The system tab is no file: no path to walk, nothing to link or move.
-  const isSystem = selected === SYSTEM_TAB || !!selected?.startsWith("anur:task/");
+  const isSystem =
+    selected === SYSTEM_TAB || isSpaceView(selected) || !!selected?.startsWith("anur:task/");
   return (
     <main className="center">
       {/* With no space open, there's no doc to show a path for; a website has its own bar. */}
@@ -607,7 +660,13 @@ export function Center({
             }}
           >
             {isSystem ? (
-              <span className="crumb">{selected === SYSTEM_TAB ? "Repos" : "Task report"}</span>
+              <span className="crumb">
+                {selected === SYSTEM_TAB
+                  ? "Repos"
+                  : isSpaceView(selected)
+                    ? SPACE_VIEW_TITLES[selected]
+                    : "Task report"}
+              </span>
             ) : selected ? (
               crumbs(selected).map((c, i) => (
                 <Fragment key={`${String(i)}-${c.label}`}>

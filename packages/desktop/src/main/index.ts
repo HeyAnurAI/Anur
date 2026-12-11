@@ -134,7 +134,7 @@ import { marksById, writeHeadingMarks, writeIssueMarks } from "./folder/heading-
 import { MapLayouts } from "./folder/map-layout.ts";
 import { TableWidths } from "./folder/table-widths.ts";
 import { writeFileAtomic } from "../vault/anur-folder.ts";
-import { createDoc, searchFolder } from "./folder/search.ts";
+import { createDoc, searchFolder, textOf } from "./folder/search.ts";
 import {
   copyInto,
   createFolder,
@@ -157,6 +157,8 @@ import { HomeVersions } from "./folder/home-versions.ts";
 import { sectionCommits } from "./folder/git-history.ts";
 import { tidyGone } from "./folder/orphans.ts";
 import { notePerson, peopleIn, personName, setPerson } from "./folder/people.ts";
+import { closedAt, myTasks } from "./folder/my-tasks.ts";
+import { spaceDecisions } from "./space-decisions.ts";
 import { Plugins } from "./plugins/plugins.ts";
 import { PluginSecrets } from "./plugins/secrets.ts";
 import { Trackers } from "./trackers/trackers.ts";
@@ -3027,10 +3029,104 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const t = folder ? threadsFor(folder) : null;
     return { threads: t ? await t.list(doc, text) : [] };
   },
-  "thread:recent": async (_, { webContentsId }) => {
+  "thread:recent": async ({ all }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
-    return { threads: t ? await t.recent() : [] };
+    return {
+      threads: t ? await (all ? t.recent(Number.POSITIVE_INFINITY, true) : t.recent()) : [],
+    };
+  },
+  "tasks:mine": async (_, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder) return { tasks: [], closed: [] };
+    const me = (await peopleIn(folder.path)).find((p) => device && p.devices.includes(device));
+    const found = me ? await myTasks(folder, [me.key, me.handle ?? "", me.name]) : [];
+    // A closed task shows for 7 days after it closed; when, its doc's versions say.
+    const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const history = versionsFor(folder);
+    const closed = (
+      await Promise.all(
+        found
+          .filter((t) => t.closed)
+          .map(async (t) => {
+            const text = history ? await textOf(path.join(folder.path, t.doc)) : null;
+            const versions =
+              history && text !== null
+                ? await history.list(t.doc, text, t.path).catch(() => [])
+                : [];
+            const at = t.marks.status ? closedAt(versions, t.marks.status) : null;
+            return at && at >= since && t.marks.status
+              ? [{ doc: t.doc, path: t.path, index: t.index, status: t.marks.status, at }]
+              : [];
+          }),
+      )
+    )
+      .flat()
+      .sort((a, b) => b.at.localeCompare(a.at));
+    return {
+      closed,
+      tasks: found
+        .filter((t) => !t.closed)
+        .map((t) => ({
+          doc: t.doc,
+          path: t.path,
+          index: t.index,
+          status: t.marks.status ?? "pending",
+          ...(t.marks.priority ? { priority: t.marks.priority } : {}),
+          ...(t.marks.due ? { due: t.marks.due } : {}),
+          ...(t.marks.issue ? { issue: t.marks.issue } : {}),
+        })),
+    };
+  },
+  "task:execute": async ({ path: doc, section, agent }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    if (!folder || !t || !folder.docs.includes(doc))
+      return { kind: "refused", reason: "That doc isn't in this space." };
+    const text = await textOf(path.join(folder.path, doc));
+    if (text === null) return { kind: "refused", reason: "That doc couldn't be read." };
+    // The list may be a moment old: find the box by its headings when its place moved.
+    const tree = buildSectionTree(text, { fileName: path.basename(doc) });
+    const same = (p: readonly string[]) =>
+      p.length === section.path.length && p.every((x, i) => x === section.path[i]);
+    const s = same(tree.sections[section.index]?.path ?? [])
+      ? tree.sections[section.index]
+      : tree.sections.find((x) => same(x.path));
+    if (!s) return { kind: "refused", reason: "That task isn't in the doc any more." };
+    const r = await t.start(
+      doc,
+      text,
+      { index: s.index, path: s.path },
+      "-",
+      agent,
+      undefined,
+      "build",
+    );
+    return r.kind === "started" ? { kind: "started", thread: r.thread.id } : r;
+  },
+  "task:reopen": async ({ path: doc, section }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    if (!folder || !t || !folder.docs.includes(doc)) return { ok: false };
+    const text = await textOf(path.join(folder.path, doc));
+    return { ok: text !== null && (await t.reopen(doc, text, section)) };
+  },
+  "decision:edit": async ({ home, id, decision }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder || !device || folder.mode !== "writable") return { ok: false };
+    const text = decision.replace(/\s+/g, " ").trim();
+    if (!text) return { ok: false };
+    const store = committedFor(folder.path, device);
+    const was = (await store.collected()).find((e) => e.id === id && e.home === home);
+    if (was?.kind !== "decision") return { ok: false };
+    const who = await personName(folder.path, appSettings.get().name).catch(() => null);
+    await store.revise(home, id, { decision: text, who });
+    return { ok: true };
+  },
+  "decisions:all": async (_, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder || !device) return { decisions: [] };
+    return { decisions: spaceDecisions(await committedFor(folder.path, device).collected()) };
   },
   "agent:auth": ({ agent }) => {
     if (runsThreads(agent)) hub.send({ type: "auth", agent });

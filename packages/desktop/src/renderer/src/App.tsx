@@ -48,6 +48,14 @@ import {
 import { ImageView } from "./regions/ImageView.tsx";
 import { SystemView } from "./regions/SystemView.tsx";
 import { TaskView } from "./regions/TaskView.tsx";
+import { ChatsView, DecisionsView, MyTasksView, useOpenTaskCount } from "./regions/SpaceViews.tsx";
+import {
+  CHATS_TAB,
+  DECISIONS_TAB,
+  MY_TASKS_TAB,
+  isSpaceView,
+  type SpaceView,
+} from "./layout/space-views.ts";
 import { taskIdOf, taskTab, taskTitle, type TaskReport } from "./layout/task-report.ts";
 import { SYSTEM_TAB } from "./layout/system-levels.ts";
 import type { FolderState } from "../../shared/ipc-contract.ts";
@@ -75,6 +83,7 @@ import {
   noTabs,
   open as openInTab,
   showSystem,
+  showView,
   prune,
   renamePaths,
   reopen,
@@ -394,6 +403,7 @@ export function App() {
       opensInTab(selected) ||
       isDrawing(selected) ||
       selected === SYSTEM_TAB ||
+      isSpaceView(selected) ||
       taskIdOf(selected)
     ) {
       setOpening(null);
@@ -564,6 +574,10 @@ export function App() {
   const openSystem = useCallback(() => {
     setTabs((t) => showSystem(t));
   }, []);
+  const openSpaceView = useCallback((path: SpaceView) => {
+    setTabs((t) => showView(t, path));
+  }, []);
+  const openTasks = useOpenTaskCount(folderPath);
   const openDocNow = useRef<(path: string, inNewTab: boolean) => void>(() => undefined);
   /** A link clicked: its doc opens in the view it was clicked in, over the preferred or last one. */
   const linkedAt = useRef<{ path: string; view: "page" | "map" } | null>(null);
@@ -582,12 +596,18 @@ export function App() {
     window.addEventListener("click", onPress, true);
     // A doc named in a thread, such as one an agent made (15.6), opens in this tab.
     const onOpen = (e: Event) => {
-      const { path, heading, newTab } = (
-        e as CustomEvent<{ path: string; heading?: string | null; newTab?: boolean }>
+      const { path, heading, newTab, view } = (
+        e as CustomEvent<{
+          path: string;
+          heading?: string | null;
+          newTab?: boolean;
+          /** Opened on this view, as My tasks opens a task on the map; else the one in front. */
+          view?: "page" | "map";
+        }>
       ).detail;
       // A linked section (8.3) opens where it is.
       if (heading) setPendingHeading({ path, heading });
-      linkedAt.current = { path, view: centerNow.current };
+      linkedAt.current = { path, view: view ?? centerNow.current };
       openDocNow.current(path, newTab ?? Date.now() - modAt < 600);
     };
     window.addEventListener("anur:open-path", onOpen);
@@ -1479,7 +1499,9 @@ export function App() {
     const index = sections.sections.findIndex((s) => headingKey(s.path.at(-1) ?? "") === want);
     setPendingHeading(null);
     if (index < 0) return;
-    if (centerNow.current === "map") {
+    // The view asked for with the link wins: it is set by the placing below, after this runs.
+    const asked = linkedAt.current?.path === doc.path ? linkedAt.current.view : null;
+    if ((asked ?? centerNow.current) === "map") {
       pickOnMap(index);
       markedAt.current = Date.now();
       setShowBox({ path: doc.path, index, n: Date.now() });
@@ -2176,7 +2198,14 @@ export function App() {
   }, [selected, folderPath]);
   useEffect(() => {
     // A doc opened, the new map's included: the welcome is over.
-    if (!welcome || !selected || selected === SYSTEM_TAB || taskIdOf(selected)) return;
+    if (
+      !welcome ||
+      !selected ||
+      selected === SYSTEM_TAB ||
+      isSpaceView(selected) ||
+      taskIdOf(selected)
+    )
+      return;
     welcomeDone(window.localStorage);
     setWelcome(false);
   }, [welcome, selected]);
@@ -2234,6 +2263,9 @@ export function App() {
           // Through main, which takes the window's screenshot before the dialog draws.
           void anur.call("report:open", {});
         }}
+        view={isSpaceView(selected) ? selected : null}
+        openTasks={openTasks}
+        onView={openSpaceView}
       />
       <LeftSidebar
         folder={shown}
@@ -2307,6 +2339,12 @@ export function App() {
           // Only the doc the tab shows: after a rename the old one mustn't mount for a moment.
           selected === SYSTEM_TAB ? (
             <SystemView folder={folderPath} />
+          ) : selected === CHATS_TAB ? (
+            <ChatsView writable={folder?.mode === "writable"} />
+          ) : selected === MY_TASKS_TAB ? (
+            <MyTasksView />
+          ) : selected === DECISIONS_TAB ? (
+            <DecisionsView />
           ) : taskIdOf(selected) ? (
             <TaskView id={taskIdOf(selected) ?? ""} onSystem={openSystem} />
           ) : selected && isWebLink(selected) ? (
