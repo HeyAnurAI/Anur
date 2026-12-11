@@ -2045,12 +2045,23 @@ export class Threads {
     await this.refresh(rel, text, thread);
   }
 
-  /** A chat no agent has answered in (a voice session's, begun by a spoken command) takes this agent and these picks. */
-  pickFor(thread: string, agent: AgentId, picks: readonly { id: string; value: string }[]): void {
-    if (this.picked.has(thread) || this.options.has(thread) || this.ranOn.has(thread)) return;
+  /**
+   * Voice mode asks in this chat: from here it answers on voice's own agent, model and
+   * thinking level, whatever it was on, so a spoken answer comes as fast anywhere (Harshit,
+   * 2026-12-10). They stay voice's own picks, not what the person's next chat starts on.
+   * Asked again with nothing changed, it does nothing.
+   */
+  voiceTakes(
+    thread: string,
+    agent: AgentId,
+    picks: readonly { id: string; value: string }[],
+  ): void {
     this.byVoice.add(thread);
-    this.picked.set(thread, agent);
-    for (const p of picks) this.setOption(thread, p.id, p.value);
+    if ((this.picked.get(thread) ?? this.ranOn.get(thread)) !== agent) this.setAgent(thread, agent);
+    for (const p of picks) {
+      const now = this.options.get(thread)?.find((o) => o.id === p.id)?.current;
+      if (now !== p.value) this.setOption(thread, p.id, p.value);
+    }
   }
 
   setOption(thread: string, id: string, value: string): void {

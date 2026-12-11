@@ -41,17 +41,13 @@ export type VoiceState = {
   muted: boolean;
   /** The microphone is off: voice mode is on, but nothing is heard until it is turned back on. */
   micOff: boolean;
-  /** Who answers, when it isn't voice's own agent: a chat gone on in keeps its own (voice-picks.ts). */
+  /** Who answers, when it isn't voice's own agent (voice-picks.ts). Never set now: voice always answers on its own. */
   who: { agent: AgentId; label: string } | null;
 };
 
 export type VoiceHost = {
-  /**
-   * Ask the agent, in the session's chat (`thread`) or a new one: gives the box it is about.
-   * `own` when voice mode was started from a message box in the side panel: the chat, there
-   * already or made by this line, runs on what that box shows, not on voice's own picks.
-   */
-  ask: (line: string, thread: string | null, own: boolean) => { box: string } | null;
+  /** Ask the agent, in the session's chat (`thread`) or a new one: gives the box it is about. */
+  ask: (line: string, thread: string | null) => { box: string } | null;
   /** Keep a line that ran at once, and what it came to, in the session's chat: made if there is none yet. Gives the chat. */
   note: (thread: string | null, said: string, did: string) => Promise<string | null>;
   /** Mark these boxes as being worked on; none clears it. */
@@ -332,8 +328,6 @@ export class VoiceSession {
 
   // The reply being said.
   private thread: string | null = null;
-  /** Started from a message box in the side panel: its chat runs on what that box shows. */
-  private own = false;
   private awaitingThread: string | null = null;
   /**
    * The turn under way in the session's chat is the one this session asked: its line is the
@@ -430,10 +424,10 @@ export class VoiceSession {
 
   /**
    * `thread`: the chat to go on in, when voice mode is started from one open in the side panel,
-   * whose agent already has the conversation. Without one, the session's chat is made by its first line.
-   * `own`: started from a message box in the side panel, with or without a chat open in it.
+   * whose agent already has the conversation; it answers on voice's own agent from here.
+   * Without one, the session's chat is made by its first line.
    */
-  async start(thread: string | null = null, own = false): Promise<void> {
+  async start(thread: string | null = null): Promise<void> {
     if (this.state.on) return;
     this.ctx = new AudioContext();
     this.decodeCtx = new AudioContext({ sampleRate: 16_000 });
@@ -463,7 +457,6 @@ export class VoiceSession {
     // A session is a chat of its own, unless it was started from one: what "it" meant last
     // time is rarely what is meant now.
     this.thread = thread;
-    this.own = own;
     this.awaitingThread = null;
     this.voiceSince = performance.now();
     this.replies = 0;
@@ -487,7 +480,15 @@ export class VoiceSession {
     };
     window.dispatchEvent(new CustomEvent("anur:voice-on"));
     void readVoicePicks()
-      .then((p) => (p ? anur.call("voice:warm", { agent: p.agent }) : null))
+      .then((p) =>
+        p
+          ? anur.call("voice:warm", {
+              agent: p.agent,
+              // A chat gone on in takes voice's agent, model and thinking level now.
+              ...(thread ? { thread, options: p.options } : {}),
+            })
+          : null,
+      )
       .catch(() => undefined);
     void anur
       .call("voice:speak", { text: "Checking.", voice: loadVoice() })
@@ -1023,7 +1024,7 @@ export class VoiceSession {
       this.reply(said, true);
       return;
     }
-    const asked = this.host.ask(line, this.thread, this.own);
+    const asked = this.host.ask(line, this.thread);
     this.timing.mark("asked", performance.now());
     if (!asked) {
       this.reply("There's no map open to ask about.", true);

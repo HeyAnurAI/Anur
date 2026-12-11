@@ -1031,6 +1031,22 @@ export function createSession(
   }
 
   /** The agent a chat's next turn runs on: its own, else the one new chats start on. */
+  /** A chat moved to `agent`: what changes on it. Its earlier turns keep the agent they ran on. */
+  function onAgent(t: Thread, agent: string): Partial<Thread> {
+    const was = runsOn(t);
+    const turns = t.items.flatMap((i) => ("turn" in i && i.turn ? [i.turn] : []));
+    if (agent === was) return { agent };
+    // Another agent's session, menus and picks aren't this one's: its next turn starts
+    // its own session, with the chat so far, and its menus are its own.
+    return {
+      agent,
+      session: null,
+      sessionOptions: [],
+      chosen: [],
+      turnAgents: Object.fromEntries(turns.map((n) => [n, t.turnAgents?.[n] ?? was])),
+    };
+  }
+
   function runsOn(t: Thread): string {
     const link = shown.link;
     return t.agent ?? (link.kind === "on" ? (link.start ?? link.agent.id) : "claude-code");
@@ -1155,21 +1171,7 @@ export function createSession(
       probe(agent, picks),
     /** The agent a chat runs on from its next turn (34.5). */
     threadAgent(id: string, agent: string) {
-      // Its earlier turns keep the agent they ran on.
-      change(id, (t) => {
-        const was = runsOn(t);
-        const turns = t.items.flatMap((i) => ("turn" in i && i.turn ? [i.turn] : []));
-        if (agent === was) return { agent };
-        // Another agent's session, menus and picks aren't this one's: its next turn starts
-        // its own session, with the chat so far, and its menus are its own.
-        return {
-          agent,
-          session: null,
-          sessionOptions: [],
-          chosen: [],
-          turnAgents: Object.fromEntries(turns.map((n) => [n, t.turnAgents?.[n] ?? was])),
-        };
-      });
+      change(id, (t) => onAgent(t, agent));
     },
 
     /** Map it myself: an empty map to name, or a template's boxes under its name, no agent asked. */
@@ -1279,7 +1281,7 @@ export function createSession(
     },
     /**
      * A line said aloud in a voice session's chat: shown as said, sent with the voice ask and
-     * what changed on the map since the last line, on voice's agent and picks for a new chat.
+     * what changed on the map since the last line, on voice's agent and picks whatever the chat was on.
      */
     replyByVoice(
       id: string,
@@ -1295,13 +1297,22 @@ export function createSession(
       const thread = threadOf(id);
       const answered = shown.turns.some((t) => t.thread === id) || thread?.session;
       const agent = more.agent;
+      const options = (more.options ?? []).map((o) => ({ id: o.id, value: o.value }));
       if (thread && !answered && agent)
-        change(id, () => ({
-          agent,
-          ...(more.options?.length
-            ? { chosen: more.options.map((o) => ({ id: o.id, value: o.value })) }
-            : {}),
-        }));
+        change(id, () => ({ agent, ...(options.length ? { chosen: options } : {}) }));
+      // A chat already answered in takes voice's agent, model and thinking level too, as on the
+      // Mac (`voiceTakes`): moved as its own picker moves it, and never kept as the last picks.
+      else if (thread && agent)
+        change(id, (t) => {
+          const moved = onAgent(t, agent);
+          const chosen = [
+            ...(moved.chosen ?? t.chosen ?? []).filter((c) => !options.some((o) => o.id === c.id)),
+            ...options,
+          ];
+          return options.length
+            ? { ...moved, chosen, picks: picked(options, t.picks ?? lastPicks()) }
+            : moved;
+        });
       return send(
         id,
         said,

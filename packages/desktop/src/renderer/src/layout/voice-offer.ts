@@ -101,14 +101,14 @@ export function voiceBarHere(): () => void {
 
 /**
  * What a message box in the side panel shows, for voice mode started from it: the chat it
- * replies in (none for a box that starts a chat), and the agent, model and thinking level picked there.
+ * replies in (none for a box that starts a chat), and who answers there. The session goes on
+ * in that chat, on voice's own agent; who answered there before is kept for the bar's naming.
  */
 export type VoiceChat = { thread: string | null } & ChatAgent;
 
 /**
  * Start voice mode on the bar that is on screen, or end it. `chat` is the message box it was
- * asked from: the session goes on in that box's chat, or makes one, on what the box shows.
- * None is the map's own button: a chat of its own, on voice's own agent.
+ * asked from: the session goes on in that box's chat, or makes one. None is the map's own button.
  */
 export const toggleVoice = (chat: VoiceChat | null = null) => {
   window.dispatchEvent(new CustomEvent("anur:voice-toggle", { detail: chat }));
