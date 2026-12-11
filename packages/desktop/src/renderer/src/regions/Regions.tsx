@@ -517,7 +517,14 @@ export function Center({
   folder: FolderState | null;
   selected: string | null;
   /** Live preview or source, beside the link and ⋯: only while the page shows, as only the page has it. */
-  preview?: { source: boolean; onToggle: () => void; lines: boolean; onLines: () => void } | null;
+  preview?: {
+    source: boolean;
+    onToggle: () => void;
+    lines: boolean;
+    onLines: () => void;
+    /** The doc has a heading at level 4 or deeper, the only ones Nested draws differently. */
+    deep: boolean;
+  } | null;
   /** A breadcrumb was pressed: show a menu of what the folder it names holds. */
   onCrumb: (folder: string) => void;
   /** Copy an Anur app link to the section at the cursor; resolves with what to say was copied, or null. */
@@ -629,7 +636,7 @@ export function Center({
                 Copied <span className="copied-link">{copied}</span>
               </span>
             ) : null}
-            {preview && !preview.source ? (
+            {preview && !preview.source && preview.deep ? (
               <button
                 type="button"
                 role="switch"

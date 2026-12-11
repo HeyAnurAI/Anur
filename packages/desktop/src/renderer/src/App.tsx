@@ -2297,6 +2297,8 @@ export function App() {
                 },
                 lines,
                 onLines: toggleLines,
+                // Headings / Nested only changes levels 4 to 6: shown on a doc that has one.
+                deep: Boolean(sections?.sections.some((s) => s.level >= 4)),
               }
             : null
         }
