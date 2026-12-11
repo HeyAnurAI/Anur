@@ -7,7 +7,7 @@ import { loadVoiceStyle } from "./voice-pref.ts";
 import { mapLegend, setMapLegend } from "../layout/map-legend-pref.ts";
 import { ServiceIcon, serviceByKey, servicesUsed, taskService } from "../icons/services/index.tsx";
 import { docHtml, docTitle, mapPicture, printable, shareableMarkdown } from "./map-share.ts";
-import { ChevronDownIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
+import { ChevronDownIcon, DocIcon, RedoIcon, TrashIcon, UndoIcon } from "./Icons.tsx";
 import { DuePicker } from "./DuePicker.tsx";
 import { workingOnMap } from "../layout/working.ts";
 import {
@@ -135,6 +135,7 @@ import {
   type ActionResult,
 } from "../layout/actions.ts";
 import {
+  branchOf,
   HAND_FONT,
   closedChip,
   isClosed,
@@ -277,6 +278,7 @@ export function MapView({
   onMoveUnder: moveUnder,
   onCopyBranch: copyBranch,
   onPasteBranch: pasteBranch,
+  onOwnPage,
   page,
   onOpenLink,
   notify,
@@ -326,6 +328,8 @@ export function MapView({
   onCopyBranch: (index: number) => string;
   /** Paste Markdown or text under the section at `parent`; why not, if refused. */
   onPasteBranch: (parent: number, md: string) => string | null;
+  /** Move the section at `index` with everything under it to a new doc of its own; why not, if refused. */
+  onOwnPage?: (index: number) => Promise<{ moved: string; undo: () => void } | { refused: string }>;
   /** The page's editor: a section's text typed in its hover card is typed there. */
   page: () => EditorView | null;
   /** Opens a link clicked in a hover card's text; ⌘-click opens it in a new tab. */
@@ -1250,6 +1254,17 @@ export function MapView({
   const cancelRename = useRef(false);
   /** A short note on the map: what a key just did to the doc, or why it didn't. */
   const [note, setNote] = useState<string | null>(null);
+  /** A branch just moved to its own page: the note says where, with Undo. */
+  const [movedOut, setMovedOut] = useState<{ says: string; undo: () => void } | null>(null);
+  useEffect(() => {
+    if (!movedOut) return;
+    const t = window.setTimeout(() => {
+      setMovedOut(null);
+    }, 8000);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [movedOut]);
   useEffect(() => {
     if (!note) return;
     const t = window.setTimeout(() => {
@@ -3159,6 +3174,10 @@ export function MapView({
     onSelect(b.index);
     const id = b.id.startsWith("new:") ? null : b.id;
     const title = b.index === 0;
+    const sec = tree.sections[b.index];
+    // A chat working in the branch keeps it here: its working copy is of this doc.
+    const inBranch = new Set([...branchOf(tree, b.index)].map(idOf));
+    const busyIn = threads.some((t) => workingOnMap(t) && inBranch.has(t.section));
     const now = id && marks !== null && writable && !title ? (marks[id] ?? {}) : null;
     const extras = boxMenuExtras?.(b.index, id) ?? null;
     const items: MenuEntry[] = [
@@ -3208,6 +3227,15 @@ export function MapView({
       ...(title || b.index === focus
         ? []
         : [{ id: "focus", label: "Focus on This Branch", key: "Alt+CmdOrCtrl+Down" }]),
+      ...(onOwnPage && writable && !title && sec?.headingRange && sec.children.length
+        ? [
+            {
+              id: "own-page",
+              label: busyIn ? "Move to Its Own Page (a chat is working)" : "Move to Its Own Page",
+              enabled: !busyIn,
+            },
+          ]
+        : []),
       ...(focus === null
         ? []
         : [{ id: "whole", label: "Show Whole Map", key: "Alt+CmdOrCtrl+Up" }]),
@@ -3263,11 +3291,30 @@ export function MapView({
         addFrom(picked === "under" ? "Tab" : "Enter", b.index);
       else if (picked === "focus") focusBranch(b.index);
       else if (picked === "whole") focusBranch(null);
+      else if (picked === "own-page") void moveOut(b.index);
       else if (picked === "copy-link") {
         const doc = (docPath.split("/").pop() ?? docPath).replace(/\.md$/i, "");
         void anur.call("clipboard:write", { text: `[[${doc}#${at.path.at(-1) ?? ""}]]` });
       } else if (picked === "delete") deleteNow(b);
       else extras?.pick(picked);
+    });
+  };
+
+  /** The branch at `index` to a new doc of its own; the map keeps its box, which opens it. */
+  const moveOut = async (index: number) => {
+    if (!onOwnPage) return;
+    noteAction("Move to its own page");
+    const name = tree.sections[index]?.path.at(-1) ?? "It";
+    // A box under it, focused, goes with it: the whole map comes back.
+    if (focus !== null && focus !== index && branchOf(tree, index).has(focus)) focusBranch(null);
+    const r = await onOwnPage(index);
+    if ("refused" in r) {
+      setNote(r.refused);
+      return;
+    }
+    setMovedOut({
+      says: `${name} moved to its own page, ${r.moved.split("/").pop() ?? r.moved}.`,
+      undo: r.undo,
     });
   };
 
@@ -6020,7 +6067,28 @@ export function MapView({
                     ) : null}
                   </>
                 )}
-                {b.outLinks ? (
+                {b.page ? (
+                  <button
+                    type="button"
+                    className="map-linkcount map-pagemark"
+                    title={`Open ${b.page.split("/").pop() ?? b.page}`}
+                    aria-label={`Open ${b.page.split("/").pop() ?? b.page}`}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      window.dispatchEvent(
+                        // In this tab, so Back (⌘[) comes back to this map; ⌘-click, a new tab.
+                        new CustomEvent("anur:open-path", {
+                          detail: { path: b.page, heading: null },
+                        }),
+                      );
+                    }}
+                  >
+                    <DocIcon />
+                  </button>
+                ) : b.outLinks ? (
                   <button
                     type="button"
                     className={`map-linkcount${openLinks === b.id ? " open" : ""}`}
@@ -6519,6 +6587,19 @@ export function MapView({
       {note ? (
         <div className="map-note" role="status">
           {note}
+        </div>
+      ) : movedOut ? (
+        <div className="map-note map-note-act" role="status">
+          {movedOut.says}
+          <button
+            type="button"
+            onClick={() => {
+              movedOut.undo();
+              setMovedOut(null);
+            }}
+          >
+            Undo
+          </button>
         </div>
       ) : null}
       {/* Undo and redo in the middle, as on Living Map: the arrows alone, their keys said on hover. */}

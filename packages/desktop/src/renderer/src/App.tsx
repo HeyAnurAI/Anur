@@ -107,6 +107,7 @@ import { setPeople } from "./layout/people.ts";
 import { Settings, type SettingsSection } from "./regions/Settings.tsx";
 import { ConnectWindow } from "./regions/ConnectWindow.tsx";
 import { newDocPath } from "./layout/new-doc.ts";
+import { ownPage } from "./layout/own-page.ts";
 import {
   Center,
   LeftSidebar,
@@ -1450,6 +1451,47 @@ export function App() {
   const undoOnPage = useCallback(() => {
     if (view.current) undoEdit(view.current);
   }, []);
+  /**
+   * A branch moved to its own doc beside this one: the new doc holds it, its boxes a
+   * level up, and here its heading keeps only a link to it. Undo puts the branch back
+   * and moves the new doc to the Trash.
+   */
+  const moveToOwnPage = useCallback(
+    async (index: number): Promise<{ moved: string; undo: () => void } | { refused: string }> => {
+      const fresh = sectionsAsTyped();
+      const i = fresh?.at(index) ?? null;
+      const s = i === null ? undefined : fresh?.now.sections[i];
+      if (!fresh || i === null || !s || !folder || !doc) return { refused: GONE };
+      const path = newDocPath(folder.docs, doc.path, s.path.at(-1) ?? "");
+      const name = (path.split("/").pop() ?? path).replace(/\.md$/i, "");
+      const planned = ownPage(fresh.text, fresh.now, i, name);
+      if ("refused" in planned) return planned;
+      const made = await anur.call("doc:create", { path, body: planned.body });
+      if (made.kind !== "created") return { refused: made.reason };
+      setFolder(made.folder);
+      // The doc as it is now, after the wait: the branch found again by its heading path.
+      const now = sectionsAsTyped();
+      const j = now?.now.sections.findIndex((x) => x.path.join("\u0000") === s.path.join("\u0000"));
+      const edit = now && j !== undefined && j >= 0 ? ownPage(now.text, now.now, j, name) : null;
+      if (!now || !edit || "refused" in edit) {
+        void anur.call("file:trash", { path: made.path }).then((r) => {
+          if (r.kind === "trashed") setFolder(r.folder);
+        });
+        return edit && "refused" in edit ? edit : { refused: GONE };
+      }
+      now.v.dispatch({ changes: edit.edit, userEvent: "input.map" });
+      return {
+        moved: made.path,
+        undo: () => {
+          undoOnPage();
+          void anur.call("file:trash", { path: made.path }).then((r) => {
+            if (r.kind === "trashed") setFolder(r.folder);
+          });
+        },
+      };
+    },
+    [sectionsAsTyped, folder, doc, undoOnPage],
+  );
   const redoOnPage = useCallback(() => {
     if (view.current) redoEdit(view.current);
   }, []);
@@ -2412,6 +2454,7 @@ export function App() {
               onMoveUnder={moveSectionUnder}
               onCopyBranch={copySection}
               onPasteBranch={pasteSection}
+              onOwnPage={moveToOwnPage}
               page={pageView}
               onOpenLink={openLinkInSection}
               notify={tell}
