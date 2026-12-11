@@ -30,13 +30,18 @@ const decision = (id: string, text: string, more: Partial<CommittedEntry> = {}):
     person: "sam",
     ...more,
   }) as CommittedEntry;
-const finding = (id: string, claim: string, source: string | null): CommittedEntry => ({
+const finding = (
+  id: string,
+  claim: string,
+  source: string | null,
+  scope = "section:docs/ops.md#Jobs",
+): CommittedEntry => ({
   id,
   at: "2026-11-18T10:00:00.000Z",
   dev: "mac-b",
   seq: 0,
   kind: "finding",
-  scope: "section:docs/ops.md#Jobs",
+  scope,
   ref: null,
   claim,
   source,
@@ -58,13 +63,54 @@ describe("a part's or line's decision in the block (23.1)", () => {
   });
 });
 
+describe("what reaches every agent in the repo (2026-12-11)", () => {
+  // From the vault's chat "Content plan: video, X, blogs": kept on its doc.
+  const onDoc = "gtm/harshit/Harshit - Posting Plan.md";
+  const entries = [
+    decision("d1", "Three retries, not infinite.", { scope: "repo" }),
+    decision("d2", "Posting videos aim for 90% automation.", { scope: onDoc }),
+    decision("d3", "LinkedIn post goes out on Wednesdays.", { scope: `section:${onDoc}#X posts` }),
+    finding("f1", "Anur published 43 releases in a week.", "gh release list", onDoc),
+    decision("d4", "Every plan has an owner.", { scope: "folder:gtm" }),
+    decision("d5", "Keep the v1 shape.", { scope: "edge:xyz", on: "web → api: /v1/users" }),
+    decision("d6", "Drafts allowed, never sent.", { scope: "everywhere" }),
+  ];
+  const items = (b: string | null) => b?.split("\n").filter((l) => l.startsWith("- "));
+
+  it("lists only what reaches the whole repo, and counts what's kept on single docs", () => {
+    for (const kind of ["team", "local"] as const) {
+      const block = renderBlock(entries, kind);
+      expect(items(block)).toEqual([
+        "- Three retries, not infinite. (Sam)",
+        "- Every plan has an owner. (Sam, on gtm)",
+        "- Keep the v1 shape. (Sam, on web → api: /v1/users)",
+        "- Drafts allowed, never sent. (Sam)",
+      ]);
+      expect(block).toContain(
+        "3 more are kept on single docs, not listed here: Anur gives each to chats on its doc.",
+      );
+    }
+  });
+
+  it("still makes a block when everything is on single docs, saying so", () => {
+    const block = renderBlock([entries[1], entries[2]].flatMap((e) => (e ? [e] : [])));
+    expect(items(block)).toEqual([]);
+    expect(block).toContain("2 more are kept on single docs");
+  });
+
+  it("keeps a person's own blocks whole: their Mac, their docs", () => {
+    for (const kind of ["everywhere", "personal"] as const)
+      expect(items(renderBlock(entries, kind))).toHaveLength(7);
+  });
+});
+
 describe("the CLAUDE.md block (23.5)", () => {
   it("lists decisions, then kept findings, each with who and where, between Anur's markers", () => {
     const block = renderBlock([
-      finding("f1", "The job runs at 2am.", "cron.ts:4"),
+      finding("f1", "The job runs at 2am.", "cron.ts:4", "folder:ops"),
       decision("d2", "Use Stripe for payments.", {
         who: "Priya",
-        scope: "section:docs/pay.md#Providers",
+        scope: "folder:docs/pay",
       }),
       decision("d1", "Three retries, not infinite.", {
         instead: "infinite retries",
@@ -82,11 +128,11 @@ describe("the CLAUDE.md block (23.5)", () => {
         "People working on this repo decided these. Follow them. When your work relies on one, say so in one line. If a task can't be done without going against one, don't: say which, and ask. Never edit `.anur/decisions/` yourself; a person changes a decision.",
         "",
         "- Three retries, not infinite. Instead of: infinite retries. Until: 4.8 ships. (Sam)",
-        "- Use Stripe for payments. (Priya, on docs/pay.md › Providers)",
+        "- Use Stripe for payments. (Priya, on docs/pay)",
         "",
         "Facts people kept about this repo. Treat them as settled unless a source you read now says otherwise.",
         "",
-        "- The job runs at 2am. (source: cron.ts:4, on docs/ops.md › Jobs)",
+        "- The job runs at 2am. (source: cron.ts:4, on ops)",
         "",
         BLOCK_END,
       ].join("\n"),
@@ -131,7 +177,7 @@ describe("the CLAUDE.md block (23.5)", () => {
       items(
         renderBlock([
           decision("d1", "Three retries."),
-          decision("d2", "Three retries.", { scope: "section:plan.md#" }),
+          decision("d2", "Three retries.", { scope: "folder:plans" }),
           decision("d3", "Three retries.", { instead: "five" }),
         ]),
       ),
