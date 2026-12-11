@@ -271,3 +271,27 @@ export const PageViewIcon = (p: IconProps) => (
     </g>
   </Svg>
 );
+
+/** Chats in the space: two speech bubbles. */
+export const ChatsIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M2.5 3.25h7.5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-.75.75H6L3.75 11V9.25H2.5a.75.75 0 0 1-.75-.75V4a.75.75 0 0 1 .75-.75Z" />
+    <path d="M10.75 5.75h2.75a.75.75 0 0 1 .75.75v4.25a.75.75 0 0 1-.75.75h-.75V13.5l-2.25-2H8a.75.75 0 0 1-.75-.75v-.5" />
+  </Svg>
+);
+
+/** My tasks: a ticked box. */
+export const TasksIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="2.25" y="2.25" width="11.5" height="11.5" rx="2.5" />
+    <path d="m5.25 8 1.9 1.9 3.6-3.8" />
+  </Svg>
+);
+
+/** Decisions: a pair of scales, as the Decision template's chip draws it. */
+export const DecisionsIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M8 2.5v11M5 13.5h6M3 4.75h10" />
+    <path d="m3 4.75-1.5 4a1.75 1.75 0 0 0 3 0zM13 4.75l-1.5 4a1.75 1.75 0 0 0 3 0z" />
+  </Svg>
+);

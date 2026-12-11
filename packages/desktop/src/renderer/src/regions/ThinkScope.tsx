@@ -204,6 +204,144 @@ export type RecentMenuOf = {
   docText: () => string;
 };
 
+/** What a chat's right-click menu needs from where it's listed. */
+export type ChatMenuOf = {
+  /** The folder is shared: a teammate's chat can't be renamed, hidden or deleted here. */
+  shared: boolean;
+  /** The open page's text, for a chat on it; a chat elsewhere goes without. */
+  text: string | undefined;
+  onRename: () => void;
+  onOpen: () => void;
+  /** Change the listed row at once: null takes it out. */
+  patch: (id: string, change: Partial<Recent> | null) => void;
+  onError: (message: string) => void;
+};
+
+/**
+ * A chat's menu wherever it's listed without its page open (Recent, the Chats view):
+ * Rename, Open chat, Make private, Close chat and Delete chat, as a box's own row's.
+ */
+export function chatMenu(t: Recent, a: ChatMenuOf, close: () => void) {
+  const theirs = a.shared ? t.owner : null;
+  return (
+    <>
+      {theirs ? null : (
+        <button
+          type="button"
+          role="menuitem"
+          className="panel-menu-item"
+          onClick={() => {
+            close();
+            a.onRename();
+          }}
+        >
+          Rename
+        </button>
+      )}
+      <button
+        type="button"
+        role="menuitem"
+        className="panel-menu-item"
+        onClick={() => {
+          close();
+          a.onOpen();
+        }}
+      >
+        Open chat
+      </button>
+      <hr className="panel-menu-rule" />
+      {theirs || !a.shared || t.privateLocked ? null : (
+        <button
+          type="button"
+          role="menuitem"
+          className="panel-menu-item with-icon"
+          title={
+            t.private
+              ? "Put it back in the folder, for everyone who shares it"
+              : "Keep it on this Mac only: no one else sees it"
+          }
+          disabled={t.busy}
+          onClick={() => {
+            close();
+            const on = !t.private;
+            a.patch(t.id, { private: on });
+            void anur
+              .call("thread:private", {
+                thread: t.id,
+                path: t.path,
+                ...(a.text === undefined ? {} : { text: a.text }),
+                private: on,
+              })
+              .then((r) => {
+                if (r.kind === "refused") {
+                  a.patch(t.id, { private: !on });
+                  a.onError(r.reason);
+                }
+              });
+          }}
+        >
+          {t.private ? <UnlockIcon /> : <LockIcon />}
+          {t.private ? "Make public" : "Make private"}
+        </button>
+      )}
+      <button
+        type="button"
+        role="menuitem"
+        className="panel-menu-item"
+        title="Hide it from its box's chats and from Recent; nothing is deleted"
+        disabled={t.busy}
+        onClick={() => {
+          close();
+          a.patch(t.id, null);
+          void anur.call("thread:close", {
+            thread: t.id,
+            path: t.path,
+            ...(a.text === undefined ? {} : { text: a.text }),
+            closed: true,
+          });
+        }}
+      >
+        Close chat
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="panel-menu-item danger"
+        disabled={t.busy || Boolean(theirs)}
+        title={theirs ? `Only ${theirs} can delete this chat` : undefined}
+        onClick={() => {
+          close();
+          if (
+            !window.confirm(
+              `Delete “${t.title}”? Its messages and the edits it proposes go at once. This can't be undone.`,
+            )
+          )
+            return;
+          void anur.call("thread:delete", { thread: t.id }).then((r) => {
+            if (r.kind === "refused") {
+              a.onError(r.reason);
+              return;
+            }
+            a.patch(t.id, null);
+            // Its box, if open, and the map drop it too.
+            window.dispatchEvent(
+              new CustomEvent("anur:thread-deleted", { detail: { thread: t.id } }),
+            );
+          });
+        }}
+      >
+        Delete chat…
+      </button>
+      {t.by ? (
+        <>
+          <hr className="panel-menu-rule" />
+          <span className="panel-menu-note">{t.by}</span>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 /** Every thread in the folder, newest first, but the ones listed above it (Mock A's Recent). */
 export function RecentThreads({
   hide,
@@ -277,127 +415,23 @@ export function RecentThreads({
   };
   const menuThread = menu ? all.find((x) => x.id === menu.id) : undefined;
   /** A chat's menu from Recent: as a box's own row's, for what needs no page open. */
-  const recentMenu = (t: Recent, close: () => void) => {
-    const theirs = menuOf.shared ? t.owner : null;
-    const text = textFor(t);
-    return (
-      <>
-        {theirs ? null : (
-          <button
-            type="button"
-            role="menuitem"
-            className="panel-menu-item"
-            onClick={() => {
-              close();
-              setRenaming(t.id);
-            }}
-          >
-            Rename
-          </button>
-        )}
-        <button
-          type="button"
-          role="menuitem"
-          className="panel-menu-item"
-          onClick={() => {
-            close();
-            openRecent(t, docPath, about);
-          }}
-        >
-          Open chat
-        </button>
-        <hr className="panel-menu-rule" />
-        {theirs || !menuOf.shared || t.privateLocked ? null : (
-          <button
-            type="button"
-            role="menuitem"
-            className="panel-menu-item with-icon"
-            title={
-              t.private
-                ? "Put it back in the folder, for everyone who shares it"
-                : "Keep it on this Mac only: no one else sees it"
-            }
-            disabled={t.busy}
-            onClick={() => {
-              close();
-              const on = !t.private;
-              patch(t.id, { private: on });
-              void anur
-                .call("thread:private", {
-                  thread: t.id,
-                  path: t.path,
-                  ...(text === undefined ? {} : { text }),
-                  private: on,
-                })
-                .then((r) => {
-                  if (r.kind === "refused") {
-                    patch(t.id, { private: !on });
-                    setError(r.reason);
-                  }
-                });
-            }}
-          >
-            {t.private ? <UnlockIcon /> : <LockIcon />}
-            {t.private ? "Make public" : "Make private"}
-          </button>
-        )}
-        <button
-          type="button"
-          role="menuitem"
-          className="panel-menu-item"
-          title="Hide it from its box's chats and from Recent; nothing is deleted"
-          disabled={t.busy}
-          onClick={() => {
-            close();
-            patch(t.id, null);
-            void anur.call("thread:close", {
-              thread: t.id,
-              path: t.path,
-              ...(text === undefined ? {} : { text }),
-              closed: true,
-            });
-          }}
-        >
-          Close chat
-        </button>
-        <button
-          type="button"
-          role="menuitem"
-          className="panel-menu-item danger"
-          disabled={t.busy || Boolean(theirs)}
-          title={theirs ? `Only ${theirs} can delete this chat` : undefined}
-          onClick={() => {
-            close();
-            if (
-              !window.confirm(
-                `Delete “${t.title}”? Its messages and the edits it proposes go at once. This can't be undone.`,
-              )
-            )
-              return;
-            void anur.call("thread:delete", { thread: t.id }).then((r) => {
-              if (r.kind === "refused") {
-                setError(r.reason);
-                return;
-              }
-              patch(t.id, null);
-              // Its box, if open, and the map drop it too.
-              window.dispatchEvent(
-                new CustomEvent("anur:thread-deleted", { detail: { thread: t.id } }),
-              );
-            });
-          }}
-        >
-          Delete chat…
-        </button>
-        {t.by ? (
-          <>
-            <hr className="panel-menu-rule" />
-            <span className="panel-menu-note">{t.by}</span>
-          </>
-        ) : null}
-      </>
+  const recentMenu = (t: Recent, close: () => void) =>
+    chatMenu(
+      t,
+      {
+        shared: menuOf.shared,
+        text: textFor(t),
+        onRename: () => {
+          setRenaming(t.id);
+        },
+        onOpen: () => {
+          openRecent(t, docPath, about);
+        },
+        patch,
+        onError: setError,
+      },
+      close,
     );
-  };
   const shown = all.filter((t) => !hide.has(t.id));
   if (shown.length === 0) return null;
   const list = more ? shown : shown.slice(0, SHOWN);

@@ -6,6 +6,7 @@
  * Closed tabs can be reopened (⌘⇧T) where they were, with their group.
  */
 
+import { SPACE_VIEWS, SPACE_VIEW_TITLES, isSpaceView, type SpaceView } from "./space-views.ts";
 import { isWebLink, webTitle } from "./web-link.ts";
 import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { SYSTEM_TAB } from "./system-levels.ts";
@@ -85,6 +86,7 @@ export function titleOf(tab: Tab): string {
   const path = docOf(tab);
   if (!path) return "New tab";
   if (path === SYSTEM_TAB) return "Repos";
+  if (isSpaceView(path)) return SPACE_VIEW_TITLES[path];
   if (path.startsWith("anur:task/")) return "Task";
   if (isWebLink(path)) return webTitle(path);
   return (path.split("/").pop() ?? path).replace(/(\.excalidraw)?(\.md)?$/i, "");
@@ -123,6 +125,12 @@ export function open(t: Tabs, path: string, inNewTab = false): Tabs {
 export function showSystem(t: Tabs): Tabs {
   const there = t.tabs.find((x) => docOf(x) === SYSTEM_TAB);
   return there ? select(t, there.id) : newTab(t, SYSTEM_TAB);
+}
+
+/** One of the rail's space views: its tab if one is open, else a new one. */
+export function showView(t: Tabs, path: SpaceView): Tabs {
+  const there = t.tabs.find((x) => docOf(x) === path);
+  return there ? select(t, there.id) : newTab(t, path);
 }
 
 /** Show a tab; a folded group it is in unfolds. */
@@ -467,6 +475,7 @@ export function prune(t: Tabs, docs: readonly string[]): Tabs {
   const has = new Set([
     ...docs,
     SYSTEM_TAB,
+    ...SPACE_VIEWS,
     ...t.tabs.flatMap((x) => x.history).filter((p) => p.startsWith("anur:task/") || isWebLink(p)),
   ]);
   let result = t;

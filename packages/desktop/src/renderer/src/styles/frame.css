@@ -1147,3 +1147,32 @@ body.resizing-rows * {
 .panel-face ~ .think {
   display: none;
 }
+
+/* The rail's space views (Chats, My tasks, Decisions), under Search with a rule between. */
+.ribbon-rule {
+  width: 18px;
+  height: 1px;
+  margin: 2px 0;
+  background: var(--rule);
+}
+
+.ribbon-button {
+  position: relative;
+}
+
+/* Open tasks on My tasks: small, dark, in the button's corner. */
+.ribbon-badge {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--sheet);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+}

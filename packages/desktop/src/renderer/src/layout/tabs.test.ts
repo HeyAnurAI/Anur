@@ -36,8 +36,10 @@ import {
   setPinnedMany,
   newGroupOf,
   joinGroupMany,
+  showView,
   type Tabs,
 } from "./tabs.ts";
+import { CHATS_TAB, MY_TASKS_TAB } from "./space-views.ts";
 
 function memory() {
   const data = new Map<string, string>();
@@ -461,5 +463,23 @@ describe("Chrome's tab moves", () => {
       "a",
       "e",
     ]);
+  });
+});
+
+describe("the rail's space views", () => {
+  it("opens each in its own tab, and goes back to it when it's already open", () => {
+    let t = open(noTabs, "Plan.md");
+    t = showView(t, MY_TASKS_TAB);
+    expect(docsOf(t)).toEqual(["Plan.md", MY_TASKS_TAB]);
+    expect(titleOf(t.tabs[1] ?? { id: "", history: [], index: -1 })).toBe("My tasks");
+    t = select(t, t.tabs[0]?.id ?? "");
+    t = showView(t, MY_TASKS_TAB);
+    expect(t.tabs).toHaveLength(2);
+    expect(currentDoc(t)).toBe(MY_TASKS_TAB);
+  });
+
+  it("stays when the folder's docs are pruned: it's no file", () => {
+    const t = showView(showView(open(noTabs, "Plan.md"), CHATS_TAB), MY_TASKS_TAB);
+    expect(docsOf(prune(t, []))).toEqual([CHATS_TAB, MY_TASKS_TAB]);
   });
 });

@@ -566,7 +566,7 @@ export class CommittedDecisions {
   async revise(
     home: string,
     id: string,
-    change: { until?: null; scope?: string } | "drop",
+    change: { until?: null; scope?: string; decision?: string; who?: string | null } | "drop",
   ): Promise<void> {
     const dir = home === "~" ? this.personalHome : path.join(this.folder, home);
     const e = (await this.current(dir)).find((x) => x.id === id);
@@ -586,6 +586,10 @@ export class CommittedDecisions {
         ...body,
         ...(change.scope ? { scope: change.scope, within: null } : {}),
         ...(change.until === null && body.kind === "decision" ? { until: null } : {}),
+        // Reworded by this person: theirs now, and the quote no longer says it.
+        ...(change.decision && body.kind === "decision"
+          ? { decision: change.decision, quote: null, who: change.who ?? body.who }
+          : {}),
       });
     }
     if (home === "~") await this.refreshEverywhere();

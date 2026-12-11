@@ -272,6 +272,20 @@ const OTHER_DEVICE = "Another device";
 const agentOfLine = (l: KnownThreadLine): AgentId | null =>
   l.kind === "session" ? (isAgentId(l.agent) ? l.agent : DEFAULT_AGENT) : null;
 
+/** How much of a chat's words a search of all chats reads. */
+const SAID_MAX = 20_000;
+
+/** A chat's messages as one text, oldest first, cut at `SAID_MAX`. */
+export function saidIn(lines: readonly KnownThreadLine[]): string {
+  let out = "";
+  for (const l of lines) {
+    if (l.kind !== "message") continue;
+    out += (out ? "\n" : "") + l.text.replace(/\s+/g, " ");
+    if (out.length >= SAID_MAX) return out.slice(0, SAID_MAX);
+  }
+  return out;
+}
+
 /** What a running thread holds in memory: the turn in flight and what it has said so far. */
 /** A thread in Think's Recent list: where it lives and when it last moved. */
 export type RecentThread = {
@@ -297,6 +311,8 @@ export type RecentThread = {
   /** A whole-folder chat started about one file with no map: that file, where it lives for the person. */
   about?: string;
   messages: number;
+  /** Everything said in it, oldest first and cut short, when asked for: for searching chats. */
+  said?: string;
 };
 
 type Live = {
@@ -757,7 +773,7 @@ export class Threads {
    * its name, where it lives (a section, a whole doc, or the whole folder),
    * when it last moved, and its last words. Closed ones are left out.
    */
-  async recent(limit = 60): Promise<RecentThread[]> {
+  async recent(limit = 60, withSaid = false): Promise<RecentThread[]> {
     const out: RecentThread[] = [];
     const who = await this.whoIs();
     const texts = new Map<string, Promise<Located | null>>();
@@ -836,6 +852,7 @@ export class Threads {
             ...(this.lockedPrivate(doc, thread) ? { privateLocked: true as const } : {}),
             ...(start.about ? { about: start.about } : {}),
             messages: lines.filter((l) => l.kind === "message").length,
+            ...(withSaid ? { said: saidIn(lines) } : {}),
           });
         }
       }
@@ -3754,6 +3771,21 @@ export class Threads {
         return `${"  ".repeat(Math.max(0, s.path.length - 1))}- ${s.path.at(-1) ?? ""} [${at.ids[s.index] ?? ""}${threads}${marked ? `, ${marked}` : ""}]`;
       })
       .join("\n");
+  }
+
+  /**
+   * A closed task opened again from My tasks: its status back to Pending, through
+   * the open page when there is one, as a run's is. False when the box is gone.
+   */
+  async reopen(rel: string, text: string, sectionPath: readonly string[]): Promise<boolean> {
+    const at = await this.d.locate(rel, text);
+    const index = at
+      ? at.tree.sections.findIndex((s) => s.path.join("\u0000") === sectionPath.join("\u0000"))
+      : -1;
+    const id = index > 0 ? at?.ids[index] : undefined;
+    if (!id) return false;
+    await this.setRunStatus(rel, text, id, "pending");
+    return true;
   }
 
   /**

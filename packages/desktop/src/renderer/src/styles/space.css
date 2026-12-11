@@ -1,0 +1,693 @@
+/*
+ * The rail's views of the whole space: Chats, My tasks and Decisions
+ * (regions/SpaceViews.tsx), each a tab in the main area.
+ */
+.rail-view {
+  height: 100%;
+  overflow: auto;
+  background: var(--sheet);
+  font-family: var(--font-ui);
+  color: var(--ink);
+}
+
+.rail-wrap {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 26px 28px 48px;
+}
+
+/* Narrower, so a row's reply card floats beside it rather than over the rows. */
+.rail-wrap.narrow {
+  max-width: 760px;
+}
+
+.rail-view h1 {
+  margin: 0 0 16px;
+  font-family: var(--font-doc);
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.rail-head h1 {
+  margin: 0;
+}
+
+.rail-tools {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.rail-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  color: var(--graphite);
+}
+
+.rail-search:focus-within {
+  border-color: var(--ink);
+}
+
+.rail-search input {
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.rail-seg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+
+.rail-seg button {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 11px;
+  border-radius: 6px;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.rail-seg button.on {
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 1px 2px var(--shadow);
+}
+
+.rail-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 22px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--graphite);
+}
+
+.rail-group .n {
+  font-weight: 400;
+}
+
+.rail-group.late {
+  color: var(--red);
+}
+
+.rail-group.warn {
+  color: var(--amber);
+}
+
+.rail-group.fold {
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.rail-group .chev {
+  display: inline-flex;
+  transform: rotate(-90deg);
+  transition: transform 0.12s;
+}
+
+.rail-group .chev.open {
+  transform: none;
+}
+
+.rail-group .chev .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.rail-group .icon,
+.rail-file .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.rail-empty {
+  padding: 48px 10px;
+  text-align: center;
+}
+
+.rail-empty p {
+  margin: 0 0 6px;
+  font-size: 15px;
+  color: var(--ink2);
+}
+
+.rail-empty p.how {
+  max-width: 420px;
+  margin: 0 auto;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--graphite);
+}
+
+.rail-refused {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--red-wash);
+  color: var(--red);
+  font-size: 13px;
+}
+
+/* Chats. */
+.rail-chat {
+  position: relative;
+}
+
+.rail-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  color: var(--ink2);
+  cursor: pointer;
+}
+
+.rail-row:hover,
+.rail-row:focus-visible {
+  background: var(--hover);
+}
+
+.rail-row .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-row .where {
+  margin-left: 8px;
+  font-size: 13px;
+  color: var(--graphite);
+}
+
+.rail-row .meta {
+  font-size: 12.5px;
+  color: var(--graphite);
+  white-space: nowrap;
+}
+
+.rail-row .when {
+  flex: none;
+  width: 110px;
+  text-align: right;
+}
+
+.rail-row > .agent-mark,
+.rail-row > .private-mark {
+  flex: none;
+}
+
+.rail-said {
+  margin-top: -6px;
+  padding: 0 10px 8px 36px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--slate);
+}
+
+.rail-view mark {
+  border-radius: 2px;
+  padding: 0 1px;
+  background: var(--amber-wash);
+  color: inherit;
+}
+
+/* A chat's last reply, beside its row after a rest: over nothing, ignoring the pointer. */
+.rail-card {
+  position: absolute;
+  top: -4px;
+  right: -262px;
+  width: 248px;
+  max-height: 160px;
+  overflow: hidden;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 8px 24px var(--shadow);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink2);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.12s,
+    visibility 0s linear 0.12s;
+  z-index: var(--z-tooltip);
+}
+
+.rail-card .h {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--graphite);
+}
+
+.rail-chat:hover .rail-card,
+.rail-chat:focus-within .rail-card {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0.4s;
+}
+
+/* Tasks. */
+.rail-task {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  margin-bottom: 8px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+}
+
+.rail-task > .map-mark-status {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.rail-task .text {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rail-task .title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14.5px;
+  color: var(--ink);
+}
+
+.rail-task .text:hover .title {
+  text-decoration: underline;
+  text-decoration-color: var(--pencil);
+  text-underline-offset: 3px;
+}
+
+.rail-task .sub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--graphite);
+}
+
+.rail-task.closed {
+  opacity: 0.7;
+}
+
+.rail-task.closed .title {
+  text-decoration: line-through;
+  text-decoration-color: var(--pencil);
+}
+
+.rail-run {
+  display: flex;
+  flex: none;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+/* The agent's name over a native select, as the message box's picker is. */
+.rail-agent {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px;
+  border-right: 1px solid var(--rule);
+  border-radius: 8px 0 0 8px;
+  font-size: 13px;
+  color: var(--ink2);
+  cursor: pointer;
+}
+
+.rail-agent:hover {
+  background: var(--hover);
+}
+
+.rail-agent .chev {
+  display: inline-flex;
+  color: var(--graphite);
+}
+
+.rail-agent .chev .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.rail-agent select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.rail-agent select:disabled {
+  cursor: default;
+}
+
+.rail-exec {
+  border: 0;
+  border-radius: 0 7px 7px 0;
+  padding: 0 13px;
+  background: var(--ink);
+  color: var(--sheet);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rail-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  padding: 5px 10px;
+  background: var(--sheet);
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ink2);
+  cursor: pointer;
+}
+
+.rail-btn:hover {
+  background: var(--hover);
+}
+
+.rail-btn.dark {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.rail-spin {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--rule);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: rail-spin 0.9s linear infinite;
+}
+
+@keyframes rail-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* By date: the weeks ahead, each a bar as tall as its tasks; it stays in view. */
+.rail-strip {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin: 16px 0 4px;
+  padding: 10px 10px 6px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+}
+
+.rail-strip .wk {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.rail-strip .wk:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.rail-strip .wk:disabled {
+  cursor: default;
+}
+
+.rail-strip .bars {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  height: 46px;
+}
+
+.rail-strip .bars i {
+  display: block;
+  width: 18px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--rule);
+}
+
+.rail-strip .now .bars i {
+  background: var(--ink);
+}
+
+.rail-strip .late .bars i {
+  background: var(--red);
+}
+
+.rail-strip .undated .bars i {
+  border: 1px dashed var(--pencil);
+  background: none;
+}
+
+.rail-strip .wl {
+  font-size: 10.5px;
+  color: var(--graphite);
+  white-space: nowrap;
+}
+
+.rail-strip .now .wl {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.rail-strip .late .wl {
+  color: var(--red);
+}
+
+/* Decisions. */
+.rail-kinds {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.rail-kinds button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  font: inherit;
+  cursor: pointer;
+}
+
+.rail-kinds button:hover {
+  background: var(--hover);
+}
+
+.rail-kinds button.on {
+  border-color: var(--ink);
+}
+
+.rail-kinds .k {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  color: var(--graphite);
+}
+
+.rail-kinds .v {
+  margin-top: 2px;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.rail-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 6px 2px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink2);
+}
+
+.rail-decision {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+}
+
+.rail-decision.warn {
+  border-color: var(--amber);
+  background: var(--amber-wash);
+}
+
+.rail-decision .body {
+  flex: 1;
+  min-width: 0;
+}
+
+.rail-decision .text {
+  margin: 0;
+  font-family: var(--font-doc);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.rail-decision .by {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--graphite);
+}
+
+.rail-decision .flag {
+  font-weight: 600;
+  color: var(--amber);
+}
+
+.rail-decision .chip {
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--hover);
+  color: var(--slate);
+  font-size: 11.5px;
+}
+
+.rail-decision .link {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: var(--graphite);
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.rail-decision .acts {
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+}
+
+.rail-decision:hover .acts,
+.rail-decision:focus-within .acts,
+.rail-decision.warn .acts {
+  opacity: 1;
+}
+
+/* A chat's name being typed, in its row's place, as Recent renames one. */
+.rail-rename {
+  display: block;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px 0 36px;
+  border: 1px solid var(--ink);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--sheet);
+}
+
+/* A decision being reworded, in its own words' place. */
+.rail-decision-edit {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 8px;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  background: var(--sheet);
+  font-family: var(--font-doc);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink);
+  resize: vertical;
+}
+
+.rail-decision.editing .acts {
+  opacity: 0;
+  pointer-events: none;
+}
