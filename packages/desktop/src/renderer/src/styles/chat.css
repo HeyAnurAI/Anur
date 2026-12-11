@@ -1919,9 +1919,9 @@ button.file-card-name:hover {
   cursor: default;
 }
 
-/* The lock keeps no space of its own before the microphone. */
-.think-lock:has(+ .think-mic) {
-  margin-right: 0;
+/* The lock sits with the paperclip, as close to it as the pickers are to the lock. */
+.think-composer-foot > .think-lock {
+  margin: 0 0 0 -6px;
 }
 
 /* Voice mode switched off or still fetching: faint, and a click opens Settings → Voice. */

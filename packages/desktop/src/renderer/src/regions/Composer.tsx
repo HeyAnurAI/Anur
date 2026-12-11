@@ -56,7 +56,7 @@ export function Composer({
   sendLabel: string;
   /** Agent, mode and model, on the send button's line, as in the Claude app. */
   pickers?: React.ReactNode;
-  /** Who sees the chat: its lock, beside send. */
+  /** Who sees the chat: its lock, after the paperclip, with what the chat is and not how it is said. */
   lock?: React.ReactNode;
   attached?: readonly Attachment[];
   /** Files or folders to attach, by full path; none opens the picker. */
@@ -334,8 +334,8 @@ export function Composer({
               </svg>
             </button>
           ) : null}
-          <div className="think-pickers">{pickers}</div>
           {lock}
+          <div className="think-pickers">{pickers}</div>
           {voice.ready !== "absent" && !voice.on ? (
             <button
               type="button"
