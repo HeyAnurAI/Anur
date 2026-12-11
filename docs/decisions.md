@@ -192,6 +192,7 @@ any Claude Code session, any folder
 
 - A Headings / Nested switch beside Preview / Source, shown only in Preview: off until turned on, and remembered. On, a level 4, 5 or 6 heading is a row with a dot, at text size, set in a step for each level past 4. What is under it is set in a step further, with a thin line from the row's dot to its branch's last line of text (`editor/live-preview/outline.ts`). Off, the page shows the six heading sizes. Asked by Duy: a deep page read as a flat list of bold lines. Named Headings / Nested, not Outline, since the left panel's heading list is already called Outline (Duy chose the name).
 - The file keeps its headings. Only Preview draws them this way; Source, a box's card, Obsidian and GitHub show plain headings. Bullets past the sixth level stay bullets, set in under their level-six row.
+- The switch shows only on a doc with a heading at level 4 or deeper (2026-12-10, Harshit): on any other it changed nothing and read as broken. It comes with the first such heading typed and goes with the last; the choice is kept either way.
 
 ## Writing in Think
 
