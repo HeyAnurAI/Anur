@@ -1518,6 +1518,11 @@
   margin-bottom: 4px;
 }
 
+/* The reply's last line sits as close over its actions as my message does over mine. */
+.think-message.agent > :last-child {
+  margin-bottom: 0;
+}
+
 .think-who {
   display: flex;
   align-items: center;
@@ -1547,7 +1552,8 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-top: 2px;
+  /* With the reply's own line spacing above it, the same gap as under my message's bubble. */
+  margin-top: -2px;
   opacity: 0;
   transition: opacity 0.12s;
 }
@@ -2326,13 +2332,19 @@ button.file-card-name:hover {
   font: 500 12px var(--font-ui);
 }
 
-/* Under my message, on hover: when, and Copy (as in Claude chat). */
+/*
+ * Under my message, on hover: when, and Copy (as in Claude chat). Seen only on hover, so it
+ * holds less room than it is tall and the reply sits closer under the message: its words end
+ * just where the reply's first line begins, and it is above that line so Copy takes the click.
+ */
 .think-mine-actions {
+  position: relative;
+  z-index: var(--z-raised);
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  margin-top: 2px;
+  margin: 2px 0 -14px;
   color: var(--graphite);
   font: 12px var(--font-ui);
   opacity: 0;

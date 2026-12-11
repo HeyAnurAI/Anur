@@ -9,6 +9,7 @@
  * must be loud enough and have words of its own.
  */
 import { localCommand } from "./voice-local.ts";
+import { FILLERS, fillerShown, nextFiller } from "./voice-fillers.ts";
 import { Heard } from "./voice-heard.ts";
 import { TurnTiming } from "./voice-timing.ts";
 import tapUrl from "./voice-tap.worklet.js?url&no-inline";
@@ -342,7 +343,11 @@ export class VoiceSession {
   private playing: AudioBufferSourceNode | null = null;
   /** The working word being said, apart from any reply. */
   private aside: AudioBufferSourceNode | null = null;
-  private checkingSound: AudioBuffer | null = null;
+  /** The fillers' sounds (voice-fillers.ts), made as the session starts; null until one is. */
+  private fillerSounds: (AudioBuffer | null)[] = [];
+  /** This turn's filler, and the one said last, which isn't said again straight after. */
+  private filler = 0;
+  private lastFiller: number | null = null;
   private speakingTurn = 0;
   private checking = false;
   private lastOverCheck = 0;
@@ -490,14 +495,7 @@ export class VoiceSession {
           : null,
       )
       .catch(() => undefined);
-    void anur
-      .call("voice:speak", { text: "Checking.", voice: loadVoice() })
-      .then(async ({ wav }) => {
-        if (!wav || !this.ctx) return;
-        const bytes = Uint8Array.from(atob(wav), (c) => c.charCodeAt(0));
-        this.checkingSound = await this.ctx.decodeAudioData(bytes.buffer);
-      })
-      .catch(() => undefined);
+    void this.makeFillers();
   }
 
   /** The microphone opened, and a fresh recording begun on it. */
@@ -1003,10 +1001,12 @@ export class VoiceSession {
     // Something new was asked for: the camera follows again, though the map was moved by hand.
     camera().resume();
     // Heard, and something is being done: said once if the answer isn't there in a moment.
+    // Not the words said last time: the same ones after every question wear.
+    this.filler = nextFiller(this.lastFiller);
     this.workingTimer = setTimeout(() => {
       if (turn === this.turn && this.state.phase === "working") {
-        if (!this.state.now) this.set({ now: "Checking" });
-        if (!this.state.muted) this.sayChecking();
+        if (!this.state.now) this.set({ now: fillerShown(this.filler) });
+        if (!this.state.muted) this.sayFiller();
       }
     }, 1200);
     // Words Anur knows run at once. Anything else goes straight to the session's chat, whose agent
@@ -1035,7 +1035,7 @@ export class VoiceSession {
     this.mine = false;
     this.replyText = this.replyRest = "";
     this.replyDone = false;
-    this.set({ box: asked.box, now: "Checking" });
+    this.set({ box: asked.box, now: fillerShown(this.filler) });
   }
 
   /** The agent's side of the session's chat: its steps, its words as they are written, its end. */
@@ -1105,13 +1105,29 @@ export class VoiceSession {
   }
 
   /**
-   * "Checking", said at once: its sound is made when the session starts, so saying it doesn't
-   * wait on the voice. Made on the spot it came a second after the word showed in the bar.
+   * The fillers' sounds, made one after another as the session starts, so saying one doesn't
+   * wait on the voice: made on the spot it came a second after its words showed in the bar.
    */
-  private sayChecking(): void {
+  private async makeFillers(): Promise<void> {
     const ctx = this.ctx;
-    const sound = this.checkingSound;
+    this.fillerSounds = FILLERS.map(() => null);
+    for (const [i, text] of FILLERS.entries()) {
+      if (!ctx || this.ctx !== ctx) return;
+      const { wav } = await anur
+        .call("voice:speak", { text, voice: loadVoice() })
+        .catch(() => ({ wav: null }));
+      if (!wav || this.ctx !== ctx) continue;
+      const bytes = Uint8Array.from(atob(wav), (c) => c.charCodeAt(0));
+      this.fillerSounds[i] = await ctx.decodeAudioData(bytes.buffer).catch(() => null);
+    }
+  }
+
+  /** This turn's filler, said at once; nothing when its sound isn't made yet. */
+  private sayFiller(): void {
+    const ctx = this.ctx;
+    const sound = this.fillerSounds[this.filler];
     if (!ctx || !sound) return;
+    this.lastFiller = this.filler;
     const node = ctx.createBufferSource();
     node.buffer = sound;
     node.connect(ctx.destination);
@@ -1152,7 +1168,7 @@ export class VoiceSession {
 
   private beginSpeaking(): void {
     if (this.workingTimer) clearTimeout(this.workingTimer);
-    // "Checking" isn't said over the answer.
+    // A filler isn't said over the answer.
     try {
       this.aside?.stop();
     } catch {
