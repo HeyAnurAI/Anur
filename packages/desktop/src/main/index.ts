@@ -1,3 +1,5 @@
+// First of all: a check run's home folder is a stand-in before any module reads it.
+import { checkHome } from "./check-home.ts";
 // Before anything uses Node's worker threads.
 import { voiceMessage, voiceTold } from "../shared/voice-ask.ts";
 import { createHash, randomBytes } from "node:crypto";
@@ -4692,6 +4694,7 @@ app.on("will-quit", (event) => {
       // Windows won't remove a folder this process still holds open; the exit comes either way.
       try {
         if (throwawayProfile) rmSync(throwawayProfile, { recursive: true, force: true });
+        if (checkHome?.throwaway) rmSync(checkHome.home, { recursive: true, force: true });
       } catch {
         // Left in the temp folder, which the system clears.
       }

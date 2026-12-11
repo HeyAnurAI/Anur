@@ -1,4 +1,5 @@
 import path from "node:path";
+import { realEnv } from "../check-home.ts";
 import { app, utilityProcess, type UtilityProcess } from "electron";
 import type { AgentId } from "../../shared/agents.ts";
 import type { AgentStatus } from "../../shared/ipc-contract.ts";
@@ -133,7 +134,9 @@ export class AgentHub {
       // Where agents' own files live, such as Kiro's session bindings.
       // The app itself, not the host's helper: hooks installed in agents name main's.
       env: {
-        ...process.env,
+        // A check run's real agent turn (ANUR_SCREENSHOT_SAY) runs as the person, signed in;
+        // everything else in a check run keeps its stand-in home (main/check-home.ts).
+        ...(process.env.ANUR_SCREENSHOT && process.env.ANUR_SCREENSHOT_SAY ? realEnv : process.env),
         ANUR_USER_DATA: app.getPath("userData"),
         ANUR_APP_EXEC: process.execPath,
         // Named "Anur" only when it's the released app (main's isRelease).

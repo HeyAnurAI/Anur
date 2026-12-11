@@ -110,6 +110,41 @@ describe("the CLAUDE.md block (23.5)", () => {
   it("is nothing when there's nothing to say", () => {
     expect(renderBlock([])).toBeNull();
   });
+
+  it("lists the same decision kept twice once, naming each person who kept it (2026-12-11)", () => {
+    const items = (b: string | null) => b?.split("\n").filter((l) => l.startsWith("- "));
+    for (const kind of ["team", "local", "everywhere", "personal"] as const)
+      expect(
+        items(
+          renderBlock(
+            [
+              decision("d1", "Three retries, not infinite."),
+              decision("d2", "Three retries, not infinite"),
+              decision("d3", "three retries, not infinite.", { who: "Priya", person: "priya" }),
+            ],
+            kind,
+          ),
+        ),
+      ).toEqual(["- Three retries, not infinite. (Sam, Priya)"]);
+    // Kept for another place, with another "instead", or disputed, it's another line.
+    expect(
+      items(
+        renderBlock([
+          decision("d1", "Three retries."),
+          decision("d2", "Three retries.", { scope: "section:plan.md#" }),
+          decision("d3", "Three retries.", { instead: "five" }),
+        ]),
+      ),
+    ).toHaveLength(3);
+    expect(
+      items(
+        renderBlock([
+          decision("d1", "Three retries."),
+          decision("d2", "Three retries.", { against: "d1", who: "Priya" }),
+        ]),
+      ),
+    ).toHaveLength(2);
+  });
 });
 
 describe("the block in CLAUDE.md (23.5)", () => {

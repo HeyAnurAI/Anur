@@ -225,7 +225,9 @@ describe("how far a decision reaches (18.3)", () => {
       () => undefined,
       () => undefined,
       personal,
-      (entries) => everywhere.push(entries.map((e) => (e.kind === "decision" ? e.decision : ""))),
+      (entries) => {
+        everywhere.push(entries.map((e) => (e.kind === "decision" ? e.decision : "")));
+      },
     );
     return { folder, personal, store, everywhere };
   }
@@ -261,13 +263,34 @@ describe("how far a decision reaches (18.3)", () => {
     expect(existsSync(path.join(personal, ".anur", "decisions", "sam.jsonl"))).toBe(true);
     const all = await store.all([]);
     expect(all.map((e) => [e.ref, e.scope, e.home])).toEqual([["r-e", "everywhere", "~"]]);
-    await new Promise((r) => setTimeout(r, 20));
+    // Written before keep answers, with no wait (2026-12-11).
     expect(everywhere.at(-1)).toEqual(["Three retries"]);
     // Moved to the repo, it leaves the personal file.
     await store.keep("notes.md", "Checkout", "r-e", decision, "folder");
     expect((await store.all([])).map((e) => [e.ref, e.home])).toEqual([["r-e", ""]]);
-    await new Promise((r) => setTimeout(r, 20));
     expect(everywhere.at(-1)).toEqual([]);
+  });
+
+  it("answers only once the agents' files are written, even when writing them takes a while", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "anur-scope-"));
+    repo(folder);
+    const written: string[][] = [];
+    const store = new CommittedDecisions(
+      folder,
+      "mac-a",
+      () => Promise.resolve("sam"),
+      () => undefined,
+      () => undefined,
+      mkdtempSync(path.join(tmpdir(), "anur-personal-")),
+      async (entries) => {
+        await new Promise((r) => setTimeout(r, 50));
+        written.push(entries.map((e) => (e.kind === "decision" ? e.decision : "")));
+      },
+    );
+    await store.keep("notes.md", "Checkout", "r-slow", decision, "everywhere");
+    expect(written).toEqual([["Three retries"]]);
+    expect(await store.drop("notes.md", "r-slow")).toBe(true);
+    expect(written.at(-1)).toEqual([]);
   });
 
   it("says whether anything was taken back, and takes one back by its own ID too", async () => {
