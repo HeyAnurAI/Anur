@@ -5297,9 +5297,9 @@ export function MapView({
                     onClick={(e) => {
                       e.stopPropagation();
                       window.dispatchEvent(
-                        // In a new tab, as a link from the list opens: the map stays where it was.
+                        // In this tab, so Back (⌘[) comes back to this map; ⌘-click, a new tab.
                         new CustomEvent("anur:open-path", {
-                          detail: { path: b.page, heading: null, newTab: true },
+                          detail: { path: b.page, heading: null },
                         }),
                       );
                     }}
