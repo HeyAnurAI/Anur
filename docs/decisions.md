@@ -420,6 +420,18 @@ Harshit, 2026-12-11: an agent added later should get decisions with nothing more
 - Think no longer repeats the section's text under its heading: the page shows it, and so does hovering a map box. It sits behind `SHOW_SECTION_TEXT`, off, to turn back on if missed.
   - 2026-11-24: back on, beside the map only. The map's hover card on a section covered the boxes beside it, so the card is gone in the app and Think shows the picked box's text under its name; beside the page it stays off, as the page shows it. The web map has no panel and keeps the card (`textBeside` on `MapView`).
 
+## Tasks: a plan lands, and the map follows the work (2026-12-11)
+
+Harshit, after an hour's chat ("Content plan: video, X, blogs") where the agent proposed 22 tasks, 7 were kept, 2 dropped and 13 still waited; marking two failed, two were made again under another box, and Keep failed with "This section changed where the preview did". His model (plan, the tasks are the plan, execute them, the map shows how far it got) is the product's; the agent was never shown waiting tasks, told what became of them, or asked to move a task it did in a chat.
+
+- **A plan lands as tasks** (the product change). A `/plan`'s tasks, and tasks the person asked for in a chat (`anur_propose_action` with `asked`), go in the doc as ◌ boxes at once, one ⌘Z for the set. Main marks the set `lands`; the page keeps every task through Keep's own path (`layout/land-tasks.ts`), retrying a set whose box wasn't drawn yet, three times. A set lands once: after anything is decided on it, or ⌘Z, it never comes back. Tasks offered unasked still wait for Keep.
+- **The map follows the work** (the second product change). A plain chat moves a task it works on: in progress as it starts, done once finished and checked (a line in what every chat starts with). An Execute or Check run isn't told to, since its report sets the status: told, the execute eval's runs made 12 `set_mark` calls in 16 sessions and its plan scenario went from 10 steps to 14.
+- **The agent sees the doc's tasks:** a block "Tasks waiting for the person" (title and box, sent again only when it changes), and every task's status anywhere in the doc. The rest of the doc and its outline dropped a heading's marks; only the thread's own section kept them.
+- **The task tools tell the truth:** `anur_set_mark` on a waiting task says it's waiting, not "no such section"; `anur_propose_action` refuses a task the doc already has (a heading with a status), never a heading that isn't a task.
+- **A mark on a box the agent's own edit adds is written into that edit** (status, priority, color, due date), so the box lands with it; held for later, it changed the line the waiting edit adds and Keep failed. An owner or an issue is resolved first, so it still waits for the box.
+- **Tasks a chat files on another box** sit in a chat named after where they came from ("From Content plan…"), never "/plan", which no one ran there; older ones read "Proposed from another chat".
+- Checked: unit and chat tests for each; the real app with the real agent twice (three tasks land under Outreach with no Keep; "I already emailed the beta list, mark it done" marks the landed box ✅); the execute eval 14/14 on main and on this, and the scenarios eval as main's.
+
 ## Findings (16.1, 16.2)
 
 - A finding is a claim a thread established, with its source. The agent proposes one with `anur_propose_finding`; the person keeps it (reworded if they like) or drops it. Only kept findings carry: to every new thread on that section and the sections under it, listed in the bundle with their sources and marked settled unless a source read now contradicts one.

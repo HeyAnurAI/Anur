@@ -290,9 +290,14 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     const after = async (m: object) => {
       const n = page.got.length;
       page.socket.send(JSON.stringify(m));
-      await vi.waitFor(() => {
-        expect(page.got.length).toBeGreaterThan(n);
-      });
+      // Connect answers once it has read the agents again (readAgent), as the guards' waits allow
+      // for: under a busy machine that took over the 1 s default and the test failed (2026-12-12).
+      await vi.waitFor(
+        () => {
+          expect(page.got.length).toBeGreaterThan(n);
+        },
+        { timeout: 10_000 },
+      );
       return page.got.at(-1) as {
         type: string;
         agents: { id: string; on: boolean }[];

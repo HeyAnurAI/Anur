@@ -98,6 +98,7 @@ import {
 import { keepPick, keptFor } from "./agent-picks-pref.ts";
 import { Working, whoLabel, AgentReply, StepsFold } from "./AgentReply.tsx";
 import { useThreads } from "./useThreads.ts";
+import { setsToLand } from "../layout/land-tasks.ts";
 import { withSent } from "./thread-events.ts";
 import { useDevMode } from "./dev-mode-pref.ts";
 import { Disagreements } from "./Disagreements.tsx";
@@ -1372,6 +1373,26 @@ export function Think({
         return true;
       });
   };
+
+  /**
+   * Tasks the person asked for land at once (2026-12-11): a /plan's, or ones asked for in a
+   * chat, are kept as Keep would, every task of a set in one ⌘Z step, and never again once
+   * anything was decided on them (main stops marking the set).
+   */
+  // Tries per set (land-tasks.ts): done once its tasks show as added; a try that found the
+  // page not ready (its box not drawn yet) is tried again on the next update.
+  const landTries = useRef(new Map<string, number>());
+  const landTasks = useRef<() => void>(() => undefined);
+  landTasks.current = () => {
+    if (!writable || !docPath) return;
+    for (const { thread: t, options } of setsToLand(threads, landTries.current))
+      asOneStep(page(), () => {
+        for (const o of options) useOption(t, { ...o, task: true }, "subsection");
+      });
+  };
+  useEffect(() => {
+    landTasks.current();
+  }, [threads]);
 
   /**
    * Use or Explore pressed on a choice on the map (30.32): the same as its
