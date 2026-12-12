@@ -2807,7 +2807,12 @@ export const ipcEvents = {
   /** A folder's page tried to leave for a website and was stopped: its frame shows it again. */
   "page:left": z.object({}),
   /** A website for a new tab: one a website in a tab opened, or an agent's, which opens behind the tab in front. */
-  "web:open": z.object({ url: z.string(), behind: z.boolean().optional() }),
+  "web:open": z.object({
+    url: z.string(),
+    behind: z.boolean().optional(),
+    /** The chat that opened it, whose tab group it joins; a terminal agent's is "Claude Code". */
+    by: z.object({ thread: z.string(), name: z.string() }).optional(),
+  }),
   /** A doc's map marks changed outside the window, as when an agent set a status. */
   "map:marks-changed": z.object({ path: z.string() }),
   /**

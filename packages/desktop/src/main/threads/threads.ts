@@ -276,7 +276,7 @@ export type ThreadDeps = {
   /** Settings → Browser → Let agents use Anur's browser is on: sessions get `anur_web_open`. */
   browserOn?: () => boolean;
   /** Open a page in a tab behind the one in front, in the folder's window (`anur_web_open`). */
-  openWeb?: (url: string) => { ok: boolean; says: string };
+  openWeb?: (url: string, by: { thread: string; name: string }) => { ok: boolean; says: string };
 };
 
 /** A line from a device no person is known for. */
@@ -3740,7 +3740,7 @@ export class Threads {
   }
 
   /** `anur_web_open`: only while the setting is on, checked again here since a session outlives it. */
-  private webOpenTool(args: unknown): ToolAnswer {
+  private async webOpenTool(thread: string, args: unknown): Promise<ToolAnswer> {
     if (!this.d.browserOn?.() || !this.d.openWeb)
       return {
         error:
@@ -3748,7 +3748,9 @@ export class Threads {
       };
     const url = webUrlOf((args as { url?: unknown } | null)?.url);
     if (!url) return { error: "Give the page's full http or https address." };
-    const done = this.d.openWeb(url);
+    const live = this.live.get(thread);
+    const name = live ? await this.titleOf(live.doc, thread).catch(() => "") : "";
+    const done = this.d.openWeb(url, { thread, name: name || "Agent" });
     return done.ok ? { text: done.says } : { error: done.says };
   }
 
@@ -5338,7 +5340,7 @@ export class Threads {
     if (tool === "anur_offer_options") return this.offerOptions(thread, args);
     if (tool === "anur_propose_action") return this.proposeAction(thread, args);
     if (tool === "anur_run_action") return this.runActionTool(args);
-    if (tool === WEB_OPEN_TOOL.name) return this.webOpenTool(args);
+    if (tool === WEB_OPEN_TOOL.name) return this.webOpenTool(thread, args);
     if (tool === "anur_list_inputs") return this.listInputsTool(thread);
     if (tool === "anur_name_thread") return this.nameThreadTool(thread, args);
     if (tool === "anur_remove_doc") return this.removeDocTool(thread, args);

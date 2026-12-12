@@ -144,6 +144,76 @@ describe("tabs", () => {
     expect(currentDoc(openBehind(noTabs, "https://example.com/"))).toBe("https://example.com/");
   });
 
+  it("an agent's pages share a group named for its chat, behind the tab in front", () => {
+    const a = { thread: "th1", name: "Pricing per flat" };
+    const t = open(noTabs, "a.md");
+    const one = openBehind(t, "https://linear.app/", a);
+    expect(one.active).toBe(t.active);
+    expect(one.groups).toEqual([
+      expect.objectContaining({ name: "Pricing per flat", thread: "th1", auto: true }),
+    ]);
+    const two = openBehind(one, "https://github.com/", a);
+    expect(two.tabs.map(docOf)).toEqual(["a.md", "https://linear.app/", "https://github.com/"]);
+    expect(new Set(two.tabs.slice(1).map((x) => x.group))).toEqual(new Set([one.groups[0]?.id]));
+    expect(two.groups).toHaveLength(1);
+    // The same page again in that chat's group: not opened twice.
+    expect(openBehind(two, "https://linear.app/", a).tabs).toHaveLength(3);
+  });
+
+  it("another chat's pages get a group of their own, in another colour, even for the same page", () => {
+    const t = openBehind(open(noTabs, "a.md"), "https://linear.app/", {
+      thread: "th1",
+      name: "One",
+    });
+    const both = openBehind(t, "https://linear.app/", { thread: "th2", name: "Two" });
+    expect(both.tabs.map(docOf)).toEqual(["a.md", "https://linear.app/", "https://linear.app/"]);
+    expect(both.groups.map((g) => g.name)).toEqual(["One", "Two"]);
+    expect(both.groups[0]?.color).not.toBe(both.groups[1]?.color);
+    expect(both.active).toBe(t.active);
+  });
+
+  it("a chat's group keeps its tabs after the chat closes, and takes its later pages", () => {
+    const a = { thread: "th1", name: "One" };
+    const t = openBehind(open(noTabs, "a.md"), "https://linear.app/", a);
+    // The chat closed and another opened: its pages still find its group by id.
+    const later = openBehind(t, "https://github.com/", { thread: "th1", name: "One, renamed" });
+    expect(later.groups).toEqual([expect.objectContaining({ name: "One, renamed" })]);
+  });
+
+  it("a group the person renamed keeps their name", () => {
+    const t = openBehind(open(noTabs, "a.md"), "https://linear.app/", {
+      thread: "th1",
+      name: "One",
+    });
+    const mine = updateGroup(t, t.groups[0]?.id ?? "", { name: "Research" });
+    const later = openBehind(mine, "https://github.com/", { thread: "th1", name: "Two" });
+    expect(later.groups.map((g) => g.name)).toEqual(["Research"]);
+  });
+
+  it("an agent's page never splits the group of the tab in front", () => {
+    const base = open(open(noTabs, "a.md"), "b.md", true);
+    const grouped = newGroupOf(
+      base,
+      base.tabs.map((x) => x.id),
+    ).tabs;
+    const first = grouped.tabs[0]?.id ?? "";
+    const t = { ...grouped, active: first };
+    const opened = openBehind(t, "https://linear.app/", { thread: "th1", name: "One" });
+    expect(opened.tabs.map(docOf)).toEqual(["a.md", "b.md", "https://linear.app/"]);
+    expect(opened.active).toBe(first);
+  });
+
+  it("remembers a chat's group across restarts", () => {
+    const store = memory();
+    const t = openBehind(open(noTabs, "a.md"), "https://linear.app/", {
+      thread: "th1",
+      name: "One",
+    });
+    saveTabs(store, "/f", t);
+    const back = loadTabs(store, "/f", ["a.md"]);
+    expect(back.groups).toEqual([expect.objectContaining({ thread: "th1", auto: true })]);
+  });
+
   it("cycle through tabs, wrapping round", () => {
     const t = open(open(noTabs, "a.md"), "b.md", true);
     expect(currentDoc(cycle(t, 1))).toBe("a.md");
