@@ -27,6 +27,7 @@ import {
   SignInCard,
   withPicks,
 } from "./AgentPicker.tsx";
+import { AgentMark } from "./AgentMark.tsx";
 import { keptFor } from "./agent-picks-pref.ts";
 import { NewTabBackdrop } from "./NewTabBackdrop.tsx";
 import { NewTabSteps } from "./NewTabSteps.tsx";
@@ -499,7 +500,10 @@ export function FirstQuestion({
                       }}
                     />
                   ) : (
-                    <span>{AGENTS[agent].name}</span>
+                    // One agent on: its mark alone, as the picker shows it, its name on hover.
+                    <span className="think-pick think-pick-only" title={AGENTS[agent].name}>
+                      <AgentMark agent={agent} />
+                    </span>
                   )}
                   <OptionsPicker
                     options={options}
