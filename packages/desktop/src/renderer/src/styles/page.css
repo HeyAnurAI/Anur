@@ -655,3 +655,39 @@
     background: var(--green-wash);
   }
 }
+
+/*
+ * Web tabs kept alive (web-alive.ts): each page stays mounted, hidden while its tab
+ * is behind. Hidden off screen at a window's size, never display: none, which
+ * would size the page to nothing; visibility hidden takes no clicks.
+ */
+.web-tabs {
+  position: fixed;
+  left: -100000px;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.web-tabs.showing {
+  position: relative;
+  left: auto;
+  flex: 1;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.web-tab {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+
+.web-tab.front {
+  visibility: visible;
+}

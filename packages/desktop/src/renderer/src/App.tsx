@@ -1,5 +1,6 @@
 import { mapLegend } from "./layout/map-legend-pref.ts";
 import { BrowserView } from "./regions/BrowserView.tsx";
+import { aliveWebTabs, shownNow } from "./layout/web-alive.ts";
 import { openWebLink } from "./regions/open-link.ts";
 import { isWebLink, OPEN_WEB_EVENT, webTitle } from "./layout/web-link.ts";
 import { loadMapKeys } from "./regions/map-keys-pref.ts";
@@ -208,6 +209,13 @@ export function App() {
   const [reveal, setReveal] = useState(0);
   /** The doc in the active tab. */
   const selected = currentDoc(tabs);
+  // Web tabs last shown, newest first: the few kept alive behind the one in front (web-alive.ts).
+  const [webShown, setWebShown] = useState<string[]>([]);
+  const webShowing = Boolean(selected && isWebLink(selected));
+  useEffect(() => {
+    if (webShowing && tabs.active) setWebShown((r) => shownNow(r, tabs.active ?? ""));
+  }, [webShowing, tabs.active]);
+  const aliveWeb = aliveWebTabs(tabs, webShown);
   const [doc, setDoc] = useState<OpenDoc | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [docError, setDocError] = useState<string | null>(null);
@@ -2387,6 +2395,21 @@ export function App() {
               }
             : null
         }
+        webShowing={webShowing}
+        web={
+          // Each web tab's page stays mounted while it's kept, hidden unless in front: never
+          // moved in the DOM, since a moved webview reloads (web-alive.ts orders them by tab).
+          <div className={webShowing ? "web-tabs showing" : "web-tabs"}>
+            {aliveWeb.map((w) => (
+              <div
+                key={`${w.tab}|${w.url}`}
+                className={webShowing && w.tab === tabs.active ? "web-tab front" : "web-tab"}
+              >
+                <BrowserView url={w.url} />
+              </div>
+            ))}
+          </div>
+        }
         page={
           // Only the doc the tab shows: after a rename the old one mustn't mount for a moment.
           selected === SYSTEM_TAB ? (
@@ -2399,9 +2422,7 @@ export function App() {
             <DecisionsView />
           ) : taskIdOf(selected) ? (
             <TaskView id={taskIdOf(selected) ?? ""} onSystem={openSystem} />
-          ) : selected && isWebLink(selected) ? (
-            <BrowserView url={selected} />
-          ) : selected && isViewable(selected) ? (
+          ) : selected && isWebLink(selected) ? null : selected && isViewable(selected) ? (
             <KeepsScroll
               key={`${tabs.active ?? ""}|${selected}`}
               placeKey={`${tabs.active ?? ""}|${selected}`}

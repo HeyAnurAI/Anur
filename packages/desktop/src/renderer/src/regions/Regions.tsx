@@ -546,6 +546,8 @@ export function Center({
   folder,
   selected,
   page,
+  web = null,
+  webShowing = false,
   map,
   opening,
   docNote,
@@ -589,6 +591,10 @@ export function Center({
   onForward: (() => void) | null;
   /** The open doc's page, once it has loaded. */
   page: ReactNode;
+  /** Web tabs' pages, kept mounted while their tabs are behind (App, web-alive.ts). */
+  web?: ReactNode;
+  /** A web tab is in front: its page is in `web`, and the doc's place stays empty. */
+  webShowing?: boolean;
   /** The map, when the tab shows it; the page stays mounted under it. */
   map?: ReactNode;
   /** What is happening while a doc loads, such as a download from iCloud. */
@@ -812,7 +818,8 @@ export function Center({
           {docError}
         </NoticeBar>
       ) : null}
-      {page ? (
+      {web}
+      {webShowing ? null : page ? (
         <>
           {overlay ? <div className="center-overlay">{overlay}</div> : null}
           {page}
