@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { TERMINAL_TOOLS, TOOLS } from "./tool-list.ts";
+import { TERMINAL_TOOLS, TOOLS, WEB_OPEN_TOOL } from "./tool-list.ts";
 
 /**
  * Anur's MCP server (Agents and Models, "How the MCP server is reached";
@@ -87,6 +87,27 @@ function reach(): { socket: string; token: string } | null {
   }
 }
 
+/**
+ * Settings → Browser → Let agents use Anur's browser: a thread is told when its
+ * session starts; a terminal reads Anur's file, which Anur rewrites when it changes.
+ */
+function browserOn(): boolean {
+  if (!inTerminal) return process.env.ANUR_BROWSER === "1";
+  try {
+    return (
+      (JSON.parse(readFileSync(terminalFile, "utf8")) as { browser?: unknown }).browser === true
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Anur's own tools for this session: the browser's only while it's on. */
+const ownTools = () => [
+  ...(inTerminal ? TERMINAL_TOOLS : TOOLS),
+  ...(browserOn() ? [WEB_OPEN_TOOL] : []),
+];
+
 function write(message: object): void {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
@@ -161,7 +182,7 @@ async function handle(m: Rpc): Promise<void> {
     case "tools/list":
       await pluginsReady;
       reply({
-        tools: [...(inTerminal ? TERMINAL_TOOLS : TOOLS.map(loadedUpFront)), ...pluginTools()],
+        tools: [...(inTerminal ? ownTools() : ownTools().map(loadedUpFront)), ...pluginTools()],
       });
       return;
     case "tools/call": {
@@ -180,7 +201,7 @@ async function handle(m: Rpc): Promise<void> {
         );
         return;
       }
-      if (!(inTerminal ? TERMINAL_TOOLS : TOOLS).some((t) => t.name === name)) {
+      if (!ownTools().some((t) => t.name === name)) {
         reply({ content: [{ type: "text", text: `Anur has no tool ${name}.` }], isError: true });
         return;
       }

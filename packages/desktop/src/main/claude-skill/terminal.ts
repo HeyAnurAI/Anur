@@ -16,6 +16,7 @@ import type { ToolAnswer } from "../threads/anur-socket.ts";
 import { runActionAnswer } from "../../shared/run-action-tool.ts";
 import { markedReport, marksFrom, type AgentMark } from "../threads/agent-marks.ts";
 import { readSections } from "../threads/read-section.ts";
+import { WEB_OPEN_TOOL, webUrlOf } from "../../agent/tool-list.ts";
 export type { AgentMark };
 import {
   decisionsHome,
@@ -96,6 +97,11 @@ export type TerminalDeps = {
    * Absent with Anur closed.
    */
   openFile?: (file: string, section: string | null) => Promise<string | null>;
+  /**
+   * Open a page in a tab behind the one in front, in that window (`anur_web_open`);
+   * absent with Anur closed, false when the person hasn't let agents use the browser.
+   */
+  openWeb?: (webContentsId: number, url: string) => boolean;
   /**
    * Run one of the app's actions (`anur_run_action`) on a doc in that window, shown as
    * its map first. Absent with Anur closed.
@@ -303,6 +309,17 @@ export function terminalHandler(d: TerminalDeps) {
       return { error: "Anur has no folder open. Ask the person to open one, then try again." };
     const { folder, docs, webContentsId } = front;
 
+    if (tool === WEB_OPEN_TOOL.name) {
+      const url = webUrlOf(args.url);
+      if (!url) return { error: "Give the page's full http or https address." };
+      return d.openWeb?.(webContentsId, url)
+        ? { text: `Opened ${url} in a tab in Anur, behind the one the person is on.` }
+        : {
+            error:
+              "Anur's browser is off for agents (Settings → Browser). Ask the person to switch it on.",
+          };
+    }
+
     if (tool === "anur_create_doc") {
       const name = str(args.name);
       const markdown = typeof args.markdown === "string" ? args.markdown : null;
@@ -451,10 +468,13 @@ export async function writeTerminalFile(
   token: string,
   /** Where the meaning model and this Mac's index are, so search by meaning works with Anur closed. */
   meaning?: { model: string; onnx: string; store: string },
+  /** Agents may use Anur's browser: the terminal's MCP server lists `anur_web_open`. */
+  browser = false,
 ): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   await chmod(path.dirname(file), 0o700);
-  await writeFile(file, JSON.stringify({ socket, token, ...(meaning ? { meaning } : {}) }), {
+  const body = { socket, token, ...(meaning ? { meaning } : {}), ...(browser ? { browser } : {}) };
+  await writeFile(file, JSON.stringify(body), {
     mode: 0o600,
   });
   await chmod(file, 0o600);

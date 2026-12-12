@@ -82,6 +82,7 @@ import {
   newTab,
   noTabs,
   open as openInTab,
+  openBehind,
   showSystem,
   showView,
   prune,
@@ -1055,7 +1056,7 @@ export function App() {
     },
     [folder, selected, openDoc],
   );
-  // A website for a tab: from a link here, or one a website in a tab opened.
+  // A website for a tab: from a link here, one a website in a tab opened, or an agent's.
   useEffect(() => {
     const show = (url: string) => {
       setTabs((t) => openInTab(t, url, true));
@@ -1064,8 +1065,10 @@ export function App() {
       show((e as CustomEvent<{ url: string }>).detail.url);
     };
     window.addEventListener(OPEN_WEB_EVENT, onWeb);
-    const off = anur.on("web:open", ({ url }) => {
-      show(url);
+    const off = anur.on("web:open", ({ url, behind }) => {
+      // An agent's page opens behind the tab in front: a run never moves the person.
+      if (behind) setTabs((t) => openBehind(t, url));
+      else show(url);
     });
     return () => {
       window.removeEventListener(OPEN_WEB_EVENT, onWeb);

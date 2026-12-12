@@ -5,6 +5,7 @@ import {
   canGoForward,
   close,
   currentDoc,
+  docOf,
   cycle,
   forward,
   loadTabs,
@@ -16,6 +17,7 @@ import {
   select,
   titleOf,
   iconOf,
+  openBehind,
   closeGroup,
   closeOthers,
   closeToRight,
@@ -130,6 +132,16 @@ describe("tabs", () => {
     expect(iconOf(tab)).toBe("web");
     expect(iconOf({ ...tab, index: 0 })).toBeNull();
     expect(iconOf(empty)).toBeNull();
+  });
+
+  it("an agent's page opens behind the tab in front, once", () => {
+    const t = open(noTabs, "a.md");
+    const behind = openBehind(t, "https://example.com/");
+    expect(behind.active).toBe(t.active);
+    expect(behind.tabs.map(docOf)).toEqual(["a.md", "https://example.com/"]);
+    expect(behind.opener).toBeNull();
+    expect(openBehind(behind, "https://example.com/")).toBe(behind);
+    expect(currentDoc(openBehind(noTabs, "https://example.com/"))).toBe("https://example.com/");
   });
 
   it("cycle through tabs, wrapping round", () => {
