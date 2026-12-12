@@ -48,3 +48,13 @@ describe("the web map's own tools (32.5)", () => {
     expect(doingOf("mcp__map__anur_report_run")).toBe("Reporting how it went");
   });
 });
+
+describe("the agent compacting its context (2026-12-11)", () => {
+  it("reads as compacting while it runs and compacted once done, never as a command", () => {
+    for (const title of ["Compact the conversation", "Compact conversation"]) {
+      expect(doingOf(title)).toBe("Compacting the conversation");
+      expect(stepOf(title)).toEqual({ label: "Compacted the conversation", read: [] });
+    }
+    expect(stepOf("compact --all").label).toBe("Ran compact");
+  });
+});

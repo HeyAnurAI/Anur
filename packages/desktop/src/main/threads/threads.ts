@@ -35,6 +35,8 @@ import {
   anurPaths,
   budgetFor,
   applyPart,
+  agentCommand,
+  FORGETS,
   buildBundle,
   bundleChange,
   bundlePieces,
@@ -319,6 +321,9 @@ export type RecentThread = {
   /** Everything said in it, oldest first and cut short, when asked for: for searching chats. */
   said?: string;
 };
+
+/** The agent's working copy as it left its last turn, and as that turn began. */
+type AgentView = { at: Located; text: string; startAt: Located; startText: string };
 
 type Live = {
   /** Where its agent runs: a repo for a repo's doc (18.15.6), else the opened folder. */
@@ -1520,6 +1525,27 @@ export class Threads {
     });
   }
 
+  /** The doc's pieces in the agent's copy that it changed from how the copy began. */
+  private ownPieces(
+    view: AgentView,
+    section: SectionId,
+    rel: string,
+    live: Live,
+  ): BundlePiece[] | null {
+    const i = indexIn(view.at, section);
+    const j = indexIn(view.startAt, section);
+    if (i < 0 || j < 0) return null;
+    const began = new Map(
+      bundlePieces(this.liveBundle(view.startAt, j, rel, view.startText, live).blocks).map((p) => [
+        p.key,
+        p.text,
+      ]),
+    );
+    return bundlePieces(this.liveBundle(view.at, i, rel, view.text, live).blocks).filter(
+      (p) => p.doc && began.get(p.key) !== p.text,
+    );
+  }
+
   /** Where a thread's last-sent bundle is kept, outside the folder: it's this Mac's, never shared. */
   private sentFile(thread: string) {
     return path.join(this.d.appSupport, "agent", "bundles", `${thread}.json`);
@@ -1544,19 +1570,19 @@ export class Threads {
     await rm(this.sentFile(thread), { force: true }).catch(() => undefined);
   }
 
-  /** The agent's working copy of the doc as it left it last turn; null when it has none. */
-  private async agentView(
-    thread: string,
-    live: Live,
-  ): Promise<{ at: Located; text: string } | null> {
-    if (isVirtualDoc(live.rel)) return null;
+  /**
+   * The agent's working copy as it left it last turn, and as that turn started: the sections
+   * that differ are the ones it wrote. Null with no copy, or none from this run of Anur.
+   */
+  private async agentView(thread: string, live: Live): Promise<AgentView | null> {
+    if (isVirtualDoc(live.rel) || live.copyStart === null) return null;
     const copy = await readFile(path.join(this.copiesOf(thread), live.rel), "utf8").catch(
       () => null,
     );
-    // The same as the doc is still its view: it knows the doc as it reads now.
-    if (copy === null) return null;
+    if (copy === null || copy === live.copyStart) return null;
     const at = await this.d.locate(live.rel, copy);
-    return at ? { at, text: copy } : null;
+    const startAt = await this.d.locate(live.rel, live.copyStart);
+    return at && startAt ? { at, text: copy, startAt, startText: live.copyStart } : null;
   }
 
   /**
@@ -1572,17 +1598,23 @@ export class Threads {
     message: string,
     live: Live,
     rebuildFrom: KnownThreadLine[] | null,
-    view: { at: Located; text: string } | null = null,
+    view: AgentView | null = null,
   ): string | null {
     const index = indexIn(at, section);
     if (index < 0) return null;
+    // A command for the agent (/compact, /clear) runs only as the whole message: it goes alone,
+    // and what Anur would have said waits for the next turn, nothing marked as sent.
+    const command = rebuildFrom ? null : agentCommand(message);
+    if (command) {
+      if (FORGETS.has(command)) {
+        live.lastPieces = null;
+        void this.forgetSent(live.threadId);
+      }
+      return message.trim();
+    }
     const made = this.liveBundle(at, index, rel, text, live);
-    // The agent's working copy, made into a bundle the same way, for the doc's own pieces.
-    const viewIndex = view ? indexIn(view.at, section) : -1;
-    const viewPieces =
-      view && viewIndex >= 0
-        ? bundlePieces(this.liveBundle(view.at, viewIndex, rel, view.text, live).blocks)
-        : null;
+    // The doc's pieces the agent wrote itself: its copy's, where they differ from how the copy began.
+    const viewPieces = view ? this.ownPieces(view, section, rel, live) : null;
     const bundle = made.markdown;
     const parts: string[] = [];
     if (rebuildFrom) {
@@ -1613,9 +1645,15 @@ export class Threads {
       const used = usedText(rebuildFrom);
       if (used) parts.push(used);
     } else {
-      // Only what changed since the agent last knew it: the whole bundle went every turn before.
+      // Only what changed since the agent last knew it, when the agent reports its context, so a
+      // compaction can be heard. One that never has gets the whole bundle again when it changed.
       const change = bundleChange(made, { sent: live.lastPieces, view: viewPieces });
-      if (change.kind !== "none") parts.push(change.text);
+      const told = live.context
+        ? change
+        : change.kind === "none"
+          ? change
+          : bundleChange(made, { sent: null });
+      if (told.kind !== "none") parts.push(told.text);
     }
     live.lastPieces = bundlePieces(made.blocks);
     void this.saveSent(live.threadId, live.lastPieces);
@@ -2389,6 +2427,11 @@ export class Threads {
         if (live.drafting) this.endDraft(thread, live);
         live.offering?.clear();
         await this.endTurn(thread, live, m.stopReason, m.usage);
+        return;
+      case "compacted":
+        // The agent compacted: its summary may have dropped the bundle, so the next turn sends it whole.
+        live.lastPieces = null;
+        await this.forgetSent(thread);
         return;
       case "context": {
         // The context shrank by half or more: the agent compacted it, and the

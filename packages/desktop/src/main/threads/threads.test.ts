@@ -274,9 +274,17 @@ describe("Threads", () => {
   });
 
   it("sends only the section that changed, not the whole bundle again (2026-12-11)", async () => {
-    const { threads: t, sent, reply } = await setup();
+    const { threads: t, sent, reply, tell } = await setup();
     const r = await t.start("plan.md", DOC, risks, "First?");
     if (r.kind !== "started") throw new Error(r.reason);
+    const p = sent.filter((m) => m.type === "prompt").at(-1);
+    await tell(r.thread.id, {
+      type: "context",
+      thread: r.thread.id,
+      turn: p?.type === "prompt" ? p.turn : "",
+      used: 40_000,
+      size: 1_000_000,
+    });
     await reply(r.thread.id, "One.");
     const edited = DOC.replace("The host is untested.", "The host passed its tests.");
     await t.send(r.thread.id, "plan.md", edited, "And now?");
@@ -291,6 +299,22 @@ describe("Threads", () => {
   });
 
   describe("what a later turn is told, against what the agent knows (2026-12-11)", () => {
+    /** The agent says how full its context is, as Claude Code does each turn. */
+    const reports = async (
+      tell: (thread: string, m: ToMain) => Promise<void>,
+      sent: ToHost[],
+      thread: string,
+      used = 40_000,
+    ) => {
+      const p = sent.filter((m) => m.type === "prompt").at(-1);
+      await tell(thread, {
+        type: "context",
+        thread,
+        turn: p?.type === "prompt" ? p.turn : "",
+        used,
+        size: 1_000_000,
+      });
+    };
     const promptAt = (sent: ToHost[], i = -1) => {
       const p = sent.filter((m) => m.type === "prompt").at(i);
       return p?.type === "prompt" ? p.text : "";
@@ -330,9 +354,10 @@ describe("Threads", () => {
     });
 
     it("sends the agent's edit as it now reads when the person changed it on the way in", async () => {
-      const { threads: t, sent, reply, support } = await setup();
+      const { threads: t, sent, reply, support, tell } = await setup();
       const r = await t.start("plan.md", DOC, risks, "Add a mitigation.");
       if (r.kind !== "started") throw new Error(r.reason);
+      await reports(tell, sent, r.thread.id);
       const mine = DOC.replace(
         "The host is untested.",
         "The host is untested.\n\nMitigation: a staging run.",
@@ -370,6 +395,7 @@ describe("Threads", () => {
         defaultAgent: () => "claude-code",
       });
       await threads.send(r.thread.id, "plan.md", DOC, "Still there?");
+      await reports(hub2.tell, hub2.sent, r.thread.id);
       // No bundle again: only how edits land in the person's mode, told to a resumed chat as before.
       expect(promptAt(hub2.sent)).not.toContain("They now read:");
       expect(promptAt(hub2.sent)).not.toContain("Only what changed");
@@ -379,6 +405,80 @@ describe("Threads", () => {
       await threads.send(r.thread.id, "plan.md", edited, "And now?");
       expect(promptAt(hub2.sent)).toContain("Three people.");
       expect(promptAt(hub2.sent)).not.toContain("Answer in your reply");
+    });
+
+    it("sends the whole bundle the turn after the agent says it compacted, however little it shrank", async () => {
+      const { threads: t, sent, reply, tell } = await setup();
+      const r = await t.start("plan.md", DOC, risks, "First?");
+      if (r.kind !== "started") throw new Error(r.reason);
+      await reports(tell, sent, r.thread.id, 43_000);
+      await reply(r.thread.id, "One.");
+      await t.send(r.thread.id, "plan.md", DOC, "/compact");
+      // As in the real run (2026-12-11): 43,041 tokens to 42,016, far from half.
+      expect(promptAt(sent)).toBe("/compact");
+      const p = sent.filter((m) => m.type === "prompt").at(-1);
+      await tell(r.thread.id, {
+        type: "compacted",
+        thread: r.thread.id,
+        turn: p?.type === "prompt" ? p.turn : "",
+      });
+      await reports(tell, sent, r.thread.id, 42_000);
+      await reply(r.thread.id, "");
+      await t.send(r.thread.id, "plan.md", DOC, "Quote the Budget.");
+      expect(promptAt(sent)).toContain("They now read:");
+      expect(promptAt(sent)).toContain("Two people.");
+      // And once sent, the turn after is back to only what changed.
+      await reply(r.thread.id, "Two people.");
+      await t.send(r.thread.id, "plan.md", DOC, "Thanks.");
+      expect(promptAt(sent)).toBe("Thanks.");
+    });
+
+    it("sends a command for the agent alone, and what was due with the next turn", async () => {
+      const { threads: t, sent, reply, tell } = await setup();
+      const r = await t.start("plan.md", DOC, risks, "First?");
+      if (r.kind !== "started") throw new Error(r.reason);
+      await reports(tell, sent, r.thread.id);
+      await reply(r.thread.id, "One.");
+      // A change is due when the person types a command: in front of it, it wouldn't run.
+      const edited = DOC.replace("Two people.", "Three people.");
+      await t.send(r.thread.id, "plan.md", edited, "/review");
+      expect(promptAt(sent)).toBe("/review");
+      await reply(r.thread.id, "Reviewed.");
+      await t.send(r.thread.id, "plan.md", edited, "And now?");
+      expect(promptAt(sent)).toContain("Three people.");
+      expect(promptAt(sent)).toContain("Only what changed is below");
+    });
+
+    it("sends the bundle whole after /compact or /clear, even with no report from the agent", async () => {
+      for (const command of ["/compact", "/clear"]) {
+        const { threads: t, sent, reply, tell } = await setup();
+        const r = await t.start("plan.md", DOC, risks, "First?");
+        if (r.kind !== "started") throw new Error(r.reason);
+        await reports(tell, sent, r.thread.id);
+        await reply(r.thread.id, "One.");
+        await t.send(r.thread.id, "plan.md", DOC, command);
+        expect(promptAt(sent)).toBe(command);
+        await reply(r.thread.id, "");
+        await t.send(r.thread.id, "plan.md", DOC, "Quote the Budget.");
+        expect(promptAt(sent)).toContain("They now read:");
+        await t.close();
+      }
+    });
+
+    it("sends the whole bundle when it changed to an agent that never said how full it is", async () => {
+      const { threads: t, sent, reply } = await setup();
+      const r = await t.start("plan.md", DOC, risks, "First?");
+      if (r.kind !== "started") throw new Error(r.reason);
+      await reply(r.thread.id, "One.");
+      // Nothing changed: still only the message, as before.
+      await t.send(r.thread.id, "plan.md", DOC, "Second?");
+      expect(promptAt(sent)).toBe("Second?");
+      await reply(r.thread.id, "Two.");
+      // A change: the whole bundle, since a compaction it didn't report can't be heard.
+      const edited = DOC.replace("Two people.", "Three people.");
+      await t.send(r.thread.id, "plan.md", edited, "And now?");
+      expect(promptAt(sent)).toContain("They now read:");
+      expect(promptAt(sent)).toContain("Three people.");
     });
 
     it("sends the whole bundle again after the agent compacted its context", async () => {

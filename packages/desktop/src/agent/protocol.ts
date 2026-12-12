@@ -129,6 +129,8 @@ export type ToMain =
   | { type: "error"; thread: string; turn: string | null; message: string }
   /** The session's context in use and its model's window, as the agent reports them (4.9). */
   | { type: "context"; thread: string; turn: string; used: number; size: number }
+  /** The agent compacted the session's context: what it was given may be summarised away. */
+  | { type: "compacted"; thread: string; turn: string }
   /** How many sessions are live in the agents now (13.4). */
   | { type: "sessions"; live: number };
 

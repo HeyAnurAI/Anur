@@ -10,7 +10,11 @@ const AGENT_TOOL =
  * folder", never the raw command with the folder's full path. `read` lists
  * the files it read, for a run's one-line summary.
  */
+/** The agent compacting its context: Anur's step for ACP's compaction_update, and Claude's own. */
+const COMPACT = /^Compact (the )?conversation$/;
+
 export function stepOf(title: string): { label: string; read: string[] } {
+  if (COMPACT.test(title)) return { label: "Compacted the conversation", read: [] };
   const tool = AGENT_TOOL.exec(title)?.[1];
   if (tool) {
     const rest = title.slice(tool.length).trim();
@@ -95,5 +99,6 @@ export function ownToolName(title: string, when: "done" | "doing"): string | nul
 
 /** What a running step says: an Anur tool by what it does, anything else as it came. */
 export function doingOf(title: string): string {
+  if (COMPACT.test(title)) return "Compacting the conversation";
   return ownToolName(title, "doing") ?? title;
 }
