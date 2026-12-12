@@ -344,6 +344,25 @@ let live: LiveEvents | null = null;
 let plugins: Plugins;
 /** Actions an agent asked the page to run, waiting on its answer, by request ID. */
 const actionsAsked = new Map<string, (r: { ok: boolean; says: string }) => void>();
+
+/** Run one of the app's actions in a window, as the person's click would (`anur_run_action`). */
+function askAction(
+  win: BrowserWindow,
+  call: { action: string; value: string | null; text: string | null; boxes: string[] },
+): Promise<{ ok: boolean; says: string }> {
+  return new Promise((resolve) => {
+    const id = randomBytes(8).toString("hex");
+    const timer = setTimeout(() => {
+      actionsAsked.delete(id);
+      resolve({ ok: false, says: "The app didn't answer." });
+    }, 5000);
+    actionsAsked.set(id, (r) => {
+      clearTimeout(timer);
+      resolve(r);
+    });
+    send(win, "actions:run", { id, ...call });
+  });
+}
 /** Voice mode: hearing and speaking, their models fetched behind the app. */
 let voice: Voice | null = null;
 /** Voice mode's calls, as Anur Connect answers the web map's too (voice/voice-calls.ts). */
@@ -809,6 +828,25 @@ async function startClaudeSkill(): Promise<void> {
           },
         },
       ),
+      // As an in-app chat's call, on the doc shown as its map first (2026-12-12).
+      runAction: async (webContentsId, rel, call) => {
+        const win = [...windows.values()].find((w) => w.webContents.id === webContentsId);
+        if (!win) return { ok: false, says: "The app has no window open on this folder." };
+        const noBox = (says: string) => /^No one box|needs a box/.test(says);
+        if (shownDoc.get(webContentsId) === rel) {
+          const done = await askAction(win, call);
+          if (done.ok || !noBox(done.says)) return done;
+        }
+        // Shown as its map: the map names its boxes once it has drawn them, so asked until then.
+        await openDocIn(win, rel, null, "map");
+        const until = Date.now() + 5000;
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 150));
+          if (shownDoc.get(webContentsId) !== rel && Date.now() < until) continue;
+          const done = await askAction(win, call);
+          if (done.ok || !noBox(done.says) || Date.now() >= until) return done;
+        }
+      },
       // A file outside the front folder, or behind a link, opens as Finder opens it.
       openFile: (file, section) => openMarkdownFile(file, section),
       shown: () => {
@@ -1197,24 +1235,12 @@ function threadsFor(folder: FolderState): Threads | null {
         }
       },
       defaultAgent: () => appSettings.get().defaultAgent,
-      runAction: (call) =>
-        new Promise((resolve) => {
-          const win = [...windows].find(([id]) => folders.current(id)?.path === folder.path)?.[1];
-          if (!win) {
-            resolve({ ok: false, says: "The app has no window open on this folder." });
-            return;
-          }
-          const id = randomBytes(8).toString("hex");
-          const timer = setTimeout(() => {
-            actionsAsked.delete(id);
-            resolve({ ok: false, says: "The app didn't answer." });
-          }, 5000);
-          actionsAsked.set(id, (r) => {
-            clearTimeout(timer);
-            resolve(r);
-          });
-          send(win, "actions:run", { id, ...call });
-        }),
+      runAction: (call) => {
+        const win = [...windows].find(([id]) => folders.current(id)?.path === folder.path)?.[1];
+        return win
+          ? askAction(win, call)
+          : Promise.resolve({ ok: false, says: "The app has no window open on this folder." });
+      },
       namesChats: true,
       rememberOptions: rememberChoices,
       knownOptions: (agent) => choices.get(agent),
