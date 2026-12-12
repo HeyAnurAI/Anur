@@ -20,7 +20,18 @@ export type Tab = {
 };
 export const GROUP_COLORS = ["blue", "green", "amber", "red", "slate"] as const;
 export type GroupColor = (typeof GROUP_COLORS)[number];
-export type Group = { id: string; name: string; color: GroupColor; folded: boolean };
+export type Group = {
+  id: string;
+  name: string;
+  color: GroupColor;
+  folded: boolean;
+  /** The chat whose agent opened this group's pages (`anur_web_open`): they join it, as in Claude in Chrome. */
+  thread?: string | undefined;
+  /** The name is still the chat's, so it follows the chat's; renaming the group by hand stops that. */
+  auto?: boolean | undefined;
+};
+/** The chat an agent's page comes from: its id, which keeps its group, and its name for it. */
+export type OpenedBy = { thread: string; name: string };
 export type Tabs = {
   tabs: Tab[];
   active: string | null;
@@ -132,13 +143,42 @@ export function open(t: Tabs, path: string, inNewTab = false): Tabs {
 }
 
 /**
- * A new tab right after the one in front, which stays in front: an agent's
- * page never moves the person (threads.md). A page already open isn't opened twice.
+ * An agent's page, in a new tab that leaves the one in front where it is: a run
+ * never moves the person (threads.md). Its chat's pages share a group named for
+ * the chat, in a colour of its own, made with its first page; a page already in
+ * that group isn't opened twice. With no tab open, it is the one in front.
  */
-export function openBehind(t: Tabs, path: string): Tabs {
-  if (t.tabs.some((x) => docOf(x) === path)) return t;
-  if (!t.active) return newTab(t, path);
-  return { ...newTab(t, path), active: t.active, opener: null };
+export function openBehind(t: Tabs, path: string, by?: OpenedBy): Tabs {
+  if (!by) {
+    if (t.tabs.some((x) => docOf(x) === path)) return t;
+    if (!t.active) return newTab(t, path);
+    return { ...newTab(t, path), active: t.active, opener: null };
+  }
+  const name = by.name.trim().slice(0, 60);
+  const named = (x: Tabs, id: string) => ({
+    ...x,
+    groups: x.groups.map((g) => (g.id === id && g.auto && name ? { ...g, name } : g)),
+  });
+  const own = t.groups.find((g) => g.thread === by.thread);
+  if (own && t.tabs.some((x) => x.group === own.id && docOf(x) === path)) return named(t, own.id);
+  const tab: Tab = { id: newId(), history: [path], index: 0 };
+  // After the tab in front, past the end of its group, so no group is split.
+  const front = activeTab(t);
+  const after = front?.group
+    ? t.tabs.map((x) => x.group).lastIndexOf(front.group)
+    : t.tabs.findIndex((x) => x.id === t.active);
+  const at = after < 0 ? t.tabs.length : after + 1;
+  const placed = { ...t, tabs: [...t.tabs.slice(0, at), tab, ...t.tabs.slice(at)] };
+  const keep = (x: Tabs): Tabs => ({ ...x, active: t.active ?? tab.id, opener: null });
+  if (own) return keep(named(joinGroup(placed, tab.id, own.id), own.id));
+  const made = newGroup(placed, tab.id);
+  const group = made.group;
+  return keep({
+    ...made.tabs,
+    groups: made.tabs.groups.map((g) =>
+      g.id === group ? { ...g, name, thread: by.thread, auto: true } : g,
+    ),
+  });
 }
 
 /** The system tab: the one already open, else a new one. */
@@ -407,7 +447,12 @@ export function updateGroup(
   group: string,
   change: Partial<Pick<Group, "name" | "color">>,
 ): Tabs {
-  return { ...t, groups: t.groups.map((g) => (g.id === group ? { ...g, ...change } : g)) };
+  // A name typed by the person is theirs: the chat's no longer replaces it.
+  const own = change.name === undefined ? {} : { auto: undefined };
+  return {
+    ...t,
+    groups: t.groups.map((g) => (g.id === group ? { ...g, ...change, ...own } : g)),
+  };
 }
 
 /** Fold or unfold a group; folding the active tab's group moves focus out of it. */
@@ -549,7 +594,17 @@ export function loadTabs(
           if (typeof g.id !== "string") return [];
           const color = GROUP_COLORS.find((c) => c === g.color) ?? "blue";
           const name = typeof g.name === "string" ? g.name.slice(0, 60) : "";
-          return [{ id: g.id, name, color, folded: g.folded === true }];
+          const thread = typeof g.thread === "string" ? g.thread : undefined;
+          return [
+            {
+              id: g.id,
+              name,
+              color,
+              folded: g.folded === true,
+              thread,
+              auto: g.auto === true || undefined,
+            },
+          ];
         })
       : [];
     const tidied = tidy({ tabs, active: null, groups });

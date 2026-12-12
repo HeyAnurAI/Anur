@@ -342,9 +342,13 @@ let rewriteTerminalFile: () => Promise<void> = () => Promise.resolve();
 const agentBrowserOn = () =>
   isCheck ? process.env.ANUR_BROWSER === "1" : appSettings.get().agentBrowser;
 /** An agent's page, in a tab behind the one in front of `win`: it never moves the person. */
-function openWebBehind(win: BrowserWindow | undefined, url: string): boolean {
+function openWebBehind(
+  win: BrowserWindow | undefined,
+  url: string,
+  by: { thread: string; name: string },
+): boolean {
   if (!win || win.isDestroyed() || !agentBrowserOn()) return false;
-  send(win, "web:open", { url, behind: true });
+  send(win, "web:open", { url, behind: true, by });
   return true;
 }
 /** Usage events, always on; null until the app is ready. */
@@ -860,7 +864,9 @@ async function startClaudeSkill(): Promise<void> {
       },
       // A file outside the front folder, or behind a link, opens as Finder opens it.
       openFile: (file, section) => openMarkdownFile(file, section),
-      openWeb: (webContentsId, url) => openWebBehind(windows.get(webContentsId), url),
+      // A terminal's agent has no chat in Anur: its pages share one group.
+      openWeb: (webContentsId, url) =>
+        openWebBehind(windows.get(webContentsId), url, { thread: "terminal", name: "Claude Code" }),
       shown: () => {
         const at = front();
         return at
@@ -1260,10 +1266,11 @@ function threadsFor(folder: FolderState): Threads | null {
       knownOptions: (agent) => choices.get(agent),
       voiceOn: () => (isCheck ? process.env.ANUR_VOICE === "1" : appSettings.get().voice),
       browserOn: agentBrowserOn,
-      openWeb: (url) =>
+      openWeb: (url, by) =>
         openWebBehind(
           [...windows].find(([id]) => folders.current(id)?.path === folder.path)?.[1],
           url,
+          by,
         )
           ? { ok: true, says: `Opened ${url} in a tab in Anur, behind the one the person is on.` }
           : !agentBrowserOn()

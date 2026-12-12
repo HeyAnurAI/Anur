@@ -1065,9 +1065,9 @@ export function App() {
       show((e as CustomEvent<{ url: string }>).detail.url);
     };
     window.addEventListener(OPEN_WEB_EVENT, onWeb);
-    const off = anur.on("web:open", ({ url, behind }) => {
-      // An agent's page opens behind the tab in front: a run never moves the person.
-      if (behind) setTabs((t) => openBehind(t, url));
+    const off = anur.on("web:open", ({ url, behind, by }) => {
+      // An agent's page opens behind the tab in front, in its chat's group: a run never moves the person.
+      if (behind) setTabs((t) => openBehind(t, url, by));
       else show(url);
     });
     return () => {
