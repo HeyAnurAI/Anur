@@ -203,6 +203,8 @@ async function connect(socket: AnurSocket) {
           index,
           docPath: file,
           workingCopy: path.join(copies, file),
+          // An Execute run, as the app sends it: its report sets the task's status.
+          chat: false,
           findings: (sc.decided ?? []).map((claim) => ({
             claim,
             source: null,

@@ -199,6 +199,20 @@ describe("Threads", () => {
     expect(r.thread.plans).toBe(true);
   });
 
+  it("asks a chat, never an Execute run, to move a task's status as it works (2026-12-11)", async () => {
+    const { threads: t, sent } = await setup();
+    const chat = await t.start("plan.md", DOC, risks, "Help me with the host.");
+    if (chat.kind !== "started") throw new Error(chat.reason);
+    const said = sent.filter((m) => m.type === "prompt").at(-1);
+    expect(said?.type === "prompt" && said.text).toContain(
+      "on a task whose work you do in this chat",
+    );
+    const run = await t.start("plan.md", DOC, risks, "Execute", undefined, [], "build");
+    if (run.kind !== "started") throw new Error(run.reason);
+    const asked = sent.filter((m) => m.type === "prompt").at(-1);
+    expect(asked?.type === "prompt" && asked.text).not.toContain("on a task whose work you do");
+  });
+
   it("lands a /plan's tasks at once, once: kept or taken back, they never land again (2026-12-11)", async () => {
     const { threads: t, reply } = await setup();
     const r = await t.start(

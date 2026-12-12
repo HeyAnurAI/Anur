@@ -236,3 +236,13 @@ Research first.
     expect(b.markdown).toContain("- Make a sample post ✅");
   });
 });
+
+describe("moving a task's status as the work is done (2026-12-11)", () => {
+  it("is asked of a plain chat, never of an Execute or Check run, whose report sets it", () => {
+    expect(bundleOf(DOC).markdown).toContain("on a task whose work you do in this chat");
+    expect(bundleOf(DOC, { chat: false }).markdown).not.toContain("on a task whose work you do");
+    expect(bundleOf(DOC, { chat: false }).markdown).toContain(
+      "set them with anur_set_mark when the person says them. Never type",
+    );
+  });
+});

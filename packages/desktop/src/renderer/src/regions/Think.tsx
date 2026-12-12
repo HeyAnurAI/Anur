@@ -98,6 +98,7 @@ import {
 import { keepPick, keptFor } from "./agent-picks-pref.ts";
 import { Working, whoLabel, AgentReply, StepsFold } from "./AgentReply.tsx";
 import { useThreads } from "./useThreads.ts";
+import { setsToLand } from "../layout/land-tasks.ts";
 import { withSent } from "./thread-events.ts";
 import { useDevMode } from "./dev-mode-pref.ts";
 import { Disagreements } from "./Disagreements.tsx";
@@ -1378,25 +1379,16 @@ export function Think({
    * chat, are kept as Keep would, every task of a set in one ⌘Z step, and never again once
    * anything was decided on them (main stops marking the set).
    */
-  const landedSets = useRef(new Set<string>());
+  // Tries per set (land-tasks.ts): done once its tasks show as added; a try that found the
+  // page not ready (its box not drawn yet) is tried again on the next update.
+  const landTries = useRef(new Map<string, number>());
   const landTasks = useRef<() => void>(() => undefined);
   landTasks.current = () => {
     if (!writable || !docPath) return;
-    for (const t of threads) {
-      if (!t.path) continue;
-      for (const item of t.items) {
-        if (item.kind !== "options" || !item.lands || item.drafting) continue;
-        const key = `${t.id}:${item.turn}:${item.options.map((o) => o.id).join(",")}`;
-        if (landedSets.current.has(key)) continue;
-        landedSets.current.add(key);
-        const open = item.options.filter(
-          (o) => !item.added.includes(o.id) && !item.skipped.includes(o.id),
-        );
-        asOneStep(page(), () => {
-          for (const o of open) useOption(t, { ...o, task: true }, "subsection");
-        });
-      }
-    }
+    for (const { thread: t, options } of setsToLand(threads, landTries.current))
+      asOneStep(page(), () => {
+        for (const o of options) useOption(t, { ...o, task: true }, "subsection");
+      });
   };
   useEffect(() => {
     landTasks.current();

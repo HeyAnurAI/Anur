@@ -355,6 +355,8 @@ type Live = {
   text: string;
   tools: Map<string, { title: string; status: string; input?: unknown; name?: string | null }>;
   written: Set<string>;
+  /** An Execute or Check run, whose report sets its task's status: it isn't told to mark it too. */
+  runs?: boolean;
   /** The doc's tasks waiting for the person, read as the turn starts (waiting-tasks.ts). */
   waitingTasks?: { title: string; box: string }[];
   /**
@@ -1485,6 +1487,7 @@ export class Threads {
       const table = await this.d.baseTables?.(rel, target);
       if (table) live.embeds.set(target, table);
     }
+    live.runs = Boolean(start.purpose);
     // Tasks proposed on this doc that the person hasn't kept or dropped: not on the map yet.
     live.waitingTasks = waitingTasks(await this.docViews(rel, text));
     // The doc as the agent left it last turn, its own edits in it: what it knows of the doc.
@@ -1564,6 +1567,7 @@ export class Threads {
       extra: live.pluginLines ?? [],
       linked: live.linked?.linked ?? [],
       waiting: live.waitingTasks ?? [],
+      chat: !live.runs,
       broken: live.linked?.broken ?? [],
       notes: this.notesBeside(rel),
     });
