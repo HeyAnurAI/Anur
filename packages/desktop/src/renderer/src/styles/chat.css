@@ -2056,6 +2056,73 @@ button.file-card-name:hover {
   font-size: 12px;
 }
 
+/* Undo on a kept decision shows on hover or focus, as a kept finding's does. */
+.think-decided-undo {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.think-decided:hover .think-decided-undo,
+.think-decided-undo:focus-visible {
+  opacity: 1;
+}
+
+/* A decision asked about (hedged words, or the agent unsure): one line, not a card. Keep and
+   Just this once stay in view, since left alone it never reaches later chats; Edit on hover. */
+.think-ask-decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 4px 0;
+  color: var(--ink2);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.think-ask-decision-label {
+  color: var(--amber);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* The words keep a readable width; with no room left, Keep and Just this once go under them. */
+.think-ask-decision-claim {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.think-ask-decision.editing .think-finding-edit {
+  flex-basis: 100%;
+}
+
+.think-ask-decision-actions {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.think-ask-decision-actions .think-more {
+  font-size: 12.5px;
+}
+
+.think-ask-decision-keep {
+  font-weight: 600;
+}
+
+.think-ask-decision-edit {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.think-ask-decision:hover .think-ask-decision-edit,
+.think-ask-decision-edit:focus-visible {
+  opacity: 1;
+}
+
 .think-decided-quote {
   margin: 2px 0 4px;
   color: var(--graphite);
