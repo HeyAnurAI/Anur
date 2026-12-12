@@ -829,6 +829,8 @@ export const ipcContract = {
       name: z.string(),
       /** Where links in docs, maps and chats open: the Mac's browser, or a tab in Anur. */
       openLinksIn: OpenLinksIn,
+      /** Agents may open pages in Anur tabs; off by default. */
+      agentBrowser: z.boolean(),
     }),
   },
   "settings:set": {
@@ -841,6 +843,7 @@ export const ipcContract = {
         /** Empty goes back to git's name, else the Mac's. */
         name: z.string().max(80).optional(),
         openLinksIn: OpenLinksIn.optional(),
+        agentBrowser: z.boolean().optional(),
       })
       .strict(),
     response: z.object({
@@ -851,6 +854,7 @@ export const ipcContract = {
       /** The name others see on this person's threads. */
       name: z.string(),
       openLinksIn: OpenLinksIn,
+      agentBrowser: z.boolean(),
     }),
   },
   /** A usage event from the page (`renderer/src/usage.ts`): a name from the list and short props. */
@@ -2802,8 +2806,8 @@ export const ipcEvents = {
   "preview:draft": z.object({ path: z.string(), thread: z.string(), text: z.string().nullable() }),
   /** A folder's page tried to leave for a website and was stopped: its frame shows it again. */
   "page:left": z.object({}),
-  /** A website in an Anur tab opened a link in a new tab. */
-  "web:open": z.object({ url: z.string() }),
+  /** A website for a new tab: one a website in a tab opened, or an agent's, which opens behind the tab in front. */
+  "web:open": z.object({ url: z.string(), behind: z.boolean().optional() }),
   /** A doc's map marks changed outside the window, as when an agent set a status. */
   "map:marks-changed": z.object({ path: z.string() }),
   /**

@@ -700,3 +700,32 @@ export const TERMINAL_TOOLS = [
     },
   },
 ];
+
+/**
+ * Listed to a thread's agent and a terminal's only while Settings → Browser →
+ * Let agents use Anur's browser is on (`agentBrowser`); off, no session has it.
+ */
+export const WEB_OPEN_TOOL = {
+  name: "anur_web_open",
+  description:
+    "Open a web page in a new tab in Anur, behind the tab the person is on, for them to look at, sign in to or use beside the chat. Only http and https addresses. It opens the page; it doesn't read it or act on it.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      url: { type: "string", description: "The page's full address, such as https://linear.app." },
+    },
+    required: ["url"],
+    additionalProperties: false,
+  },
+};
+
+/** An address an agent may open in an Anur tab: http or https, whole; else null. */
+export function webUrlOf(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}

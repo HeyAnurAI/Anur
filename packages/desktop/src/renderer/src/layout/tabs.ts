@@ -131,6 +131,16 @@ export function open(t: Tabs, path: string, inNewTab = false): Tabs {
   return replaceTab(t, { ...tab, history, index: history.length - 1 });
 }
 
+/**
+ * A new tab right after the one in front, which stays in front: an agent's
+ * page never moves the person (threads.md). A page already open isn't opened twice.
+ */
+export function openBehind(t: Tabs, path: string): Tabs {
+  if (t.tabs.some((x) => docOf(x) === path)) return t;
+  if (!t.active) return newTab(t, path);
+  return { ...newTab(t, path), active: t.active, opener: null };
+}
+
 /** The system tab: the one already open, else a new one. */
 export function showSystem(t: Tabs): Tabs {
   const there = t.tabs.find((x) => docOf(x) === SYSTEM_TAB);

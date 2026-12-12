@@ -19,6 +19,7 @@ import { classify } from "./inputs.ts";
 import { LinkIndex } from "../folder/link-index.ts";
 import { editsLand } from "../../shared/edits-land.ts";
 import { THINKING_TOOLS } from "../../agent/thinking-tools.ts";
+import { WEB_OPEN_TOOL, webUrlOf } from "../../agent/tool-list.ts";
 import { pageHome } from "./page-home.ts";
 import { staleFor } from "./stale-page.ts";
 import { writeFileAtomic } from "../../vault/anur-folder.ts";
@@ -272,6 +273,10 @@ export type ThreadDeps = {
   knownOptions?: (agent: AgentId) => SessionOption[];
   /** Voice mode is switched on in Settings. */
   voiceOn?: () => boolean;
+  /** Settings → Browser → Let agents use Anur's browser is on: sessions get `anur_web_open`. */
+  browserOn?: () => boolean;
+  /** Open a page in a tab behind the one in front, in the folder's window (`anur_web_open`). */
+  openWeb?: (url: string) => { ok: boolean; says: string };
 };
 
 /** A line from a device no person is known for. */
@@ -1786,6 +1791,8 @@ export class Threads {
                 // runs the app's actions on most turns: that tool is in its prompt. A session is
                 // opened before its chat is known, so this can't wait to learn which it is.
                 ...(this.d.voiceOn?.() ? [{ name: "ANUR_VOICE", value: "1" }] : []),
+                // Off, the browser's tool isn't listed at all; a session started before it's on gets it next time.
+                ...(this.d.browserOn?.() ? [{ name: "ANUR_BROWSER", value: "1" }] : []),
               ],
             }
           : null,
@@ -3732,6 +3739,19 @@ export class Threads {
     return done.ok ? { text: runActionAnswer(done) } : { error: runActionAnswer(done) };
   }
 
+  /** `anur_web_open`: only while the setting is on, checked again here since a session outlives it. */
+  private webOpenTool(args: unknown): ToolAnswer {
+    if (!this.d.browserOn?.() || !this.d.openWeb)
+      return {
+        error:
+          "Anur's browser is off for agents (Settings → Browser). Ask the person to switch it on.",
+      };
+    const url = webUrlOf((args as { url?: unknown } | null)?.url);
+    if (!url) return { error: "Give the page's full http or https address." };
+    const done = this.d.openWeb(url);
+    return done.ok ? { text: done.says } : { error: done.says };
+  }
+
   /** The chats made this turn to hold what is proposed for other boxes: one a box. */
   private readonly placed = new Map<string, string>();
 
@@ -5318,6 +5338,7 @@ export class Threads {
     if (tool === "anur_offer_options") return this.offerOptions(thread, args);
     if (tool === "anur_propose_action") return this.proposeAction(thread, args);
     if (tool === "anur_run_action") return this.runActionTool(args);
+    if (tool === WEB_OPEN_TOOL.name) return this.webOpenTool(args);
     if (tool === "anur_list_inputs") return this.listInputsTool(thread);
     if (tool === "anur_name_thread") return this.nameThreadTool(thread, args);
     if (tool === "anur_remove_doc") return this.removeDocTool(thread, args);

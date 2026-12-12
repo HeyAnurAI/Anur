@@ -66,6 +66,7 @@ type MainSettings = {
   shareUsage: boolean;
   name: string;
   openLinksIn: "browser" | "anur";
+  agentBrowser: boolean;
 };
 
 const NO_ISSUES: readonly string[] = [];
@@ -1407,6 +1408,18 @@ export function Settings({
                   </button>
                 ))}
               </div>
+            </Row>
+            <Row
+              title="Let agents use Anur's browser"
+              detail="Your agent can open pages in Anur tabs, behind the one you're on. New chats get it; off, they can't."
+            >
+              <Switch
+                on={main?.agentBrowser ?? false}
+                label="Let agents use Anur's browser"
+                onChange={(on) => {
+                  change({ agentBrowser: on });
+                }}
+              />
             </Row>
             <BrowserRows />
           </>

@@ -178,4 +178,42 @@ describe("Anur's tool socket", () => {
     expect(upFront).not.toContain("anur_set_mark");
     expect(byId.get(3)).toEqual({ content: [{ type: "text", text: "section Risks" }] });
   });
+
+  it("lists the browser's tool only when Let agents use Anur's browser is on, behind tool search", async () => {
+    const own = new AnurSocket(await mkdtemp(path.join(tmpdir(), "anur-s-")));
+    socket = own;
+    await own.start();
+    const token = own.issue(() => Promise.resolve({ text: "" }));
+    const listed = async (browser: boolean) => {
+      const { ANUR_BROWSER: _, ...env } = process.env;
+      const child = spawn(
+        process.execPath,
+        [path.join(import.meta.dirname, "../../agent/mcp-server.ts")],
+        {
+          env: {
+            ...env,
+            ANUR_SOCKET: own.path,
+            ANUR_TOKEN: token,
+            ...(browser ? { ANUR_BROWSER: "1" } : {}),
+          },
+        },
+      );
+      let buf = "";
+      child.stdout.on("data", (d: Buffer) => {
+        buf += d.toString();
+      });
+      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n`);
+      for (let i = 0; i < 50 && !buf.includes("\n"); i++)
+        await new Promise((r) => setTimeout(r, 50));
+      child.kill();
+      const reply = JSON.parse(buf.slice(0, buf.indexOf("\n"))) as {
+        result: { tools: { name: string; _meta?: unknown }[] };
+      };
+      return reply.result.tools;
+    };
+    expect((await listed(false)).map((t) => t.name)).not.toContain("anur_web_open");
+    const on = (await listed(true)).find((t) => t.name === "anur_web_open");
+    expect(on).toBeDefined();
+    expect(on?._meta).toBeUndefined();
+  });
 });

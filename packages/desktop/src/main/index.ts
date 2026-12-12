@@ -336,6 +336,17 @@ let folders: FolderService;
 let journal: Journal;
 let appSettings: AppSettingsStore;
 let webTabs: WebTabs;
+/** Writes the terminal's file again, as when Let agents use Anur's browser changes. */
+let rewriteTerminalFile: () => Promise<void> = () => Promise.resolve();
+/** Settings → Browser → Let agents use Anur's browser; a check turns it on with ANUR_BROWSER=1. */
+const agentBrowserOn = () =>
+  isCheck ? process.env.ANUR_BROWSER === "1" : appSettings.get().agentBrowser;
+/** An agent's page, in a tab behind the one in front of `win`: it never moves the person. */
+function openWebBehind(win: BrowserWindow | undefined, url: string): boolean {
+  if (!win || win.isDestroyed() || !agentBrowserOn()) return false;
+  send(win, "web:open", { url, behind: true });
+  return true;
+}
 /** Usage events, always on; null until the app is ready. */
 let usage: Usage | null = null;
 /** Live notices from Anur's backend, as a webhook says an issue changed (AnurService's RealtimeStack). */
@@ -811,6 +822,7 @@ async function startClaudeSkill(): Promise<void> {
       ),
       // A file outside the front folder, or behind a link, opens as Finder opens it.
       openFile: (file, section) => openMarkdownFile(file, section),
+      openWeb: (webContentsId, url) => openWebBehind(windows.get(webContentsId), url),
       shown: () => {
         const at = front();
         return at
@@ -826,7 +838,9 @@ async function startClaudeSkill(): Promise<void> {
   );
   try {
     await anurSocket.start();
-    await writeTerminalFile(terminalFile, anurSocket.path, token, meaningAt);
+    rewriteTerminalFile = () =>
+      writeTerminalFile(terminalFile, anurSocket.path, token, meaningAt, agentBrowserOn());
+    await rewriteTerminalFile();
     if (isCheck) console.log(`terminal-file: ${terminalFile}`);
   } catch (e) {
     console.error("Anur couldn't open its tools to a terminal:", e);
@@ -1219,6 +1233,19 @@ function threadsFor(folder: FolderState): Threads | null {
       rememberOptions: rememberChoices,
       knownOptions: (agent) => choices.get(agent),
       voiceOn: () => (isCheck ? process.env.ANUR_VOICE === "1" : appSettings.get().voice),
+      browserOn: agentBrowserOn,
+      openWeb: (url) =>
+        openWebBehind(
+          [...windows].find(([id]) => folders.current(id)?.path === folder.path)?.[1],
+          url,
+        )
+          ? { ok: true, says: `Opened ${url} in a tab in Anur, behind the one the person is on.` }
+          : !agentBrowserOn()
+            ? {
+                ok: false,
+                says: "Anur's browser is off for agents (Settings → Browser). Ask the person to switch it on.",
+              }
+            : { ok: false, says: "The app has no window open on this folder." },
       mcp: { socket: anurSocket, script: path.join(here, "mcp-server.js") },
       features: () => appSettings.get().features,
       plugins: {
@@ -1921,10 +1948,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
       shareUsage: appSettings.get().shareUsage,
       name: await personName(folder?.path ?? homedir(), appSettings.get().name),
       openLinksIn: appSettings.get().openLinksIn,
+      agentBrowser: appSettings.get().agentBrowser,
     };
   },
   "settings:set": async (
-    { commitAnur, defaultAgent, autoApply, shareUsage, name, openLinksIn },
+    { commitAnur, defaultAgent, autoApply, shareUsage, name, openLinksIn, agentBrowser },
     { webContentsId },
   ) => {
     const folder = folders.current(webContentsId);
@@ -1946,6 +1974,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (autoApply !== undefined) await appSettings.set({ autoApply });
     if (shareUsage !== undefined) await appSettings.set({ shareUsage });
     if (openLinksIn !== undefined) await appSettings.set({ openLinksIn });
+    if (agentBrowser !== undefined) {
+      await appSettings.set({ agentBrowser });
+      // Terminal agents list the tool from this file; threads get it as their sessions start.
+      await rewriteTerminalFile().catch(() => undefined);
+    }
     if (commitAnur !== undefined && folder?.mode === "writable") {
       await setCommitsAnur(folder.path, commitAnur);
     }
@@ -1956,6 +1989,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       shareUsage: appSettings.get().shareUsage,
       name: await personName(folder?.path ?? homedir(), appSettings.get().name),
       openLinksIn: appSettings.get().openLinksIn,
+      agentBrowser: appSettings.get().agentBrowser,
     };
   },
   "usage:track": ({ name, props }) => {

@@ -38,6 +38,8 @@ export type AppSettings = {
   voice: boolean;
   /** Where links in docs, maps and chats open: the Mac's browser (the default) or a tab in Anur. */
   openLinksIn: "browser" | "anur";
+  /** Settings → Browser → Let agents use Anur's browser: their tools to open pages in Anur tabs; off by default. */
+  agentBrowser: boolean;
 };
 
 const DEFAULTS: AppSettings = {
@@ -51,6 +53,7 @@ const DEFAULTS: AppSettings = {
   plugins: {},
   voice: false,
   openLinksIn: "browser",
+  agentBrowser: false,
 };
 
 /** The limits Settings offers; anything else saved reads as the default. */
@@ -98,6 +101,7 @@ export class AppSettingsStore {
         plugins: pluginsFrom(raw.plugins),
         voice: raw.voice === true,
         openLinksIn: raw.openLinksIn === "anur" ? "anur" : "browser",
+        agentBrowser: raw.agentBrowser === true,
       };
     } catch {
       this.current = { ...DEFAULTS, shareUsage: !this.dev };
