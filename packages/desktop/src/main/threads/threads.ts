@@ -36,6 +36,10 @@ import {
   budgetFor,
   applyPart,
   buildBundle,
+  bundleChange,
+  bundlePieces,
+  type Bundle,
+  type BundlePiece,
   notesNearest,
   embedTargets,
   compareLines,
@@ -328,8 +332,11 @@ type Live = {
   text: string;
   tools: Map<string, { title: string; status: string; input?: unknown; name?: string | null }>;
   written: Set<string>;
-  /** The bundle last sent, to tell the agent when its sections changed. */
-  lastBundle: string | null;
+  /**
+   * The bundle last sent, piece by piece, so a later turn sends only what changed
+   * (bundle-changes.ts); null when the agent may not have it, as after it compacted.
+   */
+  lastPieces: BundlePiece[] | null;
   /** Whether the agent was last told its edits land at once; unset until told (30.38). */
   toldLands?: boolean;
   /** The text a turn was asked with, kept to retry it when a session can't resume. */
@@ -1345,7 +1352,7 @@ export class Threads {
       text: "",
       tools: new Map(),
       written: new Set(),
-      lastBundle: null,
+      lastPieces: null,
       pending: null,
       docText: text,
       copyStart: null,
@@ -1432,6 +1439,10 @@ export class Threads {
       const table = await this.d.baseTables?.(rel, target);
       if (table) live.embeds.set(target, table);
     }
+    // The doc as the agent left it last turn, its own edits in it: what it knows of the doc.
+    const view = await this.agentView(thread, live);
+    // Picked up again, as after a restart: what was last sent is read back, so it isn't sent twice.
+    if (resume !== null && live.lastPieces === null) live.lastPieces = await this.readSent(thread);
     await this.makeWorkingCopy(thread, live, at);
     // What the person attached to this message goes with it, as in a chat (10.4).
     const lastSaid = lines.findLastIndex((l) => l.kind === "message" && l.role === "person");
@@ -1449,6 +1460,7 @@ export class Threads {
       withFiles,
       live,
       resume === null ? lines : null,
+      view,
     );
     if (!prompt) {
       await this.endTurn(thread, live, "error: The section this chat is on is gone.");
@@ -1474,23 +1486,9 @@ export class Threads {
     return { kind: "sent" };
   }
 
-  /**
-   * What the agent is sent: on a new session, the bundle, then (for a
-   * rebuilt one) the chat so far, then the message; later, the message, with
-   * the bundle again when its sections changed since it was last sent.
-   */
-  private promptFor(
-    at: Located,
-    section: SectionId,
-    rel: string,
-    text: string,
-    message: string,
-    live: Live,
-    rebuildFrom: KnownThreadLine[] | null,
-  ): string | null {
-    const index = indexIn(at, section);
-    if (index < 0) return null;
-    const bundle = buildBundle({
+  /** The thread's bundle for this doc text, with everything it carries now. */
+  private liveBundle(at: Located, index: number, rel: string, text: string, live: Live): Bundle {
+    return buildBundle({
       text,
       tree: at.tree,
       index,
@@ -1519,7 +1517,73 @@ export class Threads {
       linked: live.linked?.linked ?? [],
       broken: live.linked?.broken ?? [],
       notes: this.notesBeside(rel),
-    }).markdown;
+    });
+  }
+
+  /** Where a thread's last-sent bundle is kept, outside the folder: it's this Mac's, never shared. */
+  private sentFile(thread: string) {
+    return path.join(this.d.appSupport, "agent", "bundles", `${thread}.json`);
+  }
+
+  private async saveSent(thread: string, pieces: BundlePiece[]): Promise<void> {
+    const file = this.sentFile(thread);
+    await mkdir(path.dirname(file), { recursive: true }).catch(() => undefined);
+    await writeFile(file, JSON.stringify(pieces)).catch(() => undefined);
+  }
+
+  private async readSent(thread: string): Promise<BundlePiece[] | null> {
+    try {
+      const v = JSON.parse(await readFile(this.sentFile(thread), "utf8")) as unknown;
+      return Array.isArray(v) ? (v as BundlePiece[]) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async forgetSent(thread: string): Promise<void> {
+    await rm(this.sentFile(thread), { force: true }).catch(() => undefined);
+  }
+
+  /** The agent's working copy of the doc as it left it last turn; null when it has none. */
+  private async agentView(
+    thread: string,
+    live: Live,
+  ): Promise<{ at: Located; text: string } | null> {
+    if (isVirtualDoc(live.rel)) return null;
+    const copy = await readFile(path.join(this.copiesOf(thread), live.rel), "utf8").catch(
+      () => null,
+    );
+    // The same as the doc is still its view: it knows the doc as it reads now.
+    if (copy === null) return null;
+    const at = await this.d.locate(live.rel, copy);
+    return at ? { at, text: copy } : null;
+  }
+
+  /**
+   * What the agent is sent: on a new session, the bundle, then (for a
+   * rebuilt one) the chat so far, then the message; later, the message, with
+   * only what changed since the agent last knew it (bundle-changes.ts).
+   */
+  private promptFor(
+    at: Located,
+    section: SectionId,
+    rel: string,
+    text: string,
+    message: string,
+    live: Live,
+    rebuildFrom: KnownThreadLine[] | null,
+    view: { at: Located; text: string } | null = null,
+  ): string | null {
+    const index = indexIn(at, section);
+    if (index < 0) return null;
+    const made = this.liveBundle(at, index, rel, text, live);
+    // The agent's working copy, made into a bundle the same way, for the doc's own pieces.
+    const viewIndex = view ? indexIn(view.at, section) : -1;
+    const viewPieces =
+      view && viewIndex >= 0
+        ? bundlePieces(this.liveBundle(view.at, viewIndex, rel, view.text, live).blocks)
+        : null;
+    const bundle = made.markdown;
     const parts: string[] = [];
     if (rebuildFrom) {
       parts.push(bundle);
@@ -1548,13 +1612,13 @@ export class Threads {
       // What it read, searched and ran then, so it starts from there, not from nothing.
       const used = usedText(rebuildFrom);
       if (used) parts.push(used);
-    } else if (live.lastBundle !== bundle) {
-      parts.push(
-        "The sections this thread works from may have changed since your last turn. They now read:",
-        bundle,
-      );
+    } else {
+      // Only what changed since the agent last knew it: the whole bundle went every turn before.
+      const change = bundleChange(made, { sent: live.lastPieces, view: viewPieces });
+      if (change.kind !== "none") parts.push(change.text);
     }
-    live.lastBundle = bundle;
+    live.lastPieces = bundlePieces(made.blocks);
+    void this.saveSent(live.threadId, live.lastPieces);
     // What became of its proposed edits since its last turn (4.6).
     const w = live.waiting;
     if (w && (w.gone.length > 0 || w.still.length > 0)) {
@@ -2329,7 +2393,10 @@ export class Threads {
       case "context": {
         // The context shrank by half or more: the agent compacted it, and the
         // bundle may be summarised away, so the next turn sends it again (4.7).
-        if (live.context && m.used < live.context.used / 2) live.lastBundle = null;
+        if (live.context && m.used < live.context.used / 2) {
+          live.lastPieces = null;
+          void this.forgetSent(thread);
+        }
         live.context = { used: m.used, size: m.size };
         const lines = await this.linesOf(live.doc, thread);
         this.windows.set(this.agentOf(thread, lines), m.size);

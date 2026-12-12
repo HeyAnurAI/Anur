@@ -273,7 +273,7 @@ describe("Threads", () => {
     expect(second?.type === "prompt" && second.text).toBe("Second?");
   });
 
-  it("sends the bundle again when its sections changed", async () => {
+  it("sends only the section that changed, not the whole bundle again (2026-12-11)", async () => {
     const { threads: t, sent, reply } = await setup();
     const r = await t.start("plan.md", DOC, risks, "First?");
     if (r.kind !== "started") throw new Error(r.reason);
@@ -281,8 +281,136 @@ describe("Threads", () => {
     const edited = DOC.replace("The host is untested.", "The host passed its tests.");
     await t.send(r.thread.id, "plan.md", edited, "And now?");
     const next = sent.filter((m) => m.type === "prompt").at(-1);
-    expect(next?.type === "prompt" && next.text).toContain("may have changed since your last turn");
-    expect(next?.type === "prompt" && next.text).toContain("The host passed its tests.");
+    const text = next?.type === "prompt" ? next.text : "";
+    expect(text).toContain("Only what changed is below");
+    expect(text).toContain("The host passed its tests.");
+    // Not the instructions, nor the rest of the doc, again.
+    expect(text).not.toContain("Answer in your reply");
+    expect(text).not.toContain("Two people.");
+    expect(text.endsWith("And now?")).toBe(true);
+  });
+
+  describe("what a later turn is told, against what the agent knows (2026-12-11)", () => {
+    const promptAt = (sent: ToHost[], i = -1) => {
+      const p = sent.filter((m) => m.type === "prompt").at(i);
+      return p?.type === "prompt" ? p.text : "";
+    };
+
+    it("tells nothing when only a plugin's time moved on", async () => {
+      let when = "just now";
+      const plugins = {
+        ids: () => ["git"],
+        context: () => Promise.resolve([{ label: "Git", lines: [`Git: Synced ${when}.`] }]),
+      };
+      const { threads: t, sent, reply } = await setup({ plugins });
+      const r = await t.start("plan.md", DOC, risks, "First?");
+      if (r.kind !== "started") throw new Error(r.reason);
+      expect(promptAt(sent)).toContain("Git: Synced just now.");
+      await reply(r.thread.id, "One.");
+      when = "1m ago";
+      await t.send(r.thread.id, "plan.md", DOC, "Second?");
+      expect(promptAt(sent)).toBe("Second?");
+    });
+
+    it("doesn't send back the agent's own edit once it's in the doc as it wrote it", async () => {
+      const { threads: t, sent, reply, support } = await setup();
+      const r = await t.start("plan.md", DOC, risks, "Add a mitigation.");
+      if (r.kind !== "started") throw new Error(r.reason);
+      // The agent edits its working copy during its turn.
+      const mine = DOC.replace(
+        "The host is untested.",
+        "The host is untested.\n\nMitigation: a staging run.",
+      );
+      await writeFile(path.join(support, "agent", "copies", r.thread.id, "plan.md"), mine);
+      await reply(r.thread.id, "Added.");
+      // The person used it as written: the doc now reads as the agent's copy.
+      await t.send(r.thread.id, "plan.md", mine, "Thanks. Next?");
+      expect(promptAt(sent)).not.toContain("Only what changed");
+      expect(promptAt(sent)).toContain("Thanks. Next?");
+    });
+
+    it("sends the agent's edit as it now reads when the person changed it on the way in", async () => {
+      const { threads: t, sent, reply, support } = await setup();
+      const r = await t.start("plan.md", DOC, risks, "Add a mitigation.");
+      if (r.kind !== "started") throw new Error(r.reason);
+      const mine = DOC.replace(
+        "The host is untested.",
+        "The host is untested.\n\nMitigation: a staging run.",
+      );
+      await writeFile(path.join(support, "agent", "copies", r.thread.id, "plan.md"), mine);
+      await reply(r.thread.id, "Added.");
+      const theirs = mine.replace("a staging run", "a load test in staging");
+      await t.send(r.thread.id, "plan.md", theirs, "Next?");
+      const text = promptAt(sent);
+      expect(text).toContain("Only what changed is below");
+      expect(text).toContain("Mitigation: a load test in staging.");
+      expect(text).not.toContain("Two people.");
+    });
+
+    it("sends nothing again after a restart when nothing changed, and only the change when it did", async () => {
+      const first = await setup();
+      const r = await first.threads.start("plan.md", DOC, risks, "First?");
+      if (r.kind !== "started") throw new Error(r.reason);
+      await first.reply(r.thread.id, "One.");
+      await first.threads.close();
+      // The same folder and Mac, Anur opened again: the session resumes.
+      const again = (await import("./threads.ts")).Threads;
+      const versions = new SectionVersions(first.folder, "dev1");
+      const hub2 = fakeHub();
+      threads = new again({
+        folder: first.folder,
+        device: "dev1",
+        appSupport: first.support,
+        hub: hub2.hub,
+        hookScript: "/x/hook.js",
+        node: "/x/node",
+        locate: (rel, text) => versions.locate(rel, text),
+        emit: () => undefined,
+        previewsChanged: () => undefined,
+        defaultAgent: () => "claude-code",
+      });
+      await threads.send(r.thread.id, "plan.md", DOC, "Still there?");
+      // No bundle again: only how edits land in the person's mode, told to a resumed chat as before.
+      expect(promptAt(hub2.sent)).not.toContain("They now read:");
+      expect(promptAt(hub2.sent)).not.toContain("Only what changed");
+      expect(promptAt(hub2.sent).length).toBeLessThan(400);
+      await hub2.reply(r.thread.id, "Yes.");
+      const edited = DOC.replace("Two people.", "Three people.");
+      await threads.send(r.thread.id, "plan.md", edited, "And now?");
+      expect(promptAt(hub2.sent)).toContain("Three people.");
+      expect(promptAt(hub2.sent)).not.toContain("Answer in your reply");
+    });
+
+    it("sends the whole bundle again after the agent compacted its context", async () => {
+      const { threads: t, sent, reply, tell } = await setup();
+      const r = await t.start("plan.md", DOC, risks, "First?");
+      if (r.kind !== "started") throw new Error(r.reason);
+      const turnOf = () => {
+        const p = sent.filter((m) => m.type === "prompt").at(-1);
+        return p?.type === "prompt" ? p.turn : "";
+      };
+      await tell(r.thread.id, {
+        type: "context",
+        thread: r.thread.id,
+        turn: turnOf(),
+        used: 400_000,
+        size: 1_000_000,
+      });
+      await reply(r.thread.id, "One.");
+      await t.send(r.thread.id, "plan.md", DOC, "Second?");
+      expect(promptAt(sent)).toBe("Second?");
+      await tell(r.thread.id, {
+        type: "context",
+        thread: r.thread.id,
+        turn: turnOf(),
+        used: 90_000,
+        size: 1_000_000,
+      });
+      await reply(r.thread.id, "Two.");
+      await t.send(r.thread.id, "plan.md", DOC, "Third?");
+      expect(promptAt(sent)).toContain("They now read:");
+      expect(promptAt(sent)).toContain("Answer in your reply");
+    });
   });
 
   it("sends a second message once the running reply ends, instead of refusing it", async () => {

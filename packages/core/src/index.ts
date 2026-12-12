@@ -235,7 +235,12 @@ export {
   type Bundle,
   type BundleInput,
   type BundlePart,
+  type BundleBlock,
   type BundleRule,
+  bundleChange,
+  bundlePieces,
+  type BundleChange,
+  type BundlePiece,
 } from "./context/index.ts";
 export {
   ColumnWidths,
