@@ -398,7 +398,7 @@ export function buildBundle({
         ]
       : []),
     "",
-    "A box's owner, status, priority and due date are its marks, shown as icons, never part of its heading: read them with Anur's anur_outline tool, and set them with anur_set_mark when the person says them. Never type a name, a colored dot or a status into a heading.",
+    "A box's owner, status, priority and due date are its marks, shown as icons, never part of its heading: read them with Anur's anur_outline tool, and set them with anur_set_mark when the person says them, and on a task whose work you do in this chat: in progress as you start it, done once it's finished and you've checked it. Never type a name, a colored dot or a status into a heading.",
     "",
     "When you establish a fact later threads on this section should know, such as a corrected price or a confirmed date, end your answer with it on its own line: `Finding: the fact (source: the file, doc or page)`.",
     "",
