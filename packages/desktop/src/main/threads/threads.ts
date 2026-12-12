@@ -13,7 +13,8 @@ import type {
 } from "@anur/core";
 import { markedReport, marksFrom, type AgentMark } from "./agent-marks.ts";
 import { SnapshotStore } from "../../vault/snapshot-store.ts";
-import { sameWork } from "./same-work.ts";
+import { sameTask, sameWork } from "./same-work.ts";
+import { waitingTasks } from "./waiting-tasks.ts";
 import { classify } from "./inputs.ts";
 import { LinkIndex } from "../folder/link-index.ts";
 import { editsLand } from "../../shared/edits-land.ts";
@@ -28,6 +29,7 @@ import path from "node:path";
 import {
   resolveHeading,
   buildSectionTree,
+  marksEdit,
   issueKey,
   type SectionNode,
   ANUR_DIR,
@@ -322,6 +324,22 @@ export type RecentThread = {
   said?: string;
 };
 
+/** The message a chat holding another chat's proposals opened with, before 2026-12-11. */
+const FILED = "Proposed from a chat on another box, for this one.";
+
+/**
+ * A chat's name when the person hasn't given one. One that only holds tasks another chat
+ * filed here was named "/plan", though no one ran a /plan: it reads as what it is.
+ */
+export function shownTitle(
+  start: { title: string },
+  lines: readonly { kind: string; text?: string }[],
+): string {
+  if (start.title !== "/plan") return start.title;
+  const first = lines.find((l) => l.kind === "message");
+  return first?.text === FILED ? "Proposed from another chat" : start.title;
+}
+
 /** The agent's working copy as it left its last turn, and as that turn began. */
 type AgentView = { at: Located; text: string; startAt: Located; startText: string };
 
@@ -337,6 +355,10 @@ type Live = {
   text: string;
   tools: Map<string, { title: string; status: string; input?: unknown; name?: string | null }>;
   written: Set<string>;
+  /** An Execute or Check run, whose report sets its task's status: it isn't told to mark it too. */
+  runs?: boolean;
+  /** The doc's tasks waiting for the person, read as the turn starts (waiting-tasks.ts). */
+  waitingTasks?: { title: string; box: string }[];
   /**
    * The bundle last sent, piece by piece, so a later turn sends only what changed
    * (bundle-changes.ts); null when the agent may not have it, as after it compacted.
@@ -767,6 +789,15 @@ export class Threads {
     return this.closed;
   }
 
+  /** The doc's chats as they are now, read with no side effects (list() also refreshes state). */
+  private async docViews(rel: string, text: string): Promise<ThreadView[]> {
+    const at = await this.d.locate(rel, text);
+    if (!at) return [];
+    const names = await this.threadNames(at.doc);
+    const views = await Promise.all(names.map((t) => this.view(at, rel, text, t)));
+    return views.filter((v): v is ThreadView => v !== null);
+  }
+
   async list(rel: string, said: string): Promise<ThreadView[]> {
     void this.ensureSpare();
     // While a new map's draft shows, the page's text is the draft: the doc is still as it was.
@@ -848,7 +879,7 @@ export class Threads {
           out.push({
             id: thread,
             path: rel,
-            title: lines.findLast((l) => l.kind === "renamed")?.title ?? start.title,
+            title: lines.findLast((l) => l.kind === "renamed")?.title ?? shownTitle(start, lines),
             where,
             at: lines.reduce((m, l) => (l.at > m ? l.at : m), start.at),
             last: said?.kind === "message" ? said.text.replace(/\s+/g, " ").slice(0, 140) : null,
@@ -929,7 +960,16 @@ export class Threads {
     const usedAt = new Map<string, number>();
     /** When and by whom each option was last kept or dropped (31.2). */
     const decided = new Map<string, { at: string; by: string | null }>();
+    // Options anyone ever kept, dropped, took back or explored: a set that lands does so once.
+    const touched = new Set<string>();
     lines.forEach((l, n) => {
+      if (
+        l.kind === "option-used" ||
+        l.kind === "option-unused" ||
+        l.kind === "option-skipped" ||
+        l.kind === "option-explored"
+      )
+        touched.add(l.option);
       if (l.kind === "option-used" || (l.kind === "option-skipped" && l.skipped))
         decided.set(l.option, { at: l.at, by: who(l.dev) });
       if (l.kind === "option-unused" || (l.kind === "option-skipped" && !l.skipped))
@@ -1074,6 +1114,9 @@ export class Threads {
           heading: l.heading ?? null,
           several: l.several ?? false,
           ...(offering.has(l) ? { drafting: true } : {}),
+          ...(l.lands && !offering.has(l) && !l.options.some((o) => touched.has(o.id))
+            ? { lands: true }
+            : {}),
           // A set of parts: every one added. A choice: those added beside its pick.
           added: l.options
             .filter((o) => (l.several ? used.has(o.id) : used.get(o.id) === "also"))
@@ -1113,7 +1156,7 @@ export class Threads {
       section: start.section,
       path: index >= 0 ? (at.tree.sections[index]?.path ?? null) : null,
       // The person's own name for it, if they gave one; else its first message.
-      title: lines.findLast((l) => l.kind === "renamed")?.title ?? start.title,
+      title: lines.findLast((l) => l.kind === "renamed")?.title ?? shownTitle(start, lines),
       lastAt: lines.at(-1)?.at ?? null,
       lastReply:
         items.findLast((i) => i.kind === "message" && i.role === "agent")?.kind === "message"
@@ -1444,6 +1487,9 @@ export class Threads {
       const table = await this.d.baseTables?.(rel, target);
       if (table) live.embeds.set(target, table);
     }
+    live.runs = Boolean(start.purpose);
+    // Tasks proposed on this doc that the person hasn't kept or dropped: not on the map yet.
+    live.waitingTasks = waitingTasks(await this.docViews(rel, text));
     // The doc as the agent left it last turn, its own edits in it: what it knows of the doc.
     const view = await this.agentView(thread, live);
     // Picked up again, as after a restart: what was last sent is read back, so it isn't sent twice.
@@ -1520,6 +1566,8 @@ export class Threads {
       embeds: live.embeds ?? new Map(),
       extra: live.pluginLines ?? [],
       linked: live.linked?.linked ?? [],
+      waiting: live.waitingTasks ?? [],
+      chat: !live.runs,
       broken: live.linked?.broken ?? [],
       notes: this.notesBeside(rel),
     });
@@ -3538,6 +3586,9 @@ export class Threads {
       ...o,
       ...(why ? { why } : {}),
     }));
+    // A /plan's tasks are what the person asked for: they land as tasks, with ⌘Z (2026-12-11).
+    const begun = (await this.linesOf(live.doc, thread)).find((l) => l.kind === "thread");
+    const lands = begun?.kind === "thread" && begun.plans === true;
     await this.append(live.doc, thread, {
       kind: "options",
       turn: live.turn,
@@ -3546,8 +3597,13 @@ export class Threads {
       heading,
       // Always several: the person keeps any number, each its own box, and skips the rest.
       several: true,
+      ...(lands ? { lands: true } : {}),
     });
     await this.refresh(live.rel, live.docText, thread);
+    if (lands)
+      return {
+        text: `On the map as ${String(options.length)} task${options.length === 1 ? "" : "s"}, added at once: the person deletes or takes back (⌘Z) any they don't want, and a task runs only when they run it. Nothing has run; say so if you mention it.`,
+      };
     return {
       text: heading
         ? `Shown to the person as ${String(options.length)} options for "${heading}". They keep any of them, each as its own subsection under "${heading}", and can go deeper on each with /deeper. Don't also edit the doc for these.`
@@ -3592,9 +3648,22 @@ export class Threads {
       return {
         text: `Nothing was added: "${twin}" is already on the map. Don't propose it again.`,
       };
+    // Nor a task already in the doc: a heading that carries a status (2026-12-11, duplicates).
+    const located = await this.d.locate(live.rel, live.docText);
+    const task = located?.tree.sections.find(
+      (x) =>
+        x.marks?.status &&
+        (sameTask(x.path.at(-1) ?? "", title) || sameWork(x.path.at(-1) ?? "", title)),
+    );
+    if (task)
+      return {
+        text: `Nothing was added: "${task.path.at(-1) ?? ""}" is already a task in the doc. Mark it or work on it; don't propose it again.`,
+      };
     // For another box (the person named it from this chat): it hangs off that box, in a chat of its own there.
     const named = str(a.section, 200);
     const there = named ? await this.chatOn(live, thread, named, own) : null;
+    // Asked for, a plan or tasks the person wanted: it lands as a task at once (2026-12-11).
+    const asked = a.asked === true;
     await this.append(live.doc, there?.thread ?? thread, {
       kind: "options",
       turn: live.turn,
@@ -3602,8 +3671,13 @@ export class Threads {
       within: null,
       heading: null,
       several: true,
+      ...(asked ? { lands: true } : {}),
     });
     await this.refresh(live.rel, live.docText, there?.thread ?? thread);
+    if (asked)
+      return {
+        text: `On the map as a task under ${there ? `"${there.name}"` : "this chat's box"}${named && !there ? ` (no one section is named "${named}")` : ""}, added at once; the person can take it back with ⌘Z. Nothing has run; say so if you mention it.`,
+      };
     return {
       text: `On the map as a faint task under ${there ? `"${there.name}"` : "this chat's box"}${named && !there ? ` (no one section is named "${named}")` : ""}, to keep or drop; a kept task runs when the person runs it. Nothing has run; say so if you mention it.`,
     };
@@ -3688,13 +3762,14 @@ export class Threads {
     let made = this.placed.get(key);
     if (!made) {
       made = newThreadId();
+      const from = (await this.titleOf(at.doc, thread)).replace(/\s+/g, " ").trim();
       await this.append(at.doc, made, {
         kind: "thread",
         thread: made,
         doc: at.doc,
         section,
-        // Named as a plan's tasks are on the map, not by the long line that asked for them.
-        title: "/plan",
+        // Named by the chat they came from: they aren't a /plan anyone ran (2026-12-11).
+        title: `From ${from.length > 40 ? `${from.slice(0, 39).trimEnd()}…` : from}`,
         start: "new",
         branchedFrom: null,
       });
@@ -3702,7 +3777,7 @@ export class Threads {
         kind: "message",
         turn: newTurnId(),
         role: "agent",
-        text: "Proposed from a chat on another box, for this one.",
+        text: `Proposed in the chat "${from}", for this box.`,
       });
       this.placed.set(key, made);
     }
@@ -5026,13 +5101,32 @@ export class Threads {
     const found = await this.marksOf(rel, text, marks, why);
     // Boxes this reply's edit adds aren't in the doc until the edit lands.
     const added = copy ? buildSectionTree(copy, { fileName: path.basename(rel) }).sections : [];
-    const held = marks.filter(
+    const inEdit = marks.filter(
       (m, i) => !found[i] && !why[i] && Threads.findIn(added, m.section) > 0,
     );
+    // Status, priority, color or a due date on a box the edit adds goes into the edit itself, so
+    // the box lands with it: held till later, it changed the line the waiting edit adds, and Keep
+    // failed (2026-12-11). An owner or an issue is resolved first, so it waits for the box.
+    const written = copy !== null ? await this.markCopy(thread, rel, copy, inEdit) : [];
+    const held = inEdit.filter((m) => !written.includes(m));
     this.hold(rel, held);
-    const rest = marks.flatMap((m, i) =>
-      held.includes(m) ? [] : [{ m, at: found[i] ?? null, why: why[i] ?? null }],
-    );
+    // One still waiting for the person to keep isn't on the map: said so, not "no such section".
+    const waiting = rel === live.rel ? waitingTasks(await this.docViews(rel, text)) : [];
+    const pending = (name: string) =>
+      waiting.find((w) => sameTask(w.title, name) || sameWork(w.title, name));
+    const rest = marks.flatMap((m, i) => {
+      if (held.includes(m)) return [];
+      const w = !found[i] && !why[i] ? pending(m.section) : undefined;
+      return [
+        {
+          m,
+          at: found[i] ?? null,
+          why: w
+            ? `proposed under "${w.box}" and waiting for the person to keep it, so it isn't on the map yet. Say in your reply that it's done; they keep it, then it can be marked.`
+            : (why[i] ?? null),
+        },
+      ];
+    });
     const r = markedReport(
       rel,
       rest.map((x) => x.m),
@@ -5044,11 +5138,50 @@ export class Threads {
         rel,
         marks.some((m) => m.owner),
       );
-    const later = held.length
-      ? `${held.map((m) => `"${m.section}"`).join(", ")} ${held.length === 1 ? "is a box" : "are boxes"} your edit adds, so ${held.length === 1 ? "its" : "their"} marks are set when the edit lands in the doc.`
-      : "";
+    const later = [
+      written.length
+        ? `${written.map((m) => `"${m.section}"`).join(", ")} ${written.length === 1 ? "is a box" : "are boxes"} your edit adds: the marks are written into your edit, and land with it.`
+        : "",
+      held.length
+        ? `${held.map((m) => `"${m.section}"`).join(", ")} ${held.length === 1 ? "is a box" : "are boxes"} your edit adds, so ${held.length === 1 ? "its" : "their"} marks are set when the edit lands in the doc.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
     const said = [r.done, later, r.missing].filter(Boolean).join(" ");
     return r.done || later ? { text: said } : { error: r.missing };
+  }
+
+  /**
+   * Marks on boxes only the agent's working copy has, written into their headings there:
+   * status, priority, color and due date. Those with an owner or an issue are left out.
+   */
+  private async markCopy(
+    thread: string,
+    rel: string,
+    copy: string,
+    marks: AgentMark[],
+  ): Promise<AgentMark[]> {
+    let text = copy;
+    const done: AgentMark[] = [];
+    for (const m of marks) {
+      if (m.owner || m.issue) continue;
+      const tree = buildSectionTree(text, { fileName: path.basename(rel) });
+      const i = Threads.findIn(tree.sections, m.section);
+      const node = i > 0 ? tree.sections[i] : undefined;
+      if (!node) continue;
+      const patch: MarksPatch = {
+        ...(m.status !== undefined ? { status: m.status } : {}),
+        ...(m.priority !== undefined ? { priority: m.priority } : {}),
+        ...(m.color !== undefined ? { color: m.color } : {}),
+        ...(m.due !== undefined ? { due: m.due } : {}),
+      };
+      const edit = marksEdit(text, node, patch);
+      if (edit) text = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
+      done.push(m);
+    }
+    if (text !== copy) await writeFile(path.join(this.copiesOf(thread), rel), text);
+    return done;
   }
 
   /** Marks to set once their boxes land. */

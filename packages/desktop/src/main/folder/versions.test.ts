@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SectionVersions, eachLimit } from "./versions.ts";
 
 const DOC = "# Plan\n\nWe ship Monday.\n\n## Risks\n\nThe host is untested.\n";
@@ -191,11 +191,17 @@ describe("section versions", () => {
     await v.opened("Plan.md", DOC);
     await v.saved("Plan.md", DOC.replace("untested", "untested on"));
     await v.saved("Plan.md", DOC.replace("untested", "untested on Linux"));
-    await new Promise((r) => setTimeout(r, 80));
-    const typing = (await versionsIn(f)).filter(([, c]) => c === "typing");
-    expect(typing).toEqual([
-      ["Plan > Risks", "typing", "## Risks\n\nThe host is untested on Linux."],
-    ]);
+    // The session ends on its own after 30 ms idle and then writes: waited for, not slept on,
+    // since a fixed 80 ms ran out on a busy machine (2026-12-12).
+    await vi.waitFor(
+      async () => {
+        const typing = (await versionsIn(f)).filter(([, c]) => c === "typing");
+        expect(typing).toEqual([
+          ["Plan > Risks", "typing", "## Risks\n\nThe host is untested on Linux."],
+        ]);
+      },
+      { timeout: 5_000, interval: 20 },
+    );
   });
 
   it("end a session when asked, and store nothing for typing undone back", async () => {

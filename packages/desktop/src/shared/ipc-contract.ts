@@ -276,6 +276,8 @@ export const ThreadItem = z.discriminatedUnion("kind", [
       .optional(),
     /** Still being written: more may come, and the box keeps spinning till the call lands. */
     drafting: z.boolean().optional(),
+    /** Tasks the person asked for, not yet put in the doc: the page adds them at once (2026-12-11). */
+    lands: z.boolean().optional(),
   }),
   /** An action the agent proposed and didn't run (Mock 10): ▶ Run starts it. */
   z.object({

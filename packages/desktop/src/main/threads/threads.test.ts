@@ -199,6 +199,96 @@ describe("Threads", () => {
     expect(r.thread.plans).toBe(true);
   });
 
+  it("asks a chat, never an Execute run, to move a task's status as it works (2026-12-11)", async () => {
+    const { threads: t, sent } = await setup();
+    const chat = await t.start("plan.md", DOC, risks, "Help me with the host.");
+    if (chat.kind !== "started") throw new Error(chat.reason);
+    const said = sent.filter((m) => m.type === "prompt").at(-1);
+    expect(said?.type === "prompt" && said.text).toContain(
+      "on a task whose work you do in this chat",
+    );
+    const run = await t.start("plan.md", DOC, risks, "Execute", undefined, [], "build");
+    if (run.kind !== "started") throw new Error(run.reason);
+    const asked = sent.filter((m) => m.type === "prompt").at(-1);
+    expect(asked?.type === "prompt" && asked.text).not.toContain("on a task whose work you do");
+  });
+
+  it("lands a /plan's tasks at once, once: kept or taken back, they never land again (2026-12-11)", async () => {
+    const { threads: t, reply } = await setup();
+    const r = await t.start(
+      "plan.md",
+      DOC,
+      risks,
+      "/plan",
+      undefined,
+      [],
+      undefined,
+      undefined,
+      [],
+      undefined,
+      false,
+      true,
+    );
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const said = (await tool(r.thread.id, "anur_offer_options", {
+      options: [
+        { title: "Test the host", text: "A load test in staging." },
+        { title: "Get a second host quote", text: "Two quotes." },
+      ],
+    })) as { text?: string };
+    expect(said.text).toContain("On the map as 2 tasks, added at once");
+    await reply(r.thread.id, "Planned.");
+    const setOf = async (text = DOC) => {
+      const v = (await t.list("plan.md", text)).find((x) => x.id === r.thread.id);
+      const item = v?.items.find((i) => i.kind === "options");
+      if (item?.kind !== "options") throw new Error("no set");
+      return item;
+    };
+    const set = await setOf();
+    expect(set.lands).toBe(true);
+    // The page keeps each, as Keep would: then the set no longer lands.
+    const [a, b] = set.options;
+    if (!a || !b) throw new Error("two tasks");
+    await t.useOption("plan.md", DOC, r.thread.id, a.id, "subsection");
+    await t.useOption("plan.md", DOC, r.thread.id, b.id, "subsection");
+    expect((await setOf()).lands).toBeUndefined();
+    // ⌘Z takes both back: they show as not added, and still don't land again.
+    await t.unuseOption("plan.md", DOC, r.thread.id, a.id);
+    await t.unuseOption("plan.md", DOC, r.thread.id, b.id);
+    const after = await setOf();
+    expect(after.added).toEqual([]);
+    expect(after.lands).toBeUndefined();
+  });
+
+  it("lands a task the person asked for in a chat, and leaves one offered unasked to keep", async () => {
+    const { threads: t } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Give me the tasks for the host.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const asked = (await tool(r.thread.id, "anur_propose_action", {
+      title: "Book a load test",
+      what: "Run a load test in staging.",
+      asked: true,
+    })) as { text?: string };
+    expect(asked.text).toContain("added at once; the person can take it back with ⌘Z");
+    const offered = (await tool(r.thread.id, "anur_propose_action", {
+      title: "Write a status email",
+      what: "Tell the team.",
+    })) as { text?: string };
+    expect(offered.text).toContain("to keep or drop");
+    const v = (await t.list("plan.md", DOC)).find((x) => x.id === r.thread.id);
+    const sets = (v?.items ?? []).flatMap((i) => (i.kind === "options" ? [i] : []));
+    expect(sets.map((x) => [x.options[0]?.title, x.lands ?? false])).toEqual([
+      ["Book a load test", true],
+      ["Write a status email", false],
+    ]);
+  });
+
   it("follows its doc's new name between turns, never mid-turn", async () => {
     const { threads: t, reply } = await setup();
     const r = await t.start("plan.md", DOC, risks, "Is the host a real risk?");
@@ -271,6 +361,140 @@ describe("Threads", () => {
     const second = sent.filter((m) => m.type === "prompt").at(-1);
     expect(second?.type === "prompt" && second.spec.resume).toBe("s-1");
     expect(second?.type === "prompt" && second.text).toBe("Second?");
+  });
+
+  it("tells the agent which tasks wait for the person, and stops once one is kept (2026-12-11)", async () => {
+    const { threads: t, sent, reply, tell } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Plan the budget work.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(r.thread.id, "anur_propose_action", {
+      title: "Get a quote for the host",
+      what: "Ask two hosts for a monthly quote.",
+      section: "Budget",
+    });
+    const p = sent.filter((m) => m.type === "prompt").at(-1);
+    await tell(r.thread.id, {
+      type: "context",
+      thread: r.thread.id,
+      turn: p?.type === "prompt" ? p.turn : "",
+      used: 40_000,
+      size: 1_000_000,
+    });
+    await reply(r.thread.id, "Proposed.");
+    await t.send(r.thread.id, "plan.md", DOC, "What's left?");
+    const next = sent.filter((m) => m.type === "prompt").at(-1);
+    const text = next?.type === "prompt" ? next.text : "";
+    expect(text).toContain("## Tasks waiting for the person");
+    expect(text).toContain("- Get a quote for the host (under Budget)");
+    await reply(r.thread.id, "One task waits.");
+    // The person keeps it: the page writes its heading with ◌, and says which option it was.
+    const holder = (await t.list("plan.md", DOC)).find((v) => v.title.startsWith("From "));
+    // Named by the chat it came from, not "/plan": no one ran a /plan there.
+    expect(holder?.title).toBe("From Plan the budget work.");
+    const opening = holder?.items.find((i) => i.kind === "message");
+    expect(opening?.kind === "message" && opening.text).toBe(
+      'Proposed in the chat "Plan the budget work.", for this box.',
+    );
+    const set = holder?.items.find((i) => i.kind === "options");
+    const option = set?.kind === "options" ? set.options[0]?.id : undefined;
+    if (!holder || !option) throw new Error("no proposal");
+    const kept = DOC.replace(
+      "Two people.",
+      "Two people.\n\n### Get a quote for the host ◌\n\nAsk two hosts for a monthly quote.",
+    );
+    await t.useOption("plan.md", kept, holder.id, option, "subsection");
+    await t.send(r.thread.id, "plan.md", kept, "And now?");
+    const after = sent.filter((m) => m.type === "prompt").at(-1);
+    const now = after?.type === "prompt" ? after.text : "";
+    expect(now).not.toContain("- Get a quote for the host (under Budget)");
+    expect(now).toContain("### Get a quote for the host ◌");
+    expect(now).toContain("- Tasks waiting for the person");
+  });
+
+  it("says a task waiting to be kept isn't on the map yet, when the agent marks it (2026-12-11)", async () => {
+    const { threads: t } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Plan the budget work.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(r.thread.id, "anur_propose_action", {
+      title: "Write the LinkedIn skill and branded slide template",
+      what: "Copy the writing rules into a skill.",
+      section: "Budget",
+    });
+    const marked = (await tool(r.thread.id, "anur_set_mark", {
+      marks: [{ section: "Write the LinkedIn skill and branded slide template", status: "done" }],
+    })) as { error?: string; text?: string };
+    expect(marked.error).toContain('proposed under "Budget" and waiting for the person to keep it');
+    expect(marked.error).not.toContain("There's no section");
+  });
+
+  it("writes a status on a box the agent's own edit adds into that edit, so Keep can't clash (2026-12-11)", async () => {
+    const { threads: t, support, reply } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "LinkedIn is done: add it and mark it done.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const mine = DOC.replace(
+      "The host is untested.",
+      "The host is untested.\n\n### Schedule the LinkedIn draft\n\nRuns Tuesdays and Thursdays.",
+    );
+    await writeFile(copy, mine);
+    const said = (await tool(r.thread.id, "anur_set_mark", {
+      marks: [{ section: "Schedule the LinkedIn draft", status: "done" }],
+    })) as { text?: string; error?: string };
+    expect(said.text).toContain("the marks are written into your edit, and land with it");
+    expect(await readFile(copy, "utf8")).toContain("### Schedule the LinkedIn draft ✅\n");
+    // Nothing held for later: the doc itself isn't touched while the edit waits.
+    await reply(r.thread.id, "Added and marked.");
+    const views = await t.list("plan.md", DOC);
+    expect(views.length).toBeGreaterThan(0);
+  });
+
+  it("still holds an owner on a box the edit adds, until the box lands", async () => {
+    const { threads: t, support } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Add a task for Priyanka.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await writeFile(
+      path.join(support, "agent", "copies", r.thread.id, "plan.md"),
+      DOC.replace("Two people.", "Two people.\n\n### Get a quote\n\nTwo hosts."),
+    );
+    const said = (await tool(r.thread.id, "anur_set_mark", {
+      marks: [{ section: "Get a quote", owner: "Priyanka" }],
+    })) as { text?: string };
+    expect(said.text).toContain("marks are set when the edit lands in the doc");
+  });
+
+  it("doesn't propose a task the doc already has, but a heading that isn't a task never blocks one", async () => {
+    const withTasks = DOC.replace(
+      "Two people.",
+      "Two people.\n\n### Make sample LinkedIn posts ✅\n\n### Hosting\n\nTBD.",
+    );
+    const { threads: t } = await setup();
+    const r = await t.start("plan.md", withTasks, risks, "Plan more.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const again = (await tool(r.thread.id, "anur_propose_action", {
+      title: "Make sample LinkedIn posts",
+      what: "Two sample posts.",
+    })) as { text?: string };
+    expect(again.text).toContain('"Make sample LinkedIn posts" is already a task in the doc');
+    const fine = (await tool(r.thread.id, "anur_propose_action", {
+      title: "Compare hosting prices",
+      what: "Two quotes.",
+    })) as { text?: string };
+    expect(fine.text ?? "").not.toContain("Nothing was added");
   });
 
   it("sends only the section that changed, not the whole bundle again (2026-12-11)", async () => {

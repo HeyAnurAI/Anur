@@ -172,3 +172,77 @@ describe("the agent's own edits", () => {
     expect(c.kind === "changed" && c.pieces).toEqual(["## Decided on this section"]);
   });
 });
+
+describe("the tasks waiting for the person (2026-12-11)", () => {
+  it("are their own block, apart from the doc, with each task's box", () => {
+    const b = bundleOf(DOC, { waiting: [{ title: "Make a sample post ◌", box: "LinkedIn" }] });
+    const block = b.blocks.find((x) => x.key === "## Tasks waiting for the person");
+    expect(block?.doc).toBe(false);
+    expect(block?.text).toContain("- Make a sample post (under LinkedIn)");
+    expect(block?.text).toContain("Don't mark them, don't propose them again");
+  });
+
+  it("send a later turn only the change when one is kept or dropped", () => {
+    const before = piecesOf(DOC, {
+      waiting: [
+        { title: "A", box: "X" },
+        { title: "B", box: "X" },
+      ],
+    });
+    const c = bundleChange(bundleOf(DOC, { waiting: [{ title: "B", box: "X" }] }), {
+      sent: before,
+    });
+    expect(c.kind === "changed" && c.pieces).toEqual(["## Tasks waiting for the person"]);
+    const none = bundleChange(bundleOf(DOC), { sent: before });
+    expect(none.kind === "changed" && none.text).toContain("- Tasks waiting for the person");
+  });
+
+  it("aren't there at all when nothing waits", () => {
+    expect(bundleOf(DOC).blocks.some((x) => x.key.includes("waiting"))).toBe(false);
+  });
+});
+
+describe("tasks outside the thread's own section (2026-12-11)", () => {
+  const TASKS = `# Plan
+
+## LinkedIn
+
+### Make a sample post ✅
+
+### Schedule the draft ◌ @harshit 🔺
+
+## Video
+
+Research first.
+`;
+  it("keep their status and owner in the rest of the doc, as their headings write them", () => {
+    const tree = buildSectionTree(TASKS, { fileName: "plan.md" });
+    const video = tree.sections.findIndex((x) => x.path.at(-1) === "Video");
+    const b = buildBundle({ text: TASKS, tree, index: video, docPath: "plan.md" });
+    expect(b.markdown).toContain("### Make a sample post ✅");
+    expect(b.markdown).toContain("### Schedule the draft ◌ @harshit 🔺");
+  });
+
+  it("and in the outline the doc falls back to", () => {
+    const tree = buildSectionTree(TASKS, { fileName: "plan.md" });
+    const video = tree.sections.findIndex((x) => x.path.at(-1) === "Video");
+    const b = buildBundle({
+      text: TASKS,
+      tree,
+      index: video,
+      docPath: "plan.md",
+      rules: ["ancestors-own-text", "section-subtree", "doc-outline"],
+    });
+    expect(b.markdown).toContain("- Make a sample post ✅");
+  });
+});
+
+describe("moving a task's status as the work is done (2026-12-11)", () => {
+  it("is asked of a plain chat, never of an Execute or Check run, whose report sets it", () => {
+    expect(bundleOf(DOC).markdown).toContain("on a task whose work you do in this chat");
+    expect(bundleOf(DOC, { chat: false }).markdown).not.toContain("on a task whose work you do");
+    expect(bundleOf(DOC, { chat: false }).markdown).toContain(
+      "set them with anur_set_mark when the person says them. Never type",
+    );
+  });
+});
