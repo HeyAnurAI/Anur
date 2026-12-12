@@ -7128,7 +7128,10 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
   const made = t.items.flatMap((x) => (x.kind === "created" && !x.undone ? [x.doc] : []));
   const open = (e: React.MouseEvent) => {
     e.stopPropagation();
-    window.dispatchEvent(new CustomEvent("anur:open-thread", { detail: { thread: t.id } }));
+    // ⌘-click: in a tab behind the chat in front.
+    window.dispatchEvent(
+      new CustomEvent("anur:open-thread", { detail: { thread: t.id, behind: modHeld(e) } }),
+    );
   };
   // A check's problems, how many are settled since, and claims it found no source for (31.9).
   const checked = run.purpose === "check" ? checkState(t, null) : null;

@@ -3382,3 +3382,289 @@ a.md-link:hover {
   width: 11px;
   height: 11px;
 }
+
+/* The panel's tabs (Mock - Right Panel Tabs): a strip across its top, held there while a chat
+   scrolls, the tab in front joined to the chat under it. */
+.chat-tabs {
+  /* The map's path row's height (frame.css .path-row), so the two lines meet across the window. */
+  --chat-tabs-h: 44px;
+  position: sticky;
+  top: -16px;
+  z-index: var(--z-sticky-tabs);
+  display: flex;
+  /* Each tab runs the row's height, its name and marks on the row's middle, as the map's
+     path row centres its link and ⋯ (Harshit, 2026-12-12). */
+  align-items: stretch;
+  gap: 2px;
+  height: var(--chat-tabs-h);
+  /* It ends where the panel's icon rail begins, so the + is never under the rail's icons. */
+  margin: -16px 0 10px -16px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--sheet);
+}
+.chat-tabs-row {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  /* Cut at the sides only: the front tab's patch over the line hangs 1 px below. */
+  overflow-x: clip;
+}
+.chat-tab {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 160px;
+  padding: 0 9px;
+  /* Shrinks as a browser's tab does, to chat-tabs.ts's TAB_MIN, before any go behind the chevron. */
+  color: var(--slate);
+  font: 12.5px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+/* Hovered, a tab behind shows its shape, centred on the row as the map's buttons are. */
+.chat-tab::before {
+  content: "";
+  position: absolute;
+  inset: 6px 0;
+  border-radius: 7px;
+}
+/* Positioned after the shape, so drawn over it. */
+.chat-tab > * {
+  position: relative;
+}
+.chat-tab:not(.front):hover::before {
+  background: var(--hover);
+}
+/* The tab in front has no border: the strip's line breaks under it, so it runs on into the chat. */
+.chat-tab.front {
+  color: var(--ink);
+  font-weight: 500;
+}
+.chat-tab.front::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background: var(--sheet);
+}
+.chat-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.chat-tab-agent {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+}
+.chat-tab-agent .agent-mark,
+.chat-tab-agent svg {
+  width: 13px;
+  height: 13px;
+}
+.chat-tab-plus {
+  color: var(--graphite);
+}
+.chat-tab-name {
+  flex: 0 1 auto;
+  min-width: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-tab-step {
+  flex: none;
+  color: var(--graphite);
+  font-size: 11.5px;
+}
+/* Its state, where its × shows on hover: working, needs you, finished while behind. */
+.chat-tab-state {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+}
+.chat-tab-state.running::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border: 1.6px solid var(--blue-wash);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: chat-tab-spin 1s linear infinite;
+}
+.chat-tab-state.needs-you::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+.chat-tab-state.finished {
+  color: var(--green);
+  font-size: 12px;
+}
+@keyframes chat-tab-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.chat-tab-close {
+  display: none;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--graphite);
+}
+.chat-tab-close svg {
+  width: 12px;
+  height: 12px;
+}
+.chat-tab-close:hover {
+  background: var(--pressed);
+  color: var(--ink);
+}
+.chat-tab:hover .chat-tab-close,
+.chat-tab.front .chat-tab-close {
+  display: grid;
+}
+.chat-tab:hover .chat-tab-state,
+.chat-tab.front .chat-tab-state {
+  display: none;
+}
+/* The tabs that don't fit, behind the chevron the app's lists use; the + for a new chat. */
+.chat-tabs-more,
+.chat-tabs-new {
+  flex: none;
+  align-self: center;
+}
+.chat-tabs-more .panel-menu-button {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  width: auto;
+  height: 26px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.chat-tabs-more .panel-menu {
+  min-width: 240px;
+}
+.chat-tabs-new {
+  width: 26px;
+  height: 26px;
+}
+.chat-tabs-item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.chat-tabs-item .agent-mark,
+.chat-tabs-item > svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.chat-tabs-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-tabs-item-state {
+  flex: none;
+  margin-left: auto;
+  color: var(--graphite);
+  font-size: 11px;
+}
+.chat-tabs-item-state.needs-you {
+  color: var(--amber);
+}
+/* What a tab behind last said, or what it asks, floating over the chat so nothing moves. */
+.chat-tab-card {
+  position: absolute;
+  top: calc(var(--chat-tabs-h) + 4px);
+  z-index: var(--z-toast);
+  width: 260px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 10px 28px var(--shadow);
+  font: 12.5px/1.45 var(--font-ui);
+  pointer-events: none;
+}
+.chat-tab-card-name {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-tab-card-where {
+  margin: 1px 0 6px;
+  color: var(--graphite);
+  font-size: 11.5px;
+}
+.chat-tab-card-where:empty {
+  display: none;
+}
+.chat-tab-card-last {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--slate);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.chat-tab-card-last.asks {
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--amber-wash);
+  color: var(--ink);
+}
+/* Each tab at its own width, where no one sees it, to know which fit. */
+.chat-tabs-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  visibility: hidden;
+  pointer-events: none;
+}
+.chat-tabs-measure .chat-tab-close {
+  display: grid;
+}
+.chat-tabs-measure .chat-tab-state {
+  display: grid;
+}
+/* Under the strip, a chat's own header holds below it rather than at the panel's top. */
+/* The same in the web map's panel, which shares Think. */
+:is(.right-main, .web-chat) > .chat-tabs + .think {
+  margin-top: 0;
+}
+.right-main > .chat-tabs + .think .think-head {
+  top: calc(44px - 16px);
+  margin-top: -10px;
+  padding-top: 10px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-tab-state.running::before {
+    animation: none;
+  }
+}

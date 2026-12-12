@@ -21,17 +21,34 @@ a section
 
 Nothing but your own click on a thread moves you out of the thread you're in.
 
-| What you do                                            | What happens                                                   |
-| ------------------------------------------------------ | -------------------------------------------------------------- |
-| Type in the thread                                     | Replies in it                                                  |
-| Click another box on the map                           | Selects it; your thread stays open (30.37)                     |
-| Move the cursor to another section on the page         | The same: your thread stays open                               |
-| ▶ Run on a proposed action                             | The Build runs beside you; the action's title opens it (30.36) |
-| New chat, in a section's card (⌘-click its box, or ⌘I) | Selects the section, with its box to type in focused (30.37)   |
-| ← in the thread's header (its tooltip names the box)   | The selected box's threads                                     |
-| Click a choice, a thread label or a capsule            | Opens that thread: you asked for it                            |
+| What you do                                            | What happens                                                    |
+| ------------------------------------------------------ | --------------------------------------------------------------- |
+| Type in the thread                                     | Replies in it                                                   |
+| Click another box on the map                           | Selects it; your thread stays open (30.37)                      |
+| Move the cursor to another section on the page         | The same: your thread stays open                                |
+| ▶ Run on a proposed action                             | The Build runs beside you; the action's title opens it (30.36)  |
+| Execute or Fact-check on a box, a step of Run all      | Runs in a tab behind yours; Run all's steps share one tab       |
+| New chat, in a section's card (⌘-click its box, or ⌘I) | Selects the section, with its box to type in focused (30.37)    |
+| + in the panel's tab strip                             | A New chat tab in front: the box's chats and its box to type in |
+| A question from the map, with a chat open              | A tab in front for it; the chat you were in keeps its tab       |
+| ← in the thread's header (its tooltip names the box)   | The selected box's threads, in this tab                         |
+| Click a choice, a thread label or a capsule            | Opens that thread in this tab: you asked for it                 |
+| ⌘-click a chat row or a box's run line                 | Opens it in a tab behind, as a browser's ⌘-click does           |
+| × on a tab, ⌘⇧] and ⌘⇧[                                | Closes the tab, never its chat; the next and previous tab       |
 
 - No toast, banner or caption says where you are or what changed (`docs/ux.md`). The panel simply doesn't move.
+
+## Tabs
+
+The right panel holds several chats as tabs, so chats running together are one click apart (`regions/chat-tabs.ts`, `regions/ChatTabStrip.tsx`; the AnurObsidian mock `engineering/mocks/Mock - Right Panel Tabs.html`).
+
+- A tab holds a chat, or the selected box's chats with its box to type in ("New chat"); one such tab at most, and a chat is never in two tabs: clicking one already open brings its tab forward.
+- Each tab shows its agent, its name and its state: working, needs you (the amber dot), or ✓ when it finished while behind, until opened. Tabs that share a name lead with their box.
+- The strip shows once a tab holds a chat; with only the box's chats, the panel is as it was.
+- Tabs shrink to 80 px before any go behind the chevron (the app's dropdown arrow, with a count), whose list puts those that need you first and has the last five closed under Recently closed. The tab in front is always in the strip.
+- Hovering a tab behind shows a card over the chat: its name, box and state, and its last reply or what it asks.
+- Tabs are kept per doc on this Mac, as the one open chat was; a tab whose chat is gone goes once the doc's chats are in.
+- ⌘⇧] and ⌘⇧[ move between them; ⌃Tab stays the doc tabs' at the top.
 
 ## What a thread does on its own
 
@@ -58,6 +75,8 @@ Nothing but your own click on a thread moves you out of the thread you're in.
 - Replay a real session as a person would, recorded, before changing how threads start or move (see "Checking a change in the real app" in `docs/patterns.md`).
 
 ## History
+
+- 2026-12-12: the right panel holds chats as tabs. Before, a chat started from the map, or Execute, replaced the chat you were in, and getting back to a running chat was ←, find it in the list, open it, then the same to return.
 
 - 2026-12-10: a chat started about a file with no map is that file's, in the panel and in Recent; it showed under the space's name, among the space's chats, beside any such file.
 - 2026-11-24: a section's card no longer opens on hover in the app: it covered the boxes beside it (Duy, dragging on the map). It opens when asked for, with ⌘-click, ⌘I or Description in the box's menu, and New chat is still in it. A new thread on another section is also a click on its box, then ← in the open thread's header, which names that box.

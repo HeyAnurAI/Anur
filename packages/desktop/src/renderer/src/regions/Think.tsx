@@ -49,7 +49,23 @@ import {
 import type { EditorView } from "@codemirror/view";
 import { Markdown } from "./Markdown.tsx";
 import { sentWhen } from "./thread-time.ts";
-import { loadOpenThread, saveOpenThread } from "./think-memory.ts";
+import {
+  back as tabBack,
+  cycle as tabCycle,
+  close as tabClose,
+  forget as tabForget,
+  frontChat,
+  loadTabs,
+  openBehind,
+  openHere,
+  openNew,
+  prune as tabPrune,
+  saveTabs,
+  stripShown,
+  swap as tabSwap,
+  type ChatTabs,
+} from "./chat-tabs.ts";
+import { ChatTabStrip } from "./ChatTabStrip.tsx";
 import {
   cardFollows,
   exploresPath,
@@ -104,7 +120,7 @@ import { useDevMode } from "./dev-mode-pref.ts";
 import { Disagreements } from "./Disagreements.tsx";
 import { EditCard, ChangeRow } from "./OfferRows.tsx";
 import { openConnect } from "./ConnectWindow.tsx";
-import { keyLabel } from "../keys.ts";
+import { keyLabel, modHeld } from "../keys.ts";
 import { waitingEdits } from "../layout/waiting-edits.ts";
 
 /**
@@ -254,7 +270,7 @@ export function Think({
   section: SectionNode | null;
   writable: boolean;
   /** A thread to open now, as "Keep discussing" on a preview asks. */
-  request: { thread: string; n: number } | null;
+  request: { thread: string; n: number; behind?: boolean } | null;
   /** Scroll the page to a section, by its index in the tree. */
   onJump: (index: number) => void;
 }) {
@@ -313,19 +329,45 @@ export function Think({
   const [aboutKept, setAboutKept] = useKeptWord(ABOUT_OPEN);
   /** How many changes the box in view has, once its history is read. */
   const [changes, setChanges] = useState<{ key: string | null; n: number }>({ key: null, n: 0 });
-  const [open, setOpen] = useState<string | null>(() =>
-    docPath ? loadOpenThread(window.localStorage, docPath) : null,
+  /** Tabs closed lately on this doc, newest first, for the strip's list. */
+  const [closedTabs, setClosedTabs] = useState<string[]>([]);
+  /** The chats open as tabs on this doc, one in front (chat-tabs.ts). */
+  /** The chat Run all's last step ran in, whose tab its next step takes; null once its tab is closed. */
+  const planTab = useRef<string | null>(null);
+  const [tabs, setTabs] = useState<ChatTabs>(() =>
+    docPath ? loadTabs(window.localStorage, docPath) : { tabs: [null], front: 0 },
   );
-  // The thread open on each doc is kept on this Mac, so a restart opens it again.
+  const tabsNow = useRef(tabs);
+  tabsNow.current = tabs;
+  const open = frontChat(tabs);
+  /** A chat clicked: in this tab, as before tabs; null is the box's chats (←). */
+  const setOpen = useCallback((v: string | null | ((o: string | null) => string | null)) => {
+    setTabs((st) => {
+      const cur = frontChat(st);
+      const next = typeof v === "function" ? v(cur) : v;
+      if (next === cur) return st;
+      return next === null ? tabBack(st) : openHere(st, next);
+    });
+  }, []);
+  /** A chat row clicked: in this tab, or ⌘-clicked, in a tab behind it. */
+  const openChat = useCallback(
+    (id: string, behind = false) => {
+      if (behind) setTabs((st) => openBehind(st, id));
+      else setOpen(id);
+    },
+    [setOpen],
+  );
+  // The tabs open on each doc are kept on this Mac, so a restart opens them again.
   const openFor = useRef(docPath);
   useEffect(() => {
     if (openFor.current !== docPath) {
       openFor.current = docPath;
-      setOpen(docPath ? loadOpenThread(window.localStorage, docPath) : null);
+      setTabs(docPath ? loadTabs(window.localStorage, docPath) : { tabs: [null], front: 0 });
+      setClosedTabs([]);
       return;
     }
-    if (docPath) saveOpenThread(window.localStorage, docPath, open);
-  }, [docPath, open]);
+    if (docPath) saveTabs(window.localStorage, docPath, tabs);
+  }, [docPath, tabs]);
   /** A faint option opened here with ⌘-click (31.12): its chats and a box to ask about it. */
   const [optHome, setOptHome] = useState<{ thread: string; option: string } | null>(null);
   useEffect(() => {
@@ -342,7 +384,7 @@ export function Think({
   // ⌘-click on a box: its own chats, not a chat left open from another box.
   useEffect(() => {
     const home = () => {
-      setOpen(null);
+      setTabs((st) => openNew(st));
       setOptHome(null);
     };
     window.addEventListener("anur:open-panel", home);
@@ -355,7 +397,7 @@ export function Think({
     const onDeleted = (e: Event) => {
       const { thread } = (e as CustomEvent<{ thread: string }>).detail;
       setThreads((ts) => ts.filter((t) => t.id !== thread));
-      setOpen((o) => (o === thread ? null : o));
+      setTabs((st) => tabForget(st, thread));
     };
     window.addEventListener("anur:thread-deleted", onDeleted);
     return () => {
@@ -805,7 +847,9 @@ export function Think({
   useEffect(() => {
     if (!request || request.n <= handledRequest) return;
     handledRequest = request.n;
-    setOpen(request.thread);
+    const id = request.thread;
+    if (request.behind) setTabs((st) => openBehind(st, id));
+    else setOpen(id);
   }, [request]);
 
   // Moving the cursor to another section shows its threads, unless the open
@@ -930,6 +974,8 @@ export function Think({
       voice?: { agent: AgentId; options: { id: string; value: string }[] },
       /** With `byVoice`: the ideas offered on the map now, for the agent to name. */
       seen?: string,
+      /** A step of Run all: it runs in the tab the plan's last step ran in. */
+      step = false,
     ) => {
       const at = on ?? section;
       if (!docPath || !at) return false;
@@ -981,7 +1027,31 @@ export function Think({
         ...(privateNext || alwaysPrivate ? { private: true } : {}),
       };
       setStarting(placeholder);
-      setOpen(placeholder.id);
+      // Its tab (Mock - Right Panel Tabs): a run behind the one in front, so Run never
+      // moves the person (30.36); what they started from the box's chats, in that tab;
+      // anything else they asked for, a tab in front, the chat they were in kept.
+      const st = tabsNow.current;
+      const here = frontChat(st);
+      const fill = here === null || (from !== undefined && here === from.id);
+      const first = step && earlier.length === 0;
+      if (first) planTab.current = null;
+      const followed = step && !first ? planTab.current : null;
+      const following = followed !== null && st.tabs.includes(followed);
+      /** A plan whose tab was closed runs on without one, in Chats on the rail. */
+      const tabless = followed !== null && !following;
+      const behind = step || (purpose !== undefined && (on !== undefined || !fill));
+      const made = !tabless && !following && (behind || !fill);
+      setTabs((s) =>
+        tabless
+          ? s
+          : following
+            ? tabSwap(s, followed, placeholder.id)
+            : behind
+              ? openBehind(s, placeholder.id)
+              : fill && here !== null
+                ? tabSwap(s, here, placeholder.id)
+                : openNew(s, placeholder.id),
+      );
       const voiceStyle = byVoice ? loadVoiceStyle() : "";
       const r = await anur.call("thread:start", {
         path: docPath,
@@ -1007,7 +1077,11 @@ export function Think({
       });
       setStarting(null);
       if (r.kind === "refused") {
-        setOpen((o) => (o === placeholder.id ? null : o));
+        setTabs((s) =>
+          made
+            ? tabForget(s, placeholder.id)
+            : tabSwap(s, placeholder.id, following ? followed : here),
+        );
         setError(r.reason);
         return false;
       }
@@ -1016,7 +1090,8 @@ export function Think({
       setPrivateNext(false);
       if (!purpose) setAttached([]);
       setThreads((ts) => [...ts.filter((t) => t.id !== r.thread.id), r.thread]);
-      setOpen(r.thread.id);
+      setTabs((s) => tabSwap(s, placeholder.id, r.thread.id));
+      if (step && !tabless) planTab.current = r.thread.id;
       return true;
     },
     [
@@ -1085,13 +1160,17 @@ export function Think({
       false,
       false,
       step.earlier,
+      false,
+      undefined,
+      undefined,
+      true,
     );
   }, [tasksNow, threads, tree, start]);
 
   // Start a new thread pressed in a section's card on the map (30.37): the map selected it; its box to type in is ready.
   useEffect(() => {
     const on = () => {
-      setOpen(null);
+      setTabs((st) => openNew(st));
       requestAnimationFrame(() => {
         document.querySelector<HTMLTextAreaElement>(".think .think-input")?.focus();
       });
@@ -1561,7 +1640,7 @@ export function Think({
               close();
               const i = tree.sections.findIndex((x) => t.path && samePath(t.path, x.path));
               if (i >= 0) onJump(i);
-              setOpen(null);
+              setTabs((st) => openNew(st));
               requestAnimationFrame(() => {
                 document.querySelector<HTMLTextAreaElement>(".think .think-input")?.focus();
               });
@@ -1611,7 +1690,7 @@ export function Think({
               text: docText(),
               closed,
             });
-            if (closed && open === t.id) setOpen(null);
+            if (closed) setTabs((st) => tabForget(st, t.id));
           }}
         >
           {t.closed ? "Reopen" : "Close chat"}
@@ -1635,7 +1714,7 @@ export function Think({
                 setError(r.reason);
                 return;
               }
-              if (open === t.id) setOpen(null);
+              setTabs((st) => tabForget(st, t.id));
               setThreads((ts) => ts.filter((x) => x.id !== t.id));
               // The map draws threads too: it drops this one.
               window.dispatchEvent(
@@ -1669,6 +1748,92 @@ export function Think({
   );
 
   const rowThread = rowMenu ? threads.find((x) => x.id === rowMenu.id) : undefined;
+  // Chats that finished while their tab was behind show ✓ there until opened.
+  const [finished, setFinished] = useState<ReadonlySet<string>>(() => new Set());
+  const wasBusy = useRef(new Map<string, boolean>());
+  useEffect(() => {
+    const now = tabsNow.current;
+    const ended = threads.filter(
+      (t) =>
+        wasBusy.current.get(t.id) === true &&
+        !t.busy &&
+        t.id !== frontChat(now) &&
+        now.tabs.includes(t.id),
+    );
+    for (const t of threads) wasBusy.current.set(t.id, t.busy);
+    if (ended.length > 0) setFinished((f) => new Set([...f, ...ended.map((t) => t.id)]));
+  }, [threads]);
+  useEffect(() => {
+    if (open === null || !finished.has(open)) return;
+    setFinished((f) => new Set([...f].filter((id) => id !== open)));
+  }, [open, finished]);
+  // ⌘⇧] and ⌘⇧[: the next and previous tab, as in a browser; an editor's own use of them wins.
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !modHeld(e) || !e.shiftKey || e.altKey) return;
+      const by = e.code === "BracketRight" ? 1 : e.code === "BracketLeft" ? -1 : 0;
+      if (by === 0 || tabsNow.current.tabs.length < 2) return;
+      e.preventDefault();
+      setTabs((st) => tabCycle(st, by));
+    };
+    window.addEventListener("keydown", on);
+    return () => {
+      window.removeEventListener("keydown", on);
+    };
+  }, []);
+  // A tab whose chat is gone (deleted, or on another Mac) goes once the doc's chats are in.
+  useEffect(() => {
+    if (loading) return;
+    setTabs((st) =>
+      tabPrune(
+        st,
+        (id) =>
+          id.startsWith("starting:") || id.startsWith("draft:") || threads.some((t) => t.id === id),
+      ),
+    );
+  }, [loading, threads]);
+  const chatOf = useCallback(
+    (id: string): ThreadView | null =>
+      threads.find((t) => t.id === id) ??
+      (starting?.id === id ? starting : null) ??
+      (draft?.id === id ? draft : null),
+    [threads, starting, draft],
+  );
+  const tabStrip = stripShown(tabs) ? (
+    <ChatTabStrip
+      tabs={tabs}
+      chatOf={chatOf}
+      stateOf={stateOf}
+      finished={finished}
+      askOf={(id) => prompts.find((p) => p.thread === id)?.title ?? null}
+      stepOf={(id) => {
+        if (!tasksNow || id !== planTab.current) return null;
+        const n = (tasksNow.done?.length ?? 0) + (tasksNow.current ? 1 : 0);
+        return n > 0 ? `${String(n)} of ${String(n + tasksNow.left.length)}` : null;
+      }}
+      whereOf={(t) => (t.path ? (t.path.at(-1) ?? null) : null)}
+      closed={closedTabs}
+      onFront={(i) => {
+        setTabs((st) => (i === st.front ? st : { ...st, front: i }));
+      }}
+      onClose={(i) => {
+        const id = tabs.tabs[i] ?? null;
+        if (id && !id.startsWith("starting:") && !id.startsWith("draft:"))
+          setClosedTabs((c) => [id, ...c.filter((x) => x !== id)].slice(0, 5));
+        setTabs((st) => tabClose(st, i));
+      }}
+      onNew={() => {
+        setTabs((st) => openNew(st));
+        requestAnimationFrame(() => {
+          document.querySelector<HTMLTextAreaElement>(".think .think-input")?.focus();
+        });
+      }}
+      onReopen={(id) => {
+        setClosedTabs((c) => c.filter((x) => x !== id));
+        setTabs((st) => openNew(st, id));
+      }}
+    />
+  ) : null;
   const body = ((): ReactNode => {
     if (!docPath || !tree)
       return <p className="quiet">Chats on the section you're in show here.</p>;
@@ -1813,9 +1978,9 @@ export function Think({
           </div>
           <ThreadList
             threads={[...chats, optFrom]}
-            onOpen={(id) => {
-              setOptHome(null);
-              setOpen(id);
+            onOpen={(id, behind) => {
+              if (!behind) setOptHome(null);
+              openChat(id, behind);
             }}
           />
         </PanelView>
@@ -2973,7 +3138,7 @@ export function Think({
         {here.length === 0 && loading ? (
           <h3 className="think-subhead think-loading">Loading chats…</h3>
         ) : here.length === 0 ? null : (
-          <GroupedThreads threads={here} stateOf={stateOf} onOpen={setOpen} />
+          <GroupedThreads threads={here} stateOf={stateOf} onOpen={openChat} />
         )}
         {closedHere.length > 0 ? (
           <>
@@ -2987,7 +3152,7 @@ export function Think({
             >
               {showClosed ? "Hide closed" : `Show closed (${String(closedHere.length)})`}
             </button>
-            {showClosed ? <ThreadList threads={closedHere} onOpen={setOpen} /> : null}
+            {showClosed ? <ThreadList threads={closedHere} onOpen={openChat} /> : null}
           </>
         ) : null}
         {underBox.length > 0 ? (
@@ -2995,7 +3160,7 @@ export function Think({
             <ThreadFold name="under" label={`Under this ${part} (${String(underBox.length)})`}>
               <ThreadList
                 threads={allUnder ? underBox : underBox.slice(0, UNDER_SHOWN)}
-                onOpen={setOpen}
+                onOpen={openChat}
                 showSection
               />
               {!allUnder && underBox.length > UNDER_SHOWN ? (
@@ -3029,6 +3194,7 @@ export function Think({
   })();
   return (
     <ThreadMenuContext.Provider value={openRowMenu}>
+      {tabStrip}
       {body}
       {rowMenu && rowThread ? (
         <PointMenu label="This chat" at={rowMenu} onClose={closeRowMenu}>

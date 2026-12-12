@@ -21,13 +21,16 @@ export function Panel({ session, shown }: { session: Session; shown: Shown }) {
   const docText = useCallback(() => session.get().text ?? "", [session]);
   const page = useCallback(() => session.view(), [session]);
   // A chat's label on the map opens it here, as on the Mac.
-  const [request, setRequest] = useState<{ thread: string; n: number } | null>(null);
+  const [request, setRequest] = useState<{ thread: string; n: number; behind?: boolean } | null>(
+    null,
+  );
   /** The chat or Style, as the Mac's right-hand panel on the map (layout/panel-face.ts). */
   const tab = usePanelFace();
   useEffect(() => {
     const on = (e: Event) => {
-      const { thread } = (e as CustomEvent<{ thread: string }>).detail;
-      setRequest((r) => ({ thread, n: (r?.n ?? 0) + 1 }));
+      // ⌘-clicked: in a tab behind the chat in front, as on the Mac.
+      const { thread, behind } = (e as CustomEvent<{ thread: string; behind?: boolean }>).detail;
+      setRequest((r) => ({ thread, n: (r?.n ?? 0) + 1, ...(behind ? { behind } : {}) }));
       setPanelFace("chat");
     };
     // ⌘-click on a box: its chats, even with Style showing.

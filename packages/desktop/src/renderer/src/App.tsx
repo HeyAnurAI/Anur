@@ -1817,11 +1817,16 @@ export function App() {
    * A thread to open in Think, as "Keep discussing" on a preview asks. Held
    * here, so it reaches Think however the panel was showing when it came.
    */
-  const [threadRequest, setThreadRequest] = useState<{ thread: string; n: number } | null>(null);
+  const [threadRequest, setThreadRequest] = useState<{
+    thread: string;
+    n: number;
+    behind?: boolean;
+  } | null>(null);
   useEffect(() => {
     const onThread = (e: Event) => {
-      const { thread } = (e as CustomEvent<{ thread: string }>).detail;
-      setThreadRequest((r) => ({ thread, n: (r?.n ?? 0) + 1 }));
+      // `behind`: ⌘-clicked, so it opens in a tab behind the one in front.
+      const { thread, behind } = (e as CustomEvent<{ thread: string; behind?: boolean }>).detail;
+      setThreadRequest((r) => ({ thread, n: (r?.n ?? 0) + 1, ...(behind ? { behind } : {}) }));
       // A chat shows in the Claude tab, even with Style showing.
       setPanelFace("chat");
       setOpen((o) => {
