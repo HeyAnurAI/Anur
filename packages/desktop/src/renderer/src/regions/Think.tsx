@@ -2532,8 +2532,15 @@ export function Think({
                         );
                         await anur.call("thread:agent", { thread: thread.id, agent: newAgent });
                       }
+                      // Sending goes to the end, as AI chats do, however far up the chat was:
+                      // the message and its reply are what the person wants to see next.
+                      const wasFollowing = following.current;
+                      following.current = true;
                       const ok = await sendReply(thread.id, message, attached);
-                      if (ok) setAttached([]);
+                      if (ok) {
+                        setAttached([]);
+                        setAway(false);
+                      } else following.current = wasFollowing;
                       return ok;
                     }}
                   />
