@@ -958,7 +958,16 @@ export class Threads {
     const usedAt = new Map<string, number>();
     /** When and by whom each option was last kept or dropped (31.2). */
     const decided = new Map<string, { at: string; by: string | null }>();
+    // Options anyone ever kept, dropped, took back or explored: a set that lands does so once.
+    const touched = new Set<string>();
     lines.forEach((l, n) => {
+      if (
+        l.kind === "option-used" ||
+        l.kind === "option-unused" ||
+        l.kind === "option-skipped" ||
+        l.kind === "option-explored"
+      )
+        touched.add(l.option);
       if (l.kind === "option-used" || (l.kind === "option-skipped" && l.skipped))
         decided.set(l.option, { at: l.at, by: who(l.dev) });
       if (l.kind === "option-unused" || (l.kind === "option-skipped" && !l.skipped))
@@ -1103,6 +1112,9 @@ export class Threads {
           heading: l.heading ?? null,
           several: l.several ?? false,
           ...(offering.has(l) ? { drafting: true } : {}),
+          ...(l.lands && !offering.has(l) && !l.options.some((o) => touched.has(o.id))
+            ? { lands: true }
+            : {}),
           // A set of parts: every one added. A choice: those added beside its pick.
           added: l.options
             .filter((o) => (l.several ? used.has(o.id) : used.get(o.id) === "also"))
@@ -3570,6 +3582,9 @@ export class Threads {
       ...o,
       ...(why ? { why } : {}),
     }));
+    // A /plan's tasks are what the person asked for: they land as tasks, with ⌘Z (2026-12-11).
+    const begun = (await this.linesOf(live.doc, thread)).find((l) => l.kind === "thread");
+    const lands = begun?.kind === "thread" && begun.plans === true;
     await this.append(live.doc, thread, {
       kind: "options",
       turn: live.turn,
@@ -3578,8 +3593,13 @@ export class Threads {
       heading,
       // Always several: the person keeps any number, each its own box, and skips the rest.
       several: true,
+      ...(lands ? { lands: true } : {}),
     });
     await this.refresh(live.rel, live.docText, thread);
+    if (lands)
+      return {
+        text: `On the map as ${String(options.length)} task${options.length === 1 ? "" : "s"}, added at once: the person deletes or takes back (⌘Z) any they don't want, and a task runs only when they run it. Nothing has run; say so if you mention it.`,
+      };
     return {
       text: heading
         ? `Shown to the person as ${String(options.length)} options for "${heading}". They keep any of them, each as its own subsection under "${heading}", and can go deeper on each with /deeper. Don't also edit the doc for these.`
@@ -3638,6 +3658,8 @@ export class Threads {
     // For another box (the person named it from this chat): it hangs off that box, in a chat of its own there.
     const named = str(a.section, 200);
     const there = named ? await this.chatOn(live, thread, named, own) : null;
+    // Asked for, a plan or tasks the person wanted: it lands as a task at once (2026-12-11).
+    const asked = a.asked === true;
     await this.append(live.doc, there?.thread ?? thread, {
       kind: "options",
       turn: live.turn,
@@ -3645,8 +3667,13 @@ export class Threads {
       within: null,
       heading: null,
       several: true,
+      ...(asked ? { lands: true } : {}),
     });
     await this.refresh(live.rel, live.docText, there?.thread ?? thread);
+    if (asked)
+      return {
+        text: `On the map as a task under ${there ? `"${there.name}"` : "this chat's box"}${named && !there ? ` (no one section is named "${named}")` : ""}, added at once; the person can take it back with ⌘Z. Nothing has run; say so if you mention it.`,
+      };
     return {
       text: `On the map as a faint task under ${there ? `"${there.name}"` : "this chat's box"}${named && !there ? ` (no one section is named "${named}")` : ""}, to keep or drop; a kept task runs when the person runs it. Nothing has run; say so if you mention it.`,
     };

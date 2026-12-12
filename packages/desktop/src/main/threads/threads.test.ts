@@ -199,6 +199,82 @@ describe("Threads", () => {
     expect(r.thread.plans).toBe(true);
   });
 
+  it("lands a /plan's tasks at once, once: kept or taken back, they never land again (2026-12-11)", async () => {
+    const { threads: t, reply } = await setup();
+    const r = await t.start(
+      "plan.md",
+      DOC,
+      risks,
+      "/plan",
+      undefined,
+      [],
+      undefined,
+      undefined,
+      [],
+      undefined,
+      false,
+      true,
+    );
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const said = (await tool(r.thread.id, "anur_offer_options", {
+      options: [
+        { title: "Test the host", text: "A load test in staging." },
+        { title: "Get a second host quote", text: "Two quotes." },
+      ],
+    })) as { text?: string };
+    expect(said.text).toContain("On the map as 2 tasks, added at once");
+    await reply(r.thread.id, "Planned.");
+    const setOf = async (text = DOC) => {
+      const v = (await t.list("plan.md", text)).find((x) => x.id === r.thread.id);
+      const item = v?.items.find((i) => i.kind === "options");
+      if (item?.kind !== "options") throw new Error("no set");
+      return item;
+    };
+    const set = await setOf();
+    expect(set.lands).toBe(true);
+    // The page keeps each, as Keep would: then the set no longer lands.
+    const [a, b] = set.options;
+    if (!a || !b) throw new Error("two tasks");
+    await t.useOption("plan.md", DOC, r.thread.id, a.id, "subsection");
+    await t.useOption("plan.md", DOC, r.thread.id, b.id, "subsection");
+    expect((await setOf()).lands).toBeUndefined();
+    // ⌘Z takes both back: they show as not added, and still don't land again.
+    await t.unuseOption("plan.md", DOC, r.thread.id, a.id);
+    await t.unuseOption("plan.md", DOC, r.thread.id, b.id);
+    const after = await setOf();
+    expect(after.added).toEqual([]);
+    expect(after.lands).toBeUndefined();
+  });
+
+  it("lands a task the person asked for in a chat, and leaves one offered unasked to keep", async () => {
+    const { threads: t } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Give me the tasks for the host.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const asked = (await tool(r.thread.id, "anur_propose_action", {
+      title: "Book a load test",
+      what: "Run a load test in staging.",
+      asked: true,
+    })) as { text?: string };
+    expect(asked.text).toContain("added at once; the person can take it back with ⌘Z");
+    const offered = (await tool(r.thread.id, "anur_propose_action", {
+      title: "Write a status email",
+      what: "Tell the team.",
+    })) as { text?: string };
+    expect(offered.text).toContain("to keep or drop");
+    const v = (await t.list("plan.md", DOC)).find((x) => x.id === r.thread.id);
+    const sets = (v?.items ?? []).flatMap((i) => (i.kind === "options" ? [i] : []));
+    expect(sets.map((x) => [x.options[0]?.title, x.lands ?? false])).toEqual([
+      ["Book a load test", true],
+      ["Write a status email", false],
+    ]);
+  });
+
   it("follows its doc's new name between turns, never mid-turn", async () => {
     const { threads: t, reply } = await setup();
     const r = await t.start("plan.md", DOC, risks, "Is the host a real risk?");

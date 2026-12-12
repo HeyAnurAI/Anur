@@ -244,7 +244,7 @@ export const TOOLS = [
   {
     name: "anur_propose_action",
     description:
-      "Propose a piece of work for the person to run later, instead of doing it now: drafting emails, filing issues, writing a spec, anything a Build would do. It shows on the doc's map as a faint task under this thread's box, with ◌ and its tool's icon, as /plan's tasks do; the person keeps or drops it, and a kept task runs when they run it, carrying out `what`. Propose several in the order they'd be done: the order on the map is the order. Use it when the person is still planning, or asked what you could do, not when they asked you to do it now. One call per action.",
+      "Propose a piece of work for the person to run later, instead of doing it now: drafting emails, filing issues, writing a spec, anything a Build would do. It shows on the doc's map as a task under this thread's box, with ◌ and its tool's icon: faint for the person to keep or drop, or already added when they asked for it (see `asked`). A task runs when they run it, carrying out `what`. Propose several in the order they'd be done: the order on the map is the order. Use it when the person is still planning, or asked what you could do, not when they asked you to do it now. One call per action.",
     inputSchema: {
       type: "object",
       properties: {
@@ -267,6 +267,11 @@ export const TOOLS = [
           type: "string",
           description:
             'The section the task belongs under, by its heading, when the work is for a section other than this thread\'s own: asked in a chat on the title to "plan the waitlist email", its tasks go under "Waitlist email". Leave it out for this thread\'s section.',
+        },
+        asked: {
+          type: "boolean",
+          description:
+            "True when the person asked in this message for a plan or for tasks: it's added to the map as a task at once, and they take back any they don't want. Leave it out for a task you offer unasked: it waits for them to keep it.",
         },
       },
       required: ["title", "what"],

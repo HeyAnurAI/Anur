@@ -1374,6 +1374,35 @@ export function Think({
   };
 
   /**
+   * Tasks the person asked for land at once (2026-12-11): a /plan's, or ones asked for in a
+   * chat, are kept as Keep would, every task of a set in one ⌘Z step, and never again once
+   * anything was decided on them (main stops marking the set).
+   */
+  const landedSets = useRef(new Set<string>());
+  const landTasks = useRef<() => void>(() => undefined);
+  landTasks.current = () => {
+    if (!writable || !docPath) return;
+    for (const t of threads) {
+      if (!t.path) continue;
+      for (const item of t.items) {
+        if (item.kind !== "options" || !item.lands || item.drafting) continue;
+        const key = `${t.id}:${item.turn}:${item.options.map((o) => o.id).join(",")}`;
+        if (landedSets.current.has(key)) continue;
+        landedSets.current.add(key);
+        const open = item.options.filter(
+          (o) => !item.added.includes(o.id) && !item.skipped.includes(o.id),
+        );
+        asOneStep(page(), () => {
+          for (const o of open) useOption(t, { ...o, task: true }, "subsection");
+        });
+      }
+    }
+  };
+  useEffect(() => {
+    landTasks.current();
+  }, [threads]);
+
+  /**
    * Use or Explore pressed on a choice on the map (30.32): the same as its
    * card's buttons here, so the doc and the thread can't tell them apart.
    */

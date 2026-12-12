@@ -151,6 +151,11 @@ export const OptionsLine = LineEnvelope.extend({
   heading: z.string().min(1).nullable().optional(),
   /** Parts that can all belong, such as workstreams: the person adds any number, not one. */
   several: z.boolean().optional(),
+  /**
+   * Tasks the person asked for, a /plan's or ones asked for in a chat (2026-12-11): they land
+   * on the map as tasks at once, with ⌘Z, instead of waiting for Keep.
+   */
+  lands: z.boolean().optional(),
 });
 
 /**
