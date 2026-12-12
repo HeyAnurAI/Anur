@@ -3428,12 +3428,13 @@ a.md-link:hover {
   cursor: default;
   user-select: none;
 }
-/* Hovered, a tab behind shows its shape, centred on the row as the map's buttons are. */
+/* A tab's shape: from just below the strip's top down to its line, as a browser's tab. Its name
+   stays on the row's middle, with the map's link and ⋯; the shape shows hovered, or in front. */
 .chat-tab::before {
   content: "";
   position: absolute;
-  inset: 6px 0;
-  border-radius: 7px;
+  inset: 6px 0 0;
+  border-radius: 8px 8px 0 0;
 }
 /* Positioned after the shape, so drawn over it. */
 .chat-tab > * {
@@ -3442,18 +3443,16 @@ a.md-link:hover {
 .chat-tab:not(.front):hover::before {
   background: var(--hover);
 }
-/* The tab in front has no border: the strip's line breaks under it, so it runs on into the chat. */
+/* The tab in front: bordered at its top and sides, never below, where it covers the strip's
+   line, so it runs on into the chat (Harshit, 2026-12-12). */
 .chat-tab.front {
   color: var(--ink);
   font-weight: 500;
 }
-.chat-tab.front::after {
-  content: "";
-  position: absolute;
-  right: 0;
+.chat-tab.front::before {
   bottom: -1px;
-  left: 0;
-  height: 1px;
+  border: 1px solid var(--rule);
+  border-bottom: 0;
   background: var(--sheet);
 }
 .chat-tab:focus-visible {
