@@ -12,6 +12,10 @@ import { useKeptOpen } from "./kept-open.ts";
 import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
 import type { AgentId } from "../../../shared/agents.ts";
 import { LockIcon } from "./Icons.tsx";
+import { modHeld } from "../keys.ts";
+
+/** A chat row clicked: `behind` when ⌘-clicked, for a tab behind the one in front. */
+export type OpenChat = (id: string, behind?: boolean) => void;
 
 /** Opens a chat row's menu where it was right-clicked: the same as its ⋯ inside. */
 export const ThreadMenuContext = createContext<
@@ -31,7 +35,7 @@ export function GroupedThreads({
 }: {
   threads: ThreadView[];
   stateOf: (t: ThreadView) => ThreadState;
-  onOpen: (id: string) => void;
+  onOpen: OpenChat;
 }) {
   const needs = threads.filter((t) => stateOf(t) === "needs-you");
   const rest = threads.filter((t) => stateOf(t) !== "needs-you");
@@ -158,7 +162,7 @@ export function ThreadList({
   needs = false,
 }: {
   threads: ThreadView[];
-  onOpen: (id: string) => void;
+  onOpen: OpenChat;
   showSection?: boolean;
   /** Chats waiting on the person: their names stand out. */
   needs?: boolean;
@@ -172,8 +176,8 @@ export function ThreadList({
           <button
             type="button"
             className={`think-thread${needs ? " needs" : ""}${t.branchedFrom && threads.some((x) => x.id === t.branchedFrom?.thread) ? " branch" : ""}`}
-            onClick={() => {
-              onOpen(t.id);
+            onClick={(e) => {
+              onOpen(t.id, modHeld(e));
             }}
             onContextMenu={(e) => {
               if (!menu) return;
