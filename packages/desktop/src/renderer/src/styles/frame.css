@@ -697,6 +697,20 @@ body.resizing * {
   cursor: default;
 }
 
+/* An optional icon before the name; only websites have one for now. */
+.tab-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-right: 6px;
+  pointer-events: none;
+}
+
+.tab-icon .icon {
+  width: 14px;
+  height: 14px;
+}
+
 .tab-close {
   visibility: hidden;
   display: grid;
