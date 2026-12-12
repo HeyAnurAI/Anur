@@ -143,5 +143,7 @@ describe("decisions on calls, at the other end too (23.10)", () => {
     const after = readFileSync(local(path.join(folder, "api")), "utf8");
     expect(after).not.toContain("Users list stays v1.");
     expect(after).toContain("Own rule.");
-  });
+    // Real git and two system reads per writeEdgeSides: about 1 s alone, six steps of 75–290 ms,
+    // and past the 5 s default on a busy CI machine (2026-12-12).
+  }, 30_000);
 });
