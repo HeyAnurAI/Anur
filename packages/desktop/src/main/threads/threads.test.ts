@@ -301,7 +301,13 @@ describe("Threads", () => {
     expect(text).toContain("- Get a quote for the host (under Budget)");
     await reply(r.thread.id, "One task waits.");
     // The person keeps it: the page writes its heading with ◌, and says which option it was.
-    const holder = (await t.list("plan.md", DOC)).find((v) => v.title === "/plan");
+    const holder = (await t.list("plan.md", DOC)).find((v) => v.title.startsWith("From "));
+    // Named by the chat it came from, not "/plan": no one ran a /plan there.
+    expect(holder?.title).toBe("From Plan the budget work.");
+    const opening = holder?.items.find((i) => i.kind === "message");
+    expect(opening?.kind === "message" && opening.text).toBe(
+      'Proposed in the chat "Plan the budget work.", for this box.',
+    );
     const set = holder?.items.find((i) => i.kind === "options");
     const option = set?.kind === "options" ? set.options[0]?.id : undefined;
     if (!holder || !option) throw new Error("no proposal");

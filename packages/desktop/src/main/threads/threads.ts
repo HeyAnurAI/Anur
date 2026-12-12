@@ -324,6 +324,22 @@ export type RecentThread = {
   said?: string;
 };
 
+/** The message a chat holding another chat's proposals opened with, before 2026-12-11. */
+const FILED = "Proposed from a chat on another box, for this one.";
+
+/**
+ * A chat's name when the person hasn't given one. One that only holds tasks another chat
+ * filed here was named "/plan", though no one ran a /plan: it reads as what it is.
+ */
+export function shownTitle(
+  start: { title: string },
+  lines: readonly { kind: string; text?: string }[],
+): string {
+  if (start.title !== "/plan") return start.title;
+  const first = lines.find((l) => l.kind === "message");
+  return first?.text === FILED ? "Proposed from another chat" : start.title;
+}
+
 /** The agent's working copy as it left its last turn, and as that turn began. */
 type AgentView = { at: Located; text: string; startAt: Located; startText: string };
 
@@ -861,7 +877,7 @@ export class Threads {
           out.push({
             id: thread,
             path: rel,
-            title: lines.findLast((l) => l.kind === "renamed")?.title ?? start.title,
+            title: lines.findLast((l) => l.kind === "renamed")?.title ?? shownTitle(start, lines),
             where,
             at: lines.reduce((m, l) => (l.at > m ? l.at : m), start.at),
             last: said?.kind === "message" ? said.text.replace(/\s+/g, " ").slice(0, 140) : null,
@@ -1126,7 +1142,7 @@ export class Threads {
       section: start.section,
       path: index >= 0 ? (at.tree.sections[index]?.path ?? null) : null,
       // The person's own name for it, if they gave one; else its first message.
-      title: lines.findLast((l) => l.kind === "renamed")?.title ?? start.title,
+      title: lines.findLast((l) => l.kind === "renamed")?.title ?? shownTitle(start, lines),
       lastAt: lines.at(-1)?.at ?? null,
       lastReply:
         items.findLast((i) => i.kind === "message" && i.role === "agent")?.kind === "message"
@@ -3715,13 +3731,14 @@ export class Threads {
     let made = this.placed.get(key);
     if (!made) {
       made = newThreadId();
+      const from = (await this.titleOf(at.doc, thread)).replace(/\s+/g, " ").trim();
       await this.append(at.doc, made, {
         kind: "thread",
         thread: made,
         doc: at.doc,
         section,
-        // Named as a plan's tasks are on the map, not by the long line that asked for them.
-        title: "/plan",
+        // Named by the chat they came from: they aren't a /plan anyone ran (2026-12-11).
+        title: `From ${from.length > 40 ? `${from.slice(0, 39).trimEnd()}…` : from}`,
         start: "new",
         branchedFrom: null,
       });
@@ -3729,7 +3746,7 @@ export class Threads {
         kind: "message",
         turn: newTurnId(),
         role: "agent",
-        text: "Proposed from a chat on another box, for this one.",
+        text: `Proposed in the chat "${from}", for this box.`,
       });
       this.placed.set(key, made);
     }

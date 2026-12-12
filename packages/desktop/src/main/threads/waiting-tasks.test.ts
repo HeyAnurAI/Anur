@@ -71,3 +71,14 @@ describe("the doc's tasks waiting for the person", () => {
     ).toEqual([]);
   });
 });
+
+describe("a chat that only holds tasks another chat filed on its box", () => {
+  it("reads as proposed from another chat, never as a /plan no one ran", async () => {
+    const { shownTitle } = await import("./threads.ts");
+    const filed = [{ kind: "message", text: "Proposed from a chat on another box, for this one." }];
+    expect(shownTitle({ title: "/plan" }, filed)).toBe("Proposed from another chat");
+    // A /plan the person ran keeps its name.
+    expect(shownTitle({ title: "/plan" }, [{ kind: "message", text: "/plan" }])).toBe("/plan");
+    expect(shownTitle({ title: "Content plan" }, filed)).toBe("Content plan");
+  });
+});
