@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import type { AgentSignIn, SessionOption, ThreadView } from "../../../shared/ipc-contract.ts";
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
-import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
+import { AgentMark } from "./AgentMark.tsx";
 import { keepPick, keptFor } from "./agent-picks-pref.ts";
 import { isSwitch, pickLabel } from "../layout/pick-label.ts";
 import { PanelMenu } from "./PanelMenu.tsx";
@@ -40,9 +40,9 @@ export function AgentPicker({
   if (shown.length <= 1) return null;
   return (
     <label className="think-option">
+      {/* The agent's mark alone, its name on hover: the box shows the model beside it (2026-12-11). */}
       <span className="think-pick" title={AGENTS[value].name}>
         <AgentMark agent={value} />
-        {AGENT_SHORT[value]}
       </span>
       <select
         aria-label="Agent"
