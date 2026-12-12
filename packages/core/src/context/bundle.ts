@@ -43,7 +43,14 @@ export function notesNearest(
     );
 }
 
-export type Bundle = { markdown: string; parts: BundlePart[] };
+/**
+ * One block of the bundle as sent, by its heading, so a later turn can send only the blocks
+ * that changed (bundle-changes.ts). `doc` blocks are the doc's own text: the agent's working
+ * copy is its view of them.
+ */
+export type BundleBlock = { key: string; text: string; doc: boolean };
+
+export type Bundle = { markdown: string; parts: BundlePart[]; blocks: BundleBlock[] };
 
 export type BundleRule =
   /** The own text of each section from the title down to the parent: not their subtrees. */
@@ -394,21 +401,27 @@ export function buildBundle({
       "",
     );
   }
+  // Where each block starts in `lines`, and whether it is the doc's own text.
+  const starts: { at: number; doc: boolean }[] = [];
+  const block = (doc: boolean, ...items: string[]) => {
+    starts.push({ at: lines.length, doc });
+    lines.push(...items);
+  };
   for (const part of parts) {
     if (part.kind === "ancestor") {
-      lines.push(`## Above it: ${part.label}`, "", part.text || "(no text of its own)", "");
+      block(true, `## Above it: ${part.label}`, "", part.text || "(no text of its own)", "");
     } else if (part.kind === "section") {
-      lines.push(`## This section: ${where}`, "", part.text || "(empty)", "");
+      block(true, `## This section: ${where}`, "", part.text || "(empty)", "");
     } else if (part.kind === "outline") {
-      lines.push("## The whole doc, as an outline", "", part.text, "");
+      block(true, "## The whole doc, as an outline", "", part.text, "");
     } else if (part.kind === "full") {
-      lines.push("## The rest of the doc, in full", "", part.text, "");
+      block(true, "## The rest of the doc, in full", "", part.text, "");
     } else if (part.kind === "notes") {
-      lines.push(`## ${part.label}`, "", part.text, "");
+      block(false, `## ${part.label}`, "", part.text, "");
     } else if (part.kind === "linked") {
-      lines.push(`## Linked from this section: ${part.label}`, "", part.text || "(empty)", "");
+      block(false, `## Linked from this section: ${part.label}`, "", part.text || "(empty)", "");
     } else {
-      lines.push("## Sections beside it, as an outline", "", part.text, "");
+      block(true, "## Sections beside it, as an outline", "", part.text, "");
     }
   }
   // Nearest first, as given (18.3): a section's own, then the doc's, its
@@ -430,7 +443,8 @@ export function buildBundle({
   const subject = subjectAll.filter((f) => !f.section || onPath.has(f.section));
   const elsewhere = subjectAll.filter((f) => f.section && !onPath.has(f.section));
   if (work.length > 0)
-    lines.push(
+    block(
+      false,
       "## How you work here",
       "",
       "People set these rules for how you work: which tools and services you use and where the work happens. Follow them in what you do. They are not about the subject: never write them into the doc or anything you make as facts, plans or requirements.",
@@ -442,7 +456,8 @@ export function buildBundle({
     "When your work relies on one, say so in one line, such as \"Kept Sam's decision: three retries.\" If the task can't be done without going against one, don't: say which, and ask. If they want it changed, tell them where: in Think, under Context and history, they can change it, narrow it or undo it, then ask again; or they can tell you to go ahead just this once. Never point them at files in .anur/.";
   const ownBlock = subject.length > 0 || allDecided.length > decided.length;
   if (ownBlock)
-    lines.push(
+    block(
+      false,
       "## Decided on this section",
       "",
       `People decided these. Follow them. ${follow}`,
@@ -456,7 +471,8 @@ export function buildBundle({
       "",
     );
   if (elsewhere.length > 0)
-    lines.push(
+    block(
+      false,
       "## Decided in other sections of this doc",
       "",
       `People decided these in other sections. Follow one when it's about this section's work too${ownBlock ? ", as above" : `. ${follow}`} One about another section's own thing, such as its email or its schedule, is about that section only: it doesn't conflict with what's decided here, and needs no settling.`,
@@ -465,7 +481,8 @@ export function buildBundle({
       "",
     );
   if (found.length > 0)
-    lines.push(
+    block(
+      false,
       "## Findings kept on this section",
       "",
       "Earlier threads established these, and a person kept them. Treat them as settled unless a source you read now contradicts one; then say so.",
@@ -481,9 +498,10 @@ export function buildBundle({
         : []),
       "",
     );
-  for (const e of extra) if (e.lines.length > 0) lines.push(`## ${e.label}`, "", ...e.lines, "");
+  for (const e of extra) if (e.lines.length > 0) block(false, `## ${e.label}`, "", ...e.lines, "");
   if (leftOut.length > 0)
-    lines.push(
+    block(
+      false,
       "## Linked, not included",
       "",
       "This section links to these too; they were left out to keep this short. Read any you need with your own Read tool.",
@@ -492,7 +510,8 @@ export function buildBundle({
       "",
     );
   if (broken.length > 0)
-    lines.push(
+    block(
+      false,
       "## Links that go nowhere",
       "",
       "This section links to these, but no doc or heading by that name is in the folder. Don't guess what they held; say so if it matters.",
@@ -500,6 +519,15 @@ export function buildBundle({
       ...broken.map((b) => `- [[${b}]]`),
       "",
     );
-  lines.push(...inputsBlock(inputs));
-  return { markdown: `${lines.join("\n").trimEnd()}\n`, parts };
+  const inputLines = inputsBlock(inputs);
+  if (inputLines.length > 0) block(false, ...inputLines);
+  const markdown = `${lines.join("\n").trimEnd()}\n`;
+  // The instructions before the first block are a block of their own.
+  const bounds = [{ at: 0, doc: false }, ...starts];
+  const blocks = bounds.map((b, i) => {
+    const slice = lines.slice(b.at, bounds[i + 1]?.at ?? lines.length);
+    const key = i === 0 ? "(how this thread works)" : (slice[0] ?? "");
+    return { key, text: slice.join("\n").trimEnd(), doc: b.doc };
+  });
+  return { markdown, parts, blocks };
 }

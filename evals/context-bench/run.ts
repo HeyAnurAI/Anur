@@ -32,6 +32,9 @@ import { parseArgs } from "node:util";
 import {
   BUNDLE_RULES,
   buildBundle,
+  bundleChange,
+  bundlePieces,
+  type BundlePiece,
   buildSectionTree,
   type BundleRule,
 } from "../../packages/core/src/index.ts";
@@ -463,7 +466,7 @@ async function anur(agent: Agent, k: number, mode: Mode): Promise<Done> {
       docPath: FILE,
       rules: RULES[mode],
       findings: findings(s, turn),
-    }).markdown;
+    });
   // Each ask with the turn it's asked at; probes all at turn k + 1, so none sees what another records.
   const asks = [
     ...turnsTo(k).map((t, i) => ({ section: t.section, text: t.text, turn: i + 1, probe: null })),
@@ -472,7 +475,13 @@ async function anur(agent: Agent, k: number, mode: Mode): Promise<Done> {
   type Chat = Awaited<ReturnType<Agent["session"]>>;
   const chats = new Map<
     Section,
-    { chat: Chat; sent: string; said: string[]; turn: number; token: string | null }
+    {
+      chat: Chat;
+      sent: BundlePiece[] | null;
+      said: string[];
+      turn: number;
+      token: string | null;
+    }
   >();
   const byProbe = new Map<string, string>();
   const probeTokens = new Map<string, Usage>();
@@ -486,20 +495,21 @@ async function anur(agent: Agent, k: number, mode: Mode): Promise<Done> {
         token ? { socket: socket.path, token } : null,
         mode === "slim" ? SLIM_TOOLS : null,
       );
-      c = Object.assign(state, { chat, sent: "", token });
+      c = Object.assign(state, { chat, sent: null as BundlePiece[] | null, token });
       chats.set(a.section, c);
     }
     c.turn = a.turn;
     c.said.push(a.text);
-    // The app sends the bundle again when it changed since the last turn (threads.ts promptFor).
+    // As the app does (threads.ts promptFor): the whole bundle first, then only what changed.
     const now = bundle(a.section, a.turn);
+    const change = c.sent === null ? null : bundleChange(now, { sent: c.sent });
     const prompt =
-      c.sent === ""
-        ? `${now}\n\n---\n\n${rule}\n\n${a.text}`
-        : now !== c.sent
-          ? `The sections this thread works from may have changed since your last turn. They now read:\n\n${now}\n\n---\n\n${a.text}`
-          : a.text;
-    c.sent = now;
+      change === null
+        ? `${now.markdown}\n\n---\n\n${rule}\n\n${a.text}`
+        : change.kind === "none"
+          ? a.text
+          : `${change.text}\n\n---\n\n${a.text}`;
+    c.sent = bundlePieces(now.blocks);
     const reply = await c.chat.ask(prompt, a.probe ? "probe" : "turn");
     if (a.probe) {
       byProbe.set(a.probe, reply);
