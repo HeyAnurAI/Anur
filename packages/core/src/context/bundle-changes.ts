@@ -64,8 +64,8 @@ export type Known = {
   /** What was last sent, piece by piece; null when nothing is known, as on a new session. */
   sent: readonly BundlePiece[] | null;
   /**
-   * The doc as the agent left it in its working copy, made into a bundle the same way:
-   * its own edits are already there, so the doc's pieces are compared with this.
+   * The doc's pieces the agent itself wrote last turn, as its working copy holds them: for
+   * these, what it knows is its own text, not what was sent. Every other piece is what was sent.
    */
   view?: readonly BundlePiece[] | null;
 };
@@ -90,8 +90,8 @@ export function bundleChange(next: Bundle, known: Known): BundleChange {
     new Map((list ?? []).map((p) => [p.key, stable(p.text)]));
   const sent = byKey(known.sent);
   const view = known.view ? byKey(known.view) : null;
-  // The doc's own pieces against the agent's working copy when there is one; the rest against what was sent.
-  const knownOf = (p: BundlePiece) => (p.doc && view ? view : sent).get(p.key);
+  // A piece the agent wrote itself is known as it wrote it; every other piece as it was sent.
+  const knownOf = (p: BundlePiece) => (p.doc && view?.has(p.key) ? view : sent).get(p.key);
   const changed = pieces.filter((p) => knownOf(p) !== stable(p.text));
   const keys = new Set(pieces.map((p) => p.key));
   const gone = [...(view ?? new Map<string, string>()).keys(), ...sent.keys()].filter(

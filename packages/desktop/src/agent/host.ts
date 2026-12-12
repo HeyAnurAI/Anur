@@ -120,6 +120,8 @@ export class AgentHost {
   private readonly unclaimed = new Map<string, unknown>();
   /** Each Kiro session's context as it last said it, in or out of a turn. */
   private readonly contextSaid = new Map<string, { used: number; size: number }>();
+  /** Sessions that compacted while no turn ran: told with their next turn. */
+  private readonly compactedIdle = new Set<string>();
   /** Each session's choices as it last said them itself: newer than what opening it answered. */
   private readonly said = new Map<string, unknown>();
   /** Spare sessions still opening. */
@@ -296,6 +298,8 @@ export class AgentHost {
         fs: { readTextFile: false, writeTextFile: false },
         terminal: false,
         auth: { terminal: true },
+        // ACP's compaction updates, so Anur hears when the agent compacts and sends the bundle again.
+        session: { compaction: {} },
         ...(adapter.clientMeta ? { _meta: adapter.clientMeta } : {}),
       },
     });
@@ -778,6 +782,9 @@ export class AgentHost {
     // What the session said of its context while no turn ran, as Kiro does on opening.
     const said = this.contextSaid.get(sessionId);
     if (said) this.send({ type: "context", thread: spec.thread, turn, ...said });
+    // A compaction while no turn ran, as when idle: said with this turn, before its prompt is read.
+    if (this.compactedIdle.delete(sessionId))
+      this.send({ type: "compacted", thread: spec.thread, turn });
     try {
       const res = await c.conn.agent.request(acp.methods.agent.session.prompt, {
         sessionId,
@@ -862,6 +869,14 @@ export class AgentHost {
             this.send({ type: "options", thread, options });
           }
     }
+    // A compaction (ACP's compaction_update): a step in the chat, and the bundle again next turn.
+    if ((u.sessionUpdate as string) === "compaction_update") {
+      const now = this.running.get(params.sessionId) ?? null;
+      const { messages, idle } = compactionReport(u, now);
+      for (const m of messages) this.send(m);
+      if (idle) this.compactedIdle.add(params.sessionId);
+      return;
+    }
     // Kiro says how full its context is its own way (kiro-context.ts), and between turns
     // as well: kept for the session, and said with the turn under way or the next one.
     if (agent === "kiro" && (u.sessionUpdate as string) === "session_info_update") {
@@ -906,6 +921,9 @@ export class AgentHost {
         output: u.rawOutput ?? null,
       });
       if (u.status === "completed") void this.matchCall(agent, params.sessionId, t, u.toolCallId);
+      // An adapter that reports a compaction as a tool call instead, as Claude's does without the capability.
+      if (u.status === "completed" && u.title === "Compact conversation")
+        this.send({ type: "compacted", ...t });
     } else if (u.sessionUpdate === "config_option_update") {
       this.send({ type: "options", thread: t.thread, options: optionsOf(u.configOptions) });
     } else if ((u.sessionUpdate as string) === "usage_update") {
@@ -1107,6 +1125,39 @@ export function offers(raw: unknown, id: string, value: string): boolean {
   const o = (raw as Record<string, unknown>[]).find((x) => x.id === id);
   if (!o || !Array.isArray(o.options) || o.options.length <= 1) return true;
   return (o.options as Record<string, unknown>[]).some((c) => c.value === value);
+}
+
+/**
+ * What a compaction (ACP's `compaction_update`) tells main: a step in the chat while a turn
+ * runs, and "compacted" once it completes, so the next turn sends the bundle whole. One that
+ * completes with no turn running is told with the next turn (`idle`).
+ */
+export function compactionReport(
+  update: unknown,
+  now: { thread: string; turn: string } | null,
+): { messages: ToMain[]; idle: boolean } {
+  const c = update as { compactionId?: unknown; status?: unknown };
+  const status = typeof c.status === "string" ? c.status : "in_progress";
+  const done = status === "completed";
+  const messages: ToMain[] = [];
+  if (now && typeof c.compactionId === "string")
+    messages.push({
+      type: "tool",
+      ...now,
+      toolUse: `compaction-${c.compactionId}`,
+      title: "Compact the conversation",
+      kind: "think",
+      status: done
+        ? "completed"
+        : status === "failed" || status === "cancelled"
+          ? "failed"
+          : "in_progress",
+      input: null,
+      name: "compact",
+      output: null,
+    });
+  if (done && now) messages.push({ type: "compacted", ...now });
+  return { messages, idle: done && !now };
 }
 
 export function optionsOf(raw: unknown): SessionOption[] {
