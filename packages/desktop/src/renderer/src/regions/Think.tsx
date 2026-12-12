@@ -689,6 +689,10 @@ export function Think({
   const toEnd = useRef(false);
   /** Where the chat was last scrolled to: a move up from it is the person leaving the end. */
   const lastTop = useRef(0);
+  /** The chat's height at that scroll: a move that comes with a new height is the page's, not theirs. */
+  const lastHeight = useRef(0);
+  /** When the person last touched the chat's scrolling (wheel, keys, scrollbar, touch). */
+  const touchedAt = useRef(0);
   /** The thread whose place has been set since it was drawn. */
   const placedFor = useRef<string | null>(null);
   const scrollerOf = () => chatRef.current?.closest<HTMLElement>(".right-main") ?? null;
@@ -699,6 +703,16 @@ export function Think({
     const onScroll = () => {
       const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
       const atEnd = gap < 80;
+      // The browser moves the view itself when what's above folds or the chat changes height
+      // (steps folding into "2 steps"): that isn't the person, so it never stops following.
+      const resized = scroller.scrollHeight !== lastHeight.current;
+      lastHeight.current = scroller.scrollHeight;
+      const theirs = Date.now() - touchedAt.current < 400;
+      if (resized && !theirs && following.current && !toEnd.current) {
+        scroller.scrollTop = scroller.scrollHeight;
+        lastTop.current = scroller.scrollTop;
+        return;
+      }
       // Any scroll up stops following, even within reach of the end: else the next words
       // pulled the chat back down. Only Anur scrolls down by itself, never up.
       const wentUp = scroller.scrollTop < lastTop.current - 1 && gap > 2;
@@ -710,12 +724,31 @@ export function Think({
     };
     const onWheel = () => {
       toEnd.current = false;
+      touchedAt.current = Date.now();
     };
+    const onTouch = () => {
+      touchedAt.current = Date.now();
+    };
+    // While following, whatever grows keeps the end in view, the agent working or not: the
+    // reply's last rows and the edits note land as the turn ends, and text settles late.
+    const grew = new ResizeObserver(() => {
+      if (!following.current || toEnd.current || placedFor.current !== open) return;
+      scroller.scrollTop = scroller.scrollHeight;
+      lastTop.current = scroller.scrollTop;
+      lastHeight.current = scroller.scrollHeight;
+    });
+    if (chatRef.current) grew.observe(chatRef.current);
+    lastHeight.current = scroller.scrollHeight;
     scroller.addEventListener("scroll", onScroll, { passive: true });
     scroller.addEventListener("wheel", onWheel, { passive: true });
+    for (const kind of ["keydown", "pointerdown", "touchmove"] as const)
+      scroller.addEventListener(kind, onTouch, { passive: true });
     return () => {
+      grew.disconnect();
       scroller.removeEventListener("scroll", onScroll);
       scroller.removeEventListener("wheel", onWheel);
+      for (const kind of ["keydown", "pointerdown", "touchmove"] as const)
+        scroller.removeEventListener(kind, onTouch);
     };
   }, [open, shown]);
   useLayoutEffect(() => {
