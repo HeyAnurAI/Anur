@@ -29,6 +29,7 @@ import path from "node:path";
 import {
   resolveHeading,
   buildSectionTree,
+  marksEdit,
   issueKey,
   type SectionNode,
   ANUR_DIR,
@@ -5052,9 +5053,14 @@ export class Threads {
     const found = await this.marksOf(rel, text, marks, why);
     // Boxes this reply's edit adds aren't in the doc until the edit lands.
     const added = copy ? buildSectionTree(copy, { fileName: path.basename(rel) }).sections : [];
-    const held = marks.filter(
+    const inEdit = marks.filter(
       (m, i) => !found[i] && !why[i] && Threads.findIn(added, m.section) > 0,
     );
+    // Status, priority, color or a due date on a box the edit adds goes into the edit itself, so
+    // the box lands with it: held till later, it changed the line the waiting edit adds, and Keep
+    // failed (2026-12-11). An owner or an issue is resolved first, so it waits for the box.
+    const written = copy !== null ? await this.markCopy(thread, rel, copy, inEdit) : [];
+    const held = inEdit.filter((m) => !written.includes(m));
     this.hold(rel, held);
     // One still waiting for the person to keep isn't on the map: said so, not "no such section".
     const waiting = rel === live.rel ? waitingTasks(await this.docViews(rel, text)) : [];
@@ -5084,11 +5090,50 @@ export class Threads {
         rel,
         marks.some((m) => m.owner),
       );
-    const later = held.length
-      ? `${held.map((m) => `"${m.section}"`).join(", ")} ${held.length === 1 ? "is a box" : "are boxes"} your edit adds, so ${held.length === 1 ? "its" : "their"} marks are set when the edit lands in the doc.`
-      : "";
+    const later = [
+      written.length
+        ? `${written.map((m) => `"${m.section}"`).join(", ")} ${written.length === 1 ? "is a box" : "are boxes"} your edit adds: the marks are written into your edit, and land with it.`
+        : "",
+      held.length
+        ? `${held.map((m) => `"${m.section}"`).join(", ")} ${held.length === 1 ? "is a box" : "are boxes"} your edit adds, so ${held.length === 1 ? "its" : "their"} marks are set when the edit lands in the doc.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
     const said = [r.done, later, r.missing].filter(Boolean).join(" ");
     return r.done || later ? { text: said } : { error: r.missing };
+  }
+
+  /**
+   * Marks on boxes only the agent's working copy has, written into their headings there:
+   * status, priority, color and due date. Those with an owner or an issue are left out.
+   */
+  private async markCopy(
+    thread: string,
+    rel: string,
+    copy: string,
+    marks: AgentMark[],
+  ): Promise<AgentMark[]> {
+    let text = copy;
+    const done: AgentMark[] = [];
+    for (const m of marks) {
+      if (m.owner || m.issue) continue;
+      const tree = buildSectionTree(text, { fileName: path.basename(rel) });
+      const i = Threads.findIn(tree.sections, m.section);
+      const node = i > 0 ? tree.sections[i] : undefined;
+      if (!node) continue;
+      const patch: MarksPatch = {
+        ...(m.status !== undefined ? { status: m.status } : {}),
+        ...(m.priority !== undefined ? { priority: m.priority } : {}),
+        ...(m.color !== undefined ? { color: m.color } : {}),
+        ...(m.due !== undefined ? { due: m.due } : {}),
+      };
+      const edit = marksEdit(text, node, patch);
+      if (edit) text = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
+      done.push(m);
+    }
+    if (text !== copy) await writeFile(path.join(this.copiesOf(thread), rel), text);
+    return done;
   }
 
   /** Marks to set once their boxes land. */

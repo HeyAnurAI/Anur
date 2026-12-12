@@ -337,6 +337,47 @@ describe("Threads", () => {
     expect(marked.error).not.toContain("There's no section");
   });
 
+  it("writes a status on a box the agent's own edit adds into that edit, so Keep can't clash (2026-12-11)", async () => {
+    const { threads: t, support, reply } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "LinkedIn is done: add it and mark it done.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    const mine = DOC.replace(
+      "The host is untested.",
+      "The host is untested.\n\n### Schedule the LinkedIn draft\n\nRuns Tuesdays and Thursdays.",
+    );
+    await writeFile(copy, mine);
+    const said = (await tool(r.thread.id, "anur_set_mark", {
+      marks: [{ section: "Schedule the LinkedIn draft", status: "done" }],
+    })) as { text?: string; error?: string };
+    expect(said.text).toContain("the marks are written into your edit, and land with it");
+    expect(await readFile(copy, "utf8")).toContain("### Schedule the LinkedIn draft ✅\n");
+    // Nothing held for later: the doc itself isn't touched while the edit waits.
+    await reply(r.thread.id, "Added and marked.");
+    const views = await t.list("plan.md", DOC);
+    expect(views.length).toBeGreaterThan(0);
+  });
+
+  it("still holds an owner on a box the edit adds, until the box lands", async () => {
+    const { threads: t, support } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Add a task for Priyanka.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await writeFile(
+      path.join(support, "agent", "copies", r.thread.id, "plan.md"),
+      DOC.replace("Two people.", "Two people.\n\n### Get a quote\n\nTwo hosts."),
+    );
+    const said = (await tool(r.thread.id, "anur_set_mark", {
+      marks: [{ section: "Get a quote", owner: "Priyanka" }],
+    })) as { text?: string };
+    expect(said.text).toContain("marks are set when the edit lands in the doc");
+  });
+
   it("doesn't propose a task the doc already has, but a heading that isn't a task never blocks one", async () => {
     const withTasks = DOC.replace(
       "Two people.",
