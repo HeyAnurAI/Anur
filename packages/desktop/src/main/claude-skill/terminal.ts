@@ -16,7 +16,7 @@ import type { ToolAnswer } from "../threads/anur-socket.ts";
 import { runActionAnswer } from "../../shared/run-action-tool.ts";
 import { markedReport, marksFrom, type AgentMark } from "../threads/agent-marks.ts";
 import { readSections } from "../threads/read-section.ts";
-import { WEB_OPEN_TOOL, webUrlOf } from "../../agent/tool-list.ts";
+import { WEB_OPEN_TOOL, WEB_READ_TOOL, webUrlOf } from "../../agent/tool-list.ts";
 export type { AgentMark };
 import {
   decisionsHome,
@@ -102,6 +102,8 @@ export type TerminalDeps = {
    * absent with Anur closed, false when the person hasn't let agents use the browser.
    */
   openWeb?: (webContentsId: number, url: string) => boolean;
+  /** Read one of the terminal's own pages (its Claude Code group) in that window (`anur_web_read`). */
+  readWeb?: (webContentsId: number, args: unknown) => Promise<ToolAnswer>;
   /**
    * Run one of the app's actions (`anur_run_action`) on a doc in that window, shown as
    * its map first. Absent with Anur closed.
@@ -309,6 +311,8 @@ export function terminalHandler(d: TerminalDeps) {
       return { error: "Anur has no folder open. Ask the person to open one, then try again." };
     const { folder, docs, webContentsId } = front;
 
+    if (tool === WEB_READ_TOOL.name)
+      return d.readWeb?.(webContentsId, args) ?? { error: "Anur can't read pages here." };
     if (tool === WEB_OPEN_TOOL.name) {
       const url = webUrlOf(args.url);
       if (!url) return { error: "Give the page's full http or https address." };

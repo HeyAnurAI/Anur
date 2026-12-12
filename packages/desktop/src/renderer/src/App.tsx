@@ -216,6 +216,39 @@ export function App() {
     if (webShowing && tabs.active) setWebShown((r) => shownNow(r, tabs.active ?? ""));
   }, [webShowing, tabs.active]);
   const aliveWeb = aliveWebTabs(tabs, webShown);
+  // Each kept page's contents, by tab and address: main reads an agent's own pages (web-read.ts).
+  const [webContentsOf, setWebContentsOf] = useState<Record<string, number>>({});
+  const keptPages = useMemo(() => {
+    const threadOf = new Map(tabs.groups.map((g) => [g.id, g.thread ?? null]));
+    const groupOf = new Map(tabs.tabs.map((t) => [t.id, t.group]));
+    return aliveWeb.flatMap((w) => {
+      const contents = webContentsOf[`${w.tab}|${w.url}`];
+      const group = groupOf.get(w.tab);
+      return contents === undefined
+        ? []
+        : [
+            {
+              tab: w.tab,
+              url: w.url,
+              thread: group ? (threadOf.get(group) ?? null) : null,
+              contents,
+            },
+          ];
+    });
+  }, [aliveWeb, tabs.groups, tabs.tabs, webContentsOf]);
+  const keptKey = JSON.stringify(keptPages);
+  // A kept page an agent is taking a screenshot of: drawn where it is, out of sight (web-read.ts).
+  const [waking, setWaking] = useState<number[]>([]);
+  useEffect(
+    () =>
+      anur.on("web:wake", ({ contents, on }) => {
+        setWaking((w) => (on ? [...w, contents] : w.filter((x) => x !== contents)));
+      }),
+    [],
+  );
+  useEffect(() => {
+    void anur.call("web:pages", { pages: JSON.parse(keptKey) as typeof keptPages });
+  }, [keptKey]);
   const [doc, setDoc] = useState<OpenDoc | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [docError, setDocError] = useState<string | null>(null);
@@ -2403,9 +2436,20 @@ export function App() {
             {aliveWeb.map((w) => (
               <div
                 key={`${w.tab}|${w.url}`}
-                className={webShowing && w.tab === tabs.active ? "web-tab front" : "web-tab"}
+                className={
+                  webShowing && w.tab === tabs.active
+                    ? "web-tab front"
+                    : waking.includes(webContentsOf[`${w.tab}|${w.url}`] ?? -1)
+                      ? "web-tab waking"
+                      : "web-tab"
+                }
               >
-                <BrowserView url={w.url} />
+                <BrowserView
+                  url={w.url}
+                  onContents={(id) => {
+                    setWebContentsOf((m) => ({ ...m, [`${w.tab}|${w.url}`]: id }));
+                  }}
+                />
               </div>
             ))}
           </div>

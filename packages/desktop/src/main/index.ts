@@ -78,6 +78,9 @@ import {
 } from "../shared/ipc-contract.ts";
 import { VisitStore } from "./web/sites.ts";
 import { WebTabs } from "./web/web-tabs.ts";
+import { pageContents, readForChat } from "./web/web-read.ts";
+import type { KeptPage } from "./web/web-pages.ts";
+import type { ToolAnswer } from "./threads/anur-socket.ts";
 import { AppSettingsStore, commitsAnur, setCommitsAnur } from "./app-settings.ts";
 import { startUsage, type Usage } from "./usage.ts";
 import { AWS_CONFIG } from "@anur/services";
@@ -341,6 +344,24 @@ let rewriteTerminalFile: () => Promise<void> = () => Promise.resolve();
 /** Settings → Browser → Let agents use Anur's browser; a check turns it on with ANUR_BROWSER=1. */
 const agentBrowserOn = () =>
   isCheck ? process.env.ANUR_BROWSER === "1" : appSettings.get().agentBrowser;
+/** Each window's kept web pages, as it last reported them (`web:pages`), checked as its own. */
+const keptPages = new Map<number, KeptPage[]>();
+/** `anur_web_read` for a chat, on its own group's pages in `win`; refused with the switch off. */
+async function readWebFor(
+  win: BrowserWindow | undefined,
+  thread: string,
+  args: unknown,
+): Promise<ToolAnswer> {
+  if (!agentBrowserOn())
+    return {
+      error:
+        "Anur's browser is off for agents (Settings → Browser). Ask the person to switch it on.",
+    };
+  if (!win || win.isDestroyed()) return { error: "The app has no window open on this folder." };
+  return readForChat(win.webContents, keptPages.get(win.webContents.id) ?? [], thread, args).catch(
+    (e: unknown) => ({ error: `Anur couldn't read the page: ${String(e)}` }),
+  );
+}
 /** An agent's page, in a tab behind the one in front of `win`: it never moves the person. */
 function openWebBehind(
   win: BrowserWindow | undefined,
@@ -865,6 +886,7 @@ async function startClaudeSkill(): Promise<void> {
       // A file outside the front folder, or behind a link, opens as Finder opens it.
       openFile: (file, section) => openMarkdownFile(file, section),
       // A terminal's agent has no chat in Anur: its pages share one group.
+      readWeb: (webContentsId, args) => readWebFor(windows.get(webContentsId), "terminal", args),
       openWeb: (webContentsId, url) =>
         openWebBehind(windows.get(webContentsId), url, { thread: "terminal", name: "Claude Code" }),
       shown: () => {
@@ -1266,6 +1288,12 @@ function threadsFor(folder: FolderState): Threads | null {
       knownOptions: (agent) => choices.get(agent),
       voiceOn: () => (isCheck ? process.env.ANUR_VOICE === "1" : appSettings.get().voice),
       browserOn: agentBrowserOn,
+      readWeb: (thread, args) =>
+        readWebFor(
+          [...windows].find(([id]) => folders.current(id)?.path === folder.path)?.[1],
+          thread,
+          args,
+        ),
       openWeb: (url, by) =>
         openWebBehind(
           [...windows].find(([id]) => folders.current(id)?.path === folder.path)?.[1],
@@ -2814,6 +2842,15 @@ const handlers: { [C in Channel]: Handler<C> } = {
     webTabs.chooseChromeFolder(windows.get(webContentsId) ?? null),
   "web:chrome-sites": async ({ profile }) => ({ sites: await webTabs.chromeSites(profile) }),
   "web:bring-in": ({ profile, sites }) => webTabs.bringIn(profile, sites),
+  "web:pages": ({ pages }, { webContentsId }) => {
+    const host = windows.get(webContentsId)?.webContents;
+    // Only websites this window hosts: a contents ID the page names is never trusted alone.
+    keptPages.set(
+      webContentsId,
+      host ? pages.filter((p) => pageContents(host, p.contents) !== null) : [],
+    );
+    return {};
+  },
   "web:browser": async () => {
     try {
       const info = await app.getApplicationInfoForProtocol("https://");
