@@ -590,7 +590,8 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     }, 10_000);
     const [chat, run] = turns();
     expect(chat?.tools).toEqual([...THINKING_TOOLS]);
-    expect(chat?.tools).not.toContain("Agent");
+    // As the Mac's chats do: a chat can start subagents, as in Claude Code ("Never less able").
+    expect(chat?.tools).toContain("Agent");
     expect(run?.tools).toBeNull();
   });
 

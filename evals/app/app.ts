@@ -73,6 +73,8 @@ type ThreadLite = {
   path?: string[] | null;
   action?: { state: string } | null;
   items: { kind: string; role?: string; text?: string; title?: string }[];
+  /** All the thread has used, and its context on the last turn; null before any report. */
+  tokens?: { used: number; cached?: number; context: number; first: number } | null;
 };
 
 export class Session {
@@ -116,6 +118,8 @@ export class Session {
         // A first open has no doc asked for: the folder opens as it would from Open Folder.
         ...(start.firstOpen ? {} : { ANUR_CHECK_OPEN_FILE: path.join(space, doc) }),
         ...start.env,
+        // The eval's turns run on the person's own agent, signed in (main/threads/hub.ts).
+        ANUR_CHECK_REAL_AGENT: "1",
         ANUR_SCREENSHOT: path.join(root, "exit.png"),
         // Keeps the check-mode window open until the eval closes it.
         ANUR_SCREENSHOT_PROBE: "new Promise((r) => setTimeout(r, 3600000))",

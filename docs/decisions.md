@@ -2,6 +2,12 @@
 
 Engineering decisions made while building Anur, newest first, each with why. The product design lives outside this repo; this file keeps what a session working in the code needs to know without it. When a decision changes, edit its entry and say when.
 
+## Thinking chats keep Claude Code's Agent tool (2026-12-12)
+
+- A thinking chat can start subagents again, as in Claude Code ("Never less able"). #663 (2026-12-07) had taken `Agent` out because research turns seemed slow, with subagent steps on page fetches; but Claude Code's own page fetch hands each page to a small model, and that step reads as a subagent too, with or without `Agent`.
+- Measured with `evals/app` speed-research (three pricing pages, one line each, the real agent), two runs each: without `Agent` 36.4 s and 36.4 s, 80.3k and 80.5k tokens; with it 36.5 s and 36.5 s, 81.5k and 84.8k tokens. One run with it did hand the fetches to a subagent, in the same time. So: no slower, about 1–4% more tokens (Harshit, 2026-12-12: the rule wins at that cost).
+- `packages/desktop/src/agent/thinking-tools.test.ts` fails if `Agent` leaves the list again; Anur Connect's chats get the same list. The rest of #519's trim (about 15k tokens a prompt) still stands against the same rule, to weigh on its own.
+
 ## The page reads as a doc; the editor stays on the Markdown (2026-12-10)
 
 - **Asked: should the page move to a rich text editor (ProseMirror, Tiptap, Lexical)?** Harshit, 2026-12-10, ahead of B2B: the buyer runs product, not code, and must never have to know the page is Markdown. **Not now.** Such an editor keeps its own tree and writes the file back out from it: bullets, padding and escapes are rewritten, anything it has no node for (wiki links, embeds, callouts, bases) is escaped or dropped, and one typed character can change the whole file. Agents' edits, Think's section text and the map's undo all work on text positions. Section IDs are not the blocker they were thought to be: they live in `.anur/`, never in the file, and could ride on a heading's node. What would change the answer is where a team's docs live: hosted by Anur, the file's exact text stops mattering and a rich editor is the natural choice. That is decided with hosting, as one decision.
