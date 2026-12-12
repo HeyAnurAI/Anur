@@ -2205,21 +2205,21 @@ export function Think({
                     </button>
                   </ChangeRow>
                 ) : item.kind === "created" ? (
-                  <div key={i} className="think-changed auto" role="status">
-                    <span>
+                  <div key={i} className="think-changed auto compact" role="status">
+                    {/* The word and the path are one button, so a long path wraps right after
+                        "Made", beside Undo, as the edited doc's row does. */}
+                    <button
+                      type="button"
+                      className="think-link think-made"
+                      onClick={() => {
+                        window.dispatchEvent(
+                          new CustomEvent("anur:open-path", { detail: { path: item.doc } }),
+                        );
+                      }}
+                    >
                       {item.undone ? "Made, then taken back: " : "Made "}
-                      <button
-                        type="button"
-                        className="think-link"
-                        onClick={() => {
-                          window.dispatchEvent(
-                            new CustomEvent("anur:open-path", { detail: { path: item.doc } }),
-                          );
-                        }}
-                      >
-                        {item.doc}
-                      </button>
-                    </span>
+                      <span className="think-made-path">{item.doc}</span>
+                    </button>
                     {item.undoable ? (
                       <button
                         type="button"
