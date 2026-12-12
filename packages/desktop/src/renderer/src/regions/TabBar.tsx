@@ -25,6 +25,7 @@ import {
   newTabInGroup,
   setPinned,
   titleOf,
+  iconOf,
   ungroup,
   updateGroup,
   type Group,
@@ -35,6 +36,7 @@ import {
   ChevronDownIcon,
   CloseIcon,
   DocIcon,
+  GlobeIcon,
   MapViewIcon,
   PageViewIcon,
   PlusIcon,
@@ -462,7 +464,7 @@ export function TabBar({
                       }
                     }}
                   >
-                    {t.pinned ? <PinMark tab={t} /> : null}
+                    {t.pinned ? <PinMark tab={t} /> : <TabIcon tab={t} />}
                     <button
                       type="button"
                       className="tab-title truncate"
@@ -655,6 +657,15 @@ function GroupChip({
       {group.folded ? <span className="group-count">{count}</span> : null}
     </button>
   );
+}
+
+/** The optional icon before a tab's name: a globe on a website, none on a doc. */
+function TabIcon({ tab }: { tab: Tab }) {
+  return iconOf(tab) === "web" ? (
+    <span className="tab-icon" aria-hidden="true">
+      <GlobeIcon />
+    </span>
+  ) : null;
 }
 
 /**

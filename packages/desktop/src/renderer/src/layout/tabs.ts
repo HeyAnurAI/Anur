@@ -92,6 +92,16 @@ export function titleOf(tab: Tab): string {
   return (path.split("/").pop() ?? path).replace(/(\.excalidraw)?(\.md)?$/i, "");
 }
 
+/**
+ * The icon a tab shows before its name, if any: only websites have one for now.
+ * Pins keep their letter, which tells them apart.
+ */
+export type TabIconKind = "web";
+export function iconOf(tab: Tab): TabIconKind | null {
+  const path = docOf(tab);
+  return path && isWebLink(path) ? "web" : null;
+}
+
 const replaceTab = (t: Tabs, tab: Tab): Tabs => ({
   ...t,
   tabs: t.tabs.map((x) => (x.id === tab.id ? tab : x)),

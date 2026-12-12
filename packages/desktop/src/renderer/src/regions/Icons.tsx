@@ -166,6 +166,15 @@ export const DocIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** A website: a web tab's mark. */
+export const GlobeIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="8" cy="8" r="6.25" />
+    <path d="M1.75 8h12.5" />
+    <path d="M8 1.75c-1.7 1.7-2.5 3.8-2.5 6.25S6.3 12.55 8 14.25c1.7-1.7 2.5-3.8 2.5-6.25S9.7 3.45 8 1.75z" />
+  </Svg>
+);
+
 export const NewDocIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M4 1.75h5.25L12.5 5v9.25H4z" />

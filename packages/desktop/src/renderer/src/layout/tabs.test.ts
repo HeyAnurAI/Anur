@@ -15,6 +15,7 @@ import {
   saveTabs,
   select,
   titleOf,
+  iconOf,
   closeGroup,
   closeOthers,
   closeToRight,
@@ -120,6 +121,15 @@ describe("tabs", () => {
     expect(titleOf(t.tabs[0] ?? { id: "", history: [], index: -1 })).toBe("a");
     const drawing = open(noTabs, "Prep/Global audience.excalidraw.md");
     expect(titleOf(drawing.tabs[0] ?? { id: "", history: [], index: -1 })).toBe("Global audience");
+  });
+
+  it("only a website's tab has an icon, and it follows the tab's back and forward", () => {
+    const empty = { id: "", history: [], index: -1 };
+    const t = open(open(noTabs, "a.md"), "https://www.example.com/x");
+    const tab = t.tabs[0] ?? empty;
+    expect(iconOf(tab)).toBe("web");
+    expect(iconOf({ ...tab, index: 0 })).toBeNull();
+    expect(iconOf(empty)).toBeNull();
   });
 
   it("cycle through tabs, wrapping round", () => {
