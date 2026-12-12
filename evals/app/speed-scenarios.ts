@@ -108,4 +108,32 @@ export const SPEED_SCENARIOS: Scenario[] = [
       check("shows", t.firstSecs !== null, "Faint tasks showed on the map", t);
     },
   },
+  {
+    name: "speed-research",
+    about:
+      "A research ask with web fetches, where a chat may hand work to subagents: seconds to the end",
+    folder: {
+      open: "Pricing.md",
+      files: {
+        "Pricing.md":
+          "# Pricing\n\n## Competitors\n\nWhat note-taking and mind-map tools charge a team today.\n",
+      },
+    },
+    async run(s, check) {
+      const sentAt = Date.now();
+      const id = await s.startWith(
+        "Competitors",
+        "Look up what Miro, Whimsical and XMind charge a team of five per month today, from their pricing pages, and give one line each with the link.",
+      );
+      const endSecs = (Date.now() - sentAt) / 1000;
+      const { text, tools } = await s.replyOf(id);
+      // Steps are named by what they did: a subagent's shows its task ("Fetch three pricing pages").
+      // What the turn cost: every tool's definition rides on each prompt, so a tool shows here.
+      const tokens = (await s.threads()).find((t) => t.id === id)?.tokens ?? null;
+      console.log("  TIMES", JSON.stringify({ endSecs, tools, tokens }));
+      check("answered", /miro/i.test(text) && /xmind/i.test(text), "It answered for each tool", {
+        said: text.slice(0, 200),
+      });
+    },
+  },
 ];

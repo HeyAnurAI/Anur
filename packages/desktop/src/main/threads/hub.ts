@@ -134,9 +134,12 @@ export class AgentHub {
       // Where agents' own files live, such as Kiro's session bindings.
       // The app itself, not the host's helper: hooks installed in agents name main's.
       env: {
-        // A check run's real agent turn (ANUR_SCREENSHOT_SAY) runs as the person, signed in;
-        // everything else in a check run keeps its stand-in home (main/check-home.ts).
-        ...(process.env.ANUR_SCREENSHOT && process.env.ANUR_SCREENSHOT_SAY ? realEnv : process.env),
+        // A check run's real agent turn (ANUR_SCREENSHOT_SAY, or an app eval's ANUR_CHECK_REAL_AGENT)
+        // runs as the person, signed in; everything else keeps its stand-in home (main/check-home.ts).
+        ...(process.env.ANUR_SCREENSHOT &&
+        (process.env.ANUR_SCREENSHOT_SAY || process.env.ANUR_CHECK_REAL_AGENT)
+          ? realEnv
+          : process.env),
         ANUR_USER_DATA: app.getPath("userData"),
         ANUR_APP_EXEC: process.execPath,
         // Named "Anur" only when it's the released app (main's isRelease).
