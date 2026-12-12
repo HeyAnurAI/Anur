@@ -1345,7 +1345,7 @@ export const MAP_SCENARIOS: Scenario[] = [
       await s.ask(
         "Maybe these parts should become Linear issues later? Not sure yet: note it as a decision for me to keep or not.",
       );
-      const keep = s.win.locator(".think-offer-actions .think-button.primary", { hasText: "Keep" });
+      const keep = s.win.locator(".think-ask-decision .think-ask-decision-keep");
       if ((await keep.count()) === 0) {
         check("proposed", false, "A decision is proposed with Keep");
         return;

@@ -289,17 +289,24 @@ export function DecisionCard({
   writable: boolean;
   decide: (status: "kept" | "dropped", claim?: string | null, scope?: Scope) => void;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(item.claim);
   const said = item.who ? `${item.who}: ` : "";
-  const extra = [
-    item.instead ? `instead of ${item.instead}` : null,
-    item.until ? `until ${item.until}` : null,
-  ].filter(Boolean);
+  // Their words and what it replaces sit in the tooltip; "until" stays in the line, as it changes what holds.
+  const tip =
+    [
+      item.quote ? `${said}“${item.quote}”` : null,
+      item.instead ? `Instead of ${item.instead}` : null,
+    ]
+      .filter(Boolean)
+      .join("\n") || undefined;
+  const extra = [item.until ? `until ${item.until}` : null].filter(Boolean);
   if (item.status !== "proposed")
     return (
       <div
         className={`think-decided${item.status === "dropped" ? " undone" : ""}`}
         role="status"
-        title={item.quote ? `${said}“${item.quote}”` : undefined}
+        title={tip}
       >
         <span className="think-decided-mark" aria-hidden="true">
           {item.status === "dropped" ? "·" : "✓"}
@@ -318,10 +325,10 @@ export function DecisionCard({
           {extra.length ? <span className="quiet"> ({extra.join(", ")})</span> : null}
           {item.who && !item.personal ? <span className="quiet"> · {item.who}</span> : null}
         </span>
-        {writable && item.status === "kept" && item.auto ? (
+        {writable && item.status === "kept" ? (
           <button
             type="button"
-            className="think-more"
+            className="think-more think-decided-undo"
             title="It won't reach new chats"
             onClick={() => {
               decide("dropped");
@@ -332,38 +339,65 @@ export function DecisionCard({
         ) : null}
       </div>
     );
+  // Asked (hedged words, or the agent unsure): one line, Keep and Just this once always there,
+  // Edit on hover. Nothing reaches later chats until a click (Harshit, 2026-12-12; mock A).
+  const keep = () => {
+    setEditing(false);
+    const reworded = editing && text.trim() && text.trim() !== item.claim ? text.trim() : null;
+    decide("kept", reworded, item.scope);
+  };
+  const once = () => {
+    setEditing(false);
+    decide("dropped");
+  };
   return (
-    <div className="think-finding proposed" role="group" aria-label="Decision">
-      <div className="think-finding-label">Keep this for later work?</div>
-      {item.quote ? (
-        <div className="think-decided-quote">
-          {said}“{item.quote}”
-        </div>
-      ) : null}
-      <div>{item.claim}</div>
-      {extra.length ? <div className="quiet think-claim-note">{extra.join(" · ")}</div> : null}
+    <div
+      className={`think-ask-decision${editing ? " editing" : ""}`}
+      role="group"
+      aria-label="Decision"
+    >
+      <span className="think-ask-decision-label">Keep it?</span>
+      {editing ? (
+        <textarea
+          autoComplete="off"
+          className="think-input think-finding-edit"
+          value={text}
+          rows={2}
+          onChange={(e) => {
+            setText(e.target.value);
+          }}
+        />
+      ) : (
+        <span className="think-ask-decision-claim" title={tip}>
+          {item.claim}
+          {extra.length ? <span className="quiet"> ({extra.join(", ")})</span> : null}
+        </span>
+      )}
       {writable ? (
-        <div className="think-offer-actions">
+        <span className="think-ask-decision-actions">
+          {editing ? null : (
+            <button
+              type="button"
+              className="think-more quiet think-ask-decision-edit"
+              onClick={() => {
+                setEditing(true);
+              }}
+            >
+              Edit
+            </button>
+          )}
           <button
             type="button"
-            className="think-button primary"
+            className={editing ? "think-button primary" : "think-more think-ask-decision-keep"}
             title="New chats where it applies will follow it"
-            onClick={() => {
-              decide("kept", null, item.scope);
-            }}
+            onClick={keep}
           >
             Keep
           </button>
-          <button
-            type="button"
-            className="think-more"
-            onClick={() => {
-              decide("dropped");
-            }}
-          >
+          <button type="button" className="think-more quiet" onClick={once}>
             Just this once
           </button>
-        </div>
+        </span>
       ) : null}
     </div>
   );
