@@ -13,7 +13,7 @@ import type {
 } from "@anur/core";
 import { markedReport, marksFrom, type AgentMark } from "./agent-marks.ts";
 import { SnapshotStore } from "../../vault/snapshot-store.ts";
-import { sameWork } from "./same-work.ts";
+import { sameTask, sameWork } from "./same-work.ts";
 import { waitingTasks } from "./waiting-tasks.ts";
 import { classify } from "./inputs.ts";
 import { LinkIndex } from "../folder/link-index.ts";
@@ -770,6 +770,15 @@ export class Threads {
     return this.closed;
   }
 
+  /** The doc's chats as they are now, read with no side effects (list() also refreshes state). */
+  private async docViews(rel: string, text: string): Promise<ThreadView[]> {
+    const at = await this.d.locate(rel, text);
+    if (!at) return [];
+    const names = await this.threadNames(at.doc);
+    const views = await Promise.all(names.map((t) => this.view(at, rel, text, t)));
+    return views.filter((v): v is ThreadView => v !== null);
+  }
+
   async list(rel: string, said: string): Promise<ThreadView[]> {
     void this.ensureSpare();
     // While a new map's draft shows, the page's text is the draft: the doc is still as it was.
@@ -1448,7 +1457,7 @@ export class Threads {
       if (table) live.embeds.set(target, table);
     }
     // Tasks proposed on this doc that the person hasn't kept or dropped: not on the map yet.
-    live.waitingTasks = waitingTasks(await this.list(rel, text));
+    live.waitingTasks = waitingTasks(await this.docViews(rel, text));
     // The doc as the agent left it last turn, its own edits in it: what it knows of the doc.
     const view = await this.agentView(thread, live);
     // Picked up again, as after a restart: what was last sent is read back, so it isn't sent twice.
@@ -3598,6 +3607,17 @@ export class Threads {
       return {
         text: `Nothing was added: "${twin}" is already on the map. Don't propose it again.`,
       };
+    // Nor a task already in the doc: a heading that carries a status (2026-12-11, duplicates).
+    const located = await this.d.locate(live.rel, live.docText);
+    const task = located?.tree.sections.find(
+      (x) =>
+        x.marks?.status &&
+        (sameTask(x.path.at(-1) ?? "", title) || sameWork(x.path.at(-1) ?? "", title)),
+    );
+    if (task)
+      return {
+        text: `Nothing was added: "${task.path.at(-1) ?? ""}" is already a task in the doc. Mark it or work on it; don't propose it again.`,
+      };
     // For another box (the person named it from this chat): it hangs off that box, in a chat of its own there.
     const named = str(a.section, 200);
     const there = named ? await this.chatOn(live, thread, named, own) : null;
@@ -5036,9 +5056,23 @@ export class Threads {
       (m, i) => !found[i] && !why[i] && Threads.findIn(added, m.section) > 0,
     );
     this.hold(rel, held);
-    const rest = marks.flatMap((m, i) =>
-      held.includes(m) ? [] : [{ m, at: found[i] ?? null, why: why[i] ?? null }],
-    );
+    // One still waiting for the person to keep isn't on the map: said so, not "no such section".
+    const waiting = rel === live.rel ? waitingTasks(await this.docViews(rel, text)) : [];
+    const pending = (name: string) =>
+      waiting.find((w) => sameTask(w.title, name) || sameWork(w.title, name));
+    const rest = marks.flatMap((m, i) => {
+      if (held.includes(m)) return [];
+      const w = !found[i] && !why[i] ? pending(m.section) : undefined;
+      return [
+        {
+          m,
+          at: found[i] ?? null,
+          why: w
+            ? `proposed under "${w.box}" and waiting for the person to keep it, so it isn't on the map yet. Say in your reply that it's done; they keep it, then it can be marked.`
+            : (why[i] ?? null),
+        },
+      ];
+    });
     const r = markedReport(
       rel,
       rest.map((x) => x.m),

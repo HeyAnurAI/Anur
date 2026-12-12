@@ -318,6 +318,48 @@ describe("Threads", () => {
     expect(now).toContain("- Tasks waiting for the person");
   });
 
+  it("says a task waiting to be kept isn't on the map yet, when the agent marks it (2026-12-11)", async () => {
+    const { threads: t } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Plan the budget work.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(r.thread.id, "anur_propose_action", {
+      title: "Write the LinkedIn skill and branded slide template",
+      what: "Copy the writing rules into a skill.",
+      section: "Budget",
+    });
+    const marked = (await tool(r.thread.id, "anur_set_mark", {
+      marks: [{ section: "Write the LinkedIn skill and branded slide template", status: "done" }],
+    })) as { error?: string; text?: string };
+    expect(marked.error).toContain('proposed under "Budget" and waiting for the person to keep it');
+    expect(marked.error).not.toContain("There's no section");
+  });
+
+  it("doesn't propose a task the doc already has, but a heading that isn't a task never blocks one", async () => {
+    const withTasks = DOC.replace(
+      "Two people.",
+      "Two people.\n\n### Make sample LinkedIn posts ✅\n\n### Hosting\n\nTBD.",
+    );
+    const { threads: t } = await setup();
+    const r = await t.start("plan.md", withTasks, risks, "Plan more.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const again = (await tool(r.thread.id, "anur_propose_action", {
+      title: "Make sample LinkedIn posts",
+      what: "Two sample posts.",
+    })) as { text?: string };
+    expect(again.text).toContain('"Make sample LinkedIn posts" is already a task in the doc');
+    const fine = (await tool(r.thread.id, "anur_propose_action", {
+      title: "Compare hosting prices",
+      what: "Two quotes.",
+    })) as { text?: string };
+    expect(fine.text ?? "").not.toContain("Nothing was added");
+  });
+
   it("sends only the section that changed, not the whole bundle again (2026-12-11)", async () => {
     const { threads: t, sent, reply, tell } = await setup();
     const r = await t.start("plan.md", DOC, risks, "First?");

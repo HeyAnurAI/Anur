@@ -25,3 +25,14 @@ export function sameWork(a: string, b: string): boolean {
   if (small.size === 0) return a.trim().toLowerCase() === b.trim().toLowerCase();
   return [...small].every((w) => big.has(w));
 }
+
+/** The same task by its title: case, spacing and a status sign (◌) aside (2026-12-11). */
+export function sameTask(a: string, b: string): boolean {
+  const plain = (t: string) =>
+    t
+      .replace(/\s*[◌✅🚧⛔❌]\s*$/u, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  return plain(a) === plain(b);
+}
