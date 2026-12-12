@@ -13,6 +13,7 @@ import {
 } from "@anur/core";
 import { aboutFiles, filesFrom, type About } from "@anur/system";
 import type { ToolAnswer } from "../threads/anur-socket.ts";
+import { runActionAnswer } from "../../shared/run-action-tool.ts";
 import { markedReport, marksFrom, type AgentMark } from "../threads/agent-marks.ts";
 import { readSections } from "../threads/read-section.ts";
 import { WEB_OPEN_TOOL, webUrlOf } from "../../agent/tool-list.ts";
@@ -101,6 +102,15 @@ export type TerminalDeps = {
    * absent with Anur closed, false when the person hasn't let agents use the browser.
    */
   openWeb?: (webContentsId: number, url: string) => boolean;
+  /**
+   * Run one of the app's actions (`anur_run_action`) on a doc in that window, shown as
+   * its map first. Absent with Anur closed.
+   */
+  runAction?: (
+    webContentsId: number,
+    rel: string,
+    call: { action: string; value: string | null; text: string | null; boxes: string[] },
+  ) => Promise<{ ok: boolean; says: string }>;
   /** The front window's folder and the doc it shows; null when no window is open. */
   shown?: () => { folder: string; doc: string | null } | null;
   /** A section named by heading, as its heading path; null when there's none. */
@@ -427,6 +437,21 @@ export function terminalHandler(d: TerminalDeps) {
             text: `Changed "${at}" in ${rel}.`,
           }
         : { error: `There's no section "${section}" in ${rel}.` };
+    }
+    if (tool === "anur_run_action") {
+      const action = str(args.action);
+      if (!action) return { error: "Give the action's ID, from the list." };
+      if (!d.runAction)
+        return { error: "Anur is closed, so it can't run an action. Ask the person to open Anur." };
+      const done = await d.runAction(webContentsId, rel, {
+        action,
+        value: str(args.value),
+        text: str(args.text),
+        boxes: Array.isArray(args.boxes)
+          ? args.boxes.filter((x): x is string => typeof x === "string")
+          : [],
+      });
+      return done.ok ? { text: runActionAnswer(done) } : { error: runActionAnswer(done) };
     }
     if (tool === "anur_open")
       return d.open(webContentsId, rel, section)

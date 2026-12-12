@@ -596,6 +596,22 @@ export const TERMINAL_TOOLS = [
     },
   },
   {
+    // Terminal sessions press Execute and the rest as an in-app chat does (2026-12-12).
+    name: RUN_ACTION,
+    description: `${RUN_ACTION_DESCRIPTION}\n\nFrom a terminal it acts on doc, which Anur's front window shows as its map first; a run (execute, plan, go deeper, fact-check) starts in a chat of its own in Anur, as the person's click would.`,
+    inputSchema: (() => {
+      const own = toolSchema(RunActionInput) as {
+        properties: Record<string, unknown>;
+        required?: string[];
+      };
+      return {
+        ...own,
+        properties: { doc: docArg, ...own.properties },
+        required: ["doc", ...(own.required ?? [])],
+      };
+    })(),
+  },
+  {
     name: "anur_shown",
     description:
       "Which doc Anur shows now: the folder open in its front window, and the doc on screen, if any.",

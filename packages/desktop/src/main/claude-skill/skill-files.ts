@@ -33,7 +33,7 @@ Open a file in Anur. Call \`anur_open\` with its path, the one being discussed i
 
 ## On the map
 
-In Anur the person works on a map by typing a command on a box: \`/deeper\` for the narrower ideas inside it, \`/plan\` for the tasks that get it done, \`/check\` to test what it claims, and \`/execute\` to do what it says. What comes back shows faint on the map, to keep or drop; a kept task runs with Execute. When the person asks you for one of these on a doc in Anur, tell them to type it on that box.
+In Anur the person works on a map by typing a command on a box: \`/deeper\` for the narrower ideas inside it, \`/plan\` for the tasks that get it done, \`/check\` to test what it claims, and \`/execute\` to do what it says. What comes back shows faint on the map, to keep or drop; a kept task runs with Execute. When the person asks you for one of these on a doc in Anur, do it with \`anur_run_action\`: the doc, the box's heading in \`boxes\`, and the action (\`box.deeper\`, \`box.plan\`, \`box.check\`, \`box.execute\`), with anything they said about how in \`text\`. It starts in a chat of its own in Anur, as their click would; say so in a line.
 
 ## Reading and proposing
 
