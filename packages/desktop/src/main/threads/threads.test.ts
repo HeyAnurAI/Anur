@@ -273,6 +273,51 @@ describe("Threads", () => {
     expect(second?.type === "prompt" && second.text).toBe("Second?");
   });
 
+  it("tells the agent which tasks wait for the person, and stops once one is kept (2026-12-11)", async () => {
+    const { threads: t, sent, reply, tell } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Plan the budget work.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(r.thread.id, "anur_propose_action", {
+      title: "Get a quote for the host",
+      what: "Ask two hosts for a monthly quote.",
+      section: "Budget",
+    });
+    const p = sent.filter((m) => m.type === "prompt").at(-1);
+    await tell(r.thread.id, {
+      type: "context",
+      thread: r.thread.id,
+      turn: p?.type === "prompt" ? p.turn : "",
+      used: 40_000,
+      size: 1_000_000,
+    });
+    await reply(r.thread.id, "Proposed.");
+    await t.send(r.thread.id, "plan.md", DOC, "What's left?");
+    const next = sent.filter((m) => m.type === "prompt").at(-1);
+    const text = next?.type === "prompt" ? next.text : "";
+    expect(text).toContain("## Tasks waiting for the person");
+    expect(text).toContain("- Get a quote for the host (under Budget)");
+    await reply(r.thread.id, "One task waits.");
+    // The person keeps it: the page writes its heading with ◌, and says which option it was.
+    const holder = (await t.list("plan.md", DOC)).find((v) => v.title === "/plan");
+    const set = holder?.items.find((i) => i.kind === "options");
+    const option = set?.kind === "options" ? set.options[0]?.id : undefined;
+    if (!holder || !option) throw new Error("no proposal");
+    const kept = DOC.replace(
+      "Two people.",
+      "Two people.\n\n### Get a quote for the host ◌\n\nAsk two hosts for a monthly quote.",
+    );
+    await t.useOption("plan.md", kept, holder.id, option, "subsection");
+    await t.send(r.thread.id, "plan.md", kept, "And now?");
+    const after = sent.filter((m) => m.type === "prompt").at(-1);
+    const now = after?.type === "prompt" ? after.text : "";
+    expect(now).not.toContain("- Get a quote for the host (under Budget)");
+    expect(now).toContain("### Get a quote for the host ◌");
+    expect(now).toContain("- Tasks waiting for the person");
+  });
+
   it("sends only the section that changed, not the whole bundle again (2026-12-11)", async () => {
     const { threads: t, sent, reply, tell } = await setup();
     const r = await t.start("plan.md", DOC, risks, "First?");

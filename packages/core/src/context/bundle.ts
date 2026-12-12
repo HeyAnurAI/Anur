@@ -1,7 +1,8 @@
 import { inputsBlock } from "../threads/captured.ts";
 import { formatPath, type Range } from "../sections/section.ts";
 import { bulletBlock, bulletText, indentLines, sectionText } from "../sections/bullets.ts";
-import { DEEPEST_HEADING, isBullet, type SectionTree } from "../sections/tree.ts";
+import { DEEPEST_HEADING, isBullet, type SectionNode, type SectionTree } from "../sections/tree.ts";
+import { marksText } from "../sections/heading-marks.ts";
 
 /**
  * A thread's section bundle (task 3.4; Data Model, "What a person sees and
@@ -140,6 +141,11 @@ export type BundleInput = {
    * stands on a source; a decision on a person, by name, with what it
    * replaced and when it stops holding.
    */
+  /**
+   * Tasks proposed in the doc's chats that the person hasn't kept or dropped yet (2026-12-11):
+   * not on the map, so the agent neither marks them nor proposes them again.
+   */
+  waiting?: readonly { title: string; box: string }[];
   findings?: readonly {
     claim: string;
     source: string | null;
@@ -215,6 +221,17 @@ function firstLine(text: string, tree: SectionTree, i: number): string {
     .slice(0, 200);
 }
 
+/**
+ * A section's name with its marks as its heading writes them (◌ ✅ @owner 🔺), so a task
+ * anywhere in the doc reads as a task with its status, not only in the thread's own section
+ * (2026-12-11: the rest of the doc and its outline dropped them).
+ */
+function withMarks(node: SectionNode): string {
+  const name = node.path.at(-1) ?? "";
+  const marks = node.marks ? marksText(node.marks) : "";
+  return marks ? `${name} ${marks}` : name;
+}
+
 export function buildBundle({
   text,
   tree,
@@ -230,6 +247,7 @@ export function buildBundle({
   findings = [],
   extra = [],
   notes = [],
+  waiting = [],
 }: BundleInput): Bundle {
   const section = tree.sections[index];
   if (!section) throw new Error(`no section at index ${String(index)}`);
@@ -276,7 +294,7 @@ export function buildBundle({
         // This section's subsections are given in full already.
         if (own.has(node.index) && node.index !== index) return [];
         const indent = "  ".repeat(Math.max(0, node.path.length - 1));
-        const name = node.path.at(-1) ?? "";
+        const name = withMarks(node);
         if (node.index === index) return [`${indent}- **${name}** (this section, given in full)`];
         if (node.index === 0 && above.has(0))
           return [`- ${name} (the doc's title, its text given)`];
@@ -290,7 +308,7 @@ export function buildBundle({
           ? tree.sections
               .filter((node) => !own.has(node.index) && !above.has(node.index))
               .map((node) => {
-                const name = node.path.at(-1) ?? "";
+                const name = withMarks(node);
                 const body = expandEmbeds(bodyOf(text, tree, node.index), embeds);
                 // Past the sixth level a section is a bullet, set in a step for each level below it.
                 if (isBullet(node))
@@ -330,7 +348,7 @@ export function buildBundle({
             .map((c) => {
               const node = tree.sections[c];
               const first = firstLine(text, tree, c);
-              return `- ${node?.path.at(-1) ?? ""}${first ? `: ${first}` : ""}`;
+              return `- ${node ? withMarks(node) : ""}${first ? `: ${first}` : ""}`;
             })
             .join("\n"),
         });
@@ -495,6 +513,21 @@ export function buildBundle({
         ? [
             `- And ${String(allFound.length - found.length)} more kept further from here, not listed.`,
           ]
+        : []),
+      "",
+    );
+  if (waiting.length > 0)
+    block(
+      false,
+      "## Tasks waiting for the person",
+      "",
+      "Proposed as tasks in this doc's chats; the person hasn't kept or dropped them yet, so they aren't on the map or in the doc. Don't mark them, don't propose them again, and don't write them into the doc yourself: when one is done or wanted, say so, and the person keeps it.",
+      "",
+      ...waiting
+        .slice(0, CARRY_CAP)
+        .map((w) => `- ${w.title.replace(/\s*◌$/, "")} (under ${w.box})`),
+      ...(waiting.length > CARRY_CAP
+        ? [`- And ${String(waiting.length - CARRY_CAP)} more, not listed.`]
         : []),
       "",
     );

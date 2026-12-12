@@ -14,6 +14,7 @@ import type {
 import { markedReport, marksFrom, type AgentMark } from "./agent-marks.ts";
 import { SnapshotStore } from "../../vault/snapshot-store.ts";
 import { sameWork } from "./same-work.ts";
+import { waitingTasks } from "./waiting-tasks.ts";
 import { classify } from "./inputs.ts";
 import { LinkIndex } from "../folder/link-index.ts";
 import { editsLand } from "../../shared/edits-land.ts";
@@ -337,6 +338,8 @@ type Live = {
   text: string;
   tools: Map<string, { title: string; status: string; input?: unknown; name?: string | null }>;
   written: Set<string>;
+  /** The doc's tasks waiting for the person, read as the turn starts (waiting-tasks.ts). */
+  waitingTasks?: { title: string; box: string }[];
   /**
    * The bundle last sent, piece by piece, so a later turn sends only what changed
    * (bundle-changes.ts); null when the agent may not have it, as after it compacted.
@@ -1444,6 +1447,8 @@ export class Threads {
       const table = await this.d.baseTables?.(rel, target);
       if (table) live.embeds.set(target, table);
     }
+    // Tasks proposed on this doc that the person hasn't kept or dropped: not on the map yet.
+    live.waitingTasks = waitingTasks(await this.list(rel, text));
     // The doc as the agent left it last turn, its own edits in it: what it knows of the doc.
     const view = await this.agentView(thread, live);
     // Picked up again, as after a restart: what was last sent is read back, so it isn't sent twice.
@@ -1520,6 +1525,7 @@ export class Threads {
       embeds: live.embeds ?? new Map(),
       extra: live.pluginLines ?? [],
       linked: live.linked?.linked ?? [],
+      waiting: live.waitingTasks ?? [],
       broken: live.linked?.broken ?? [],
       notes: this.notesBeside(rel),
     });
