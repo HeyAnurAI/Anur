@@ -215,7 +215,6 @@
   align-self: flex-end;
   background: var(--ink);
   color: var(--sheet);
-  white-space: pre-wrap;
 }
 
 .think-message.agent {
@@ -1600,6 +1599,15 @@
 
 /* The reply's last line sits as close over its actions as my message does over mine. */
 .think-message.agent > :last-child {
+  margin-bottom: 0;
+}
+
+/* My message in Markdown, as the reply is (2026-12-13): its lists and blocks as tight as its lines. */
+.think-message.person :is(p, .md-lists, .md-codeblock-wrap, .think-table-wrap, .md-quote) {
+  margin: 0 0 6px;
+}
+
+.think-message.person > :last-child {
   margin-bottom: 0;
 }
 

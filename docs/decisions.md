@@ -317,6 +317,7 @@ Harshit, 2026-12-11: an agent added later should get decisions with nothing more
 - Edits made on the page, by Apply or by undo show in Think as they land; the section's place is mapped through each page change and taken again from the parse when the outline refreshes.
 - The heading is edited in place too; only its words change, never its level or marks.
 - It looks as the read-only text did: no box, no white field.
+- **A message I send shows in Markdown, as the reply does** (Harshit, 2026-12-13): bold, italics, code, lists, tables, quotes and fenced code with its Copy button, through the same `Markdown` as the agent's reply, in the Mac app and the web map (one `Think`). A single line break stays a line break. The chat's name, taken from the first message, is its first line as plain words (`chatTitle` in core), never `**` or backticks; chats named before keep their names.
 
 ## Options, not edits (trial, not merged)
 
