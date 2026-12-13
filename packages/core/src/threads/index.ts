@@ -24,3 +24,4 @@ export {
   type FilePlace,
 } from "./captured.ts";
 export { USED_MAX, usedList, usedText } from "./used-list.ts";
+export { CHAT_TITLE_MAX, chatTitle } from "./chat-title.ts";

@@ -2205,7 +2205,9 @@ export function Think({
                 </Fragment>
               ) : (
                 <div key={`from${String(n)}`} className="think-message-wrap person">
-                  <div className="think-message person">{m.text}</div>
+                  <div className="think-message person">
+                    <Markdown text={m.text} />
+                  </div>
                   <MineActions text={m.text} at={m.at ?? null} />
                 </div>
               ),
@@ -2280,7 +2282,9 @@ export function Think({
                   ) : (
                     <div key={i} className="think-message-wrap person">
                       {item.by ? <div className="think-by">{item.by}</div> : null}
-                      <div className="think-message person">{item.text}</div>
+                      <div className="think-message person">
+                        <Markdown text={item.text} />
+                      </div>
                       <MineActions text={item.text} at={item.at ?? null} />
                     </div>
                   )

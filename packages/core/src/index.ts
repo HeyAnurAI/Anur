@@ -115,6 +115,8 @@ export {
   USED_MAX,
   usedList,
   usedText,
+  CHAT_TITLE_MAX,
+  chatTitle,
   type Captured,
   type FilePlace,
 } from "./threads/index.ts";

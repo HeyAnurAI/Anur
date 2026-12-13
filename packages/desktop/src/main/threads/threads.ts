@@ -28,6 +28,7 @@ import { cp, lstat, mkdir, readdir, realpath, rename, rm, writeFile } from "node
 import os from "node:os";
 import path from "node:path";
 import {
+  chatTitle,
   resolveHeading,
   buildSectionTree,
   marksEdit,
@@ -1321,8 +1322,8 @@ export class Threads {
       title: purpose
         ? (runStart({ kind: purpose, box: name, note: "", host: "doc" }).title ?? name)
         : explore
-          ? (explore.shown.split("\n")[0]?.trim().slice(0, 140) ?? "")
-          : (message.split("\n")[0]?.trim().slice(0, 140) ?? ""),
+          ? chatTitle(explore.shown)
+          : chatTitle(message),
       start: branch ? "branch" : "new",
       branchedFrom: branch ? { thread: branch.thread, line: String(branch.upTo) } : null,
       ...(purpose ? { purpose } : {}),
@@ -3736,7 +3737,7 @@ export class Threads {
         thread: chat,
         doc: at.doc,
         section: title,
-        title: said.split("\n")[0]?.trim().slice(0, 140) || "Voice",
+        title: chatTitle(said) || "Voice",
         start: "new",
         branchedFrom: null,
       });
