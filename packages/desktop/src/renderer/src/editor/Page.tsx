@@ -57,7 +57,14 @@ import {
 import { markPicked, type Marks, ownerMenu, PRIORITIES, statusMenu } from "../layout/marks.tsx";
 import { knownPeople } from "../layout/people.ts";
 import { fixHunks, withFixes } from "../layout/check-fixes.ts";
-import { cameraPlace, provideCamera, SHOWN_MS, type CameraTone } from "../layout/map-camera.ts";
+import {
+  type Camera,
+  cameraPlace,
+  dropCamera,
+  provideCamera,
+  SHOWN_MS,
+  type CameraTone,
+} from "../layout/map-camera.ts";
 import { showLine, shownLine } from "./shown-line.ts";
 import { headingInSight, sectionAtPath } from "../layout/page-camera.ts";
 import { voiceChat } from "../layout/voice-chat.ts";
@@ -128,6 +135,7 @@ export function Page({
   viewKey,
   savedView,
   onLeave,
+  shown = true,
 }: {
   doc: OpenDoc;
   /** The folder's docs, for "[[" links. */
@@ -149,7 +157,16 @@ export function Page({
   savedView: SavedView | undefined;
   /** The page is closing: where it was, under the key it opened with. */
   onLeave: (key: string, view: SavedView) => void;
+  /**
+   * In front. False while kept behind another tab (layout/doc-alive.ts): it follows its
+   * file but writes nothing, applies nothing, and answers nothing meant for the open doc.
+   */
+  shown?: boolean;
 }) {
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
+  /** The open editor's side of coming to the front and going behind; set as each editor opens. */
+  const standing = useRef<{ show: () => () => void } | null>(null);
   const viewKeyNow = useRef(viewKey);
   viewKeyNow.current = viewKey;
   // Read when the page opens and closes; changing them doesn't rebuild it.
@@ -228,6 +245,8 @@ export function Page({
     const editable = doc.mode === "editable";
     let sectionsTimer: ReturnType<typeof setTimeout> | undefined;
     let saver: Autosaver | null = null;
+    /** The save status last said, said again when the page comes back to the front. */
+    let lastStatus: [SaveStatus | null, string | null] = [editable ? "saved" : null, null];
     let noticeTimer: ReturnType<typeof setTimeout> | undefined;
     setNotice(null);
     setKept([]);
@@ -255,6 +274,7 @@ export function Page({
         .then(({ previews }) => {
           if (closed) return;
           editor.dispatch({ effects: setPreviews.of(previews) });
+          if (!shownNow.current) return;
           followVoice(previews);
           void useAsTheyLand(previews);
         });
@@ -323,7 +343,8 @@ export function Page({
       return landing;
     };
     const landNow = async (previews: { thread: string; parts: PreviewPart[] }[]) => {
-      if (editor.state.readOnly) return;
+      // Behind another tab, edits wait: they land when the page is in front again.
+      if (editor.state.readOnly || !shownNow.current) return;
       const fresh = previews.flatMap((p) =>
         p.thread === UNSAVED_EDIT
           ? []
@@ -535,7 +556,6 @@ export function Page({
           effects: EditorView.scrollIntoView(s.subtreeRange.from, { y: "start", yMargin: 40 }),
         });
     };
-    window.addEventListener("anur:show-preview", onShowPreview);
     /**
      * A proposed edit used or set aside from its card in Think: the same
      * Apply as on the page, so the map and Think need no page in view.
@@ -654,12 +674,6 @@ export function Page({
         );
       })();
     };
-    window.addEventListener("anur:use-all", onUseAll);
-    window.addEventListener("anur:restore-section", onRestore);
-    window.addEventListener("anur:use-preview", onUsePreview);
-    window.addEventListener("anur:drop-preview", onDropPreview);
-    window.addEventListener("anur:use-hunk", onUseHunk);
-    window.addEventListener("anur:drop-hunk", onDropHunk);
     // ⌘Z or ⇧⌘Z on an Apply: its proposal open again, or used again.
     const onChatStep = (e: Event) => {
       const { act, done } = (e as CustomEvent<ChatStepEvent>).detail;
@@ -668,7 +682,27 @@ export function Page({
         loadPreviews,
       );
     };
-    window.addEventListener("anur:chat-step", onChatStep);
+    // What Think, History and the map ask of the open doc: a page behind another tab isn't it.
+    const asked = (
+      [
+        ["anur:show-preview", onShowPreview],
+        ["anur:use-all", onUseAll],
+        ["anur:restore-section", onRestore],
+        ["anur:use-preview", onUsePreview],
+        ["anur:drop-preview", onDropPreview],
+        ["anur:use-hunk", onUseHunk],
+        ["anur:drop-hunk", onDropHunk],
+        ["anur:chat-step", onChatStep],
+      ] as const
+    ).map(([name, on]) => {
+      const inFront = (e: Event) => {
+        if (shownNow.current) on(e);
+      };
+      window.addEventListener(name, inFront);
+      return () => {
+        window.removeEventListener(name, inFront);
+      };
+    });
     listenForChatSteps();
     const offPreviews = anur.on("preview:changed", ({ path }) => {
       if (path === doc.path) loadPreviews();
@@ -678,6 +712,7 @@ export function Page({
     const offDraft = anur.on("preview:draft", ({ path, thread, text }) => {
       if (path !== doc.path || closed || !editable) return;
       if (text === null && drafting?.thread !== thread) return;
+      if (text !== null && !drafting && !shownNow.current) return;
       if (text !== null && drafting && drafting.thread !== thread) return;
       const now = editor.state.doc.toString();
       const base = drafting?.base ?? now;
@@ -694,14 +729,14 @@ export function Page({
     });
     // A Revert from a thread (3.11): the page writes it, so ⌘Z takes it back.
     const offReplace = anur.on("doc:replace", ({ path, text }) => {
-      if (path !== doc.path || closed) return;
+      if (path !== doc.path || closed || !shownNow.current) return;
       const span = diffSpan(editor.state.doc.toString(), text);
       if (span) editor.dispatch({ changes: span, userEvent: "restore.revert" });
     });
 
     // Links that a rename or move broke, written again here so ⌘Z takes them back.
     const offRelink = anur.on("links:rewrite", ({ path, was, moves, before, after }) => {
-      if (path !== doc.path || closed || editor.state.readOnly) return;
+      if (path !== doc.path || closed || editor.state.readOnly || !shownNow.current) return;
       const now = editor.state.doc.toString();
       const { text, changed } = rewriteLinks(now, was, path, moves, before, after);
       const span = changed > 0 ? diffSpan(now, text) : null;
@@ -841,7 +876,10 @@ export function Page({
         save: (text, base) => anur.call("doc:save", { path: doc.path, text, base }),
         text: () => drafting?.base ?? editor.state.doc.toString(),
         composing: () => editor.composing,
-        onStatus: onSaveStatus,
+        onStatus: (status, detail) => {
+          lastStatus = [status, detail];
+          onSaveStatus(status, detail);
+        },
         onConflict: () => {
           void anur.call("doc:open", { path: doc.path }).then((r) => {
             if (r.kind === "doc") fold(r.text, r.hash);
@@ -849,6 +887,8 @@ export function Page({
         },
       });
       openSavers.add(saver);
+      // Opened behind another tab: it writes nothing until shown.
+      if (!shownNow.current) void saver.hold();
     }
 
     /** The file is now `text`: fold it in, keeping unsaved typing on other lines. */
@@ -997,7 +1037,7 @@ export function Page({
     // A run set its box's status (31.6): written into its heading here, as a status
     // set on the map is, so the page's text and the file never disagree on it.
     const offStatus = anur.on("map:set-status", ({ path: at, section, status }) => {
-      if (at !== doc.path || closed) return;
+      if (at !== doc.path || closed || !shownNow.current) return;
       const s = sectionsOf(editor.state, fileName).sections.find(
         (x, i) =>
           i > 0 && x.path.length === section.length && x.path.every((n, k) => n === section[k]),
@@ -1032,7 +1072,7 @@ export function Page({
     };
     window.addEventListener("beforeunload", beforeUnload);
     // Unsaved typing holds a quiet restart into an update until it's saved.
-    const dropHold = holdsWork(() => !!saver?.dirty);
+    const dropHold = holdsWork(() => !!saver?.dirty && !saver.holding);
     // Back where this tab left this doc: cursor, then the line at the top, once laid out.
     // The key is the one the page opened with: by the time it closes, the
     // app may already have moved on to another tab.
@@ -1067,6 +1107,7 @@ export function Page({
 
     // The page's side of the camera: a box asked for is its section, by the ID the map keeps for
     // it. The map's own camera answers while the map is up (layout/map-camera.ts).
+    let pageCamera: Camera | null = null;
     const scrolledByHand = (e: Event) => {
       if (e instanceof KeyboardEvent && !/^(Page(Up|Down)|Home|End)$/.test(e.key)) return;
       followOff = true;
@@ -1074,33 +1115,67 @@ export function Page({
     if (markdownDoc) {
       for (const kind of ["wheel", "touchmove", "keydown"] as const)
         editor.scrollDOM.addEventListener(kind, scrolledByHand, { passive: true });
-      provideCamera(
-        {
-          focus: (boxes, go, tone) => {
-            void anur
-              .call("map:read", { path: doc.path, text: editor.state.doc.toString() })
-              .then(({ ids }) => {
-                if (closed) return;
-                // The first of them down the page: the rest are near it or below.
-                const first = sectionsOf(editor.state, fileName).sections.find((x) =>
-                  boxes.includes(ids[x.index] ?? ""),
-                );
-                if (first) showSection(first.headingRange?.from ?? first.ownRange.from, go, tone);
-              })
-              .catch(() => undefined);
-          },
-          resume: () => {
-            followOff = false;
-          },
+      pageCamera = {
+        focus: (boxes, go, tone) => {
+          void anur
+            .call("map:read", { path: doc.path, text: editor.state.doc.toString() })
+            .then(({ ids }) => {
+              if (closed) return;
+              // The first of them down the page: the rest are near it or below.
+              const first = sectionsOf(editor.state, fileName).sections.find((x) =>
+                boxes.includes(ids[x.index] ?? ""),
+              );
+              if (first) showSection(first.headingRange?.from ?? first.ownRange.from, go, tone);
+            })
+            .catch(() => undefined);
         },
-        "page",
-      );
+        resume: () => {
+          followOff = false;
+        },
+      };
     }
+    /** Back in front after standing behind another tab: it was left where it was, not rebuilt. */
+    let behind = !shownNow.current;
+    standing.current = {
+      show: () => {
+        saver?.release();
+        if (pageCamera) provideCamera(pageCamera, "page");
+        if (behind && !closed) {
+          behind = false;
+          // The app hears this page again: its editor, sections, save status and cursor.
+          onView(editor);
+          onSections(markdownDoc ? sectionsOf(editor.state, fileName) : null);
+          onSaveStatus(...lastStatus);
+          onCursorRef.current?.(editor.state.selection.main.head, false);
+          // Hidden, its scroller read 0: back to the line it showed at the top.
+          editor.requestMeasure();
+          requestAnimationFrame(() => {
+            if (!closed && topLine.current) editor.dispatch({ effects: topLine.current });
+          });
+          // Edits that came while it was behind land now, as they would have.
+          loadPreviews();
+          // Main makes it the open doc again; one it stopped watching, as after a move, is read again.
+          void anur.call("doc:shown", { path: doc.path }).then(({ kept }) => {
+            if (kept || closed) return;
+            void anur.call("doc:open", { path: doc.path }).then((r) => {
+              if (!closed && r.kind === "doc") fold(r.text, r.hash);
+            });
+          });
+        }
+        return () => {
+          if (closed) return;
+          behind = true;
+          if (pageCamera) dropCamera(pageCamera, "page");
+          if (saver) track(saver.hold());
+        };
+      },
+    };
 
     return () => {
       clearTimeout(shownTimer);
+      standing.current = null;
+      if (pageCamera) dropCamera(pageCamera, "page");
       if (markdownDoc) {
-        provideCamera(null, "page");
         for (const kind of ["wheel", "touchmove", "keydown"] as const)
           editor.scrollDOM.removeEventListener(kind, scrolledByHand);
       }
@@ -1108,14 +1183,7 @@ export function Page({
       loadMarksNow.current = () => undefined;
       window.removeEventListener("beforeunload", beforeUnload);
       dropHold();
-      window.removeEventListener("anur:show-preview", onShowPreview);
-      window.removeEventListener("anur:use-preview", onUsePreview);
-      window.removeEventListener("anur:restore-section", onRestore);
-      window.removeEventListener("anur:use-all", onUseAll);
-      window.removeEventListener("anur:drop-preview", onDropPreview);
-      window.removeEventListener("anur:use-hunk", onUseHunk);
-      window.removeEventListener("anur:drop-hunk", onDropHunk);
-      window.removeEventListener("anur:chat-step", onChatStep);
+      for (const off of asked) off();
       offPreviews();
       offDraft();
       offReplace();
@@ -1150,6 +1218,13 @@ export function Page({
       editor.destroy();
     };
   }, [doc, onSections, onView, onSaveStatus]);
+
+  // In front, the page saves, answers the camera and lands edits; behind another tab it
+  // stands down (doc-alive.ts). After the editor's own effect, so it acts on this editor.
+  useEffect(() => {
+    if (!shown) return;
+    return standing.current?.show();
+  }, [shown, doc, onSections, onView, onSaveStatus]);
 
   // Another tab on this same doc: this editor serves both, so where the one left
   // is kept for it, and the other's own place comes back. A tab new to the doc

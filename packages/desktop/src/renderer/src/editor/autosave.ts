@@ -28,6 +28,8 @@ export class Autosaver {
   private timer: unknown = null;
   private inFlight: Promise<void> | null = null;
   private stopped = false;
+  /** Behind another tab: the page writes nothing until it's in front again (doc-alive.ts). */
+  private held = false;
   private lastFailed = false;
   /** A save found the file changed; saving waits for the page to rebase. */
   private conflicted = false;
@@ -83,6 +85,31 @@ export class Autosaver {
     return !this.stopped && this.deps.text() !== this.savedText;
   }
 
+  /**
+   * The page went behind another tab: what was typed is saved now, then nothing is
+   * written while it's behind, only the open doc's editor writes the file. Resolves
+   * once that last save has landed.
+   */
+  hold(): Promise<void> {
+    // The save of what's typed starts before the hold, so it isn't held back.
+    const left = this.flush();
+    this.held = true;
+    this.disarm();
+    return left;
+  }
+
+  /** In front again: saving goes on, and anything left unsaved saves once typing pauses. */
+  release(): void {
+    if (!this.held) return;
+    this.held = false;
+    if (this.dirty) this.arm(this.delay);
+  }
+
+  /** True while behind another tab: nothing is written. */
+  get holding(): boolean {
+    return this.held;
+  }
+
   /** The text changed: save once typing has paused. */
   changed(): void {
     if (this.stopped) return;
@@ -95,6 +122,7 @@ export class Autosaver {
     this.disarm();
     while (this.inFlight || this.dirty) {
       if (this.inFlight) await this.inFlight;
+      else if (this.held) return;
       else await this.run();
       if (this.stopped || this.lastFailed || this.conflicted) return;
     }
@@ -102,6 +130,7 @@ export class Autosaver {
 
   private arm(ms: number) {
     this.disarm();
+    if (this.held) return;
     this.timer = this.setTimer(() => {
       this.timer = null;
       void this.run();
@@ -114,6 +143,7 @@ export class Autosaver {
   }
 
   private run(): Promise<void> {
+    if (this.held && !this.inFlight) return Promise.resolve();
     if (this.stopped || this.conflicted || this.inFlight) {
       return this.inFlight ?? Promise.resolve();
     }

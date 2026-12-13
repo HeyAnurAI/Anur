@@ -31,6 +31,11 @@ export function provideCamera(camera: Camera | null, where: CameraPlace = "map")
   cameras[where] = camera;
 }
 
+/** This camera stops answering, unless another has taken its place, as a kept page's in front (doc-alive.ts). */
+export function dropCamera(camera: Camera, where: CameraPlace = "map"): void {
+  if (cameras[where] === camera) cameras[where] = null;
+}
+
 /** Whose camera answers now: the map's while it is up, else the page's. */
 export const cameraPlace = (): CameraPlace | null =>
   cameras.map ? "map" : cameras.page ? "page" : null;

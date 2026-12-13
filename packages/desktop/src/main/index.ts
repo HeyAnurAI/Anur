@@ -1425,7 +1425,7 @@ function threadsFor(folder: FolderState): Threads | null {
   return t;
 }
 let recovery: RecoveryStore;
-/** Each window's open doc, watched for changes made outside Anur (2.17). */
+/** Each window's open doc and the docs kept behind its other tabs, watched for changes made outside Anur (2.17). */
 const docWatcher = new DocWatcher((windowId, change) => {
   const folder = folders.current(windowId);
   if (folder && change.kind === "changed")
@@ -1495,13 +1495,11 @@ const folderWatch = new FolderWatch((windowId) => {
   })();
 });
 
-/** The window's open doc is moving or going: stop watching it, so it isn't reported gone. */
+/** The window's open or kept docs are moving or going: stop watching them, so they aren't reported gone. */
 function letGoOf(windowId: number, docs: readonly string[]) {
   const shown = shownDoc.get(windowId);
-  if (shown && docs.includes(shown)) {
-    docWatcher.stop(windowId);
-    shownDoc.delete(windowId);
-  }
+  if (shown && docs.includes(shown)) shownDoc.delete(windowId);
+  for (const rel of docs) docWatcher.stopDoc(windowId, rel);
 }
 
 /** Opens Report a Bug in a window: its screenshot is the window as it was, before the dialog draws over it. */
@@ -1721,6 +1719,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       const before = shownDoc.get(webContentsId);
       if (before && before !== opened.path) void versionsFor(folder)?.endSession(before);
       shownDoc.set(webContentsId, opened.path);
+      // Beside the docs kept behind other tabs, which go on being watched (doc:kept).
       docWatcher.watch(webContentsId, folder.path, opened.path, opened.hash);
       if (opened.mode === "editable")
         void versionsFor(folder)
@@ -1729,8 +1728,22 @@ const handlers: { [C in Channel]: Handler<C> } = {
           .catch((e: unknown) => {
             logLine("warn", "orphans", `not tidied in ${opened.path}: ${String(e)}`);
           });
-    } else docWatcher.stop(webContentsId);
+    }
     return opened;
+  },
+  "doc:shown": ({ path: rel }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    // Its page followed every change while behind, so there's nothing to read.
+    if (!folder || !docWatcher.has(webContentsId, rel)) return { kept: false };
+    const before = shownDoc.get(webContentsId);
+    if (before && before !== rel) void versionsFor(folder)?.endSession(before);
+    shownDoc.set(webContentsId, rel);
+    return { kept: true };
+  },
+  "doc:kept": ({ paths }, { webContentsId }) => {
+    const shown = shownDoc.get(webContentsId);
+    docWatcher.keepOnly(webContentsId, shown ? [...paths, shown] : paths);
+    return { ok: true };
   },
   "doc:save": async (request, { webContentsId }) => {
     const folder = folders.current(webContentsId);
@@ -4471,7 +4484,7 @@ function screenshotThenQuit(win: BrowserWindow, file: string) {
           // line, a field already focused (opened by a click) keeps it.
           const line = JSON.stringify(process.env.ANUR_SCREENSHOT_LINE ?? "");
           await win.webContents.executeJavaScript(
-            `new Promise((done) => { if (!${line} && document.activeElement?.matches("input, textarea")) { done(); return; } document.querySelector(".cm-content")?.focus(); setTimeout(() => { const el = [...document.querySelectorAll(".cm-line, [data-row]")].find((l) => l.textContent.startsWith(${line})); if (el && el.dataset.row) el.focus(); else if (el) { const r = document.createRange(); r.setStart(el, 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } setTimeout(done, 50); }, 100); })`,
+            `new Promise((done) => { if (!${line} && document.activeElement?.matches("input, textarea")) { done(); return; } (document.querySelector(".doc-tab.front .cm-content") ?? document.querySelector(".cm-content"))?.focus(); setTimeout(() => { const el = [...document.querySelectorAll(".cm-line, [data-row]")].find((l) => l.checkVisibility() && l.textContent.startsWith(${line})); if (el && el.dataset.row) el.focus(); else if (el) { const r = document.createRange(); r.setStart(el, 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } setTimeout(done, 50); }, 100); })`,
           );
           await new Promise((r) => setTimeout(r, 100));
           // One keystroke per character, as typing is, so typing-only features react.
