@@ -99,10 +99,38 @@ describe("listing docs", () => {
     touch(".obsidian/plugin.html", "x");
     const listed = await listDocs(vault);
     expect(listed.files).toEqual(["deck/cover.HTM", "img.png", "mocks/Mock.html"]);
-    expect(listed.docs).toEqual(["a.md"]);
     // A folder holding only a page shows, as one holding only an image does.
     expect(listed.folders).toEqual(expect.arrayContaining(["mocks", "deck"]));
     expect(listed.folders).not.toContain("src");
+  });
+
+  it("lists every file but code: a deck, a sheet, text, fonts, a zip (2026-12-13)", async () => {
+    touch("a.md");
+    touch("Interview Prep/Deep Dives (Flow and Robinhood).pptx", "x");
+    touch("Budget.xlsx", "x");
+    touch("Notes.key", "x");
+    touch("data.csv", "x");
+    touch("readme.txt", "x");
+    touch("fonts/Inter.ttf", "x");
+    touch("archive.zip", "x");
+    touch("scripts/run.py", "x");
+    touch("Main.java", "x");
+    touch("config.yaml", "x");
+    touch("package.json", "x");
+    touch("Makefile", "x");
+    touch("yarn.lock", "x");
+    const listed = await listDocs(vault);
+    expect(listed.files).toEqual([
+      "archive.zip",
+      "Budget.xlsx",
+      "data.csv",
+      "fonts/Inter.ttf",
+      "Interview Prep/Deep Dives (Flow and Robinhood).pptx",
+      "Notes.key",
+      "readme.txt",
+    ]);
+    expect(listed.folders).not.toContain("scripts");
+    expect(listed.docs).toEqual(["a.md"]);
   });
 
   it("skips what git ignores, in the folder and in a repo inside it, but never a tracked file (18.16)", async () => {

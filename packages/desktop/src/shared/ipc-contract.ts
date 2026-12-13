@@ -67,7 +67,7 @@ export const FolderState = z.object({
   docs: z.array(z.string()),
   /** Folders holding docs at any depth, and empty ones; relative, sorted. */
   folders: z.array(z.string()),
-  /** Attachments shown beside docs: images, PDFs, audio, video, canvases and bases. */
+  /** Every other file shown beside docs, all but code (`CODE_EXTS`): images, PDFs, decks… */
   files: z.array(z.string()),
   /** Each doc and file's last change and creation times, in ms, for sorting. */
   times: z.record(z.string(), z.tuple([z.number(), z.number()])),
