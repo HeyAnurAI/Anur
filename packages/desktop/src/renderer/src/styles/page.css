@@ -799,3 +799,15 @@
 .doc-tab {
   display: none;
 }
+
+/* A still copy of the doc and the side panel while the doc's file is renamed (doc-cover.ts). */
+.doc-cover {
+  position: fixed;
+  z-index: var(--z-map-moving);
+  pointer-events: none;
+}
+
+.doc-cover * {
+  animation: none !important;
+  transition: none !important;
+}

@@ -31,7 +31,11 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { settled } from "./editor/pending-saves.ts";
-import { freeName, renamed } from "./layout/file-tree.ts";
+import { followsTitle, freeName, namedFor } from "./layout/file-tree.ts";
+import { handover } from "./editor/handover.ts";
+import { coverDoc } from "./layout/doc-cover.ts";
+import { mapPlaces, placesRenamed } from "./layout/map-place.ts";
+import { mapRenamed } from "./layout/map-view-state.ts";
 import {
   addBox,
   asTyped,
@@ -175,6 +179,9 @@ import { keyLabel, modHeld } from "./keys.ts";
 
 /** After an answer ends, before its map takes the agent's name. */
 const NAME_AFTER_MS = 1500;
+
+/** How long the map takes to draw a name just typed and slide its boxes to fit, before its doc's file is renamed. */
+const NAME_DRAWN_MS = 350;
 
 export function App() {
   useEffect(() => {
@@ -530,10 +537,13 @@ export function App() {
     const was = docNow.current;
     if (selected && renamed?.to === selected && was?.path === renamed.from) {
       // The same doc under its new name: shown as it is, then read again quietly.
-      setDoc({ ...was, path: selected });
+      // With the text its page closed with, so what was typed and its undo are still there.
+      const text = handover.textOf(selected) ?? was.text;
+      setDoc({ ...was, path: selected, text });
       let current = true;
       void anur.call("doc:open", { path: selected }).then((r) => {
-        if (current && r.kind === "doc") setDoc(r);
+        // The same text: the page takes the file's hash itself, and isn't built twice.
+        if (current && r.kind === "doc" && r.text !== text) setDoc(r);
       });
       return () => {
         current = false;
@@ -820,6 +830,8 @@ export function App() {
   );
   /** While true the page is put away, so a doc being moved saves first and isn't written behind. */
   const [holding, setHolding] = useState(false);
+  const holdingNow = useRef(holding);
+  holdingNow.current = holding;
   const [fileNotice, setFileNotice] = useState<FileNotice | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const show = useCallback((notice: FileNotice | null, ms: number | null) => {
@@ -888,9 +900,11 @@ export function App() {
   );
   /** Run a change to the files; if it touches the open doc, its typing is saved first. */
   const touching = useCallback(
-    async <T,>(paths: readonly string[], run: () => Promise<T>): Promise<T> => {
+    async <T,>(paths: readonly string[], run: () => Promise<T>, stays = false): Promise<T> => {
       const open = selected;
       const hits = open !== null && paths.some((p) => open === p || open.startsWith(`${p}/`));
+      // A doc that stays open under a new name stays in sight while it is built again.
+      const uncover = hits && stays ? coverDoc() : null;
       if (hits) {
         flushSync(() => {
           setHolding(true);
@@ -901,6 +915,7 @@ export function App() {
         return await run();
       } finally {
         if (hits) setHolding(false);
+        uncover?.();
       }
     },
     [selected],
@@ -937,7 +952,17 @@ export function App() {
             const open = r.docs.find((m) => m.from === docNow.current?.path);
             if (open) {
               renamedNow.current = open;
+              handover.renamed(open.from, open.to);
+              // Where each tab left it, kept under its new name.
+              placesRenamed(savedViews.current, open.from, open.to);
               mapKeys.current.set(open.to, mapKeyOf(open.from));
+            }
+            // Page or Map, as it was left, under its new name.
+            for (const m of r.docs) {
+              const place = loadPlace(window.localStorage, folder.path, m.from);
+              if (place) savePlace(window.localStorage, folder.path, m.to, place);
+              mapRenamed(m.from, m.to);
+              placesRenamed(mapPlaces, m.from, m.to);
             }
             setTabs((t) => renamePaths(t, r.docs));
             bookmarks.change(folder.path, (list) => movedDocs(list, r.docs));
@@ -946,6 +971,7 @@ export function App() {
           void offerLinks(docs);
           return done;
         },
+        true,
       );
     /** Trash, stopping at the first that fails; returns where each went. */
     const doTrash = (paths: string[]) =>
@@ -1550,6 +1576,70 @@ export function App() {
     };
   }, [sections, centerView, doc]);
   /** A section deleted on the map: its heading, text and subsections, as one undoable edit. */
+  /** Name a doc's file `to`, unless another doc has that name. */
+  const nameFile = useCallback(
+    async (path: string, to: string) => {
+      if (!fileActions || !folder || to === path) return;
+      const taken = folder.docs.some(
+        (d) => d.toLowerCase() === to.toLowerCase() && d.toLowerCase() !== path.toLowerCase(),
+      );
+      if (taken) {
+        tell(
+          `A doc called “${to.split("/").pop() ?? to}” is already here, so the file keeps its name.`,
+        );
+        return;
+      }
+      await fileActions.move([{ from: path, to }]);
+    },
+    [fileActions, folder, tell],
+  );
+  /** The map is built again under the doc's new name: the keys go on working on it. */
+  const mapKeysBack = useCallback((path: string) => {
+    const until = Date.now() + 2000;
+    const refocus = () => {
+      if (document.activeElement !== document.body) return;
+      const map = document.querySelector<HTMLElement>(".doc-tab.front > .map[tabindex]");
+      if (map && docNow.current?.path === path) map.focus();
+      else if (Date.now() < until) requestAnimationFrame(refocus);
+    };
+    requestAnimationFrame(refocus);
+  }, []);
+  const nameFileNow = useRef(nameFile);
+  nameFileNow.current = nameFile;
+  /**
+   * The title changed on the page: its file follows, as it does from the map, when it was
+   * named for the title. The page opens again under the new name with the cursor where it was.
+   */
+  const onTitle = useCallback(
+    (path: string, was: string, now: string) => {
+      // The page closed for a move under way: the name is being settled there.
+      if (holdingNow.current) return;
+      const to = followsTitle(path, was, now);
+      if (!to) return;
+      const rename = async () => {
+        // Typing in a page just left is saved first, under the name it was typed in.
+        await settled();
+        if (!folderNow.current?.docs.includes(path)) return;
+        const before = view.current;
+        const typing = before !== null && document.activeElement === before.contentDOM;
+        const onMap = document.activeElement?.matches(".doc-tab.front > .map") ?? false;
+        await nameFileNow.current(path, to);
+        if (onMap) mapKeysBack(to);
+        if (!typing) return;
+        const until = Date.now() + 2000;
+        const refocus = () => {
+          const v = view.current;
+          if (v && v !== before && docNow.current?.path === to) {
+            if (document.activeElement === document.body) v.focus();
+          } else if (Date.now() < until) requestAnimationFrame(refocus);
+        };
+        refocus();
+      };
+      // A moment for a tab being closed or switched to finish.
+      window.setTimeout(() => void rename(), 50);
+    },
+    [mapKeysBack],
+  );
   /**
    * A section renamed on the map: its heading line changes, or a title is
    * written. The title's new name is the file's too, as in the files panel.
@@ -1560,20 +1650,17 @@ export function App() {
       const clean = fresh && renameBox(fresh, index, name);
       if (clean === null) return;
       if (index !== 0 || !selected || !fileActions || !folder) return;
-      const to = renamed(selected, clean.replace(/[*?"<>|#^[\]]/g, " "), false);
-      if (!to || to === selected) return;
-      const taken = folder.docs.some(
-        (d) => d.toLowerCase() === to.toLowerCase() && d.toLowerCase() !== selected.toLowerCase(),
-      );
-      if (taken) {
-        tell(
-          `A doc called “${to.split("/").pop() ?? to}” is already here, so the file keeps its name.`,
-        );
-        return;
-      }
-      void fileActions.move([{ from: selected, to }]);
+      const to = namedFor(selected, clean);
+      if (!to) return;
+      const rename = async () => {
+        // The map draws the new name first, so that is what stays in sight.
+        await new Promise((r) => window.setTimeout(r, NAME_DRAWN_MS));
+        await nameFileNow.current(selected, to);
+        mapKeysBack(to);
+      };
+      void rename();
     },
-    [sectionsAsTyped, selected, fileActions, folder, tell],
+    [sectionsAsTyped, selected, fileActions, folder, mapKeysBack],
   );
   /** A section reordered on the map: its text moves among its siblings, as one undoable edit. */
   const moveSection = useCallback(
@@ -2550,6 +2637,7 @@ export function App() {
               lines={lines}
               onSections={hooks.onSections}
               onCursor={hooks.onCursor}
+              onTitle={onTitle}
               onView={hooks.onView}
               onSaveStatus={hooks.onSaveStatus}
               onOpenLink={openLink}

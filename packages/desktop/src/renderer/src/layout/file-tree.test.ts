@@ -4,6 +4,7 @@ import {
   closeSprung,
   docCount,
   dropTarget,
+  followsTitle,
   freeName,
   isViewable,
   isWebPage,
@@ -154,5 +155,17 @@ describe("picking several rows", () => {
     expect([...closeSprung(open, sprung, null)]).toEqual(["kept"]);
     // A folder opened before the drag stays open wherever the drop lands.
     expect([...closeSprung(open, new Set(["c"]), "a")]).toEqual(["kept", "a", "a/b"]);
+  });
+
+  it("names a file for its title as it changes, when it was named for it", () => {
+    expect(followsTitle("P/Plan.md", "Plan", "1. Plan")).toBe("P/1. Plan.md");
+    expect(followsTitle("Plan.md", "Plan", "1 Plan")).toBe("1 Plan.md");
+    // What a file name can't hold goes, and the title still counts as the file's.
+    expect(followsTitle("Plan.md", "Plan", "Plan: A/B?")).toBe("Plan A B.md");
+    expect(followsTitle("Plan A B.md", "Plan: A/B?", "Plan")).toBe("Plan.md");
+    // A title written apart from the file name never renames it.
+    expect(followsTitle("Plan.md", "Referral launch", "1. Referral launch")).toBeNull();
+    expect(followsTitle("Plan.md", "Plan", "Plan?")).toBeNull();
+    expect(followsTitle("Plan.md", "Plan", "  ")).toBeNull();
   });
 });

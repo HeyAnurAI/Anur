@@ -88,6 +88,8 @@ import {
   type PreviewActions,
 } from "./previews/preview-widget.ts";
 import { holdsWork } from "../quiet.ts";
+import { handover } from "./handover.ts";
+import { titleTyped } from "./title-typed.ts";
 import { startupMark } from "../startup.ts";
 
 type KeptEntry = Response<"journal:list">["entries"][number];
@@ -130,6 +132,7 @@ export function Page({
   lines = false,
   onSections,
   onCursor,
+  onTitle,
   onView,
   onSaveStatus,
   onOpenLink,
@@ -148,6 +151,8 @@ export function Page({
   /** Where the cursor is, so the Think panel follows the section it's in. */
   /** The cursor's place now; `edited` when the text changed with it, so the sections aren't read for it yet. */
   onCursor?: (pos: number, edited: boolean) => void;
+  /** The title was changed by hand here, and the person has moved on from it. */
+  onTitle?: (path: string, was: string, now: string) => void;
   onView: (view: EditorView | null) => void;
   onSaveStatus: (status: SaveStatus | null, detail: string | null) => void;
   /** Follow a clicked link; returns what to tell the person when it goes nowhere. */
@@ -185,6 +190,8 @@ export function Page({
   const openLinkNow = useRef(onOpenLink);
   const onCursorRef = useRef(onCursor);
   onCursorRef.current = onCursor;
+  const onTitleRef = useRef(onTitle);
+  onTitleRef.current = onTitle;
   openLinkNow.current = onOpenLink;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -788,6 +795,10 @@ export function Page({
       });
     };
 
+    const title = titleTyped(fileName, (was, now) => {
+      onTitleRef.current?.(doc.path, was, now);
+    });
+
     const editor = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -802,6 +813,8 @@ export function Page({
           ),
           EditorView.lineWrapping,
           docHistory(),
+          handover.take(doc.path, doc.text),
+          ...(markdownDoc && editable ? [title.extension] : []),
           ...(markdownDoc
             ? markdownEditing({
                 editable,
@@ -1168,6 +1181,7 @@ export function Page({
         return () => {
           if (closed) return;
           behind = true;
+          title.finish(editor.state);
           if (pageCamera) dropCamera(pageCamera, "page");
           if (saver) track(saver.hold());
         };
@@ -1216,6 +1230,8 @@ export function Page({
         anchor: sel.anchor,
         head: sel.head,
       });
+      handover.leave(doc.path, editor.state);
+      title.finish(editor.state);
       view.current = null;
       onView(null);
       editor.destroy();
