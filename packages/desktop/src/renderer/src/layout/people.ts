@@ -22,7 +22,7 @@ export function fillOwnerChip(chip: HTMLElement, key: string): void {
   const p = known.find((x) => personKey(x) === key);
   const name = nameOfHandle(key);
   const icon = document.createElement("span");
-  icon.className = "cm-lp-owner-icon";
+  icon.className = "map-owner";
   fillOwnerMark(icon, p?.icon ?? defaultIcon(key), name);
   chip.replaceChildren(icon, name);
   chip.title = name === key ? "" : key;

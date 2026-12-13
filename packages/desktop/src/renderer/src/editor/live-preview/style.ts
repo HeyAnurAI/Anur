@@ -625,17 +625,13 @@ export const livePreviewTheme = EditorView.theme({
     opacity: "0.75",
   },
   ".cm-lp-owner-suggest .cm-lp-tag:hover": { opacity: "1" },
-  ".cm-lp-owner-icon": {
-    display: "inline-grid",
-    placeItems: "center",
-    width: "16px",
-    height: "16px",
-    marginRight: "4px",
-    marginLeft: "-5px",
-    borderRadius: "50%",
-    font: "600 8px/1 var(--font-ui)",
-    letterSpacing: "0.2px",
-    verticalAlign: "-2px",
+  // A person's chip: their mark (`.map-owner`, the one style every person mark has) centred on
+  // the name by the row, never nudged, so it holds at any font size.
+  ".cm-lp-tag[data-owner]": {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    paddingLeft: "3px",
   },
   ".cm-lp-tag": {
     backgroundColor: "var(--accent-wash)",
