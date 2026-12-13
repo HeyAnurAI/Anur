@@ -266,6 +266,8 @@ export const ThreadItem = z.discriminatedUnion("kind", [
     heading: z.string().nullable(),
     /** Parts that can all belong: each is added on its own, and \`used\` stays null. */
     several: z.boolean(),
+    /** The box these are for, by its path, when it isn't the chat's own: drawn and kept there. */
+    box: z.array(z.string()).optional(),
     /** Every option put into the doc from this set. */
     added: z.array(z.string()),
     /** Parts the person skipped: folded away, each with Undo. */

@@ -390,28 +390,50 @@ describe("Threads", () => {
     expect(text).toContain("## Tasks waiting for the person");
     expect(text).toContain("- Get a quote for the host (under Budget)");
     await reply(r.thread.id, "One task waits.");
+    // It stays in the chat that proposed it, for Budget: no chat is made there to hold it (2026-12-12).
+    const views = await t.list("plan.md", DOC);
+    expect(views.map((v) => v.id)).toEqual([r.thread.id]);
+    const set = views[0]?.items.find((i) => i.kind === "options");
+    expect(set?.kind === "options" && set.box).toEqual(["Plan", "Budget"]);
     // The person keeps it: the page writes its heading with ◌, and says which option it was.
-    const holder = (await t.list("plan.md", DOC)).find((v) => v.title.startsWith("From "));
-    // Named by the chat it came from, not "/plan": no one ran a /plan there.
-    expect(holder?.title).toBe("From Plan the budget work.");
-    const opening = holder?.items.find((i) => i.kind === "message");
-    expect(opening?.kind === "message" && opening.text).toBe(
-      'Proposed in the chat "Plan the budget work.", for this box.',
-    );
-    const set = holder?.items.find((i) => i.kind === "options");
     const option = set?.kind === "options" ? set.options[0]?.id : undefined;
-    if (!holder || !option) throw new Error("no proposal");
+    if (!option) throw new Error("no proposal");
     const kept = DOC.replace(
       "Two people.",
       "Two people.\n\n### Get a quote for the host ◌\n\nAsk two hosts for a monthly quote.",
     );
-    await t.useOption("plan.md", kept, holder.id, option, "subsection");
+    await t.useOption("plan.md", kept, r.thread.id, option, "subsection");
     await t.send(r.thread.id, "plan.md", kept, "And now?");
     const after = sent.filter((m) => m.type === "prompt").at(-1);
     const now = after?.type === "prompt" ? after.text : "";
     expect(now).not.toContain("- Get a quote for the host (under Budget)");
     expect(now).toContain("### Get a quote for the host ◌");
     expect(now).toContain("- Tasks waiting for the person");
+  });
+
+  it("keeps a task proposed for its own box, or a box no one section is named, on the chat's box (2026-12-12)", async () => {
+    const { threads: t } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Plan the risk work.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<{ text?: string }> }
+    ).tool.bind(t);
+    const own = await tool(r.thread.id, "anur_propose_action", {
+      title: "Test the host",
+      what: "Run a load test.",
+      section: "Risks",
+    });
+    expect(own.text).toContain("under this chat's box");
+    const none = await tool(r.thread.id, "anur_propose_action", {
+      title: "Hire a writer",
+      what: "Find one.",
+      section: "Hiring",
+    });
+    expect(none.text).toContain('no one section is named "Hiring"');
+    const views = await t.list("plan.md", DOC);
+    expect(views).toHaveLength(1);
+    const sets = views[0]?.items.flatMap((i) => (i.kind === "options" ? [i.box] : [])) ?? [];
+    expect(sets).toEqual([undefined, undefined]);
   });
 
   it("says a task waiting to be kept isn't on the map yet, when the agent marks it (2026-12-11)", async () => {
@@ -3536,6 +3558,48 @@ describe("a thread on the whole folder, and every thread newest first", () => {
     expect(p.spec.cwd).toBe(folder);
     expect(p.text).toContain("- ideas/later.md");
     expect(p.text).not.toContain("Your working copy of");
+  });
+
+  it("leaves a chat that only held another chat's tasks out of the list once all are decided (2026-12-12)", async () => {
+    const { t } = await folderSetup();
+    // As #744 made them: on Budget, opened by Anur's line, holding a task another chat proposed.
+    const inner = t as unknown as {
+      d: { locate: (rel: string, text: string) => Promise<{ doc: string; ids: string[] } | null> };
+      append: (doc: string, thread: string, line: Record<string, unknown>) => Promise<void>;
+    };
+    const at = await inner.d.locate("plan.md", DOC);
+    const section = at?.ids[2];
+    if (!at || !section) throw new Error("no doc");
+    const holder = "th_holder00001";
+    await inner.append(at.doc, holder, {
+      kind: "thread",
+      thread: holder,
+      doc: at.doc,
+      section,
+      title: "From Plan the budget work.",
+      start: "new",
+      branchedFrom: null,
+    });
+    await inner.append(at.doc, holder, {
+      kind: "message",
+      turn: "u_holder",
+      role: "agent",
+      text: 'Proposed in the chat "Plan the budget work.", for this box.',
+    });
+    await inner.append(at.doc, holder, {
+      kind: "options",
+      turn: "u_holder",
+      options: [{ id: "o_quote", title: "Get a quote", text: "Ask two hosts.", task: true }],
+      within: null,
+      heading: null,
+      several: true,
+    });
+    // While its task waits, it's listed.
+    expect((await t.recent()).map((x) => x.id)).toContain(holder);
+    await t.useOption("plan.md", DOC, holder, "o_quote", "subsection");
+    // Decided: Recent and Chats leave it out; its box still has it.
+    expect((await t.recent(Number.POSITIVE_INFINITY)).map((x) => x.id)).not.toContain(holder);
+    expect((await t.list("plan.md", DOC)).map((v) => v.id)).toContain(holder);
   });
 
   it("lists every thread in the folder newest first, saying where each lives, closed ones left out", async () => {

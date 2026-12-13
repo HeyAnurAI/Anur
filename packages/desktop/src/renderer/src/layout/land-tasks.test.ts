@@ -44,6 +44,11 @@ describe("which tasks the page lands (2026-12-11)", () => {
     expect(setsToLand([chat([set()], null)], tries)).toEqual([]);
   });
 
+  it("lands a set proposed for another box, whose box is drawn though its chat's isn't (2026-12-12)", () => {
+    const got = setsToLand([chat([set({ box: ["Plan", "Budget"] })], null)], new Map());
+    expect(got).toHaveLength(1);
+  });
+
   it("tries a set again while it isn't in, and stops after three tries", () => {
     const tries = new Map<string, number>();
     const views = [chat([set()])];

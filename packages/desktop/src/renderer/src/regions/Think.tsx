@@ -73,6 +73,9 @@ import {
   partParent,
   runningStep,
   toolLabel,
+  boxOfOption,
+  forBoxLine,
+  waits,
 } from "./thread-steps.ts";
 import { countOf, Icon, type Attachment, type Queued, openFile, FileCard } from "./think-parts.tsx";
 import { SectionHistory, ChangeSet } from "./SectionHistory.tsx";
@@ -670,6 +673,8 @@ export function Think({
             (it.kind === "proposed-action" &&
               it.path !== null &&
               samePath(it.path, section.path)) ||
+            // Tasks it proposed for this box, still waiting on the person (2026-12-12).
+            (it.kind === "options" && it.box && samePath(it.box, section.path) && waits(it)) ||
             (it.kind === "options" &&
               !it.several &&
               !t.explores &&
@@ -713,7 +718,9 @@ export function Think({
     (t: ThreadView): ThreadState => {
       if (t.busy) return "running";
       const offers = t.items.flatMap((x) => (x.kind === "options" ? [x] : []));
-      const unpicked = offers.length > 0 && !offers.some((x) => x.used);
+      // A set of parts or tasks with every one kept or dropped waits no more; a choice, until picked.
+      const open = offers.filter((x) => !x.several || waits(x));
+      const unpicked = open.length > 0 && !open.some((x) => x.used);
       const proposed = previews.some((p) => p.thread === t.id && p.parts.length > 0);
       const asking = prompts.some((p) => p.thread === t.id);
       return unpicked || proposed || asking ? "needs-you" : "done";
@@ -1338,7 +1345,9 @@ export function Think({
     const sections = main
       ? sectionsOf(main.state, docPath?.split("/").pop() ?? docPath ?? "").sections
       : tree?.sections;
-    const section = sections?.find((x) => t.path && samePath(t.path, x.path));
+    // A task proposed for another box goes under that box (2026-12-12); anything else, its chat's.
+    const home = boxOfOption(t, option.id);
+    const section = sections?.find((x) => home && samePath(home, x.path));
     if (!main || !docPath || !section) {
       setError("This chat's box is gone, so the option has nowhere to go.");
       return;
@@ -2227,9 +2236,29 @@ export function Think({
                     {toolLabel(item.title)}
                     {item.status === "completed" || item.status === "failed" ? "" : "…"}
                   </div>
-                ) : item.kind ===
-                  "options" ? null : item // Offered on the map, faint, with Keep · Drop (31.1): the map shows them, so the chat doesn't.
-                  .kind === "auto-used" ? (
+                ) : item.kind === "options" ? (
+                  // Offered on the map, faint, with Keep · Drop (31.1): the map shows them, so the
+                  // chat doesn't; one proposed for another box says which, as it isn't by this chat.
+                  item.box ? (
+                    <div key={i} className="think-step completed for-box">
+                      <span className="think-step-mark" aria-hidden="true">
+                        ◌
+                      </span>
+                      <span>{forBoxLine(item)}</span>
+                      <button
+                        type="button"
+                        className="think-button"
+                        title={`Show ${item.box.at(-1) ?? ""} on the ${view}`}
+                        onClick={() => {
+                          const i = tree.sections.findIndex((x) => samePath(item.box, x.path));
+                          if (i >= 0) onJump(i);
+                        }}
+                      >
+                        Show
+                      </button>
+                    </div>
+                  ) : null
+                ) : item.kind === "auto-used" ? (
                   // One line per page changed: the reply already says what changed.
                   <ChangeRow
                     key={i}

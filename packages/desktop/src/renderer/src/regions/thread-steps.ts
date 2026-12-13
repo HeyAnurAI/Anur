@@ -177,3 +177,38 @@ export function partParent(
       }
   return null;
 }
+
+type OptionsItem = Extract<ThreadView["items"][number], { kind: "options" }>;
+
+/**
+ * Whether a set still waits on the person: a choice until one is picked; parts or tasks while
+ * any is neither kept nor dropped.
+ */
+export function waits(x: OptionsItem): boolean {
+  if (!x.several) return x.used === null;
+  return x.options.some((o) => !x.added.includes(o.id) && !x.skipped.includes(o.id));
+}
+
+/** The box an option is kept under: the one its set was proposed for (2026-12-12), else its chat's. */
+export function boxOfOption(t: ThreadView, option: string): string[] | null {
+  const set = t.items.find(
+    (x): x is OptionsItem => x.kind === "options" && x.options.some((o) => o.id === option),
+  );
+  return set?.box ?? t.path;
+}
+
+/**
+ * A chat's one line for tasks it proposed for another box (2026-12-12): what they are, the box
+ * they wait under, and how they stand. Null for a set on the chat's own box, which the map shows by it.
+ */
+export function forBoxLine(x: OptionsItem): string | null {
+  const box = x.box?.at(-1);
+  if (!box) return null;
+  const titles = x.options.map((o) => `“${o.title}”`).join(", ");
+  const state = waits(x)
+    ? "waiting on the map"
+    : x.options.every((o) => x.skipped.includes(o.id))
+      ? "dropped"
+      : "kept";
+  return `${titles}, for ${box}: ${state}`;
+}

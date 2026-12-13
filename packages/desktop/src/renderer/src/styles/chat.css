@@ -1684,6 +1684,21 @@
   color: var(--accent);
 }
 
+/* A task this chat proposed for another box: its line wraps, so the box's name and Show stay seen. */
+.think-step.for-box {
+  align-items: baseline;
+  white-space: normal;
+}
+
+.think-step.for-box > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.think-step.for-box > button {
+  flex: none;
+}
+
 .think-step.completed .think-step-mark {
   color: var(--green);
 }

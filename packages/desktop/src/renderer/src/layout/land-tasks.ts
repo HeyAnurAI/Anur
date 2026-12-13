@@ -15,9 +15,10 @@ export const LAND_TRIES = 3;
 export function setsToLand(threads: readonly ThreadView[], tries: Map<string, number>): ToLand[] {
   const out: ToLand[] = [];
   for (const thread of threads) {
-    if (!thread.path) continue;
     for (const item of thread.items) {
       if (item.kind !== "options" || !item.lands || item.drafting) continue;
+      // Under the box it was proposed for, else its chat's: one or the other must be drawn.
+      if (!(item.box ?? thread.path)) continue;
       const options = item.options.filter(
         (o) => !item.added.includes(o.id) && !item.skipped.includes(o.id),
       );

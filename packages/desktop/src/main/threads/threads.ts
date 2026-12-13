@@ -14,7 +14,7 @@ import type {
 import { markedReport, marksFrom, type AgentMark } from "./agent-marks.ts";
 import { SnapshotStore } from "../../vault/snapshot-store.ts";
 import { sameTask, sameWork } from "./same-work.ts";
-import { waitingTasks } from "./waiting-tasks.ts";
+import { FILED, holderDone, waitingTasks } from "./waiting-tasks.ts";
 import { classify } from "./inputs.ts";
 import { LinkIndex } from "../folder/link-index.ts";
 import { editsLand } from "../../shared/edits-land.ts";
@@ -332,9 +332,6 @@ export type RecentThread = {
   /** Everything said in it, oldest first and cut short, when asked for: for searching chats. */
   said?: string;
 };
-
-/** The message a chat holding another chat's proposals opened with, before 2026-12-11. */
-const FILED = "Proposed from a chat on another box, for this one.";
 
 /**
  * A chat's name when the person hasn't given one. One that only holds tasks another chat
@@ -880,6 +877,8 @@ export class Threads {
           const start = lines.find((l) => l.kind === "thread");
           if (start?.kind !== "thread") continue;
           if (lines.findLast((l) => l.kind === "state")?.state === "closed") continue;
+          // A chat that only held another chat's tasks, every one decided: nothing in it to go back to.
+          if (holderDone(start, lines)) continue;
           const said = lines.findLast((l) => l.kind === "message" && l.role === "agent");
           const index = at ? indexIn(at, start.section) : -1;
           const where: RecentThread["where"] =
@@ -1001,6 +1000,12 @@ export class Threads {
         else skipped.delete(l.option);
       }
     });
+    // Tasks proposed for another box: that box's path, while its heading is in the doc.
+    const boxFor = (box: SectionId | undefined) => {
+      const i = box && box !== start.section ? indexIn(at, box) : -1;
+      const path = i >= 0 && i !== index ? at.tree.sections[i]?.path : undefined;
+      return path ? { box: path } : {};
+    };
     const ran = new Map(
       lines.flatMap((l) => (l.kind === "action-run" ? [[l.action, l.thread] as const] : [])),
     );
@@ -1136,6 +1141,7 @@ export class Threads {
           within: l.within ?? null,
           heading: l.heading ?? null,
           several: l.several ?? false,
+          ...boxFor(l.box),
           ...(offering.has(l) ? { drafting: true } : {}),
           ...(l.lands && !offering.has(l) && !l.options.some((o) => touched.has(o.id))
             ? { lands: true }
@@ -3684,12 +3690,13 @@ export class Threads {
       return {
         text: `Nothing was added: "${task.path.at(-1) ?? ""}" is already a task in the doc. Mark it or work on it; don't propose it again.`,
       };
-    // For another box (the person named it from this chat): it hangs off that box, in a chat of its own there.
+    // For another box (the person named it from this chat): drawn and kept under that box, and
+    // kept in this chat, which proposed it (2026-12-12): no chat is made there to hold it.
     const named = str(a.section, 200);
-    const there = named ? await this.chatOn(live, thread, named, own) : null;
+    const there = named ? await this.boxNamed(live, named, begun) : null;
     // Asked for, a plan or tasks the person wanted: it lands as a task at once (2026-12-11).
     const asked = a.asked === true;
-    await this.append(live.doc, there?.thread ?? thread, {
+    await this.append(live.doc, thread, {
       kind: "options",
       turn: live.turn,
       options: [{ id: `o${randomBytes(5).toString("hex")}`, title, text: what, task: true }],
@@ -3697,14 +3704,16 @@ export class Threads {
       heading: null,
       several: true,
       ...(asked ? { lands: true } : {}),
+      ...(there ? { box: there.section } : {}),
     });
-    await this.refresh(live.rel, live.docText, there?.thread ?? thread);
+    await this.refresh(live.rel, live.docText, thread);
+    const where = `${there ? `"${there.name}"` : "this chat's box"}${named && !there ? ` (no one section is named "${named}")` : ""}`;
     if (asked)
       return {
-        text: `On the map as a task under ${there ? `"${there.name}"` : "this chat's box"}${named && !there ? ` (no one section is named "${named}")` : ""}, added at once; the person can take it back with ⌘Z. Nothing has run; say so if you mention it.`,
+        text: `On the map as a task under ${where}, added at once; the person can take it back with ⌘Z. Nothing has run; say so if you mention it.`,
       };
     return {
-      text: `On the map as a faint task under ${there ? `"${there.name}"` : "this chat's box"}${named && !there ? ` (no one section is named "${named}")` : ""}, to keep or drop; a kept task runs when the person runs it. Nothing has run; say so if you mention it.`,
+      text: `On the map as a faint task under ${where}, to keep or drop; a kept task runs when the person runs it. Nothing has run; say so if you mention it.`,
     };
   }
 
@@ -3772,20 +3781,15 @@ export class Threads {
     return done.ok ? { text: done.says } : { error: done.says };
   }
 
-  /** The chats made this turn to hold what is proposed for other boxes: one a box. */
-  private readonly placed = new Map<string, string>();
-
   /**
-   * The chat that holds this turn's proposals for the section named: made on that
-   * section when first needed, so they show under its box and are kept as any are.
-   * Null for this thread's own section, or a name that isn't exactly one section.
+   * The section named, by its heading, that a task is proposed for: null for this chat's own
+   * section, or a name that isn't exactly one section.
    */
-  private async chatOn(
+  private async boxNamed(
     live: Live,
-    thread: string,
     named: string,
-    own: Awaited<ReturnType<Threads["linesOf"]>>,
-  ): Promise<{ thread: string; name: string } | null> {
+    begun: KnownThreadLine | undefined,
+  ): Promise<{ section: SectionId; name: string } | null> {
     const at = await this.d.locate(live.rel, live.docText);
     if (!at) return null;
     const want = named.trim().toLowerCase();
@@ -3795,33 +3799,8 @@ export class Threads {
     const hit = hits.length === 1 ? hits[0] : undefined;
     const section = hit ? at.ids[hit.index] : undefined;
     if (!hit || !section) return null;
-    const begun = own.find((l) => l.kind === "thread");
-    if (begun?.kind === "thread" && begun.section === section) return null;
-    const name = hit.path.at(-1) ?? named;
-    const key = `${thread}:${String(live.turn)}:${section}`;
-    let made = this.placed.get(key);
-    if (!made) {
-      made = newThreadId();
-      const from = (await this.titleOf(at.doc, thread)).replace(/\s+/g, " ").trim();
-      await this.append(at.doc, made, {
-        kind: "thread",
-        thread: made,
-        doc: at.doc,
-        section,
-        // Named by the chat they came from: they aren't a /plan anyone ran (2026-12-11).
-        title: `From ${from.length > 40 ? `${from.slice(0, 39).trimEnd()}…` : from}`,
-        start: "new",
-        branchedFrom: null,
-      });
-      await this.append(at.doc, made, {
-        kind: "message",
-        turn: newTurnId(),
-        role: "agent",
-        text: `Proposed in the chat "${from}", for this box.`,
-      });
-      this.placed.set(key, made);
-    }
-    return { thread: made, name };
+    if (begun?.kind === "thread" && indexIn(at, begun.section) === hit.index) return null;
+    return { section, name: hit.path.at(-1) ?? named };
   }
 
   /** The person picked an option; the page wrote its text, and the thread remembers which. */
@@ -3905,7 +3884,9 @@ export class Threads {
       const upStart = upLines.find((l) => l.kind === "thread");
       up = upStart?.kind === "thread" ? (upStart.explores ?? null) : null;
     }
-    const index = indexIn(at, start.section);
+    // On the box it was proposed for, when that isn't this chat's (2026-12-12).
+    const forBox = set.box ? indexIn(at, set.box) : -1;
+    const index = forBox >= 0 ? forBox : indexIn(at, start.section);
     const path = at.tree.sections[index]?.path;
     if (index < 0 || !path) return { kind: "refused", reason: "That option's section is gone." };
     const heading = set.heading ?? null;
