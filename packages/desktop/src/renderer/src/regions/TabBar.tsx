@@ -90,7 +90,7 @@ export function TabBar({
   onChange: (change: (t: Tabs) => Tabs) => void;
   onSelectTab: (id: string) => void;
   onNewTab: () => void;
-  /** New URL… on +'s menu: a web address for a new tab in front. */
+  /** New URL on +'s menu: a web address for a new tab in front. */
   onOpenUrl: (url: string) => void;
   onListTabs: () => void;
   /** Page or Map; null while no doc is open. */

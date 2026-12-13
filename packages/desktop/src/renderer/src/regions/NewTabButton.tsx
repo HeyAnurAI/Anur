@@ -11,7 +11,7 @@ type Page = { url: string; title: string; at: number };
 
 /**
  * The tab bar's +: a click makes a new tab; held, or right-clicked, it offers
- * New tab and, when links open in Anur, New URL…, a field that opens an address
+ * New tab and, when links open in Anur, New URL, a field that opens an address
  * or a page from this person's history in a new tab.
  */
 export function NewTabButton({
