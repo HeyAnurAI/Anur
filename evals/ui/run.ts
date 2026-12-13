@@ -1246,6 +1246,45 @@ console.log("\nfolds hold");
   });
 }
 
+// A person's mark sits centred on their name in a doc's properties, as on the map: it was
+// nudged by pixels and sat 3.5px low once its size changed (2026-12-13, style-nudges.test.ts).
+size = "people";
+console.log("\npeople");
+{
+  await writeFile(
+    path.join(space, "Owners.md"),
+    "---\ntags: [launch]\nowner:\n  - Harshit Khandelwal\n---\n# Owners\n\n## Plan\n\nOne.\n",
+  );
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("anur:open-path", { detail: { path: "Owners.md", view: "page" } }),
+    );
+  });
+  await page.waitForTimeout(2500);
+  const chip = await page.evaluate(() => {
+    const el = [...document.querySelectorAll<HTMLElement>(".cm-lp-tag[data-owner]")].find(
+      (e) => e.offsetParent !== null,
+    );
+    const mark = el?.querySelector<HTMLElement>(".map-owner");
+    const name = el?.lastChild;
+    if (!el || !mark || !name) return null;
+    const words = document.createRange();
+    words.selectNodeContents(name);
+    const mid = (r: DOMRect) => r.top + r.height / 2;
+    return {
+      off: mid(mark.getBoundingClientRect()) - mid(words.getBoundingClientRect()),
+      size: mark.getBoundingClientRect().height,
+    };
+  });
+  check(
+    "owner-chip",
+    !!chip && Math.abs(chip.off) <= 1 && chip.size === 16,
+    "An owner's mark in a doc's properties is 16px and centred on their name",
+    chip,
+  );
+}
+
 await app.close();
 const failed = results.filter((r) => !r.holds);
 console.log(
