@@ -1,7 +1,7 @@
 import { buildSectionTree } from "@anur/core";
 import { describe, expect, it } from "vitest";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
-import { type MapInput, mapBoxes } from "./map-boxes.ts";
+import { type MapInput, linksRoom, mapBoxes, sectionSize } from "./map-boxes.ts";
 
 const PLAN = `# Launch Plan
 
@@ -470,5 +470,21 @@ describe("a map focused on one branch", () => {
 
   it("draws the whole map with no focus", () => {
     expect(focused(null)).toHaveLength(deep.sections.length);
+  });
+});
+
+describe("room for a box's link count (2026-12-12)", () => {
+  it("is the count's own width, not a fixed 52px that left the name a gap", () => {
+    expect(linksRoom(0)).toBe(0);
+    // "↗ 3" with its padding and the gap before it: well under the old 52.
+    expect(linksRoom(3)).toBeLessThan(44);
+    expect(linksRoom(3)).toBeGreaterThan(28);
+    // More digits take more room.
+    expect(linksRoom(12)).toBeGreaterThan(linksRoom(3));
+  });
+
+  it("widens a box by just that", () => {
+    const plain = sectionSize("Sources", null, "", 0).w;
+    expect(sectionSize("Sources", null, "", 3).w - plain).toBe(linksRoom(3));
   });
 });
