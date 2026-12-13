@@ -1,6 +1,6 @@
-// Marks beside text are centred by their row (inline-flex, align-items: center), never nudged
-// down a few pixels: a nudge holds for one font size only, and the owner chip's mark sat low
-// once its size changed (2026-12-13). A person's mark has one style, `.map-owner`.
+// Marks beside text are centred, never nudged by pixels: a nudge holds for one font size only,
+// and the owner chip's mark sat low once its size changed (2026-12-13). In a row, the row centres
+// them; in flowing text, they are centred on their line's height, 1lh (docs/patterns.md › Styles).
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -19,22 +19,13 @@ const sources = files(root).map((f) => ({
   text: readFileSync(f, "utf8"),
 }));
 
-/** Nudges made before this rule; each goes when its place is next touched. Never add to it. */
-const OLD_NUDGES = [
-  "styles/settings.css: -2px",
-  "styles/chat.css: -3px",
-  "styles/chat.css: -1px",
-  "styles/chat.css: -1px",
-  "editor/live-preview/style.ts: -1px",
-];
-
 describe("marks beside text", () => {
   it("are never nudged by pixels", () => {
     const found = sources.flatMap(({ name, text }) =>
-      [...text.matchAll(/vertical-?align"?:\s*"?(-\d+(?:\.\d+)?px)/gi)].map(
+      [...text.matchAll(/vertical-?align"?:\s*"?(-?\d+(?:\.\d+)?px)/gi)].map(
         (m) => `${name}: ${m[1] ?? ""}`,
       ),
     );
-    expect(found.sort()).toEqual([...OLD_NUDGES].sort());
+    expect(found).toEqual([]);
   });
 });
