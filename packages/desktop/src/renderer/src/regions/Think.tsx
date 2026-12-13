@@ -78,7 +78,8 @@ import {
   waits,
 } from "./thread-steps.ts";
 import { countOf, Icon, type Attachment, openFile, FileCard } from "./think-parts.tsx";
-import { queue, sendingQueued, setQueued, useQueued } from "../layout/queued.ts";
+import { queue, sendingQueued, setQueued, showDoc, useQueued } from "../layout/queued.ts";
+import { sendQueuedAway } from "../layout/queued-send.ts";
 import { SectionHistory, ChangeSet } from "./SectionHistory.tsx";
 import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
@@ -566,6 +567,9 @@ export function Think({
     );
     return true;
   };
+  // This doc's chats send their queued messages from here, with the page's text; others send from layout/queued.ts.
+  useEffect(() => (docPath ? showDoc(docPath) : undefined), [docPath]);
+  useEffect(sendQueuedAway, []);
   // A thread that's done sends the next message queued while it worked.
   useEffect(() => {
     for (const t of threads) {

@@ -3388,14 +3388,18 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const t = folder ? threadsFor(folder) : null;
     if (!folder || !t || !threadable(folder, doc))
       return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
-    if (files?.length) await t.attach(doc, text, thread, files);
+    // Sent with no page in front (a queued message): the doc as saved, which the page saved first.
+    const saved = text === undefined ? await openDoc(folder, doc) : null;
+    if (saved && saved.kind !== "doc") return { kind: "refused", reason: saved.reason };
+    const docNow = saved?.text ?? text ?? "";
+    if (files?.length) await t.attach(doc, docNow, thread, files);
     if (byVoice && agent) t.voiceTakes(thread, agent, options ?? []);
     // Said aloud: the agent is reminded its answer is heard, and the chat shows only the words said.
     return byVoice
       ? t.send(
           thread,
           doc,
-          text,
+          docNow,
           voiceMessage(
             message,
             newly(thread, "seen", seen),
@@ -3407,7 +3411,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
           undefined,
           message,
         )
-      : t.send(thread, doc, text, message);
+      : t.send(thread, doc, docNow, message);
   },
   "preview:list": async ({ path: doc, text }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
