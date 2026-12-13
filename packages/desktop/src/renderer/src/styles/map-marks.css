@@ -301,14 +301,15 @@
   text-decoration: underline;
 }
 
+/* A person: their initials on their colour, 16px as the other marks (layout/marks.tsx). */
 .map-owner {
   display: inline-grid;
-  width: 22px;
-  height: 22px;
+  flex: none;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: var(--sheet);
-  font-size: 13px;
-  line-height: 1;
+  font: 600 8px/1 var(--font-ui);
+  letter-spacing: 0.2px;
   place-items: center;
 }
 
@@ -415,8 +416,9 @@
 
 .map-owner-plus {
   display: inline-grid;
-  width: 22px;
-  height: 22px;
+  width: 16px;
+  height: 16px;
+  font-size: 11px;
   border: 1.5px dashed var(--map-line);
   border-radius: 50%;
   place-items: center;

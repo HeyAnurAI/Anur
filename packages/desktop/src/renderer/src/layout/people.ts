@@ -1,5 +1,5 @@
 import { defaultIcon, type PersonIcon } from "@anur/core";
-import { ICON_LOOK, personKey } from "./marks.tsx";
+import { fillOwnerMark, personKey } from "./marks.tsx";
 /**
  * Who works in the open folder (people), for the page: an `owner` property
  * holds handles, and the page shows each as the name its person goes by.
@@ -17,15 +17,13 @@ export function setPeople(people: readonly KnownPerson[]): void {
   }
 }
 
-/** An owner chip: their icon, as the map shows it, then the name they go by (owners). */
+/** An owner chip: their initials on their colour, as the map shows them, then the name they go by (owners). */
 export function fillOwnerChip(chip: HTMLElement, key: string): void {
   const p = known.find((x) => personKey(x) === key);
-  const { emoji, ring } = ICON_LOOK[p?.icon ?? defaultIcon(key)];
+  const name = nameOfHandle(key);
   const icon = document.createElement("span");
   icon.className = "cm-lp-owner-icon";
-  icon.style.boxShadow = `inset 0 0 0 1.5px ${ring}`;
-  icon.textContent = emoji;
-  const name = nameOfHandle(key);
+  fillOwnerMark(icon, p?.icon ?? defaultIcon(key), name);
   chip.replaceChildren(icon, name);
   chip.title = name === key ? "" : key;
 }

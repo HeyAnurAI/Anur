@@ -5856,6 +5856,7 @@ export function MapView({
                         >
                           <IconMark
                             icon={ownerOf(b.marks.owner, people).icon}
+                            name={ownerOf(b.marks.owner, people).name}
                             title={ownerOf(b.marks.owner, people).name}
                           />
                         </button>

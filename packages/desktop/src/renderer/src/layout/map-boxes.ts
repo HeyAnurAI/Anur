@@ -185,11 +185,11 @@ export const labelWidth = (title: string) => {
 };
 let labelProbe: HTMLSpanElement | null = null;
 /**
- * Room a heading's mark takes beside its name: the owner's 22px ring or the
+ * Room a heading's mark takes beside its name: the owner's 16px initials or the
  * 16px status icon, each with the 8px gap of `.map-box-head` before it.
  * The name is measured to the pixel, so a pixel short wraps it mid-word.
  */
-export const OWNER_ROOM = 22 + 8;
+export const OWNER_ROOM = 16 + 8;
 export const STATUS_ROOM = 16 + 8;
 /** A spinner before a chat's label while it works, with the gap after it. */
 const SPIN_ROOM = 14 + 6;

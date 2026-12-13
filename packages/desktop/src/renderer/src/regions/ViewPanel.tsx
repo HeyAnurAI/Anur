@@ -131,7 +131,12 @@ export function ViewPanel({
         <h3>Person</h3>
         <div className="style-row" role="group" aria-label="Person">
           {people.map((p) =>
-            pick("owner", personKey(p), p.name, <IconMark icon={p.icon} title={p.name} />),
+            pick(
+              "owner",
+              personKey(p),
+              p.name,
+              <IconMark icon={p.icon} name={p.name} title={p.name} />,
+            ),
           )}
           {pick("owner", NONE, "No one", null, "No one")}
         </div>
@@ -209,6 +214,7 @@ export function ViewPanel({
                   {row.marks.owner ? (
                     <IconMark
                       icon={ownerOf(row.marks.owner, people).icon}
+                      name={ownerOf(row.marks.owner, people).name}
                       title={ownerOf(row.marks.owner, people).name}
                     />
                   ) : null}

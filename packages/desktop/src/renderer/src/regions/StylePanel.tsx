@@ -232,7 +232,7 @@ export function StylePanel({
             "owner",
             personKey(p),
             p.name,
-            <IconMark icon={p.icon} title={p.name} />,
+            <IconMark icon={p.icon} name={p.name} title={p.name} />,
             undefined,
             () => {
               personMenu(() => {
