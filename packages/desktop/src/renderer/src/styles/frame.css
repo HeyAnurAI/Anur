@@ -1220,6 +1220,16 @@ body.resizing-rows * {
   color: var(--ink);
   font: inherit;
   font-size: 13px;
+  outline: none;
+}
+
+/* Focused, as the palette's field: no ring, only its own border a shade darker. */
+.new-url-input:focus {
+  border-color: var(--graphite);
+}
+
+.new-url-input::placeholder {
+  color: var(--graphite);
 }
 
 .new-url-note {
