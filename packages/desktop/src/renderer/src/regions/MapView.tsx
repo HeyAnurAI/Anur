@@ -5193,6 +5193,8 @@ export function MapView({
             <button
               key={b.id}
               type="button"
+              // Its − shows while it's under the pointer, as a section's does (foldNear).
+              data-box={b.id}
               className={`map-thread${workingOnMap(b.thread) ? " busy" : ""}${focusBox === b.id || (group.size > 1 && group.has(b.id)) ? " selected" : ""}${fades(b) ? " filtered-out" : ""}`}
               style={{
                 left: b.x - b.w / 2 - b.side * LABEL_TOWARD_BOX,
