@@ -2,6 +2,7 @@
  * The Core features as modules (group 12; Architecture, "Features as
  * modules"): one registry, read by Settings, the page and main. Two are
  * always on; the rest have a switch, kept in app settings, and start on.
+ * Since 2026-12-12 none can be turned off: Settings shows each switch on and greyed.
  * Anything that signs in to an outside service, as Linear does, is a
  * downloaded plugin instead (Settings → Plugins), never a module here.
  */
@@ -14,26 +15,26 @@ export const FEATURES = [
   },
   {
     id: "think",
-    name: "Think",
-    what: "Threads on each section, each its own chat with your agent: options to pick, edits to use, its inputs kept.",
+    name: "Chats",
+    what: "Chats with your agent on each box: ideas and tasks to keep, edits to use, what it read kept with them.",
     always: true,
   },
   {
     id: "links",
     name: "Links as context",
-    what: "A link to another section draws a line on the map and adds the linked text to what a thread reads. Off, threads read their own doc only.",
+    what: "A link to another section draws a line on the map, and a chat on that box reads the linked text too.",
     always: false,
   },
   {
     id: "history",
     name: "Section history",
-    what: "Keeps every version of a section's text, with Restore in Think. Off, no new versions are written and History hides; those kept stay.",
+    what: "Keeps every version of a box's text: History, in the box's panel, shows each one with Restore.",
     always: false,
   },
   {
     id: "actions",
-    name: "Build and check",
-    what: "Execute and Fact-check, above a clicked box and in its chat: your agent does what a box says, or tests its claims against its sources.",
+    name: "Go deeper, Plan, Fact-check, Execute",
+    what: "Press / on a box, or ask its chat: your agent breaks it down, plans its tasks, tests its claims against its sources, or does what it says.",
     always: false,
   },
 ] as const;
@@ -58,10 +59,10 @@ export const DEFAULT_FLAGS: FeatureFlags = {
  * The flags in saved settings; anything missing or not a yes-or-no takes its default.
  * `sectionHistory` is the switch from before the registry, read once.
  */
-export function flagsFrom(raw: unknown, legacy: { sectionHistory?: unknown } = {}): FeatureFlags {
-  const saved = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const flags = { ...DEFAULT_FLAGS };
-  if (typeof legacy.sectionHistory === "boolean") flags.history = legacy.sectionHistory;
-  for (const id of SWITCHABLE) if (typeof saved[id] === "boolean") flags[id] = saved[id];
-  return flags;
+export function flagsFrom(
+  _raw?: unknown,
+  _legacy: { sectionHistory?: unknown } = {},
+): FeatureFlags {
+  // Every feature is on and can't be turned off (2026-12-12): one turned off before reads as on.
+  return { ...DEFAULT_FLAGS };
 }

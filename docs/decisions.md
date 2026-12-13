@@ -2,6 +2,12 @@
 
 Engineering decisions made while building Anur, newest first, each with why. The product design lives outside this repo; this file keeps what a session working in the code needs to know without it. When a decision changes, edit its entry and say when.
 
+## Core features can't be turned off (2026-12-12)
+
+- Settings → Core plugins shows every feature with its switch on and greyed: Page and map, Chats, Links as context, Section history, and Go deeper, Plan, Fact-check, Execute (Harshit). They are what Anur is; turned off, a person got a lesser Anur and a chat that refused ("Build and check is off").
+- `flagsFrom` reads every feature as on, whatever was saved, so one turned off before comes back; `features:set` keeps them on. The flags and the refusals behind them stay in the code for now, never reached.
+- The rows' words were brought up to date at the same time: chats, not threads or Think; `/` on a box, not buttons above it; History in the box's panel.
+
 ## Terminal sessions press Execute (2026-12-12)
 
 - A Claude Code session in the person's terminal gets `anur_run_action`, as an in-app chat does: Execute, Plan, Go deeper, Fact-check and the rest, on a box of a doc it names. Before, only the app's own chats had it, and the `/anur` skill told the agent to send the person to the box.

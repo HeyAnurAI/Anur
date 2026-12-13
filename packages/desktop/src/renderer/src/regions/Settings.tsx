@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import type { AgentRow, FolderState, UpdateState } from "../../../shared/ipc-contract.ts";
 import type { AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
-import { useFeatures } from "../features.ts";
 import { FEATURES } from "../../../shared/features.ts";
 import { connectTracker, disconnectTracker, useTrackers } from "./IssueOnMap.tsx";
 import { AgentMark } from "./AgentMark.tsx";
@@ -1268,7 +1267,6 @@ export function Settings({
 }) {
   const sections = web ? SECTIONS.filter((s) => s.web) : SECTIONS;
   const [main, setMain] = useState<MainSettings | null>(null);
-  const features = useFeatures();
   const [theme, setTheme] = useState<ThemePref>(() => loadTheme(window.localStorage));
 
   useEffect(() => {
@@ -1546,23 +1544,12 @@ export function Settings({
         return (
           <>
             <h2>Core plugins</h2>
-            {FEATURES.map((f) =>
-              f.always ? (
-                <Row key={f.id} title={f.name} detail={f.what}>
-                  <span className="settings-status">Always on</span>
-                </Row>
-              ) : (
-                <Row key={f.id} title={f.name} detail={f.what}>
-                  <Switch
-                    on={features[f.id]}
-                    label={f.name}
-                    onChange={(on) => {
-                      void anur.call("features:set", { id: f.id, on });
-                    }}
-                  />
-                </Row>
-              ),
-            )}
+            {/* Every one is on and can't be turned off: a switch shown on, greyed (2026-12-12). */}
+            {FEATURES.map((f) => (
+              <Row key={f.id} title={f.name} detail={f.what}>
+                <Switch on label={`${f.name}: always on`} disabled />
+              </Row>
+            ))}
           </>
         );
       case "community":
