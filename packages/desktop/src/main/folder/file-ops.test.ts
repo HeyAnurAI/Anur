@@ -161,7 +161,7 @@ describe("the files panel on disk", () => {
     writeFileSync(path.join(root, "src", "main.ts"), "");
     writeFileSync(path.join(root, "notes.txt"), "");
     const f = await describe_(root);
-    expect(f.files).toEqual(["attachments/photo.png", "attachments/spec.pdf"]);
+    expect(f.files).toEqual(["attachments/photo.png", "attachments/spec.pdf", "notes.txt"]);
     expect(f.folders).toEqual(["attachments"]);
     expect(await moveEntry(f, "attachments/photo.png", "Cover.png")).toEqual({
       kind: "moved",

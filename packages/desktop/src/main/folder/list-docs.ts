@@ -17,34 +17,35 @@ export const MAX_DOCS = 20_000;
 const SKIP_DIRS = new Set(["node_modules"]);
 
 /**
- * Files the sidebar shows beside docs, the kinds Obsidian shows: images,
- * PDFs, audio, video, canvases and bases; and HTML pages, such as a mock or a
- * deck, which Anur shows as the page they are (`web-page.ts`). Code and the
- * rest stay hidden, so a repo's sidebar stays a list of its writing.
+ * Files that stay out of the sidebar: source code, config, data and build
+ * output, so a repo's sidebar stays a list of its writing. Every other file
+ * shows beside docs (Harshit, 2026-12-13): images, PDFs, media, canvases and
+ * HTML open in Anur; the rest, such as a deck or a spreadsheet, in their own app.
  */
-export const ATTACHMENT_EXTS = new Set([
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".gif",
-  ".webp",
-  ".svg",
-  ".bmp",
-  ".avif",
-  ".pdf",
-  ".mp3",
-  ".wav",
-  ".m4a",
-  ".ogg",
-  ".flac",
-  ".mp4",
-  ".webm",
-  ".mov",
-  ".canvas",
-  ".base",
-  ".html",
-  ".htm",
-]);
+export const CODE_EXTS = new Set(
+  [
+    // Source
+    "ts tsx mts cts js jsx mjs cjs py pyi rb go rs java kt kts scala swift m mm c h cc cpp cxx hpp hh",
+    "cs fs vb php pl pm lua r jl dart ex exs erl hrl clj cljs elm hs ml mli nim zig v sol",
+    "sh bash zsh fish ps1 bat cmd vue svelte astro",
+    "css scss sass less styl graphql gql proto sql prisma tf hcl",
+    // Config and data
+    "json jsonc json5 jsonl ndjson yaml yml toml ini cfg conf env properties plist xml xsd lock",
+    "gradle cmake mk make editorconfig babelrc npmrc nvmrc tool-versions",
+    // Build output and binaries
+    "map snap tsbuildinfo pyc pyo class jar war o a so dylib dll exe wasm bin obj lib node",
+    "log tmp swp bak",
+  ]
+    .join(" ")
+    .split(" ")
+    .map((e) => `.${e}`),
+);
+
+/** Whether a file shows in the sidebar beside docs: anything named with an ending that isn't code. */
+export function listsAsFile(name: string): boolean {
+  const ext = path.extname(name).toLowerCase();
+  return ext !== "" && !CODE_EXTS.has(ext);
+}
 
 export async function listDocs(
   root: string,
@@ -92,12 +93,7 @@ export async function listDocs(
         }
         docs.push(childRel.normalize("NFC"));
         shown = true;
-      } else if (
-        e.isFile() &&
-        ext === ".md" &&
-        ATTACHMENT_EXTS.has(path.extname(e.name).toLowerCase()) &&
-        files.length < max
-      ) {
+      } else if (e.isFile() && ext === ".md" && listsAsFile(e.name) && files.length < max) {
         files.push(childRel.normalize("NFC"));
         shown = true;
       }
