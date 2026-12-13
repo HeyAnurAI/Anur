@@ -1699,6 +1699,10 @@
   flex: none;
 }
 
+.think-step.for-box .struck {
+  text-decoration: line-through;
+}
+
 .think-step.completed .think-step-mark {
   color: var(--green);
 }

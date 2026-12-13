@@ -6,9 +6,9 @@ import {
   cardFollows,
   exploresPath,
   foldSteps,
-  forBoxLine,
   partParent,
   runningStep,
+  taskLine,
   waits,
   withBranches,
 } from "./thread-steps.ts";
@@ -231,12 +231,25 @@ describe("tasks a chat proposed for another box (2026-12-12)", () => {
     expect(waits(set({ added: ["a"], skipped: ["b"] }))).toBe(false);
   });
 
-  it("show in the chat as one line naming the box and how they stand", () => {
-    expect(forBoxLine(set())).toBe(
-      "“Draft the email”, “Pick two communities”, for Outreach: waiting on the map",
+  it("show in the chat as one line: what, which box, and whether they're there", () => {
+    expect(taskLine(set({ added: ["a", "b"] }), ["Plan", "Content"])).toEqual({
+      titles: "Draft the email, Pick two communities",
+      box: "Outreach",
+      state: null,
+    });
+    expect(taskLine(set({ skipped: ["a", "b"] }), null)?.state).toBe("taken back");
+    // An older chat's task, still faint.
+    expect(taskLine(set(), null)?.state).toBe("waiting");
+    // On the chat's own box, named by it.
+    expect(taskLine(set({ box: undefined, added: ["a"] }), ["Plan", "Content"])?.box).toBe(
+      "Content",
     );
-    expect(forBoxLine(set({ added: ["a"], skipped: ["b"] }))).toContain(": kept");
-    expect(forBoxLine(set({ skipped: ["a", "b"] }))).toContain(": dropped");
-    expect(forBoxLine(set({ box: undefined }))).toBeNull();
+  });
+
+  it("never make a line for a choice", () => {
+    const choice = set();
+    expect(
+      taskLine({ ...choice, options: choice.options.map((o) => ({ ...o, task: false })) }, null),
+    ).toBeNull();
   });
 });

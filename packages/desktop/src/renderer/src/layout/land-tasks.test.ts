@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
-import { LAND_TRIES, setsToLand } from "./land-tasks.ts";
+import { buildSectionTree } from "@anur/core";
+import { LAND_TRIES, landedUnchanged, setsToLand } from "./land-tasks.ts";
 
 const set = (more: Record<string, unknown> = {}) => ({
   kind: "options" as const,
@@ -54,5 +55,41 @@ describe("which tasks the page lands (2026-12-11)", () => {
     const views = [chat([set()])];
     for (let i = 0; i < LAND_TRIES; i++) expect(setsToLand(views, tries)).toHaveLength(1);
     expect(setsToLand(views, tries)).toEqual([]);
+  });
+});
+
+describe("the tasks a reply added that Undo takes back (2026-12-12)", () => {
+  const doc = (more = "") =>
+    `# Plan\n\n## Outreach\n\nTwo lists.\n\n### Draft the email ◌\n\nWrite it to the beta list.\n${more}\n### Pick two communities ◌\n\nFind them.\n\n## Risks\n\nNone.\n`;
+  const opts = [
+    { id: "a", title: "Draft the email", text: "Write it to the beta list." },
+    { id: "b", title: "Pick two communities", text: "Find them." },
+  ];
+  const run = (text: string) =>
+    landedUnchanged(
+      buildSectionTree(text, { fileName: "Plan.md" }).sections,
+      text,
+      ["Plan", "Outreach"],
+      opts,
+    );
+
+  it("are the tasks still as they landed, each with its whole range", () => {
+    const text = doc();
+    const got = run(text);
+    expect(got.map((x) => x.option)).toEqual(["a", "b"]);
+    const left = text.slice(0, got[0]?.from) + text.slice(got[1]?.to);
+    expect(left).toBe("# Plan\n\n## Outreach\n\nTwo lists.\n\n## Risks\n\nNone.\n");
+  });
+
+  it("leave a task the person changed, marked or added under", () => {
+    expect(
+      run(doc().replace("Write it to the beta list.", "Write it to 400 people.")).map(
+        (x) => x.option,
+      ),
+    ).toEqual(["b"]);
+    expect(
+      run(doc().replace("### Draft the email ◌", "### Draft the email 🚧")).map((x) => x.option),
+    ).toEqual(["b"]);
+    expect(run(doc("\n#### Subject line\n\nShort.\n")).map((x) => x.option)).toEqual(["b"]);
   });
 });

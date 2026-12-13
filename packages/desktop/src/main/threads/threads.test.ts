@@ -263,7 +263,7 @@ describe("Threads", () => {
     expect(after.lands).toBeUndefined();
   });
 
-  it("lands a task the person asked for in a chat, and leaves one offered unasked to keep", async () => {
+  it("lands every task at once, asked for or not, and ⌘Z takes one off for good (2026-12-12)", async () => {
     const { threads: t } = await setup();
     const r = await t.start("plan.md", DOC, risks, "Give me the tasks for the host.");
     if (r.kind !== "started") throw new Error(r.reason);
@@ -275,18 +275,32 @@ describe("Threads", () => {
       what: "Run a load test in staging.",
       asked: true,
     })) as { text?: string };
-    expect(asked.text).toContain("added at once; the person can take it back with ⌘Z");
+    expect(asked.text).toContain("added at once; the person takes it back with Undo");
     const offered = (await tool(r.thread.id, "anur_propose_action", {
       title: "Write a status email",
       what: "Tell the team.",
     })) as { text?: string };
-    expect(offered.text).toContain("to keep or drop");
-    const v = (await t.list("plan.md", DOC)).find((x) => x.id === r.thread.id);
-    const sets = (v?.items ?? []).flatMap((i) => (i.kind === "options" ? [i] : []));
-    expect(sets.map((x) => [x.options[0]?.title, x.lands ?? false])).toEqual([
+    expect(offered.text).toContain("added at once");
+    const sets = async () =>
+      ((await t.list("plan.md", DOC)).find((x) => x.id === r.thread.id)?.items ?? []).flatMap(
+        (i) => (i.kind === "options" ? [i] : []),
+      );
+    expect((await sets()).map((x) => [x.options[0]?.title, x.lands ?? false])).toEqual([
       ["Book a load test", true],
-      ["Write a status email", false],
+      ["Write a status email", true],
     ]);
+    // The page lands it, then ⌘Z takes it back: it's gone, not faint again, and never lands again.
+    const id = (await sets())[1]?.options[0]?.id ?? "";
+    const kept = DOC.replace(
+      "The host is untested.",
+      "The host is untested.\n\n### Write a status email ◌\n\nTell the team.",
+    );
+    await t.useOption("plan.md", kept, r.thread.id, id, "subsection");
+    await t.unuseOption("plan.md", DOC, r.thread.id, id);
+    const back = (await sets())[1];
+    expect(back?.skipped).toEqual([id]);
+    expect(back?.added).toEqual([]);
+    expect(back?.lands).toBeUndefined();
   });
 
   it("follows its doc's new name between turns, never mid-turn", async () => {

@@ -1131,7 +1131,10 @@ export class Threads {
                 .filter((o) => usedAt.has(o.id))
                 .sort((a, b) => (usedAt.get(b.id) ?? 0) - (usedAt.get(a.id) ?? 0))[0]?.id ?? null),
           explored: l.options.filter((o) => explored.has(o.id)).map((o) => o.id),
-          skipped: l.options.filter((o) => skipped.has(o.id)).map((o) => o.id),
+          // A task that landed and was taken back with ⌘Z is gone, never faint again (2026-12-12).
+          skipped: l.options
+            .filter((o) => skipped.has(o.id) || (l.lands && touched.has(o.id) && !used.has(o.id)))
+            .map((o) => o.id),
           decided: Object.fromEntries(
             l.options.flatMap((o) => {
               const d = decided.get(o.id);
@@ -3694,8 +3697,8 @@ export class Threads {
     // kept in this chat, which proposed it (2026-12-12): no chat is made there to hold it.
     const named = str(a.section, 200);
     const there = named ? await this.boxNamed(live, named, begun) : null;
-    // Asked for, a plan or tasks the person wanted: it lands as a task at once (2026-12-11).
-    const asked = a.asked === true;
+    // Every task lands at once (2026-12-12): only choices wait for Keep. The person deletes
+    // any they don't want; the chat's line takes a reply's tasks back with Undo.
     await this.append(live.doc, thread, {
       kind: "options",
       turn: live.turn,
@@ -3703,17 +3706,13 @@ export class Threads {
       within: null,
       heading: null,
       several: true,
-      ...(asked ? { lands: true } : {}),
+      lands: true,
       ...(there ? { box: there.section } : {}),
     });
     await this.refresh(live.rel, live.docText, thread);
     const where = `${there ? `"${there.name}"` : "this chat's box"}${named && !there ? ` (no one section is named "${named}")` : ""}`;
-    if (asked)
-      return {
-        text: `On the map as a task under ${where}, added at once; the person can take it back with ⌘Z. Nothing has run; say so if you mention it.`,
-      };
     return {
-      text: `On the map as a faint task under ${where}, to keep or drop; a kept task runs when the person runs it. Nothing has run; say so if you mention it.`,
+      text: `On the map as a task under ${where}, added at once; the person takes it back with Undo or deletes it. Nothing has run; say so if you mention it.`,
     };
   }
 

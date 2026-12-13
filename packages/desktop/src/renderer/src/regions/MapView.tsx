@@ -1773,6 +1773,17 @@ export function MapView({
     followOff.current = false;
     focusNow.current([b.id], false, "kept");
   }, [boxes, tree, view, idOf]);
+  // A box something else asked the map to go to once it's drawn: tasks voice mode's chat added.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { path } = (e as CustomEvent<{ path: string[] }>).detail;
+      followKeep.current = { path, until: Date.now() + 6000 };
+    };
+    window.addEventListener("anur:follow-box", on);
+    return () => {
+      window.removeEventListener("anur:follow-box", on);
+    };
+  }, []);
   const lastCount = useRef(count);
   const lastIds = useRef(new Set(boxes.map((b) => b.id)));
   useEffect(() => {

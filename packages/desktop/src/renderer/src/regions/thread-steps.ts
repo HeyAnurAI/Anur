@@ -198,17 +198,20 @@ export function boxOfOption(t: ThreadView, option: string): string[] | null {
 }
 
 /**
- * A chat's one line for tasks it proposed for another box (2026-12-12): what they are, the box
- * they wait under, and how they stand. Null for a set on the chat's own box, which the map shows by it.
+ * A chat's one line for tasks it added (2026-12-12): what they are, the box they're under, and
+ * whether they're there, taken back, or (an older chat's) still waiting faint. Null for a choice.
  */
-export function forBoxLine(x: OptionsItem): string | null {
-  const box = x.box?.at(-1);
-  if (!box) return null;
-  const titles = x.options.map((o) => `“${o.title}”`).join(", ");
-  const state = waits(x)
-    ? "waiting on the map"
-    : x.options.every((o) => x.skipped.includes(o.id))
-      ? "dropped"
-      : "kept";
-  return `${titles}, for ${box}: ${state}`;
+export function taskLine(
+  x: OptionsItem,
+  chatBox: readonly string[] | null,
+): { titles: string; box: string; state: "taken back" | "waiting" | null } | null {
+  if (!x.options.every((o) => o.task)) return null;
+  const box = (x.box ?? chatBox)?.at(-1) ?? "";
+  const titles = x.options.map((o) => o.title).join(", ");
+  const state = x.options.every((o) => x.skipped.includes(o.id))
+    ? "taken back"
+    : x.added.length === 0
+      ? "waiting"
+      : null;
+  return { titles, box, state };
 }
