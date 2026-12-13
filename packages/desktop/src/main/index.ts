@@ -11,6 +11,7 @@ import { phonon } from "./voice/speak-phonon.ts";
 import { sharedVoiceDir, Voice } from "./voice/voice.ts";
 import { voiceCalls } from "./voice/voice-calls.ts";
 import { INTENT_MODEL } from "../shared/intent-models.ts";
+import { DEFAULT_FLAGS } from "../shared/features.ts";
 import "./threadpool.ts";
 import { logLine, startLog } from "./log.ts";
 import { retitleMoved } from "./folder/title-follows.ts";
@@ -3694,8 +3695,9 @@ const handlers: { [C in Channel]: Handler<C> } = {
     };
   },
   "features:get": () => appSettings.get().features,
-  "features:set": async ({ id, on }) => {
-    const features = { ...appSettings.get().features, [id]: on };
+  // Nothing can be turned off (2026-12-12): what is saved is always every feature on.
+  "features:set": async () => {
+    const features = { ...DEFAULT_FLAGS };
     await appSettings.set({ features });
     for (const win of windows.values()) send(win, "features:changed", features);
     return features;
