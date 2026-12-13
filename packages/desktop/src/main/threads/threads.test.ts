@@ -2737,6 +2737,36 @@ describe("Threads", () => {
     expect(shown.thread.changeSet?.map((c) => c.doc)).not.toContain("pricing.md");
   });
 
+  it("with no page in front, Use all uses every doc's edits in their files, after a restart too", async () => {
+    const {
+      folder,
+      support,
+      threads: t,
+      reply,
+    } = await setup({
+      relOf: () => Promise.resolve("plan.md"),
+    });
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const other = "# Pricing\n\n## Plans\n\nPaid: £4.\n";
+    await writeFile(path.join(folder, "pricing.md"), other);
+    const r = await t.start("plan.md", DOC, risks, "Fix both.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const copies = path.join(support, "agent", "copies", r.thread.id);
+    await writeFile(path.join(copies, "pricing.md"), other.replace("£4", "£3"));
+    await writeFile(path.join(copies, "plan.md"), DOC.replace("untested", "tested"));
+    await reply(r.thread.id, "Both proposed.");
+    for (let n = 0; n < 50; n++) {
+      const v = (await t.list("plan.md", DOC)).find((x) => x.id === r.thread.id);
+      if ((v?.changeSet ?? []).length === 2) break;
+      await new Promise((res) => setTimeout(res, 100));
+    }
+    // A restart, and the person on a web page: no page to ask, nothing held in memory.
+    (t as unknown as { live: Map<string, unknown> }).live.clear();
+    expect(await t.useAll(r.thread.id, null)).toEqual({ used: 2, kept: [] });
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("tested");
+    expect(await readFile(path.join(folder, "pricing.md"), "utf8")).toContain("£3");
+  });
+
   it("keeps a new note its shell writes as made, with Undo and a link; leaves one it didn't name", async () => {
     const { folder, support, threads: t, sent, tell, reply } = await setup();
     await writeFile(path.join(folder, "plan.md"), DOC);

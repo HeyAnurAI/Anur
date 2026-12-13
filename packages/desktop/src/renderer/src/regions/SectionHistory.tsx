@@ -7,6 +7,7 @@ import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
 import { when } from "./thread-time.ts";
 import { countOf } from "./think-parts.tsx";
+import { useAll } from "../layout/use-all.ts";
 
 export type HistoryList = {
   versions: {
@@ -227,7 +228,7 @@ export function ChangeSet({
       window.removeEventListener("anur:use-all-done", done);
     };
   }, [thread.id]);
-  // No page took it (none open): the button comes back rather than stay waiting.
+  // Should neither the page nor main answer: the button comes back rather than stay waiting.
   useEffect(() => {
     if (!using) return;
     const t = setTimeout(() => {
@@ -255,9 +256,7 @@ export function ChangeSet({
           disabled={using}
           onClick={() => {
             setUsing(true);
-            window.dispatchEvent(
-              new CustomEvent("anur:use-all", { detail: { thread: thread.id } }),
-            );
+            void useAll(thread.id);
           }}
         >
           {using ? "Using…" : `Use all ${String(count)}`}

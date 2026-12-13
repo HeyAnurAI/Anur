@@ -4875,12 +4875,20 @@ export class Threads {
   ): Promise<{ used: number; kept: string[] }> {
     const own = await this.docOfThread(thread);
     const live = this.live.get(thread);
-    // After a restart the thread isn't live: the open page's doc says where it is.
+    // After a restart the thread isn't live: the open page's doc says where it is, or with
+    // no page in front, its own doc as saved (its edits to other docs are read from their files).
+    const ownRel =
+      !live && !open && own ? ((await this.d.relOf?.(own).catch(() => null)) ?? null) : null;
     const from = live
       ? { rel: live.rel, text: live.docText }
       : open
         ? { rel: open.path, text: open.before }
-        : null;
+        : ownRel
+          ? {
+              rel: ownRel,
+              text: await readFile(path.join(this.d.folder, ownRel), "utf8").catch(() => ""),
+            }
+          : null;
     const set = from ? await this.changeSetOf(thread, from.rel, from.text) : [];
     const done: { rel: string; before: string; after: string; sections: string[][] }[] = [];
     const kept: string[] = [];
