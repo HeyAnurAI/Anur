@@ -92,6 +92,7 @@ import {
   cycle,
   docOf,
   forward,
+  stepInNewTab,
   goTo,
   listItems,
   loadTabs,
@@ -2940,15 +2941,15 @@ export function App() {
         }}
         onBack={
           canGoBack(tabs)
-            ? () => {
-                setTabs(back);
+            ? (how) => {
+                setTabs((t) => (how === "no" ? back(t) : stepInNewTab(t, -1, how === "front")));
               }
             : null
         }
         onForward={
           canGoForward(tabs)
-            ? () => {
-                setTabs(forward);
+            ? (how) => {
+                setTabs((t) => (how === "no" ? forward(t) : stepInNewTab(t, 1, how === "front")));
               }
             : null
         }

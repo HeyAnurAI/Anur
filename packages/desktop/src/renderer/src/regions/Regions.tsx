@@ -51,7 +51,7 @@ import {
 } from "../layout/space-views.ts";
 import type { SaveStatus } from "../editor/autosave.ts";
 import { PROVIDERS, cloudSummary, markNoticeSeen, noticeSeen } from "./cloud-notice.ts";
-import { keyLabel } from "../keys.ts";
+import { keyLabel, modHeld } from "../keys.ts";
 
 /**
  * The seven regions, fixed from day 1 (FR10). Plugins and later groups add
@@ -59,6 +59,11 @@ import { keyLabel } from "../keys.ts";
  */
 
 /** 1. Ribbon: Files, Search, Plugins, Settings. */
+/** Where a click on Back or Forward goes: this tab, or a new one behind it or in front (as Chrome). */
+export type NewTab = "no" | "behind" | "front";
+const newTabOf = (e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }): NewTab =>
+  !modHeld(e) ? "no" : e.shiftKey ? "front" : "behind";
+
 export function Ribbon({
   files,
   filesOpen,
@@ -589,9 +594,12 @@ export function Center({
   onMore: () => void;
   /** A right-click on the doc's path: where the doc is and links to it. */
   onPathMenu?: () => void;
-  /** Back and forward in the active tab; null where there's nowhere to go. */
-  onBack: (() => void) | null;
-  onForward: (() => void) | null;
+  /**
+   * Back and forward in the active tab, or in a new one (⌘-click or a middle-click, as in
+   * Chrome; ⌘⇧-click brings it to the front); null where there's nowhere to go.
+   */
+  onBack: ((how: NewTab) => void) | null;
+  onForward: ((how: NewTab) => void) | null;
   /** The open doc's page, once it has loaded. */
   page: ReactNode;
   /** Web tabs' pages, kept mounted while their tabs are behind (App, web-alive.ts). */
@@ -647,7 +655,10 @@ export function Center({
             aria-label="Back"
             title={keyLabel("Back (⌘⌥←)")}
             disabled={!onBack}
-            onClick={onBack ?? undefined}
+            onClick={(e) => onBack?.(newTabOf(e))}
+            onAuxClick={(e) => {
+              if (e.button === 1) onBack?.("behind");
+            }}
           >
             <BackIcon />
           </button>
@@ -657,7 +668,10 @@ export function Center({
             aria-label="Forward"
             title={keyLabel("Forward (⌘⌥→)")}
             disabled={!onForward}
-            onClick={onForward ?? undefined}
+            onClick={(e) => onForward?.(newTabOf(e))}
+            onAuxClick={(e) => {
+              if (e.button === 1) onForward?.("behind");
+            }}
           >
             <ForwardIcon />
           </button>
