@@ -9,6 +9,7 @@ import {
   elementLines,
   focusAt,
   isAction,
+  quietJs,
   keyOf,
   type Key,
   type PageElement,
@@ -102,7 +103,11 @@ async function chatPage(
   thread: string,
   pick: unknown,
 ): Promise<ChatPage | { error: string }> {
-  const mine = pagesOf(kept, thread);
+  // Where each page is now, not where it was opened: the agent may have moved it on.
+  const mine = pagesOf(kept, thread).map((p) => {
+    const now = pageContents(host, p.contents);
+    return now ? { ...p, url: now.getURL() || p.url } : p;
+  });
   if (mine.length === 0)
     return {
       error:
@@ -116,7 +121,8 @@ async function chatPage(
   const wc = pageContents(host, page.contents);
   if (!wc) return { error: "That page isn't open in Anur any more." };
   await loaded(wc);
-  const wake = (on: boolean, focus = false) => {
+  /** Draw the page out of sight; `focus` true lends it the person's focus, false gives it back. */
+  const wake = (on: boolean, focus?: boolean) => {
     if (!host.isDestroyed()) host.send("web:wake", { contents: page.contents, on, focus });
   };
   return { wc, page, mine, wake };
@@ -251,7 +257,7 @@ export async function actForChat(
   let did: string;
   // Keys go only to a page with focus: for one, the page takes it for the action.
   const keys = a.action === "press" || (a.action === "type" && a.submit === true);
-  wake(true, keys);
+  wake(true, keys || undefined);
   if (keys) await pause(100);
   try {
     switch (a.action) {
@@ -330,11 +336,15 @@ export async function actForChat(
         did = "Reloaded";
         break;
     }
+    // Its keys sent, the page gives the person's focus back and stays drawn.
+    if (keys) wake(true, false);
+    // Let what the action set off land, a load or the page's own update, while the page is
+    // still drawn: an app like GitHub's draws its update on a frame, and a page behind gets none.
+    await pause(300);
+    await loaded(wc);
+    await run(quietJs(800, 4000)).catch(() => undefined);
+    return { text: `${did}. Now: ${here(wc, page.url)}\n\n${await elementsOf(wc)}` };
   } finally {
     wake(false);
   }
-  // Let what the action set off land: a load, or the page's own update.
-  await pause(500);
-  await loaded(wc);
-  return { text: `${did}. Now: ${here(wc, page.url)}\n\n${await elementsOf(wc)}` };
 }

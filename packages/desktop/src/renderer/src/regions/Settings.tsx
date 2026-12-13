@@ -39,7 +39,7 @@ const SECTIONS: Section[] = [
   { id: "voice", label: "Voice", beta: true, web: true },
   { id: "storage", label: "Storage" },
   // Anur's own tabs and their sign-ins: the Mac app's, never the web map's.
-  { id: "browser", label: "Browser" },
+  { id: "browser", label: "Browser", beta: true },
   { id: "agent", label: "Agents", group: "Plugins", web: true },
   { id: "core", label: "Core plugins" },
   { id: "community", label: "Plugins", web: true },
@@ -1389,7 +1389,9 @@ export function Settings({
       case "browser":
         return (
           <>
-            <h2>Browser</h2>
+            <h2>
+              Browser<span className="settings-beta">Beta</span>
+            </h2>
             <Row title="Open links in" detail="Links in docs, maps and chats.">
               <div className="segmented" role="radiogroup" aria-label="Open links in">
                 {(["browser", "anur"] as const).map((v) => (

@@ -25,7 +25,18 @@ export const ELEMENTS_JS = `(() => {
   const sel = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[role=option],[role=combobox],[role=textbox],[contenteditable=""],[contenteditable=true]';
   const out = [];
   const refs = [];
-  for (const el of document.querySelectorAll(sel)) {
+  // In page order, into open shadow roots too: web components (MDN's, GitHub's) keep theirs there.
+  const found = [];
+  let seen = 0;
+  const walk = (root) => {
+    for (const el of root.querySelectorAll("*")) {
+      if (++seen > 50000 || found.length >= ${String(MAX_ELEMENTS)} * 3) return;
+      if (el.matches(sel)) found.push(el);
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+  };
+  walk(document);
+  for (const el of found) {
     if (refs.length >= ${String(MAX_ELEMENTS)}) break;
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) continue;
@@ -78,6 +89,19 @@ export const focusAt = (ref: number, replace: boolean) => `(() => {
   }
   return true;
 })()`;
+
+/**
+ * Resolves once the page has stopped changing: no change for 400 ms, waiting at
+ * least `min` ms for what an action set off to start, and never more than `max`.
+ */
+export const quietJs = (min: number, max: number) => `new Promise((done) => {
+  let still;
+  const end = () => { clearTimeout(still); watch.disconnect(); done(true); };
+  const watch = new MutationObserver(() => { clearTimeout(still); still = setTimeout(end, 400); });
+  watch.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  setTimeout(() => { still = setTimeout(end, 400); }, ${String(min)});
+  setTimeout(end, ${String(max)});
+})`;
 
 /** The elements as the agent reads them: one line each, `[ref] role "name"`. */
 export function elementLines(elements: readonly PageElement[]): string {
