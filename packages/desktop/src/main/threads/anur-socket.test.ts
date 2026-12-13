@@ -214,7 +214,10 @@ describe("Anur's tool socket", () => {
     const off = (await listed(false)).map((t) => t.name);
     expect(off).not.toContain("anur_web_open");
     expect(off).not.toContain("anur_web_read");
-    expect((await listed(true)).map((t) => t.name)).toContain("anur_web_read");
+    expect((await listed(true)).map((t) => t.name)).toEqual(
+      expect.arrayContaining(["anur_web_read", "anur_web_act"]),
+    );
+    expect(off).not.toContain("anur_web_act");
     const on = (await listed(true)).find((t) => t.name === "anur_web_open");
     expect(on).toBeDefined();
     expect(on?._meta).toBeUndefined();

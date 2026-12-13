@@ -78,7 +78,7 @@ import {
 } from "../shared/ipc-contract.ts";
 import { VisitStore } from "./web/sites.ts";
 import { WebTabs } from "./web/web-tabs.ts";
-import { pageContents, readForChat } from "./web/web-read.ts";
+import { actForChat, pageContents, readForChat } from "./web/web-read.ts";
 import type { KeptPage } from "./web/web-pages.ts";
 import type { ToolAnswer } from "./threads/anur-socket.ts";
 import { AppSettingsStore, commitsAnur, setCommitsAnur } from "./app-settings.ts";
@@ -351,6 +351,7 @@ async function readWebFor(
   win: BrowserWindow | undefined,
   thread: string,
   args: unknown,
+  use: typeof readForChat = readForChat,
 ): Promise<ToolAnswer> {
   if (!agentBrowserOn())
     return {
@@ -358,8 +359,8 @@ async function readWebFor(
         "Anur's browser is off for agents (Settings → Browser). Ask the person to switch it on.",
     };
   if (!win || win.isDestroyed()) return { error: "The app has no window open on this folder." };
-  return readForChat(win.webContents, keptPages.get(win.webContents.id) ?? [], thread, args).catch(
-    (e: unknown) => ({ error: `Anur couldn't read the page: ${String(e)}` }),
+  return use(win.webContents, keptPages.get(win.webContents.id) ?? [], thread, args).catch(
+    (e: unknown) => ({ error: `Anur couldn't use the page: ${String(e)}` }),
   );
 }
 /** An agent's page, in a tab behind the one in front of `win`: it never moves the person. */
@@ -887,6 +888,8 @@ async function startClaudeSkill(): Promise<void> {
       openFile: (file, section) => openMarkdownFile(file, section),
       // A terminal's agent has no chat in Anur: its pages share one group.
       readWeb: (webContentsId, args) => readWebFor(windows.get(webContentsId), "terminal", args),
+      actWeb: (webContentsId, args) =>
+        readWebFor(windows.get(webContentsId), "terminal", args, actForChat),
       openWeb: (webContentsId, url) =>
         openWebBehind(windows.get(webContentsId), url, { thread: "terminal", name: "Claude Code" }),
       shown: () => {
@@ -1293,6 +1296,13 @@ function threadsFor(folder: FolderState): Threads | null {
           [...windows].find(([id]) => folders.current(id)?.path === folder.path)?.[1],
           thread,
           args,
+        ),
+      actWeb: (thread, args) =>
+        readWebFor(
+          [...windows].find(([id]) => folders.current(id)?.path === folder.path)?.[1],
+          thread,
+          args,
+          actForChat,
         ),
       openWeb: (url, by) =>
         openWebBehind(

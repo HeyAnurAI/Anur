@@ -51,11 +51,19 @@ export function BrowserView({
     view.addEventListener("did-navigate", moved);
     view.addEventListener("did-navigate-in-page", moved);
     const attached = () => {
-      told.current?.(view.getWebContentsId());
+      try {
+        told.current?.(view.getWebContentsId());
+      } catch {
+        // Not attached yet: did-attach will say.
+      }
     };
     view.addEventListener("did-attach", attached);
+    view.addEventListener("dom-ready", attached);
+    // It may have attached before this ran, and did-attach comes only once.
+    attached();
     return () => {
       view.removeEventListener("did-attach", attached);
+      view.removeEventListener("dom-ready", attached);
       view.removeEventListener("did-navigate", moved);
       view.removeEventListener("did-navigate-in-page", moved);
     };

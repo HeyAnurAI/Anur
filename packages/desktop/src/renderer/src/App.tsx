@@ -239,10 +239,31 @@ export function App() {
   const keptKey = JSON.stringify(keptPages);
   // A kept page an agent is taking a screenshot of: drawn where it is, out of sight (web-read.ts).
   const [waking, setWaking] = useState<number[]>([]);
+  const focusBeforeAgent = useRef<Element | null>(null);
   useEffect(
     () =>
-      anur.on("web:wake", ({ contents, on }) => {
+      anur.on("web:wake", ({ contents, on, focus }) => {
         setWaking((w) => (on ? [...w, contents] : w.filter((x) => x !== contents)));
+        // An agent acting on a page behind never keeps the person's focus: whatever had it gets
+        // it back after, though a click or key needed the page to take it for a moment.
+        const giveBack = () => {
+          const was = focusBeforeAgent.current;
+          focusBeforeAgent.current = null;
+          if (document.activeElement?.closest(".web-tab:not(.front)")) {
+            if (was instanceof HTMLElement && was.isConnected) was.focus();
+            else (document.activeElement as HTMLElement | null)?.blur();
+          }
+        };
+        if (!on || focus === false) {
+          // Off, or still drawn with its keys sent: the person's focus comes back now.
+          giveBack();
+          return;
+        }
+        focusBeforeAgent.current ??= document.activeElement;
+        if (focus)
+          [...document.querySelectorAll<HTMLElement & { getWebContentsId(): number }>("webview")]
+            .find((v) => v.getWebContentsId() === contents)
+            ?.focus();
       }),
     [],
   );
@@ -2447,7 +2468,9 @@ export function App() {
                 <BrowserView
                   url={w.url}
                   onContents={(id) => {
-                    setWebContentsOf((m) => ({ ...m, [`${w.tab}|${w.url}`]: id }));
+                    setWebContentsOf((m) =>
+                      m[`${w.tab}|${w.url}`] === id ? m : { ...m, [`${w.tab}|${w.url}`]: id },
+                    );
                   }}
                 />
               </div>
