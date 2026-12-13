@@ -694,7 +694,8 @@ export const ipcContract = {
    * it, as after a move; the page then reads it again.
    */
   "doc:shown": {
-    request: z.object({ path: z.string() }).strict(),
+    /** null: what's in front now is no doc (a web page, the space, the system map), so no page writes. */
+    request: z.object({ path: z.string().nullable() }).strict(),
     response: z.object({ kept: z.boolean() }),
   },
   /** The docs whose page the window keeps, open or behind another tab: the others stop being watched. */
