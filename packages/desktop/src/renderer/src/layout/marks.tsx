@@ -132,21 +132,64 @@ export function StatusIcon({ status }: { status: SectionStatus }) {
   );
 }
 
-/** Each person icon's look: its emoji in a ring of its colour. */
-export const ICON_LOOK: Record<PersonIcon, { emoji: string; ring: string; label: string }> = {
-  fox: { emoji: "🦊", ring: "#e07b39", label: "Fox" },
-  turtle: { emoji: "🐢", ring: "#3b9c4a", label: "Turtle" },
-  octopus: { emoji: "🐙", ring: "#c2417a", label: "Octopus" },
-  owl: { emoji: "🦉", ring: "#b8860b", label: "Owl" },
-  bee: { emoji: "🐝", ring: "#d6a01d", label: "Bee" },
-  dolphin: { emoji: "🐬", ring: "#2f6fde", label: "Dolphin" },
-  butterfly: { emoji: "🦋", ring: "#7b5bd6", label: "Butterfly" },
-  whale: { emoji: "🐳", ring: "#1f9d8f", label: "Whale" },
-  lion: { emoji: "🦁", ring: "#d6453d", label: "Lion" },
-  panda: { emoji: "🐼", ring: "#555555", label: "Panda" },
-  penguin: { emoji: "🐧", ring: "#2b4a7a", label: "Penguin" },
-  giraffe: { emoji: "🦒", ring: "#a8742c", label: "Giraffe" },
+/**
+ * Each person's colour, by the icon value kept for them (owners). A person shows as their
+ * initials on it, 16px as the other marks are (Harshit, 2026-12-12: an animal emoji in a 22px
+ * ring read as bigger than the rest and not professional). The values stay as they were kept,
+ * so older Anurs, which draw the animal, read the same people in the same colours.
+ */
+export const ICON_LOOK: Record<PersonIcon, { ring: string; label: string }> = {
+  fox: { ring: "#e07b39", label: "Orange" },
+  turtle: { ring: "#3b9c4a", label: "Green" },
+  octopus: { ring: "#c2417a", label: "Pink" },
+  owl: { ring: "#b8860b", label: "Gold" },
+  bee: { ring: "#d6a01d", label: "Yellow" },
+  dolphin: { ring: "#2f6fde", label: "Blue" },
+  butterfly: { ring: "#7b5bd6", label: "Violet" },
+  whale: { ring: "#1f9d8f", label: "Teal" },
+  lion: { ring: "#d6453d", label: "Red" },
+  panda: { ring: "#555555", label: "Grey" },
+  penguin: { ring: "#2b4a7a", label: "Navy" },
+  giraffe: { ring: "#a8742c", label: "Brown" },
 };
+
+/** A person's initials: the first letters of their first and last names, else of their one name. */
+export function initialsOf(name: string): string {
+  const words = name
+    .replace(/@.*$/, "")
+    .split(/[\s._-]+/)
+    .filter(Boolean);
+  const first = firstLetter(words[0] ?? "");
+  const last = words.length > 1 ? firstLetter(words.at(-1) ?? "") : "";
+  return (first + last).toUpperCase() || "?";
+}
+/** A word's first letter as a person reads it, an accent or a non-Latin letter whole. */
+const firstLetter = (word: string): string =>
+  new Intl.Segmenter().segment(word)[Symbol.iterator]().next().value?.segment ?? "";
+
+const luminance = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+};
+/**
+ * The initials' colour on a person's colour: white, as Linear's and Notion's are, unless the
+ * colour is too light for white to read (contrast under 2.4, Yellow); then the ink's dark.
+ * Dark on every mid-tone, where it also measured higher, looked muddy (2026-12-12).
+ */
+export function inkOn(hex: string): string {
+  return 1.05 / (luminance(hex) + 0.05) >= 2.4 ? "#ffffff" : "#1c1c1a";
+}
+
+/** An owner mark drawn outside React (the page's chips): initials on their colour. */
+export function fillOwnerMark(el: HTMLElement, icon: PersonIcon, name: string): void {
+  const { ring } = ICON_LOOK[icon];
+  el.style.background = ring;
+  el.style.color = inkOn(ring);
+  el.textContent = initialsOf(name);
+}
 
 /** A person as the folder's people list has them (owners). */
 export type Person = {
@@ -167,11 +210,20 @@ export const personKey = (p: { key?: string; handle: string | null; name: string
 export const ownerOf = (key: string, people: readonly Person[]): Person =>
   people.find((p) => personKey(p) === key) ?? { handle: null, name: key, icon: defaultIcon(key) };
 
-export function IconMark({ icon, title }: { icon: PersonIcon; title?: string }) {
-  const { emoji, ring } = ICON_LOOK[icon];
+/** A person's mark: their initials on their colour; a plain dot of it with no name yet (choosing one). */
+export function IconMark({
+  icon,
+  name,
+  title,
+}: {
+  icon: PersonIcon;
+  name?: string | undefined;
+  title?: string | undefined;
+}) {
+  const { ring } = ICON_LOOK[icon];
   return (
-    <span className="map-owner" title={title} style={{ boxShadow: `inset 0 0 0 2px ${ring}` }}>
-      {emoji}
+    <span className="map-owner" title={title} style={{ background: ring, color: inkOn(ring) }}>
+      {name?.trim() ? initialsOf(name) : null}
     </span>
   );
 }
@@ -197,7 +249,7 @@ export const ownerMenu = (
   const rest = people.filter((p) => !onMap.includes(personKey(p)));
   const item = (p: Person) => ({
     id: `owner:${personKey(p)}`,
-    label: `${ICON_LOOK[p.icon].emoji}  ${p.name}`,
+    label: p.name,
     checked: now.owner === personKey(p),
   });
   return [

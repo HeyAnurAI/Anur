@@ -1,7 +1,7 @@
 import { type EditorState, type Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import { dueLabel, headingParts, overdue, splitMarks, type SectionTree } from "@anur/core";
-import { ICON_LOOK, type Marks, ownerOf, PRIORITIES } from "../layout/marks.tsx";
+import { fillOwnerMark, type Marks, ownerOf, PRIORITIES } from "../layout/marks.tsx";
 import { knownPeople } from "../layout/people.ts";
 
 /**
@@ -62,11 +62,9 @@ class MarksWidget extends WidgetType {
     // No status icon on the page (Harshit, 2026-12-08): a task's status is the map's to show.
     if (owner) {
       const p = ownerOf(owner, knownPeople());
-      const { emoji, ring } = ICON_LOOK[p.icon];
       const chip = document.createElement("span");
       chip.className = "map-owner";
-      chip.style.boxShadow = `inset 0 0 0 2px ${ring}`;
-      chip.textContent = emoji;
+      fillOwnerMark(chip, p.icon, p.name);
       button("owner", `Owner: ${p.name}`).append(chip);
     }
     if (priority) {

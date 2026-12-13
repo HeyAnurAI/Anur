@@ -633,9 +633,8 @@ export const livePreviewTheme = EditorView.theme({
     marginRight: "4px",
     marginLeft: "-5px",
     borderRadius: "50%",
-    backgroundColor: "var(--sheet)",
-    fontSize: "10px",
-    lineHeight: "1",
+    font: "600 8px/1 var(--font-ui)",
+    letterSpacing: "0.2px",
     verticalAlign: "-2px",
   },
   ".cm-lp-tag": {

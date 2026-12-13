@@ -154,7 +154,7 @@ export function OwnerPicker({
               });
             }}
           >
-            <IconMark icon={row.person.icon} />
+            <IconMark icon={row.person.icon} name={row.person.name} />
             <span className="map-owner-name">{row.person.name}</span>
           </button>
         ) : row.kind === "add" ? (
@@ -220,7 +220,7 @@ export function AddPerson({
     <div className="map-owner-add">
       <h4>Add someone</h4>
       <div className="map-owner-add-row">
-        <IconMark icon={icon} />
+        <IconMark icon={icon} name={adding} />
         <input
           autoComplete="off"
           autoFocus
@@ -237,7 +237,7 @@ export function AddPerson({
           }}
         />
       </div>
-      <div className="map-owner-icons" role="radiogroup" aria-label="Their icon">
+      <div className="map-owner-icons" role="radiogroup" aria-label="Their colour">
         {PERSON_ICONS.map((i) => (
           <button
             key={i}
@@ -252,7 +252,7 @@ export function AddPerson({
               setIcon(i);
             }}
           >
-            <IconMark icon={i} />
+            <IconMark icon={i} name={adding} />
           </button>
         ))}
       </div>
@@ -261,9 +261,9 @@ export function AddPerson({
 }
 
 /**
- * Editing someone already in the list (owners): their name and icon. The
+ * Editing someone already in the list (owners): their name and colour. The
  * Style tab opens it from Edit… in a person's right-click menu. Enter or Save
- * keeps both; Escape or Cancel leaves them as they were. Icons other people
+ * keeps both; Escape or Cancel leaves them as they were. Colours other people
  * have are dimmed. The boxes they own stay theirs: an owner list keeps their
  * key, and only the name shown changes.
  */
@@ -295,7 +295,7 @@ export function EditPerson({
     >
       <h4>Edit person</h4>
       <div className="map-owner-add-row">
-        <IconMark icon={icon} />
+        <IconMark icon={icon} name={name} />
         <input
           autoComplete="off"
           autoFocus
@@ -312,7 +312,7 @@ export function EditPerson({
           }}
         />
       </div>
-      <div className="map-owner-icons" role="radiogroup" aria-label="Their icon">
+      <div className="map-owner-icons" role="radiogroup" aria-label="Their colour">
         {PERSON_ICONS.map((i) => (
           <button
             key={i}
@@ -322,7 +322,7 @@ export function EditPerson({
             aria-label={ICON_LOOK[i].label}
             title={ICON_LOOK[i].label}
             className={taken.has(i) && i !== had ? "taken" : ""}
-            // The name keeps the caret, so Enter still saves after an icon is picked.
+            // The name keeps the caret, so Enter still saves after a colour is picked.
             onMouseDown={(e) => {
               e.preventDefault();
             }}
@@ -331,7 +331,7 @@ export function EditPerson({
               setIcon(i);
             }}
           >
-            <IconMark icon={i} />
+            <IconMark icon={i} name={name} />
           </button>
         ))}
       </div>
