@@ -226,7 +226,7 @@ export const sectionSize = (
   const base = boxSize(heading, sub);
   // The title's name is 15px bold with 16px of padding a side; the rest 13px semibold, 12px;
   // a 1px border each side. Measured, so the room right of the name matches the left.
-  const name = nameWidth(heading, title) + (title ? 34 : 26) + (links > 0 ? 52 : 0);
+  const name = nameWidth(heading, title) + (title ? 34 : 26) + linksRoom(links);
   const line = Math.round(
     26 + (status ? status.label.length * 6.6 + 24 : 0) + (sub ? sub.length * 6.8 + 8 : 0),
   );
@@ -247,11 +247,32 @@ const TEXT_LINE = lineY({ x: 0, y: 0, w: 0, h: TEXT_H, textual: true });
 /** A check fix's widest (31.9): a long correction ends in "…", its whole text on hover. */
 const FIX_MAX = 380;
 
-/** How much narrower a page's mark is than the "↗ 1" badge the box sizes leave room for. */
-const PAGE_NARROWER = 24;
+/**
+ * Room the "↗ N" count takes after a box's name: its text at 11.5px (`.map-linkcount`), 4px of
+ * padding a side, and the head's 8px gap. Measured, as names are: a fixed 52px, from when the
+ * count was drawn larger (#246), left about 20px empty after the name (Harshit, 2026-12-12).
+ */
+export const linksRoom = (links: number): number => {
+  if (links <= 0) return 0;
+  const text = `↗ ${String(links)}`;
+  let w = text.length * 6.6;
+  if (typeof document !== "undefined") {
+    measurer ??= document.createElement("canvas").getContext("2d");
+    if (measurer) {
+      const font = getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim();
+      measurer.font = `500 11.5px ${font || "sans-serif"}`;
+      w = measurer.measureText(text).width;
+    }
+  }
+  return Math.ceil(w) + 8 + 8;
+};
+/** A page's mark in place of the count: its 13px icon, 3px of padding a side, and the 8px gap. */
+const PAGE_ROOM = 13 + 6 + 8;
+/** How much narrower a page's mark is than the "↗ 1" count the box sizes leave room for. */
+const pageNarrower = () => linksRoom(1) - PAGE_ROOM;
 
 export const textWidth = (heading: string, links: number) => {
-  const badge = links > 0 ? 52 : 0;
+  const badge = linksRoom(links);
   if (typeof document === "undefined") return Math.round(heading.length * 7.2 + 8 + badge);
   measurer ??= document.createElement("canvas").getContext("2d");
   if (!measurer) return Math.round(heading.length * 7.2 + 8 + badge);
@@ -515,7 +536,7 @@ export function mapBoxes({
       const node = nodes.find((n) => n.id === id);
       if (node) {
         const size = sectionSize(heading, null, "", outLinks.length, isRoot(s));
-        Object.assign(node, own.page ? { ...size, w: size.w - PAGE_NARROWER } : size);
+        Object.assign(node, own.page ? { ...size, w: size.w - pageNarrower() } : size);
       }
     }
     if (run?.action && run.purpose) {
@@ -1030,7 +1051,7 @@ export function mapBoxes({
       if (!i || level < 2 || n.parent === null) return n;
       const w =
         textWidth(i.heading, i.outLinks?.length ?? 0) -
-        (i.page ? PAGE_NARROWER : 0) +
+        (i.page ? pageNarrower() : 0) +
         (markW.get(n.id) ?? 0);
       // A pill: its name with room at each rounded end, its lines meeting its middle.
       if (pills) {
