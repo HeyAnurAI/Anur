@@ -22,7 +22,7 @@ export const MAX_ELEMENTS = 200;
  * there for the next action: the page's scripts can't see the list or change it.
  */
 export const ELEMENTS_JS = `(() => {
-  const sel = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[role=option],[role=combobox],[role=textbox],[contenteditable=""],[contenteditable=true]';
+  const sel = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[role=option],[role=combobox],[role=textbox],[role=grid] [role=row],[role=treegrid] [role=row],[role=listbox] [role=option],[contenteditable=""],[contenteditable=true]';
   const out = [];
   const refs = [];
   // In page order, into open shadow roots too: web components (MDN's, GitHub's) keep theirs there.
@@ -74,7 +74,9 @@ export const elementAt = (ref: number) => `(() => {
     y: r.top + r.height / 2,
     password: type === "password",
     file: type === "file",
-    disabled: el.disabled === true || el.getAttribute("aria-disabled") === "true",
+    // Only a control the browser itself disables: aria-disabled is often set on one that still
+    // opens something, as Gmail's folded search does.
+    disabled: el.disabled === true,
   };
 })()`;
 
