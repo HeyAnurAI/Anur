@@ -92,6 +92,9 @@ export class DocIds {
   /** Follow a rename or move made in Anur, so the doc keeps its ID and its threads. */
   async move(doc: DocId, from: string, to: string): Promise<void> {
     const [f, t] = [normalizeDocPath(from), normalizeDocPath(to)];
+    // Moved outside Anur, the new path may have been given a new ID before the move was seen.
+    const fresh = this.registry.byPath.get(t);
+    if (fresh && fresh !== doc) await this.orphan(fresh);
     await this.write(doc, { kind: "doc-move", doc, from: f, to: t });
     if (this.registry.byPath.get(f) === doc) this.registry.byPath.delete(f);
     this.registry.byPath.set(t, doc);

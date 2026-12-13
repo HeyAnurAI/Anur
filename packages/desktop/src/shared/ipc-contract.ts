@@ -2774,6 +2774,11 @@ export const ipcContract = {
 export const ipcEvents = {
   /** This window's folder changed, as when opened from the menu. */
   "folder:changed": FolderState.nullable(),
+  /** Docs moved or renamed outside Anur, as by an agent's shell: each kept its ID; tabs follow it. */
+  "docs:moved": z.object({
+    docs: z.array(z.object({ from: z.string(), to: z.string() })),
+    folder: FolderState,
+  }),
   /** A space starts or finishes opening in this window: its name, or null once it's open. */
   "folder:opening": z.object({ name: z.string().nullable() }),
   /** A note for the person about the space, shown once: as a folder that opened as part of one. */

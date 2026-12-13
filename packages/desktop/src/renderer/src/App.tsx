@@ -1099,6 +1099,23 @@ export function App() {
       history: () => history.current.labels(),
     };
   }, [folder, openDoc, tell, touching, offerLinks]);
+  // A doc moved or renamed outside Anur, as by an agent's mv: its tabs, bookmarks and the
+  // page on screen follow it, as after a drag, and broken links are offered to be written again.
+  useEffect(
+    () =>
+      anur.on("docs:moved", ({ docs, folder: now }) => {
+        const open = docs.find((m) => m.from === docNow.current?.path);
+        if (open) {
+          renamedNow.current = open;
+          mapKeys.current.set(open.to, mapKeyOf(open.from));
+        }
+        setTabs((t) => renamePaths(t, docs));
+        bookmarks.change(now.path, (list) => movedDocs(list, docs));
+        setFolder(now);
+        void offerLinks(docs);
+      }),
+    [offerLinks],
+  );
   const newDocNow = useRef(newDoc);
   newDocNow.current = newDoc;
   /** A line search found, selected once its doc is open on the page. */
