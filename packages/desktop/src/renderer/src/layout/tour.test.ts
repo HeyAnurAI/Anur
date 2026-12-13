@@ -93,6 +93,7 @@ const nothing: TipFacts = {
   pickedBox: false,
   foundActions: false,
   answered: false,
+  chatOpen: false,
   openedPage: false,
 };
 const none = new Set<never>();
@@ -105,7 +106,7 @@ describe("a tip comes at its moment", () => {
   it("waits for what each one is about", () => {
     expect(tipDue({ ...nothing, ideas: true }, none)).toBe("pick");
     expect(tipDue({ ...nothing, pickedBox: true }, none)).toBe("actions");
-    expect(tipDue({ ...nothing, answered: true }, none)).toBe("ask");
+    expect(tipDue({ ...nothing, answered: true, chatOpen: true }, none)).toBe("ask");
     expect(tipDue({ ...nothing, kept: true }, none)).toBe("page");
   });
 
@@ -116,11 +117,16 @@ describe("a tip comes at its moment", () => {
   });
 
   it("shows each once, then the next that is due, in the tour's order", () => {
-    const all = { ...nothing, ideas: true, pickedBox: true, answered: true };
+    const all = { ...nothing, ideas: true, pickedBox: true, answered: true, chatOpen: true };
     expect(tipDue(all, none)).toBe("pick");
     expect(tipDue(all, new Set(["pick"] as const))).toBe("actions");
     expect(tipDue(all, new Set(["pick", "actions"] as const))).toBe("ask");
     expect(tipDue(all, new Set(["pick", "actions", "ask"] as const))).toBeNull();
+  });
+
+  it("waits for a chat to be open to point at where to ask, and holds back no other tip", () => {
+    expect(tipDue({ ...nothing, answered: true }, none)).toBeNull();
+    expect(tipDue({ ...nothing, answered: true, kept: true }, none)).toBe("page");
   });
 
   it("leaves out a tip with nothing to point at, as the web map has no page", () => {
