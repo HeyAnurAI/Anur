@@ -41,6 +41,28 @@ describe("the mind map", () => {
     expect(span("c") - edge("b", "bottom")).toBe(20);
   });
 
+  it("sits a node that asks for it nearer its parent, with all under it, its siblings unmoved", () => {
+    const nodes: MapNode[] = [
+      { id: "t", parent: null, w: 100, h: 40 },
+      { id: "s", parent: "t", w: 100, h: 40 },
+      { id: "chat", parent: "s", w: 80, h: 36, closer: 12 },
+      { id: "sub", parent: "s", w: 100, h: 40 },
+      { id: "idea", parent: "chat", w: 90, h: 30 },
+    ];
+    const at = mindLayout(nodes);
+    const edge = (id: string) => {
+      const p = at.get(id);
+      return p ? p.x - p.w / 2 : NaN;
+    };
+    const s = at.get("s");
+    const sRight = s ? s.x + s.w / 2 : NaN;
+    expect(edge("sub") - sRight).toBe(52);
+    expect(edge("chat") - sRight).toBe(40);
+    // What hangs off it keeps its own gap, from where it now is.
+    const chat = at.get("chat");
+    expect(edge("idea") - (chat ? chat.x + chat.w / 2 : NaN)).toBe(52);
+  });
+
   it("puts the title in the middle and splits its sections right and left", () => {
     const placed = mindLayout([
       box("t", null),

@@ -156,6 +156,13 @@ const nameFont = (clean: string, hand: string) => {
  * A thread is italic text on its line (Mock 11): its slot is as wide as its
  * words, so the lines meet them instead of stopping short of a guessed width.
  */
+/**
+ * How much nearer its box a chat's name sits than a box would: as near as it can without its
+ * text under the box's + on hover (the − at 6–22px out, the + at 26–42px; the name's text
+ * starts 6px into it), 4px clear.
+ */
+export const LABEL_CLOSER = 12;
+
 export const labelWidth = (title: string) => {
   if (typeof document === "undefined") return pill(title).w;
   // Measured as drawn: a canvas can't apply the serif's optical size at 13px, so it came out
@@ -440,7 +447,13 @@ export function mapBoxes({
       // A thread is a label on the line to its choices; one with none is counted on its section below.
       // Working: a spinner before its name takes room too.
       const spins = workingOnMap(t) && parent !== id && !t.explores;
-      nodes.push({ id: tid, parent, w: labelWidth(t.title) + (spins ? SPIN_ROOM : 0), h: 36 });
+      nodes.push({
+        id: tid,
+        parent,
+        w: labelWidth(t.title) + (spins ? SPIN_ROOM : 0),
+        h: 36,
+        closer: LABEL_CLOSER,
+      });
       info.set(tid, {
         id: tid,
         kind: "thread",
@@ -609,6 +622,7 @@ export function mapBoxes({
             // A choice's name: the chat's spinner is on its box or its own label.
             w: labelWidth(label ?? t.title),
             h: 36,
+            closer: LABEL_CLOSER,
           });
           info.set(did, {
             id: did,
