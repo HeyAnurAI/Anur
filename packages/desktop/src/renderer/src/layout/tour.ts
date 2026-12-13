@@ -82,6 +82,8 @@ export type TipFacts = {
   foundActions: boolean;
   /** An agent's answer has ended here. */
   answered: boolean;
+  /** A chat is open in the panel, its message box under it; a list of chats has none. */
+  chatOpen: boolean;
   /** They have looked at the page. */
   openedPage: boolean;
 };
@@ -99,7 +101,8 @@ export function tipDue(
   const due: Record<TipId, boolean> = {
     pick: f.ideas && !f.kept,
     actions: f.pickedBox && !f.foundActions,
-    ask: f.answered,
+    // Only with a chat open: a list of chats has no message box to point at (2026-12-12).
+    ask: f.answered && f.chatOpen,
     page: f.kept && !f.openedPage,
   };
   return TOUR.find((t) => due[t.id] && !seen.has(t.id) && !skip.includes(t.id))?.id ?? null;

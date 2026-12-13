@@ -340,6 +340,16 @@ export function Think({
   const tabsNow = useRef(tabs);
   tabsNow.current = tabs;
   const open = frontChat(tabs);
+  // Whether a chat is open here, for the tips (layout/use-tips.ts): ask points at its message box.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("anur:chat-open", { detail: open !== null }));
+  }, [open]);
+  useEffect(
+    () => () => {
+      window.dispatchEvent(new CustomEvent("anur:chat-open", { detail: false }));
+    },
+    [],
+  );
   /** A chat clicked: in this tab, as before tabs; null is the box's chats (←). */
   const setOpen = useCallback((v: string | null | ((o: string | null) => string | null)) => {
     setTabs((st) => {

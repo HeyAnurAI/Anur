@@ -81,6 +81,9 @@ const app = await _electron.launch({
     ANUR_SCREENSHOT: path.join(root, "exit.png"),
     // Checks don't see the tour unless they ask; this one plays it first, then it is over.
     ANUR_CHECK_TOUR: "1",
+    // An agent that is there but never runs: a chat shows its message box, which the
+    // next question's tip points at, and no check spends a turn.
+    ANUR_CLAUDE: "/usr/bin/false",
     ANUR_SCREENSHOT_PROBE: "new Promise((r) => setTimeout(r, 3600000))",
   },
 });
@@ -114,6 +117,23 @@ const away = async () => {
   await page.keyboard.press("Escape");
   await page.mouse.move(2, 2);
   await page.waitForTimeout(700);
+};
+
+/** Opens a chat from the title's list of chats under it, wherever the map has moved the title. */
+const openAChat = async () => {
+  await away();
+  const title = (await drawn()).find((t) => t.kind === "title");
+  if (title) {
+    const c = centre(title.rect);
+    await page.mouse.click(c.x, c.y);
+    await page.waitForTimeout(800);
+  }
+  await page.evaluate(() => {
+    [...document.querySelectorAll<HTMLElement>(".think button.think-thread")]
+      .find((b) => /\/deeper|\/plan/.test(b.textContent))
+      ?.click();
+  });
+  await page.waitForTimeout(1200);
 };
 
 // The tour: none of it at the start of a window, then each tip at its moment, pointing
@@ -155,15 +175,8 @@ console.log("\ntour");
     first,
   );
   await gotIt();
-  // An answer has ended here: the next question's tip.
-  const second = await tip();
-  check(
-    "tip-ask",
-    good(second, /^Ask the next question/),
-    "An answer ended brings “Ask the next question here”",
-    second,
-  );
-  await gotIt();
+  // An answer has ended here, but the panel lists the chats, with no message box: the
+  // next question's tip waits for a chat to be open, and holds back no other tip.
   const none = await tip();
   // A box picked brings the actions' tip, on that box; pressing / is what it teaches.
   const box = (await drawn()).find((t) => t.kind === "box" && t.name === "Competitors");
@@ -188,6 +201,21 @@ console.log("\ntour");
       gone,
     );
   }
+  // A chat opened: now its message box is where the next question goes.
+  await openAChat();
+  const ask = await tip();
+  check(
+    "tip-ask",
+    good(ask, /^Ask the next question/),
+    "An answer ended brings “Ask the next question here” once a chat is open",
+    ask,
+  );
+  await gotIt();
+  await page.evaluate(() => {
+    [...document.querySelectorAll<HTMLElement>(".think button")]
+      .find((b) => /^Chats on/.test(b.getAttribute("aria-label") ?? ""))
+      ?.click();
+  });
   await away();
 }
 
@@ -750,21 +778,8 @@ for (const [w, h] of SIZES) {
 
   // A chat's header: its title has room, not squeezed beside the way back.
   {
-    await away();
-    // A chat, opened from the panel's list of the title's chats: on screen at any size.
-    const title = things.find((t) => t.kind === "title");
-    if (title) {
-      const c = centre(title.rect);
-      await page.mouse.click(c.x, c.y);
-      await page.waitForTimeout(600);
-    }
-    await page.evaluate(() => {
-      const row = [
-        ...document.querySelectorAll<HTMLElement>(".think button, .think [role=button]"),
-      ].find((b) => /\/deeper|\/plan/.test(b.textContent));
-      row?.click();
-    });
-    await page.waitForTimeout(1200);
+    // A chat, opened from the title's list of chats under it: on screen at any size.
+    await openAChat();
     const head = await page.evaluate(() => {
       const main = document.querySelector(".think-head .think-title");
       const think = document.querySelector(".think");

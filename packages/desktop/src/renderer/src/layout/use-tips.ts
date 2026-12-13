@@ -68,6 +68,17 @@ export function useTips(o: {
       window.removeEventListener("keydown", slash, true);
     };
   }, [o.on, note]);
+  // The chat panel says when a chat is open in it (regions/Think.tsx), on the Mac and the web map.
+  const [chatOpen, setChatOpen] = useState(false);
+  useEffect(() => {
+    const heard = (e: Event) => {
+      setChatOpen((e as CustomEvent<boolean>).detail);
+    };
+    window.addEventListener("anur:chat-open", heard);
+    return () => {
+      window.removeEventListener("anur:chat-open", heard);
+    };
+  }, []);
   const { on, ready, onPage } = o;
   useEffect(() => {
     if (on && ready && onPage) note((k) => (k.openedPage ? k : { ...k, openedPage: true }));
@@ -83,6 +94,7 @@ export function useTips(o: {
             pickedBox: o.pickedBox && !o.onPage,
             foundActions: tips.foundActions,
             answered: o.answered,
+            chatOpen,
             openedPage: tips.openedPage,
           },
           new Set(tips.seen),
