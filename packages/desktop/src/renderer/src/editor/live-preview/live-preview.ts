@@ -7,6 +7,7 @@ import {
   StateField,
   Transaction,
   type Range,
+  type SelectionRange,
 } from "@codemirror/state";
 import { resolveWiki, tableKey } from "@anur/core";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
@@ -76,16 +77,20 @@ const KEEPS_BLANKS = new Set([
   "HiddenCommentBlock",
 ]);
 
-/** The lines a cursor or selection touches; their Markdown shows as source. */
-function activeLines(state: EditorState): Set<number> {
-  const lines = new Set<number>();
-  for (const r of state.selection.ranges) {
-    const first = state.doc.lineAt(r.from).number;
-    const last = state.doc.lineAt(r.to).number;
-    for (let n = first; n <= last; n++) lines.add(n);
-  }
-  return lines;
+/**
+ * The line each cursor is on, or where each selection began. The other lines a
+ * selection covers don't count: they would change height as it passes over them.
+ */
+function cursorLines(state: EditorState): Set<number> {
+  return new Set(state.selection.ranges.map((r) => state.doc.lineAt(r.anchor).number));
 }
+
+/**
+ * Whether a selection is working in the source `from..to`: wholly within it, or
+ * dragged out of it. One only passing over it isn't, so what's drawn stays drawn.
+ */
+const selectsIn = (r: SelectionRange, from: number, to: number) =>
+  (r.from >= from && r.to <= to) || (r.anchor > from && r.anchor < to);
 
 /** Frontmatter as key and values; null when it isn't simple enough to show as properties. */
 export function parseProperties(yaml: string): [string, string[]][] | null {
@@ -101,17 +106,24 @@ export { splitRow } from "../table/table-model.ts";
 export function buildLivePreview(state: EditorState, focused = true): DecorationSet {
   const tree = ensureSyntaxTree(state, state.doc.length, 200) ?? syntaxTree(state);
   const doc = state.doc;
-  const active = focused ? activeLines(state) : new Set<number>();
-  /** Block elements still show source on the lines a cursor is on. */
+  const active = focused ? cursorLines(state) : new Set<number>();
+  /** Block elements still show source while a cursor is on their lines, or a selection is made in them. */
   const isActive = (from: number, to: number) => {
-    const a = doc.lineAt(from).number;
-    const b = doc.lineAt(to).number;
-    for (let n = a; n <= b; n++) if (active.has(n)) return true;
-    return false;
+    const a = doc.lineAt(from).from;
+    const b = doc.lineAt(to).to;
+    return (
+      focused &&
+      state.selection.ranges.some((r) =>
+        r.empty ? r.head >= a && r.head <= b : selectsIn(r, a, b),
+      )
+    );
   };
-  /** Whether a cursor or selection is in or right beside `from..to`: math and a comment in a line show their source only then. */
+  /** Whether a cursor is in or right beside `from..to`, or a selection is made in it: math and a comment in a line show their source only then. */
   const touches = (from: number, to: number) =>
-    focused && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+    focused &&
+    state.selection.ranges.some((r) =>
+      r.empty ? r.head >= from && r.head <= to : selectsIn(r, from, to),
+    );
   const out: Range<Decoration>[] = [];
   const text = (from: number, to: number) => doc.sliceString(from, to);
   /** Hide a mark and the spaces after it on the same line. */
