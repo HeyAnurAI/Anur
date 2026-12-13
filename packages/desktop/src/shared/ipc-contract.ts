@@ -2208,7 +2208,8 @@ export const ipcContract = {
       .object({
         thread: z.string().max(200),
         path: z.string().max(4096),
-        text: z.string(),
+        /** The doc as the page has it; left out, the doc as saved (a queued message sent while another doc is shown). */
+        text: z.string().optional(),
         message: z.string().min(1).max(100_000),
         /** Files and folders attached in the composer (10.4). */
         files: z.array(z.string().max(4096)).max(50).optional(),
