@@ -533,6 +533,21 @@ export function forward(t: Tabs): Tabs {
   return tab && canGoForward(t) ? replaceTab(t, { ...tab, index: tab.index + 1 }) : t;
 }
 
+/**
+ * Back or forward in a new tab, as Chrome's arrows do on a ⌘-click or a middle-click: a copy of
+ * the tab with its whole history, one step along, right after it and in its group, never pinned.
+ * The tab in front stays in front unless `front` (⌘⇧-click).
+ */
+export function stepInNewTab(t: Tabs, step: 1 | -1, front = false): Tabs {
+  const tab = activeTab(t);
+  const index = (tab?.index ?? -1) + step;
+  if (!tab || index < 0 || index >= tab.history.length) return t;
+  const copy: Tab = { id: newId(), history: [...tab.history], index, group: tab.group };
+  const at = t.tabs.findIndex((x) => x.id === tab.id);
+  const tabs = tidy({ ...t, tabs: [...t.tabs.slice(0, at + 1), copy, ...t.tabs.slice(at + 1)] });
+  return front ? select(tabs, copy.id) : { ...tabs, active: tab.id, opener: null };
+}
+
 /** Move to the next or previous tab on show, wrapping round. */
 export function cycle(t: Tabs, step: 1 | -1): Tabs {
   const shown = t.tabs.filter((x) => isShown(t, x) || x.id === t.active);

@@ -42,6 +42,7 @@ import {
   newGroupOf,
   joinGroupMany,
   showView,
+  stepInNewTab,
   openFromOutside,
   type Tabs,
 } from "./tabs.ts";
@@ -605,5 +606,40 @@ describe("a doc opened from outside Anur", () => {
     expect(currentDoc(t)).toBe("Notes.md");
     t = openFromOutside(newTab(t), "Ideas.md");
     expect(docsOf(t)).toEqual(["Plan.md", "Notes.md", "Ideas.md"]);
+  });
+});
+
+describe("back or forward in a new tab, as Chrome's ⌘-click on its arrows", () => {
+  const walked = () => open(open(open(noTabs, "A.md"), "B.md"), "C.md");
+
+  it("opens the step back behind this tab, with the whole history, and leaves this one in front", () => {
+    const t = walked();
+    const was = t.active;
+    const n = stepInNewTab(t, -1);
+    expect(n.tabs).toHaveLength(2);
+    expect(n.active).toBe(was);
+    expect(currentDoc(n)).toBe("C.md");
+    const copy = n.tabs[1];
+    expect(copy && docOf(copy)).toBe("B.md");
+    expect(copy?.history).toEqual(["A.md", "B.md", "C.md"]);
+    // The new tab can still go forward to where this one is.
+    const there = select(n, copy?.id ?? "");
+    expect(canGoBack(there) && canGoForward(there)).toBe(true);
+  });
+
+  it("brings it to the front on ⌘⇧-click, and goes forward the same way", () => {
+    const t = back(back(walked()));
+    const n = stepInNewTab(t, 1, true);
+    expect(currentDoc(n)).toBe("B.md");
+    expect(n.tabs).toHaveLength(2);
+    expect(docOf(n.tabs[0] ?? { id: "", history: [], index: -1 })).toBe("A.md");
+  });
+
+  it("does nothing with nowhere to go, and never pins the copy", () => {
+    const t = walked();
+    expect(stepInNewTab(t, 1)).toBe(t);
+    const pinned = setPinned(t, t.active ?? "", true);
+    const n = stepInNewTab(pinned, -1);
+    expect(n.tabs.find((x) => x.id !== pinned.active)?.pinned).toBeFalsy();
   });
 });
