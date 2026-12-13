@@ -3399,7 +3399,9 @@ a.md-link:hover {
   height: var(--chat-tabs-h);
   /* It ends where the panel's icon rail begins, so the + is never under the rail's icons. */
   margin: -16px 0 10px -16px;
-  padding: 0 8px;
+  /* None on the left: the first tab starts at the panel's edge, with no stub of line before it
+     (Harshit, 2026-12-12). */
+  padding: 0 8px 0 0;
   border-bottom: 1px solid var(--rule);
   background: var(--sheet);
 }
@@ -3454,6 +3456,11 @@ a.md-link:hover {
   border: 1px solid var(--rule);
   border-bottom: 0;
   background: var(--sheet);
+}
+/* The first tab's left side is the panel's own edge: no second line beside it. */
+.chat-tabs-row > .chat-tab:first-child::before {
+  border-left: 0;
+  border-top-left-radius: 0;
 }
 .chat-tab:focus-visible {
   outline: 2px solid var(--accent);
