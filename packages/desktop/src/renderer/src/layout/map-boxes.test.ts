@@ -187,6 +187,19 @@ describe("the doc map's boxes", () => {
     expect(after.find((b) => b.kind === "section" && b.chats?.length)?.chats?.[0]?.id).toBe("a");
   });
 
+  it("draws a task a chat proposed for another box under that box, not under the chat (2026-12-12)", () => {
+    const audience = ["Launch Plan", "Audience"];
+    const task = options(["t"], { several: true, box: PRICING });
+    const own = options(["u"], { several: true });
+    const bs = boxes({ threads: [thread("a", audience, [task, own])] });
+    const at = bs.find((b) => b.id === "o:t");
+    expect(at?.parent).toBe(pricing);
+    // Kept, it goes under Pricing: the box it's drawn with is Pricing's.
+    expect(at?.index).toBe(tree.sections.findIndex((s) => s.path.at(-1) === "Pricing"));
+    // The chat's own idea still hangs off the chat's label on Audience.
+    expect(bs.find((b) => b.id === "o:u")?.parent).toBe("t:a");
+  });
+
   it("lets parts asked again, as a rethink, replace the earlier parts", () => {
     const rethink = thread("a", PRICING, [
       options(["p", "q"], { several: true }),

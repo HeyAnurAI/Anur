@@ -519,9 +519,14 @@ export function mapBoxes({
     // narrower sets found exploring it. A choice still open shows its
     // options; a choice made folds the rest into a chip that opens again; a
     // set of parts shows those not yet kept or dropped.
-    for (const t of threads.filter((t) => samePath(t.path, s.path))) {
-      const offers = t.items.flatMap((x) => (x.kind === "options" ? [x] : []));
+    // A set a chat proposed for another box (2026-12-12) is drawn under that box, not its chat's.
+    for (const t of threads) {
+      const offers = t.items.flatMap((x) =>
+        x.kind === "options" && samePath(x.box ?? t.path, s.path) ? [x] : [],
+      );
       if (offers.length === 0) continue;
+      // From a chat on another box: under this box itself, as no label of that chat is here.
+      const elsewhere = !samePath(t.path, s.path);
       type Offer = (typeof offers)[number];
       const familyOf = (x: Offer): Offer => {
         let at = x;
@@ -574,7 +579,7 @@ export function mapBoxes({
       const named = firsts.filter((f) => !f.several && f.heading).length > 1;
       for (const f of firsts) {
         const family = offers.filter((x) => familyOf(x) === f);
-        let tid = `t:${t.id}`;
+        let tid = elsewhere ? id : `t:${t.id}`;
         // A choice whose subsection is in the doc hangs off that box, under its name.
         const name = f.heading?.trim().toLowerCase();
         // A thread exploring an option keeps its choices under that option.
@@ -792,10 +797,12 @@ export function mapBoxes({
     if (!t.explores) return null;
     const { thread: from, option } = t.explores;
     const offered = threads.find((x) => x.id === from);
-    const title = offered?.items
-      .flatMap((x) => (x.kind === "options" ? x.options : []))
-      .find((o) => o.id === option)?.title;
-    const at = offered?.path;
+    const set = offered?.items.find(
+      (x) => x.kind === "options" && x.options.some((o) => o.id === option),
+    );
+    const title =
+      set?.kind === "options" ? set.options.find((o) => o.id === option)?.title : undefined;
+    const at = (set?.kind === "options" ? set.box : undefined) ?? offered?.path;
     if (!title || !at) return null;
     const s = tree.sections.find(
       (x) =>

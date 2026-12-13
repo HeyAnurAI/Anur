@@ -128,6 +128,7 @@ import { flight, focusView, zoomedView, ZOOM_STEP } from "../layout/map-focus.ts
 import { VoiceBar } from "./VoiceBar.tsx";
 import { voiceAnswering } from "../layout/voice-session.ts";
 import { ideasSeen } from "../layout/voice-seen.ts";
+import { newFromVoiceChat, voiceChat } from "../layout/voice-chat.ts";
 import {
   provideActions,
   provideOneStep,
@@ -1772,6 +1773,17 @@ export function MapView({
     followOff.current = false;
     focusNow.current([b.id], false, "kept");
   }, [boxes, tree, view, idOf]);
+  // A box something else asked the map to go to once it's drawn: tasks voice mode's chat added.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { path } = (e as CustomEvent<{ path: string[] }>).detail;
+      followKeep.current = { path, until: Date.now() + 6000 };
+    };
+    window.addEventListener("anur:follow-box", on);
+    return () => {
+      window.removeEventListener("anur:follow-box", on);
+    };
+  }, []);
   const lastCount = useRef(count);
   const lastIds = useRef(new Set(boxes.map((b) => b.id)));
   useEffect(() => {
@@ -4481,6 +4493,17 @@ export function MapView({
   };
   const focusNow = useRef(focusOn);
   focusNow.current = focusOn;
+  // Voice mode: an idea or task its chat proposes, for any box, is gone to as its other work is.
+  const ideasBefore = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const ideas = laid.filter(isIdea).map((b) => ({ id: b.id, thread: b.thread?.id ?? "" }));
+    if (!ideasBefore.current) {
+      ideasBefore.current = new Set(ideas.map((i) => i.id));
+      return;
+    }
+    const fresh = newFromVoiceChat(ideas, voiceChat(), ideasBefore.current);
+    if (fresh.length) focusNow.current(fresh);
+  }, [laid]);
   const actsNow = useRef<Record<string, (c: ActionCall) => ActionResult | undefined>>({});
   actsNow.current = {
     "map.fit": () => {
@@ -7248,17 +7271,20 @@ const ACTION_STATE: Record<ActionState, string> = {
 
 /** What Use does with a choice, said before it's pressed (the PM review, 2026-11-19). */
 function useSays(b: Box, boxSection?: string): string {
-  // An edit names the section it changes; a choice, the one its chat is on.
+  const set = b.thread?.items.find(
+    (x) => x.kind === "options" && x.options.some((o) => o.id === b.option?.id),
+  );
+  // An edit names the section it changes; a choice, the one it was proposed for, else its chat's.
   const section =
-    (b.kind === "edit" ? boxSection : undefined) ?? b.thread?.path?.at(-1) ?? "this section";
+    (b.kind === "edit" ? boxSection : undefined) ??
+    (set?.kind === "options" ? set.box?.at(-1) : undefined) ??
+    b.thread?.path?.at(-1) ??
+    "this section";
   if (b.kind === "edit" && b.fix)
     return b.fix.was
       ? `Keep puts this in § ${section} in place of the struck words; Drop leaves them.`
       : `Keep adds this to § ${section}; Drop leaves it out.`;
   if (b.kind === "edit") return `Keep changes § ${section}'s text to this; Drop leaves it.`;
-  const set = b.thread?.items.find(
-    (x) => x.kind === "options" && x.options.some((o) => o.id === b.option?.id),
-  );
   const heading = set?.kind === "options" ? set.heading : null;
   if (set?.kind === "options" && set.several)
     return `Keep puts this under § ${section} as its own box.`;

@@ -1,3 +1,4 @@
+import type { SectionNode } from "@anur/core";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 
 type OptionsItem = Extract<ThreadView["items"][number], { kind: "options" }>;
@@ -15,9 +16,10 @@ export const LAND_TRIES = 3;
 export function setsToLand(threads: readonly ThreadView[], tries: Map<string, number>): ToLand[] {
   const out: ToLand[] = [];
   for (const thread of threads) {
-    if (!thread.path) continue;
     for (const item of thread.items) {
       if (item.kind !== "options" || !item.lands || item.drafting) continue;
+      // Under the box it was proposed for, else its chat's: one or the other must be drawn.
+      if (!(item.box ?? thread.path)) continue;
       const options = item.options.filter(
         (o) => !item.added.includes(o.id) && !item.skipped.includes(o.id),
       );
@@ -28,6 +30,40 @@ export function setsToLand(threads: readonly ThreadView[], tries: Map<string, nu
       tries.set(key, n + 1);
       out.push({ thread, options, key });
     }
+  }
+  return out;
+}
+
+type Section = Pick<
+  SectionNode,
+  "path" | "children" | "marks" | "headingRange" | "ownRange" | "subtreeRange"
+>;
+
+const plain = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * The boxes a set's tasks became that are still as they landed (2026-12-12): under its box,
+ * named as the task, still ◌, the same text, nothing under them. The chat's Undo takes these
+ * out; one the person changed is theirs, and stays.
+ */
+export function landedUnchanged(
+  sections: readonly Section[],
+  text: string,
+  box: readonly string[],
+  options: readonly { id: string; title: string; text: string }[],
+): { option: string; from: number; to: number }[] {
+  const out: { option: string; from: number; to: number }[] = [];
+  for (const o of options) {
+    const s = sections.find(
+      (x) =>
+        x.path.length === box.length + 1 &&
+        box.every((p, i) => x.path[i] === p) &&
+        plain(x.path.at(-1) ?? "") === plain(o.title.replace(/\s*◌\s*$/u, "")),
+    );
+    if (!s || s.children.length > 0 || s.marks?.status !== "pending") continue;
+    const own = text.slice(s.headingRange?.to ?? s.ownRange.from, s.ownRange.to);
+    if (plain(own) !== plain(o.text)) continue;
+    out.push({ option: o.id, from: s.subtreeRange.from, to: s.subtreeRange.to });
   }
   return out;
 }

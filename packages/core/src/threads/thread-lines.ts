@@ -156,6 +156,11 @@ export const OptionsLine = LineEnvelope.extend({
    * on the map as tasks at once, with ⌘Z, instead of waiting for Keep.
    */
   lands: z.boolean().optional(),
+  /**
+   * The box (section id) these tasks are for, when the chat proposed them for another box
+   * (2026-12-12): drawn and kept there, while the set stays in the chat that proposed it.
+   */
+  box: SectionId.optional(),
 });
 
 /**

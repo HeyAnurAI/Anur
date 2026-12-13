@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { ThreadItem, ThreadView } from "../../../shared/ipc-contract.ts";
 import { withEvent } from "./thread-events.ts";
 import {
+  boxOfOption,
   cardFollows,
   exploresPath,
   foldSteps,
   partParent,
   runningStep,
+  taskLine,
+  waits,
   withBranches,
 } from "./thread-steps.ts";
 
@@ -193,5 +196,60 @@ describe("a narrower part's parent", () => {
       items: [{ ...(offer("1", ["r"]) as Options), within: "p" }],
     });
     expect(partParent([root, narrowChoice], narrowChoice, "r")).toBeNull();
+  });
+});
+
+describe("tasks a chat proposed for another box (2026-12-12)", () => {
+  const set = (more: Record<string, unknown> = {}) =>
+    ({
+      kind: "options",
+      turn: "u1",
+      options: [
+        { id: "a", title: "Draft the email", text: "", task: true },
+        { id: "b", title: "Pick two communities", text: "", task: true },
+      ],
+      used: null,
+      explored: [],
+      within: null,
+      heading: null,
+      several: true,
+      added: [],
+      skipped: [],
+      box: ["Plan", "Outreach"],
+      ...more,
+    }) as Extract<ThreadItem, { kind: "options" }>;
+  const chat = (items: ThreadItem[]) =>
+    ({ id: "t1", path: ["Plan", "Content"], items }) as unknown as ThreadView;
+
+  it("are kept under the box they were proposed for; anything else under the chat's", () => {
+    expect(boxOfOption(chat([set()]), "a")).toEqual(["Plan", "Outreach"]);
+    expect(boxOfOption(chat([set({ box: undefined })]), "a")).toEqual(["Plan", "Content"]);
+  });
+
+  it("wait while any is neither kept nor dropped", () => {
+    expect(waits(set({ added: ["a"] }))).toBe(true);
+    expect(waits(set({ added: ["a"], skipped: ["b"] }))).toBe(false);
+  });
+
+  it("show in the chat as one line: what, which box, and whether they're there", () => {
+    expect(taskLine(set({ added: ["a", "b"] }), ["Plan", "Content"])).toEqual({
+      titles: "Draft the email, Pick two communities",
+      box: "Outreach",
+      state: null,
+    });
+    expect(taskLine(set({ skipped: ["a", "b"] }), null)?.state).toBe("taken back");
+    // An older chat's task, still faint.
+    expect(taskLine(set(), null)?.state).toBe("waiting");
+    // On the chat's own box, named by it.
+    expect(taskLine(set({ box: undefined, added: ["a"] }), ["Plan", "Content"])?.box).toBe(
+      "Content",
+    );
+  });
+
+  it("never make a line for a choice", () => {
+    const choice = set();
+    expect(
+      taskLine({ ...choice, options: choice.options.map((o) => ({ ...o, task: false })) }, null),
+    ).toBeNull();
   });
 });

@@ -73,6 +73,9 @@ import {
   partParent,
   runningStep,
   toolLabel,
+  boxOfOption,
+  taskLine,
+  waits,
 } from "./thread-steps.ts";
 import { countOf, Icon, type Attachment, type Queued, openFile, FileCard } from "./think-parts.tsx";
 import { SectionHistory, ChangeSet } from "./SectionHistory.tsx";
@@ -114,7 +117,8 @@ import {
 import { keepPick, keptFor } from "./agent-picks-pref.ts";
 import { Working, whoLabel, AgentReply, StepsFold } from "./AgentReply.tsx";
 import { useThreads } from "./useThreads.ts";
-import { setsToLand } from "../layout/land-tasks.ts";
+import { landedUnchanged, setsToLand } from "../layout/land-tasks.ts";
+import { voiceChat } from "../layout/voice-chat.ts";
 import { withSent } from "./thread-events.ts";
 import { useDevMode } from "./dev-mode-pref.ts";
 import { Disagreements } from "./Disagreements.tsx";
@@ -670,6 +674,8 @@ export function Think({
             (it.kind === "proposed-action" &&
               it.path !== null &&
               samePath(it.path, section.path)) ||
+            // Tasks it proposed for this box, still waiting on the person (2026-12-12).
+            (it.kind === "options" && it.box && samePath(it.box, section.path) && waits(it)) ||
             (it.kind === "options" &&
               !it.several &&
               !t.explores &&
@@ -713,7 +719,9 @@ export function Think({
     (t: ThreadView): ThreadState => {
       if (t.busy) return "running";
       const offers = t.items.flatMap((x) => (x.kind === "options" ? [x] : []));
-      const unpicked = offers.length > 0 && !offers.some((x) => x.used);
+      // A set of parts or tasks with every one kept or dropped waits no more; a choice, until picked.
+      const open = offers.filter((x) => !x.several || waits(x));
+      const unpicked = open.length > 0 && !open.some((x) => x.used);
       const proposed = previews.some((p) => p.thread === t.id && p.parts.length > 0);
       const asking = prompts.some((p) => p.thread === t.id);
       return unpicked || proposed || asking ? "needs-you" : "done";
@@ -1338,7 +1346,9 @@ export function Think({
     const sections = main
       ? sectionsOf(main.state, docPath?.split("/").pop() ?? docPath ?? "").sections
       : tree?.sections;
-    const section = sections?.find((x) => t.path && samePath(t.path, x.path));
+    // A task proposed for another box goes under that box (2026-12-12); anything else, its chat's.
+    const home = boxOfOption(t, option.id);
+    const section = sections?.find((x) => home && samePath(home, x.path));
     if (!main || !docPath || !section) {
       setError("This chat's box is gone, so the option has nowhere to go.");
       return;
@@ -1468,6 +1478,51 @@ export function Think({
     });
   };
 
+  /** The tasks a reply added, still as they landed: what its line's Undo takes off (2026-12-12). */
+  const landedNow = (
+    t: ThreadView,
+    item: Extract<ThreadView["items"][number], { kind: "options" }>,
+  ) => {
+    const main = page();
+    const box = item.box ?? t.path;
+    if (!main || !box) return [];
+    const opts = item.options.filter(
+      (o) => item.added.includes(o.id) && !item.skipped.includes(o.id),
+    );
+    if (opts.length === 0) return [];
+    const name = docPath?.split("/").pop() ?? docPath ?? "";
+    return landedUnchanged(
+      sectionsOf(main.state, name).sections,
+      main.state.doc.toString(),
+      box,
+      opts,
+    );
+  };
+  const takeBackable = (
+    t: ThreadView,
+    item: Extract<ThreadView["items"][number], { kind: "options" }>,
+  ) => landedNow(t, item).length > 0;
+  /** Undo on a task line: the tasks it added come off the page and the map, one step for ⌘Z. */
+  const takeBack = (
+    t: ThreadView,
+    item: Extract<ThreadView["items"][number], { kind: "options" }>,
+  ) => {
+    const main = page();
+    const hits = landedNow(t, item);
+    if (!main || !docPath || hits.length === 0) return;
+    asOneStep(main, () => {
+      main.dispatch({
+        changes: hits.map((h) => ({ from: h.from, to: h.to })),
+        // Tagged, or the editor's filter drops it (editor-filter.ts).
+        userEvent: "delete.task",
+        effects: hits.map((h) =>
+          chatDid({ type: "step-off", thread: t.id, path: docPath, action: h.option, off: true }),
+        ),
+      });
+    });
+    for (const h of hits) skipOption(t, h.option, true);
+  };
+
   /** Explore this: its own thread, clean of the other options (30.18). */
   const exploreOption = (t: ThreadView, option: string, ask?: string): Promise<boolean> => {
     if (!docPath) return Promise.resolve(false);
@@ -1507,10 +1562,18 @@ export function Think({
   const landTasks = useRef<() => void>(() => undefined);
   landTasks.current = () => {
     if (!writable || !docPath) return;
-    for (const { thread: t, options } of setsToLand(threads, landTries.current))
+    for (const { thread: t, options } of setsToLand(threads, landTries.current)) {
       asOneStep(page(), () => {
         for (const o of options) useOption(t, { ...o, task: true }, "subsection");
       });
+      // Voice mode: the map goes to what its chat added, wherever it landed (2026-12-12).
+      const box = boxOfOption(t, options[0]?.id ?? "");
+      const first = options[0];
+      if (t.id === voiceChat() && box && first)
+        window.dispatchEvent(
+          new CustomEvent("anur:follow-box", { detail: { path: [...box, first.title] } }),
+        );
+    }
   };
   useEffect(() => {
     landTasks.current();
@@ -2227,9 +2290,55 @@ export function Think({
                     {toolLabel(item.title)}
                     {item.status === "completed" || item.status === "failed" ? "" : "…"}
                   </div>
-                ) : item.kind ===
-                  "options" ? null : item // Offered on the map, faint, with Keep · Drop (31.1): the map shows them, so the chat doesn't.
-                  .kind === "auto-used" ? (
+                ) : item.kind === "options" ? (
+                  // Ideas wait on the map, faint, with Keep · Drop (31.1): the map shows them, so the
+                  // chat doesn't. Tasks it added land at once: one line says what and where (2026-12-12).
+                  (() => {
+                    const line = taskLine(item, thread.path);
+                    if (!line) return null;
+                    const undoable = writable && takeBackable(thread, item);
+                    return (
+                      <div key={i} className="think-step completed for-box">
+                        <span className="think-step-mark" aria-hidden="true">
+                          ◌
+                        </span>
+                        <span>
+                          <span className={line.state === "taken back" ? "struck" : undefined}>
+                            {line.titles}
+                          </span>
+                          <span className="quiet">
+                            {[line.box, line.state].filter(Boolean).map((x) => ` · ${String(x)}`)}
+                          </span>
+                        </span>
+                        {item.box && line.state !== "taken back" ? (
+                          <button
+                            type="button"
+                            className="think-button"
+                            title={`Show ${line.box} on the ${view}`}
+                            onClick={() => {
+                              const at = tree.sections.findIndex((x) => samePath(item.box, x.path));
+                              if (at >= 0) onJump(at);
+                            }}
+                          >
+                            Show
+                          </button>
+                        ) : null}
+                        {undoable ? (
+                          <button
+                            type="button"
+                            className="think-button"
+                            title="Take these tasks off the map"
+                            onClick={() => {
+                              takeBack(thread, item);
+                            }}
+                          >
+                            Undo
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })()
+                ) : item.kind === "auto-used" ? (
                   // One line per page changed: the reply already says what changed.
                   <ChangeRow
                     key={i}
