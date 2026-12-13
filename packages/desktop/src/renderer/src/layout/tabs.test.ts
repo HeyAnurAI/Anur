@@ -42,6 +42,7 @@ import {
   newGroupOf,
   joinGroupMany,
   showView,
+  openFromOutside,
   type Tabs,
 } from "./tabs.ts";
 import { CHATS_TAB, MY_TASKS_TAB } from "./space-views.ts";
@@ -585,5 +586,24 @@ describe("the rail's space views", () => {
   it("stays when the folder's docs are pruned: it's no file", () => {
     const t = showView(showView(open(noTabs, "Plan.md"), CHATS_TAB), MY_TASKS_TAB);
     expect(docsOf(prune(t, []))).toEqual([CHATS_TAB, MY_TASKS_TAB]);
+  });
+});
+
+describe("a doc opened from outside Anur", () => {
+  it("opens in a new tab and leaves the one in front as it was", () => {
+    const t = openFromOutside(open(noTabs, "Plan.md"), "b2b/Strategy.md");
+    expect(docsOf(t)).toEqual(["Plan.md", "b2b/Strategy.md"]);
+    expect(currentDoc(t)).toBe("b2b/Strategy.md");
+    expect(t.tabs[0]?.history).toEqual(["Plan.md"]);
+  });
+
+  it("goes to the tab already showing it, and fills an empty tab in front", () => {
+    let t = openFromOutside(open(noTabs, "Plan.md"), "Notes.md");
+    t = select(t, t.tabs[0]?.id ?? "");
+    t = openFromOutside(t, "Notes.md");
+    expect(docsOf(t)).toEqual(["Plan.md", "Notes.md"]);
+    expect(currentDoc(t)).toBe("Notes.md");
+    t = openFromOutside(newTab(t), "Ideas.md");
+    expect(docsOf(t)).toEqual(["Plan.md", "Notes.md", "Ideas.md"]);
   });
 });

@@ -782,6 +782,7 @@ From a first-run walkthrough on real Claude (Ask, Check and Build on a launch pl
 - **⌘1 to ⌘8 show that tab on show, ⌘9 the last**, even while typing.
 - **The tab menu adds Duplicate tab, Close tabs to the left, and Copy path and Reveal in Finder** (Copy link for a website).
 - **Renaming a group picks its old name**, so typing replaces it; Return and Esc stop at the field. Found by hand: Return there also added a box on the map behind it.
+- **A doc opened from outside Anur opens in a tab of its own** (Harshit, 2026-12-13): an anur:// link, a file from Finder, or a terminal agent's file from outside the open folder goes to the tab already showing that doc, else the empty tab in front, else a new tab, as a browser opens a link from another app (`openFromOutside` in `layout/tabs.ts`). It never takes the place of the doc in front. An agent asking to show a doc in the open folder still opens it in the tab in front; the same `outside` flag on `app:open-doc` would change that.
 - Not done: double-clicking the empty bar for a new tab. That space drags the window, and on a Mac a double-click there zooms it, which Chrome does too.
 
 ## Two tabs on one doc keep their own place (2026-12-10)

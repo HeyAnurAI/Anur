@@ -2853,6 +2853,8 @@ export const ipcEvents = {
     section: z.string().nullable(),
     /** A map made from a chat opens as its map. */
     view: z.literal("map").optional(),
+    /** Asked from outside Anur (an anur:// link, Finder): its own tab, never the one in front. */
+    outside: z.boolean().optional(),
   }),
   /** A Core feature was switched on or off, in this window or another. */
   "features:changed": FeatureFlagsSchema,
