@@ -9,17 +9,9 @@ describe("the Core features registry", () => {
     expect(isSwitchable("history")).toBe(true);
   });
 
-  it("reads saved switches, on by default, and the old history switch once", () => {
+  it("reads every feature as on, whatever was saved: none can be turned off (2026-12-12)", () => {
     expect(flagsFrom(undefined)).toEqual(DEFAULT_FLAGS);
-    expect(flagsFrom({ actions: false, links: "no" })).toEqual({
-      links: true,
-      history: true,
-      actions: false,
-    });
-    // Linear was a switch here before it became a plugin: its saved switch is dropped.
-    expect(flagsFrom({ linear: true })).toEqual(DEFAULT_FLAGS);
-    expect(flagsFrom(undefined, { sectionHistory: false }).history).toBe(false);
-    // Once the registry has saved it, the new switch wins.
-    expect(flagsFrom({ history: true }, { sectionHistory: false }).history).toBe(true);
+    expect(flagsFrom({ actions: false, links: false, history: false })).toEqual(DEFAULT_FLAGS);
+    expect(flagsFrom(undefined, { sectionHistory: false })).toEqual(DEFAULT_FLAGS);
   });
 });

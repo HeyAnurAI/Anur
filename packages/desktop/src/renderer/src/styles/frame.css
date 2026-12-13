@@ -948,11 +948,11 @@ body.resizing * {
 }
 
 /* On Map, bars above it sit on the map's paper, not the page's white. */
-.center:has(> .map) {
+.center:has(> .map, > .doc-tabs > .doc-tab.front > .map) {
   background: var(--canvas);
 }
 
-.center:has(> .map) > .path-row {
+.center:has(> .map, > .doc-tabs > .doc-tab.front > .map) > .path-row {
   background: var(--sheet);
 }
 

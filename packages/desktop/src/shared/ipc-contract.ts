@@ -687,6 +687,20 @@ export const ipcContract = {
     ]),
   },
   /**
+   * A doc whose page was kept behind another tab is in front again (renderer doc-alive.ts):
+   * it's the window's open doc, nothing read. `kept` is false when main no longer watches
+   * it, as after a move; the page then reads it again.
+   */
+  "doc:shown": {
+    request: z.object({ path: z.string() }).strict(),
+    response: z.object({ kept: z.boolean() }),
+  },
+  /** The docs whose page the window keeps, open or behind another tab: the others stop being watched. */
+  "doc:kept": {
+    request: z.object({ paths: z.array(z.string()).max(16) }).strict(),
+    response: z.object({ ok: z.boolean() }),
+  },
+  /**
    * Write the page's text, only if the file on disk still has the hash the
    * page last read or wrote. Otherwise it changed outside Anur and nothing is written.
    */

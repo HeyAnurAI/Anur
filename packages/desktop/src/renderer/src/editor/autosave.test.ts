@@ -137,3 +137,39 @@ describe("autosave when the file changed outside Anur", () => {
     expect(s.statuses.at(-1)).toBe("failed");
   });
 });
+
+describe("autosave behind another tab (doc-alive.ts)", () => {
+  it("saves what was typed as the page goes behind, then writes nothing", async () => {
+    const s = setup();
+    s.type("typed");
+    await s.saver.hold();
+    expect(s.saves).toEqual([{ text: "typed", base: "h0" }]);
+    s.type("typed and more");
+    await s.fire();
+    await s.saver.flush();
+    expect(s.saves).toHaveLength(1);
+    expect(s.saver.holding).toBe(true);
+  });
+
+  it("follows the file while behind and never writes it, even with text that differs", async () => {
+    const s = setup();
+    await s.saver.hold();
+    // An outside change folded in, merged with something the file doesn't have.
+    s.saver.rebase("h-outside", "outside");
+    s.type("outside, merged");
+    await s.fire();
+    await s.saver.flush();
+    expect(s.saves).toEqual([]);
+    expect(s.timers).toEqual([]);
+  });
+
+  it("saves again once in front, what was left first", async () => {
+    const s = setup();
+    await s.saver.hold();
+    s.type("left");
+    s.saver.release();
+    expect(s.saver.holding).toBe(false);
+    await s.fire();
+    expect(s.saves).toEqual([{ text: "left", base: "h0" }]);
+  });
+});

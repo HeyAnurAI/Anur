@@ -5,11 +5,12 @@ import { decodeDoc } from "../../vault/doc-file.ts";
 import { hashBytes } from "./save-doc.ts";
 
 /**
- * Watching each window's open doc for changes made outside Anur (task 2.17).
- * Each window has one doc open; its watcher remembers the hash of the bytes
- * Anur last read or wrote, so Anur's own saves are recognised by content and
- * never reported. The folder is watched rather than the file, because an
- * atomic save, Anur's or another editor's, replaces the file it would watch.
+ * Watching each window's docs for changes made outside Anur (task 2.17): the open
+ * one, and those whose page is kept behind another tab (renderer doc-alive.ts), which
+ * follow their file without writing it. Each remembers the hash of the bytes Anur
+ * last read or wrote, so Anur's own saves are recognised by content and never
+ * reported. The folder is watched rather than the file, because an atomic save,
+ * Anur's or another editor's, replaces the file it would watch.
  */
 
 export type OutsideChange =
@@ -26,7 +27,7 @@ type Watched = {
 };
 
 export class DocWatcher {
-  private readonly byWindow = new Map<number, Watched>();
+  private readonly byWindow = new Map<number, Map<string, Watched>>();
 
   constructor(
     private readonly report: (windowId: number, change: OutsideChange) => void,
@@ -35,67 +36,89 @@ export class DocWatcher {
     private readonly goneMs = 1500,
   ) {}
 
-  /** Watch `rel` in `folder` for `windowId`, replacing whatever it watched before. */
+  /** Watch `rel` in `folder` for `windowId`, beside the other docs it keeps; `hash` is the bytes as read. */
   watch(windowId: number, folder: string, rel: string, hash: string): void {
-    this.stop(windowId);
+    this.stopDoc(windowId, rel);
     const file = path.join(folder, rel);
     const name = path.basename(file);
     const watcher = watch(path.dirname(file), (_event, changed) => {
       if (changed !== null && changed !== name) return;
-      const w = this.byWindow.get(windowId);
+      const w = this.byWindow.get(windowId)?.get(rel);
       if (!w) return;
       // Writes arrive as bursts of events: check once they settle.
       if (w.timer) clearTimeout(w.timer);
       w.timer = setTimeout(() => {
         w.timer = null;
-        void this.check(windowId);
+        void this.check(windowId, w);
       }, this.settleMs);
     });
+    const w: Watched = { rel, file, hash, watcher, timer: null };
     watcher.on("error", () => {
-      this.stop(windowId);
+      if (this.byWindow.get(windowId)?.get(rel) === w) this.stopDoc(windowId, rel);
     });
-    this.byWindow.set(windowId, { rel, file, hash, watcher, timer: null });
+    const docs = this.byWindow.get(windowId) ?? new Map<string, Watched>();
+    docs.set(rel, w);
+    this.byWindow.set(windowId, docs);
+  }
+
+  /** Whether `rel` is watched for `windowId`: its page is open or kept. */
+  has(windowId: number, rel: string): boolean {
+    return this.byWindow.get(windowId)?.has(rel) ?? false;
   }
 
   /** Anur read or wrote the doc: these bytes are its own. */
   setHash(windowId: number, rel: string, hash: string): void {
-    const w = this.byWindow.get(windowId);
-    if (w?.rel === rel) w.hash = hash;
+    const w = this.byWindow.get(windowId)?.get(rel);
+    if (w) w.hash = hash;
   }
 
-  stop(windowId: number): void {
-    const w = this.byWindow.get(windowId);
-    if (!w) return;
+  /** Only these of the window's docs still have a page: the rest stop being watched. */
+  keepOnly(windowId: number, rels: readonly string[]): void {
+    for (const rel of [...(this.byWindow.get(windowId)?.keys() ?? [])])
+      if (!rels.includes(rel)) this.stopDoc(windowId, rel);
+  }
+
+  /** Stop watching one doc, as when it moves or its page closes. */
+  stopDoc(windowId: number, rel: string): void {
+    const docs = this.byWindow.get(windowId);
+    const w = docs?.get(rel);
+    if (!docs || !w) return;
     if (w.timer) clearTimeout(w.timer);
     w.watcher.close();
-    this.byWindow.delete(windowId);
+    docs.delete(rel);
+    if (docs.size === 0) this.byWindow.delete(windowId);
+  }
+
+  /** Stop watching all the window's docs, as when it closes. */
+  stop(windowId: number): void {
+    for (const rel of [...(this.byWindow.get(windowId)?.keys() ?? [])]) this.stopDoc(windowId, rel);
   }
 
   stopAll(): void {
     for (const id of [...this.byWindow.keys()]) this.stop(id);
   }
 
-  private async check(windowId: number, again = false): Promise<void> {
-    const w = this.byWindow.get(windowId);
-    if (!w) return;
+  private async check(windowId: number, w: Watched, again = false): Promise<void> {
+    const watched = () => this.byWindow.get(windowId)?.get(w.rel) === w;
+    if (!watched()) return;
     let bytes: Uint8Array;
     try {
       bytes = new Uint8Array(await readFile(w.file));
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") return;
       if (again) {
-        if (this.byWindow.get(windowId) === w) this.report(windowId, { kind: "gone", path: w.rel });
+        if (watched()) this.report(windowId, { kind: "gone", path: w.rel });
         return;
       }
       if (w.timer) clearTimeout(w.timer);
       w.timer = setTimeout(() => {
         w.timer = null;
-        void this.check(windowId, true);
+        void this.check(windowId, w, true);
       }, this.goneMs);
       return;
     }
     const hash = hashBytes(bytes);
-    if (hash === w.hash || this.byWindow.get(windowId) !== w) return;
+    if (hash === w.hash || !watched()) return;
     w.hash = hash;
     const doc = decodeDoc(bytes);
     if (doc.mode !== "editable") {

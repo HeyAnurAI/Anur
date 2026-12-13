@@ -294,6 +294,7 @@ export function MapView({
   drawings = true,
   show = null,
   placeKey = docPath,
+  shown = true,
 }: {
   docPath: string;
   /**
@@ -361,6 +362,11 @@ export function MapView({
   drawings?: boolean;
   /** Asked for from outside, as by a bookmark: this box is brought into view. */
   show?: { index: number; n: number } | null;
+  /**
+   * In front. False while kept behind another tab (layout/doc-alive.ts), under a hidden
+   * <Activity>, which takes its listeners away: it puts nothing in the path row or the panel.
+   */
+  shown?: boolean;
 }) {
   const features = useFeatures();
   // Usage events: what was done on the map, never what its boxes say.
@@ -6513,7 +6519,7 @@ export function MapView({
         />
       ) : null}
       {/* The focused branch's names in the path row, after the doc's: each one above it goes up to it. */}
-      {crumbSlot && focus !== null
+      {shown && crumbSlot && focus !== null
         ? createPortal(
             <BranchCrumbs
               names={(tree.sections[focus]?.path ?? []).slice(1)}
@@ -6827,7 +6833,7 @@ export function MapView({
             document.body,
           )
         : null}
-      {styleSlot && marks !== null && writable
+      {shown && styleSlot && marks !== null && writable
         ? createPortal(
             <StylePanel
               names={styled.map((b) => tree.sections[b.index]?.path.at(-1) ?? "")}
@@ -6867,7 +6873,7 @@ export function MapView({
             styleSlot,
           )
         : null}
-      {viewSlot
+      {shown && viewSlot
         ? createPortal(
             <ViewPanel
               filter={filter}
