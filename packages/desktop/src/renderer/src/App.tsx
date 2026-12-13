@@ -1,6 +1,7 @@
 import { mapLegend } from "./layout/map-legend-pref.ts";
 import { BrowserView } from "./regions/BrowserView.tsx";
 import { aliveWebTabs, shownNow } from "./layout/web-alive.ts";
+import { aliveDocs } from "./layout/doc-alive.ts";
 import { openWebLink } from "./regions/open-link.ts";
 import { isWebLink, OPEN_WEB_EVENT, webTitle } from "./layout/web-link.ts";
 import { loadMapKeys } from "./regions/map-keys-pref.ts";
@@ -17,7 +18,17 @@ import { printNow } from "./regions/print.tsx";
 import { EditorView } from "@codemirror/view";
 import { loadPlace, savePlace, sectionIndexOf } from "./layout/doc-place.ts";
 import { FOLDER_DOC, buildSectionTree, folderDocText, type SectionTree } from "@anur/core";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { settled } from "./editor/pending-saves.ts";
 import { freeName, renamed } from "./layout/file-tree.ts";
@@ -442,6 +453,74 @@ export function App() {
   const mapKeyOf = (path: string) => mapKeys.current.get(path) ?? path;
   const openedIn = folder?.path ?? null;
 
+  // Docs whose page and map stay mounted behind the tab in front, so coming back is
+  // instant and keeps their place and undo history (layout/doc-alive.ts).
+  /** Docs last shown, newest first. */
+  const [docsShown, setDocsShown] = useState<string[]>([]);
+  /** Each kept doc as its page opened it: coming back hands the page the same one, never rebuilding it. */
+  const keptDocs = useRef(new Map<string, OpenDoc>());
+  /** What each kept page last said: its sections, editor and save status. */
+  const keptSections = useRef(new Map<string, SectionTree | null>());
+  const keptViews = useRef(new Map<string, EditorView>());
+  const keptStatus = useRef(
+    new Map<string, { status: SaveStatus | null; detail: string | null }>(),
+  );
+  /** The tab and doc each kept page last showed, its `viewKey`. */
+  const keptViewKeys = useRef(new Map<string, string>());
+  /** The map each kept doc showed as it went behind, with its props as they were then. */
+  const keptMaps = useRef(
+    new Map<string, { key: string; props: ComponentProps<typeof MapView> }>(),
+  );
+  const keptIn = useRef(openedIn);
+  if (keptIn.current !== openedIn) {
+    // Another space: nothing of the last one's is kept.
+    keptIn.current = openedIn;
+    keptDocs.current.clear();
+    keptSections.current.clear();
+    keptStatus.current.clear();
+    keptViewKeys.current.clear();
+    keptMaps.current.clear();
+  }
+  /** What each kept page tells the app: heard only from the one in front, kept from all. */
+  const pageHooks = useRef(
+    new Map<
+      string,
+      {
+        onSections: (tree: SectionTree | null) => void;
+        onView: (v: EditorView | null) => void;
+        onSaveStatus: (status: SaveStatus | null, detail: string | null) => void;
+        onCursor: (pos: number, edited: boolean) => void;
+      }
+    >(),
+  );
+  const hooksFor = (path: string) => {
+    const had = pageHooks.current.get(path);
+    if (had) return had;
+    const front = () => docNow.current?.path === path;
+    const made = {
+      onSections: (tree: SectionTree | null) => {
+        keptSections.current.set(path, tree);
+        if (front()) setSections(tree);
+      },
+      onView: (v: EditorView | null) => {
+        if (v) keptViews.current.set(path, v);
+        else keptViews.current.delete(path);
+        if (front()) onView(v);
+      },
+      onSaveStatus: (status: SaveStatus | null, detail: string | null) => {
+        keptStatus.current.set(path, { status, detail });
+        if (front()) onSaveStatus(status, detail);
+      },
+      onCursor: (pos: number, edited: boolean) => {
+        if (front()) onCursor(pos, edited);
+      },
+    };
+    pageHooks.current.set(path, made);
+    return made;
+  };
+  /** The doc brought back to the front from behind this time: shown as it was, nothing read. */
+  const keptBack = useRef<string | null>(null);
+
   // Open the picked doc; an offloaded one downloads from iCloud first.
   useEffect(() => {
     const folder = folderNow.current;
@@ -459,9 +538,13 @@ export function App() {
         current = false;
       };
     }
+    // Kept behind another tab: shown as it was (the layout effect below), not read again.
+    if (selected && keptBack.current === selected) return;
     setDoc(null);
     setSections(null);
     setDocError(null);
+    // The page before may be kept behind: its editor is no longer the open doc's.
+    onView(null);
     // An image or an HTML page shows in its own view, not on the page.
     if (
       !selected ||
@@ -1644,8 +1727,12 @@ export function App() {
     }
     const shownIn = asked ?? place.view;
     setCenterView(shownIn);
-    // Left in this tab: the page puts back its own scroll and cursor, so no heading is jumped to.
-    const returned = !marked && shownIn === "page" && savedViews.current.has(viewKey);
+    // Left in this tab, or kept behind it: the page puts back its own scroll and cursor, so no
+    // heading is jumped to.
+    const returned =
+      !marked &&
+      shownIn === "page" &&
+      (savedViews.current.has(viewKey) || keptBack.current === doc.path);
     backOnPage.current = returned && centerNow.current === "map";
     const index = sectionIndexOf(sections.sections, place.section);
     if (index < 0) return;
@@ -1666,6 +1753,52 @@ export function App() {
     docView,
     viewKey,
   ]);
+  /** The doc whose kept page is in front, if one is. */
+  const frontDoc =
+    doc && !holding && doc.path === selected && !isWebLink(selected) ? doc.path : null;
+  if (doc && frontDoc) keptDocs.current.set(doc.path, doc);
+  useEffect(() => {
+    if (frontDoc) setDocsShown((r) => shownNow(r, frontDoc));
+  }, [frontDoc]);
+  useEffect(() => {
+    setDocsShown([]);
+  }, [openedIn]);
+  // While a doc is held for a move, its page closes, as it did before docs were kept.
+  const aliveDocPaths = aliveDocs(
+    tabs,
+    docsShown.filter((p) => keptDocs.current.has(p) && !(holding && p === selected)),
+    frontDoc,
+  );
+  const aliveDocKey = aliveDocPaths.join("\n");
+  useEffect(() => {
+    const alive = aliveDocKey ? aliveDocKey.split("\n") : [];
+    for (const kept of [keptDocs, keptSections, keptStatus, keptViewKeys, keptMaps, pageHooks])
+      for (const path of [...kept.current.keys()])
+        if (!alive.includes(path)) kept.current.delete(path);
+    // Main watches these for changes made outside Anur, so a page behind follows its file.
+    void anur.call("doc:kept", { paths: alive });
+  }, [aliveDocKey]);
+  // A kept doc's tab brought back: its page shows as it was, before the next paint, with its
+  // sections, editor, save status and the view it was left in; nothing is read (doc-alive.ts).
+  useLayoutEffect(() => {
+    keptBack.current = null;
+    const kept = selected ? keptDocs.current.get(selected) : undefined;
+    if (!selected || !kept || !keptViews.current.has(selected)) return;
+    if (renamedNow.current?.to === selected) return;
+    keptBack.current = selected;
+    setDoc(kept);
+    setSections(keptSections.current.get(selected) ?? null);
+    setDocError(null);
+    setOpening(null);
+    setSave(keptStatus.current.get(selected) ?? { status: null, detail: null });
+    onView(keptViews.current.get(selected) ?? null);
+    // Its view now, so its map isn't put away for a moment on the way: as placing it would.
+    const linked = linkedAt.current?.path === selected ? linkedAt.current.view : null;
+    const marked = bookmarkAt?.mark.path === selected ? bookmarkAt.view : null;
+    const place = folderPath ? loadPlace(window.localStorage, folderPath, selected) : null;
+    const view = marked ?? linked ?? place?.view;
+    if (view) setCenterView(view);
+  }, [selected, openedIn]);
   // A bookmark's doc is up: its box selected on the map, or at the top of the page.
   useEffect(() => {
     if (!bookmarkAt || !sections || doc?.path !== bookmarkAt.mark.path) return;
@@ -2326,6 +2459,89 @@ export function App() {
     welcomeDone(window.localStorage);
     setWelcome(false);
   }, [welcome, selected]);
+  /**
+   * The kept docs' pages and maps (layout/doc-alive.ts), each mounted while it's kept and
+   * hidden unless in front. One behind stands down: its page writes nothing and answers
+   * nothing meant for the open doc, and its map sits under a hidden <Activity>, which
+   * takes away its keys, listeners and focus.
+   */
+  const keptLayer = (
+    <div className="doc-tabs">
+      {aliveDocPaths.map((path) => {
+        const front = path === frontDoc;
+        const kept = front && doc ? doc : keptDocs.current.get(path);
+        if (!kept) return null;
+        const hooks = hooksFor(path);
+        if (front) keptViewKeys.current.set(path, viewKey);
+        let map: ReactNode = null;
+        if (front && centerView === "map" && sections) {
+          // A fresh map for each doc in each tab: its own framing, positions and history,
+          // so two tabs on one doc don't pan and zoom together.
+          const key = `${tabs.active ?? ""}|${mapKeyOf(path)}`;
+          const props: ComponentProps<typeof MapView> = {
+            docPath: path,
+            placeKey: viewKey,
+            tree: sections,
+            docText,
+            selected: cursorSection,
+            onSelect: pickOnMap,
+            onAddSection: addSection,
+            onDelete: deleteSection,
+            onRename: renameSection,
+            onMoveSection: moveSection,
+            onMoveUnder: moveSectionUnder,
+            onCopyBranch: copySection,
+            onPasteBranch: pasteSection,
+            onOwnPage: moveToOwnPage,
+            page: pageView,
+            onOpenLink: openLinkInSection,
+            notify: tell,
+            onUndo: undoOnPage,
+            onRedo: redoOnPage,
+            writable: folder?.mode === "writable" && kept.mode === "editable",
+            docs: folder?.docs ?? [],
+            childOnOpen: childFor === path,
+            onMenu: () => {
+              showMore();
+            },
+            boxMenuExtras,
+            find: mapFind,
+            show: showBox?.path === path ? showBox : null,
+          };
+          keptMaps.current.set(path, { key, props });
+          map = <MapView key={key} {...props} />;
+        } else if (front) {
+          keptMaps.current.delete(path);
+          // While its sections are read: an empty map, so the page doesn't show through.
+          if (centerView === "map") map = <div className="map" aria-hidden="true" />;
+        } else {
+          // As it was when it went behind: the same props, so it isn't drawn again.
+          const was = keptMaps.current.get(path);
+          if (was) map = <MapView key={was.key} {...was.props} shown={false} />;
+        }
+        return (
+          <div key={path} className={front ? "doc-tab front" : "doc-tab"}>
+            <Page
+              doc={kept}
+              docs={folder?.docs ?? []}
+              source={source}
+              lines={lines}
+              onSections={hooks.onSections}
+              onCursor={hooks.onCursor}
+              onView={hooks.onView}
+              onSaveStatus={hooks.onSaveStatus}
+              onOpenLink={openLink}
+              viewKey={keptViewKeys.current.get(path) ?? `|${path}`}
+              savedView={front ? savedViews.current.get(viewKey) : undefined}
+              onLeave={leaveView}
+              shown={front}
+            />
+            <Activity mode={front ? "visible" : "hidden"}>{map}</Activity>
+          </div>
+        );
+      })}
+    </div>
+  );
   return (
     <div
       // Panel shut: the page or map runs to the window's edge under the rail's icons, which float.
@@ -2456,6 +2672,8 @@ export function App() {
             : null
         }
         webShowing={webShowing}
+        docs={keptLayer}
+        docShowing={frontDoc !== null}
         web={
           // Each web tab's page stays mounted while it's kept, hidden unless in front: never
           // moved in the DOM, since a moved webview reloads (web-alive.ts orders them by tab).
@@ -2522,64 +2740,13 @@ export function App() {
               path={selected}
               placeKey={`${tabs.active ?? ""}|${selected}`}
             />
-          ) : doc && !holding && doc.path === selected ? (
-            <Page
-              doc={doc}
-              docs={folder?.docs ?? []}
-              source={source}
-              lines={lines}
-              onSections={setSections}
-              onCursor={onCursor}
-              onView={onView}
-              onSaveStatus={onSaveStatus}
-              onOpenLink={openLink}
-              viewKey={viewKey}
-              savedView={savedViews.current.get(viewKey)}
-              onLeave={leaveView}
-            />
           ) : null
         }
         map={
           // A drawing has no sections: it shows as itself on Map too.
           selected && isDrawing(selected) ? null : centerView === "map" &&
-            doc &&
-            !holding &&
-            doc.path === selected &&
-            sections ? (
-            <MapView
-              // A fresh map for each doc in each tab: its own framing, positions and history,
-              // so two tabs on one doc don't pan and zoom together.
-              key={`${tabs.active ?? ""}|${mapKeyOf(doc.path)}`}
-              docPath={doc.path}
-              placeKey={viewKey}
-              tree={sections}
-              docText={docText}
-              selected={cursorSection}
-              onSelect={pickOnMap}
-              onAddSection={addSection}
-              onDelete={deleteSection}
-              onRename={renameSection}
-              onMoveSection={moveSection}
-              onMoveUnder={moveSectionUnder}
-              onCopyBranch={copySection}
-              onPasteBranch={pasteSection}
-              onOwnPage={moveToOwnPage}
-              page={pageView}
-              onOpenLink={openLinkInSection}
-              notify={tell}
-              onUndo={undoOnPage}
-              onRedo={redoOnPage}
-              writable={folder?.mode === "writable" && doc.mode === "editable"}
-              docs={folder?.docs ?? []}
-              childOnOpen={childFor === doc.path}
-              onMenu={() => {
-                showMore();
-              }}
-              boxMenuExtras={boxMenuExtras}
-              find={mapFind}
-              show={showBox?.path === doc.path ? showBox : null}
-            />
-          ) : centerView === "map" && selected && /\.md$/i.test(selected) ? (
+            selected &&
+            /\.md$/i.test(selected) ? (
             // While a doc's sections are read, or the doc is moved or renamed, an
             // empty map, so neither the page nor "Pick a doc" shows through.
             <div className="map" aria-hidden="true" />

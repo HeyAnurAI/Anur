@@ -84,3 +84,34 @@ describe("watching the open doc", () => {
     expect(seen).toEqual([]);
   });
 });
+
+describe("watching the docs kept behind other tabs (doc-alive.ts)", () => {
+  it("reports a change to a kept doc while another is open, each by its own path", async () => {
+    const other = path.join(dir, "Notes.md");
+    writeFileSync(other, "# Notes\n");
+    watcher.watch(1, dir, "Notes.md", hashBytes(bytes("# Notes\n")));
+    await new Promise((r) => setTimeout(r, 250));
+    expect(watcher.has(1, "Plan.md")).toBe(true);
+    writeFileSync(file, "# Plan\n\nFrom Obsidian.\n");
+    await seenOne();
+    expect(seen.map((c) => [c.kind, c.path])).toEqual([["changed", "Plan.md"]]);
+  });
+
+  it("stops watching the docs whose page closed", async () => {
+    watcher.watch(1, dir, "Notes.md", "x");
+    watcher.keepOnly(1, ["Notes.md"]);
+    expect(watcher.has(1, "Plan.md")).toBe(false);
+    writeFileSync(file, "# Plan\n\nChanged.\n");
+    await settle();
+    expect(seen).toEqual([]);
+  });
+
+  it("stops one doc and leaves the others watched", () => {
+    watcher.watch(1, dir, "Notes.md", "x");
+    watcher.stopDoc(1, "Plan.md");
+    expect(watcher.has(1, "Plan.md")).toBe(false);
+    expect(watcher.has(1, "Notes.md")).toBe(true);
+    watcher.stop(1);
+    expect(watcher.has(1, "Notes.md")).toBe(false);
+  });
+});

@@ -785,3 +785,17 @@
   visibility: visible;
   pointer-events: none;
 }
+
+/*
+ * Docs kept behind the tab in front (doc-alive.ts): each page and map stays mounted.
+ * The one in front lays out as if it had no wrapper; the rest take no room, no clicks
+ * and no focus. A hidden page's scroller reads 0, so the page puts its place back itself.
+ */
+.doc-tabs,
+.doc-tab.front {
+  display: contents;
+}
+
+.doc-tab {
+  display: none;
+}
