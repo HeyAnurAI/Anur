@@ -77,7 +77,8 @@ import {
   taskLine,
   waits,
 } from "./thread-steps.ts";
-import { countOf, Icon, type Attachment, type Queued, openFile, FileCard } from "./think-parts.tsx";
+import { countOf, Icon, type Attachment, openFile, FileCard } from "./think-parts.tsx";
+import { queue, sendingQueued, setQueued, useQueued } from "../layout/queued.ts";
 import { SectionHistory, ChangeSet } from "./SectionHistory.tsx";
 import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
@@ -514,10 +515,8 @@ export function Think({
   } | null>(null);
   /** Files and folders waiting in the composer, sent with the next message (10.4). */
   const [attached, setAttached] = useState<Attachment[]>([]);
-  /** Each thread's messages sent while it worked, sent in order once it's done. */
-  const [queued, setQueued] = useState<Record<string, Queued[]>>({});
-  const queuedN = useRef(0);
-  const sendingQueued = useRef(new Set<string>());
+  /** Each thread's messages sent while it worked, sent in order once it's done; kept across tab switches. */
+  const queued = useQueued();
   /** A link dropped on the panel goes into the message, as text. */
   const [inserted, setInserted] = useState<{ text: string; n: number } | null>(null);
   const attach = useCallback((paths: string[] | null) => {
@@ -571,11 +570,11 @@ export function Think({
   useEffect(() => {
     for (const t of threads) {
       const next = queued[t.id]?.[0];
-      if (!next || t.busy || sendingQueued.current.has(t.id)) continue;
-      sendingQueued.current.add(t.id);
+      if (!next || t.busy || sendingQueued.has(t.id)) continue;
+      sendingQueued.add(t.id);
       setQueued((q) => ({ ...q, [t.id]: (q[t.id] ?? []).slice(1) }));
       void sendReply(t.id, next.text, next.files).finally(() => {
-        sendingQueued.current.delete(t.id);
+        sendingQueued.delete(t.id);
       });
     }
   }, [threads, queued]);
@@ -2822,13 +2821,7 @@ export function Think({
                     onQueue={(message) => {
                       const files = attached;
                       setAttached([]);
-                      setQueued((q) => ({
-                        ...q,
-                        [thread.id]: [
-                          ...(q[thread.id] ?? []),
-                          { id: ++queuedN.current, text: message, files },
-                        ],
-                      }));
+                      queue(thread.id, message, files);
                     }}
                     onUnqueue={(i) => {
                       setQueued((q) => ({
