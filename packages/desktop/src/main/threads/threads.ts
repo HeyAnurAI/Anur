@@ -429,6 +429,9 @@ type Live = {
 /** How long after a turn its working copies are watched for background edits. */
 const WATCH_AFTER_TURN_MS = 10 * 60_000;
 
+/** A section of a doc, as a proposal and its landing both name it. */
+const landedKey = (doc: string, section: readonly string[]) =>
+  `${doc}\u0000${section.join("\u0000")}`;
 const newThreadId = () => `t${randomBytes(9).toString("hex")}`;
 const newTurnId = () => `u${randomBytes(6).toString("hex")}`;
 
@@ -1001,7 +1004,16 @@ export class Threads {
     const ran = new Map(
       lines.flatMap((l) => (l.kind === "action-run" ? [[l.action, l.thread] as const] : [])),
     );
-    for (const l of lines) {
+    // A proposal that landed after it was noted (edits land: main on a closed doc, the page
+    // on an open one) waits no more: its row keeps only the sections still waiting.
+    const landedLater = new Map<number, Set<string>>();
+    const landed = new Set<string>();
+    for (let n = lines.length - 1; n >= 0; n--) {
+      const l = lines[n];
+      if (l?.kind === "auto-used") for (const s of l.sections) landed.add(landedKey(l.doc, s));
+      if (l?.kind === "proposed") landedLater.set(n, new Set(landed));
+    }
+    for (const [n, l] of lines.entries()) {
       if (l.kind === "action-proposed") {
         items.push({
           kind: "proposed-action",
@@ -1080,9 +1092,11 @@ export class Threads {
           undoable: l.undo !== null && this.groupUndo.has(l.undo) && !undone.has(l.id),
           undone: undone.has(l.id),
         });
-      else if (l.kind === "proposed")
-        items.push({ kind: "proposed", doc: l.doc, sections: l.sections });
-      else if (l.kind === "created")
+      else if (l.kind === "proposed") {
+        const later = landedLater.get(n);
+        const waiting = l.sections.filter((s) => !later?.has(landedKey(l.doc, s)));
+        if (waiting.length > 0) items.push({ kind: "proposed", doc: l.doc, sections: waiting });
+      } else if (l.kind === "created")
         items.push({
           kind: "created",
           id: l.id,
@@ -5012,15 +5026,17 @@ export class Threads {
 
   /** The page used an edit itself, on an open doc: the thread notes it; ⌘Z takes it back there. */
   async noteAutoUsed(rel: string, text: string, thread: string, section: string[]): Promise<void> {
-    const at = await this.d.locate(rel, text);
-    if (!at) return;
-    await this.append(at.doc, thread, {
+    // Noted in the thread's own doc, as a closed doc's landing is: the open doc may be another.
+    const own = (await this.docOfThread(thread)) ?? (await this.d.locate(rel, text))?.doc;
+    if (!own) return;
+    await this.append(own, thread, {
       kind: "auto-used",
       doc: rel,
       sections: [section],
       undo: null,
     });
-    await this.refresh(rel, text, thread);
+    const live = this.live.get(thread);
+    await (live ? this.refresh(live.rel, live.docText, thread) : this.refresh(rel, text, thread));
   }
 
   /** The page took back edits that landed on it by themselves: each such note on those sections reads as taken back. */

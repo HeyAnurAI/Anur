@@ -1364,6 +1364,77 @@ describe("Threads", () => {
     expect(await readFile(path.join(folder, "pricing.md"), "utf8")).toBe(other);
   });
 
+  describe("an edit to another doc, where edits land", () => {
+    const other = "# Pricing\n\n## Plans\n\nPaid: £4.\n";
+    const landing = (open: boolean) =>
+      setup({
+        knownOptions: () =>
+          [
+            {
+              id: "mode",
+              name: "Mode",
+              current: "acceptEdits",
+              choices: [{ value: "default" }, { value: "acceptEdits" }, { value: "plan" }],
+            },
+          ] as never,
+        isOpen: (rel) => open && rel === "pricing.md",
+      });
+    const changes = async (t: Threads, thread: string) =>
+      (await t.list("plan.md", DOC))
+        .find((x) => x.id === thread)
+        ?.items.flatMap((i) =>
+          i.kind === "proposed" || i.kind === "auto-used" ? [[i.kind, i.doc, i.sections]] : [],
+        ) ?? [];
+
+    it("lists a closed doc's edit once, as used, never as waiting", async () => {
+      const { folder, support, threads: t, reply } = await landing(false);
+      await writeFile(path.join(folder, "pricing.md"), other);
+      const r = await t.start("plan.md", DOC, risks, "Fix the price in pricing.md.");
+      if (r.kind !== "started") throw new Error(r.reason);
+      await writeFile(
+        path.join(support, "agent", "copies", r.thread.id, "pricing.md"),
+        other.replace("£4", "£3"),
+      );
+      await reply(r.thread.id, "Done.");
+      await eventually(async () => {
+        if (!(await changes(t, r.thread.id)).some(([kind]) => kind === "auto-used"))
+          throw new Error("not landed yet");
+      });
+      expect(await readFile(path.join(folder, "pricing.md"), "utf8")).toContain("£3");
+      expect(await changes(t, r.thread.id)).toEqual([
+        ["auto-used", "pricing.md", [["Pricing", "Plans"]]],
+      ]);
+    });
+
+    it("lists an open doc's edit once its page lands it, in the thread's own chat", async () => {
+      const { folder, support, threads: t, reply } = await landing(true);
+      await writeFile(path.join(folder, "pricing.md"), other);
+      const r = await t.start("plan.md", DOC, risks, "Fix the price in pricing.md.");
+      if (r.kind !== "started") throw new Error(r.reason);
+      await writeFile(
+        path.join(support, "agent", "copies", r.thread.id, "pricing.md"),
+        other.replace("£4", "£3"),
+      );
+      await reply(r.thread.id, "Done.");
+      await eventually(async () => {
+        if ((await changes(t, r.thread.id)).length === 0) throw new Error("not merged yet");
+      });
+      // Until the page uses it, it waits; the page then lands it and says so.
+      expect(await changes(t, r.thread.id)).toEqual([
+        ["proposed", "pricing.md", [["Pricing", "Plans"]]],
+      ]);
+      const landed = other.replace("£4", "£3");
+      await t.noteAutoUsed("pricing.md", landed, r.thread.id, ["Pricing", "Plans"]);
+      expect(await changes(t, r.thread.id)).toEqual([
+        ["auto-used", "pricing.md", [["Pricing", "Plans"]]],
+      ]);
+      // Nothing of the thread's is written under the other doc.
+      const at = await new SectionVersions(folder, "dev1").locate("pricing.md", landed);
+      const pricingThreads = path.join(folder, ".anur", "docs", at?.doc ?? "", "threads");
+      expect(existsSync(pricingThreads)).toBe(false);
+    });
+  });
+
   it("sets an Execute's box by how its agent reports the run: waiting to send stays 🚧 (31.6, 31.16)", async () => {
     const { folder, threads: t, reply } = await setup();
     await writeFile(path.join(folder, "plan.md"), DOC);
