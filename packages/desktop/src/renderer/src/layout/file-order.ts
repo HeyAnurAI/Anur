@@ -15,6 +15,20 @@ const baseOf = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 export const fileNames = (rows: readonly TreeNode[]): string[] =>
   rows.filter((n) => n.kind !== "folder").map((n) => baseOf(n.path));
 
+/**
+ * The names a drop is placed among: a folder's own order when it has one, even
+ * under another sort, so a sort picked by mistake and then a drag never loses
+ * it. Files it doesn't have yet go last, as Custom shows them.
+ */
+export function placedAmong(
+  shown: readonly string[],
+  order: FileOrder,
+  dir: string,
+): readonly string[] {
+  const own = Object.hasOwn(order, dir) ? (order[dir] ?? []) : [];
+  return [...own.filter((n) => shown.includes(n)), ...shown.filter((n) => !own.includes(n))];
+}
+
 /** `names` with `moving` put just before or after `target`; names new to the folder join it there. */
 export function placed(
   names: readonly string[],

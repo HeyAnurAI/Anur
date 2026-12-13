@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arranged, fileNames, movedOrder, parseOrder, placed } from "./file-order.ts";
+import { arranged, fileNames, movedOrder, parseOrder, placed, placedAmong } from "./file-order.ts";
 import { buildTree, type FileOrder, type Sort } from "./file-tree.ts";
 
 const DOCS = ["P/Apple.md", "P/Banana.md", "P/Cherry.md", "Q/One.md", "Q/Two.md", "Top.md"];
@@ -45,6 +45,22 @@ describe("the order files are dragged into", () => {
     expect(arranged({ sort: "modified", order: before }, "P", names, shown).order.Q).toEqual(
       before.Q,
     );
+  });
+
+  it("keeps the order a folder had when a file is dragged under another sort", () => {
+    const order = { P: ["Cherry.md", "Gone.md", "Apple.md"] };
+    const shown = listed("P", "name", order);
+    const among = placedAmong(shown, order, "P");
+    // Banana isn't placed yet, so it was last.
+    expect(among).toEqual(["Cherry.md", "Apple.md", "Banana.md"]);
+    expect(placed(among, ["Banana.md"], "Apple.md", false)).toEqual([
+      "Cherry.md",
+      "Banana.md",
+      "Apple.md",
+    ]);
+    // A folder with no order of its own starts from what is shown.
+    expect(placedAmong(["One.md", "Two.md"], order, "Q")).toEqual(["One.md", "Two.md"]);
+    expect(placedAmong(["a.md"], {}, "constructor")).toEqual(["a.md"]);
   });
 
   it("keeps a renamed file's place, takes a moved folder's order along, and takes a file back", () => {

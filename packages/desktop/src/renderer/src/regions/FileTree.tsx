@@ -26,7 +26,7 @@ import {
   type Sort,
   type TreeNode,
 } from "../layout/file-tree.ts";
-import { fileNames, placed } from "../layout/file-order.ts";
+import { fileNames, placed, placedAmong } from "../layout/file-order.ts";
 import { modHeld } from "../keys.ts";
 
 /** A folder's file names in the order a drop leaves them. */
@@ -477,9 +477,11 @@ export function FileTree({
     const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
     const box = e.currentTarget.getBoundingClientRect();
     const after = e.clientY > box.top + box.height / 2;
-    const names = placed(was, from.map(base), base(node.path), after);
-    const same = names.length === was.length && names.every((n, i) => n === was[i]);
-    return { dir, names, after, same };
+    const beside = (names: readonly string[]) =>
+      placed(names, from.map(base), base(node.path), after);
+    const now = beside(was);
+    const same = now.length === was.length && now.every((n, i) => n === was[i]);
+    return { dir, names: beside(placedAmong(was, order ?? {}, dir)), after, same };
   };
   const dragOver = (e: DragEvent, node: TreeNode | null) => {
     const from = dragging.current;
