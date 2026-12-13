@@ -43,3 +43,27 @@ describe("anur_web_open", () => {
     });
   });
 });
+
+describe("anur_web_read", () => {
+  it("reads in the front window, as the terminal's own group", async () => {
+    const asked: { id: number; args: unknown }[] = [];
+    const deps = {
+      front: () => ({ folder: "/tmp/f", docs: [], webContentsId: 7 }),
+      open: () => true,
+      readWeb: (id: number, args: unknown) => {
+        asked.push({ id, args });
+        return Promise.resolve({ text: "Team (https://linear.app/team)" });
+      },
+    };
+    const call = terminalHandler(deps as unknown as TerminalDeps);
+    expect(await call("anur_web_read", { page: "linear" })).toEqual({
+      text: "Team (https://linear.app/team)",
+    });
+    expect(asked).toEqual([{ id: 7, args: { page: "linear" } }]);
+  });
+
+  it("says so when Anur can't read pages", async () => {
+    const { call } = setup();
+    expect(await call("anur_web_read", {})).toEqual({ error: "Anur can't read pages here." });
+  });
+});

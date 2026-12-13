@@ -10,6 +10,7 @@ type WebviewElement = HTMLElement & {
   goForward(): void;
   reload(): void;
   getURL(): string;
+  getWebContentsId(): number;
 };
 
 let browserInfo: Promise<{ name: string; icon: string | null }> | null = null;
@@ -18,7 +19,16 @@ let browserInfo: Promise<{ name: string; icon: string | null }> | null = null;
  * A website in an Anur tab. It runs in its own session with none of Anur
  * (main's web/web-tabs.ts); sign-ins made here stay on this Mac.
  */
-export function BrowserView({ url }: { url: string }) {
+export function BrowserView({
+  url,
+  onContents,
+}: {
+  url: string;
+  /** The page's contents, once it's attached: main reads it for an agent (web-read.ts). */
+  onContents?: (id: number) => void;
+}) {
+  const told = useRef(onContents);
+  told.current = onContents;
   const ref = useRef<WebviewElement | null>(null);
   const [at, setAt] = useState(url);
   const [nav, setNav] = useState({ back: false, forward: false });
@@ -40,7 +50,12 @@ export function BrowserView({ url }: { url: string }) {
     };
     view.addEventListener("did-navigate", moved);
     view.addEventListener("did-navigate-in-page", moved);
+    const attached = () => {
+      told.current?.(view.getWebContentsId());
+    };
+    view.addEventListener("did-attach", attached);
     return () => {
+      view.removeEventListener("did-attach", attached);
       view.removeEventListener("did-navigate", moved);
       view.removeEventListener("did-navigate-in-page", moved);
     };

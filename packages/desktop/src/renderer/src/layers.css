@@ -30,6 +30,11 @@
   --z-map-presenting: 1000;
 
   /* Across the window, lowest first. */
+  /* A web tab's page drawn for an agent's screenshot while behind: under the whole app. */
+  --z-web-waking: -1;
+  /* Web tabs' pages among themselves: one waking, under the one in front. */
+  --z-web-behind: 0;
+  --z-web-front: 1;
   /* A resize handle, a tab being dragged, a sticky foot or head in a list. */
   --z-raised: 2;
   /* Sticky heads in the panels. */

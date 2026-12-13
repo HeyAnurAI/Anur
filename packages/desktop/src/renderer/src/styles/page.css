@@ -689,5 +689,22 @@
 }
 
 .web-tab.front {
+  z-index: var(--z-web-front);
   visibility: visible;
+  background: var(--sheet);
+}
+
+/*
+ * Drawn for an agent's screenshot, out of sight: under the tab in front, or with a doc
+ * in front, on screen under the whole app, as a page off screen isn't drawn at all.
+ */
+.web-tabs:not(.showing):has(.web-tab.waking) {
+  left: 0;
+  z-index: var(--z-web-waking);
+}
+
+.web-tab.waking {
+  z-index: var(--z-web-behind);
+  visibility: visible;
+  pointer-events: none;
 }

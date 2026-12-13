@@ -1478,6 +1478,29 @@ export const ipcContract = {
       z.object({ kind: z.literal("failed"), reason: z.string() }),
     ]),
   },
+  /**
+   * The window's kept web pages (web-alive.ts): each tab's address, the chat whose
+   * group it's in, and its page's contents, which main checks is a webview it hosts.
+   */
+  "web:pages": {
+    request: z
+      .object({
+        pages: z
+          .array(
+            z
+              .object({
+                tab: z.string().max(100),
+                url: z.string().max(4096),
+                thread: z.string().max(200).nullable(),
+                contents: z.number().int(),
+              })
+              .strict(),
+          )
+          .max(200),
+      })
+      .strict(),
+    response: z.object({}),
+  },
   /** The Mac's browser, for the button that opens a tab's page there: its name and icon. */
   "web:browser": {
     request: z.object({}).strict(),
@@ -2807,6 +2830,8 @@ export const ipcEvents = {
   /** A folder's page tried to leave for a website and was stopped: its frame shows it again. */
   "page:left": z.object({}),
   /** A website for a new tab: one a website in a tab opened, or an agent's, which opens behind the tab in front. */
+  /** A kept page to draw while it's behind, for an agent's screenshot (web-read.ts); off again after. */
+  "web:wake": z.object({ contents: z.number().int(), on: z.boolean() }),
   "web:open": z.object({
     url: z.string(),
     behind: z.boolean().optional(),
