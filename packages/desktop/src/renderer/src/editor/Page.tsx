@@ -1,4 +1,5 @@
 import { defaultKeymap, historyKeymap } from "@codemirror/commands";
+import type { UseAllAsk } from "../layout/use-all.ts";
 import { chatDid, docHistory, redoStep, undoStep, type ChatStepEvent } from "./map-history.ts";
 import { listenForChatSteps } from "./chat-undo.ts";
 import { offscreenArrowKeymap } from "./offscreen-arrows.ts";
@@ -637,7 +638,9 @@ export function Page({
     };
     // Use all (9.4): this page's edits from the thread, one by one, then the other docs' in main.
     const onUseAll = (e: Event) => {
-      const { thread } = (e as CustomEvent<{ thread: string }>).detail;
+      const ask = (e as CustomEvent<UseAllAsk>).detail;
+      const { thread } = ask;
+      ask.taken = true;
       void (async () => {
         const before = editor.state.doc.toString();
         const used: string[][] = [];

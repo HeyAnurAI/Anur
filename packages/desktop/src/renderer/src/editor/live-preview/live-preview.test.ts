@@ -208,6 +208,75 @@ describe("live preview", () => {
     expect(gaps(doc.indexOf("Para two") - 1)).toEqual([4, 10]);
   });
 
+  describe("a selection", () => {
+    const select = (doc: string, anchor: number, head: number) =>
+      EditorState.create({
+        doc,
+        selection: EditorSelection.single(anchor, head),
+        extensions: [markdownSupport()],
+      });
+    const count = (
+      state: EditorState,
+      is: (spec: { class?: unknown; widget?: unknown }) => boolean,
+    ) => {
+      let n = 0;
+      buildLivePreview(state).between(0, state.doc.length, (_from, _to, deco) => {
+        if (is(deco.spec as { class?: unknown; widget?: unknown })) n++;
+      });
+      return n;
+    };
+
+    it("leaves the blank lines it covers at half height, either way it's dragged", () => {
+      const doc = Array.from({ length: 10 }, (_, i) => `Para ${String(i)}`).join("\n\n");
+      const gaps = (anchor: number, head: number) =>
+        count(select(doc, anchor, head), (s) => s.class === "cm-lp-gap");
+      expect(gaps(0, 0)).toBe(9);
+      expect(gaps(0, doc.length)).toBe(9);
+      expect(gaps(doc.length, 0)).toBe(9);
+      // Begun on a blank line, that line keeps the full height the click gave it.
+      const blank = doc.indexOf("\n\n") + 1;
+      expect(gaps(blank, blank)).toBe(8);
+      expect(gaps(blank, doc.length)).toBe(8);
+    });
+
+    it.each([
+      ["inline math", "before $x+y$ after", "$x+y$", MathWidget],
+      ["display math", "before\n\n$$\nx+y\n$$\n\nafter", "$$\nx+y\n$$", MathWidget],
+      ["a note embed", "before\n\n![[Other]]\n\nafter", "![[Other]]", NoteEmbedWidget],
+    ])(
+      "passing over %s leaves it drawn; one made in its source keeps the source",
+      (_, doc, src, Widget) => {
+        const drawn = (anchor: number, head: number) =>
+          count(select(doc, anchor, head), (s) => s.widget instanceof Widget);
+        const at = doc.indexOf(src);
+        expect(drawn(0, doc.length)).toBe(1);
+        expect(drawn(doc.length, 0)).toBe(1);
+        expect(drawn(at + 3, at + 3)).toBe(0);
+        expect(drawn(at + 3, at + 4)).toBe(0);
+        // Dragged out of the source, it stays open under the pointer.
+        expect(drawn(at + 3, doc.length)).toBe(0);
+      },
+    );
+
+    it("passing over a Mermaid diagram leaves its source closed", () => {
+      const doc = "before\n\n```mermaid\ngraph TD\nA-->B\n```\n\nafter";
+      const source = (anchor: number, head: number) =>
+        count(select(doc, anchor, head), (s) => s.class === "cm-lp-codeblock");
+      const at = doc.indexOf("graph");
+      expect(source(0, doc.length)).toBe(0);
+      expect(source(at, at)).toBe(4);
+      expect(source(at, at + 5)).toBe(4);
+    });
+
+    it("passing over a hidden comment leaves it hidden", () => {
+      const doc = "before %%note%% after";
+      const shown = (anchor: number, head: number) =>
+        count(select(doc, anchor, head), (s) => s.class === "cm-lp-comment");
+      expect(shown(0, doc.length)).toBe(0);
+      expect(shown(10, 12)).toBe(1);
+    });
+  });
+
   it("keeps an empty text's one line at full height, so its placeholder sits level", () => {
     // Not focused, as a card's text is when it opens: no line counts as under the cursor.
     const gaps = (doc: string) => {

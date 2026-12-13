@@ -558,6 +558,8 @@ export function App() {
       taskIdOf(selected)
     ) {
       setOpening(null);
+      // No page in front writes now: main lands what agents edit in the docs' files.
+      void anur.call("doc:shown", { path: null });
       return;
     }
     let current = true;

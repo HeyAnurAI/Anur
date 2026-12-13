@@ -1735,6 +1735,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
   },
   "doc:shown": ({ path: rel }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
+    // No doc in front: none is open, so an agent's edit in Auto lands in its file, here,
+    // rather than waiting on a page that stands down behind another tab.
+    if (rel === null) {
+      const before = shownDoc.get(webContentsId);
+      if (folder && before) void versionsFor(folder)?.endSession(before);
+      shownDoc.delete(webContentsId);
+      return { kept: false };
+    }
     // Its page followed every change while behind, so there's nothing to read.
     if (!folder || !docWatcher.has(webContentsId, rel)) return { kept: false };
     const before = shownDoc.get(webContentsId);
