@@ -7,21 +7,15 @@ import { AppSettingsStore, commitsAnur, setCommitsAnur } from "./app-settings.ts
 const dir = () => mkdtempSync(path.join(tmpdir(), "anur-settings-"));
 
 describe("settings main acts on", () => {
-  it("keep every Core feature on by default, and remember a change", async () => {
+  // Core features can't be turned off (2026-12-12, decisions.md): one saved off reads as on.
+  it("keep every Core feature on, even one saved off", async () => {
     const d = dir();
-    expect((await new AppSettingsStore(d).load()).features).toEqual({
-      links: true,
-      history: true,
-      actions: true,
-    });
+    const on = { links: true, history: true, actions: true };
+    expect((await new AppSettingsStore(d).load()).features).toEqual(on);
     const store = new AppSettingsStore(d);
     await store.load();
     await store.set({ features: { links: true, history: false, actions: false } });
-    expect((await new AppSettingsStore(d).load()).features).toEqual({
-      links: true,
-      history: false,
-      actions: false,
-    });
+    expect((await new AppSettingsStore(d).load()).features).toEqual(on);
   });
 
   it("share usage data unless turned off, and remember turning it off", async () => {
@@ -48,10 +42,10 @@ describe("settings main acts on", () => {
     });
   });
 
-  it("carry the old history switch over once", async () => {
+  it("read the old history switch, saved off, as on", async () => {
     const d = dir();
     writeFileSync(path.join(d, "app-settings.json"), JSON.stringify({ sectionHistory: false }));
-    expect((await new AppSettingsStore(d).load()).features.history).toBe(false);
+    expect((await new AppSettingsStore(d).load()).features.history).toBe(true);
   });
 
   it("commit .anur/ by taking the * line out, and stop by putting it back, other lines and decisions kept", async () => {
