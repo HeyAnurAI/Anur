@@ -114,7 +114,7 @@ function NewUrl({ onOpen, onClose }: { onOpen: (url: string) => void; onClose: (
     }
     const url = addressOf(typed);
     if (url) onOpen(url);
-    else setNote("Type a web address, such as linear.app, or pick a page below.");
+    else setNote("Type a URL, such as linear.app.");
   };
   return (
     <div
@@ -128,8 +128,8 @@ function NewUrl({ onOpen, onClose }: { onOpen: (url: string) => void; onClose: (
       <input
         autoFocus
         className="new-url-input"
-        placeholder="Address, or a page you opened"
-        aria-label="Address"
+        placeholder="URL"
+        aria-label="URL"
         value={typed}
         onChange={(e) => {
           setTyped(e.target.value);
