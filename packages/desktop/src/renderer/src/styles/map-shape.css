@@ -51,8 +51,9 @@
   background: var(--ink);
 }
 
-.map[data-shape="pills"] .map-box.title .map-box-name {
+.map[data-shape="pills"] .map-box.title :is(.map-box-name, .map-rename, .map-rename-tint) {
   color: var(--sheet);
+  caret-color: var(--sheet);
 }
 
 /* A focused branch's top, in the title's place: it keeps its branch's color (2026-12-11). */
@@ -61,8 +62,14 @@
   background: color-mix(in oklab, var(--tint-line) 28%, var(--tint));
 }
 
-.map[data-shape="pills"] .map-box.title.tinted .map-box-name {
+.map[data-shape="pills"] .map-box.title.tinted :is(.map-box-name, .map-rename, .map-rename-tint) {
   color: var(--ink);
+  caret-color: var(--ink);
+}
+
+/* A command in the line is drawn by the tint over the field, so the field shows only its caret. */
+.map[data-shape="pills"] .map-box.title .map-rename-line.has-run .map-rename {
+  color: transparent;
 }
 
 /* A fold circle shows while its branch is folded, itself is under the pointer, or by the keys;

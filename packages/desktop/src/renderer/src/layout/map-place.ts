@@ -28,3 +28,13 @@ export const viewAgain = (place: Pick<MapPlace, "z" | "title">, title: Point): V
   y: place.title.y - title.y * place.z,
   z: place.z,
 });
+
+/** Each map as it was left, by tab and doc (`tab|doc`) and by the doc alone as its latest. Kept while Anur runs. */
+export const mapPlaces = new Map<string, MapPlace>();
+
+/** A doc's file renamed: what was left under `|from`, or `from` alone, is found under its new name. */
+export function placesRenamed(places: Map<string, unknown>, from: string, to: string): void {
+  for (const [key, left] of [...places])
+    if (key === from || key.endsWith(`|${from}`))
+      places.set(`${key.slice(0, key.length - from.length)}${to}`, left);
+}

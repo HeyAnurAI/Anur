@@ -119,7 +119,7 @@ import {
   ACTION_NAME,
 } from "../layout/name-command.ts";
 import { useTweened } from "../layout/use-tweened.ts";
-import { type MapPlace, titleAt, viewAgain } from "../layout/map-place.ts";
+import { mapPlaces, titleAt, viewAgain } from "../layout/map-place.ts";
 import { branches, pickAfter, shiftClicked, tops, touched } from "../layout/map-group.ts";
 import { landingAt, type Landing } from "../layout/map-landing.ts";
 import { provideSeen, type Seen } from "../layout/action-match.ts";
@@ -196,7 +196,7 @@ const FIT_MIN = 0.6;
 const MARKS_SHOWN = 3;
 
 /** Where each map was left, by tab and doc and by doc alone (its latest), while the window is open. */
-const places = new Map<string, MapPlace>();
+const places = mapPlaces;
 /** Boxes already brought into view when asked: a map returned to doesn't go back to one. */
 const answered = new Set<number>();
 /** After a map returned to is in, how long the title is held as fonts and sizes settle. */

@@ -8,6 +8,7 @@ import {
   keepSet,
   keptPlaces,
   keptSet,
+  mapRenamed,
   sameChoice,
 } from "./map-view-state.ts";
 
@@ -35,6 +36,19 @@ describe("map view state", () => {
     expect([...keptSet("unfolded", "a.md", store)]).toEqual(["x"]);
     expect([...keptSet("folded", "a.md", store)]).toEqual(["y"]);
     expect(keptSet("unfolded", "b.md", store).size).toBe(0);
+  });
+
+  it("stays as arranged when the doc's file is renamed", () => {
+    const store = memory();
+    keepSet("folded", "a.md", new Set(["y"]), store);
+    keepPlaces("folded", "a.md", { y: "A" }, store);
+    keepFocus("a.md", { id: "y", place: "A" }, store);
+    keepSet("unfolded", "1. a.md", new Set(["old"]), store);
+    mapRenamed("a.md", "1. a.md", store);
+    expect([...keptSet("folded", "1. a.md", store)]).toEqual(["y"]);
+    expect(keptPlaces("folded", "1. a.md", store)).toEqual({ y: "A" });
+    expect(keptFocus("1. a.md", store)).toEqual({ id: "y", place: "A" });
+    expect(keptSet("unfolded", "1. a.md", store).size).toBe(0);
   });
 
   it("reads branch folds saved before under the same key", () => {

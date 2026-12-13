@@ -250,3 +250,28 @@ export function focusIndex(
   }
   return null;
 }
+
+/**
+ * A doc's file renamed: its map stays as arranged, so what is kept by the old
+ * name is kept by the new one too.
+ */
+export function mapRenamed(from: string, to: string, store: Storage = localStorage): void {
+  const keys = [
+    ...(["folded", "unfolded"] as const).flatMap((name) =>
+      [keyOf, placesKeyOf].map((k) => (p: string) => k(name, p)),
+    ),
+    closedKey,
+    filterKey,
+    focusKeyOf,
+  ];
+  try {
+    for (const key of keys) {
+      const kept = store.getItem(key(from));
+      // A doc that had this name before leaves nothing behind for this one.
+      if (kept === null) store.removeItem(key(to));
+      else store.setItem(key(to), kept);
+    }
+  } catch {
+    // A remembered arrangement is a nicety.
+  }
+}

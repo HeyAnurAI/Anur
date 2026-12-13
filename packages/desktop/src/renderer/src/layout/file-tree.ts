@@ -135,6 +135,20 @@ export function renamed(path: string, typed: string, isFolder: boolean): string 
   return `${dir}${name}${name.toLowerCase().endsWith(want.toLowerCase()) ? "" : want}`;
 }
 
+/** The path a doc has when its file is named for its title, less what a file name or a link can't hold. */
+export const namedFor = (path: string, title: string): string | null =>
+  renamed(path, title.replace(/[*?"<>|#^[\]]/g, " "), false);
+
+/**
+ * Where a doc goes when its title is changed on the page, or null when it stays:
+ * a title written apart from the file name never named it, and still doesn't.
+ */
+export function followsTitle(path: string, was: string, now: string): string | null {
+  if (!/\.md$/i.test(path) || namedFor(path, was) !== path) return null;
+  const to = namedFor(path, now);
+  return to === path ? null : to;
+}
+
 /** The rows from `a` to `b`, either way round, as ⇧-click picks them. */
 export function rangeBetween(rows: readonly string[], a: string, b: string): string[] {
   const i = rows.indexOf(a);
