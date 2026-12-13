@@ -1,4 +1,6 @@
 import path from "node:path";
+import { readdir } from "node:fs/promises";
+import { pairMoves, type Move } from "./outside-moves.ts";
 import { ANUR_DIR, type DocId } from "@anur/core";
 import { findHomes, homeIdOf, homeOf } from "./homes.ts";
 import { SectionVersions, type LastSaved } from "./versions.ts";
@@ -154,6 +156,51 @@ export class HomeVersions {
   async has(rel: string): Promise<boolean> {
     const { inHome, store } = await this.at(rel);
     return store.has(inHome);
+  }
+
+  /**
+   * Docs moved or renamed outside Anur (an agent's shell, Finder), found among
+   * those gone and new in one look at the folder (outside-moves.ts): each keeps
+   * its ID, as after a drag, so its chats and history follow it. Returns the moves.
+   */
+  async movedOutside(
+    gone: readonly string[],
+    added: readonly string[],
+    read: (rel: string) => Promise<string | null>,
+  ): Promise<Move[]> {
+    await this.ready;
+    const known: string[] = [];
+    const last = new Map<string, string | null>();
+    for (const g of gone)
+      if (await this.has(g)) {
+        known.push(g);
+        const { inHome, store } = await this.at(g);
+        last.set(g, await store.lastSaved(inHome));
+      }
+    if (known.length === 0) return [];
+    const now = new Map<string, string | null>();
+    for (const a of added) now.set(a, await read(a));
+    const pairs = pairMoves(
+      known,
+      added,
+      (r) => last.get(r) ?? null,
+      (r) => now.get(r) ?? null,
+    ).filter((p) => homeOf(p.from, this.homes).home === homeOf(p.to, this.homes).home);
+    // The new path may have an ID already: one given as it came, before this look, gives
+    // way; one with chats of its own is a doc in its own right, as one moved back, and stays.
+    const follow: Move[] = [];
+    for (const p of pairs) {
+      const { home, inHome, store } = await this.at(p.to);
+      const there = await store.idAt(inHome);
+      const chats = there
+        ? await readdir(path.join(this.folder, home, ANUR_DIR, "docs", there, "threads")).catch(
+            () => [],
+          )
+        : [];
+      if (chats.length === 0) follow.push(p);
+    }
+    if (follow.length > 0) await this.moved(follow);
+    return follow;
   }
   async orphansOf(rel: string): ReturnType<SectionVersions["orphansOf"]> {
     const { inHome, store } = await this.at(rel);

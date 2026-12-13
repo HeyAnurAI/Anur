@@ -113,6 +113,34 @@ describe("section IDs and history in each doc's home (18.15.2)", () => {
     expect(v.anurDirOf(across?.doc ?? ("" as never))).toBe(path.join(ws, "web", ".anur"));
   });
 
+  it("keeps a doc's ID through a move made outside Anur, even after its new path got one", async () => {
+    const ws = workspace();
+    const v = new HomeVersions(ws, "dev1");
+    const before = await v.locate("api/README.md", README);
+    // Seen at its new place first, as a new doc, before the folder's look found the move.
+    const fresh = await v.locate("api/docs/README.md", README);
+    expect(fresh?.doc).not.toBe(before?.doc);
+    const moves = await v.movedOutside(["api/README.md"], ["api/docs/README.md"], () =>
+      Promise.resolve(README),
+    );
+    expect(moves).toEqual([{ from: "api/README.md", to: "api/docs/README.md" }]);
+    expect((await v.locate("api/docs/README.md", README))?.doc).toBe(before?.doc);
+    // Moved back onto a path whose ID has chats of its own: that doc stays as it is.
+    const other = await v.locate("api/OTHER.md", README);
+    if (!other) throw new Error("no ID");
+    mkdirSync(path.join(ws, "api", ".anur", "docs", other.doc, "threads", "t1"), {
+      recursive: true,
+    });
+    expect(
+      await v.movedOutside(["api/docs/README.md"], ["api/OTHER.md"], () => Promise.resolve(README)),
+    ).toEqual([]);
+    expect((await v.locate("api/OTHER.md", README))?.doc).toBe(other.doc);
+    // A doc Anur never had an ID for has nothing to keep.
+    expect(
+      await v.movedOutside(["web/NEW.md"], ["web/docs/NEW.md"], () => Promise.resolve("")),
+    ).toEqual([]);
+  });
+
   it("finds a repo cloned in after opening, once asked to look again", async () => {
     const ws = workspace();
     const v = new HomeVersions(ws, "dev1");

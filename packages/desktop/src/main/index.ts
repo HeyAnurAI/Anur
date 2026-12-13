@@ -156,6 +156,7 @@ import { agentMemoryMb } from "./threads/agent-memory.ts";
 import { docFromText, obsidianVaults, resolveIncoming } from "./folder/incoming.ts";
 import { planLinkUpdates } from "./folder/link-updates.ts";
 import { openDoc } from "./folder/open-doc.ts";
+import { movedScope, type Move } from "./folder/outside-moves.ts";
 import { DocWatcher } from "./folder/doc-watcher.ts";
 import { Journal } from "./folder/journal.ts";
 import { lastSavedIn } from "./folder/versions.ts";
@@ -1177,6 +1178,20 @@ function edgeSidesSoon(folderPath: string): void {
   );
 }
 
+/**
+ * Decisions kept on a moved doc or its sections are kept on it at its new path, as its
+ * chats and history are: they're stored by path (`section:<doc>#<section>`), so a move,
+ * in Anur or outside it, would leave them on a doc that isn't there.
+ */
+async function decisionsFollow(folderPath: string, docs: readonly Move[]): Promise<void> {
+  if (!device || docs.length === 0) return;
+  const store = committedFor(folderPath, device);
+  for (const e of await store.collected().catch(() => [])) {
+    const to = movedScope(e.scope, e.home, docs);
+    if (to) await store.revise(e.home, e.id, { scope: to });
+  }
+}
+
 function committedFor(folderPath: string, device: string) {
   const store = storeFor(folderPath, device);
   return {
@@ -1492,6 +1507,31 @@ const folderWatch = new FolderWatch((windowId) => {
     // New or gone folders may be repos cloned or removed: find the homes again (18.15.2).
     if (JSON.stringify(before.folders) !== JSON.stringify(now.folders))
       void versions.get(now.path)?.refresh();
+    // A doc moved or renamed outside Anur, as by an agent's mv: it keeps its ID, chats and
+    // history, as after a drag, and its tabs follow it (outside-moves.ts).
+    const gone = before.docs.filter((d) => !now.docs.includes(d));
+    const added = now.docs.filter((d) => !before.docs.includes(d) && !now.offloaded.includes(d));
+    if (gone.length > 0 && added.length > 0) {
+      const docs =
+        (await versionsFor(now)
+          ?.movedOutside(gone, added, (rel) =>
+            readFile(path.join(now.path, rel), "utf8").catch(() => null),
+          )
+          .catch((e: unknown) => {
+            logLine("warn", "moves", `not followed: ${String(e)}`);
+            return [];
+          })) ?? [];
+      if (docs.length > 0) {
+        letGoOf(
+          windowId,
+          docs.map((d) => d.from),
+        );
+        threadsFor(now)?.moved(docs);
+        await decisionsFollow(now.path, docs);
+        for (const [id, w] of windows)
+          if (folders.current(id)?.path === now.path) send(w, "docs:moved", { docs, folder: now });
+      }
+    }
     if (lists(before) !== lists(now)) send(win, "folder:changed", now);
     void settleCopies(windowId);
   })();
@@ -2687,6 +2727,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     await retitleMoved(folder.path, moved.docs);
     await versionsFor(folder)?.moved(moved.docs.filter((d) => /\.md$/i.test(d.to)));
     threadsFor(folder)?.moved(moved.docs);
+    await decisionsFollow(folder.path, moved.docs);
     const now = await folders.refresh(webContentsId);
     return now ? { ...moved, folder: now } : { kind: "failed", reason: "The folder closed." };
   },

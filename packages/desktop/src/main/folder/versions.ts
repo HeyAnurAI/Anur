@@ -172,6 +172,18 @@ export class SectionVersions {
     return threads;
   }
 
+  /** The text Anur last saved of this doc on this install; null when it never had it. */
+  async lastSaved(rel: string): Promise<string | null> {
+    return (await this.memory?.read(rel)) ?? null;
+  }
+
+  /** This doc's ID here, without giving it one; null when it has none. */
+  async idAt(rel: string): Promise<DocId | null> {
+    this.loaded ??= this.docIds.load();
+    await this.loaded;
+    return this.docIds.lookup(rel);
+  }
+
   /** Whether this doc already has an ID here, without giving it one. */
   async has(rel: string): Promise<boolean> {
     this.loaded ??= this.docIds.load();
