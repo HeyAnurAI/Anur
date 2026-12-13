@@ -460,10 +460,10 @@ Harshit, looking at the fixes a faint task on another box needed (keep a closed 
 - **Only choices wait**: ideas and options, Keep one and Drop the rest. Alternatives to choose between are asked for and come through `anur_offer_options`; the one kept becomes a task.
 - **The chat says what it added**, one line a set: "◌ Draft paid-tier options · Pricing", Show for another box, and Undo, which takes off the set's tasks still as they landed (still ◌, same text, nothing under them: `landedUnchanged` in `layout/land-tasks.ts`) in one step that ⌘Z puts back. Later a task is a box like any: delete it. ⌘Z on a landing, or Undo, leaves the task gone, never faint again.
 - **Execute and Check are unchanged**: each run is its own chat on the task's box; nothing runs until the person runs it.
-- **The agent is told** tasks go into the doc at once, so add work the person would do, not every idea (the bundle's planning line and the tool's description). A judgement only the model can make: it has nothing missing.
+- **The agent is told** in the tool's own description and answer that a task goes into the doc at once, so add work the person would do, not every idea. The bundle's planning line stays as it was: reworded to say the same, it leaked the person's work rules ("keep it in this doc", "only this folder") into what the agent wrote, in 4 of 4 scenario runs against 0 of 4; put back, shouldnt-build was clean in 2 of 2, and research leaked in 1 of 2, as main does.
 - **Voice mode**: the map goes to a task the voice chat adds, wherever it lands (`anur:follow-box`).
 - Older chats' faint tasks still wait until decided, so "Tasks waiting for the person" stays for them; with nothing faint it's empty and not sent.
-- Checked: unit tests; the real app with the real agent (a chat on Audience adds a task under Pricing: it lands, one chat, the line with Show and Undo; Undo takes it off the page and the map; ⌘Z brings it back); the scenarios and execute evals before and after.
+- Checked: unit tests; the real app with the real agent (a chat on Audience adds a task under Pricing: it lands, one chat, the line with Show and Undo; Undo takes it off the page and the map; ⌘Z brings it back); the execute eval 14/14 before and after; context-bench (anur-default) recall 89/100/100% on main and 100/89/100% here, bleed 0%.
 
 ## Findings (16.1, 16.2)
 
