@@ -204,6 +204,7 @@ function Row({
 function BrowserRows() {
   const [sites, setSites] = useState<{ site: string; at: number }[]>([]);
   const [sheet, setSheet] = useState<"manage" | "bring" | null>(null);
+  const [cleared, setCleared] = useState(false);
   const read = () => {
     void anur.call("web:sites", {}).then((r) => {
       setSites(r.sites);
@@ -223,6 +224,23 @@ function BrowserRows() {
           }}
         >
           Manage…
+        </button>
+      </Row>
+      <Row
+        title="History"
+        detail="Pages you opened in Anur's tabs, offered in New URL. Kept on this Mac only."
+      >
+        <button
+          type="button"
+          className="settings-button"
+          disabled={cleared}
+          onClick={() => {
+            void anur.call("web:history-clear", {}).then(() => {
+              setCleared(true);
+            });
+          }}
+        >
+          {cleared ? "Cleared" : "Clear history"}
         </button>
       </Row>
       <Row title="Bring in sign-ins" detail="Sign in to sites you pick, from Chrome.">

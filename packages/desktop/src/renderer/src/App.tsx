@@ -81,6 +81,8 @@ import {
   listItems,
   loadTabs,
   newTab,
+  replaceCurrent,
+  WEB_NEW,
   noTabs,
   open as openInTab,
   openBehind,
@@ -464,6 +466,7 @@ export function App() {
     if (
       !selected ||
       isWebLink(selected) ||
+      selected === WEB_NEW ||
       opensInTab(selected) ||
       isDrawing(selected) ||
       selected === SYSTEM_TAB ||
@@ -2340,6 +2343,9 @@ export function App() {
           setReveal((n) => n + 1);
         }}
         onNewTab={addTab}
+        onNewUrl={() => {
+          setTabs((t) => newTab(t, WEB_NEW));
+        }}
         onListTabs={listTabs}
         view={
           selected === SYSTEM_TAB
@@ -2489,7 +2495,14 @@ export function App() {
             <DecisionsView />
           ) : taskIdOf(selected) ? (
             <TaskView id={taskIdOf(selected) ?? ""} onSystem={openSystem} />
-          ) : selected && isWebLink(selected) ? null : selected && isViewable(selected) ? (
+          ) : selected && isWebLink(selected) ? null : selected === WEB_NEW ? (
+            <BrowserView
+              url={null}
+              onGo={(url) => {
+                setTabs((t) => replaceCurrent(t, url));
+              }}
+            />
+          ) : selected && isViewable(selected) ? (
             <KeepsScroll
               key={`${tabs.active ?? ""}|${selected}`}
               placeKey={`${tabs.active ?? ""}|${selected}`}

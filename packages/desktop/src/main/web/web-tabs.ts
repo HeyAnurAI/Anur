@@ -11,6 +11,7 @@ import {
   keyFrom,
 } from "./chrome.ts";
 import { cookieUnder, signedIn, type VisitStore } from "./sites.ts";
+import type { HistoryStore } from "./history.ts";
 
 /** Websites in Anur's tabs share one session of their own, kept on this Mac; Anur's page never sees it. */
 export const WEB_PARTITION = "persist:web";
@@ -24,6 +25,8 @@ const ALLOWED = new Set(["clipboard-sanitized-write", "fullscreen"]);
 export class WebTabs {
   constructor(
     private readonly visits: VisitStore,
+    /** Pages opened in the tabs, for New URL (history.ts). */
+    readonly history: HistoryStore,
     /** A website asked for a link in a new tab: the window opens it in one. */
     private readonly openInTab: (win: BrowserWindow, url: string) => void,
   ) {
@@ -74,7 +77,15 @@ export class WebTabs {
     wc.on("will-navigate", (event) => {
       if (!isWeb(event.url)) event.preventDefault();
     });
+    // Only pages that open go in the history: a link in a doc never does on its own.
+    wc.on("did-navigate-in-page", (_e, url, isMainFrame) => {
+      if (isMainFrame) void this.history.note(url, wc.getTitle());
+    });
+    wc.on("page-title-updated", (_e, title) => {
+      void this.history.retitle(wc.getURL(), title);
+    });
     wc.on("did-navigate", (_e, url) => {
+      void this.history.note(url, wc.getTitle());
       void this.visits.note(url);
     });
   }

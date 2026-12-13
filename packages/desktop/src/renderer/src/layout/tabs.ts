@@ -99,8 +99,20 @@ export function titleOf(tab: Tab): string {
   if (path === SYSTEM_TAB) return "Repos";
   if (isSpaceView(path)) return SPACE_VIEW_TITLES[path];
   if (path.startsWith("anur:task/")) return "Task";
+  if (path === WEB_NEW) return "New tab";
   if (isWebLink(path)) return webTitle(path);
   return (path.split("/").pop() ?? path).replace(/(\.excalidraw)?(\.md)?$/i, "");
+}
+
+/** A web tab with no page yet, as New URL opens it: its address bar waits to be typed in. */
+export const WEB_NEW = "anur:web-new";
+
+/** The tab in front goes to `path` in place: an empty web tab's address, typed. */
+export function replaceCurrent(t: Tabs, path: string): Tabs {
+  const tab = activeTab(t);
+  if (!tab || tab.index < 0) return newTab(t, path);
+  const history = tab.history.map((p, i) => (i === tab.index ? path : p));
+  return replaceTab(t, { ...tab, history });
 }
 
 /**
@@ -110,7 +122,7 @@ export function titleOf(tab: Tab): string {
 export type TabIconKind = "web";
 export function iconOf(tab: Tab): TabIconKind | null {
   const path = docOf(tab);
-  return path && isWebLink(path) ? "web" : null;
+  return path && (isWebLink(path) || path === WEB_NEW) ? "web" : null;
 }
 
 const replaceTab = (t: Tabs, tab: Tab): Tabs => ({
@@ -541,7 +553,9 @@ export function prune(t: Tabs, docs: readonly string[]): Tabs {
     ...docs,
     SYSTEM_TAB,
     ...SPACE_VIEWS,
-    ...t.tabs.flatMap((x) => x.history).filter((p) => p.startsWith("anur:task/") || isWebLink(p)),
+    ...t.tabs
+      .flatMap((x) => x.history)
+      .filter((p) => p.startsWith("anur:task/") || isWebLink(p) || p === WEB_NEW),
   ]);
   let result = t;
   for (const tab of t.tabs) {
