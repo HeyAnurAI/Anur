@@ -270,6 +270,12 @@
   white-space: nowrap;
 }
 
+/* A service's mark among a step's words: centred on its line at any font size: the line's height (1lh) less its own, halved, above it. */
+.think-tool > .service-icon {
+  margin-top: calc((1lh - 13px) / 2);
+  vertical-align: top;
+}
+
 .think-tool.failed {
   border-left-color: var(--amber);
 }
@@ -1914,10 +1920,11 @@ button.file-card-name:hover {
   display: inline-block;
   width: 7px;
   height: 7px;
-  margin-right: 6px;
+  /* Centred on its line at any font size: the line's height less its own, halved, above it. */
+  margin: calc((1lh - 7px) / 2) 6px 0 0;
   border-radius: 50%;
   background: var(--accent);
-  vertical-align: 1px;
+  vertical-align: top;
 }
 
 /* The composer as one box that grows: no handle; send turns blue once there's text. */
@@ -2761,7 +2768,9 @@ button.file-card-name:hover {
 .think-pick .agent-mark {
   width: 14px;
   height: 14px;
-  vertical-align: -3px;
+  /* Centred on its line at any font size: the line's height (1lh) less its own, halved, above it. */
+  margin-top: calc((1lh - 14px) / 2);
+  vertical-align: top;
 }
 
 /* The agent picker sizes to its mark, so it is never cut. */
@@ -2937,8 +2946,12 @@ button.file-card-name:hover {
 }
 
 .md-task > input {
-  margin: 0 6px 0 -18px;
-  vertical-align: -1px;
+  width: 13px;
+  height: 13px;
+  /* Centred on its first line at any font size: the line's height less its own, halved, above it. */
+  margin: calc((1lh - 13px) / 2) 6px 0 -18px;
+  font: inherit;
+  vertical-align: top;
 }
 
 .md-rule {
@@ -3015,9 +3028,10 @@ a.md-link:hover {
   display: inline-block;
   width: 7px;
   height: 7px;
-  margin-right: 6px;
+  /* Centred on its line at any font size: the line's height less its own, halved, above it. */
+  margin: calc((1lh - 7px) / 2) 6px 0 0;
   border-radius: 50%;
-  vertical-align: 1px;
+  vertical-align: top;
   content: "";
 }
 
@@ -3392,9 +3406,11 @@ a.md-link:hover {
   display: inline-flex;
   flex: none;
   align-items: center;
+  /* One line tall, the lock centred in it: on its line in text, and in a row that centres it. */
+  height: 1lh;
   margin-right: 4px;
   color: var(--slate);
-  vertical-align: -1px;
+  vertical-align: top;
 }
 
 .private-mark .icon {

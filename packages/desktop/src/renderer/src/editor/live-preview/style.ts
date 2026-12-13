@@ -102,8 +102,12 @@ export const livePreviewTheme = EditorView.theme({
     height: "0.3em",
   },
   ".cm-lp-check": {
-    margin: "0 0.45em 0 0",
-    verticalAlign: "-1px",
+    width: "13px",
+    height: "13px",
+    // Centred on its line at any font size: the line's height less its own, halved, above it.
+    margin: "calc((1lh - 13px) / 2) 0.45em 0 0",
+    font: "inherit",
+    verticalAlign: "top",
     accentColor: "var(--accent)",
     cursor: "pointer",
     opacity: "1",
