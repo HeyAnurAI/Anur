@@ -78,6 +78,7 @@ import {
 } from "../shared/ipc-contract.ts";
 import { VisitStore } from "./web/sites.ts";
 import { WebTabs } from "./web/web-tabs.ts";
+import { HistoryStore } from "./web/history.ts";
 import { actForChat, pageContents, readForChat } from "./web/web-read.ts";
 import type { KeptPage } from "./web/web-pages.ts";
 import type { ToolAnswer } from "./threads/anur-socket.ts";
@@ -2874,6 +2875,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
     );
     return {};
   },
+  "web:history": async ({ words }) => ({ pages: await webTabs.history.search(words) }),
+  "web:history-clear": async () => {
+    await webTabs.history.clear();
+    return {};
+  },
   "web:browser": async () => {
     try {
       const info = await app.getApplicationInfoForProtocol("https://");
@@ -4581,9 +4587,13 @@ void app.whenReady().then(async () => {
   // Checks can set ANUR_CHECK_HOME, so a sample folder can stand in for one in iCloud.
   journal = new Journal(app.getPath("userData"));
   appSettings = new AppSettingsStore(app.getPath("userData"), !isRelease);
-  webTabs = new WebTabs(new VisitStore(app.getPath("userData")), (win, url) => {
-    send(win, "web:open", { url });
-  });
+  webTabs = new WebTabs(
+    new VisitStore(app.getPath("userData")),
+    new HistoryStore(app.getPath("userData")),
+    (win, url) => {
+      send(win, "web:open", { url });
+    },
+  );
   choices = new AgentChoices(app.getPath("userData"));
   await choices.load();
   await appSettings.load();

@@ -16,7 +16,17 @@ const coreForbidden = [
 ];
 
 export default defineConfig(
-  { ignores: ["**/node_modules/**", "**/dist/**", "**/out/**", "**/coverage/**", "**/.build/**"] },
+  // .claude/ holds Claude Code's worktrees: whole copies of the repo, each linted in its own.
+  {
+    ignores: [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/out/**",
+      "**/coverage/**",
+      "**/.build/**",
+      ".claude/**",
+    ],
+  },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {

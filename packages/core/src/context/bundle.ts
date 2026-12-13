@@ -527,7 +527,8 @@ export function buildBundle({
       false,
       "## Tasks waiting for the person",
       "",
-      "Proposed as tasks in this doc's chats; the person hasn't kept or dropped them yet, so they aren't on the map or in the doc. Don't mark them, don't propose them again, and don't write them into the doc yourself: when one is done or wanted, say so, and the person keeps it.",
+      // They are drawn faint on the map; the agent keeps one when the person asks (2026-12-12).
+      "Proposed as tasks in this doc's chats, faint on the map: the person hasn't kept or dropped them yet, so they aren't in the doc. Don't mark them, don't propose them again, and don't write them into the doc yourself. When one is done or wanted, say so; when the person asks you to keep one, keep it with anur_run_action (box.keep, its title in boxes), as their click on Keep would.",
       "",
       ...waiting
         .slice(0, CARRY_CAP)

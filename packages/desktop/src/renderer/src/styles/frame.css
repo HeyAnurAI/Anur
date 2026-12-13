@@ -1190,3 +1190,10 @@ body.resizing-rows * {
   line-height: 15px;
   text-align: center;
 }
+
+/* The tab bar's +: held or right-clicked, its menu. */
+.new-tab {
+  position: relative;
+  display: flex;
+  -webkit-app-region: no-drag;
+}
