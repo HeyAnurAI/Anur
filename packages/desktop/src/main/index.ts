@@ -1183,6 +1183,17 @@ function edgeSidesSoon(folderPath: string): void {
  * chats and history are: they're stored by path (`section:<doc>#<section>`), so a move,
  * in Anur or outside it, would leave them on a doc that isn't there.
  */
+/**
+ * What follows a doc when it moves, however it moved: a drag or rename in Anur
+ * (`file:move`) or a move seen on disk, as by an agent's mv. Its ID and history
+ * have moved already. Something new main keeps by a doc's path follows here; the
+ * window's own follow is `followMoved` in App.tsx (`layout/doc-moves.ts`).
+ */
+async function followMoves(folder: FolderState, docs: readonly Move[]) {
+  threadsFor(folder)?.moved(docs);
+  await decisionsFollow(folder.path, docs);
+}
+
 async function decisionsFollow(folderPath: string, docs: readonly Move[]): Promise<void> {
   if (!device || docs.length === 0) return;
   const store = committedFor(folderPath, device);
@@ -1526,8 +1537,7 @@ const folderWatch = new FolderWatch((windowId) => {
           windowId,
           docs.map((d) => d.from),
         );
-        threadsFor(now)?.moved(docs);
-        await decisionsFollow(now.path, docs);
+        await followMoves(now, docs);
         for (const [id, w] of windows)
           if (folders.current(id)?.path === now.path) send(w, "docs:moved", { docs, folder: now });
       }
@@ -2726,8 +2736,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     // A renamed doc's title follows its new name, where it matched the old one.
     await retitleMoved(folder.path, moved.docs);
     await versionsFor(folder)?.moved(moved.docs.filter((d) => /\.md$/i.test(d.to)));
-    threadsFor(folder)?.moved(moved.docs);
-    await decisionsFollow(folder.path, moved.docs);
+    await followMoves(folder, moved.docs);
     const now = await folders.refresh(webContentsId);
     return now ? { ...moved, folder: now } : { kind: "failed", reason: "The folder closed." };
   },

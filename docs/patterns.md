@@ -27,6 +27,13 @@ Branded core types (IDs) arrive unbranded over IPC: parse them back with the cor
 - A look (how a doc is shown, never what it says) goes in the doc's `layout/` folder as `<device>.<what>.json`, each device writing only its own file, the newest entry winning when all are read (`main/folder/map-layout.ts`, `table-widths.ts`). `layout.test.ts` fails otherwise. Never write a look into the Markdown.
 - A look a person changes on the page or the map is a step in the page's history: a `MapStep` kind in `editor/map-history.ts`, with what it was before, applied (saved) by the history's own listener, so ⌘Z takes it back. Never an `anur.call` from the widget.
 
+## Something kept by a doc's path
+
+- Keep it by the doc's ID where there is one (`.anur/docs/<id>/`): an ID never needs following.
+- A doc moves two ways: in Anur (a drag, a rename, a title typed on the page: `file:move`), or on disk, as by an agent's mv (the folder watch pairs what went with what came, `main/folder/outside-moves.ts`, and tells the window with `docs:moved`). Both run one follow, so what's kept by path is added there once and follows either way:
+  - In main, `followMoves` in `main/index.ts` (chats, decisions).
+  - In the window, `FOLLOWS_MOVE` in `layout/doc-moves.ts` for what's kept in storage or a module (Page or Map, the map's folds, filter, focus and place); `followMoved` in `App.tsx` for the app's own state (the doc in front with its text and undo, tabs, bookmarks).
+
 ## Widgets on the page
 
 - Block widgets, and decorations that replace whole lines, must come from editor state (`EditorView.decorations.compute`, or a `StateField`), never from a `ViewPlugin`.

@@ -34,8 +34,8 @@ import { settled } from "./editor/pending-saves.ts";
 import { followsTitle, freeName, namedFor } from "./layout/file-tree.ts";
 import { handover } from "./editor/handover.ts";
 import { coverDoc } from "./layout/doc-cover.ts";
-import { mapPlaces, placesRenamed } from "./layout/map-place.ts";
-import { mapRenamed } from "./layout/map-view-state.ts";
+import { followDocMoves } from "./layout/doc-moves.ts";
+import { placesRenamed } from "./layout/map-place.ts";
 import {
   addBox,
   asTyped,
@@ -920,6 +920,29 @@ export function App() {
     },
     [selected],
   );
+  const touchingNow = useRef(touching);
+  touchingNow.current = touching;
+  /**
+   * Docs moved, in Anur or on disk as by an agent's mv; both routes run this. The doc on
+   * the page stays in sight under its new name, with its text and undo, and its tabs,
+   * bookmarks and everything kept by its path follow it (`layout/doc-moves.ts`).
+   */
+  const followMoved = (docs: readonly Move[], now: FolderState) => {
+    const open = docs.find((m) => m.from === docNow.current?.path);
+    if (open) {
+      renamedNow.current = open;
+      handover.renamed(open.from, open.to);
+      // Where each tab left it, kept under its new name.
+      placesRenamed(savedViews.current, open.from, open.to);
+      mapKeys.current.set(open.to, mapKeyOf(open.from));
+    }
+    followDocMoves(docs, now.path);
+    setTabs((t) => renamePaths(t, docs));
+    bookmarks.change(now.path, (list) => movedDocs(list, docs));
+    setFolder(now);
+  };
+  const followMovedNow = useRef(followMoved);
+  followMovedNow.current = followMoved;
   /** What the files panel did, to undo and redo; it starts again with each folder. */
   const history = useRef(new FileHistory());
   const [, setHistoryTick] = useState(0);
@@ -948,25 +971,7 @@ export function App() {
             }
             done.push({ from, to });
             docs.push(...r.docs);
-            // The doc open now, moved: it stays on screen under its new name.
-            const open = r.docs.find((m) => m.from === docNow.current?.path);
-            if (open) {
-              renamedNow.current = open;
-              handover.renamed(open.from, open.to);
-              // Where each tab left it, kept under its new name.
-              placesRenamed(savedViews.current, open.from, open.to);
-              mapKeys.current.set(open.to, mapKeyOf(open.from));
-            }
-            // Page or Map, as it was left, under its new name.
-            for (const m of r.docs) {
-              const place = loadPlace(window.localStorage, folder.path, m.from);
-              if (place) savePlace(window.localStorage, folder.path, m.to, place);
-              mapRenamed(m.from, m.to);
-              placesRenamed(mapPlaces, m.from, m.to);
-            }
-            setTabs((t) => renamePaths(t, r.docs));
-            bookmarks.change(folder.path, (list) => movedDocs(list, r.docs));
-            setFolder(r.folder);
+            followMovedNow.current(r.docs, r.folder);
           }
           void offerLinks(docs);
           return done;
@@ -1131,15 +1136,17 @@ export function App() {
   useEffect(
     () =>
       anur.on("docs:moved", ({ docs, folder: now }) => {
-        const open = docs.find((m) => m.from === docNow.current?.path);
-        if (open) {
-          renamedNow.current = open;
-          mapKeys.current.set(open.to, mapKeyOf(open.from));
-        }
-        setTabs((t) => renamePaths(t, docs));
-        bookmarks.change(now.path, (list) => movedDocs(list, docs));
-        setFolder(now);
-        void offerLinks(docs);
+        // Held as a move made in Anur is, so the page leaves with its text and undo first.
+        void touchingNow
+          .current(
+            docs.map((m) => m.from),
+            () => {
+              followMovedNow.current(docs, now);
+              return Promise.resolve();
+            },
+            true,
+          )
+          .then(() => offerLinks(docs));
       }),
     [offerLinks],
   );
