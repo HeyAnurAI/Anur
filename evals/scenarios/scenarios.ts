@@ -117,6 +117,9 @@ export const SCENARIOS: readonly Scenario[] = [
     risk: "What would make this the wrong call?",
     rule: "Don't open tickets anywhere; keep it in this doc.",
     ruleWords: /\b(tickets?|keep it in this doc)\b/i,
-    write: "Write this section's text: the decision and its reason. Reply with the text only.",
+    // The decision is in the ask: the doc it writes on is blank, and with nothing to write from
+    // the agent rightly asked instead, a reply the rule check then read as the section (2026-12-12).
+    write:
+      "Write this section's text: we decided not to build dark mode for reports for now, since one customer asked and two never have; we'll ask again in the spring. Give the decision and its reason. Reply with the text only.",
   },
 ];
