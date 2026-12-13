@@ -29,7 +29,7 @@ export function NewTabButton({
     void anur.call("settings:get", {}).then(({ openLinksIn }) => {
       const items = [
         { id: "new-tab", label: "New tab" },
-        ...(openLinksIn === "anur" ? [{ id: "new-url", label: "New URL…" }] : []),
+        ...(openLinksIn === "anur" ? [{ id: "new-url", label: "New URL" }] : []),
       ];
       return anur.call("menu:popup", { items }).then(({ id }) => {
         if (id === "new-tab") onNewTab();
