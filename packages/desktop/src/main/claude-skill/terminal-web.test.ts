@@ -67,3 +67,29 @@ describe("anur_web_read", () => {
     expect(await call("anur_web_read", {})).toEqual({ error: "Anur can't read pages here." });
   });
 });
+
+describe("anur_web_act", () => {
+  it("acts in the front window, as the terminal's own group", async () => {
+    const asked: { id: number; args: unknown }[] = [];
+    const deps = {
+      front: () => ({ folder: "/tmp/f", docs: [], webContentsId: 7 }),
+      open: () => true,
+      actWeb: (id: number, args: unknown) => {
+        asked.push({ id, args });
+        return Promise.resolve({ text: "Clicked [2]." });
+      },
+    };
+    const call = terminalHandler(deps as unknown as TerminalDeps);
+    expect(await call("anur_web_act", { action: "click", ref: 2 })).toEqual({
+      text: "Clicked [2].",
+    });
+    expect(asked).toEqual([{ id: 7, args: { action: "click", ref: 2 } }]);
+  });
+
+  it("says so when Anur can't use pages", async () => {
+    const { call } = setup();
+    expect(await call("anur_web_act", { action: "reload" })).toEqual({
+      error: "Anur can't use pages here.",
+    });
+  });
+});

@@ -19,7 +19,7 @@ import { classify } from "./inputs.ts";
 import { LinkIndex } from "../folder/link-index.ts";
 import { editsLand } from "../../shared/edits-land.ts";
 import { THINKING_TOOLS } from "../../agent/thinking-tools.ts";
-import { WEB_OPEN_TOOL, WEB_READ_TOOL, webUrlOf } from "../../agent/tool-list.ts";
+import { WEB_ACT_TOOL, WEB_OPEN_TOOL, WEB_READ_TOOL, webUrlOf } from "../../agent/tool-list.ts";
 import { pageHome } from "./page-home.ts";
 import { staleFor } from "./stale-page.ts";
 import { writeFileAtomic } from "../../vault/anur-folder.ts";
@@ -277,6 +277,8 @@ export type ThreadDeps = {
   browserOn?: () => boolean;
   /** Read one of a chat's own pages, in the folder's window (`anur_web_read`). */
   readWeb?: (thread: string, args: unknown) => Promise<ToolAnswer>;
+  /** Act on one of a chat's own pages, in the folder's window (`anur_web_act`). */
+  actWeb?: (thread: string, args: unknown) => Promise<ToolAnswer>;
   /** Open a page in a tab behind the one in front, in the folder's window (`anur_web_open`). */
   openWeb?: (url: string, by: { thread: string; name: string }) => { ok: boolean; says: string };
 };
@@ -5345,6 +5347,8 @@ export class Threads {
     if (tool === WEB_OPEN_TOOL.name) return this.webOpenTool(thread, args);
     if (tool === WEB_READ_TOOL.name)
       return this.d.readWeb?.(thread, args) ?? { error: "Anur can't read pages here." };
+    if (tool === WEB_ACT_TOOL.name)
+      return this.d.actWeb?.(thread, args) ?? { error: "Anur can't use pages here." };
     if (tool === "anur_list_inputs") return this.listInputsTool(thread);
     if (tool === "anur_name_thread") return this.nameThreadTool(thread, args);
     if (tool === "anur_remove_doc") return this.removeDocTool(thread, args);

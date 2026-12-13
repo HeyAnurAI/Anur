@@ -2831,7 +2831,12 @@ export const ipcEvents = {
   "page:left": z.object({}),
   /** A website for a new tab: one a website in a tab opened, or an agent's, which opens behind the tab in front. */
   /** A kept page to draw while it's behind, for an agent's screenshot (web-read.ts); off again after. */
-  "web:wake": z.object({ contents: z.number().int(), on: z.boolean() }),
+  "web:wake": z.object({
+    contents: z.number().int(),
+    on: z.boolean(),
+    /** For a key: the page takes the focus for the action; the person's focus comes back after. */
+    focus: z.boolean().optional(),
+  }),
   "web:open": z.object({
     url: z.string(),
     behind: z.boolean().optional(),

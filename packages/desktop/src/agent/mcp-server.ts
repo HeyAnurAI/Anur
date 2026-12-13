@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { TERMINAL_TOOLS, TOOLS, WEB_OPEN_TOOL, WEB_READ_TOOL } from "./tool-list.ts";
+import { TERMINAL_TOOLS, TOOLS, WEB_ACT_TOOL, WEB_OPEN_TOOL, WEB_READ_TOOL } from "./tool-list.ts";
 
 /**
  * Anur's MCP server (Agents and Models, "How the MCP server is reached";
@@ -105,7 +105,7 @@ function browserOn(): boolean {
 /** Anur's own tools for this session: the browser's only while it's on. */
 const ownTools = () => [
   ...(inTerminal ? TERMINAL_TOOLS : TOOLS),
-  ...(browserOn() ? [WEB_OPEN_TOOL, WEB_READ_TOOL] : []),
+  ...(browserOn() ? [WEB_OPEN_TOOL, WEB_READ_TOOL, WEB_ACT_TOOL] : []),
 ];
 
 function write(message: object): void {
