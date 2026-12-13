@@ -1,5 +1,6 @@
 import { UpdatePill, VersionItem } from "./UpdatePill.tsx";
 import { isWebLink } from "../layout/web-link.ts";
+import { WEB_NEW } from "../layout/tabs.ts";
 import { revealRow } from "../layout/reveal-row.ts";
 import { outlineFolds, outlineRows } from "../layout/outline-fold.ts";
 import { useLeftDivider } from "./left-divider.tsx";
@@ -632,7 +633,7 @@ export function Center({
   return (
     <main className="center">
       {/* With no space open, there's no doc to show a path for; a website has its own bar. */}
-      {folder && !(selected && isWebLink(selected)) ? (
+      {folder && !(selected && (isWebLink(selected) || selected === WEB_NEW)) ? (
         <div className="path-row">
           <button
             className="icon-button"

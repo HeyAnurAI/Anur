@@ -1191,83 +1191,9 @@ body.resizing-rows * {
   text-align: center;
 }
 
-/* The tab bar's +: held or right-clicked, its menu; New URL's field opens under it. */
+/* The tab bar's +: held or right-clicked, its menu. */
 .new-tab {
   position: relative;
   display: flex;
   -webkit-app-region: no-drag;
-}
-
-.new-url {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: var(--z-menu);
-  width: 420px;
-  padding: 6px;
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-  background: var(--sheet);
-  box-shadow: 0 12px 32px var(--shadow);
-}
-
-.new-url-input {
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--rule);
-  border-radius: 7px;
-  background: var(--sheet);
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-  outline: none;
-}
-
-/* Focused, as the palette's field: no ring, only its own border a shade darker. */
-.new-url-input:focus {
-  border-color: var(--graphite);
-}
-
-.new-url-input::placeholder {
-  color: var(--graphite);
-}
-
-.new-url-note {
-  margin: 6px 4px 0;
-  color: var(--slate);
-  font-size: 12px;
-}
-
-.new-url-pages {
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.new-url-page {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  text-align: left;
-  font: inherit;
-  cursor: default;
-}
-
-.new-url-page:hover,
-.new-url-page.picked {
-  background: var(--hover);
-}
-
-.new-url-title {
-  color: var(--ink);
-  font-size: 13px;
-}
-
-.new-url-address {
-  color: var(--slate);
-  font-size: 11.5px;
 }

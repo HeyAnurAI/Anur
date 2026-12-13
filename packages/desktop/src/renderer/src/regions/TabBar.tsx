@@ -78,7 +78,7 @@ export function TabBar({
   onChange,
   onSelectTab,
   onNewTab,
-  onOpenUrl,
+  onNewUrl,
   onListTabs,
   view,
   onView,
@@ -90,8 +90,8 @@ export function TabBar({
   onChange: (change: (t: Tabs) => Tabs) => void;
   onSelectTab: (id: string) => void;
   onNewTab: () => void;
-  /** New URL on +'s menu: a web address for a new tab in front. */
-  onOpenUrl: (url: string) => void;
+  /** New URL on +'s menu: a new web tab with its address bar waiting. */
+  onNewUrl: () => void;
   onListTabs: () => void;
   /** Page or Map; null while no doc is open. */
   view: "page" | "map" | null;
@@ -498,7 +498,7 @@ export function TabBar({
           })}
           {drag?.moved && drag.before === null && !drag.pin ? <span className="drop-end" /> : null}
         </div>
-        <NewTabButton onNewTab={onNewTab} onOpenUrl={onOpenUrl} />
+        <NewTabButton onNewTab={onNewTab} onNewUrl={onNewUrl} />
         {overflowing ? (
           <button
             className="icon-button"

@@ -17,6 +17,8 @@ import {
   select,
   titleOf,
   iconOf,
+  replaceCurrent,
+  WEB_NEW,
   openBehind,
   closeGroup,
   closeOthers,
@@ -212,6 +214,16 @@ describe("tabs", () => {
     saveTabs(store, "/f", t);
     const back = loadTabs(store, "/f", ["a.md"]);
     expect(back.groups).toEqual([expect.objectContaining({ thread: "th1", auto: true })]);
+  });
+
+  it("an empty web tab is a new tab with the globe, and its address takes its place", () => {
+    const t = newTab(open(noTabs, "a.md"), WEB_NEW);
+    const tab = t.tabs[1] ?? { id: "", history: [], index: -1 };
+    expect(titleOf(tab)).toBe("New tab");
+    expect(iconOf(tab)).toBe("web");
+    const went = replaceCurrent(t, "https://linear.app/");
+    expect(went.tabs[1]?.history).toEqual(["https://linear.app/"]);
+    expect(went.active).toBe(t.active);
   });
 
   it("cycle through tabs, wrapping round", () => {
