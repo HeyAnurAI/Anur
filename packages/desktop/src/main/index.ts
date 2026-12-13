@@ -4269,7 +4269,7 @@ async function openMarkdownFile(
   if (target.isMinimized()) target.restore();
   target.focus();
   const rel = path.relative(root, file).split(path.sep).join("/");
-  await openDocIn(target, rel, section);
+  await openDocIn(target, rel, section, undefined, true);
   return null;
 }
 
@@ -4335,13 +4335,24 @@ async function openAnurLink(url: string): Promise<void> {
 }
 
 /** Open `rel` on the window's page; a file made a moment ago is listed first, so it opens. */
-async function openDocIn(win: BrowserWindow, rel: string, section: string | null, view?: "map") {
+async function openDocIn(
+  win: BrowserWindow,
+  rel: string,
+  section: string | null,
+  view?: "map",
+  outside = false,
+) {
   const id = win.webContents.id;
   if (!folders.current(id)?.docs.includes(rel)) {
     const now = await folders.refresh(id);
     if (now) send(win, "folder:changed", now);
   }
-  send(win, "app:open-doc", { path: rel, section, ...(view ? { view } : {}) });
+  send(win, "app:open-doc", {
+    path: rel,
+    section,
+    ...(view ? { view } : {}),
+    ...(outside ? { outside } : {}),
+  });
 }
 
 /** Whether a window has this space open: a folder is known to windows by its real path. */

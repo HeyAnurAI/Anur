@@ -199,6 +199,18 @@ export function showSystem(t: Tabs): Tabs {
   return there ? select(t, there.id) : newTab(t, SYSTEM_TAB);
 }
 
+/**
+ * A doc opened from outside Anur, as an anur:// link or a file from Finder: its
+ * tab if one shows it, else the empty tab in front, else a new tab. As a browser
+ * opens a link from another app, it never takes the place of what's in front.
+ */
+export function openFromOutside(t: Tabs, path: string): Tabs {
+  const there = t.tabs.find((x) => docOf(x) === path);
+  if (there) return select(t, there.id);
+  const front = activeTab(t);
+  return front && front.index < 0 ? open(t, path) : newTab(t, path);
+}
+
 /** One of the rail's space views: its tab if one is open, else a new one. */
 export function showView(t: Tabs, path: SpaceView): Tabs {
   const there = t.tabs.find((x) => docOf(x) === path);

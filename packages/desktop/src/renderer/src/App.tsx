@@ -96,6 +96,7 @@ import {
   WEB_NEW,
   noTabs,
   open as openInTab,
+  openFromOutside,
   openBehind,
   showSystem,
   showView,
@@ -2185,8 +2186,10 @@ export function App() {
       setFolder((was) => keepSame(was, f));
     });
     // An agent in a terminal asked to show a doc (6.7, 6.9).
-    const offOpenDoc = anur.on("app:open-doc", ({ path, section, view }) => {
-      openDocNow.current(path, false);
+    // An anur:// link or a file from Finder opens in a tab of its own (2026-12-13).
+    const offOpenDoc = anur.on("app:open-doc", ({ path, section, view, outside }) => {
+      if (outside) setTabs((t) => openFromOutside(t, path));
+      else openDocNow.current(path, false);
       if (view === "map") setCenterView("map");
       if (section) setPendingHeading({ path, heading: section });
     });
