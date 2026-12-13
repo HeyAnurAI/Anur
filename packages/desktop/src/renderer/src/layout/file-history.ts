@@ -3,6 +3,8 @@
  * folder, kept so it can be turned back. Trashed items carry where they
  * landed in the Trash, so they can come back from it.
  */
+import type { FileLooks } from "./file-order.ts";
+
 export type Move = { from: string; to: string };
 export type Gone = { path: string; trashed: string | null };
 
@@ -10,6 +12,7 @@ export type FileStep = { label: string } & (
   | { kind: "move"; moves: Move[] }
   | { kind: "trash"; items: Gone[] }
   | { kind: "create"; paths: string[]; gone: Gone[] }
+  | { kind: "order"; was: FileLooks; now: FileLooks }
 );
 
 const LIMIT = 50;

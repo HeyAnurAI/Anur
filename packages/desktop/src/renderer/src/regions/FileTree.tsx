@@ -22,17 +22,24 @@ import {
   rangeBetween,
   renamed,
   topmost,
+  type FileOrder,
   type Sort,
   type TreeNode,
 } from "../layout/file-tree.ts";
+import { fileNames, placed } from "../layout/file-order.ts";
 import { modHeld } from "../keys.ts";
+
+/** A folder's file names in the order a drop leaves them. */
+export type FilePlace = { dir: string; names: readonly string[] };
 
 /** What the files panel can do to the folder; each resolves once the folder is read again. */
 export type FileActions = {
   newDoc: (dir: string) => Promise<string | null>;
   newFolder: (dir: string) => Promise<string | null>;
-  /** Several moves as one: open docs wait, and links are offered once. */
-  move: (moves: { from: string; to: string }[]) => Promise<boolean>;
+  /** Several moves as one: open docs wait, and links are offered once. `place` is where they were dropped. */
+  move: (moves: { from: string; to: string }[], place?: FilePlace) => Promise<boolean>;
+  /** A folder's files dragged into an order of the person's own. */
+  arrange: (dir: string, names: readonly string[]) => void;
   duplicate: (path: string) => Promise<void>;
   trash: (items: { path: string; isFolder: boolean; docs: number }[]) => Promise<void>;
   /** Links, addresses or text another app dropped or pasted: the files they name, or a new doc. */
@@ -90,6 +97,7 @@ export function FileTree({
   files = [],
   times = {},
   sort = "name",
+  order,
   offloaded = [],
   selected,
   onSelect,
@@ -107,6 +115,8 @@ export function FileTree({
   files?: readonly string[];
   times?: Readonly<Record<string, readonly [number, number]>>;
   sort?: Sort;
+  /** The order files were dragged into, for the Custom sort. */
+  order?: FileOrder;
   /** Docs whose bytes are still in iCloud: marked, and fetched when opened. */
   offloaded?: readonly string[];
   selected: string | null;
@@ -127,8 +137,8 @@ export function FileTree({
   notes?: Readonly<Record<string, string>>;
 }) {
   const tree = useMemo(
-    () => buildTree(docs, folders, sort, times, files),
-    [docs, folders, sort, times, files],
+    () => buildTree(docs, folders, sort, times, files, order),
+    [docs, folders, sort, times, files, order],
   );
   const folderSet = useMemo(() => new Set(folders), [folders]);
   const inCloud = useMemo(() => new Set(offloaded), [offloaded]);
@@ -137,6 +147,8 @@ export function FileTree({
   const [focused, setFocused] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
+  /** The row a dragged file would land beside: a line shows there. */
+  const [dropAt, setDropAt] = useState<{ path: string; after: boolean } | null>(null);
   /** Rows picked with ⌘- or ⇧-click, which menus, keys and drags act on together. */
   const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set());
   const anchor = useRef<string | null>(null);
@@ -434,6 +446,7 @@ export function FileTree({
   const endDrag = (into: string | null = null) => {
     dragging.current = null;
     setDropOn(null);
+    setDropAt(null);
     stopHold();
     const opened = sprung.current;
     sprung.current = new Set();
@@ -448,17 +461,54 @@ export function FileTree({
   /** Rows dragged from another Anur window's files panel, to be copied in. */
   const fromOtherWindow = (e: DragEvent) =>
     !dragging.current && editable && e.dataTransfer.types.includes(PATHS_TYPE);
+  /**
+   * Where files dragged over another file would go in its folder's order, or
+   * null when the drop is a plain move. In their own folder they are always
+   * placed, which makes the sort Custom; from elsewhere only when it already
+   * is, so filing a doc away never changes how the list is sorted.
+   */
+  const placeAt = (e: DragEvent, node: TreeNode | null, from: readonly string[]) => {
+    if (!node || node.kind === "folder" || from.some(isFolder)) return null;
+    const dir = folderOf(node.path, false);
+    const here = (f: string) => folderOf(f, false) === dir;
+    if (!from.every(here) && sort !== "custom") return null;
+    const parent = nodeAt.get(dir);
+    const was = fileNames(parent?.kind === "folder" ? parent.children : tree);
+    const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+    const box = e.currentTarget.getBoundingClientRect();
+    const after = e.clientY > box.top + box.height / 2;
+    const names = placed(was, from.map(base), base(node.path), after);
+    const same = names.length === was.length && names.every((n, i) => n === was[i]);
+    return { dir, names, after, same };
+  };
   const dragOver = (e: DragEvent, node: TreeNode | null) => {
     const from = dragging.current;
     const into = intoOf(node);
     if (from) {
       if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
-      if (!from.every((f) => dropTarget(f, into))) return;
+      // This row answers for itself: passed on, the list would offer a move to the top.
+      e.stopPropagation();
+      const place = placeAt(e, node, from);
+      if (place ? place.same : !from.every((f) => dropTarget(f, into))) {
+        setDropOn(null);
+        setDropAt(null);
+        stopHold();
+        return;
+      }
+      if (place && node) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        setDropOn(null);
+        setDropAt({ path: node.path, after: place.after });
+        stopHold();
+        return;
+      }
     } else if (!fromOutside(e) && !fromOtherWindow(e)) return;
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = from ? "move" : "copy";
     setDropOn(into);
+    setDropAt(null);
     // Holding over a closed folder opens it, so a drop can go deeper. Passing
     // over it on the way somewhere else opens nothing: anywhere else cancels it.
     if (node?.kind !== "folder" || open.has(node.path)) stopHold();
@@ -502,13 +552,21 @@ export function FileTree({
     }
     e.preventDefault();
     e.stopPropagation();
+    const place = placeAt(e, node, from);
     endDrag(into);
     const moves = from.flatMap((f) => {
       const to = dropTarget(f, into);
       return to ? [{ from: f, to }] : [];
     });
-    if (moves.length === 0 || !actions) return;
-    void actions.move(moves).then((ok) => {
+    if (!actions) return;
+    if (moves.length === 0) {
+      if (!place || place.same) return;
+      actions.arrange(place.dir, place.names);
+      setFocused(from[from.length - 1] ?? null);
+      scrollPending.current = true;
+      return;
+    }
+    void actions.move(moves, place ?? undefined).then((ok) => {
       if (ok)
         landed(
           into,
@@ -583,6 +641,7 @@ export function FileTree({
       marked.size > 1 && marked.has(n.path) ? "marked" : "",
       clip?.mode === "cut" && clip.paths.includes(n.path) ? "cut" : "",
       !isDoc && dropOn === n.path ? "drop-into" : "",
+      dropAt?.path === n.path ? (dropAt.after ? "drop-after" : "drop-before") : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -772,6 +831,7 @@ export function FileTree({
       onDragLeave={(e) => {
         if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
         setDropOn(null);
+        setDropAt(null);
         stopHold();
         // A drag from another app gets no dragend here: leaving the tree ends it.
         if (!dragging.current) endDrag();

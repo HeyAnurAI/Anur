@@ -19,6 +19,7 @@ import { SpaceList, SpaceSwitcher } from "./Spaces.tsx";
 import { NoticeBar } from "./NoticeBar.tsx";
 import { openConnect } from "./ConnectWindow.tsx";
 import { SORTS, type Sort } from "../layout/file-tree.ts";
+import { fileLooks, useFileLooks } from "../layout/file-order.ts";
 import {
   BackIcon,
   BugIcon,
@@ -206,17 +207,8 @@ const SORT_LABELS: Record<Sort, string> = {
   "name-desc": "Name (Z to A)",
   modified: "Last changed",
   created: "Created",
+  custom: "Custom (drag files to order)",
 };
-
-/** The files panel's sort, remembered per folder on this device. */
-function loadSort(folder: string): Sort {
-  try {
-    const raw = window.localStorage.getItem(`anur.sort:${folder}`);
-    return SORTS.find((s) => s === raw) ?? "name";
-  } catch {
-    return "name";
-  }
-}
 
 /** 2. Left sidebar: the folder's files, made, renamed, moved and trashed here. */
 export function LeftSidebar({
@@ -298,10 +290,7 @@ export function LeftSidebar({
     if (makeDoc > 0) setRequest((r) => ({ kind: "doc", n: (r?.n ?? 0) + 1 }));
   }, [makeDoc]);
   const folderPath = folder?.path ?? null;
-  const [sort, setSort] = useState<Sort>("name");
-  useEffect(() => {
-    if (folderPath) setSort(loadSort(folderPath));
-  }, [folderPath]);
+  const { sort, order } = useFileLooks(folderPath);
   const aside = peek
     ? {
         className: `left-sidebar peek${peek.leaving ? " leaving" : ""}`,
@@ -342,13 +331,7 @@ export function LeftSidebar({
       })
       .then(({ id }) => {
         const next = SORTS.find((s) => s === id);
-        if (!next) return;
-        setSort(next);
-        try {
-          window.localStorage.setItem(`anur.sort:${folder.path}`, next);
-        } catch {
-          // Storage blocked: the sort just isn't remembered.
-        }
+        if (next) fileLooks.set(folder.path, { ...fileLooks.get(folder.path), sort: next });
       });
   };
   return (
@@ -439,6 +422,7 @@ export function LeftSidebar({
             files={folder.files.filter(inRepo)}
             times={folder.times}
             sort={sort}
+            order={order}
             offloaded={folder.offloaded}
             selected={selected}
             onSelect={onSelect}
@@ -476,6 +460,7 @@ export function LeftSidebar({
         files={folder.files.filter((p) => !inRepo(p))}
         times={folder.times}
         sort={sort}
+        order={order}
         offloaded={folder.offloaded}
         selected={selected}
         onSelect={onSelect}

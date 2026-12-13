@@ -31,7 +31,8 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { settled } from "./editor/pending-saves.ts";
-import { freeName, renamed } from "./layout/file-tree.ts";
+import { buildTree, freeName, renamed } from "./layout/file-tree.ts";
+import { arranged, fileLooks, movedOrder } from "./layout/file-order.ts";
 import {
   addBox,
   asTyped,
@@ -938,6 +939,11 @@ export function App() {
             }
             setTabs((t) => renamePaths(t, r.docs));
             bookmarks.change(folder.path, (list) => movedDocs(list, r.docs));
+            const looks = fileLooks.get(folder.path);
+            fileLooks.set(folder.path, {
+              ...looks,
+              order: movedOrder(looks.order, [{ from, to }]),
+            });
             setFolder(r.folder);
           }
           void offerLinks(docs);
@@ -979,6 +985,14 @@ export function App() {
       }
       return back;
     };
+    /** The files of `dir` in the order they were dragged into; returns the looks before and after. */
+    const arrange = (dir: string, names: readonly string[]) => {
+      const was = fileLooks.get(folder.path);
+      const shown = buildTree(folder.docs, folder.folders, was.sort, folder.times, folder.files);
+      const now = arranged(was, dir, names, shown);
+      fileLooks.set(folder.path, now);
+      return { was, now };
+    };
     /** Undo or redo one step; resolves with the paths it touched, to show them. */
     const turn = async (which: "undo" | "redo"): Promise<string[] | null> => {
       const h = history.current;
@@ -990,6 +1004,11 @@ export function App() {
         else h.redid(next);
         setHistoryTick((n) => n + 1);
       };
+      if (step.kind === "order") {
+        fileLooks.set(folder.path, which === "undo" ? step.was : step.now);
+        put(step);
+        return [];
+      }
       if (step.kind === "move") {
         const want = which === "undo" ? reversed(step.moves) : step.moves;
         const done = await doMoves(want);
@@ -1034,7 +1053,12 @@ export function App() {
         record({ label: "New folder", kind: "create", paths: [r.path], gone: [] });
         return r.path;
       },
-      move: async (moves) => {
+      arrange: (dir, names) => {
+        record({ label: "Reorder", kind: "order", ...arrange(dir, names) });
+      },
+      move: async (moves, place) => {
+        // Placed first, so the files show where they were dropped as soon as they arrive.
+        if (place) arrange(place.dir, place.names);
         const done = await doMoves(moves);
         if (done.length) record({ label: moveLabel(done), kind: "move", moves: done });
         return done.length === moves.length;

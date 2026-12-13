@@ -18,8 +18,10 @@ export const isWebPage = (p: string) => /\.html?$/i.test(p);
 /** A file that opens in a tab of its own, as a doc does: an image or a page. */
 export const opensInTab = (p: string) => isViewable(p) || isWebPage(p) || isDrawing(p);
 
-export const SORTS = ["name", "name-desc", "modified", "created"] as const;
+export const SORTS = ["name", "name-desc", "modified", "created", "custom"] as const;
 export type Sort = (typeof SORTS)[number];
+/** Each folder's file names in the order they were dragged into; "" is the top. */
+export type FileOrder = Readonly<Record<string, readonly string[]>>;
 
 export function buildTree(
   paths: readonly string[],
@@ -27,6 +29,7 @@ export function buildTree(
   sort: Sort = "name",
   times: Readonly<Record<string, readonly [number, number]>> = {},
   files: readonly string[] = [],
+  custom: FileOrder = {},
 ): TreeNode[] {
   const root: TreeNode[] = [];
   const folders = new Map<string, TreeNode[]>([["", root]]);
@@ -69,7 +72,12 @@ export function buildTree(
   const at = (n: TreeNode) => times[n.path]?.[sort === "created" ? 1 : 0] ?? 0;
   const docOrder = (a: TreeNode, b: TreeNode) =>
     sort === "modified" || sort === "created" ? at(b) - at(a) || byName(a, b) : byName(a, b);
-  const order = (nodes: TreeNode[]) => {
+  const order = (nodes: TreeNode[], dir: string) => {
+    // A file not placed yet, such as a new one, goes after those that are.
+    const names = sort === "custom" && Object.hasOwn(custom, dir) ? (custom[dir] ?? []) : [];
+    const places = new Map(names.map((n, i) => [n, i]));
+    const place = (n: TreeNode) =>
+      places.get(n.path.slice(n.path.lastIndexOf("/") + 1)) ?? names.length;
     // Folders first; docs and attachments together, as Obsidian lists them.
     nodes.sort((a, b) =>
       (a.kind === "folder") !== (b.kind === "folder")
@@ -78,11 +86,11 @@ export function buildTree(
           : 1
         : a.kind === "folder"
           ? byName(a, b)
-          : docOrder(a, b) || a.path.localeCompare(b.path),
+          : place(a) - place(b) || docOrder(a, b) || a.path.localeCompare(b.path),
     );
-    for (const n of nodes) if (n.kind === "folder") order(n.children);
+    for (const n of nodes) if (n.kind === "folder") order(n.children, n.path);
   };
-  order(root);
+  order(root, "");
   return root;
 }
 

@@ -41,6 +41,30 @@
   color: var(--ink);
 }
 
+/* Where dragged files would land among the files of a folder. */
+.tree-row:is(.drop-before, .drop-after) {
+  position: relative;
+}
+
+.tree-row:is(.drop-before, .drop-after)::after {
+  content: "";
+  position: absolute;
+  right: 8px;
+  left: 22px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.tree-row.drop-before::after {
+  top: -1px;
+}
+
+.tree-row.drop-after::after {
+  bottom: -1px;
+}
+
 .tree-row.renaming {
   cursor: default;
 }
