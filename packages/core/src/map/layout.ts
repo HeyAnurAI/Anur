@@ -23,6 +23,11 @@ export type MapNode = {
    * its middle; a text heading's underline runs along its foot.
    */
   line?: number;
+  /**
+   * How much nearer its parent it sits than its column's edge, with all under it: a chat's
+   * name is text with no pill, and the full gap read as a long empty line (2026-12-12).
+   */
+  closer?: number;
 };
 
 export type Placed = {
@@ -144,7 +149,7 @@ export function mindLayout(
 
   /** Place `n` beside its parent: its inner edge at `edge`, centred on `cy`. */
   const place = (n: MapNode, side: -1 | 1, edge: number, cy: number) => {
-    const cx = edge + (side * n.w) / 2;
+    const cx = edge - side * (n.closer ?? 0) + (side * n.w) / 2;
     placed.set(n.id, { id: n.id, x: cx, y: cy, w: n.w, h: n.h, side });
     column(
       children.get(n.id) ?? [],

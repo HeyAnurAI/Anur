@@ -242,13 +242,6 @@ const markSays = (patch: MarkPatch) => {
   return `${name}: ${typeof v === "string" ? v.replace(/[-_]/g, " ") : "none"}`;
 };
 
-/**
- * A thread label is drawn this far toward its box, so its words sit centred
- * between that box's circle and its own: the layout's 72px gap left them far
- * from the box and tight against their own circle.
- */
-const LABEL_TOWARD_BOX = 24;
-
 /** Items a host adds to a box's right-click menu, and what picking one does. */
 export type BoxMenuExtras = { items: MenuEntry[]; pick: (id: string) => void };
 
@@ -5193,9 +5186,13 @@ export function MapView({
             <button
               key={b.id}
               type="button"
+              // Its − shows while it's under the pointer, as a section's does (foldNear).
+              data-box={b.id}
               className={`map-thread${workingOnMap(b.thread) ? " busy" : ""}${focusBox === b.id || (group.size > 1 && group.has(b.id)) ? " selected" : ""}${fades(b) ? " filtered-out" : ""}`}
               style={{
-                left: b.x - b.w / 2 - b.side * LABEL_TOWARD_BOX,
+                // Where the layout puts it, as a box is: drawn 24px toward its box (#429), it left a
+                // gap before its own − once a box's − showed only on hover (Harshit, 2026-12-12).
+                left: b.x - b.w / 2,
                 top: b.y - b.h / 2,
                 width: b.w,
                 height: b.h,
