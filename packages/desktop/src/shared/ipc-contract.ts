@@ -1501,6 +1501,18 @@ export const ipcContract = {
       .strict(),
     response: z.object({}),
   },
+  /** Pages opened in Anur's tabs that hold every word, newest first: this person's, on this Mac. */
+  "web:history": {
+    request: z.object({ words: z.string().max(200) }).strict(),
+    response: z.object({
+      pages: z.array(z.object({ url: z.string(), title: z.string(), at: z.number() })),
+    }),
+  },
+  /** Forget every page in that history. */
+  "web:history-clear": {
+    request: z.object({}).strict(),
+    response: z.object({}),
+  },
   /** The Mac's browser, for the button that opens a tab's page there: its name and icon. */
   "web:browser": {
     request: z.object({}).strict(),

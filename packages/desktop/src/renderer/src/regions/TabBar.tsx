@@ -39,10 +39,10 @@ import {
   GlobeIcon,
   MapViewIcon,
   PageViewIcon,
-  PlusIcon,
   AnurIcon,
 } from "./Icons.tsx";
 import { keyLabel, modHeld } from "../keys.ts";
+import { NewTabButton } from "./NewTabButton.tsx";
 import { isWebLink } from "../layout/web-link.ts";
 import { SYSTEM_TAB } from "../layout/system-levels.ts";
 
@@ -78,6 +78,7 @@ export function TabBar({
   onChange,
   onSelectTab,
   onNewTab,
+  onOpenUrl,
   onListTabs,
   view,
   onView,
@@ -89,6 +90,8 @@ export function TabBar({
   onChange: (change: (t: Tabs) => Tabs) => void;
   onSelectTab: (id: string) => void;
   onNewTab: () => void;
+  /** New URL… on +'s menu: a web address for a new tab in front. */
+  onOpenUrl: (url: string) => void;
   onListTabs: () => void;
   /** Page or Map; null while no doc is open. */
   view: "page" | "map" | null;
@@ -495,15 +498,7 @@ export function TabBar({
           })}
           {drag?.moved && drag.before === null && !drag.pin ? <span className="drop-end" /> : null}
         </div>
-        <button
-          className="icon-button"
-          type="button"
-          aria-label="New tab"
-          title={keyLabel("New tab (⌘T)")}
-          onClick={onNewTab}
-        >
-          <PlusIcon />
-        </button>
+        <NewTabButton onNewTab={onNewTab} onOpenUrl={onOpenUrl} />
         {overflowing ? (
           <button
             className="icon-button"

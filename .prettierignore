@@ -6,3 +6,6 @@ evals/*/results/
 
 # A real Anur folder for the layout checks, as the app writes it
 evals/ui/fixture/
+
+# Claude Code worktrees: whole copies of the repo, checked in their own
+.claude/

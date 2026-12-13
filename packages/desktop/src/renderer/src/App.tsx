@@ -2340,6 +2340,9 @@ export function App() {
           setReveal((n) => n + 1);
         }}
         onNewTab={addTab}
+        onOpenUrl={(url) => {
+          setTabs((t) => openInTab(t, url, true));
+        }}
         onListTabs={listTabs}
         view={
           selected === SYSTEM_TAB
