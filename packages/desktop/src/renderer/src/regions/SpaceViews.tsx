@@ -462,15 +462,20 @@ export function MyTasksView() {
       section: { index: t.index, path: t.path },
       ...(agent ? { agent } : {}),
     });
-    if (r.kind === "started") setStarted((s) => ({ ...s, [taskKey(t)]: r.thread }));
-    else setRefused(r.reason);
+    if (r.kind !== "started") {
+      setRefused(r.reason);
+      return;
+    }
+    setStarted((s) => ({ ...s, [taskKey(t)]: r.thread }));
+    // Its chat opens at once, as Execute on the map does: watch it, answer it, stop it.
+    openChat(t, r.thread);
   };
-  const openChat = (t: TaskRow, thread: string) => {
+  function openChat(t: TaskRow, thread: string) {
     openAt(t.doc, t.path);
     window.setTimeout(() => {
       window.dispatchEvent(new CustomEvent("anur:open-thread", { detail: { thread } }));
     }, 500);
-  };
+  }
   const row = {
     trackerOf: trackers.trackerOf,
     agents: agents.on,
