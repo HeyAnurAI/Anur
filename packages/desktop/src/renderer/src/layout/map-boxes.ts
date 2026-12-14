@@ -108,9 +108,9 @@ export type Box = {
   webLinks?: { label: string; url: string }[];
   /** Moved off the layout by a drag: its lines go back to curves. */
   shifted?: boolean;
-  /** A heading below the first level: text on its line, not a box. */
+  /** A heading below the first level, or a task at any level: text on its line, not a box. */
   textual?: boolean;
-  /** A heading below the first level drawn as a pill, a small filled shape, where the map's shape is pills. */
+  /** A heading below the first level, or a task at any level, drawn as a pill where the map's shape is pills. */
   pill?: boolean;
   /** The first image, drawing or diagram its own text holds (36.4): a thumbnail under its name. */
   visual?: BoxVisual;
@@ -966,7 +966,8 @@ export function mapBoxes({
     // Every heading but the title shows its marks, a focused branch's top too.
     const m = i?.kind === "section" && i.index !== 0 ? marks[n.id] : undefined;
     const ran = runMark(i?.run);
-    const linked = !!i?.webLinks;
+    // A task draws no link mark: its links are its text's, read on the page (Harshit, 2026-12-13).
+    const linked = !!i?.webLinks && !m?.status;
     // A chat on it working, as /plan or /deeper does: a spinner, for the whole run.
     const working = workingOn.has(n.id);
     if (
@@ -1060,8 +1061,9 @@ export function mapBoxes({
           line: -PICTURE_ROOM / 2,
         };
       const level = i?.kind === "section" ? (tree.sections[i.index]?.path.length ?? 1) - 1 : 0;
-      // The centre stays a box, however deep the focused branch's top is.
-      if (!i || level < 2 || n.parent === null) return n;
+      // The centre stays a box, however deep the focused branch's top is. A task is a pill at
+      // any level, the first too: one look for every task (Harshit, 2026-12-13).
+      if (!i || (level < 2 && !i.marks?.status) || n.parent === null) return n;
       const w =
         textWidth(i.heading, i.outLinks?.length ?? 0) -
         (i.page ? pageNarrower() : 0) +
