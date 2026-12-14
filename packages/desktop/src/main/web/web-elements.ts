@@ -97,7 +97,7 @@ export const elementAt = (ref: number) => `(() => {
 })()`;
 
 /** What focusing an element to type into it found: gone, a field, or something that takes no text. */
-export type FocusFound = "gone" | "field" | "not-field";
+export type FocusFound = "gone" | "field" | "not-field" | "password";
 
 /**
  * Focus `ref` and select what's in it, so typing replaces it. A box that becomes its
@@ -109,18 +109,55 @@ export const focusAt = (ref: number, replace: boolean, field = true) => `(async 
   if (!el || !el.isConnected) return "gone";
   el.focus();
   if (!${String(field)}) return "field";
+  return (${focusedFieldJs(replace)});
+})()`;
+
+/**
+ * Whatever has the focus once it settles (a box may hand it to the editor it becomes),
+ * selected when `replace`: a field, something that takes no text, or a password field.
+ */
+export const focusedFieldJs = (replace: boolean) => `(async () => {
   const takes = (x) => !!x && (x.isContentEditable || x.tagName === "TEXTAREA"
     || (x.tagName === "INPUT" && !/^(button|submit|reset|checkbox|radio|file|image|range|color|hidden)$/i.test(x.type)));
   const deep = () => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a; };
   for (let i = 0; i < 8 && !takes(deep()); i++) await new Promise((r) => setTimeout(r, 75));
   const at = deep();
   if (!takes(at)) return "not-field";
+  if (at.tagName === "INPUT" && at.type.toLowerCase() === "password") return "password";
   if (${String(replace)}) {
     if (typeof at.select === "function") at.select();
     else document.execCommand("selectAll");
   }
   return "field";
 })()`;
+
+/** A point on the page, in the screenshot's pixels (the page's own): what's there, or null off the page. */
+export type AtPoint = { password: boolean; file: boolean; disabled: boolean; what: string } | null;
+
+/** What's under a point an agent picked from a screenshot, through open shadow roots. */
+export const pointAt = (x: number, y: number) => `(() => {
+  const x = ${String(x)}, y = ${String(y)};
+  if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+  let el = document.elementFromPoint(x, y);
+  while (el && el.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; }
+  if (!el) return null;
+  const field = el.closest("input,button,select,textarea") || el;
+  const type = (field.getAttribute("type") || "").toLowerCase();
+  const name = (field.getAttribute("aria-label") || field.getAttribute("placeholder") || field.innerText || "")
+    .replace(/\\s+/g, " ").trim().slice(0, 60);
+  return {
+    password: field.tagName === "INPUT" && type === "password",
+    file: field.tagName === "INPUT" && type === "file",
+    disabled: field.disabled === true,
+    what: field.tagName.toLowerCase() + (name ? ' "' + name + '"' : ""),
+  };
+})()`;
+
+/** A point the agent gave, as whole pixels: both x and y, never negative; else null. */
+export function pointOf(a: { x?: unknown; y?: unknown }): { x: number; y: number } | null {
+  const ok = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  return ok(a.x) && ok(a.y) ? { x: Math.round(a.x), y: Math.round(a.y) } : null;
+}
 
 /**
  * A page opened in the last 10 seconds may still be drawing what it fetched (Linear

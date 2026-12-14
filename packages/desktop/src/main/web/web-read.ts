@@ -8,6 +8,10 @@ import {
   elementAt,
   elementLines,
   focusAt,
+  focusedFieldJs,
+  pointAt,
+  pointOf,
+  type AtPoint,
   isAction,
   quietJs,
   settledJs,
@@ -74,6 +78,13 @@ export async function pageShot(
     // The first frames after waking can still be empty.
     for (let i = 0; i < 4 && image.isEmpty(); i++) image = await capture(wc);
     if (image.isEmpty()) throw new Error("the page drew nothing");
+    // At the page's own size, not the screen's: a point on it is where anur_web_act clicks.
+    const view = (await wc
+      .executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: "[innerWidth, innerHeight]" }])
+      .catch(() => null)) as [number, number] | null;
+    const size = image.getSize();
+    if (view && view[0] > 0 && view[1] > 0 && (size.width !== view[0] || size.height !== view[1]))
+      image = image.resize({ width: view[0], height: view[1], quality: "good" });
     return { data: image.toJPEG(80).toString("base64"), mimeType: "image/jpeg" };
   } finally {
     wake(false);
@@ -166,7 +177,10 @@ export async function readForChat(
   }
   if (a.as === "screenshot") {
     const image = await pageShot(wc, wake);
-    return { text: here(wc, page.url), image };
+    return {
+      text: `${here(wc, page.url)}\nIts pixels are the page's: click or type at one with anur_web_act's x and y.`,
+      image,
+    };
   }
   if (a.as === "elements")
     return {
@@ -234,6 +248,8 @@ type ActArgs = {
   page?: unknown;
   action?: unknown;
   ref?: unknown;
+  x?: unknown;
+  y?: unknown;
   text?: unknown;
   replace?: unknown;
   submit?: unknown;
@@ -244,6 +260,10 @@ type ActArgs = {
 
 const STALE =
   "That number isn't on the page any more: read its elements again with anur_web_read, as: elements.";
+const OFF_PAGE =
+  "That point isn't on the page: x and y are pixels on your last screenshot, from its top left.";
+const NO_PASSWORDS =
+  "Anur doesn't type into password fields for an agent: ask the person to sign in on the page.";
 
 /**
  * `anur_web_act` for one chat, on one of its own pages: a click or a key goes in
@@ -262,6 +282,7 @@ export async function actForChat(
   if ("error" in found) return found;
   const { wc, page, wake } = found;
   const ref = typeof a.ref === "number" && a.ref >= 1 ? Math.floor(a.ref) : null;
+  const point = pointOf(a);
   const run = <T>(code: string) =>
     wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code }]) as Promise<T>;
   type At = { x: number; y: number; password: boolean; file: boolean; disabled: boolean } | null;
@@ -273,7 +294,20 @@ export async function actForChat(
   try {
     switch (a.action) {
       case "click": {
-        if (ref === null) return { error: "Say which element to click, by its number." };
+        if (ref === null && point) {
+          const there = await run<AtPoint>(pointAt(point.x, point.y));
+          if (!there) return { error: OFF_PAGE };
+          if (there.disabled) return { error: `The ${there.what} there is disabled.` };
+          if (there.file)
+            return { error: "Anur doesn't pick files for an agent: ask the person to choose it." };
+          await withInput(wc, (send) => click(send, point.x, point.y));
+          did = `Clicked at ${String(point.x)}, ${String(point.y)} (${there.what})`;
+          break;
+        }
+        if (ref === null)
+          return {
+            error: "Say what to click: an element's number, or x and y on your last screenshot.",
+          };
         const at = await run<At>(elementAt(ref));
         if (!at) return { error: STALE };
         if (at.disabled) return { error: `[${String(ref)}] is disabled.` };
@@ -285,17 +319,34 @@ export async function actForChat(
         break;
       }
       case "type": {
-        if (ref === null) return { error: "Say which field to type into, by its number." };
         if (typeof a.text !== "string") return { error: "Give the text to type." };
+        if (ref === null && point) {
+          const there = await run<AtPoint>(pointAt(point.x, point.y));
+          if (!there) return { error: OFF_PAGE };
+          if (there.password) return { error: NO_PASSWORDS };
+          // Clicked as a person would, the field there takes the focus; then the text goes in.
+          await withInput(wc, (send) => click(send, point.x, point.y));
+          const field = await run<FocusFound>(focusedFieldJs(a.replace !== false));
+          if (field === "password") return { error: NO_PASSWORDS };
+          if (field !== "field")
+            return {
+              error: `Clicked at ${String(point.x)}, ${String(point.y)} (${there.what}), but nothing there takes text, so nothing was typed.`,
+            };
+          await wc.insertText(a.text);
+          if (a.submit === true) await withInput(wc, (send) => press(send, KEYS.enter as Key));
+          did = `Typed at ${String(point.x)}, ${String(point.y)}${a.submit === true ? " and pressed Enter" : ""}`;
+          break;
+        }
+        if (ref === null)
+          return {
+            error: "Say where to type: a field's number, or x and y on your last screenshot.",
+          };
         const at = await run<At>(elementAt(ref));
         if (!at) return { error: STALE };
-        if (at.password)
-          return {
-            error:
-              "Anur doesn't type into password fields for an agent: ask the person to sign in on the page.",
-          };
+        if (at.password) return { error: NO_PASSWORDS };
         const found = await run<FocusFound>(focusAt(ref, a.replace !== false));
         if (found === "gone") return { error: STALE };
+        if (found === "password") return { error: NO_PASSWORDS };
         if (found === "not-field")
           return {
             error: `[${String(ref)}] doesn't take text, and nothing was typed. Type into a textbox; if the field isn't listed, click where it shows and read the elements again.`,

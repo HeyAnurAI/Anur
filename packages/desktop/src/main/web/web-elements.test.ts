@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { elementLines, isAction, keyOf } from "./web-elements.ts";
+import { elementLines, isAction, keyOf, pointOf } from "./web-elements.ts";
 
 describe("a page's elements for an agent", () => {
   it("are one line each: number, role, name, value and where", () => {
@@ -24,6 +24,14 @@ describe("what an agent may do", () => {
     expect(keyOf("Page Down")?.key).toBe("PageDown");
     expect(keyOf("cmd+q")).toBeNull();
     expect(keyOf(3)).toBeNull();
+  });
+
+  it("takes a point only with both x and y, as whole pixels", () => {
+    expect(pointOf({ x: 120.4, y: 33.6 })).toEqual({ x: 120, y: 34 });
+    expect(pointOf({ x: 120 })).toBeNull();
+    expect(pointOf({ x: -1, y: 3 })).toBeNull();
+    expect(pointOf({ x: "120", y: 3 })).toBeNull();
+    expect(pointOf({ x: Number.NaN, y: 3 })).toBeNull();
   });
 
   it("knows its actions", () => {

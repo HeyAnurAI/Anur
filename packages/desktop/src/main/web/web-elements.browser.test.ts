@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   ELEMENTS_JS,
   focusAt,
+  focusedFieldJs,
+  pointAt,
+  type AtPoint,
   settledJs,
   type FocusFound,
   type PageElement,
@@ -76,5 +79,34 @@ describe("a page's elements, for an agent", () => {
     }, 200);
     await (run(settledJs()) as Promise<boolean>);
     expect(document.body.textContent).toBe("PIC-151 Outcome");
+  });
+
+  it("says what's under a point on the screenshot, and nothing off the page", () => {
+    document.body.style.margin = "0";
+    document.body.innerHTML = `
+      <button style="position:absolute;left:10px;top:10px;width:80px;height:30px">Send
+  now</button>
+      <input type="password" style="position:absolute;left:10px;top:60px;width:80px;height:30px">
+      <button disabled style="position:absolute;left:10px;top:110px;width:80px;height:30px"><span>Off</span></button>`;
+    expect(run(pointAt(50, 25)) as AtPoint).toEqual({
+      password: false,
+      file: false,
+      disabled: false,
+      what: 'button "Send now"',
+    });
+    expect((run(pointAt(50, 75)) as AtPoint)?.password).toBe(true);
+    // A click on the label inside a disabled button is refused too.
+    expect((run(pointAt(50, 125)) as AtPoint)?.disabled).toBe(true);
+    expect(run(pointAt(innerWidth + 5, 10))).toBeNull();
+  });
+
+  it("after a click at a point, types only into a field that took the focus, never a password", async () => {
+    document.body.innerHTML = `<button>Go</button><input id="pw" type="password"><div id="ed" contenteditable="true">x</div>`;
+    document.querySelector("button")?.focus();
+    expect(await (run(focusedFieldJs(true)) as Promise<FocusFound>)).toBe("not-field");
+    (document.getElementById("pw") as HTMLInputElement).focus();
+    expect(await (run(focusedFieldJs(true)) as Promise<FocusFound>)).toBe("password");
+    document.getElementById("ed")?.focus();
+    expect(await (run(focusedFieldJs(true)) as Promise<FocusFound>)).toBe("field");
   });
 });
