@@ -60,6 +60,18 @@ describe("previewParts", () => {
     );
   });
 
+  it("keeps a heading whose marks changed with its own section", () => {
+    // The agent dropped ◌ from two task headings and added a line under each.
+    const doc =
+      "# P\n\n## Links ◌\n\nLinks body.\n\n## Story ◌\n\nStory body.\n\n## Next ◌\n\nNext.\n";
+    const proposed =
+      "# P\n\n## Links\n\nLinks body.\n\n- Done links.\n\n## Story\n\nStory body.\n\n- Done story.\n\n## Next ◌\n\nNext.\n";
+    const parts = previewParts(doc, proposed, spans(doc));
+    expect(parts.map((p) => p.path.at(-1))).toEqual(["Links", "Story"]);
+    expect(parts[0]?.proposed).toBe("## Links\n\nLinks body.\n\n- Done links.\n\n");
+    expect(parts[1]?.proposed).toBe("## Story\n\nStory body.\n\n- Done story.\n\n");
+  });
+
   it("is empty when nothing changed", () => {
     expect(previewParts(DOC, DOC, spans(DOC))).toEqual([]);
   });
