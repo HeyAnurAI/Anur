@@ -340,10 +340,6 @@
   font-weight: 700;
 }
 
-.map .map-box.textual .map-rename {
-  font-weight: 500;
-}
-
 .map-box.renaming {
   z-index: var(--z-map-moving);
 }
@@ -370,10 +366,6 @@
   line-height: 20px;
   white-space: pre;
   pointer-events: none;
-}
-
-.map .map-box.textual .map-rename-tint {
-  font-weight: 500;
 }
 
 .map-rename-tint .run {
@@ -1816,45 +1808,7 @@
   stroke: color-mix(in srgb, var(--ink) 10%, transparent);
 }
 
-/* A heading below the first level: its name on its line, as Miro's are, no box. */
-.map .map-box.textual {
-  height: 26px;
-  padding: 0 4px 3px;
-  border: 0;
-  border-bottom: 1.1px solid var(--map-line);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.map .map-box.textual .map-box-head {
-  height: 100%;
-  align-items: flex-end;
-}
-
-/* One line, as wide as its line (340px at most): a longer name, such as a link, ends in "…"
-   instead of running over the box beside it. The page and renaming show it whole. */
-.map .map-box.textual .map-box-name {
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 500;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.map .map-box.textual:hover {
-  border-bottom-color: var(--slate);
-}
-
-.map .map-box.textual.selected {
-  border: 0;
-  border-bottom: 2px solid var(--accent);
-  border-radius: 4px 4px 0 0;
-  background: var(--accent-wash);
-  box-shadow: none;
-}
-
-/* An option as text (as Miro's are): blue on a dashed line, its reason on hover. */
+/* A proposed edit or a check's fix: text on a dashed line, not a pill. */
 .map .map-option.textual {
   height: 26px;
   padding: 0 4px 3px;
@@ -1874,17 +1828,6 @@
 .map .map-option.textual .map-box-name {
   font-weight: 500;
   white-space: nowrap;
-}
-
-/*
- * Told apart at a glance (Harshit, 2026-12-04): an idea is the agent's blue, in
- * italics; a task offered to keep is plain, in the to-do grey of its ◌, its tool
- * the one colour; a kept task stands on a line in its status's colour.
- */
-.map .map-option.textual.task {
-  border-bottom-color: var(--mark-pending);
-  color: var(--slate);
-  font-style: normal;
 }
 
 /*
@@ -1921,46 +1864,10 @@
   font-weight: 400;
 }
 
-.map .map-option.textual.task:hover,
-.map .map-option.textual.task.selected {
-  background: var(--accent-wash);
-}
-
-.map .map-box.textual[class*="status-"] {
-  border-bottom-width: 2px;
-}
-
-.map .map-box.textual.status-pending {
-  border-bottom-color: var(--mark-pending);
-}
-
-.map .map-box.textual.status-quarter,
-.map .map-box.textual.status-in_progress,
-.map .map-box.textual.status-three_quarters {
-  border-bottom-color: var(--mark-progress);
-}
-
-.map .map-box.textual.status-done {
-  border-bottom-color: var(--mark-done);
-}
-
-.map .map-box.textual.status-blocked {
-  border-bottom-color: var(--mark-blocked);
-}
-
-.map .map-box.textual.status-cancelled {
-  border-bottom-color: var(--mark-cancelled);
-}
-
 .map .map-option.textual:hover,
 .map .map-option.textual.selected {
   border-radius: 4px 4px 0 0;
   background: var(--blue-wash);
-}
-
-/* Inside an opened fold, set aside but full blue: the fold already says so (Harshit, 2026-12-03). */
-.map .map-option.textual.not-picked {
-  opacity: 1;
 }
 
 /* A run's one mark (spinner, !, ✓, ×), on its step or its section's box. */
@@ -2306,11 +2213,6 @@
   left: -34px;
 }
 
-/* On a text heading the line is its underline. */
-.map .map-box.textual .map-handle.map-plus {
-  top: calc(100% - 0.5px);
-}
-
 /*
  * The way out to the +: a box stays raised, its + showing, a moment after the
  * pointer leaves it (MapView's `lingering`), as long as the + stays, so crossing
@@ -2478,23 +2380,6 @@
    on into a text heading's underline as one. */
 .map-edge.tinted {
   stroke: var(--tint-line);
-}
-
-/* A line of text or a task not started on a colored branch: its underline, the line
-   run on under its words, takes the branch's color too. A task's own status beats
-   the branch's color, as a box's own color beats its parent's (Harshit, 2026-12-07). */
-.map .map-box.textual.tinted:not([class*="status-"]) {
-  border-bottom: 1.1px solid var(--tint-line);
-}
-
-.map .map-box.textual.tinted.status-pending {
-  border-bottom-color: var(--tint-line);
-}
-
-/* Picked, a colored line of text keeps the picked underline, as a colored box keeps
-   its picked border. :where keeps this no stronger than the hand-drawn style's rule. */
-.map .map-box.textual.selected:where(.tinted):not([class*="status-"]) {
-  border-bottom: 2px solid var(--accent);
 }
 
 /* Presenting: the step's own text at the top right; no fold circles on the map. */

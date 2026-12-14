@@ -52,7 +52,7 @@ const SHEET = { w: 1030, h: 700 };
 /**
  * The whole map, fitted to the sheet: a copy of all that's drawn, without the parts for
  * editing. The copy sits in a copy of the map's own element, so every look that hangs off
- * it (pills or lines, hand-drawn, whatever comes next) prints as it shows.
+ * it (hand-drawn, whatever comes next) prints as it shows.
  */
 export function mapCopy(host: HTMLElement): HTMLElement | null {
   const drawn = mapDrawn(host);

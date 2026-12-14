@@ -118,7 +118,7 @@ const at = (b: { x: number; y: number; w: number }): CSSProperties => ({
 
 export function NewTabBackdrop() {
   return (
-    // A map of its own, in the pills it draws by default, so its boxes look as they do there.
+    // A map of its own, in the pills it draws, so its boxes look as they do there.
     <div className="map new-tab-backdrop" data-shape="pills" aria-hidden="true" inert>
       <div className="new-tab-backdrop-stage">
         <svg className="new-tab-backdrop-lines" viewBox="0 0 1200 700" width="1200" height="700">

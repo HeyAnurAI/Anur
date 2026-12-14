@@ -1,5 +1,5 @@
 /*
- * The map's shape as pills, the default since 2026-12-08. Every box is a rounded, filled shape
+ * The map's shape: pills, the only one since 2026-12-13 (Lines is gone). Every box is a rounded, filled shape
  * in its branch's color, the title a dark one, and a branch's fold circle keeps out
  * of the way until it's wanted: what makes Miro's mind map read at a glance, where
  * text on grey lines with a circle at every joint read as a tangle. After map.css,
@@ -158,7 +158,6 @@
 }
 
 /* A proposed edit stays text on its line among pills: a straight line, not a pill's ends. */
-.map[data-shape="pills"] .map-box.textual,
 .map[data-shape="pills"] .map-option.textual {
   border-radius: 0;
 }

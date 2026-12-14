@@ -24,22 +24,18 @@ export const BRANCH_COLORS: readonly SectionColor[] = [
 ];
 
 /**
- * Every colored section box's color, by box ID: its own or its branch's. With `auto`,
- * each of the title's branches with no color of its own takes the next of
+ * Every colored section box's color, by box ID: its own or its branch's. Each of the
+ * title's branches with no color of its own takes the next of
  * BRANCH_COLORS, in the order they are given: only drawn, never written to the doc.
  * With `top`, the centre is a focused branch's top, not the title: it takes the color
  * it has on the whole map, and its branch takes it from there, so going in changes
  * no color (Harshit, 2026-12-11).
  */
-export function tintsOf(
-  boxes: readonly Tinted[],
-  auto = false,
-  top?: SectionColor,
-): Map<string, SectionColor> {
+export function tintsOf(boxes: readonly Tinted[], top?: SectionColor): Map<string, SectionColor> {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const out = new Map<string, SectionColor>();
   if (top) for (const b of boxes) if (b.kind === "section" && b.side === 0) out.set(b.id, top);
-  if (auto && !top) {
+  if (!top) {
     let n = 0;
     for (const b of boxes) {
       const up = b.parent ? byId.get(b.parent) : undefined;

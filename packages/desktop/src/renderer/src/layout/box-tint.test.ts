@@ -19,10 +19,17 @@ describe("tintsOf (36.3)", () => {
       box("a21", "a2"),
       box("b", "root"),
     ]);
-    expect(Object.fromEntries(t)).toEqual({ a: "blue", a1: "blue", a2: "red", a21: "red" });
+    // b has none of its own, so it takes the next branch color after a's turn.
+    expect(Object.fromEntries(t)).toEqual({
+      a: "blue",
+      a1: "blue",
+      a2: "red",
+      a21: "red",
+      b: "green",
+    });
   });
 
-  it("gives each of the title's branches a color in turn when asked, never over one of its own", () => {
+  it("gives each of the title's branches a color in turn, never over one of its own", () => {
     const boxes = [
       box("root", null),
       box("a", "root"),
@@ -34,7 +41,7 @@ describe("tintsOf (36.3)", () => {
       box("chat", "c", undefined, "thread"),
     ];
     // The second branch keeps its own red, and still takes its turn, so the third isn't the first's green.
-    expect(Object.fromEntries(tintsOf(boxes, true))).toEqual({
+    expect(Object.fromEntries(tintsOf(boxes))).toEqual({
       a: "blue",
       a1: "blue",
       b: "red",
@@ -42,8 +49,6 @@ describe("tintsOf (36.3)", () => {
       c: "yellow",
       c1: "blue",
     });
-    // Not asked: only what the doc colors.
-    expect(Object.fromEntries(tintsOf(boxes))).toEqual({ b: "red", b1: "red", c1: "blue" });
   });
 
   it("leaves the title, chats and options uncolored", () => {
@@ -64,7 +69,7 @@ describe("tintsOf (36.3)", () => {
       box("own", "sales", "red"),
     ];
     // No turns start again from the focused top: every box keeps the branch's green.
-    expect(Object.fromEntries(tintsOf(boxes, true, "green"))).toEqual({
+    expect(Object.fromEntries(tintsOf(boxes, "green"))).toEqual({
       sales: "green",
       pilots: "green",
       calls: "green",

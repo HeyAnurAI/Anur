@@ -108,9 +108,9 @@ export type Box = {
   webLinks?: { label: string; url: string }[];
   /** Moved off the layout by a drag: its lines go back to curves. */
   shifted?: boolean;
-  /** A heading below the first level, or a task at any level: text on its line, not a box. */
+  /** A proposed edit or a check's fix: text on its line, not a box. */
   textual?: boolean;
-  /** A heading below the first level, or a task at any level, drawn as a pill where the map's shape is pills. */
+  /** A heading below the first level, an idea, or a task at any level: drawn as a pill. */
   pill?: boolean;
   /** The first image, drawing or diagram its own text holds (36.4): a thumbnail under its name. */
   visual?: BoxVisual;
@@ -349,8 +349,6 @@ export type MapInput = {
   folded?: ReadonlySet<string>;
   /** Each heading's status and its owner, by section ID. */
   marks?: Readonly<Record<string, Marks>>;
-  /** Deeper headings, ideas and offered tasks as pills, not text on a line (map-shape-pref.ts). */
-  pills?: boolean;
   /** Names in the hand-drawn map's handwriting, so boxes are as wide as their words there. */
   hand?: boolean;
   /** View hides done and cancelled: a closed branch with nothing open under it isn't drawn. */
@@ -396,7 +394,6 @@ export function mapBoxes({
   keepSides,
   folded = new Set(),
   marks = {},
-  pills = false,
   hand = false,
   hideClosed = false,
   closedKept = new Set(),
@@ -1042,13 +1039,9 @@ export function mapBoxes({
           (i.thread?.plans || i.option.task
             ? STATUS_ROOM + (taskService(i.option.title) ? TOOL_ROOM : 0)
             : 0);
-        // Among pills it is one too, dashed while it is only offered.
-        if (pills) {
-          i.pill = true;
-          return { ...n, w: w + PILL_PAD, h: PILL_H };
-        }
-        i.textual = true;
-        return { ...n, w, h: TEXT_H, line: TEXT_LINE };
+        // A pill too, dashed while it is only offered.
+        i.pill = true;
+        return { ...n, w: w + PILL_PAD, h: PILL_H };
       }
       // A box with a picture (36.4) is as wide as its thumbnail and tall enough for it,
       // and stays a box however deep it is.
@@ -1069,12 +1062,8 @@ export function mapBoxes({
         (i.page ? pageNarrower() : 0) +
         (markW.get(n.id) ?? 0);
       // A pill: its name with room at each rounded end, its lines meeting its middle.
-      if (pills) {
-        i.pill = true;
-        return { ...n, w: w + PILL_PAD, h: PILL_H };
-      }
-      i.textual = true;
-      return { ...n, w, h: TEXT_H, line: TEXT_LINE };
+      i.pill = true;
+      return { ...n, w: w + PILL_PAD, h: PILL_H };
     });
   const placed = mindLayout(visible, sides);
   const out: Box[] = [];

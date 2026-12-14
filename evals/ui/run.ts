@@ -548,7 +548,7 @@ for (const [w, h] of SIZES) {
         !!onTitle.style &&
         !onTitle.chat &&
         !!icon(onTitle, "style")?.pressed &&
-        onTitle.parts.join(" | ") === "Canvas | Drawn | Shape" &&
+        onTitle.parts.join(" | ") === "Canvas | Drawn" &&
         // A box picked: the panel stays on Style, with every mark and its key.
         !!picked.style &&
         !!picked.panel &&
@@ -854,23 +854,15 @@ for (const [w, h] of SIZES) {
     lines,
   );
 
-  // Boxes are pills unless Lines is picked under Style (Harshit, 2026-12-08). A colored box,
-  // picked, shows it in either shape: a pill takes a border, a line of text the picked
-  // underline, not its color's thin one, which all but vanished on the picked highlight.
+  // Boxes are pills, the only shape since 2026-12-13 (Harshit). A colored box, picked, shows
+  // it by its border, not its color's thin one, which all but vanished on the picked highlight.
   {
-    const shape = async (to: "pills" | "lines") => {
-      await page.evaluate((v) => {
-        localStorage.setItem("anur.mapShape", v);
-        window.dispatchEvent(new CustomEvent("anur:map-shape"));
-      }, to);
-      await page.waitForTimeout(900);
-      return page.evaluate(() => ({
-        // Sections and options: a proposed edit is a line of text in either shape.
-        pills: document.querySelectorAll(".map-box.pill, .map-option.pill").length,
-        lines: document.querySelectorAll(".map-box.textual[class*='status-'], .map-option.textual")
-          .length,
-      }));
-    };
+    const counts = await page.evaluate(() => ({
+      // Sections and options: a proposed edit is a line of text.
+      pills: document.querySelectorAll(".map-box.pill, .map-option.pill").length,
+      lines: document.querySelectorAll(".map-box.textual[class*='status-'], .map-option.textual")
+        .length,
+    }));
     const edge = (sel: string) =>
       page.evaluate((q) => {
         const e = document.querySelector(q);
@@ -884,49 +876,24 @@ for (const [w, h] of SIZES) {
           color: s.borderBottomColor,
         };
       }, sel);
-    /** The colored box at `sel` before and after a click on it. */
-    const pick = async (sel: string) => {
-      await away();
-      // All of the map in sight: at a narrow window the box may sit past the map's edge.
-      await page.evaluate(() => {
-        [...document.querySelectorAll("button")]
-          .find((x) => x.textContent.trim() === "Fit")
-          ?.click();
-      });
-      await page.waitForTimeout(900);
-      const rest = await edge(sel);
-      if (rest) await page.mouse.click(rest.x, rest.y);
-      await page.waitForTimeout(500);
-      const picked = await edge(sel);
-      await away();
-      return { rest, picked };
-    };
-    const first = await shape("pills");
-    const pill = await pick(".map-box.pill.tinted:not([class*='status-'])");
-    const lined = await shape("lines");
-    const line = await pick(".map-box.textual.tinted:not([class*='status-'])");
-    const back = await shape("pills");
-    check(
-      "shape",
-      first.pills > 0 &&
-        first.lines === 0 &&
-        lined.pills === 0 &&
-        lined.lines > 0 &&
-        back.pills === first.pills,
-      "Boxes are pills, and lines of text once Lines is picked",
-      { first, lined, back },
-    );
+    await away();
+    // All of the map in sight: at a narrow window the box may sit past the map's edge.
+    await page.evaluate(() => {
+      [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Fit")?.click();
+    });
+    await page.waitForTimeout(900);
+    const sel = ".map-box.pill.tinted:not([class*='status-'])";
+    const rest = await edge(sel);
+    if (rest) await page.mouse.click(rest.x, rest.y);
+    await page.waitForTimeout(500);
+    const picked = await edge(sel);
+    await away();
+    check("shape", counts.pills > 0 && counts.lines === 0, "Boxes are pills", counts);
     check(
       "picked-color",
-      !!pill.rest &&
-        !!pill.picked &&
-        pill.picked.color !== pill.rest.color &&
-        !!line.rest &&
-        !!line.picked &&
-        line.picked.width === "2px" &&
-        line.picked.color !== line.rest.color,
-      "A colored box, picked, shows it: a pill by its border, a line of text by the picked underline",
-      { pill, line },
+      !!rest && !!picked && picked.color !== rest.color,
+      "A colored box, picked, shows it by its border",
+      { rest, picked },
     );
   }
 }
