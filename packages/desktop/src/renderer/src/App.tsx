@@ -103,6 +103,7 @@ import {
   open as openInTab,
   openFromOutside,
   openBehind,
+  handToChat,
   showSystem,
   showView,
   prune,
@@ -2254,6 +2255,15 @@ export function App() {
     () => (folder ? folderDocText(folder.name, folder.docs, aboutFile) : ""),
     [folder, aboutFile],
   );
+  // A chat started on a website's tab gets that tab in its group, so its agent can read and use it.
+  const webTab = aboutFile && isWebLink(aboutFile) ? tabs.active : null;
+  const handWebTab = useCallback(
+    (thread: { id: string; title: string }) => {
+      if (webTab)
+        setTabs((t) => handToChat(t, webTab, { thread: thread.id, name: thread.title || "Agent" }));
+    },
+    [webTab],
+  );
   const folderTree = useMemo(
     () => (folder ? buildSectionTree(folderText, { fileName: "Folder" }) : null),
     [folder, folderText],
@@ -2994,6 +3004,7 @@ export function App() {
                 key={wholeFolder ? "folder" : "doc"}
                 alwaysPrivate={!!selected && isWebLink(selected)}
                 about={wholeFolder ? aboutFile : null}
+                onStarted={wholeFolder ? handWebTab : undefined}
                 space={folder?.path ?? ""}
                 docPath={wholeFolder ? FOLDER_DOC : doc && sections ? doc.path : null}
                 docText={wholeFolder ? () => folderText : docText}

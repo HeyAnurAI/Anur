@@ -10,6 +10,8 @@ import {
   focusAt,
   isAction,
   quietJs,
+  settledJs,
+  type FocusFound,
   keyOf,
   type Key,
   type PageElement,
@@ -153,6 +155,15 @@ export async function readForChat(
   const found = await chatPage(host, kept, thread, a.page);
   if ("error" in found) return found;
   const { wc, page, mine, wake } = found;
+  // A page just opened may still be drawing what it fetched: drawn for the wait, as for an action.
+  wake(true);
+  try {
+    await wc
+      .executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: settledJs() }])
+      .catch(() => undefined);
+  } finally {
+    wake(false);
+  }
   if (a.as === "screenshot") {
     const image = await pageShot(wc, wake);
     return { text: here(wc, page.url), image };
@@ -283,7 +294,12 @@ export async function actForChat(
             error:
               "Anur doesn't type into password fields for an agent: ask the person to sign in on the page.",
           };
-        if (!(await run<boolean>(focusAt(ref, a.replace !== false)))) return { error: STALE };
+        const found = await run<FocusFound>(focusAt(ref, a.replace !== false));
+        if (found === "gone") return { error: STALE };
+        if (found === "not-field")
+          return {
+            error: `[${String(ref)}] doesn't take text, and nothing was typed. Type into a textbox; if the field isn't listed, click where it shows and read the elements again.`,
+          };
         await wc.insertText(a.text);
         if (a.submit === true) await withInput(wc, (send) => press(send, KEYS.enter as Key));
         did = `Typed into [${String(ref)}]${a.submit === true ? " and pressed Enter" : ""}`;
@@ -297,7 +313,8 @@ export async function actForChat(
               .map((k) => k.code)
               .join(", ")}.`,
           };
-        if (ref !== null && !(await run<boolean>(focusAt(ref, false)))) return { error: STALE };
+        if (ref !== null && (await run<FocusFound>(focusAt(ref, false, false))) === "gone")
+          return { error: STALE };
         await withInput(wc, (send) => press(send, key));
         did = `Pressed ${key.code}`;
         break;

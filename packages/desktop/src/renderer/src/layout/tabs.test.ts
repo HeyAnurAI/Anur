@@ -20,6 +20,7 @@ import {
   replaceCurrent,
   WEB_NEW,
   openBehind,
+  handToChat,
   closeGroup,
   closeOthers,
   closeToRight,
@@ -174,6 +175,31 @@ describe("tabs", () => {
     expect(both.groups.map((g) => g.name)).toEqual(["One", "Two"]);
     expect(both.groups[0]?.color).not.toBe(both.groups[1]?.color);
     expect(both.active).toBe(t.active);
+  });
+
+  it("a chat started on a website's tab takes that tab into its group, leaving it in front", () => {
+    const a = { thread: "th1", name: "Comment on PIC-151" };
+    const t = open(open(noTabs, "a.md"), "https://linear.app/", true);
+    const web = t.active ?? "";
+    const given = handToChat(t, web, a);
+    expect(given.active).toBe(web);
+    expect(given.groups).toEqual([
+      expect.objectContaining({ name: "Comment on PIC-151", thread: "th1", auto: true }),
+    ]);
+    expect(given.tabs.find((x) => x.id === web)?.group).toBe(given.groups[0]?.id);
+    // Its agent's later pages join the same group.
+    const more = openBehind(given, "https://github.com/", a);
+    expect(more.groups).toHaveLength(1);
+    expect(handToChat(given, web, a)).toBe(given);
+  });
+
+  it("a tab already in a group, or pinned, stays where the person put it", () => {
+    const t = open(open(noTabs, "a.md"), "https://linear.app/", true);
+    const web = t.active ?? "";
+    const mine = newGroup(t, web).tabs;
+    expect(handToChat(mine, web, { thread: "th1", name: "One" })).toBe(mine);
+    const pinned = setPinned(t, web, true);
+    expect(handToChat(pinned, web, { thread: "th1", name: "One" })).toBe(pinned);
   });
 
   it("a chat's group keeps its tabs after the chat closes, and takes its later pages", () => {

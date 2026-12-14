@@ -243,9 +243,9 @@ const READ_TOOLS = new Set(["Read", "NotebookRead"]);
 export const MESSAGES = {
   anur: "Anur: .anur/ holds every other thread and is off limits to this one.",
   recursive:
-    "Anur: a recursive read from here would read .anur/, where other threads live. Use rg, which skips it, or add --exclude-dir=.anur.",
+    "Anur: a recursive read from here would read .anur/, where other threads live. Add --exclude-dir=.anur to grep, which works in any shell, or use rg if you have it: it skips .anur/.",
   searchTool:
-    "Anur: your search tool reads .anur/ from here, where other threads live. Search with rg in the shell instead: it skips .anur/.",
+    "Anur: your search tool reads .anur/ from here, where other threads live. Search in the shell instead, with grep -r --exclude-dir=.anur, or rg if you have it: it skips .anur/.",
   gitClean:
     "Anur: git clean -x would delete .anur/, where every thread lives. Add -e .anur to keep it.",
   otherCopy: "Anur: that is another thread's working copy, and off limits to this one.",

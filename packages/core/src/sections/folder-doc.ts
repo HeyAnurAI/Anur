@@ -27,7 +27,7 @@ export function folderDocText(
     "",
     ...(open && /^https?:\/\//i.test(open)
       ? [
-          `The person has the web page ${open} open in Anur and is asking about it. Read it at that address; it isn't a file here to edit.`,
+          `The person has the web page ${open} open in Anur and is asking about it. It's in your chat's tab group: read and use it with anur_web_read and anur_web_act when you have them, or else read it at that address. It isn't a file here to edit.`,
           "",
         ]
       : open
