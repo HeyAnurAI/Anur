@@ -1157,8 +1157,10 @@ body.resizing-rows * {
   height: 0;
 }
 
-/* Style showing: the chat stays mounted under it, so a draft or an open chat is there on the way back. */
-.panel-face ~ .think {
+/* Style or View showing: the chat, its tabs too, stays mounted under it, so a draft or an
+   open chat is there on the way back. */
+.panel-face ~ .think,
+.panel-face ~ .chat-tabs {
   display: none;
 }
 
