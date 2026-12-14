@@ -86,36 +86,33 @@
 
 /* A task is a pill too, white with its status as its outline: a section is filled, work
    is outlined, and every node keeps one shape (Harshit, 2026-12-08). The outline is drawn
-   inside the pill, so its name has the room the layout gave it. */
-.map[data-shape="pills"] .map-box:is(.pill, .has-picture)[class*="status-"] {
+   inside the pill, so its name has the room the layout gave it. A task on the first level is
+   one too: it was filled as a section until 2026-12-13. */
+.map[data-shape="pills"] .map-box:not(.title, .textual)[class*="status-"] {
   --status: var(--mark-pending);
   background: var(--sheet);
   box-shadow: inset 0 0 0 1.5px var(--status);
 }
 
 .map[data-shape="pills"]
-  .map-box:is(.pill, .has-picture):is(
-    .status-quarter,
-    .status-in_progress,
-    .status-three_quarters
-  ) {
+  .map-box:not(.title, .textual):is(.status-quarter, .status-in_progress, .status-three_quarters) {
   --status: var(--mark-progress);
 }
 
-.map[data-shape="pills"] .map-box:is(.pill, .has-picture).status-done {
+.map[data-shape="pills"] .map-box:not(.title, .textual).status-done {
   --status: var(--mark-done);
 }
 
-.map[data-shape="pills"] .map-box:is(.pill, .has-picture).status-blocked {
+.map[data-shape="pills"] .map-box:not(.title, .textual).status-blocked {
   --status: var(--mark-blocked);
 }
 
-.map[data-shape="pills"] .map-box:is(.pill, .has-picture).status-cancelled {
+.map[data-shape="pills"] .map-box:not(.title, .textual).status-cancelled {
   --status: var(--mark-cancelled);
 }
 
 /* Picked, a task takes the picked ring in place of its status. */
-.map[data-shape="pills"] .map-box:is(.pill, .has-picture)[class*="status-"].selected {
+.map[data-shape="pills"] .map-box:not(.title, .textual)[class*="status-"].selected {
   box-shadow:
     inset 0 0 0 1.5px var(--accent),
     0 0 0 3px var(--accent-wash);
@@ -168,13 +165,13 @@
 
 /* Hand-drawn pills: the sketched stroke is the outline, so the clean one goes, and the
    stroke takes its color: a task's status, an idea's blue, an offered task's grey. */
-.map[data-style="hand"][data-shape="pills"] .map-box:is(.pill, .has-picture)[class*="status-"] {
+.map[data-style="hand"][data-shape="pills"] .map-box:not(.title, .textual)[class*="status-"] {
   box-shadow: none;
   --sketch: var(--status);
 }
 
 .map[data-style="hand"][data-shape="pills"]
-  .map-box:is(.pill, .has-picture)[class*="status-"].selected {
+  .map-box:not(.title, .textual)[class*="status-"].selected {
   box-shadow: 0 0 0 3px var(--accent-wash);
   --sketch: var(--accent);
 }
