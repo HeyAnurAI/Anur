@@ -188,7 +188,10 @@ export function fillOwnerMark(el: HTMLElement, icon: PersonIcon, name: string): 
   const { ring } = ICON_LOOK[icon];
   el.style.background = ring;
   el.style.color = inkOn(ring);
-  el.textContent = initialsOf(name);
+  // In their own span, which the style trims to the capitals so they sit centred.
+  const initials = document.createElement("span");
+  initials.textContent = initialsOf(name);
+  el.replaceChildren(initials);
 }
 
 /** A person as the folder's people list has them (owners). */
@@ -223,7 +226,7 @@ export function IconMark({
   const { ring } = ICON_LOOK[icon];
   return (
     <span className="map-owner" title={title} style={{ background: ring, color: inkOn(ring) }}>
-      {name?.trim() ? initialsOf(name) : null}
+      {name?.trim() ? <span>{initialsOf(name)}</span> : null}
     </span>
   );
 }

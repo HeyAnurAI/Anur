@@ -312,6 +312,10 @@
   letter-spacing: 0.2px;
   place-items: center;
 }
+/* Centred by their capitals, not the font's line box, which sits Avenir Next's caps 0.4px high. */
+.map-owner > span {
+  text-box: trim-both cap alphabetic;
+}
 
 .map-mark-status {
   display: inline-block;
