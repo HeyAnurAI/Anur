@@ -239,7 +239,10 @@ export function Think({
   shared = true,
   alwaysPrivate = false,
   about = null,
+  onStarted,
 }: {
+  /** A new chat has started here: App hands it the website's tab it was started on. */
+  onStarted?: ((thread: { id: string; title: string }) => void) | undefined;
   /**
    * On the whole folder: the file with no map that's open and picked (its path, or
    * a website's address). Its own chats are listed, and a new chat is started about it.
@@ -1113,6 +1116,7 @@ export function Think({
       setThreads((ts) => [...ts.filter((t) => t.id !== r.thread.id), r.thread]);
       setTabs((s) => tabSwap(s, placeholder.id, r.thread.id));
       if (step && !tabless) planTab.current = r.thread.id;
+      onStarted?.({ id: r.thread.id, title: r.thread.title });
       return true;
     },
     [
@@ -1128,6 +1132,7 @@ export function Think({
       alwaysPrivate,
       view,
       about,
+      onStarted,
     ],
   );
 

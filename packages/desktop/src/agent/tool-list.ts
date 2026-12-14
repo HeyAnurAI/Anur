@@ -767,7 +767,7 @@ export const WEB_READ_TOOL = {
 export const WEB_ACT_TOOL = {
   name: "anur_web_act",
   description:
-    "Act on one of your pages in Anur as the person would: click an element, type into a field, press a key, scroll, or go to an address, back, forward or reload. Elements are numbered by anur_web_read with as: elements; each action answers with the page's elements again. Not for password fields or choosing files: ask the person.",
+    "Act on one of your pages in Anur as the person would: click an element, type into a field, press a key, scroll, or go to an address, back, forward or reload. Elements are numbered by anur_web_read with as: elements; something seen on a screenshot but not listed is clicked or typed at by x and y. Each action answers with the page's elements again. Not for password fields or choosing files: ask the person.",
   inputSchema: {
     type: "object",
     properties: {
@@ -779,6 +779,12 @@ export const WEB_ACT_TOOL = {
         type: "number",
         description: "The element's number, for click, type, press and scroll.",
       },
+      x: {
+        type: "number",
+        description:
+          "For click or type with no ref: a point on your last screenshot, in its pixels from the left. For what the elements don't list.",
+      },
+      y: { type: "number", description: "With x: pixels from the top." },
       text: { type: "string", description: "For type: the text." },
       replace: {
         type: "boolean",

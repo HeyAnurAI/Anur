@@ -193,6 +193,30 @@ export function openBehind(t: Tabs, path: string, by?: OpenedBy): Tabs {
   });
 }
 
+/**
+ * A chat started on a website's tab is about that page: the tab joins the chat's
+ * group, as if its agent had opened it, so the agent can read and use it. A tab
+ * already in another group, or pinned, stays where the person put it.
+ */
+export function handToChat(t: Tabs, id: string, by: OpenedBy): Tabs {
+  const tab = t.tabs.find((x) => x.id === id);
+  if (!tab || tab.pinned) return t;
+  const own = t.groups.find((g) => g.thread === by.thread);
+  if (tab.group) return t;
+  if (own) return joinGroup(t, id, own.id);
+  const made = newGroup(t, id);
+  const group = made.group;
+  if (!group) return t;
+  const name = by.name.trim().slice(0, 60);
+  return {
+    ...made.tabs,
+    active: t.active,
+    groups: made.tabs.groups.map((g) =>
+      g.id === group ? { ...g, name, thread: by.thread, auto: true } : g,
+    ),
+  };
+}
+
 /** The system tab: the one already open, else a new one. */
 export function showSystem(t: Tabs): Tabs {
   const there = t.tabs.find((x) => docOf(x) === SYSTEM_TAB);
