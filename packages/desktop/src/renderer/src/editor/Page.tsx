@@ -47,16 +47,7 @@ import { formatBar } from "./format-bar.ts";
 import { tableWidthsOf } from "./table/table-widths.ts";
 import { livePreviewTheme } from "./live-preview/style.ts";
 import { pageOutline } from "./live-preview/outline.ts";
-import {
-  type MarkClick,
-  onlyMarksDiffer,
-  pageMarkAt,
-  pageMarks,
-  pageMarksOf,
-  setPageMarks,
-} from "./page-marks.ts";
-import { markPicked, type Marks, ownerMenu, PRIORITIES, statusMenu } from "../layout/marks.tsx";
-import { knownPeople } from "../layout/people.ts";
+import { onlyMarksDiffer, pageMarks, pageMarksOf, setPageMarks } from "./page-marks.ts";
 import { fixHunks, withFixes } from "../layout/check-fixes.ts";
 import {
   type Camera,
@@ -69,8 +60,7 @@ import {
 import { showLine, shownLine } from "./shown-line.ts";
 import { headingInSight, sectionAtPath } from "../layout/page-camera.ts";
 import { voiceChat } from "../layout/voice-chat.ts";
-import { marksEdit, type MarksPatch } from "@anur/core";
-import type { MenuEntry } from "../../../shared/ipc-contract.ts";
+import { marksEdit } from "@anur/core";
 import { editorFilter } from "./editor-filter.ts";
 import { changeWithin, diffSpan, mergeOutside, putBack } from "./outside.ts";
 import { settled, track } from "./pending-saves.ts";
@@ -205,15 +195,8 @@ export function Page({
   docsNow.current = docs;
   const linesNow = useRef(lines);
   linesNow.current = lines;
-  /** A click on a heading's mark, handled by the open doc. */
-  const markClickNow = useRef<(click: MarkClick) => void>(() => undefined);
   /** The headings' marks read again from the open doc's text. */
   const loadMarksNow = useRef<() => void>(() => undefined);
-  const marksOn = useRef(
-    pageMarks((click) => {
-      markClickNow.current(click);
-    }),
-  ).current;
   /** Preview, with the outline past the third heading level only while Lines is on, and the marks. */
   const previewFor = (src: boolean, withLines = linesNow.current) =>
     src
@@ -222,7 +205,7 @@ export function Page({
           livePreview,
           livePreviewTheme,
           ...(withLines ? [pageOutline] : []),
-          marksOn,
+          ...pageMarks,
           // Over a selection: bold, a link, headings, lists (format-bar.ts).
           formatBar,
         ];
@@ -761,40 +744,6 @@ export function Page({
       });
     };
     loadMarksNow.current = loadMarks;
-    /** A heading's mark clicked: its list, as on the map, and the pick written into the heading. */
-    markClickNow.current = ({ line, kind }) => {
-      if (!markdownDoc || editor.state.readOnly) return;
-      const now: Marks = pageMarkAt(editor.state, line);
-      const priorities: MenuEntry[] = [
-        { id: "priority:", label: "No priority", checked: !now.priority },
-        ...PRIORITIES.map((p) => ({
-          id: `priority:${p.id}`,
-          label: p.label,
-          checked: now.priority === p.id,
-        })),
-      ];
-      const owners = ownerMenu(now, knownPeople());
-      const items: MenuEntry[] =
-        kind === "status" ? statusMenu(now) : kind === "owner" ? owners : priorities;
-      void anur.call("menu:popup", { items }).then(({ id: picked }) => {
-        if (!picked || closed) return;
-        const patch: MarksPatch | null = picked.startsWith("priority:")
-          ? { priority: (picked.slice(9) || null) as Marks["priority"] | null }
-          : markPicked(picked);
-        if (!patch) return;
-        // The heading on that line now: the menu was open while the text could change.
-        const s = sectionsOf(editor.state, fileName).sections.find(
-          (x, i) =>
-            i > 0 && x.headingRange && editor.state.doc.lineAt(x.headingRange.from).from === line,
-        );
-        const edit = s ? marksEdit(editor.state.doc.toString(), s, patch) : null;
-        if (!edit) return;
-        editor.dispatch({ changes: edit, userEvent: "input.marks" });
-        loadMarks();
-        window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: doc.path } }));
-      });
-    };
-
     const title = titleTyped(fileName, (was, now) => {
       onTitleRef.current?.(doc.path, was, now);
     });
@@ -1196,7 +1145,6 @@ export function Page({
         for (const kind of ["wheel", "touchmove", "keydown"] as const)
           editor.scrollDOM.removeEventListener(kind, scrolledByHand);
       }
-      markClickNow.current = () => undefined;
       loadMarksNow.current = () => undefined;
       window.removeEventListener("beforeunload", beforeUnload);
       dropHold();
