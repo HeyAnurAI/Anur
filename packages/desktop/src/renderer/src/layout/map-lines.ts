@@ -1,5 +1,5 @@
 /**
- * Where the map's lines run, so a heading's underline, the line on to the
+ * Where the map's lines run, so a proposed edit's underline, the line on to the
  * next box and a branch's fold circle all sit on one line.
  */
 import { PICTURE_ROOM } from "./box-picture.ts";
@@ -11,7 +11,7 @@ export const FOLD_OUT = 34;
 /** The least room a line needs past the circle to bend to its box. */
 const BEND_ROOM = 16;
 
-/** A shape a line can meet: its middle, its size, and whether it's a text heading. */
+/** A shape a line can meet: its middle, its size, and whether it's text on a line (an edit). */
 export type Shape = {
   x: number;
   y: number;
@@ -22,11 +22,11 @@ export type Shape = {
   visual?: unknown;
 };
 
-/** How thick a text heading's underline and the lines between boxes are, in styles/map.css. */
+/** How thick the lines between boxes are, in styles/map.css. */
 export const LINE_W = 1.1;
 
 /**
- * Where a line meets a box: its middle, or the middle of a text heading's
+ * Where a line meets a box: its middle, or the middle of a proposed edit's
  * underline. The underline is the box's bottom border, drawn inside its
  * height, so its middle is half a line above the box's bottom edge.
  */

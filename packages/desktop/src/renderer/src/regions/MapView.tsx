@@ -152,7 +152,6 @@ import { dotsAt } from "../layout/map-dots.ts";
 import { zoomAfter } from "../layout/map-zoom.ts";
 import { BoxSketch, sketchLine } from "./MapSketch.tsx";
 import { useMapStyle } from "./map-style-pref.ts";
-import { useMapShape } from "./map-shape-pref.ts";
 import { loadMapKeys, saveMapKeys, useMapKeys } from "./map-keys-pref.ts";
 import { mapKeys } from "../layout/map-keys.ts";
 import "../editor/drawings/assets.ts";
@@ -893,7 +892,6 @@ export function MapView({
   const [makingDrawing, setMakingDrawing] = useState(false);
   /** Hand-drawn, as Excalidraw draws, when picked in Settings → Appearance. */
   const hand = useMapStyle() === "hand";
-  const pills = useMapShape() === "pills";
   // The handwriting loads when first asked for: boxes are measured again once it's in.
   const [handFont, setHandFont] = useState(false);
   useEffect(() => {
@@ -1515,7 +1513,6 @@ export function MapView({
         },
         folded,
         marks: marksShown ?? {},
-        pills,
         hand,
         hideClosed: closedHidden,
         closedKept,
@@ -1537,7 +1534,6 @@ export function MapView({
       tidied,
       folded,
       marksShown,
-      pills,
       hand,
       handFont,
       closedHidden,
@@ -1600,19 +1596,15 @@ export function MapView({
       keepSides: () => undefined,
       folded,
       marks: marksShown ?? {},
-      pills,
       hand,
       hideClosed: closedHidden,
       closedKept,
       focus: null,
     });
-    return tintsOf(tried(whole), pills).get(idOf(focus));
+    return tintsOf(tried(whole)).get(idOf(focus));
     // Read as they are when the branch, the doc or the colors change, as the layout's are.
-  }, [focus, tree, threads, previews, idOf, folded, marksShown, pills, closedHidden, tried]);
-  const tints = useMemo(
-    () => tintsOf(tried(laid), pills, focusTint),
-    [laid, pills, tried, focusTint],
-  );
+  }, [focus, tree, threads, previews, idOf, folded, marksShown, closedHidden, tried]);
+  const tints = useMemo(() => tintsOf(tried(laid), focusTint), [laid, tried, focusTint]);
   /** The focused branch's top, drawn as the centre, and the name one level up from it. */
   const focusTop = focus === null ? undefined : boxes.find((b) => b.side === 0);
   const upAt = focus === null ? null : (tree.sections[focus]?.parent ?? null);
@@ -4819,7 +4811,7 @@ export function MapView({
       ref={host}
       className={`map${spacePan ? " space-pan" : ""}${step ? " presenting" : ""}`}
       data-style={hand ? "hand" : "clean"}
-      data-shape={pills ? "pills" : "lines"}
+      data-shape="pills"
       style={dotsAt(v)}
       tabIndex={0}
       role="application"

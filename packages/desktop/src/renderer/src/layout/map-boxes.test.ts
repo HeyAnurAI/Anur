@@ -327,12 +327,13 @@ describe("text headings and folding", () => {
   const named = (all: ReturnType<typeof draw>, name: string) => all.find((b) => b.heading === name);
   const food = idOf(party.sections.findIndex((s) => s.path.at(-1) === "Food"));
 
-  it("draws the title and first-level sections as boxes, deeper headings as text", () => {
+  it("draws the title and first-level sections as boxes, deeper headings as pills", () => {
     const all = draw();
-    expect(named(all, "Party")?.textual).toBeUndefined();
-    expect(named(all, "Food")?.textual).toBeUndefined();
-    expect(named(all, "Drinks")?.textual).toBe(true);
-    expect(named(all, "Drinks One")?.textual).toBe(true);
+    expect(named(all, "Party")?.pill).toBeUndefined();
+    expect(named(all, "Food")?.pill).toBeUndefined();
+    expect(named(all, "Drinks")?.pill).toBe(true);
+    expect(named(all, "Drinks One")?.pill).toBe(true);
+    expect(named(all, "Drinks")?.textual).toBeUndefined();
     expect(named(all, "Drinks One")?.h).toBe(26);
   });
 
@@ -360,10 +361,8 @@ describe("folding a thread's options", () => {
     const open = boxes({ threads: [t] });
     const label = open.find((b) => b.kind === "thread");
     expect(label?.branch).toEqual({ folded: false, hidden: 3 });
-    // Options are text on their line, like headings below the first level.
-    expect(open.filter((b) => b.kind === "option").every((b) => b.textual && b.h === 26)).toBe(
-      true,
-    );
+    // Options are pills, like headings below the first level.
+    expect(open.filter((b) => b.kind === "option").every((b) => b.pill && b.h === 26)).toBe(true);
     const shut = boxes({ threads: [t], folded: new Set([label?.id ?? ""]) });
     expect(shut.filter((b) => b.kind === "option")).toHaveLength(0);
     expect(shut.find((b) => b.id === label?.id)?.branch).toEqual({ folded: true, hidden: 3 });
@@ -415,7 +414,6 @@ describe("a heading's status and owner", () => {
     const all = boxes({
       tree: t2,
       docText: () => text,
-      pills: true,
       marks: {
         [at("Ship it")]: { status: "pending" },
         [at("Write the post")]: { status: "pending" },
@@ -427,9 +425,7 @@ describe("a heading's status and owner", () => {
     expect(top?.h).toBe(deep?.h);
     // Its links are still its text's, for the menu's Edit link; the map draws no mark for them.
     expect(top?.webLinks).toHaveLength(1);
-    const section = boxes({ tree: t2, docText: () => text, pills: true }).find(
-      (b) => b.id === at("Ship it"),
-    );
+    const section = boxes({ tree: t2, docText: () => text }).find((b) => b.id === at("Ship it"));
     expect(section?.pill).toBeFalsy();
   });
 
@@ -483,16 +479,16 @@ describe("a map focused on one branch", () => {
     const shown = focused("Product");
     const whole = focused(null);
     for (const name of ["Onboarding", "Pricing", "Sign-up flow"])
-      expect(shown.find((b) => b.heading === name)?.textual).toBe(
-        whole.find((b) => b.heading === name)?.textual,
+      expect(shown.find((b) => b.heading === name)?.pill).toBe(
+        whole.find((b) => b.heading === name)?.pill,
       );
-    expect(shown.find((b) => b.heading === "Onboarding")?.textual).toBe(true);
+    expect(shown.find((b) => b.heading === "Onboarding")?.pill).toBe(true);
   });
 
   it("keeps the branch's top a box, however deep it is", () => {
     const shown = focused("Onboarding");
-    expect(shown.find((b) => b.heading === "Onboarding")?.textual).toBeFalsy();
-    expect(shown.find((b) => b.heading === "Sign-up flow")?.textual).toBe(true);
+    expect(shown.find((b) => b.heading === "Onboarding")?.pill).toBeFalsy();
+    expect(shown.find((b) => b.heading === "Sign-up flow")?.pill).toBe(true);
   });
 
   it("draws a heading with nothing under it alone", () => {

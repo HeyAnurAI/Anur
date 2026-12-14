@@ -243,15 +243,6 @@ export const ACTIONS: readonly ActionSpec[] = [
     changes: "view",
   },
   {
-    id: "map.shape",
-    name: "Shape",
-    does: "Boxes as rounded pills, or as names on underlines.",
-    target: "app",
-    values: [v("pills", "pill boxes", "bubbles"), v("lines", "line boxes", "underlines")],
-    says: ["{value} shape", "boxes as {value}", "shape {value}", "use {value}"],
-    changes: "view",
-  },
-  {
     id: "filter.status",
     name: "Show tasks by status",
     does: "Show only the tasks with this status, as a list and on the map. Asking which tasks are stuck, finished, under way, pending or not started asks for this: run it, then say what it shows.",

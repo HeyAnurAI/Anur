@@ -86,8 +86,6 @@ export const SAID: Said[] = [
   a("I like the excalidraw kind of look", "map.drawn=hand"),
   a("give it a handwritten feel", "map.drawn=hand"),
   a("no more sketchy look, make it neat", "map.drawn=clean"),
-  a("rounded bubbles for the boxes", "map.shape=pills"),
-  a("just text on underlines, no bubbles", "map.shape=lines"),
   // Filters
   a("what's stuck right now", "filter.status=blocked"),
   a("which tasks can't move forward", "filter.status=blocked"),

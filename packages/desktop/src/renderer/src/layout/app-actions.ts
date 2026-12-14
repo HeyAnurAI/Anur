@@ -10,7 +10,6 @@ import {
   saveMapBackground,
   saveMapCanvas,
 } from "../regions/map-background-pref.ts";
-import { saveMapShape } from "../regions/map-shape-pref.ts";
 import { saveMapStyle } from "../regions/map-style-pref.ts";
 import { hearTold } from "./action-told.ts";
 import { boxesNamed, seenNow } from "./action-match.ts";
@@ -98,10 +97,6 @@ export function provideAppActions(own: {
     "map.drawn": ({ value }) => {
       saveMapStyle(store, value === "hand" ? "hand" : "clean");
       return done(value === "hand" ? "Hand-drawn" : "Clean");
-    },
-    "map.shape": ({ value }) => {
-      saveMapShape(store, value === "lines" ? "lines" : "pills");
-      return done(value === "lines" ? "Lines" : "Pills");
     },
     ...(own.showView
       ? {
