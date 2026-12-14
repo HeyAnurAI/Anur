@@ -3706,6 +3706,9 @@ a.md-link:hover {
 /* The same in the web map's panel, which shares Think. */
 :is(.right-main, .web-chat) > .chat-tabs + .think {
   margin-top: 0;
+  /* The panel less the strip (its 44px less the 16px it rises, plus 10px under it): any taller and
+     a new chat scrolls by that much to its end, its first message under the header. */
+  min-height: calc(100% - (44px - 16px + 10px));
 }
 .right-main > .chat-tabs + .think .think-head {
   top: calc(44px - 16px);
