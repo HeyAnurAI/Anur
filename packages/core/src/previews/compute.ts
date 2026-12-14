@@ -1,5 +1,6 @@
 import type { Range, SectionId } from "../sections/section.ts";
 import { applyHunks, diffLines, merge3, splitLines, type Hunk } from "../text/diff.ts";
+import { splitMarks } from "../sections/heading-marks.ts";
 import type { PreviewPart } from "./preview-file.ts";
 
 /**
@@ -31,6 +32,32 @@ function owner(sections: readonly SectionSpan[], from: number, to: number): numb
   return best;
 }
 
+/** A heading line keyed by its level and words, without its marks; any other line as it is. */
+function lineKey(line: string): string {
+  const m = /^(#{1,6})[ \t]+(.*?)(\r?\n)?$/.exec(line);
+  return m ? `${m[1] ?? ""} ${splitMarks(m[2] ?? "").words}${m[3] ?? ""}` : line;
+}
+
+/** The line diff, with a heading whose marks alone changed paired with itself, not the box above. */
+function keyedHunks(a: readonly string[], b: readonly string[]): Hunk[] {
+  const hunks: Hunk[] = [];
+  let i = 0;
+  let j = 0;
+  const same = (to: number) => {
+    for (; i < to; i++, j++) {
+      if (a[i] !== b[j]) hunks.push({ aFrom: i, aTo: i + 1, bFrom: j, bTo: j + 1 });
+    }
+  };
+  for (const h of diffLines(a.map(lineKey), b.map(lineKey))) {
+    same(h.aFrom);
+    hunks.push(h);
+    i = h.aTo;
+    j = h.bTo;
+  }
+  same(a.length);
+  return hunks;
+}
+
 /**
  * The parts that turn `decided` into `proposed`: each change goes to the
  * smallest section holding it, and a section's part is its subtree with
@@ -45,7 +72,7 @@ export function previewParts(
   const b = splitLines(proposed);
   const at = lineStarts(a);
   const groups = new Map<number, { from: number; to: number; text: string }[]>();
-  for (const h of diffLines(a, b)) {
+  for (const h of keyedHunks(a, b)) {
     const from = at[h.aFrom] ?? decided.length;
     const to = at[h.aTo] ?? decided.length;
     // An insertion belongs with the text just before it: it continues that section.
