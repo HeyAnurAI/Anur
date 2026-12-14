@@ -996,6 +996,25 @@
   opacity: 0.28;
 }
 
+/* View's Hide: a box closed just now holds a beat, then fades into its parent's chip
+   (CLOSED_LEAVE_MS in MapView.tsx, which takes it off at the end). */
+.map .map-box.leaving {
+  animation: map-box-leaving 1.5s ease-in forwards;
+}
+@keyframes map-box-leaving {
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map .map-box.leaving {
+    animation: none;
+  }
+}
+
 /* View's Hide: the done and cancelled boxes under a parent, as one chip that shows them again. */
 .map-closed {
   position: absolute;

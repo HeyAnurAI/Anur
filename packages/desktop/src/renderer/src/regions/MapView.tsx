@@ -201,6 +201,8 @@ const places = mapPlaces;
 const answered = new Set<number>();
 /** After a map returned to is in, how long the title is held as fonts and sizes settle. */
 const HELD_MS = 600;
+/** A task closed under View's Hide stays this long, fading, before its parent's chip takes it. */
+const CLOSED_LEAVE_MS = 1500;
 /** Executes asked for this close together are one request for several: they run in order. */
 const EXECUTE_TOGETHER_MS = 5000;
 /** A delete that takes this many boxes with it is asked for twice. */
@@ -478,8 +480,15 @@ export function MapView({
   const [filter, setFilter] = useMapFilter(docPath);
   // View's icon on the rail says how many marks the map is filtered by.
   const [closedHidden, setClosedHidden] = useMapClosedHidden(docPath);
-  /** Closed since the map opened: they stay until it next opens, so a tick doesn't make a box jump away. */
+  /** Closed a moment ago: they stay, fading, for a beat, so a tick doesn't make a box jump away. */
   const [closedKept, setClosedKept] = useState<ReadonlySet<string>>(new Set());
+  const leaveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = leaveTimers.current;
+    return () => {
+      for (const t of timers.values()) clearTimeout(t);
+    };
+  }, []);
   const statusWas = useRef<Readonly<Record<string, Marks>> | null>(null);
   useEffect(() => {
     const was = statusWas.current;
@@ -488,7 +497,19 @@ export function MapView({
     const now = Object.entries(marksShown)
       .filter(([id, m]) => isClosed(m.status) && id in was && !isClosed(was[id]?.status))
       .map(([id]) => id);
-    if (now.length) setClosedKept((k) => new Set([...k, ...now]));
+    if (!now.length) return;
+    setClosedKept((k) => new Set([...k, ...now]));
+    // Each its own beat: closed again after a reopen, it starts over.
+    for (const id of now) {
+      clearTimeout(leaveTimers.current.get(id));
+      leaveTimers.current.set(
+        id,
+        setTimeout(() => {
+          leaveTimers.current.delete(id);
+          setClosedKept((k) => new Set([...k].filter((x) => x !== id)));
+        }, CLOSED_LEAVE_MS),
+      );
+    }
   }, [marksShown, closedHidden]);
   const hideClosed = (hide: boolean) => {
     noteAction(hide ? "Hide done and cancelled" : "Show done and cancelled");
@@ -5229,7 +5250,7 @@ export function MapView({
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
               data-box={b.id}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id || issueOpen === b.id || clashAt === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${shownBoxes?.ids.has(b.id) ? (shownBoxes.tone === "kept" ? " kept-flash" : " camera-shown") : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id || asked.has(b.id) ? " list-hover" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.leaving ? " leaving" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id || issueOpen === b.id || clashAt === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${shownBoxes?.ids.has(b.id) ? (shownBoxes.tone === "kept" ? " kept-flash" : " camera-shown") : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id || asked.has(b.id) ? " list-hover" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.

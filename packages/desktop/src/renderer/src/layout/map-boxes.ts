@@ -118,6 +118,8 @@ export type Box = {
   visuals?: BoxVisual[];
   /** The chip standing for done and cancelled boxes View hides under its parent. */
   closed?: boolean;
+  /** Closed just now under View's Hide: it fades, then goes into its parent's chip. */
+  leaving?: boolean;
   /** A section with something under it: folded or not, and how many sit right under it. */
   branch?: { folded: boolean; hidden: number };
   /** A heading's status and its owner (map marks). */
@@ -353,7 +355,7 @@ export type MapInput = {
   hand?: boolean;
   /** View hides done and cancelled: a closed branch with nothing open under it isn't drawn. */
   hideClosed?: boolean;
-  /** Closed while the map was open: these stay until it is next opened, so a tick doesn't make a box jump away. */
+  /** Closed a moment ago: these stay, fading, for a beat, so a tick doesn't make a box jump away. */
   closedKept?: ReadonlySet<string>;
   /** The section the map is focused on: only it and what's under it are drawn, it as the centre. */
   focus?: number | null;
@@ -869,12 +871,17 @@ export function mapBoxes({
       return (!!st && !isClosed(st)) || kidsOf(id).some(openUnder);
     };
     // A closed task with nothing open under it; or a plain section whose every heading is one.
-    const closed = (id: string): boolean => {
-      if (closedKept.has(id)) return false;
-      const st = marks[id]?.status;
-      if (st) return isClosed(st) && !kidsOf(id).some(openUnder);
-      return kidsOf(id).length > 0 && kidsOf(id).every(closed);
+    const closedBy = (keep: boolean) => {
+      const closed = (id: string): boolean => {
+        if (keep && closedKept.has(id)) return false;
+        const st = marks[id]?.status;
+        if (st) return isClosed(st) && !kidsOf(id).some(openUnder);
+        return kidsOf(id).length > 0 && kidsOf(id).every(closed);
+      };
+      return closed;
     };
+    const closed = closedBy(true);
+    const closedOnceGone = closedBy(false);
     const size = (id: string): number => 1 + kidsOf(id).reduce((n, k) => n + size(k), 0);
     const root = nodes.find((n) => n.parent === null)?.id;
     for (const [parent, under] of kids) {
@@ -897,6 +904,12 @@ export function mapBoxes({
         parent,
       });
       if (!open) closedOff.push(...gone);
+    }
+    // Kept for a beat, a box the chip will take fades on its way there.
+    for (const n of nodes) {
+      const i = info.get(n.id);
+      if (i && n.parent && closedKept.has(n.id) && closedOnceGone(n.id))
+        i.leaving = !unfolded.has(closedChip(n.parent));
     }
   }
   const ordered = [

@@ -33,7 +33,7 @@ const marks = {
   [id("Pricing")]: { status: "done" },
   [id("Check the tax rules")]: { status: "pending" },
 } as const;
-const names = (over: Partial<MapInput> = {}) =>
+const lay = (over: Partial<MapInput> = {}) =>
   mapBoxes({
     tree,
     threads: [],
@@ -51,7 +51,8 @@ const names = (over: Partial<MapInput> = {}) =>
     keepSides: () => undefined,
     marks,
     ...over,
-  }).map((b) => b.heading);
+  });
+const names = (over: Partial<MapInput> = {}) => lay(over).map((b) => b.heading);
 
 describe("View's Hide for done and cancelled", () => {
   it("draws every box while it is off", () => {
@@ -85,9 +86,31 @@ describe("View's Hide for done and cancelled", () => {
     expect(shown).not.toContain("Research");
   });
 
-  it("keeps a box closed just now until the map is next opened", () => {
+  it("keeps a box closed just now for a beat, fading", () => {
     const shown = names({ hideClosed: true, closedKept: new Set([id("Set up the repo")]) });
     expect(shown).toContain("Set up the repo");
     expect(shown).not.toContain("1 hidden");
+    const box = lay({ hideClosed: true, closedKept: new Set([id("Set up the repo")]) }).find(
+      (b) => b.heading === "Set up the repo",
+    );
+    expect(box?.leaving).toBe(true);
+  });
+
+  it("brings a hidden task back at once when it is marked open again", () => {
+    const shown = names({
+      hideClosed: true,
+      marks: { ...marks, [id("Set up the repo")]: { status: "pending" } },
+    });
+    expect(shown).toContain("Set up the repo");
+    expect(shown).not.toContain("1 hidden");
+  });
+
+  it("doesn't fade a box closed just now while its parent's chip is open", () => {
+    const box = lay({
+      hideClosed: true,
+      closedKept: new Set([id("Set up the repo")]),
+      unfolded: new Set([closedChip(id("Build"))]),
+    }).find((b) => b.heading === "Set up the repo");
+    expect(box?.leaving).toBeFalsy();
   });
 });
