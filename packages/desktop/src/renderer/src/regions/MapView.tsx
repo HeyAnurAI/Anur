@@ -5983,7 +5983,7 @@ export function MapView({
                           ) : null;
                         })()
                       : null}
-                    {b.webLinks ? (
+                    {b.webLinks && !b.marks?.status ? (
                       <LinkMark
                         links={b.webLinks}
                         onOpen={(url) => {

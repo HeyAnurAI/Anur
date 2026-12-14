@@ -394,12 +394,43 @@ describe("a named choice once some of it is kept", () => {
 describe("a heading's status and owner", () => {
   it("carries its marks and makes room for them beside its name", () => {
     const plain = boxes().find((b) => b.id === pricing);
+    const owned = boxes({ marks: { [pricing]: { owner: "harshit" } } }).find(
+      (b) => b.id === pricing,
+    );
     const marked = boxes({ marks: { [pricing]: { status: "done", owner: "harshit" } } }).find(
       (b) => b.id === pricing,
     );
     expect(marked?.marks).toEqual({ status: "done", owner: "harshit" });
-    // The owner's 16px initials and the 16px status icon, each with the 8px gap before it.
-    expect((marked?.w ?? 0) - (plain?.w ?? 0)).toBe(48);
+    // The owner's 16px initials, with the 8px gap before it.
+    expect((owned?.w ?? 0) - (plain?.w ?? 0)).toBe(24);
+    // A task's box is a task's shape, so its room is read against the same task without an owner.
+    const task = boxes({ marks: { [pricing]: { status: "done" } } }).find((b) => b.id === pricing);
+    expect((marked?.w ?? 0) - (task?.w ?? 0)).toBe(24);
+  });
+
+  it("draws a task on the first level as the pill a deeper task is, with no link mark", () => {
+    const text = `${PLAN}\n## Ship it\n\nOn [the site](https://example.com).\n\n### Write the post\n`;
+    const t2 = buildSectionTree(text, { fileName: "Launch Plan.md" });
+    const at = (name: string) => idOf(t2.sections.findIndex((s) => s.path.at(-1) === name));
+    const all = boxes({
+      tree: t2,
+      docText: () => text,
+      pills: true,
+      marks: {
+        [at("Ship it")]: { status: "pending" },
+        [at("Write the post")]: { status: "pending" },
+      },
+    });
+    const top = all.find((b) => b.id === at("Ship it"));
+    const deep = all.find((b) => b.id === at("Write the post"));
+    expect(top?.pill).toBe(true);
+    expect(top?.h).toBe(deep?.h);
+    // Its links are still its text's, for the menu's Edit link; the map draws no mark for them.
+    expect(top?.webLinks).toHaveLength(1);
+    const section = boxes({ tree: t2, docText: () => text, pills: true }).find(
+      (b) => b.id === at("Ship it"),
+    );
+    expect(section?.pill).toBeFalsy();
   });
 
   it("makes room for a priority flag after its name", () => {
