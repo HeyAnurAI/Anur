@@ -88,6 +88,7 @@ import { startUsage, type Usage } from "./usage.ts";
 import { AWS_CONFIG } from "@anur/services";
 import { LiveEvents } from "./live/live-events.ts";
 import { devVersion } from "./dev-version.ts";
+import { claudeAppLink } from "./claude-app-link.ts";
 import { fetchOffloaded } from "./folder/offloaded.ts";
 import { keepAnurCopiesIn } from "../vault/anur-copy.ts";
 import { settleConflicts } from "./folder/conflicts.ts";
@@ -2139,6 +2140,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "usage:track": ({ name, props }) => {
     usage?.track(name, (props ?? {}) as never);
     return {};
+  },
+  "thread:open-in-claude": async ({ thread }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const t = folder ? threadsFor(folder) : null;
+    const at = t ? await t.claudeSession(thread) : null;
+    if (!at) return { ok: false };
+    await shell.openExternal(claudeAppLink(at.cwd, at.session));
+    return { ok: true };
   },
   "thread:rename": async ({ thread, path: rel, text, title }, { webContentsId }) => {
     const folder = folders.current(webContentsId);

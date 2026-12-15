@@ -1218,6 +1218,7 @@ export class Threads {
       items,
       options: this.optionsOf(thread, this.agentOf(thread, lines)),
       agent: this.agentOf(thread, lines),
+      session: this.sessionOf(thread, lines),
       turnAgents: Object.fromEntries(
         lines.flatMap((l) =>
           l.kind === "turn" && l.event === "start" && l.agent && isAgentId(l.agent.name)
@@ -4741,6 +4742,28 @@ export class Threads {
     const live = this.live.get(thread);
     await this.refresh(live?.rel ?? rel, live?.docText ?? text, thread);
     return true;
+  }
+
+  /**
+   * This Mac's last session for the agent a thread runs on now; null before one starts
+   * here (another Mac's session can't be resumed from this one).
+   */
+  private sessionOf(thread: string, lines: readonly KnownThreadLine[]): string | null {
+    const agent = this.agentOf(thread, [...lines]);
+    const last = lines.findLast(
+      (l) =>
+        l.kind === "session" && l.dev === this.d.device && (l.agent ?? "claude-code") === agent,
+    );
+    return last?.kind === "session" ? last.session : null;
+  }
+
+  /** Where a Claude Code chat can be picked up in the Claude Code app: its folder and session. */
+  async claudeSession(thread: string): Promise<{ cwd: string; session: string | null } | null> {
+    const doc = await this.docOfThread(thread);
+    if (!doc) return null;
+    const lines = await this.linesOf(doc, thread);
+    if (this.agentOf(thread, lines) !== "claude-code") return null;
+    return { cwd: this.cwdOf(lines), session: this.sessionOf(thread, lines) };
   }
 
   // ---- Edits used as they land (Settings, Agent) ----

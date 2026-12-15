@@ -194,6 +194,7 @@ export function installBridge(
       session.close(thread, closed);
       return { ok: true };
     },
+    "thread:open-in-claude": () => ({ ok: false }),
     "thread:rename": ({ thread, title }: { thread: string; title: string }) => {
       session.rename(thread, title);
       return { ok: true };

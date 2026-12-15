@@ -490,6 +490,8 @@ export const ThreadView = z.object({
   /** A whole-folder chat started about one file with no map: that file's path, or a website's address. */
   about: z.string().optional(),
   agent: AgentIdSchema,
+  /** The agent's session ID on this device, for the agent it runs on now; null before one starts. */
+  session: z.string().nullable().optional(),
   /** The agent each turn ran on, by turn: a thread switched to another agent keeps the earlier replies' marks. */
   turnAgents: z.record(z.string(), AgentIdSchema).optional(),
 });
@@ -885,6 +887,11 @@ export const ipcContract = {
       })
       .strict(),
     response: z.object({}),
+  },
+  /** Open a Claude chat in the Claude Code app, to go on with it there. */
+  "thread:open-in-claude": {
+    request: z.object({ thread: z.string().max(200) }).strict(),
+    response: z.object({ ok: z.boolean() }),
   },
   /** Rename a thread, so the person can tell it apart in Think and on the map. */
   "thread:rename": {
