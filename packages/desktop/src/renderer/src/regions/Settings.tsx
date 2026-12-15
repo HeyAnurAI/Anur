@@ -8,6 +8,7 @@ import { AgentMark } from "./AgentMark.tsx";
 import { CloseIcon, EyeIcon, TrashIcon } from "./Icons.tsx";
 import { Switch } from "./Switch.tsx";
 import { type ThemePref, applyTheme, loadTheme, saveTheme } from "./theme-pref.ts";
+import { saveNewChatPrivacy, useNewChatPrivacy } from "./new-chat-privacy-pref.ts";
 import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font-pref.ts";
 import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
 import { openConnect } from "./ConnectWindow.tsx";
@@ -1267,6 +1268,7 @@ export function Settings({
   const sections = web ? SECTIONS.filter((s) => s.web) : SECTIONS;
   const [main, setMain] = useState<MainSettings | null>(null);
   const [theme, setTheme] = useState<ThemePref>(() => loadTheme(window.localStorage));
+  const newChatPrivacy = useNewChatPrivacy();
 
   useEffect(() => {
     void anur.call("settings:get", {}).then(setMain);
@@ -1341,6 +1343,27 @@ export function Settings({
                     }}
                   >
                     {v === "map" ? "Map" : "Page"}
+                  </button>
+                ))}
+              </div>
+            </Row>
+            <Row
+              title="Start new agent chats in"
+              detail="Private chats stay on this Mac and are never committed. A chat's lock changes it."
+            >
+              <div className="segmented" role="radiogroup" aria-label="Start new agent chats in">
+                {(["private", "public"] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={newChatPrivacy === v}
+                    className="segmented-option"
+                    onClick={() => {
+                      saveNewChatPrivacy(window.localStorage, v);
+                    }}
+                  >
+                    {v === "private" ? "Private" : "Public"}
                   </button>
                 ))}
               </div>
