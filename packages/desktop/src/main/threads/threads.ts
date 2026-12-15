@@ -4743,42 +4743,6 @@ export class Threads {
     return true;
   }
 
-  /**
-   * Dev mode: where a thread's pieces live on this Mac, for debugging. The
-   * agent's session is this Mac's last one; Claude Code's transcript is named
-   * only when its file is there.
-   */
-  async sessionInfo(thread: string): Promise<Record<string, string> | null> {
-    const doc = await this.docOfThread(thread);
-    if (!doc) return null;
-    const lines = await this.linesOf(doc, thread);
-    const start = lines.find((l) => l.kind === "thread");
-    const sessions = lines.filter((l) => l.kind === "session");
-    const session = sessions.filter((l) => l.dev === this.d.device).at(-1) ?? sessions.at(-1);
-    const cwd = this.cwdOf(lines);
-    const info: Record<string, string> = {
-      Chat: thread,
-      Title: lines.findLast((l) => l.kind === "renamed")?.title ?? start?.title ?? "",
-      "Doc id": doc,
-      "Chat files": this.threadDir(doc, thread),
-      Agent: this.agentOf(thread, lines),
-      "Agent runs in": cwd,
-    };
-    if (session?.kind === "session") {
-      info["Agent session"] =
-        session.dev === this.d.device ? session.session : `${session.session} (on another Mac)`;
-      const config = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude");
-      const transcript = path.join(
-        config,
-        "projects",
-        cwd.replace(/[^a-zA-Z0-9]/g, "-"),
-        `${session.session}.jsonl`,
-      );
-      if (existsSync(transcript)) info["Agent transcript"] = transcript;
-    }
-    return info;
-  }
-
   // ---- Edits used as they land (Settings, Agent) ----
 
   /** The doc a thread belongs to: its live one, else the doc whose threads hold it. */

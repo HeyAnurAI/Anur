@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { loadTheme, saveTheme } from "./theme-pref.ts";
+import { describe, expect, it, vi } from "vitest";
+import { followTheme, loadTheme, saveTheme } from "./theme-pref.ts";
 
 const store = () => {
   const m = new Map<string, string>();
@@ -26,5 +26,19 @@ describe("the theme preference", () => {
         },
       }),
     ).toBe("system");
+  });
+
+  it("follows a theme picked in another window", () => {
+    const s = store();
+    const root = { dataset: {} as Record<string, string> };
+    const target = new EventTarget();
+    vi.stubGlobal("window", Object.assign(target, { localStorage: s }));
+    vi.stubGlobal("document", { documentElement: root });
+    const stop = followTheme();
+    saveTheme(s, "dark");
+    target.dispatchEvent(Object.assign(new Event("storage"), { key: "anur.theme" }));
+    expect(root.dataset.theme).toBe("dark");
+    stop();
+    vi.unstubAllGlobals();
   });
 });

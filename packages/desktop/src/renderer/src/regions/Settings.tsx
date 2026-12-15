@@ -10,7 +10,6 @@ import { Switch } from "./Switch.tsx";
 import { type ThemePref, applyTheme, loadTheme, saveTheme } from "./theme-pref.ts";
 import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font-pref.ts";
 import { type DocView, loadDocView, saveDocView } from "./doc-view-pref.ts";
-import { loadDevMode, saveDevMode } from "./dev-mode-pref.ts";
 import { openConnect } from "./ConnectWindow.tsx";
 import { VoicePicker } from "./VoicePicker.tsx";
 
@@ -1291,7 +1290,6 @@ export function Settings({
     });
   };
   const [pageFont, setPageFont] = useState<PageFont>(() => loadPageFont(window.localStorage));
-  const [devMode, setDevMode] = useState(() => loadDevMode(window.localStorage));
   const [docView, setDocView] = useState<DocView>(() =>
     loadDocView(window.localStorage, folder?.path ?? null),
   );
@@ -1384,19 +1382,6 @@ export function Settings({
                 disabled={!main || main.commitAnur === null || folder?.mode !== "writable"}
                 onChange={(on) => {
                   change({ commitAnur: on });
-                }}
-              />
-            </Row>
-            <Row
-              title="Dev mode"
-              detail="Adds a button at the top of each chat that copies its session info, to paste into your agent when something goes wrong."
-            >
-              <Switch
-                on={devMode}
-                label="Dev mode"
-                onChange={(on) => {
-                  setDevMode(on);
-                  saveDevMode(window.localStorage, on);
                 }}
               />
             </Row>
