@@ -239,7 +239,6 @@ export function installBridge(
     },
     // What the Mac keeps on disk, which the web map has none of: answered as nothing, and hidden.
     "thread:recent": () => ({ threads: [] }),
-    "thread:session-info": () => ({ text: "" }),
     "thread:undo-all": () => ({ kind: "failed", reason: "The web map can't do that." }),
     "thread:undo-created": () => ({ ok: false }),
     "thread:page-back": () => ({ ok: false }),

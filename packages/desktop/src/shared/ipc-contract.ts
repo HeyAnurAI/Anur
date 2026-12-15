@@ -887,13 +887,6 @@ export const ipcContract = {
     response: z.object({}),
   },
   /** Rename a thread, so the person can tell it apart in Think and on the map. */
-  /** Dev mode: a chat's session info as plain text, for pasting into Claude to debug. */
-  "thread:session-info": {
-    request: z
-      .object({ thread: z.string().max(200), path: z.string().max(4096).nullable() })
-      .strict(),
-    response: z.object({ text: z.string() }),
-  },
   "thread:rename": {
     request: z
       .object({

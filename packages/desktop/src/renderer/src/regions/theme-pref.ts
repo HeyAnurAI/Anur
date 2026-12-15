@@ -27,3 +27,14 @@ export function saveTheme(storage: Pick<Storage, "setItem">, pref: ThemePref) {
     // Storage blocked: the theme holds until Anur restarts.
   }
 }
+
+/** Another window picked a theme: this one follows. */
+export function followTheme(): () => void {
+  const on = (e: StorageEvent) => {
+    if (e.key === KEY) applyTheme(loadTheme(window.localStorage));
+  };
+  window.addEventListener("storage", on);
+  return () => {
+    window.removeEventListener("storage", on);
+  };
+}

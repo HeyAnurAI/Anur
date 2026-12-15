@@ -122,7 +122,6 @@ import { useThreads } from "./useThreads.ts";
 import { landedUnchanged, setsToLand } from "../layout/land-tasks.ts";
 import { voiceChat } from "../layout/voice-chat.ts";
 import { withSent } from "./thread-events.ts";
-import { useDevMode } from "./dev-mode-pref.ts";
 import { Disagreements } from "./Disagreements.tsx";
 import { EditCard, ChangeRow } from "./OfferRows.tsx";
 import { openConnect } from "./ConnectWindow.tsx";
@@ -284,7 +283,6 @@ export function Think({
   onJump: (index: number) => void;
 }) {
   const features = useFeatures();
-  const devMode = useDevMode();
   const part = view === "map" ? "box" : "section";
   // An option picked on the map: its card in the open thread comes into view,
   // marked for a moment, so Use this is one click away.
@@ -2151,7 +2149,6 @@ export function Think({
             >
               {thread.title}
             </h2>
-            {devMode ? <CopySessionInfo thread={thread.id} path={docPath} /> : null}
             {writable && docPath && !isDraft ? (
               <PanelMenu label="This chat" className="think-chat-menu" button={<MoreIcon />}>
                 {(close) => chatMenu(thread, close, false)}
@@ -3345,52 +3342,5 @@ function ConnectPrompt() {
         Connect Claude Code
       </button>
     </>
-  );
-}
-
-/** Dev mode: copies the chat's session info, to paste into Claude when something goes wrong. */
-function CopySessionInfo({ thread, path }: { thread: string; path: string | null }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      className="think-icon"
-      aria-label="Copy session info"
-      title={copied ? "Copied" : "Copy session info, to paste into your agent"}
-      onClick={() => {
-        void anur
-          .call("thread:session-info", { thread, path })
-          .then(({ text }) => anur.call("clipboard:write", { text }))
-          .then(() => {
-            setCopied(true);
-            setTimeout(() => {
-              setCopied(false);
-            }, 1500);
-          });
-      }}
-    >
-      {copied ? (
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-          <path
-            d="M3.5 8.5l3 3 6-7"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      ) : (
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-          <path
-            d="M5.5 5.5V3.5h7v7h-2M3.5 5.5h7v7h-7z"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.4"
-            strokeLinejoin="round"
-          />
-        </svg>
-      )}
-    </button>
   );
 }
