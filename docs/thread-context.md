@@ -18,7 +18,7 @@ a thread's agent
                                another thread's chat, ever
 ```
 
-- Why: a long chat pollutes, and an idea rejected in one section leaks into the next. The context eval caught a rejected option ("never WhatsApp") reaching a sibling's draft in a long chat, and never in Anur's threads (`docs/decisions.md`, "The context eval's first result").
+- Why: a long chat pollutes, and an idea rejected in one section leaks into the next. The context eval caught a rejected option ("never WhatsApp") reaching a sibling's draft in a long chat, and never in Anur's threads.
 - The agent otherwise runs at full power, as in a terminal. Only Anur's own data is off limits: `.anur/` and other threads' copies. Anur changes how an edit lands; it never refuses an edit to the person's own files.
 
 ## What a thread is given
@@ -26,7 +26,7 @@ a thread's agent
 - The bundle (`packages/core/src/context/bundle.ts`, `BUNDLE_RULES`): the own text of every section above, its own section in full, and the rest of the doc in full. Past `FULL_TEXT_BUDGET`, the rest falls back to an outline, with `anur_read_section` to fetch more.
 - On a later turn, only what changed since the agent last knew it (`packages/core/src/context/bundle-changes.ts`): each changed doc section or block in full, and what's no longer there. Its own edits, as its working copy holds them, aren't news to it.
 - The folder's other notes by name (`notesNearest`): those beside the doc first, then the most recently changed, up to `NOTES_CAP` (50), then a count. Names only; `anur_search_sections` and `anur_read_section` find and read them.
-- Kept decisions and findings carried nearest first, capped (see "What counts as a decision" in `docs/decisions.md`). A rule for how the agent works reaches only the chats of the person who said it, under "How you work here"; never a teammate's ("Rules for the agent are personal").
+- Kept decisions and findings carried nearest first, capped (see [`what-counts-as-a-decision.md`](what-counts-as-a-decision.md)). A rule for how the agent works reaches only the chats of the person who said it, under "How you work here"; never a teammate's ("Rules for the agent are personal").
 - Inputs the person added, and the sections the section links to.
 - Never another thread's chat. Decided text is the doc, so it isn't pollution; discussion is.
 - The standard plugins on in the folder, such as Git: what each does, its status, and the actions `anur_plugin_action` may run (`main/threads/plugin-actions.ts`). An agent gets a plugin's declared actions only, never a choice that's the person's, such as Git's Continue anyway in iCloud Drive.

@@ -4,7 +4,7 @@ How a person moves between threads, and what a thread does on its own. Read this
 
 ## Why threads
 
-One long chat holding many directions pollutes: an idea rejected on one branch leaks into the next (the context eval's "never WhatsApp", `docs/decisions.md`). So a thread is one direction on one section, and it never sees another thread's chat.
+One long chat holding many directions pollutes: an idea rejected on one branch leaks into the next (the context eval's "never WhatsApp"). So a thread is one direction on one section, and it never sees another thread's chat.
 
 ```
 a section

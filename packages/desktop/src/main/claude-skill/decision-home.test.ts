@@ -20,8 +20,7 @@ const HOME = realpathSync(mkdtempSync(path.join(tmpdir(), "anur-test-home-")));
 process.env.HOME = HOME;
 
 /**
- * Where a decision from a plain Claude Code session lands (docs/decisions.md,
- * "Decisions from Claude Code"): the folder open in Anur when the session is
+ * Where a decision from a plain Claude Code session lands: the folder open in Anur when the session is
  * inside it, else the session's own repo, found the same way with Anur open
  * and closed, and never a `.anur/` in a repo's subfolder.
  */

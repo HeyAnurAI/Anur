@@ -74,7 +74,7 @@ describe("one system per GitHub owner", () => {
     makeRepo(
       path.join(dir, "app"),
       { "package.json": '{"name":"app"}' },
-      "git@github.com:pitrade-official/app.git",
+      "git@github.com:example-org/app.git",
     );
     makeRepo(
       path.join(dir, "anur"),
@@ -84,12 +84,12 @@ describe("one system per GitHub owner", () => {
     makeRepo(path.join(dir, "scratch"), { "package.json": '{"name":"scratch"}' }, null);
     const s = systemSections(dir);
     expect(s.filter((x) => x.parent === null).map((x) => x.path[0])).toEqual([
+      "example-org",
       "HiAnur",
-      "pitrade-official",
       "No remote",
     ]);
     expect(s.find((x) => x.path[0] === "app" && x.id.startsWith("repo:"))?.parent).toBe(
-      "org:pitrade-official",
+      "org:example-org",
     );
   });
 });

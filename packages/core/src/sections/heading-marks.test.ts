@@ -142,8 +142,8 @@ describe("marks at the end of a heading", () => {
 describe("an owner that can't be read back", () => {
   it("is left out of the heading, so its text never joins the heading's name", () => {
     expect(ownerWritable("Duy Tran")).toBe(true);
-    expect(ownerWritable("priyanka@pitrade.com")).toBe(false);
-    expect(marksText({ status: "pending", owner: "priyanka@pitrade.com" })).toBe("◌");
+    expect(ownerWritable("sam@example.com")).toBe(false);
+    expect(marksText({ status: "pending", owner: "sam@example.com" })).toBe("◌");
     expect(marksText({ owner: "Duy Tran" })).toBe("@Duy_Tran");
   });
 });

@@ -126,7 +126,7 @@ export const pageTheme = EditorView.theme({
 export const pageHighlight = syntaxHighlighting(
   HighlightStyle.define([
     // Levels 1–3 by size, wide apart as in Notion and Quip; 4–6 at text size, told
-    // apart by weight, grey and italic as in Google Docs and Word (decisions.md).
+    // apart by weight, grey and italic as in Google Docs and Word.
     { tag: t.heading1, fontSize: "1.9em", fontWeight: "700", lineHeight: "1.2" },
     { tag: t.heading2, fontSize: "1.5em", fontWeight: "700", lineHeight: "1.25" },
     { tag: t.heading3, fontSize: "1.25em", fontWeight: "650", lineHeight: "1.3" },
