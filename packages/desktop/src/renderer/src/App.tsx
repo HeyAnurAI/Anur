@@ -1,4 +1,5 @@
 import { mapLegend } from "./layout/map-legend-pref.ts";
+import { loadNewChatPrivacy } from "./regions/new-chat-privacy-pref.ts";
 import { BrowserView } from "./regions/BrowserView.tsx";
 import { aliveWebTabs, shownNow } from "./layout/web-alive.ts";
 import { aliveDocs } from "./layout/doc-alive.ts";
@@ -2096,6 +2097,8 @@ export function App() {
         ...(files.length ? { files } : {}),
         agent,
         options: options.map((o) => ({ id: o.id, value: o.current })),
+        // Starts as Settings says new chats start.
+        ...(loadNewChatPrivacy(window.localStorage) === "private" ? { private: true } : {}),
       })
       .then((r) => {
         if (r.kind === "refused") {
