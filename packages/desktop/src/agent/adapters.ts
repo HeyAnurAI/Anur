@@ -392,6 +392,9 @@ export function claudeCode(opts: {
           CLAUDE_CODE_EXECUTABLE: found.claude,
           // A thread's session: the person's task hooks leave it out of their tasks.
           [THREAD_SESSION_ENV]: "1",
+          // The Claude Code app's /resume hides sessions tagged as the SDK's ("sdk-ts", and
+          // "sdk-cli", which "cli" becomes without a terminal); Anur's own tag isn't hidden.
+          CLAUDE_CODE_ENTRYPOINT: "anur",
         },
         version: found.version,
       };

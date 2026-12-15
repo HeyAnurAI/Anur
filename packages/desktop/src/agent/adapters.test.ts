@@ -28,6 +28,8 @@ describe("the Claude Code adapter", () => {
     if ("fail" in launch) throw new Error(launch.fail);
     expect(launch.env[THREAD_SESSION_ENV]).toBe("1");
     expect(launch.env.CLAUDE_CODE_EXECUTABLE).toBe("/x/claude");
+    // So the Claude Code app's /resume lists the chat's session.
+    expect(launch.env.CLAUDE_CODE_ENTRYPOINT).toBe("anur");
     expect(launch.env.CLAUDE_CODE_USE_POWERSHELL_TOOL).toBeUndefined();
   });
 
