@@ -214,7 +214,11 @@ describe("The app works end to end", { timeout: 30_000 }, () => {
   });
 
   it("carries on in the same session when the agent ended it unseen and had saved it", async () => {
-    const { threads: t, sessions } = await loop({
+    const {
+      threads: t,
+      sessions,
+      folder,
+    } = await loop({
       from: "The host is untested.",
       to: "The host has no tests yet.",
       env: { FAKE_ENDS: "1", FAKE_SAVED: "1" },
@@ -233,6 +237,9 @@ describe("The app works end to end", { timeout: 30_000 }, () => {
       { session: first, event: "started" },
       { session: first, event: "resumed" },
     ]);
+    // The chat's menu shows the session, and Open in Claude Code resumes it in the chat's folder.
+    expect(done.session).toBe(first);
+    expect(await t.claudeSession(r.thread.id)).toEqual({ cwd: folder, session: first });
   });
 
   it("rebuilds the thread in a new session when the ended one wasn't saved", async () => {

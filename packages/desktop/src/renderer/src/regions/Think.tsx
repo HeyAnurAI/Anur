@@ -1728,6 +1728,22 @@ export function Think({
             Start fresh
           </button>
         ) : null}
+        {t.agent === "claude-code" && !theirs ? (
+          <button
+            type="button"
+            role="menuitem"
+            className="panel-menu-item"
+            title="Go on with this chat in the Claude Code app: send /resume there to pick it up"
+            disabled={t.busy}
+            onClick={() => {
+              close();
+              void anur.call("thread:open-in-claude", { thread: t.id });
+            }}
+          >
+            Open in Claude Code
+          </button>
+        ) : null}
+        {t.session ? <SessionIdItem id={t.session} close={close} /> : null}
         <hr className="panel-menu-rule" />
         {theirs || !shared || t.privateLocked ? null : (
           <button
@@ -3342,5 +3358,23 @@ function ConnectPrompt() {
         Connect Claude Code
       </button>
     </>
+  );
+}
+
+/** The agent's session ID in a chat's menu: a click copies it, to resume or look it up elsewhere. */
+function SessionIdItem({ id, close }: { id: string; close: () => void }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className="panel-menu-item"
+      title={`Copy the session ID: ${id}`}
+      onClick={() => {
+        close();
+        void anur.call("clipboard:write", { text: id });
+      }}
+    >
+      <span className="truncate">Session {id}</span>
+    </button>
   );
 }
