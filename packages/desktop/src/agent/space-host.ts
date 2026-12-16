@@ -12,6 +12,7 @@ import { inOrder } from "../main/folder/in-order.ts";
 import { readRecent } from "../main/folder/recent.ts";
 import { spaceAbove } from "../main/folder/spaces.ts";
 import { SpaceRequests } from "../main/folder/space-requests.ts";
+import { makeStartFolder } from "../main/folder/new-folder.ts";
 import { connectGuard } from "./guard-config.ts";
 
 /**
@@ -26,8 +27,11 @@ type HostChannel = (typeof HOST_SPACE_CALLS)[number];
 /** From Connect: a page's request, a folder its picker chose, or a page gone. */
 export type ToSpaceHost =
   | { type: "space-call"; client: number; id: string; channel: string; request: unknown }
-  /** The folder Connect's picker chose for a page's `folder:choose`; null when cancelled. */
-  | { type: "space-chosen"; client: number; id: string; path: string | null }
+  /**
+   * The folder Connect's picker chose for a page's `folder:choose`, or, with `make`, the one
+   * its New folder panel named for `folder:new`, made here first; null when cancelled.
+   */
+  | { type: "space-chosen"; client: number; id: string; path: string | null; make?: boolean }
   | { type: "space-close"; client: number }
   /**
    * Where page `client`'s chat runs its agent (Design - Web Spaces): the folder that page
@@ -178,6 +182,18 @@ export function spaceHost(options: {
       return;
     }
     if (m.type === "space-chosen") {
+      // A new space: the folder is made as the Mac app makes it (new-folder.ts), then opens.
+      if (m.make && m.path !== null) {
+        const made = await makeStartFolder(m.path);
+        if (made.kind === "failed") {
+          out({
+            type: "space-reply",
+            id: m.id,
+            response: { kind: "refused", reason: made.reason },
+          });
+          return;
+        }
+      }
       const response = await choose(m.client, m.path);
       out({ type: "space-reply", id: m.id, response });
       return;

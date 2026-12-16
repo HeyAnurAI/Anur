@@ -129,11 +129,12 @@ final class HostAgent {
   }
 
   /// The folder Connect's picker chose for page `client`, opened as `folder:choose` answers; nil when cancelled.
-  func spaceChosen(_ client: Int, _ path: String?, _ done: @escaping ([String: Any]) -> Void) {
+  /// With `make`, the folder New folder named, which the host makes first (`folder:new`).
+  func spaceChosen(_ client: Int, _ path: String?, make: Bool = false, _ done: @escaping ([String: Any]) -> Void) {
     guard started() else { done(["error": "Anur's agent host couldn't start."]); return }
     let id = UUID().uuidString.lowercased()
     spaceReplies[id] = done
-    send(["type": "space-chosen", "client": client, "id": id, "path": path ?? NSNull()])
+    send(["type": "space-chosen", "client": client, "id": id, "path": path ?? NSNull(), "make": make])
   }
 
   /// Where page `client`'s chat on `thread` runs its agent, as the host decides it (Design - Web

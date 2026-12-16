@@ -25,3 +25,26 @@ func chooseFolder(_ done: @escaping (URL?) -> Void) {
   NSApp.activate(ignoringOtherApps: true)
   panel.begin { response in done(response == .OK ? panel.url : nil) }
 }
+
+/// Name a new folder and where it goes, as the Mac app's New space asks; nil when cancelled.
+/// ANUR_NEW_FOLDER answers in a test or a check. The folder itself is made by the host.
+func newFolder(_ done: @escaping (URL?) -> Void) {
+  guard Thread.isMainThread else {
+    DispatchQueue.main.async { newFolder(done) }
+    return
+  }
+  if let fixed = ProcessInfo.processInfo.environment["ANUR_NEW_FOLDER"] {
+    done(fixed.isEmpty ? nil : URL(fileURLWithPath: fixed))
+    return
+  }
+  let panel = NSSavePanel()
+  panel.title = "New folder"
+  panel.message = "Name the folder your docs will live in."
+  panel.nameFieldLabel = "Folder name:"
+  panel.prompt = "Create"
+  panel.nameFieldStringValue = "Docs"
+  panel.canCreateDirectories = true
+  panel.directoryURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+  NSApp.activate(ignoringOtherApps: true)
+  panel.begin { response in done(response == .OK ? panel.url : nil) }
+}
