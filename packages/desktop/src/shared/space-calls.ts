@@ -30,5 +30,6 @@ export const HOST_SPACE_CALLS = [
 export const SPACE_CALLS = [
   ...HOST_SPACE_CALLS,
   "folder:choose",
+  "folder:new",
 ] as const satisfies readonly Channel[];
 export type SpaceCall = (typeof SPACE_CALLS)[number];
