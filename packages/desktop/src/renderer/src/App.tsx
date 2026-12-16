@@ -2908,7 +2908,8 @@ export function App() {
           }}
         />
       ) : null}
-      {open.left || (folder && peek === "on") ? (
+      {/* No space open, no panels are drawn (their columns are 0), so neither are their dividers. */}
+      {folder && (open.left || peek === "on") ? (
         <Resizer
           side="left"
           width={widths.left}
@@ -2917,7 +2918,7 @@ export function App() {
           peek={open.left ? null : leftPeek}
         />
       ) : null}
-      {rightOpen || (folder && rightPeek.state === "on") ? (
+      {folder && (rightOpen || rightPeek.state === "on") ? (
         <Resizer
           side="right"
           width={widths.right}

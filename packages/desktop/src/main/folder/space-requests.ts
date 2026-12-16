@@ -30,6 +30,7 @@ import { isInTrash, trashTelling } from "./system-trash.ts";
 import { retitleMoved } from "./title-follows.ts";
 import { forgetFolder, readRecent } from "./recent.ts";
 import { saveDoc } from "./save-doc.ts";
+import { peekSpace } from "./space-peek.ts";
 import { onGitHub, spacesIn } from "./spaces.ts";
 
 /**
@@ -520,6 +521,13 @@ export class SpaceRequests {
         })),
       ),
     };
+  }
+
+  /** A listed space's newest docs (spaces:peek); null for a path not on the list in `dataDir`. */
+  async peek(dataDir: string, at: string): Promise<Response<"spaces:peek">> {
+    const roots = await spacesIn(await readRecent(dataDir).catch(() => []));
+    if (!roots.includes(at)) return { docs: null };
+    return { docs: await peekSpace(at).catch(() => null) };
   }
 
   /** A space off the list in `dataDir`; its folder and `.anur` stay (spaces:forget). */

@@ -520,6 +520,7 @@ export function spaceHost(options: {
     "table:set-widths": (req, { webContentsId }) =>
       space.handlers["table:set-widths"](req, webContentsId),
     "spaces:list": () => space.list(dataDir),
+    "spaces:peek": ({ path: at }) => space.peek(dataDir, at),
     "spaces:forget": ({ path: at }) => space.forget(dataDir, at),
     "spaces:open": async ({ path: at }, { webContentsId }) => {
       const real = await chosen(at);

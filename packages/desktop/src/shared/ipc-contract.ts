@@ -639,6 +639,26 @@ export const ipcContract = {
     request: z.object({ path: z.string().max(4096) }).strict(),
     response: z.object({ error: z.string().nullable() }),
   },
+  /**
+   * A listed space's newest docs, read from its files, for the map Open a space draws
+   * while it's hovered: each doc's title, headings and tasks open and done. Null for a
+   * path that isn't on the list, so the page can't read any folder it names.
+   */
+  "spaces:peek": {
+    request: z.object({ path: z.string().max(4096) }).strict(),
+    response: z.object({
+      docs: z
+        .array(
+          z.object({
+            name: z.string(),
+            headings: z.int(),
+            open: z.int(),
+            done: z.int(),
+          }),
+        )
+        .nullable(),
+    }),
+  },
   /** Opens a space by its path, in this window, or its own window if this one has one. */
   "spaces:open": {
     request: z.object({ path: z.string().max(4096) }).strict(),

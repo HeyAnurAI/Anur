@@ -14,8 +14,9 @@ import { anur } from "../bridge.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { setPanelFace, usePanelFace, type PanelFace } from "../layout/panel-face.ts";
 import { FileTree, type FileActions, type MakeRequest } from "./FileTree.tsx";
-import { OpenFromButtons, PluginStatusItem, usePluginStatuses } from "./PluginUI.tsx";
-import { SpaceList, SpaceSwitcher } from "./Spaces.tsx";
+import { PluginStatusItem, usePluginStatuses } from "./PluginUI.tsx";
+import { SpaceSwitcher } from "./Spaces.tsx";
+import { SpacesStart } from "./SpacesStart.tsx";
 import { NoticeBar } from "./NoticeBar.tsx";
 import { openConnect } from "./ConnectWindow.tsx";
 import { SORTS, type Sort } from "../layout/file-tree.ts";
@@ -52,7 +53,6 @@ import {
 import type { SaveStatus } from "../editor/autosave.ts";
 import { PROVIDERS, cloudSummary } from "./cloud-notice.ts";
 import { keyLabel, modHeld } from "../keys.ts";
-import { NewTabBackdrop } from "./NewTabBackdrop.tsx";
 
 /**
  * The seven regions, fixed from day 1 (FR10). Plugins and later groups add
@@ -870,22 +870,7 @@ export function Center({
           <div className="space-opening-bar" aria-hidden="true" />
         </div>
       ) : (
-        <div className="page-empty spaces-start">
-          {/* The new tab's map at work, faded back behind it, as on the first screen. */}
-          <NewTabBackdrop />
-          <h1>Open a space</h1>
-          <p>Plan on a map, and let your own agent get it done.</p>
-          <div className="page-empty-buttons">
-            <button className="primary-button" type="button" onClick={onNewFolder}>
-              New space
-            </button>
-            <button className="secondary-button" type="button" onClick={onOpenFolder}>
-              Open folder as space <span className="kbd">{keyLabel("⌘O")}</span>
-            </button>
-            <OpenFromButtons />
-          </div>
-          <SpaceList />
-        </div>
+        <SpacesStart onNewFolder={onNewFolder} onOpenFolder={onOpenFolder} />
       )}
     </main>
   );
