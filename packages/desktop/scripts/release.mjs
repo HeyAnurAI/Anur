@@ -253,6 +253,9 @@ run(
   { env: AWS, stdio: "ignore" },
 );
 
+// The curl install script reads the feed itself; this only uploads it if it changed.
+run("node", ["packages/desktop/scripts/release-curl.mjs"], { env: AWS });
+
 // Past versions: only the newest 5 stay (scripts/prune-releases.mjs).
 step("Prune old versions");
 run("node", ["packages/desktop/scripts/prune-releases.mjs", version]);

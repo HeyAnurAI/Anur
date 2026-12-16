@@ -15,6 +15,7 @@
     "release:brew": "node scripts/release.mjs brew",
     "release:web": "node scripts/release.mjs web",
     "release:connect": "node scripts/release.mjs connect",
+    "release:curl": "pnpm --filter @anur/desktop release:curl",
     "typecheck": "node scripts/typecheck.mjs",
     "lint": "eslint .",
     "format": "prettier --write .",

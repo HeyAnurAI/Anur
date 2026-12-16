@@ -5,8 +5,18 @@
 <h1 align="center">Anur</h1>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20silicon-black?logo=apple" alt="macOS 13 or later, Apple silicon" />
+  <img src="https://img.shields.io/badge/Windows-10%2B-0078D4?logo=windows" alt="Windows 10 or later" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License: Apache 2.0" /></a>
+</p>
+
+<p align="center">
   <b>A mind map you think on, and get work done on, with your own agent.</b><br />
   Plain Markdown files. Your own coding agent. Nothing locked in.
+</p>
+
+<p align="center">
+  <img src="docs/images/readme/hero.png" alt="A map of a doc called Launch the new pricing. Three tasks under Launch show their status: the FAQ done, Stripe checkout in progress, the beta email not started. The agent has put three annual discount options beside Open questions, and says in the chat that any of them would go against the decision to bill monthly at launch." width="880" />
 </p>
 
 <p align="center">
@@ -17,21 +27,89 @@
   <a href="https://heyanur.ai">heyanur.ai</a>
 </p>
 
----
-
 Every heading in a Markdown doc is a box on a map. Ask on a box and the answers come back as options you keep or drop. `/plan` turns a box into tasks. Execute runs a task with your own coding agent, and its status lands back on the box. The map remembers what you decided, so every run starts knowing what matters.
 
 ## Install
 
-**Mac** (Apple silicon): [download `Anur.dmg`](https://apps.heyanur.ai/mac/Anur.dmg), or with Homebrew:
+**Mac** (Apple silicon, macOS 13 or later). One line in Terminal; it checks the download's SHA-512 before it installs anything, and needs no `sudo`:
+
+```bash
+curl -fsSL https://apps.heyanur.ai/install.sh | sh
+```
+
+Or with Homebrew:
 
 ```bash
 brew install heyanurai/tap/anur
 ```
 
+Or [download `Anur.dmg`](https://apps.heyanur.ai/mac/Anur.dmg) and drag Anur into Applications.
+
 **Windows**: [download `AnurSetup.exe`](https://apps.heyanur.ai/windows/AnurSetup.exe). The installer isn't signed yet, so Windows may ask you to confirm it.
 
 Both update themselves. Anur runs your own agent, so you'll want one of the [agents below](#agents) installed and signed in.
+
+## How it works
+
+```mermaid
+flowchart LR
+    D[Your Markdown<br/>every heading a box] --> M[The map]
+    M -->|ask on a box| A[Your agent<br/>Claude Code, Kiro, Copilot…]
+    K[Kept decisions<br/>what you said should hold] --> A
+    A -->|options| C{Keep or drop}
+    C -->|keep| D
+    M -->|/plan| T[Tasks<br/>owner, priority, status]
+    T -->|Execute| A
+    A -->|status lands back| T
+    Y[You] -.->|say what should hold,<br/>or correct the agent| K
+```
+
+Your files stay the truth: a kept option or a task's status is written into the Markdown, so Obsidian, GitHub and any editor see it too. What you decide is kept beside the files in `.anur/` and given to every run.
+
+## Features
+
+### Your Markdown is the map
+
+Open any folder of Markdown, an Obsidian vault included. Every heading is a box, branching from the doc's title; switch to Page to read and write it as a doc. Nothing is imported or converted.
+
+<table>
+  <tr>
+    <td width="62%"><img src="docs/images/readme/map.png" alt="The doc Launch the new pricing as a mind map: Who it's for, Plans, Decided, Launch and Open questions branch from the title, each in its own colour." /></td>
+    <td><img src="docs/images/readme/page.png" alt="The same doc as a page: its headings and text, as written in the Markdown file." /></td>
+  </tr>
+</table>
+
+### Ask on any box, keep what you want
+
+Pick a box and ask. The agent answers in a chat under that box and puts its suggestions on the map as dashed options beside it. Keep one and it becomes part of the doc; drop the rest.
+
+<p align="center">
+  <img src="docs/images/readme/choices.png" alt="Three dashed options beside Annual discount?: Two months free, 25% off at $9 a seat, and No annual plan yet." width="700" />
+</p>
+
+### Plan it, then get it done with your own agent
+
+`/plan` turns a box into tasks. Each task shows its status, owner and priority, and the service it acts in (Gmail, Stripe, Linear, GitHub). Execute runs it with your own agent, using your own tools and sign-ins, and the status updates on the box as it works.
+
+<p align="center">
+  <img src="docs/images/readme/tasks.png" alt="Three tasks under Launch: Write the pricing FAQ done, Add Stripe checkout in progress, Email the beta list not started, with Execute and Done offered on it." width="560" />
+</p>
+
+### Decisions stick
+
+When you say what should hold, or correct the agent, Anur keeps it, and every later run is told. Here the agent knows the doc already decided on monthly billing at launch, and says so before it suggests an annual discount.
+
+<p align="center">
+  <img src="docs/images/readme/decisions.png" alt="The agent's reply: it would launch without an annual plan, because the doc's Decided section says monthly billing only at launch." width="340" />
+</p>
+
+### Your agent, at full power
+
+Anur drives the coding agent you already use, signed in with your own plan. It adds the map, the context and its tools; it never runs a model of its own, and the agent keeps every tool, connector and permission it has.
+
+### Share a map
+
+The [map on the web](https://spaces.heyanur.ai) drives the agent on your Mac through Anur Connect, and teammates see the same boxes, tasks and decisions.
 
 ## Agents
 
@@ -63,13 +141,6 @@ Obsidian is a great place to write notes. Anur is a place to think them through 
 | Working together           | Sync and share files           | Share a map; teammates see the same boxes and decisions     |
 
 A map shows you the whole of a problem at once: what's open, what's decided and what's done, side by side. You stop scrolling and start seeing where the gaps are, and so does your agent.
-
-## How it works
-
-- **Your files are the truth.** Anur reads and writes plain Markdown. Its own records sit beside them in `.anur/`; delete it and you lose no doc.
-- **Your agent, at full power.** Anur adds a map and context to the agent you already use; it never runs a model of its own, and the agent keeps every tool and permission it has.
-- **Decisions stick.** When you say what should hold, or correct the agent, Anur keeps it, and every later run is told.
-- **On your computer.** The Mac and Windows apps work on folders on your disk. The [map on the web](https://spaces.heyanur.ai) drives the agent on your Mac through Anur Connect.
 
 ## Build from source
 

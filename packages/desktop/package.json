@@ -58,6 +58,7 @@
     "release": "node scripts/release.mjs",
     "release:win": "node scripts/release-win.mjs",
     "release:brew": "node scripts/release-brew.mjs",
+    "release:curl": "node scripts/release-curl.mjs",
     "test:browser": "vitest run --config vitest.browser.config.ts"
   },
   "productName": "Anur",
