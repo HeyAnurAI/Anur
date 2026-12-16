@@ -178,6 +178,20 @@ const decide = () =>
     // The loading map goes once the space in front, or the first screen, is known.
     emit("folder:opening", { name: null });
   }));
+/**
+ * Connect knows each connection as a new page with nothing open, so when the link comes
+ * back (the Mac slept, Connect restarted or updated) the space in front opens again;
+ * without it the map stays drawn while every request about its folder gets nothing.
+ */
+let wasOn = connected();
+session.subscribe(() => {
+  const on = connected();
+  const back = on && !wasOn;
+  wasOn = on;
+  const last = lastSpace.get();
+  if (back && front === "mac" && last && last !== BROWSER_SPACE)
+    void web.call("spaces:open", { path: last }).catch(() => undefined);
+});
 /** A request, by the space in front: the browser's, or the folder's through Connect. */
 async function bySpace(channel: string, request: never, ask: () => Promise<unknown>) {
   if (front === null) await decide();
