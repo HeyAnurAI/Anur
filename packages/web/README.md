@@ -14,7 +14,8 @@ page (static) ── WebSocket on 127.0.0.1 ── Anur Connect ── agent hos
 - A doc's chats run in Connect's agent host as the Mac app's main runs them: one `Threads` a folder (`agent/space-host.ts`), the same request handlers (`main/threads/thread-requests.ts`), and the hub linked to the host in the same process (`HostLink`, `threads/hub.ts`). Chats are private on the web, kept in Connect's data folder.
 - Decisions and My tasks are served the same way (`decision-requests.ts`, `task-requests.ts`). Decisions kept for every space go into Claude Code's own file only; which other agents are on is the Mac app's to say.
 - A chat about the whole space and a chat's Undo run in Connect too; the system map's chats don't, as the system map isn't on the web.
-- Requests that belong to one doc on the Mac and aren't served through Connect yet (people, ink) answer as the Mac app does with nothing kept.
+- A folder's other requests (search, ink, table widths, links after a move, journal, recovery, bases, drawings, templates, storage) are served the same way (`folder-requests.ts`, `space-requests.ts`).
+- What the web answers itself (`bridge.ts`): the tour, remembered in this browser; Print, by the browser's own; and, as the Mac app does with none, what only the Mac has (What's new, the Markdown opener, Finder's clipboard, Anur's browser, past Claude Code chats, the system map). People and task trackers aren't on the web.
 - `window.anurUnserved()` in the console lists what the interface asked that the web doesn't answer yet.
 
 ## Run it

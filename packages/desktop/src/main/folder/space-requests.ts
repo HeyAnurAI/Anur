@@ -19,6 +19,11 @@ import type { HomeVersions } from "./home-versions.ts";
 import { inOrder } from "./in-order.ts";
 import { MapLayouts } from "./map-layout.ts";
 import { MapMarks } from "./map-marks.ts";
+import { MapInk } from "./map-ink.ts";
+import { TableWidths } from "./table-widths.ts";
+import { planLinkUpdates } from "./link-updates.ts";
+import { docsBefore } from "@anur/core";
+import { writeFileAtomic } from "../../vault/anur-folder.ts";
 import { marksById, writeHeadingMarks } from "./heading-marks.ts";
 import { createDoc } from "./search.ts";
 import { isInTrash, trashTelling } from "./system-trash.ts";
@@ -93,6 +98,11 @@ type Handlers = {
       | "map:read"
       | "map:mark"
       | "map:save"
+      | "map:ink"
+      | "map:ink-change"
+      | "table:widths"
+      | "table:set-widths"
+      | "links:update"
   ]: (request: Request<C>, client: number) => Response<C> | Promise<Response<C>>;
 };
 
@@ -326,6 +336,96 @@ export class SpaceRequests {
           this.hooks.wrote?.(folder, doc, r.text);
         }
         return { ok: r.done[0] ?? false };
+      });
+    },
+
+    "links:update": async ({ moves }, client) => {
+      const folder = this.folders.current(client);
+      if (!folder || folder.mode !== "writable") return { docs: 0, links: 0, skipped: 0 };
+      const changes = await planLinkUpdates(folder, moves);
+      let docs = 0;
+      let links = 0;
+      let skipped = 0;
+      const all = [...folder.docs, ...folder.files];
+      const before = docsBefore(all, moves);
+      for (const c of changes) {
+        // An open doc is written by its page, so typing not yet saved stays and ⌘Z undoes it.
+        const pages = [...this.shown].filter(
+          ([win, rel]) => rel === c.rel && this.folders.current(win)?.path === folder.path,
+        );
+        if (pages.length > 0) {
+          for (const [win] of pages)
+            this.hooks.send(win, "links:rewrite", {
+              path: c.rel,
+              was: c.was,
+              moves: [...moves],
+              before,
+              after: all,
+            });
+        } else {
+          const full = path.join(folder.path, c.rel);
+          // Changed since it was read: leave it rather than write over someone's edit.
+          if ((await readFile(full, "utf8").catch(() => null)) !== c.text) {
+            skipped++;
+            continue;
+          }
+          await writeFileAtomic(full, c.next);
+          void this.versionsFor(folder)?.wroteClosed(c.rel, c.next);
+          this.hooks.wrote?.(folder, c.rel, c.next);
+        }
+        docs++;
+        links += c.links;
+      }
+      return { docs, links, skipped };
+    },
+    "map:ink": async ({ path: doc, text }, client) => {
+      const folder = this.folders.current(client);
+      const ids = folder ? this.versionsFor(folder) : null;
+      const me = this.device();
+      if (!folder || !ids || !me || !folder.docs.includes(doc)) return { strokes: [] };
+      const at = await ids.locate(doc, text);
+      if (!at) return { strokes: [] };
+      return {
+        strokes: await new MapInk(path.join(folder.path, ids.homeOfDoc(doc)), me).read(at.doc),
+      };
+    },
+    "map:ink-change": async ({ path: doc, text, add, erase }, client) => {
+      const folder = this.folders.current(client);
+      const ids = folder ? this.versionsFor(folder) : null;
+      const me = this.device();
+      if (!folder || folder.mode !== "writable" || !ids || !me || !folder.docs.includes(doc))
+        return { ok: false };
+      const at = await ids.locate(doc, text);
+      if (!at) return { ok: false };
+      await new MapInk(path.join(folder.path, ids.homeOfDoc(doc)), me).change(at.doc, add, erase);
+      return { ok: true };
+    },
+    "table:set-widths": async ({ path: doc, text, tables }, client) => {
+      const folder = this.folders.current(client);
+      const ids = folder ? this.versionsFor(folder) : null;
+      const me = this.device();
+      if (!folder || !ids || !me || !folder.docs.includes(doc)) return { ok: false };
+      if (folder.mode !== "writable") return { ok: false };
+      return this.mapInOrder(`${folder.path}\u0000${doc}`, async () => {
+        const at = await ids.locate(doc, text);
+        if (!at) return { ok: false };
+        await new TableWidths(path.join(folder.path, ids.homeOfDoc(doc)), me).write(at.doc, tables);
+        return { ok: true };
+      });
+    },
+    "table:widths": async ({ path: doc, text }, client) => {
+      const folder = this.folders.current(client);
+      const ids = folder ? this.versionsFor(folder) : null;
+      const me = this.device();
+      if (!folder || !ids || !me || !folder.docs.includes(doc)) return { tables: {} };
+      return this.mapInOrder(`${folder.path}\u0000${doc}`, async () => {
+        const at = await ids.locate(doc, text);
+        if (!at) return { tables: {} };
+        return {
+          tables: await new TableWidths(path.join(folder.path, ids.homeOfDoc(doc)), me).read(
+            at.doc,
+          ),
+        };
       });
     },
 
