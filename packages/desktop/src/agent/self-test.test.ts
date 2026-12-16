@@ -6,8 +6,11 @@ import { checkedIn, hookSaw, toolsSeen } from "./check-log.ts";
 import { selfTest } from "./self-test.ts";
 
 const hook = path.join(import.meta.dirname, "hook.ts");
+// Each self-test starts Node up to 14 times in turn, about 0.3 s each, and twice that on a
+// busy full run: well past vitest's 5 s.
+const HOOK_RUNS = { timeout: 30_000 };
 
-describe("the thread check's self-test", () => {
+describe("the thread check's self-test", HOOK_RUNS, () => {
   it("passes the real hook program", () => {
     expect(selfTest(process.execPath, {}, hook)).toBeNull();
   });
