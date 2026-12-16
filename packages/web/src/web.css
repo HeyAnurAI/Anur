@@ -710,3 +710,19 @@ a.settings-button {
   font: 600 13px var(--font-ui);
   cursor: pointer;
 }
+
+/* Folders on the Mac, through Anur Connect (Design - Web Spaces): under the bar, at its left. */
+.web-folders {
+  right: auto;
+  left: 10px;
+  width: 320px;
+}
+
+.web-folders-tree {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.web-folders-choose {
+  margin: 6px 8px;
+}

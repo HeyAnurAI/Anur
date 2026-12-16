@@ -9,6 +9,10 @@ page (static) ── WebSocket on 127.0.0.1 ── helper ── claude -p ─�
    in IndexedDB
 ```
 
+## Folders on the Mac
+
+With an Anur Connect that answers them, **Folders** in the bar opens folders on the person's Mac (Design - Web Spaces): the ones chosen before, and Open a folder… in the Mac's own picker. A doc picked in a folder's tree becomes the map, as an earlier map does from Map history: its text is the file's, read through Connect and written back with `doc:save` over the bytes last read (`doc-sync.ts`), and a change made on the Mac comes in as `doc:changed`. Its chats, positions and marks stay in IndexedDB under the doc's own key while another map is open (`saved.ts` `docKey`), never in Map history.
+
 ## Run it
 
 1. `pnpm map:web` serves the built page at http://localhost:4390.

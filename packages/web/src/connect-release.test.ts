@@ -13,6 +13,7 @@ const on = (app: string | null, newer: string | null = null): Link => ({
   probes: true,
   files: true,
   voice: true,
+  calls: [],
 });
 
 const reply = (body: unknown, ok = true) =>

@@ -68,6 +68,8 @@ export type Link =
       files: boolean;
       /** It hears and speaks for voice mode, with the Mac app's models. */
       voice: boolean;
+      /** The Mac app's requests it answers for a folder on this Mac (Design - Web Spaces). */
+      calls: string[];
     };
 
 type Paired = { port: number; token: string };
@@ -91,6 +93,7 @@ export function linkOf(ready: Extract<ToPage, { type: "ready" }>): Link {
     probes: ready.probes === true,
     files: ready.files === true,
     voice: ready.voice === true,
+    calls: ready.calls ?? [],
   };
 }
 type Code = { code: string; port: number; until: number | null };

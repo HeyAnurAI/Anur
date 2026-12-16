@@ -16,6 +16,7 @@ import { Panel } from "./Panel.tsx";
 import type { History } from "./history-store.ts";
 import { whenLabel, type MapEntry } from "./map-history.ts";
 import { ConnectScreen, useConnect } from "./Connect.tsx";
+import { Folders, FoldersButton } from "./Folders.tsx";
 import { readyAgent, type Link } from "./connection.ts";
 import { useConnectRelease } from "./connect-release.ts";
 import type { Session, Shown } from "./session.ts";
@@ -554,6 +555,8 @@ export function App({ session, history }: { session: Session; history: History }
   /** Earlier maps (map-history.ts), and whether their list is open. */
   const maps = useSyncExternalStore(history.subscribe, history.list);
   const [historyOpen, setHistoryOpen] = useState(false);
+  /** Folders on the Mac, through Anur Connect, and whether their list is open. */
+  const [foldersOpen, setFoldersOpen] = useState(false);
   /** A map just deleted from the list, kept a moment for Undo. */
   const [deleted, setDeleted] = useState<MapEntry | null>(null);
   useEffect(() => {
@@ -581,9 +584,12 @@ export function App({ session, history }: { session: Session; history: History }
     };
     window.addEventListener("anur:open-settings", onSettings);
     window.addEventListener("anur:cant-hear", cantHear);
+    // A doc in a folder on the Mac: what happened to its file (doc-sync.ts).
+    window.addEventListener("anur:notice", cantHear);
     return () => {
       window.removeEventListener("anur:open-settings", onSettings);
       window.removeEventListener("anur:cant-hear", cantHear);
+      window.removeEventListener("anur:notice", cantHear);
     };
   }, []);
   const { text, tree, link: told } = shown;
@@ -689,7 +695,17 @@ export function App({ session, history }: { session: Session; history: History }
     <div className="web-shell">
       <header className="web-bar">
         <img className="web-mark" src={smallMark} alt="" width={24} height={24} />
-        <span className="web-name truncate">{title || "Anur"}</span>
+        {link.kind === "on" && link.calls.includes("folder:choose") ? (
+          <FoldersButton
+            open={foldersOpen}
+            onToggle={() => {
+              setFoldersOpen((o) => !o);
+            }}
+          />
+        ) : null}
+        <span className="web-name truncate" title={session.doc()?.path}>
+          {title || "Anur"}
+        </span>
         {link.kind === "on" ? (
           // Connected: the status opens the agents on this computer, in Settings (34.3).
           <button
@@ -925,6 +941,18 @@ export function App({ session, history }: { session: Session; history: History }
           onGotIt={gotTip}
           onShown={noShown}
           onEnd={endTips}
+        />
+      ) : null}
+      {foldersOpen ? (
+        <Folders
+          doc={session.doc() ?? null}
+          onOpenDoc={(d) => {
+            setFoldersOpen(false);
+            void history.openDoc(d);
+          }}
+          onClose={() => {
+            setFoldersOpen(false);
+          }}
         />
       ) : null}
       {historyOpen ? (

@@ -13,6 +13,12 @@ import type { InkStroke, ThreadItem } from "./shared.ts";
 import type { Kept } from "./box-ids.ts";
 import type { KeptInput } from "./carried.ts";
 
+/** A doc in a folder on the Mac, by the folder's real path and the doc's path in it. */
+export type DocRef = { space: string; path: string };
+
+/** Where a doc's map (its chats, positions, marks) is kept while another map is open. */
+export const docKey = (d: DocRef) => `doc:${d.space}\n${d.path}`;
+
 export type Option = { id: string; title: string; text: string; why?: string };
 
 /** One thing in a thread, as the desktop's side chat shows it (32.3): the same shapes, kept here. */
@@ -73,6 +79,12 @@ export type Saved = {
   ink: InkStroke[];
   threads: Thread[];
   open?: string | null;
+  /**
+   * A doc in a folder on the Mac, opened through Anur Connect (Design - Web Spaces): its
+   * text is the file's, saved back there. `hash` is the file's as last read or written;
+   * `dirty` while the map has text the file doesn't. None for a map kept in this browser.
+   */
+  doc?: DocRef & { hash: string | null; dirty: boolean };
   /** Each heading's status and owner, by box ID, from before they were kept in the headings. */
   marks?: Record<
     string,
@@ -152,6 +164,9 @@ export async function openSaved() {
     writeHistory: (list: unknown) => putNow("history", list),
     /** The current map, written now, for a swap that reloads the page after. */
     writeNow: (map: Saved | null) => putNow("one", map),
+    /** A doc's map, kept under its own key while another is open (Design - Web Spaces). */
+    readDoc: (d: DocRef) => get(docKey(d)).catch(() => null) as Promise<Saved | null>,
+    writeDoc: (map: Saved & { doc: DocRef }) => putNow(docKey(map.doc), map),
     /** Starts at once, so it lands even as the tab closes. */
     write: (map: Saved | null, failed: () => void) => {
       put("one", map, failed);
