@@ -127,6 +127,8 @@ export const HOST_SPACE_CALLS = [
   "links:update",
   // The page's answer to an agent's action Connect handed it (`actions:run`).
   "actions:done",
+  // A new chat's mode, model and effort, as its agent's last session left them.
+  "agent:options",
   ...THREAD_CALLS,
   ...KEPT_CALLS,
   ...PLUGIN_CALLS,

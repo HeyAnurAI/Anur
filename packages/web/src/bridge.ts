@@ -2,6 +2,7 @@
  * The web's `window.anur`: the map and the components it shares ask this
  * instead of the desktop's main process.
  */
+import type { SessionOption } from "../../desktop/src/shared/ipc-contract.ts";
 import { isAgentId } from "../../desktop/src/shared/agents.ts";
 import { agentRows, defaultAgentOf } from "./agents-list.ts";
 import { FILE } from "./agent-changes.ts";
@@ -118,6 +119,8 @@ export function installBridge(
   });
   /** Actions Connect handed the page for a folder's chat, waiting on the page's answer. */
   const fromConnect = new Set<string>();
+  /** Each agent's choices as its last chat left them, from Connect: what a new chat starts on. */
+  const remembered = new Map<string, SessionOption[]>();
   const calls: Record<string, Call> = {
     "usage:track": ({ name, props }: { name: UsageEventName; props?: Record<string, unknown> }) => {
       usage.track(name, (props ?? {}) as never);
@@ -265,7 +268,16 @@ export function installBridge(
     },
     "agent:status": () => ({ id: "claude-code", connected: null, reason: null, agent: null }),
     // Each agent's own choices, read once through Anur Connect, as the Mac app reads them (34.5).
-    "agent:options": ({ agent }: { agent: string }) => {
+    "agent:options": async ({ agent }: { agent: string }) => {
+      // What the agent's last chat left, kept by Connect as the Mac app keeps it; else its own defaults.
+      const kept = await session.call("agent:options", { agent }).then(
+        (r) => (r as { options: SessionOption[] }).options,
+        () => [],
+      );
+      if (kept.length > 0) {
+        remembered.set(agent, kept);
+        return { options: kept };
+      }
       session.readChoices(agent);
       return { options: session.newChoices(agent) };
     },
@@ -407,7 +419,9 @@ export function installBridge(
     // Spaces); without a Connect that answers them, no folder is open and none are listed.
     ...Object.fromEntries(
       // Not over what the web map answers itself, for its own map: the Mac interface sends those.
-      SPACE_CALLS.filter((c) => !WEB_OWN.has(c) && c !== "actions:done").map((channel) => [
+      SPACE_CALLS.filter(
+        (c) => !WEB_OWN.has(c) && c !== "agent:options" && c !== "actions:done",
+      ).map((channel) => [
         channel,
         (request: Record<string, unknown>) =>
           session.call(channel, request).catch((e: unknown) => {
@@ -458,6 +472,11 @@ export function installBridge(
   // A folder's events, as main tells the Mac's window: its files, and its doc changed outside.
   session.onSpaceEvent((channel, payload) => {
     if (channel === "actions:run") fromConnect.add((payload as { id: string }).id);
+    if (channel === "agent:options") {
+      const { agent, options } = payload as { agent: string; options: SessionOption[] };
+      remembered.set(agent, options);
+      choicesWere.set(agent, JSON.stringify(options));
+    }
     emit(channel, payload as object);
   });
   // The agent's actions run on the page, as the Mac app's window runs them.
@@ -518,7 +537,7 @@ export function installBridge(
     if (link.kind === "on" && link.probes)
       for (const row of agentRows(link)) if (row.ready) session.readChoices(row.id);
     for (const agent of agents) {
-      const options = session.newChoices(agent);
+      const options = remembered.get(agent) ?? session.newChoices(agent);
       const now = JSON.stringify(options);
       if (choicesWere.get(agent) === now) continue;
       choicesWere.set(agent, now);
