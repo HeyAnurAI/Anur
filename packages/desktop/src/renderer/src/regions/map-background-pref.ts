@@ -49,7 +49,7 @@ export function useMapBackground(): MapBackground {
   return bg;
 }
 
-/** The map's canvas color (36.3), as Excalidraw's canvas backgrounds; paper is Anur's own. */
+/** The map's canvas color (36.3), as Excalidraw's canvas backgrounds; paper is Anur's own. White unless picked (Harshit, 2026-12-15). */
 export const MAP_CANVASES = ["paper", "white", "gray", "blue", "yellow"] as const;
 /** One of Excalidraw's, or a color of the person's own. */
 export type MapCanvas = (typeof MAP_CANVASES)[number] | HexColor;
@@ -58,9 +58,9 @@ const CANVAS_KEY = "anur.mapCanvas";
 export function loadMapCanvas(storage: Pick<Storage, "getItem">): MapCanvas {
   try {
     const v = storage.getItem(CANVAS_KEY);
-    return MAP_CANVASES.find((c) => c === v) ?? (isHexColor(v) ? v : "paper");
+    return MAP_CANVASES.find((c) => c === v) ?? (isHexColor(v) ? v : "white");
   } catch {
-    return "paper";
+    return "white";
   }
 }
 

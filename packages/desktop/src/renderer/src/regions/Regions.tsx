@@ -52,6 +52,7 @@ import {
 import type { SaveStatus } from "../editor/autosave.ts";
 import { PROVIDERS, cloudSummary } from "./cloud-notice.ts";
 import { keyLabel, modHeld } from "../keys.ts";
+import { NewTabBackdrop } from "./NewTabBackdrop.tsx";
 
 /**
  * The seven regions, fixed from day 1 (FR10). Plugins and later groups add
@@ -869,7 +870,9 @@ export function Center({
           <div className="space-opening-bar" aria-hidden="true" />
         </div>
       ) : (
-        <div className="page-empty">
+        <div className="page-empty spaces-start">
+          {/* The new tab's map at work, faded back behind it, as on the first screen. */}
+          <NewTabBackdrop />
           <h1>Open a space</h1>
           <p>
             Think on maps with your own agent. Ask about any box and the chat starts from it, what
