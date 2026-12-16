@@ -475,6 +475,15 @@ export function MapView({
   } | null>(null);
   // Folds of made choices opened, and branches folded: this person's view (map-view-state.ts).
   const [unfolded, setUnfolded] = useMapViewSet("unfolded", docPath);
+  // Done and cancelled kept hidden: a chip opened to look starts shut each time the doc opens.
+  const chipsShutFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (chipsShutFor.current === docPath) return;
+    chipsShutFor.current = docPath;
+    setUnfolded((u) => new Set([...u].filter((id) => !id.startsWith("c:"))));
+  });
+  /** Chips opened because a hidden box was chosen: they shut once the choice moves to an open one. */
+  const chipsOpenedForChoice = useRef<string[]>([]);
   const [folded, setFolded, followFolded] = useMapViewSet("folded", docPath);
   const [filter, setFilter] = useMapFilter(docPath);
   // View's icon on the rail says how many marks the map is filtered by.
@@ -767,6 +776,12 @@ export function MapView({
     };
   }, [markPick]);
 
+  /** A section that is done or cancelled, or sits under one that is. */
+  const closedAt = (index: number): boolean => {
+    for (let at: number | null = index; at !== null; at = tree.sections[at]?.parent ?? null)
+      if (isClosed(marksShown?.[idOf(at)]?.status)) return true;
+    return false;
+  };
   // A section chosen elsewhere, such as the outline, opens the branches it's folded in.
   /** The section last chosen, by its ID and its place: the same one at a new index isn't a new choice. */
   const chosen = useRef<{ id: string; key: string } | null>(null);
@@ -784,7 +799,12 @@ export function MapView({
         chips.push(closedChip(idOf(at)));
         at = tree.sections[at]?.parent ?? null;
       }
+      chipsOpenedForChoice.current = chips;
       setUnfolded((u) => new Set([...u, ...chips]));
+    } else if (chipsOpenedForChoice.current.length > 0 && !closedAt(selected)) {
+      const opened = chipsOpenedForChoice.current;
+      chipsOpenedForChoice.current = [];
+      setUnfolded((u) => new Set([...u].filter((id) => !opened.includes(id))));
     }
     if (folded.size === 0) return;
     const shut: string[] = [];
