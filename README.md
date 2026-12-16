@@ -111,6 +111,28 @@ Anur drives the coding agent you already use, signed in with your own plan. It a
 
 The [map on the web](https://spaces.heyanur.ai) drives the agent on your Mac through Anur Connect, and teammates see the same boxes, tasks and decisions.
 
+## What people use it for
+
+**Spec a feature.** Ask on a box; the agent puts two readings beside it as options. Keep one, `/plan` it, and Execute opens the pull request.
+
+<p align="center">
+  <img src="docs/images/readme/use-spec.png" alt="A map of Webhook retries. Beside Retry timing, the agent's two options: 24 hours, 8 attempts and 3 days, 15 attempts. Under Build, three tasks: Retry queue on SQS done, Backoff in the sender in progress, Open the PR on GitHub not started." width="760" />
+</p>
+
+**Think through your Obsidian vault.** Open the vault as it is and ask a question whose answer is spread across notes; the agent finds the parts it needs.
+
+<p align="center">
+  <img src="docs/images/readme/use-vault.png" alt="A chat about the whole vault: asked what people would pay for across the interviews, the agent answers with one line each for Dana, Omar and Priya, from three separate notes." width="760" />
+</p>
+
+**Turn a plan into tickets.** `/plan` a design doc, and Execute files the issues in Linear or GitHub with your agent's own sign-in; each task's status shows on its box.
+
+<p align="center">
+  <img src="docs/images/readme/use-tickets.png" alt="A map of Onboarding revamp. Under Tickets, four tasks: two Linear issues filed, one in progress, and a GitHub tracking issue not started, each with its owner and the service's mark." width="760" />
+</p>
+
+**Map your code.** Open a repo and Anur draws its parts, the tables and queues they use and the services they call, with the decisions kept on each.
+
 ## Agents
 
 Anur drives the coding agent you already use, signed in with your own plan. It adds the map, the context and its tools, and never runs a model of its own.
