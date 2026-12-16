@@ -11,6 +11,7 @@ import {
 } from "./global-hook.ts";
 import { KIRO_HOOK, kiroDir } from "./kiro-hook.ts";
 import type { ToHost, ToMain } from "./protocol.ts";
+import { isSpaceMessage, macAppLocks, spaceHost } from "./space-host.ts";
 
 /**
  * The agent host over stdio, for Anur Connect (34.4): the same host and
@@ -18,7 +19,11 @@ import type { ToHost, ToMain } from "./protocol.ts";
  * runs every agent with no ACP code of its own.
  *
  *   ANUR_HOST_DIR   where `acp-adapter.js` and `hook.js` are (default: beside this file)
- *   ANUR_USER_DATA  Connect's data folder, for Kiro's and Copilot's guards
+ *   ANUR_USER_DATA  Connect's data folder, for Kiro's and Copilot's guards, and its chosen folders
+ *   ANUR_LOCK_DIR   where folder locks live (default: the Mac app's, so the two never share a folder)
+ *
+ * A page's folder and doc requests (space-*) are answered here too, with the Mac app's
+ * own code (space-host.ts, Design - Web Spaces).
  */
 
 const dir = process.env.ANUR_HOST_DIR ?? import.meta.dirname;
@@ -64,17 +69,32 @@ const host = wiredHost(
   },
 );
 
+const spaces = spaceHost({
+  dataDir: userData,
+  lockDir: process.env.ANUR_LOCK_DIR ?? macAppLocks(),
+  out: (m) => {
+    process.stdout.write(`${JSON.stringify(m)}\n`);
+  },
+});
+
 const lines = createInterface({ input: process.stdin });
 // Connect gone (quit, updated, or crashed): its agents go too, and so does this host.
 lines.on("close", () => {
   host.stopAll();
-  process.exit(0);
+  // Folder locks are let go before exiting, so the Mac app can open them at once.
+  void spaces.stopAll().finally(() => process.exit(0));
 });
 lines.on("line", (line) => {
   if (!line.trim()) return;
   try {
     // "kiro-guard" or "copilot-guard": Connect turned that agent on or off.
     const m = JSON.parse(line) as { type: string; on?: boolean };
+    if (isSpaceMessage(m)) {
+      void spaces.handle(m).catch((e: unknown) => {
+        process.stderr.write(`Anur couldn't answer a page's request: ${String(e)}\n`);
+      });
+      return;
+    }
     if (m.type.endsWith("-guard")) {
       const agent = m.type.slice(0, -"-guard".length);
       void globalGuard(agent, m.on === true).catch((e: unknown) => {

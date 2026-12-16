@@ -1,0 +1,122 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { lockFileFor } from "../main/folder/folder-lock.ts";
+import { markSpace } from "../main/folder/spaces.ts";
+import { spaceHost, type FromSpaceHost, type SpaceHost } from "./space-host.ts";
+
+let root: string;
+let trip: string;
+let other: string;
+let locks: string;
+let got: FromSpaceHost[];
+let host: SpaceHost;
+let n = 0;
+
+/** A page's request, answered. */
+async function call(channel: string, request: unknown, client = 1) {
+  const id = `r${String(++n)}`;
+  await host.handle({ type: "space-call", client, id, channel, request });
+  const reply = got.find((m) => m.type === "space-reply" && m.id === id);
+  if (!reply || reply.type !== "space-reply") throw new Error("no reply");
+  return reply as { response?: unknown; error?: string };
+}
+async function choose(picked: string | null, client = 1) {
+  const id = `c${String(++n)}`;
+  await host.handle({ type: "space-chosen", client, id, path: picked });
+  const reply = got.find((m) => m.type === "space-reply" && m.id === id);
+  return reply && "response" in reply ? reply.response : reply;
+}
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(path.join(tmpdir(), "anur-space-host-")));
+  trip = path.join(root, "Trip");
+  other = path.join(root, "Other");
+  locks = path.join(root, "locks");
+  mkdirSync(trip);
+  mkdirSync(other);
+  writeFileSync(path.join(trip, "Plan.md"), "# Plan\n");
+  writeFileSync(path.join(other, "Secret.md"), "# Secret\n");
+  got = [];
+  host = spaceHost({
+    dataDir: path.join(root, "connect"),
+    lockDir: locks,
+    home: root,
+    out: (m) => got.push(m),
+  });
+});
+afterEach(async () => {
+  await host.stopAll();
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("folders the person chose", () => {
+  it("opens a folder Connect's picker chose, lists it, and serves its docs", async () => {
+    expect(await choose(trip)).toMatchObject({ kind: "opened", folder: { name: "Trip" } });
+    expect(got.some((m) => m.type === "space-event" && m.event === "folder:changed")).toBe(true);
+    expect((await call("spaces:list", {})).response).toEqual({
+      spaces: [{ path: trip, name: "Trip", github: false, open: true }],
+    });
+    expect((await call("doc:open", { path: "Plan.md" })).response).toMatchObject({
+      kind: "doc",
+      text: "# Plan\n",
+    });
+  });
+
+  it("refuses to open a folder the picker never chose", async () => {
+    expect((await call("spaces:open", { path: other })).response).toEqual({
+      error: "Choose this folder in Anur Connect first.",
+    });
+    expect((await call("folder:current", {})).response).toBeNull();
+  });
+
+  it("opens a chosen folder again by its path, after the page went", async () => {
+    await choose(trip);
+    await host.handle({ type: "space-close", client: 1 });
+    expect((await call("spaces:open", { path: trip }, 2)).response).toEqual({ error: null });
+    expect((await call("folder:current", {}, 2)).response).toMatchObject({ path: trip });
+  });
+
+  it("never opens the wider space a chosen folder is part of", async () => {
+    await markSpace(root);
+    expect(await choose(trip)).toEqual({
+      kind: "refused",
+      reason: `Trip is part of the ${path.basename(root)} space. Choose ${path.basename(root)} to open it.`,
+    });
+  });
+
+  it("refuses a folder the Mac app has open, by the lock the two share", async () => {
+    // The Mac app's lock names its own process; launchd's pid 1 is always alive.
+    const file = lockFileFor(locks, trip);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ pid: 1, host: "mac", folder: trip, since: "now" }));
+    expect(await choose(trip)).toMatchObject({ kind: "refused" });
+    expect((await call("folder:current", {})).response).toBeNull();
+  });
+});
+
+describe("paths in the chosen folder", () => {
+  it("refuses a doc outside it, by .. or by a symlink", async () => {
+    symlinkSync(path.join(other, "Secret.md"), path.join(trip, "Link.md"));
+    await choose(trip);
+    expect((await call("doc:open", { path: "../Other/Secret.md" })).response).toMatchObject({
+      kind: "failed",
+    });
+    expect((await call("doc:open", { path: "Link.md" })).response).toMatchObject({
+      kind: "failed",
+    });
+    expect(
+      (await call("doc:save", { path: "Link.md", text: "x", base: "" })).response,
+    ).toMatchObject({ kind: "failed" });
+  });
+
+  it("answers a request that doesn't fit its schema, or a channel it doesn't serve, with an error", async () => {
+    expect(await call("doc:open", { path: 3 })).toMatchObject({
+      error: "doc:open: refused, the request doesn't match its schema",
+    });
+    expect(await call("thread:send", {})).toMatchObject({
+      error: "Anur Connect doesn't answer thread:send.",
+    });
+  });
+});
