@@ -159,11 +159,12 @@ ANUR_SCREENSHOT=/tmp/shot.png ANUR_OPEN_FOLDER=/path/to/folder ANUR_SCREENSHOT_C
 
 ## Usage events
 
-How the Mac app and the web map count what people do. The backend is HiAnur/AnurService (Cognito guest identity pool, `POST /events`, the `UsageEvents` table in aws-anur).
+How the Mac app and the web map count what people do. Events go straight to PostHog; Cognito guest credentials sign only bug reports and live events.
 
 - `packages/services` is the layer: each service has its own `model.ts`, `request.ts` and `response.ts` beside its service file, and services return structured results instead of throwing.
-  - `aws/`: Cognito guest credentials (kept per install, refreshed before expiry) and SigV4 signing.
-  - `guest/`: the guest API, `sendEvents`.
+  - `aws/`: Cognito guest credentials (kept per install, refreshed before expiry) and SigV4 signing, for bug reports and live events.
+  - `guest/`: the shape of an event batch and of a sender (`GuestService`).
+  - `posthog/`: the sender, to PostHog's batch endpoint.
   - `analytics/`: `events.ts`, the list of events and their props, and `analytics.ts`, the queue that batches them (30 s or 25 events, kept while offline).
 - Add an event: name and props in `analytics/events.ts` (and `USAGE_EVENT_NAMES`), then fire it. Props are labels, counts and yes/no only: never doc text, section or file names, paths or what a person typed.
 - Fire it from the page with `track()` from `renderer/src/usage.ts`, which goes through `usage:track`: main sends it on the Mac, the web's bridge from the browser. The shared map counts once for both. On the Mac, IPC calls and events main pushes are also read in `main/usage-events.ts`, so a call that already exists needs no `track()`.
@@ -173,7 +174,7 @@ How the Mac app and the web map count what people do. The backend is HiAnur/Anur
 ## Signing in to the map on the web
 
 - `packages/web/src/sign-in.ts` runs first in `main.tsx`: back from Google with `?code=` it checks the state, trades the code (PKCE) at the pool's `/oauth2/token`, keeps the tokens in localStorage (`anur.sign-in`) and clears the address; signed in already, it renews the tokens a minute before they expire; otherwise `SignIn.tsx` shows one button. The pool's sign-in host is in the page's CSP `connect-src`.
-- Signed in, the map's usage events and bug reports are signed with the person's own identity-pool credentials (`createAwsService`'s `signedIn`), so AnurService puts their `sub` on each event; a token Cognito refuses falls back to guest credentials.
+- Signed in, the map's bug reports are signed with the person's own identity-pool credentials (`createAwsService`'s `signedIn`), so AnurService puts their `sub` on each report; a token Cognito refuses falls back to guest credentials.
 - The pool and its `web` client are in HiAnur/AnurService (`AuthStack`); a new address the page is served from needs adding to the client's callbacks there.
 
 ## The map's waitlist

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Anur's backend services: the AWS layer (Cognito guest credentials, signed calls), the guest API, and usage events. Runs in the browser and in Node.",
+  "description": "Anur's backend services: the AWS layer (Cognito guest credentials, signed calls) for bug reports and live events, and usage events to PostHog. Runs in the browser and in Node.",
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts",
