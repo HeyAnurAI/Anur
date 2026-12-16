@@ -3,7 +3,7 @@ import path from "node:path";
 import { ANUR_DIR, anurPaths } from "@anur/core";
 import { writeFileAtomic } from "../../vault/anur-folder.ts";
 import { IMAGE_TYPES } from "./images.ts";
-import { namesByDevice } from "./people.ts";
+import { namesByDevice, notePerson } from "./people.ts";
 import { readFile } from "../../vault/anur-copy.ts";
 import { findHomes } from "./homes.ts";
 
@@ -296,4 +296,19 @@ export async function removeSnapshots(
     n++;
   }
   return n;
+}
+
+/**
+ * A person opened this folder on this device: others hold off Clean up meanwhile (11.4),
+ * and their name and handle are committed so teammates see who they are (people). The
+ * Mac app and Anur Connect both note it as a folder opens.
+ */
+export async function noteHere(
+  folder: string,
+  device: string,
+  name: string,
+  handle: string | null,
+): Promise<void> {
+  await noteOpened(folder, device, new Date(), name);
+  await notePerson(folder, device, name, handle);
 }

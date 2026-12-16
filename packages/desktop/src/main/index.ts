@@ -131,7 +131,7 @@ import { MapInk } from "./folder/map-ink.ts";
 import { writeIssueMarks } from "./folder/heading-marks.ts";
 import { TableWidths } from "./folder/table-widths.ts";
 import { writeFileAtomic } from "../vault/anur-folder.ts";
-import { searchFolder, textOf } from "./folder/search.ts";
+import { searchFolder } from "./folder/search.ts";
 import { copyInto } from "./folder/file-ops.ts";
 import { trashTelling } from "./folder/system-trash.ts";
 import { FILES_TYPE, filePathsPlist, readFilePaths } from "./folder/finder-clipboard.ts";
@@ -139,6 +139,11 @@ import { agentMemoryMb } from "./threads/agent-memory.ts";
 import { docFromText, obsidianVaults, resolveIncoming } from "./folder/incoming.ts";
 import { planLinkUpdates } from "./folder/link-updates.ts";
 import { threadRequests as threadRequestsFor } from "./threads/thread-requests.ts";
+import {
+  committedIn,
+  decisionRequests as decisionRequestsFor,
+} from "./threads/decision-requests.ts";
+import { taskRequests as taskRequestsFor } from "./threads/task-requests.ts";
 import { movedScope, type Move } from "./folder/outside-moves.ts";
 import { SpaceRequests } from "./folder/space-requests.ts";
 import { Journal } from "./folder/journal.ts";
@@ -147,8 +152,6 @@ import { HomeVersions } from "./folder/home-versions.ts";
 import { sectionCommits } from "./folder/git-history.ts";
 import { tidyGone } from "./folder/orphans.ts";
 import { notePerson, peopleIn, personName, setPerson } from "./folder/people.ts";
-import { closedAt, myTasks } from "./folder/my-tasks.ts";
-import { spaceDecisions } from "./space-decisions.ts";
 import { Plugins } from "./plugins/plugins.ts";
 import { PluginSecrets } from "./plugins/secrets.ts";
 import { statusAt, Trackers } from "./trackers/trackers.ts";
@@ -165,7 +168,7 @@ import {
   devicesStillOpen,
   namesOf,
   noteName,
-  noteOpened,
+  noteHere,
   noteQuit,
   removeSnapshots,
   storageOf,
@@ -1186,21 +1189,13 @@ async function decisionsFollow(folderPath: string, docs: readonly Move[]): Promi
 }
 
 function committedFor(folderPath: string, device: string) {
-  const store = storeFor(folderPath, device);
-  return {
-    keep: store.keep.bind(store),
-    drop: store.drop.bind(store),
-    revise: store.revise.bind(store),
-    keepFor: store.keepFor.bind(store),
-    noteAgainst: store.noteAgainst.bind(store),
-    collected: async () => {
-      const host = await pluginHostFor(folderPath);
-      const homes = await Promise.all(
-        host.decisionHomes().map((h) => h.homes(folderPath).catch(() => [] as string[])),
-      );
-      return store.all(homes.flat());
-    },
-  };
+  return committedIn(storeFor(folderPath, device), async () => {
+    const host = await pluginHostFor(folderPath);
+    const homes = await Promise.all(
+      host.decisionHomes().map((h) => h.homes(folderPath).catch(() => [] as string[])),
+    );
+    return homes.flat();
+  });
 }
 
 /**
@@ -1609,9 +1604,7 @@ async function openFolderIn(
       const at = outcome.folder.path;
       void personName(at, appSettings.get().name)
         .then(async (name) => {
-          await noteOpened(at, device as string, new Date(), name);
-          // Committed, so teammates see this person's name and handle (people).
-          await notePerson(at, device as string, name, await personIn(at).catch(() => null));
+          await noteHere(at, device as string, name, await personIn(at).catch(() => null));
           send(target, "people:changed", {});
         })
         .catch(() => undefined);
@@ -1714,6 +1707,24 @@ const threadRequests = threadRequestsFor({
     hub.send({ type: "permission", request, option });
   },
   told,
+});
+
+/** Decisions and My tasks, served the same way in Anur Connect (decision-requests.ts, task-requests.ts). */
+const decisionRequests = decisionRequestsFor({
+  folderOf: (win) => folders.current(win),
+  threadsFor,
+  committed: (folder) => (device ? committedFor(folder.path, device) : null),
+  personName: (folder) => personName(folder.path, appSettings.get().name),
+  // The map's counts follow a decision kept, dropped or settled (29.9).
+  changed: (folder) => {
+    if (pluginsOn(folder.path).includes("engineering")) systemNotify(folder.path);
+  },
+});
+const taskRequests = taskRequestsFor({
+  folderOf: (win) => folders.current(win),
+  threadsFor,
+  versionsFor,
+  device: () => device,
 });
 
 /** A doc map's saves and reads, in the order asked. */
@@ -2983,98 +2994,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
   },
   "thread:list": (req, { webContentsId }) => threadRequests["thread:list"](req, webContentsId),
   "thread:recent": (req, { webContentsId }) => threadRequests["thread:recent"](req, webContentsId),
-  "tasks:mine": async (_, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { tasks: [], closed: [] };
-    const me = (await peopleIn(folder.path)).find((p) => device && p.devices.includes(device));
-    const found = me ? await myTasks(folder, [me.key, me.handle ?? "", me.name]) : [];
-    // A closed task shows for 7 days after it closed; when, its doc's versions say.
-    const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
-    const history = versionsFor(folder);
-    const closed = (
-      await Promise.all(
-        found
-          .filter((t) => t.closed)
-          .map(async (t) => {
-            const text = history ? await textOf(path.join(folder.path, t.doc)) : null;
-            const versions =
-              history && text !== null
-                ? await history.list(t.doc, text, t.path).catch(() => [])
-                : [];
-            const at = t.marks.status ? closedAt(versions, t.marks.status) : null;
-            return at && at >= since && t.marks.status
-              ? [{ doc: t.doc, path: t.path, index: t.index, status: t.marks.status, at }]
-              : [];
-          }),
-      )
-    )
-      .flat()
-      .sort((a, b) => b.at.localeCompare(a.at));
-    return {
-      closed,
-      tasks: found
-        .filter((t) => !t.closed)
-        .map((t) => ({
-          doc: t.doc,
-          path: t.path,
-          index: t.index,
-          status: t.marks.status ?? "pending",
-          ...(t.marks.priority ? { priority: t.marks.priority } : {}),
-          ...(t.marks.due ? { due: t.marks.due } : {}),
-          ...(t.marks.issue ? { issue: t.marks.issue } : {}),
-        })),
-    };
-  },
-  "task:execute": async ({ path: doc, section, agent }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!folder || !t || !folder.docs.includes(doc))
-      return { kind: "refused", reason: "That doc isn't in this space." };
-    const text = await textOf(path.join(folder.path, doc));
-    if (text === null) return { kind: "refused", reason: "That doc couldn't be read." };
-    // The list may be a moment old: find the box by its headings when its place moved.
-    const tree = buildSectionTree(text, { fileName: path.basename(doc) });
-    const same = (p: readonly string[]) =>
-      p.length === section.path.length && p.every((x, i) => x === section.path[i]);
-    const s = same(tree.sections[section.index]?.path ?? [])
-      ? tree.sections[section.index]
-      : tree.sections.find((x) => same(x.path));
-    if (!s) return { kind: "refused", reason: "That task isn't in the doc any more." };
-    const r = await t.start(
-      doc,
-      text,
-      { index: s.index, path: s.path },
-      "-",
-      agent,
-      undefined,
-      "build",
-    );
-    return r.kind === "started" ? { kind: "started", thread: r.thread.id } : r;
-  },
-  "task:reopen": async ({ path: doc, section }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!folder || !t || !folder.docs.includes(doc)) return { ok: false };
-    const text = await textOf(path.join(folder.path, doc));
-    return { ok: text !== null && (await t.reopen(doc, text, section)) };
-  },
-  "decision:edit": async ({ home, id, decision }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder || !device || folder.mode !== "writable") return { ok: false };
-    const text = decision.replace(/\s+/g, " ").trim();
-    if (!text) return { ok: false };
-    const store = committedFor(folder.path, device);
-    const was = (await store.collected()).find((e) => e.id === id && e.home === home);
-    if (was?.kind !== "decision") return { ok: false };
-    const who = await personName(folder.path, appSettings.get().name).catch(() => null);
-    await store.revise(home, id, { decision: text, who });
-    return { ok: true };
-  },
-  "decisions:all": async (_, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder || !device) return { decisions: [] };
-    return { decisions: spaceDecisions(await committedFor(folder.path, device).collected()) };
-  },
+  "tasks:mine": (req, { webContentsId }) => taskRequests["tasks:mine"](req, webContentsId),
+  "task:execute": (req, { webContentsId }) => taskRequests["task:execute"](req, webContentsId),
+  "task:reopen": (req, { webContentsId }) => taskRequests["task:reopen"](req, webContentsId),
+  "decision:edit": (req, { webContentsId }) =>
+    decisionRequests["decision:edit"](req, webContentsId),
+  "decisions:all": (req, { webContentsId }) =>
+    decisionRequests["decisions:all"](req, webContentsId),
   "agent:auth": ({ agent }) => {
     if (runsThreads(agent)) hub.send({ type: "auth", agent });
     return { agent, auth: hub.auth(agent), signIn: hub.signIn(agent) };
@@ -3140,61 +3066,12 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (folder) await versionsFor(folder)?.restored(rel, text, section, from);
     return {};
   },
-  "finding:decide": async ({ thread, id, status, claim, scope, add }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!t) return { kind: "refused", reason: "No folder is open." };
-    if (add) return t.decideFinding(thread, { add });
-    if (!id || !status) return { kind: "refused", reason: "Say which finding, and keep or drop." };
-    const done = await t.decideFinding(thread, {
-      id,
-      status,
-      claim: claim ?? null,
-      ...(scope ? { scope } : {}),
-    });
-    // The map's counts follow a decision kept or dropped (29.9).
-    if (folder && pluginsOn(folder.path).includes("engineering")) systemNotify(folder.path);
-    return done;
-  },
-  "findings:list": async ({ path: rel, text, section }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!t) return { findings: [] };
-    const list = await t.listFindings(rel, text, section.index, section.path);
-    return {
-      // A person's own rules for their agent aren't the doc's decisions (2026-12-11): the chat they
-      // were said in shows them, and they still reach that person's chats.
-      findings: list
-        .filter((f) => f.concerns !== "work")
-        .map((f) => ({
-          id: f.id,
-          thread: f.thread,
-          claim: f.claim,
-          source: f.source,
-          section: f.section,
-          by: f.by,
-          quote: f.quote,
-          // Names show only on someone else's decisions.
-          who: f.mine ? null : f.who,
-          instead: f.instead,
-          until: f.until,
-          at: f.at,
-          lapsed: f.lapsed,
-          ...(f.thread === "" && f.home !== undefined ? { home: f.home } : {}),
-          ...(f.private ? { private: true } : {}),
-          disputed: f.disputed ?? null,
-        })),
-    };
-  },
-  "decision:revise": async ({ thread, home, id, action }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!t) return { kind: "refused", reason: "No folder is open." };
-    const done = await t.reviseFinding(thread ? { thread } : { home: home ?? "" }, id, action);
-    // The map's counts follow, such as a disagreement settled (29.9).
-    if (folder && pluginsOn(folder.path).includes("engineering")) systemNotify(folder.path);
-    return done;
-  },
+  "finding:decide": (req, { webContentsId }) =>
+    decisionRequests["finding:decide"](req, webContentsId),
+  "findings:list": (req, { webContentsId }) =>
+    decisionRequests["findings:list"](req, webContentsId),
+  "decision:revise": (req, { webContentsId }) =>
+    decisionRequests["decision:revise"](req, webContentsId),
   "links:of": async ({ path: rel, text, section }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;

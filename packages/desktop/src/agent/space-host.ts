@@ -5,7 +5,13 @@ import type { EventName, EventPayload, FolderState, Response } from "../shared/i
 import { loadDeviceId } from "../device/device-id.ts";
 import { HomeVersions } from "../main/folder/home-versions.ts";
 import { lastSavedIn } from "../main/folder/versions.ts";
-import { HOST_SPACE_CALLS, THREAD_CALLS, type ThreadCall } from "../shared/space-calls.ts";
+import {
+  HOST_SPACE_CALLS,
+  KEPT_CALLS,
+  THREAD_CALLS,
+  type KeptCall,
+  type ThreadCall,
+} from "../shared/space-calls.ts";
 import { guarded, IpcRefused, type Handler } from "../main/ipc.ts";
 import { FolderService } from "../main/folder/folder-service.ts";
 import { inOrder } from "../main/folder/in-order.ts";
@@ -19,6 +25,16 @@ import type { AgentHub } from "../main/threads/hub.ts";
 import type { AnurSocket } from "../main/threads/anur-socket.ts";
 import { Threads } from "../main/threads/threads.ts";
 import { threadRequests } from "../main/threads/thread-requests.ts";
+import {
+  committedIn,
+  decisionRequests,
+  type Committed,
+} from "../main/threads/decision-requests.ts";
+import { taskRequests } from "../main/threads/task-requests.ts";
+import { CommittedDecisions, personIn } from "../main/committed-decisions.ts";
+import { wireEverywhereInto } from "../main/agents/decisions.ts";
+import { personName } from "../main/folder/people.ts";
+import { namesOf, noteHere } from "../main/folder/storage.ts";
 import { voiceTold } from "../shared/voice-ask.ts";
 
 /** What a folder's chats run with in Connect: its agent host, in this process, and Anur's tools. */
@@ -199,10 +215,49 @@ export function spaceHost(options: {
         const client = pageOf(at);
         return client === null ? null : folders.current(client);
       },
+      committed: committedOf(at),
+      people: async () => ({ me: await personName(at, null), byDevice: await namesOf(at) }),
     });
     threads.set(at, t);
     return t;
   }
+  /**
+   * Each folder's kept decisions, as the Mac app keeps them (main's storeFor). Those kept for
+   * everywhere go into Claude Code's own file, the agent the web runs, and leave the rest alone.
+   */
+  const stores = new Map<string, Committed>();
+  function committedOf(folder: string): Committed {
+    let c = stores.get(folder);
+    if (c) return c;
+    const store = new CommittedDecisions(
+      folder,
+      device ?? "web",
+      personIn,
+      undefined,
+      undefined,
+      undefined,
+      (entries) => {
+        wireEverywhereInto(entries, ["claude-code"]);
+      },
+    );
+    c = committedIn(store, () => Promise.resolve([]));
+    stores.set(folder, c);
+    return c;
+  }
+  const keptRequests = {
+    ...decisionRequests({
+      folderOf: (client) => folders.current(client),
+      threadsFor,
+      committed: (folder) => (device ? committedOf(folder.path) : null),
+      personName: (folder) => personName(folder.path, null),
+    }),
+    ...taskRequests({
+      folderOf: (client) => folders.current(client),
+      threadsFor,
+      versionsFor,
+      device: () => device,
+    }),
+  };
   const chatRequests = threadRequests({
     folderOf: (client) => folders.current(client),
     threadsFor,
@@ -239,12 +294,23 @@ export function spaceHost(options: {
     const r = await folders.open(client, real);
     if (r.kind === "opened") {
       space.watchFolder(client, r.folder);
+      // The person is noted in the folder as the Mac app notes them, so My tasks knows "me".
+      if (device && r.folder.mode === "writable") {
+        const at = r.folder.path;
+        const me = device;
+        void personName(at, null)
+          .then(async (name) => {
+            await noteHere(at, me, name, await personIn(at).catch(() => null));
+            out({ type: "space-event", client, event: "people:changed", payload: {} });
+          })
+          .catch(() => undefined);
+      }
       out({ type: "space-event", client, event: "folder:changed", payload: r.folder });
     }
     return r;
   }
 
-  const handlers: { [C in Exclude<HostChannel, ThreadCall>]: Handler<C> } = {
+  const handlers: { [C in Exclude<HostChannel, ThreadCall | KeptCall>]: Handler<C> } = {
     "folder:current": (req, { webContentsId }) =>
       space.handlers["folder:current"](req, webContentsId),
     "doc:open": (req, { webContentsId }) => space.handlers["doc:open"](req, webContentsId),
@@ -283,6 +349,13 @@ export function spaceHost(options: {
         c,
         (req: never, { webContentsId }: { webContentsId: number }) =>
           (chatRequests[c] as (r: never, client: number) => unknown)(req, webContentsId),
+      ]),
+    ),
+    ...Object.fromEntries(
+      KEPT_CALLS.map((c) => [
+        c,
+        (req: never, { webContentsId }: { webContentsId: number }) =>
+          (keptRequests[c] as (r: never, client: number) => unknown)(req, webContentsId),
       ]),
     ),
   } as { [C in HostChannel]: Handler<C> };

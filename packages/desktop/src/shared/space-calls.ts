@@ -26,6 +26,19 @@ export const THREAD_CALLS = [
 ] as const satisfies readonly Channel[];
 export type ThreadCall = (typeof THREAD_CALLS)[number];
 
+/** Decisions and My tasks, as the Mac app answers them (decision-requests.ts, task-requests.ts). */
+export const KEPT_CALLS = [
+  "decisions:all",
+  "decision:edit",
+  "findings:list",
+  "finding:decide",
+  "decision:revise",
+  "tasks:mine",
+  "task:execute",
+  "task:reopen",
+] as const satisfies readonly Channel[];
+export type KeptCall = (typeof KEPT_CALLS)[number];
+
 /**
  * The Mac app's requests Anur Connect answers for the web map (Design - Web
  * Spaces), by their own names: its agent host answers these, and its own
@@ -51,6 +64,7 @@ export const HOST_SPACE_CALLS = [
   "map:mark",
   "map:save",
   ...THREAD_CALLS,
+  ...KEPT_CALLS,
 ] as const satisfies readonly Channel[];
 
 /** Everything a page may ask Connect by the Mac app's names. */
