@@ -126,7 +126,7 @@ nsis:
   oneClick: true
   perMachine: false
   artifactName: Anur-Setup-${version}.${ext}
-# Anur links (Copy Anur link): their page at spaces.heyanur.ai hands them to the app as anur://open.
+# Anur links in their https form: their page at spaces.heyanur.ai hands them to the app as anur://open.
 protocols:
   - name: Anur link
     schemes:

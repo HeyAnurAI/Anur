@@ -56,7 +56,7 @@ describe("doing what it says", () => {
       ["doc:reveal", { path, how: "default-app" }],
       ["clipboard:write", { text: path }],
       ["clipboard:write", { text: `/Users/me/Space/${path}` }],
-      ["link:copy", { path, heading: null }],
+      ["link:copy", { path, heading: null, form: "app" }],
     ]);
   });
 

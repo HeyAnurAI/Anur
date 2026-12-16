@@ -1392,7 +1392,7 @@ export function App() {
           } else if (id === "copy-full-path") {
             void anur.call("clipboard:write", { text: `${folder.path}/${selected}` });
           } else if (id === "copy-anur-link") {
-            void anur.call("link:copy", { path: selected, heading: null });
+            void anur.call("link:copy", { path: selected, heading: null, form: "app" });
           } else if (id === "copy-rich") {
             const text = docText();
             void anur.call("clipboard:write", {
