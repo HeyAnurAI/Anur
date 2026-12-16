@@ -23,8 +23,6 @@ export type AnalyticsOptions = {
   appVersion: string;
   /** The person's "Share usage data", on unless they turn it off; read on every event. Perf events go regardless. */
   enabled?: () => boolean;
-  /** The person's name, read for each send; sent only while sharing is on. */
-  personName?: () => Promise<string | null> | string | null;
   now?: () => number;
   sessionId?: string;
   /** Says why a batch was refused; the batch is dropped. */
@@ -47,12 +45,6 @@ export function createAnalytics(o: AnalyticsOptions): Analytics {
     }, BATCH_MS);
   };
 
-  // The server takes 1 to 100 characters; past that the whole batch would be refused.
-  async function nameNow(): Promise<string | undefined> {
-    const name = await Promise.resolve(o.personName?.()).catch(() => null);
-    return name?.trim().slice(0, 100) || undefined;
-  }
-
   async function sendAll(keepalive: boolean) {
     while (queue.length > 0) {
       const sharing = enabled();
@@ -63,14 +55,12 @@ export function createAnalytics(o: AnalyticsOptions): Analytics {
         queue.push(...perf);
         if (queue.length === 0) return;
       }
-      const name = sharing ? await nameNow() : undefined;
       const events = queue.splice(0, MAX_EVENTS_PER_REQUEST);
       const res = await o.guest.sendEvents(
         {
           channel: o.channel,
           platform: o.platform,
           appVersion: o.appVersion,
-          ...(name && { personName: name }),
           events,
         },
         { keepalive },

@@ -34,7 +34,6 @@ export function createPostHogService(o: PostHogOptions): GuestService {
           platform: request.platform,
           app_version: request.appVersion,
           $lib: "anur",
-          ...(request.personName ? { $set: { name: request.personName } } : {}),
         },
       }));
       try {

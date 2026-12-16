@@ -6,7 +6,6 @@ const request = {
   channel: "release",
   platform: "desktop",
   appVersion: "1.2.3",
-  personName: "Ada",
   events: [
     {
       name: "thread.replied",
@@ -55,7 +54,6 @@ describe("createPostHogService", () => {
             platform: "desktop",
             app_version: "1.2.3",
             $lib: "anur",
-            $set: { name: "Ada" },
           },
         },
       ],

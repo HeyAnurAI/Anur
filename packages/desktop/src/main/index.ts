@@ -4671,7 +4671,6 @@ void app.whenReady().then(async () => {
       version: app.getVersion(),
       release: isRelease,
       enabled: () => appSettings.get().shareUsage,
-      personName: () => personName(front()?.folder.path ?? homedir(), appSettings.get().name),
       log: (message) => {
         logLine("warn", "usage", message);
       },
