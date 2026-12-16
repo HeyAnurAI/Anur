@@ -3,7 +3,7 @@ import type { EventPayload, FolderState, Request, Response } from "../../shared/
 import type { ThreadCall } from "../../shared/space-calls.ts";
 import { voiceMessage, type voiceTold } from "../../shared/voice-ask.ts";
 import { openDoc } from "../folder/open-doc.ts";
-import { claudeAppLink } from "../claude-app-link.ts";
+import { claudeAppLink, sessionTitle } from "../claude-app-link.ts";
 import type { HomeVersions } from "../folder/home-versions.ts";
 import type { Threads } from "./threads.ts";
 
@@ -152,7 +152,9 @@ export function threadRequests(h: ThreadHooks): ThreadHandlers {
       const { t } = threadsOf(client);
       const at = t ? await t.claudeSession(thread) : null;
       if (!at) return { ok: false };
-      await h.openExternal(claudeAppLink(at.cwd, at.session));
+      // Found in the app's /resume list by its title: the list doesn't search session IDs.
+      const title = at.session ? await sessionTitle(at.session).catch(() => null) : null;
+      await h.openExternal(claudeAppLink(at.cwd, at.session, title));
       return { ok: true };
     },
     "thread:stop": ({ thread }, client) => {
