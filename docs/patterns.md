@@ -173,11 +173,10 @@ How the Mac app and the web map count what people do. Events go straight to Post
 - Anur Dev and localhost send `channel: "dev"`; the released app and hosted map send `release`. Reports read `release` only. Check runs send none unless `ANUR_CHECK_USAGE=1`.
 - On by default, with a switch: Settings → General → Share usage data on the Mac (`shareUsage` in app settings; off by default in Anur Dev, kept as `shareUsageDev`, so dev builds send few metrics: Harshit, 2026-12-06), Share Usage Data in the web map's ⋯ menu (`anur.shareUsage` in localStorage; off by default on localhost, the web map's `dev`). Off, nothing is queued, and what was queued is dropped. Bug reports are sent either way. The web map's CSP names the two AWS hosts; change it with `aws/config.ts`.
 
-## Signing in to the map on the web
+## Opening the map on the web
 
-- `packages/web/src/sign-in.ts` runs first in `main.tsx`: back from Google with `?code=` it checks the state, trades the code (PKCE) at the pool's `/oauth2/token`, keeps the tokens in localStorage (`anur.sign-in`) and clears the address; signed in already, it renews the tokens a minute before they expire; otherwise `SignIn.tsx` shows one button. The pool's sign-in host is in the page's CSP `connect-src`.
-- Signed in, the map's bug reports are signed with the person's own identity-pool credentials (`createAwsService`'s `signedIn`), so AnurService puts their `sub` on each report; a token Cognito refuses falls back to guest credentials.
-- The pool and its `web` client are in HeyAnurAI/AnurService (`AuthStack`); a new address the page is served from needs adding to the client's callbacks there.
+- No sign-in (Harshit, 2026-12-15): `main.tsx` opens at once. Where Anur Connect can reach this Mac (a Mac and Chrome), it hands off to `space.html`, the Mac app's own interface, carrying any pairing code in the address; `?map` keeps the map kept in this browser, which Map it myself on the Connect screen opens.
+- Usage events carry this browser's own id; bug reports go with the identity pool's guest credentials.
 
 ## The map's waitlist
 

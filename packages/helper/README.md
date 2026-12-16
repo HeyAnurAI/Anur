@@ -9,7 +9,7 @@ Anur Connect lets the map on the web reach the person's own agent: a loopback so
 - **In a terminal:** `pnpm map:helper` builds it and its agent host for this Mac and runs it there (`AnurConnect --serve`), so chats run as they do in the app; it needs [Bun](https://bun.sh) too.
 - **Trying it with the web map, before a release:**
   1. Quit the installed Anur Connect (menu bar → Quit): both listen on port 4388.
-  2. Run the web map from this checkout with sign-in off: `VITE_SIGN_IN=off pnpm --dir packages/web exec vite --port 4393 --strictPort`.
+  2. Run the web map from this checkout: `pnpm --dir packages/web exec vite --port 4393 --strictPort`.
   3. Run Connect from this checkout, pointed at it: `ANUR_MAP_URL=http://localhost:4393 ANUR_MAP_OPEN=0 pnpm map:helper`. It prints a pairing link (`http://localhost:4393/#pair=…`), good once for 10 minutes.
   4. Open that link in Chrome. The page says Connected; chats, the agent's tools and voice mode run through this Connect. The first time on `localhost`, Chrome asks for the microphone before voice mode starts.
   5. Development React names a render loop and the component in the console, where the hosted map's only gives an error number. Turn timings still go to PostHog as `channel = dev`.

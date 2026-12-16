@@ -8,7 +8,6 @@ import {
   type Analytics,
   type Reports,
 } from "@anur/services";
-import { SIGN_IN_CONFIG, signedIn, storeIn } from "./sign-in.ts";
 
 declare const __ANUR_WEB_VERSION__: string | undefined;
 
@@ -45,64 +44,27 @@ export const setShareUsage = (on: boolean) => {
   write(OFF_KEY, isLocal() ? (on ? "on" : null) : on ? null : "off");
 };
 
-/** Whoever is signed in to the map, their token renewed if close to expiring: events name them. */
-async function signedInLogin() {
-  const now = await signedIn({
-    config: SIGN_IN_CONFIG,
-    url: new URL(location.origin),
-    store: storeIn(() => localStorage),
-    pending: storeIn(() => sessionStorage),
-    now: Date.now(),
-    fetch: (...a) => fetch(...a),
-    clearAddress: () => undefined,
-  });
-  return now.kind === "in"
-    ? { provider: SIGN_IN_CONFIG.provider, idToken: now.tokens.idToken }
-    : null;
-}
-
-/** The signed-in person's id from their sign-in token, else this browser's own. */
+/** This browser's own id for usage events: the web map has no sign-in. */
 async function usageId(): Promise<string> {
-  const login = await signedInLogin().catch(() => null);
-  const sub = login ? claimOf(login.idToken, "sub") : null;
-  if (sub) return sub;
   // A browser that had a guest id keeps it, so its earlier events join up.
   let id = read(USAGE_KEY);
   if (!id) {
     id = read(ID_KEY) ?? crypto.randomUUID();
     write(USAGE_KEY, id);
   }
-  return id;
-}
-
-/** A claim from a sign-in token, such as `sub` or `name`; null when it has none. */
-export function claimOf(idToken: string, claim: "sub" | "name"): string | null {
-  try {
-    const part = idToken.split(".")[1] ?? "";
-    const bytes = Uint8Array.from(atob(part.replace(/-/g, "+").replace(/_/g, "/")), (c) =>
-      c.charCodeAt(0),
-    );
-    const value = (JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>)[claim];
-    return typeof value === "string" && value ? value : null;
-  } catch {
-    return null;
-  }
+  return Promise.resolve(id);
 }
 
 // Usage events from the web map: localhost sends them as `dev`, the hosted map as `release`.
 export function startWebUsage(): Analytics & { first: boolean; reports: Reports } {
   const first = read(ID_KEY) === null && read(USAGE_KEY) === null;
   const local = isLocal();
-  const aws = createAwsService(
-    AWS_CONFIG,
-    {
-      load: () => read(ID_KEY),
-      save: (id) => {
-        write(ID_KEY, id);
-      },
+  const aws = createAwsService(AWS_CONFIG, {
+    load: () => read(ID_KEY),
+    save: (id) => {
+      write(ID_KEY, id);
     },
-    { signedIn: signedInLogin },
-  );
+  });
   const appVersion = typeof __ANUR_WEB_VERSION__ === "string" ? __ANUR_WEB_VERSION__ : "local";
   const analytics = createAnalytics({
     guest: createPostHogService({ config: POSTHOG_CONFIG, distinctId: usageId }),
