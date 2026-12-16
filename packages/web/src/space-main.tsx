@@ -125,7 +125,7 @@ function SpaceGate() {
           step={step}
           // Mapping without Connect is the web map's: back to it.
           byHand={() => {
-            location.href = "./";
+            location.href = "./?map";
           }}
         />
       </div>

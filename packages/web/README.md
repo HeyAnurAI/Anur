@@ -31,7 +31,7 @@ Threads work as on the desktop: one direction on one box, each with its own sess
 
 ## Who gets in
 
-The map opens after signing in with Google (`src/sign-in.ts`, `src/SignIn.tsx`): Anur's Cognito user pool in HeyAnurAI/AnurService (`AuthStack`, client `web`), the authorization-code flow with PKCE. Its client returns only to `https://spaces.heyanur.ai/` and `http://localhost:4390/`, so try it locally on port 4390; `VITE_SIGN_IN=off` skips it.
+The map opens without signing in (Harshit, 2026-12-15): with Anur Connect it opens the Mac app's own interface (`space.html`) on the person's folders; `?map` keeps the map kept in this browser.
 
 The waitlist is off for now: the hosted page opens for anyone. Built with `VITE_WAITLIST=on`, it opens only with a link made for one person, and anyone else sees one screen: leave an email to join the waitlist.
 

@@ -16,8 +16,7 @@ import { reportErrors } from "../../desktop/src/renderer/src/error-reports.ts";
 import { keepRecentLog } from "./recent-log.ts";
 import { checkGate, inviteIn, keptInBrowser } from "./gate.ts";
 import { Waitlist } from "./Waitlist.tsx";
-import { SIGN_IN_CONFIG, signInAddress, signedIn, storeIn } from "./sign-in.ts";
-import { SignIn } from "./SignIn.tsx";
+import { supported } from "./connection.ts";
 import { createWaitlistService, WAITLIST_CONFIG } from "@anur/services";
 
 keepRecentLog();
@@ -148,6 +147,12 @@ function followDoc(s: Session) {
 
 let session: Session | null = null;
 function start() {
+  // The Mac app's own interface opens, with the pairing code if there is one, wherever Anur
+  // Connect can reach this Mac. `?map` keeps the map kept in this browser.
+  if (!new URLSearchParams(location.search).has("map") && supported(navigator)) {
+    location.replace(`./space.html${location.hash}`);
+    return;
+  }
   usage.track("app.opened", { first: usage.first });
   // One tab writes the map: the newest, since the helper's link opens a new one.
   navigator.locks
@@ -165,49 +170,11 @@ function start() {
     });
 }
 
-// The map opens for someone signed in with Google. VITE_SIGN_IN=off skips it, for trying the
-// page locally. The waitlist is off for now: VITE_WAITLIST=on puts it after sign-in, and then
-// only someone holding an approved link gets the map. VITE_WAITLIST_API points a build at
-// another copy of the waitlist API.
-const enter = () => {
-  if (import.meta.env.VITE_WAITLIST === "on") gated();
-  else start();
-};
-if (import.meta.env.VITE_SIGN_IN === "off") enter();
-else void signInFirst(enter);
-
-async function signInFirst(then: () => void) {
-  const pending = storeIn(() => sessionStorage);
-  const now = await signedIn({
-    config: SIGN_IN_CONFIG,
-    url: new URL(location.href),
-    store: storeIn(() => localStorage),
-    pending,
-    now: Date.now(),
-    fetch: (...a) => fetch(...a),
-    clearAddress: () => {
-      history.replaceState(null, "", location.pathname);
-    },
-  });
-  if (now.kind === "in") {
-    then();
-    return;
-  }
-  if (now.kind === "unreachable") {
-    say("Signing in couldn't finish. Check your connection.", "Try again");
-    return;
-  }
-  root.render(
-    <StrictMode>
-      <SignIn
-        failed={now.failed}
-        begin={async () => {
-          location.assign(await signInAddress(SIGN_IN_CONFIG, location.origin, pending));
-        }}
-      />
-    </StrictMode>,
-  );
-}
+// The map opens at once: no sign-in (Harshit, 2026-12-15). The waitlist is off for now:
+// VITE_WAITLIST=on puts it first, and then only someone holding an approved link gets the map.
+// VITE_WAITLIST_API points a build at another copy of the waitlist API.
+if (import.meta.env.VITE_WAITLIST === "on") gated();
+else start();
 
 function gated() {
   const waitlistApi = import.meta.env.VITE_WAITLIST_API as string | undefined;
