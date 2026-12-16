@@ -529,6 +529,7 @@ export function installBridge(
       }
     promptsWere = prompts;
   });
+  return { emit };
 }
 
 /** Only web links, with no way back to this page. */

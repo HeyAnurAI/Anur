@@ -1,0 +1,154 @@
+/**
+ * On the web, the map works before any agent does (Harshit, 2026-12-16): until an agent
+ * is ready through Anur Connect, the status bar and the right panel say how to get one,
+ * where the Mac app says its agent isn't connected. What to say is the Connect screen's
+ * own step for each state (Connect.tsx's stepFor).
+ */
+import { useSyncExternalStore, type ReactNode } from "react";
+import type { WebConnect } from "../../desktop/src/renderer/src/web-host.ts";
+import { track } from "../../desktop/src/renderer/src/usage.ts";
+import { DOWNLOAD_URL, OPEN_URL, stepFor } from "./Connect.tsx";
+import type { Link } from "./connection.ts";
+import type { Session } from "./session.ts";
+
+export function webConnect(session: Session): WebConnect {
+  let downloaded = false;
+  let version = 0;
+  const changed = new Set<() => void>();
+  const bump = () => {
+    version++;
+    for (const f of changed) f();
+  };
+  const acts = {
+    download: () => {
+      downloaded = true;
+      track("helper.download_clicked", {});
+      bump();
+    },
+    signIn: () => {
+      session.signIn();
+    },
+    update: () => {
+      track("helper.update_clicked", {});
+      session.updateConnect();
+    },
+    macApp: () => {
+      track("web.mac_app_clicked", { where: "step" });
+    },
+  };
+  const subscribe = (f: () => void) => {
+    changed.add(f);
+    const off = session.subscribe(f);
+    return () => {
+      changed.delete(f);
+      off();
+    };
+  };
+  const step = () => stepFor(session.get().link, downloaded, acts);
+  /** Redraws with the link and with Download clicked. */
+  const useStep = () => {
+    useSyncExternalStore(
+      subscribe,
+      () => `${String(version)}:${JSON.stringify(session.get().link)}`,
+    );
+    return step();
+  };
+
+  function Panel() {
+    const s = useStep();
+    if (!s) return null;
+    return (
+      <>
+        <p>{s.why}</p>
+        {s.steps ? (
+          <ol className="web-steps">
+            {s.steps.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ol>
+        ) : null}
+        {s.act ? (
+          s.act.href ? (
+            <a className="think-button primary" href={s.act.href} onClick={s.act.run}>
+              {s.act.label}
+            </a>
+          ) : (
+            <button type="button" className="think-button primary" onClick={s.act.run}>
+              {s.act.label}
+            </button>
+          )
+        ) : null}
+        {s.under ? <p className="web-under">{s.under}</p> : null}
+      </>
+    );
+  }
+
+  function Status() {
+    useStep();
+    return <>{statusLine(session.get().link, downloaded, acts)}</>;
+  }
+
+  return { subscribe, needed: () => step() !== null, Panel, Status };
+}
+
+/** The status bar's one line for each state, its way forward as a link or a button. */
+export function statusLine(
+  link: Link,
+  downloaded: boolean,
+  on: { download: () => void; signIn: () => void; update: () => void },
+): ReactNode {
+  const button = (label: string, run: () => void) => (
+    <button type="button" className="status-connect" onClick={run}>
+      {label}
+    </button>
+  );
+  const anchor = (label: string, href: string, run?: () => void) => (
+    <a className="status-connect" href={href} onClick={run}>
+      {label}
+    </a>
+  );
+  switch (link.kind) {
+    case "none":
+      return downloaded ? (
+        "Open the download, then Anur Connect"
+      ) : (
+        <>{anchor("Download Anur Connect", DOWNLOAD_URL, on.download)} to connect your agent</>
+      );
+    case "away":
+      return <>{anchor("Open Anur Connect", OPEN_URL)} to connect your agent</>;
+    case "connecting":
+      return link.asking ? "Click Allow to connect your agent" : "Connecting your agent…";
+    case "blocked":
+      return "Chrome is blocking your agent: allow apps on this device, then reload";
+    case "expired":
+      return <>{anchor("Open Anur Connect", OPEN_URL)} again to connect your agent</>;
+    case "old":
+      return (
+        <>
+          Anur Connect needs an update ·{" "}
+          {link.updates && !link.failed
+            ? button("Update", on.update)
+            : anchor("Download", DOWNLOAD_URL, on.download)}
+        </>
+      );
+    case "updating":
+      return "Updating Anur Connect…";
+    case "unsupported":
+      return "Your agent connects in Chrome on a Mac";
+    case "on":
+      if (link.agent.state === "missing")
+        return (
+          <>
+            {link.agent.name} not found on this Mac ·{" "}
+            {anchor(`Get ${link.agent.name}`, link.agent.install)}
+          </>
+        );
+      if (link.agent.state === "signed-out")
+        return (
+          <>
+            {link.agent.name} isn&apos;t signed in · {button("Sign in", on.signIn)}
+          </>
+        );
+      return null;
+  }
+}
