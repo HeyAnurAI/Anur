@@ -4,6 +4,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { buildLivePreview } from "../renderer/src/editor/live-preview/live-preview.ts";
@@ -31,11 +32,14 @@ const texts = readdirSync(DIR)
 
 /** Replacements that overlap one another, as "from-to" pairs. */
 function overlaps(text: string, cursor: number): string[] {
-  const state = EditorState.create({
+  const created = EditorState.create({
     doc: text,
     selection: EditorSelection.cursor(cursor),
     extensions: [markdownSupport()],
   });
+  // The whole text parsed, however busy the run: the preview's own 200 ms can stop short.
+  if (!ensureSyntaxTree(created, text.length, 10_000)) throw new Error("the parse didn't finish");
+  const state = created.update({}).state;
   const replaced: [number, number][] = [];
   buildLivePreview(state).between(0, text.length, (from, to, deco) => {
     if ((deco.spec as { class?: string }).class === undefined && to > from)
@@ -60,5 +64,5 @@ describe("live preview on the corpus", () => {
       expect(overlaps(text, 0)).toEqual([]);
       expect(overlaps(text, text.length)).toEqual([]);
     }
-  });
+  }, 180_000);
 });

@@ -1,3 +1,4 @@
+import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { barStateFor } from "./format-bar.ts";
@@ -8,11 +9,14 @@ const DOC =
   "## Scope\n\nShip on **Friday** and *maybe* ~~Monday~~.\n\n- One\n1. Two\n\n```\ncode here\n```\n";
 const select = (words: string, doc = DOC, readOnly = false) => {
   const from = doc.indexOf(words);
-  return EditorState.create({
+  const state = EditorState.create({
     doc,
     selection: EditorSelection.range(from, from + words.length),
     extensions: [markdownSupport(), livePreview, EditorState.readOnly.of(readOnly)],
   });
+  // Creating a state gives the parse 20 ms; finish it, and hand the tree to the state.
+  if (!ensureSyntaxTree(state, state.doc.length, 5000)) throw new Error("the parse didn't finish");
+  return state.update({}).state;
 };
 
 describe("the bar over a selection", () => {

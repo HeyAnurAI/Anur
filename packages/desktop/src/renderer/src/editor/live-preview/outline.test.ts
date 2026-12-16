@@ -6,8 +6,11 @@ import { OUTLINE_STEP, outlineDecorations } from "./outline.ts";
 
 /** Each line's outline: whether it is a row, how far it is set in, and how many lines run down its left. */
 function outline(doc: string) {
-  const state = EditorState.create({ doc, extensions: [markdownSupport()] });
-  ensureSyntaxTree(state, state.doc.length, 2000);
+  // Creating a state gives the parse 20 ms; finish it, and hand the tree to the state.
+  const created = EditorState.create({ doc, extensions: [markdownSupport()] });
+  if (!ensureSyntaxTree(created, created.doc.length, 5000))
+    throw new Error("the parse didn't finish");
+  const state = created.update({}).state;
   const lines = new Map<number, { row: boolean; indent: number; rails: number }>();
   const set = outlineDecorations(state);
   set.between(0, state.doc.length, (from, _to, deco) => {

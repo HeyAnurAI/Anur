@@ -362,7 +362,7 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
         type: "agent",
         agents: [{}, { id: "kiro", on: true }, {}, {}, {}],
       });
-    });
+    }, READY_WAIT);
     page.socket.send(JSON.stringify({ ...ask(), agent: "kiro" }));
     await vi.waitFor(() => {
       expect(existsSync(path.join(dir, "kiro-acp"))).toBe(true);
@@ -501,9 +501,10 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     const page = await paired();
     expect(page.got[0]).toMatchObject({ agent: { state: "signed-out" } });
     page.socket.send(JSON.stringify({ type: "sign-in" }));
+    // Signing in, then reading the agents again, runs their checks one by one, as "ready" does.
     await vi.waitFor(() => {
       expect(page.got.at(-1)).toMatchObject({ type: "agent", agent: { state: "ready" } });
-    });
+    }, READY_WAIT);
     expect(events).toContainEqual({ event: "status", pages: 1, agent: "Connected" });
   });
 

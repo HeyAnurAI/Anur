@@ -33,6 +33,8 @@ export class TurnWatch {
   /** When each running turn started: a file last written before the earliest wasn't written by it. */
   private readonly started = new Map<string, number>();
   private watcher: FSWatcher | null = null;
+  /** The cache's refresh at a turn's start; a change is checked only against a filled cache. */
+  private refreshing: Promise<void> = Promise.resolve();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
@@ -62,7 +64,8 @@ export class TurnWatch {
         this.watcher = null;
       }
     }
-    await this.refresh();
+    this.refreshing = this.refresh();
+    await this.refreshing;
   }
 
   /** A thread's turn ended; the watch stops when no turn runs. */
@@ -116,6 +119,7 @@ export class TurnWatch {
   }
 
   private async check(rel: string): Promise<void> {
+    await this.refreshing;
     if (this.running.size === 0) return;
     let after: string;
     let mtime: number;
