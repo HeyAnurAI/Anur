@@ -250,7 +250,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       sessions.set(sessionId, s);
       appendFileSync(
         path.join(dir, "sessions.jsonl"),
-        `${JSON.stringify({ session: sessionId, tools: s.tools })}\n`,
+        `${JSON.stringify({ session: sessionId, tools: s.tools, cwd: p.cwd })}\n`,
       );
       for (const hook of s.start)
         runHook(hook, {

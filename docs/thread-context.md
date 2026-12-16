@@ -54,6 +54,16 @@ The guard is a command hook plus deny rules in the session's settings (`packages
 - Working copies live outside the folder, in app support at `agent/copies/<thread>/`. Every thread gets its own.
 - The thread check runs before and during every turn: sample calls in a throwaway folder, a start hook that checks in, and every tool call the agent reports done must be in the hook's log. A miss stops the turn.
 
+## Web chats through Anur Connect
+
+A web chat on a doc in a folder the person chose in Connect runs its agent there (Design - Web Spaces, 37.7), held by the same hook:
+
+- The folder is the one the asking page has open, as the agent host says (`agent/space-host.ts`, `space-turn`), never a path the page names. It is still on Connect's list, and its lock is the page's, so a folder open in the Mac app is refused.
+- The guard is built the Mac app's way (`agent/guard-config.ts`): every home's `.anur/` and the person's own deny rules.
+- Docs are read and edited in place (`redirect: false`): Connect has no previews to land a working copy. The page follows the file as it does any change made outside it.
+- The hook's config, log and copies stay in Connect's data folder; nothing of the thread's is written in the person's folder.
+- A session resumes only in the folder it ran in; otherwise the chat starts afresh from what was said.
+
 ## Known gaps
 
 The hook reads commands as text, so a determined agent can reach around it. Each gap is a row to close, not a reason to stop.

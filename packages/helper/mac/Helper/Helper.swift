@@ -39,6 +39,9 @@ struct Ask {
   /// Inputs earlier threads on its box or above picked up, and whether they changed since last sent.
   var inputs: String? = nil
   var inputsChanged = false
+  /// The folder on this Mac the map's doc is in, and the doc in it (Design - Web Spaces); nil for a browser's map.
+  var space: String? = nil
+  var doc: String? = nil
 }
 
 /// Choices as the page sends them, `[{id, value}]`; nil when they aren't that.
@@ -104,7 +107,10 @@ enum ToHelper {
         // What it used and the inputs carried to it; left out by an older page.
         j["used"] == nil || text(j["used"], max: USED_MAX) != nil,
         j["inputs"] == nil || text(j["inputs"], max: INPUTS_MAX) != nil,
-        j["inputsChanged"] == nil || j["inputsChanged"] is Bool
+        j["inputsChanged"] == nil || j["inputsChanged"] is Bool,
+        // A doc in a folder on this Mac; left out for a browser's map, or by an older page.
+        j["space"] == nil || text(j["space"], min: 1, max: 4096) != nil,
+        j["doc"] == nil || text(j["doc"], min: 1, max: 1024) != nil
       else { return nil }
       let history = said.compactMap { h -> (String, String)? in
         guard let who = h["who"] as? String, who == "person" || who == "agent", let t = text(h["text"], max: 20_000) else { return nil }
@@ -117,7 +123,8 @@ enum ToHelper {
         mode: mode, model: j["model"] as? String, effort: j["effort"] as? String, agent: j["agent"] as? String,
         options: options, files: files, thinking: j["thinking"] as? Bool ?? false,
         used: j["used"] as? String, inputs: j["inputs"] as? String,
-        inputsChanged: j["inputsChanged"] as? Bool ?? false))
+        inputsChanged: j["inputsChanged"] as? Bool ?? false,
+        space: j["space"] as? String, doc: j["doc"] as? String))
     case "stop":
       return isUUID(j["turn"]) ? .stop(j["turn"] as! String) : nil
     case "check-agent":
@@ -184,6 +191,9 @@ func promptFor(_ ask: Ask, fresh: Bool, attached: [String] = []) -> String {
   }
   if let inputs = ask.inputs, !inputs.isEmpty, fresh || ask.inputsChanged { parts.append(inputs) }
   if ask.history.isEmpty { parts.append("This is a new thread. Name it with name_thread, whatever else you do.") }
+  if fresh, let space = ask.space, let doc = ask.doc {
+    parts.append("The map is the doc \(doc) in this folder, \(space).")
+  }
   if let about = ask.about { parts.append("This thread is on the box: \(jsonText(about))") }
   if let selected = ask.selected { parts.append("Selected box: \(jsonText(selected))") }
   if !attached.isEmpty {
@@ -435,7 +445,8 @@ final class Helper {
       let runOn = a.agent.flatMap { self.switches.on.contains($0) ? $0 : nil } ?? self.switches.start
       let resume = a.session.flatMap { sessions.has($0) ? $0 : nil }
       // A new thinking chat takes the session opened ahead, so it skips the session's start.
-      let taken = resume == nil && a.thinking && spare?.agent == runOn ? spare : nil
+      // Not in a folder: the session opened ahead runs in Connect's own.
+      let taken = resume == nil && a.thinking && a.space == nil && spare?.agent == runOn ? spare : nil
       if let taken {
         spare = nil
         spareTokens.remove(taken.token)
@@ -480,6 +491,7 @@ final class Helper {
           agent: runOn, thread: resume ?? fresh ?? UUID().uuidString.lowercased(),
           prompt: promptFor(a, fresh: resume == nil, attached: attached), resume: resume, options: picks,
           limit: a.thinking && !self.shared.thinkingTools.isEmpty ? self.shared.thinkingTools : nil,
+          space: a.space, client: client,
           mcpURL: "http://127.0.0.1:\(tools.port)/mcp", token: token, running: handle, ask: run,
           onSession: { session, resumed in
             self.sessions.add(session)

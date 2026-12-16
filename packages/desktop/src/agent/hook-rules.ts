@@ -31,6 +31,11 @@ export type HookConfig = {
   copiesRoot: string;
   /** The person's own deny rules for docs, held to apply to their working copies too (3.3). */
   denies?: DenyRule[];
+  /**
+   * False where nothing lands a working copy (Anur Connect, Design - Web Spaces): docs
+   * are read and edited in place, and only `.anur/` and other threads' copies are held.
+   */
+  redirect?: boolean;
 };
 
 /** Every `.anur/` the agent must leave alone. */
@@ -303,7 +308,7 @@ export function decide(call: ToolCall, config: HookConfig, resolve: Resolver): D
       const rule = denies(config.denies ?? [], kind, path.join(config.folder, rel));
       if (rule) return refuse(MESSAGES.ownRule(rule.rule, rel));
     }
-    if (isDoc(abs, config.folder)) {
+    if (config.redirect !== false && isDoc(abs, config.folder)) {
       const rel = path.relative(config.folder, abs);
       const copy = path.join(config.copies, rel);
       return { reason: toCopy(rel, copy), copy: { from: abs, to: copy } };
@@ -350,7 +355,8 @@ export function decideShell(
     return MESSAGES.gitClean;
 
   // Removing a doc (30.43): through anur_remove_doc, so it goes to the Trash with Undo.
-  for (const part of cmd.split(/[;&|]+/)) {
+  // Not where docs are edited in place (Connect), which has no such tool.
+  for (const part of config.redirect === false ? [] : cmd.split(/[;&|]+/)) {
     const words = (part.trim().match(/"[^"]*"|'[^']*'|(?:\\ |\S)+/g) ?? []).map((w) =>
       w.replace(/\\ /g, " "),
     );

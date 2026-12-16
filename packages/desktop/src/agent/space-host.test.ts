@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -93,6 +102,39 @@ describe("folders the person chose", () => {
     writeFileSync(file, JSON.stringify({ pid: 1, host: "mac", folder: trip, since: "now" }));
     expect(await choose(trip)).toMatchObject({ kind: "refused" });
     expect((await call("folder:current", {})).response).toBeNull();
+  });
+});
+
+describe("where a chat runs its agent (37.7)", () => {
+  const turn = async (client = 1, thread = "t1") => {
+    const id = `t${String(++n)}`;
+    await host.handle({ type: "space-turn", client, id, thread });
+    const reply = got.find((m) => m.type === "space-reply" && m.id === id);
+    return (reply && "response" in reply ? reply.response : reply) as Record<string, unknown>;
+  };
+  it("runs it in the folder its page has open, guarded as on the Mac", async () => {
+    await choose(trip);
+    mkdirSync(path.join(trip, "repo", ".git"), { recursive: true });
+    const t = await turn();
+    expect(t.folder).toBe(trip);
+    const config = JSON.parse(readFileSync(t.config as string, "utf8")) as Record<string, unknown>;
+    expect(config).toMatchObject({
+      folder: trip,
+      anurDirs: [path.join(trip, ".anur"), path.join(trip, "repo", ".anur")],
+      redirect: false,
+    });
+    // Nothing of the thread's is written in the person's folder.
+    expect(String(t.copies).startsWith(path.join(root, "connect"))).toBe(true);
+    expect(existsSync(path.join(trip, ".anur", "copies"))).toBe(false);
+  });
+  it("refuses a page with no folder open, and never another page's", async () => {
+    expect(await turn()).toEqual({ error: "Open this doc's folder in Anur Connect first." });
+    await choose(trip, 1);
+    expect(await turn(2)).toEqual({ error: "Open this doc's folder in Anur Connect first." });
+  });
+  it("refuses a thread that isn't a name", async () => {
+    await choose(trip);
+    expect(await turn(1, "../x")).toEqual({ error: "That isn't a thread." });
   });
 });
 

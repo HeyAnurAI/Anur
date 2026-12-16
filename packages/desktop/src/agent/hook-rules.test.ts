@@ -198,6 +198,26 @@ describe("every home's .anur/ (18.15.2)", () => {
   });
 });
 
+describe("docs edited in place, as Anur Connect's web chats do (Design - Web Spaces)", () => {
+  const inPlace: HookConfig = {
+    ...config,
+    anurDirs: [path.join(folder, ".anur"), path.join(folder, "repo", ".anur")],
+    redirect: false,
+  };
+  const at = (tool_name: string, tool_input: Record<string, unknown>) =>
+    decide({ tool_name, tool_input, cwd: folder }, inPlace, resolve)?.reason ?? null;
+  it("lets the agent read, edit and remove a doc where it is", () => {
+    expect(at("Edit", { file_path: "Plan.md" })).toBeNull();
+    expect(at("Read", { file_path: `${folder}/notes/Idea.md` })).toBeNull();
+    expect(at("Bash", { command: "rm Plan.md" })).toBeNull();
+  });
+  it("still holds every home's .anur/ and other threads' copies", () => {
+    expect(at("Read", { file_path: "repo/.anur/personal/x.jsonl" })).toBe(MESSAGES.anur);
+    expect(at("Write", { file_path: ".anur/space.json" })).toBe(MESSAGES.anur);
+    expect(at("Read", { file_path: "/support/copies/t2/Plan.md" })).toBe(MESSAGES.otherCopy);
+  });
+});
+
 describe("Kiro's tools, read as Claude Code's", () => {
   const kiro = (tool_name: string, tool_input: Record<string, unknown>) =>
     decide(asClaudeCall({ tool_name, tool_input, cwd: config.folder }), config, resolve);

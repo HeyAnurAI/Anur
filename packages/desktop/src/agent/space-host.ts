@@ -9,6 +9,7 @@ import { inOrder } from "../main/folder/in-order.ts";
 import { readRecent } from "../main/folder/recent.ts";
 import { spaceAbove } from "../main/folder/spaces.ts";
 import { SpaceRequests } from "../main/folder/space-requests.ts";
+import { connectGuard } from "./guard-config.ts";
 
 /**
  * A space's requests answered for Anur Connect's page (Design - Web Spaces §4),
@@ -24,7 +25,12 @@ export type ToSpaceHost =
   | { type: "space-call"; client: number; id: string; channel: string; request: unknown }
   /** The folder Connect's picker chose for a page's `folder:choose`; null when cancelled. */
   | { type: "space-chosen"; client: number; id: string; path: string | null }
-  | { type: "space-close"; client: number };
+  | { type: "space-close"; client: number }
+  /**
+   * Where page `client`'s chat runs its agent (Design - Web Spaces): the folder that page
+   * has open, still on Connect's list, with the thread's guard built for it.
+   */
+  | { type: "space-turn"; client: number; id: string; thread: string };
 
 /** To Connect: an answer by the request's `id`, or an event for one page. */
 export type FromSpaceHost =
@@ -33,7 +39,10 @@ export type FromSpaceHost =
   | { type: "space-event"; client: number; event: EventName; payload: unknown };
 
 export const isSpaceMessage = (m: { type: string }): m is ToSpaceHost =>
-  m.type === "space-call" || m.type === "space-chosen" || m.type === "space-close";
+  m.type === "space-call" ||
+  m.type === "space-chosen" ||
+  m.type === "space-close" ||
+  m.type === "space-turn";
 
 /** Where the Mac app keeps folder locks, so Connect never opens a folder it has open. */
 export const macAppLocks = (home = homedir()) =>
@@ -126,6 +135,10 @@ export function spaceHost(options: {
       await folders.close(m.client);
       return;
     }
+    if (m.type === "space-turn") {
+      out({ type: "space-reply", id: m.id, response: await turnIn(m.client, m.thread) });
+      return;
+    }
     if (m.type === "space-chosen") {
       const response = await choose(m.client, m.path);
       out({ type: "space-reply", id: m.id, response });
@@ -143,6 +156,18 @@ export function spaceHost(options: {
       const error = e instanceof IpcRefused ? e.message : `${m.channel} failed: ${String(e)}`;
       out({ type: "space-reply", id: m.id, error });
     }
+  }
+
+  /**
+   * A chat's folder: the one its page has open, so held by this page's lock and never the
+   * Mac app's, and still on the list. Never a path the page names.
+   */
+  async function turnIn(client: number, thread: string) {
+    const open = folders.current(client);
+    if (!open || (await chosen(open.path)) !== open.path)
+      return { error: "Open this doc's folder in Anur Connect first." };
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(thread)) return { error: "That isn't a thread." };
+    return { folder: open.path, ...(await connectGuard({ folder: open.path, thread, dataDir })) };
   }
 
   /** A folder Connect's picker chose: it joins the list as it opens, as `folder:choose` answers. */
