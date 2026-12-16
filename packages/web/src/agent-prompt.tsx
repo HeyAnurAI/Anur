@@ -91,12 +91,22 @@ export function webConnect(session: Session): WebConnect {
 
   /**
    * Open a space's choice on the web (Mock - Web Without Connect First Screen, A): map here,
-   * kept in this browser, or download Connect for the agent; past Download, its next step.
+   * kept in this browser, or the agent through Connect. The second choice is Connect's own
+   * step for its state (Download, Open, Update), drawn as the first is; what it says, quietly under.
    */
   function Start() {
     const s = useStep();
     const link = session.get().link;
     const fresh = link.kind === "none" && !downloaded;
+    const act = fresh
+      ? { label: "Download Anur Connect", href: DOWNLOAD_URL, run: acts.download }
+      : s?.act;
+    const lines = (label: string) => (
+      <span className="web-start-lines">
+        {label}
+        <small>Your agent plans with you, in folders on your Mac.</small>
+      </span>
+    );
     return (
       <>
         <div className="page-empty-buttons web-start">
@@ -112,22 +122,31 @@ export function webConnect(session: Session): WebConnect {
               <small>Kept in this browser. No install.</small>
             </span>
           </button>
-          {fresh ? (
-            <a className="secondary-button" href={DOWNLOAD_URL} onClick={acts.download}>
-              <span className="web-start-lines">
-                Download Anur Connect
-                <small>Your agent plans with you, in folders on your Mac.</small>
-              </span>
+          {act?.href ? (
+            <a className="secondary-button" href={act.href} onClick={act.run}>
+              {lines(act.label)}
             </a>
+          ) : act ? (
+            <button className="secondary-button" type="button" onClick={act.run}>
+              {lines(act.label)}
+            </button>
           ) : null}
         </div>
-        {!fresh && s ? (
-          <div className="web-start-step">
-            <Panel />
+        {s && !fresh ? (
+          <div className="web-start-note">
+            {/* Away, the button says it all; otherwise what's happening, as Connect's screen says it. */}
+            {link.kind === "away" ? null : <p>{s.why}</p>}
+            {s.steps ? (
+              <ol>
+                {s.steps.map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ol>
+            ) : null}
+            {s.under ? <p>{s.under}</p> : null}
           </div>
-        ) : null}
-        {link.kind === "none" ? (
-          <p className="web-start-have">
+        ) : fresh ? (
+          <p className="web-start-note">
             Already have it?{" "}
             <a className="web-quiet-link" href={OPEN_URL}>
               Open Anur Connect
