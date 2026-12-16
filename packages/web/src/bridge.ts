@@ -19,6 +19,7 @@ import { listenForChatSteps } from "../../desktop/src/renderer/src/editor/chat-u
 import type { Session } from "./session.ts";
 import type { Analytics, UsageEventName } from "@anur/services";
 import { pngBlob } from "./png-blob.ts";
+import { watchRelease } from "./connect-release.ts";
 
 type Call = (request: never) => unknown;
 declare const __ANUR_WEB_VERSION__: string | undefined;
@@ -96,6 +97,13 @@ export function installBridge(
   const ON_MAC = "That works in Anur for Mac.";
   const TOUR_DONE = "anur.tour.done";
   const failed = { kind: "failed", reason: "The web map can't do that yet." };
+  // The link with the newest Connect release on it, read from the feed, for the update pill.
+  const withLatest = watchRelease(
+    { get: () => session.get().link, subscribe: session.subscribe },
+    () => {
+      updateMoved();
+    },
+  );
   /** A copied picture's bytes, base64, as the Mac app sends them. */
   const toBase64 = async (blob: Blob) => {
     const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -362,7 +370,10 @@ export function installBridge(
     // Anur Connect's update in the Mac app's update pill: the same slot, the same steps.
     "update:status": () => {
       const { link } = session.get();
-      return { state: connectUpdate(link), version: link.kind === "on" ? (link.app ?? "") : "" };
+      return {
+        state: connectUpdate(withLatest()),
+        version: link.kind === "on" ? (link.app ?? "") : "",
+      };
     },
     "update:check": () => {
       session.checkAgent();
@@ -484,14 +495,15 @@ export function installBridge(
     emit("actions:run", ask);
   });
   // Connect's update as it moves, for the update pill (app:update-state, as main sends Anur's).
-  let updateWas = JSON.stringify(connectUpdate(session.get().link));
-  session.subscribe(() => {
-    const now = connectUpdate(session.get().link);
+  let updateWas = JSON.stringify(connectUpdate(withLatest()));
+  const updateMoved = () => {
+    const now = connectUpdate(withLatest());
     const key = JSON.stringify(now);
     if (key === updateWas) return;
     updateWas = key;
     emit("app:update-state", now);
-  });
+  };
+  session.subscribe(updateMoved);
   // Voice is Anur Connect's: the map's voice button asks again once Connect is there (or gone),
   // since it first asks at page load, before the connection is made.
   const hasVoice = () => {

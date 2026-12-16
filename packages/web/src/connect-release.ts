@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { atLeast } from "../../desktop/src/shared/version.ts";
 import type { Link } from "./connection.ts";
 
@@ -25,24 +24,38 @@ export function withRelease(link: Link, latest: string | null): Link {
   return atLeast(link.app, latest) ? link : { ...link, newer: latest };
 }
 
-/** Reads the feed while a Connect that can update itself is connected: at once, then hourly. */
-export function useConnectRelease(link: Link): Link {
-  const [latest, setLatest] = useState<string | null>(null);
-  const watch = link.kind === "on" && link.updates && link.app !== null;
-  useEffect(() => {
-    if (!watch) return;
-    let live = true;
-    const read = () => {
-      void latestConnect().then((v) => {
-        if (live) setLatest(v);
-      });
-    };
-    read();
-    const timer = setInterval(read, EVERY_MS);
-    return () => {
-      live = false;
+/**
+ * Reads the feed while a Connect that can update itself is connected: at once, then hourly,
+ * so Update shows as soon as a release is out, not when Connect's own six-hourly check sees it.
+ * Returns the link with that release on it; `changed` runs when a read changes it.
+ */
+export function watchRelease(
+  link: { get: () => Link; subscribe: (fn: () => void) => unknown },
+  changed: () => void,
+  read: () => Promise<string | null> = latestConnect,
+  every = EVERY_MS,
+): () => Link {
+  let latest: string | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const watch = (l: Link) => l.kind === "on" && l.updates && l.app !== null;
+  const check = () => {
+    void read().then((v) => {
+      if (v === latest || timer === null) return;
+      latest = v;
+      changed();
+    });
+  };
+  const follow = () => {
+    const on = watch(link.get());
+    if (on && timer === null) {
+      timer = setInterval(check, every);
+      check();
+    } else if (!on && timer !== null) {
       clearInterval(timer);
-    };
-  }, [watch]);
-  return withRelease(link, latest);
+      timer = null;
+    }
+  };
+  link.subscribe(follow);
+  follow();
+  return () => withRelease(link.get(), latest);
 }
