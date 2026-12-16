@@ -14,7 +14,6 @@ import { INTENT_MODEL } from "../shared/intent-models.ts";
 import { DEFAULT_FLAGS } from "../shared/features.ts";
 import "./threadpool.ts";
 import { logLine, startLog } from "./log.ts";
-import { retitleMoved } from "./folder/title-follows.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
@@ -141,16 +140,9 @@ import { marksById, writeHeadingMarks, writeIssueMarks } from "./folder/heading-
 import { MapLayouts } from "./folder/map-layout.ts";
 import { TableWidths } from "./folder/table-widths.ts";
 import { writeFileAtomic } from "../vault/anur-folder.ts";
-import { createDoc, searchFolder, textOf } from "./folder/search.ts";
-import {
-  copyInto,
-  createFolder,
-  duplicateDoc,
-  moveEntry,
-  restoreEntry,
-  trashEntry,
-} from "./folder/file-ops.ts";
-import { isInTrash, trashTelling } from "./folder/system-trash.ts";
+import { searchFolder, textOf } from "./folder/search.ts";
+import { copyInto } from "./folder/file-ops.ts";
+import { trashTelling } from "./folder/system-trash.ts";
 import { FILES_TYPE, filePathsPlist, readFilePaths } from "./folder/finder-clipboard.ts";
 import { agentMemoryMb } from "./threads/agent-memory.ts";
 import { docFromText, obsidianVaults, resolveIncoming } from "./folder/incoming.ts";
@@ -2611,72 +2603,17 @@ const handlers: { [C in Channel]: Handler<C> } = {
     );
     return { docs: docs.filter((d) => d !== null) };
   },
-  "doc:create": async ({ path: requested, body }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { kind: "failed", reason: "No folder is open." };
-    const made = await createDoc(folder, requested, await createdBy(folder.path), body);
-    if (made.kind === "failed") return made;
-    const madeText = await readFile(path.join(folder.path, made.path), "utf8").catch(() => null);
-    if (madeText !== null) threadsFor(folder)?.ownWrite(made.path, madeText);
-    const now = await folders.refresh(webContentsId);
-    return now
-      ? { kind: "created", path: made.path, folder: now }
-      : { kind: "failed", reason: "The folder closed." };
-  },
-  "folder:create": async ({ path: requested }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { kind: "failed", reason: "No folder is open." };
-    const made = await createFolder(folder, requested);
-    if (made.kind === "failed") return made;
-    const now = await folders.refresh(webContentsId);
-    return now ? { ...made, folder: now } : { kind: "failed", reason: "The folder closed." };
-  },
-  "file:move": async ({ from, to }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { kind: "failed", reason: "No folder is open." };
-    const moved = await moveEntry(folder, from, to);
-    if (moved.kind === "failed") return moved;
-    letGoOf(
-      webContentsId,
-      moved.docs.map((d) => d.from),
-    );
-    // A renamed doc's title follows its new name, where it matched the old one.
-    await retitleMoved(folder.path, moved.docs);
-    await versionsFor(folder)?.moved(moved.docs.filter((d) => /\.md$/i.test(d.to)));
-    await followMoves(folder, moved.docs);
-    const now = await folders.refresh(webContentsId);
-    return now ? { ...moved, folder: now } : { kind: "failed", reason: "The folder closed." };
-  },
-  "file:duplicate": async ({ path: requested }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { kind: "failed", reason: "No folder is open." };
-    const made = await duplicateDoc(folder, requested);
-    if (made.kind === "failed") return made;
-    const now = await folders.refresh(webContentsId);
-    return now ? { ...made, folder: now } : { kind: "failed", reason: "The folder closed." };
-  },
-  "file:trash": async ({ path: requested }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { kind: "failed", reason: "No folder is open." };
-    const gone = await trashEntry(folder, requested, async (full) => {
-      const place = await trashTelling(full);
-      if (place) return place;
-      await shell.trashItem(full);
-      return null;
-    });
-    if (gone.kind === "failed") return gone;
-    letGoOf(webContentsId, gone.docs);
-    const now = await folders.refresh(webContentsId);
-    return now ? { ...gone, folder: now } : { kind: "failed", reason: "The folder closed." };
-  },
-  "file:restore": async ({ path: requested, trashed }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { kind: "failed", reason: "No folder is open." };
-    const back = await restoreEntry(folder, requested, trashed, isInTrash);
-    if (back.kind === "failed") return back;
-    const now = await folders.refresh(webContentsId);
-    return now ? { ...back, folder: now } : { kind: "failed", reason: "The folder closed." };
-  },
+  "doc:create": (req, { webContentsId }) =>
+    spaceRequests.handlers["doc:create"](req, webContentsId),
+  "folder:create": (req, { webContentsId }) =>
+    spaceRequests.handlers["folder:create"](req, webContentsId),
+  "file:move": (req, { webContentsId }) => spaceRequests.handlers["file:move"](req, webContentsId),
+  "file:duplicate": (req, { webContentsId }) =>
+    spaceRequests.handlers["file:duplicate"](req, webContentsId),
+  "file:trash": (req, { webContentsId }) =>
+    spaceRequests.handlers["file:trash"](req, webContentsId),
+  "file:restore": (req, { webContentsId }) =>
+    spaceRequests.handlers["file:restore"](req, webContentsId),
   "links:plan": async ({ moves }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder) return { docs: 0, links: 0 };
@@ -4634,6 +4571,20 @@ void app.whenReady().then(async () => {
         });
     },
     listed: folderListed,
+    createdBy: (folder) => createdBy(folder.path),
+    wrote: (folder, rel, text) => {
+      threadsFor(folder)?.ownWrite(rel, text);
+    },
+    moved: async (folder, docs) => {
+      await versionsFor(folder)?.moved(docs.filter((d) => /\.md$/i.test(d.to)));
+      await followMoves(folder, docs);
+    },
+    trash: async (full) => {
+      const place = await trashTelling(full);
+      if (place) return place;
+      await shell.trashItem(full);
+      return null;
+    },
   });
   // Anur's own windows may hear the microphone, for voice mode; nothing else is granted.
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {

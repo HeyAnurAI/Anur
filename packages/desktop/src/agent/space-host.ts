@@ -101,6 +101,14 @@ export function spaceHost(options: {
     "doc:shown": (req, { webContentsId }) => space.handlers["doc:shown"](req, webContentsId),
     "doc:kept": (req, { webContentsId }) => space.handlers["doc:kept"](req, webContentsId),
     "doc:save": (req, { webContentsId }) => space.handlers["doc:save"](req, webContentsId),
+    "doc:create": (req, { webContentsId }) => space.handlers["doc:create"](req, webContentsId),
+    "folder:create": (req, { webContentsId }) =>
+      space.handlers["folder:create"](req, webContentsId),
+    "file:move": (req, { webContentsId }) => space.handlers["file:move"](req, webContentsId),
+    "file:duplicate": (req, { webContentsId }) =>
+      space.handlers["file:duplicate"](req, webContentsId),
+    "file:trash": (req, { webContentsId }) => space.handlers["file:trash"](req, webContentsId),
+    "file:restore": (req, { webContentsId }) => space.handlers["file:restore"](req, webContentsId),
     "spaces:list": () => space.list(dataDir),
     "spaces:forget": ({ path: at }) => space.forget(dataDir, at),
     "spaces:open": async ({ path: at }, { webContentsId }) => {

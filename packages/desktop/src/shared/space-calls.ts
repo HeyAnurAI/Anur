@@ -14,6 +14,12 @@ export const HOST_SPACE_CALLS = [
   "spaces:list",
   "spaces:forget",
   "spaces:open",
+  "doc:create",
+  "folder:create",
+  "file:move",
+  "file:duplicate",
+  "file:trash",
+  "file:restore",
 ] as const satisfies readonly Channel[];
 
 /** Everything a page may ask Connect by the Mac app's names. */

@@ -11,7 +11,7 @@ page (static) ── WebSocket on 127.0.0.1 ── helper ── claude -p ─�
 
 ## Folders on the Mac
 
-With an Anur Connect that answers them, **Folders** in the bar opens folders on the person's Mac (Design - Web Spaces): the ones chosen before, and Open a folder… in the Mac's own picker. A doc picked in a folder's tree becomes the map, as an earlier map does from Map history: its text is the file's, read through Connect and saved by the Mac app's own page code: its `Autosaver` writes with `doc:save` over the bytes last read, and `mergeOutside` folds in a change made on the Mac (`doc-sync.ts` only connects them to Connect). Typing done while Connect was away is merged and saved when it's back. Its chats, positions and marks stay in IndexedDB under the doc's own key while another map is open (`saved.ts` `docKey`), never in Map history.
+With an Anur Connect that answers them, **Folders** in the bar opens folders on the person's Mac (Design - Web Spaces): the ones chosen before, and Open a folder… in the Mac's own picker. The tree has the Mac app's own files panel actions (`layout/file-actions.ts`): New doc, New folder, rename, move, duplicate and Move to Trash, with undo. A doc picked in a folder's tree becomes the map, as an earlier map does from Map history: its text is the file's, read through Connect and saved by the Mac app's own page code: its `Autosaver` writes with `doc:save` over the bytes last read, and `mergeOutside` folds in a change made on the Mac (`doc-sync.ts` only connects them to Connect). Typing done while Connect was away is merged and saved when it's back. Its chats, positions and marks stay in IndexedDB under the doc's own key while another map is open (`saved.ts` `docKey`), never in Map history.
 
 ## Run it
 
