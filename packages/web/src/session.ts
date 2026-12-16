@@ -59,6 +59,7 @@ export type ActionAsk = {
   boxes: string[];
 };
 import type { AgentInfo, VoiceCall } from "@anur/helper/protocol";
+import type { SpaceCall } from "../../desktop/src/shared/space-calls.ts";
 import type { Item, Options, Saved, Thread } from "./saved.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
 import { toolClock, turnLabels, type UsageEvents } from "@anur/services/usage-events";
@@ -306,6 +307,8 @@ export function createSession(
   let marks: NonNullable<Saved["marks"]> = saved?.marks ?? {};
   let people: NonNullable<Saved["people"]> = saved?.people ?? [];
   let pictures: Record<string, string> = saved?.pictures ?? {};
+  /** The doc in a folder on the Mac this map is, if it is one (doc-sync.ts). */
+  let doc: Saved["doc"] = saved?.doc;
   let selectedId: string = TITLE_ID;
   /** Turns whose next words are their own paragraph: a new message began. */
   const broke = new Set<string>();
@@ -360,6 +363,7 @@ export function createSession(
             marks,
             people,
             pictures,
+            ...(doc ? { doc } : {}),
             threads: threads.map((t) => ({
               ...t,
               // Options still being written aren't kept: the call lands as its own set.
@@ -715,6 +719,12 @@ export function createSession(
     });
   }
 
+  /** The Mac app's requests sent to Connect for a folder, waiting on their reply, by id. */
+  const calling = new Map<
+    string,
+    (r: { response?: unknown; error?: string | undefined }) => void
+  >();
+  const spaceEvents = new Set<(channel: string, payload: unknown) => void>();
   function heard(message: ToPage) {
     if (message.type === "voice") {
       const answer = voicing.get(message.id);
@@ -730,8 +740,17 @@ export function createSession(
       return;
     }
     if (message.type === "ready" || message.type === "agent" || message.type === "update") return;
-    // A space's answers and events: the web map asks none yet (37.5).
-    if (message.type === "reply" || message.type === "event") return;
+    // A folder's answers and events, for the Mac app's requests the bridge sends (space.ts).
+    if (message.type === "reply") {
+      const answer = calling.get(message.id);
+      calling.delete(message.id);
+      answer?.(message);
+      return;
+    }
+    if (message.type === "event") {
+      for (const listen of spaceEvents) listen(message.channel, message.payload);
+      return;
+    }
     if (message.type === "usage" || message.type === "context") {
       const turn = shown.turns.find((t) => t.id === message.turn);
       if (!turn) return;
@@ -900,6 +919,12 @@ export function createSession(
       if (link.kind !== shown.link.kind && link.kind !== "none" && link.kind !== "connecting")
         track("helper.connected", { ok: link.kind === "on", state: link.kind });
       show({ link });
+      // Gone: no folder's request will be answered now.
+      if (link.kind !== "on") {
+        for (const answer of calling.values())
+          answer({ error: "The connection to your Mac dropped." });
+        calling.clear();
+      }
       if (link.kind === "on" || shown.turns.length === 0) return;
       for (const turn of shown.turns) {
         change(turn.thread, () => ({ seen: null, inputsSent: null }));
@@ -927,6 +952,7 @@ export function createSession(
     ink = [];
     marks = {};
     pictures = {};
+    doc = undefined;
     selectedId = TITLE_ID;
     show({
       text: null,
@@ -1184,6 +1210,55 @@ export function createSession(
     clear() {
       clear();
       saveNow();
+    },
+    /**
+     * One of the Mac app's requests for a folder on this Mac, answered by Anur Connect
+     * (Design - Web Spaces); refused when Connect doesn't answer it or isn't there.
+     */
+    call(channel: SpaceCall, request: Record<string, unknown>): Promise<unknown> {
+      const link = shown.link;
+      if (link.kind !== "on" || !link.calls.includes(channel))
+        return Promise.reject(new Error("Anur Connect can't open folders on this Mac yet."));
+      const id = crypto.randomUUID();
+      return new Promise((resolve, reject) => {
+        calling.set(id, (r) => {
+          if (r.error !== undefined) reject(new Error(r.error));
+          else resolve(r.response);
+        });
+        if (!helper.send({ type: "call", id, channel, request })) {
+          calling.delete(id);
+          reject(new Error("Your Mac's helper didn't answer."));
+        }
+      });
+    },
+    /** The Mac app's events for this page's folder: `folder:changed`, `doc:changed`. */
+    onSpaceEvent(listen: (channel: string, payload: unknown) => void) {
+      spaceEvents.add(listen);
+      return () => {
+        spaceEvents.delete(listen);
+      };
+    },
+    /** The doc in a folder on the Mac this map is, with its file's hash; none for a browser's map. */
+    doc: () => doc,
+    setDoc(next: NonNullable<Saved["doc"]>) {
+      doc = next;
+      saveSoon();
+    },
+    /**
+     * Put `text` on the map in place of what's there, as a change made outside it: an
+     * open doc's file read again. Not a step to undo.
+     */
+    replaceText(text: string) {
+      if (!view) {
+        start(text);
+        return;
+      }
+      const now = view.state.doc.toString();
+      if (now === text) return;
+      view.dispatch({
+        changes: { from: 0, to: now.length, insert: text },
+        annotations: Transaction.addToHistory.of(false),
+      });
     },
     select(index: number) {
       selectedId = boxes[index]?.id ?? TITLE_ID;

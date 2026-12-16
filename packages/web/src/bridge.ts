@@ -5,6 +5,7 @@
 import { isAgentId } from "../../desktop/src/shared/agents.ts";
 import { agentRows, defaultAgentOf } from "./agents-list.ts";
 import { FILE } from "./agent-changes.ts";
+import { SPACE_CALLS } from "../../desktop/src/shared/space-calls.ts";
 import type { AnurBridge } from "./shared.ts";
 import { readyAgent } from "./connection.ts";
 import { popupMenu } from "./menu.ts";
@@ -404,6 +405,19 @@ export function installBridge(
     "app:startup-mark": () => ({}),
     "app:slow": () => ({}),
     "doc:reveal": none,
+    // A folder on this Mac, through Anur Connect, by the Mac app's own requests (Design - Web
+    // Spaces); without a Connect that answers them, no folder is open and none are listed.
+    ...Object.fromEntries(
+      SPACE_CALLS.map((channel) => [
+        channel,
+        (request: Record<string, unknown>) =>
+          session.call(channel, request).catch((e: unknown) => {
+            if (channel === "spaces:list") return { spaces: [] };
+            if (channel === "folder:current") return null;
+            throw e;
+          }),
+      ]),
+    ),
   };
   const listeners = new Map<string, Set<(payload: never) => void>>();
   const bridge = {
@@ -442,6 +456,10 @@ export function installBridge(
   // Mac's window: voice mode says the answer as it is written, not the turn's last word.
   session.onStream((e) => {
     emit("thread:event", e);
+  });
+  // A folder's events, as main tells the Mac's window: its files, and its doc changed outside.
+  session.onSpaceEvent((channel, payload) => {
+    emit(channel, payload as object);
   });
   // The agent's actions run on the page, as the Mac app's window runs them.
   session.onAction((ask) => {

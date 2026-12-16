@@ -12,9 +12,9 @@ let sent: { client: number; event: string; payload: unknown }[];
 let calls: string[];
 let space: SpaceRequests;
 
-/** File events can lag under load: wait until `fits` holds, up to 3 s. */
+/** File events can lag under load: wait until `fits` holds, up to 6 s. */
 async function until(fits: () => boolean) {
-  for (let waited = 0; !fits() && waited < 3000; waited += 50) {
+  for (let waited = 0; !fits() && waited < 6000; waited += 50) {
     await new Promise((r) => setTimeout(r, 50));
   }
 }
@@ -81,6 +81,8 @@ describe("a client's docs", () => {
 
   it("tells the client of a change made outside Anur", async () => {
     await space.handlers["doc:open"]({ path: "Plan.md" }, 7);
+    // The doc's watcher starts on opening; macOS tells a new one only once it runs.
+    await new Promise((r) => setTimeout(r, 250));
     writeFileSync(path.join(folder, "Plan.md"), "# Plan\n\nFrom Obsidian.\n");
     await until(() => sent.some((s) => s.event === "doc:changed"));
     expect(sent.find((s) => s.event === "doc:changed")).toMatchObject({

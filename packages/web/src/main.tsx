@@ -8,6 +8,7 @@ import { createHistory } from "./history-store.ts";
 import { readHistory } from "./map-history.ts";
 import { isOneChat, isOwnChat, sharedChat, withThreads } from "./upgrade.ts";
 import { createSession, type Session } from "./session.ts";
+import { docSync } from "./doc-sync.ts";
 import "./shared-ui.ts";
 import { startWebUsage } from "./usage.ts";
 import { reportErrors } from "../../desktop/src/renderer/src/error-reports.ts";
@@ -47,7 +48,16 @@ function say(text: string, button: string) {
 }
 
 async function openMap(): Promise<Session> {
-  const { saved, write, setAside, history: kept, writeHistory, writeNow } = await openSaved();
+  const {
+    saved,
+    write,
+    setAside,
+    history: kept,
+    writeHistory,
+    writeNow,
+    readDoc,
+    writeDoc,
+  } = await openSaved();
   let map = saved as Saved | null;
   if (isOneChat(saved)) {
     setAside(saved);
@@ -66,11 +76,14 @@ async function openMap(): Promise<Session> {
     },
     writeHistory,
     writeNow,
+    readDoc,
+    writeDoc,
     release: () => {
       session.release();
     },
   });
   installBridge(session, usage);
+  if (session.doc()) followDoc(session);
   usage.track("doc.opened", {
     source: map ? "saved" : "new",
     sections: sectionCount(map?.text ?? ""),
@@ -91,6 +104,38 @@ async function openMap(): Promise<Session> {
     </StrictMode>,
   );
   return session;
+}
+
+/**
+ * A doc in a folder on the Mac, open as the map: read from its file once Anur Connect
+ * answers folders, and saved back there (doc-sync.ts). Again after each reconnect.
+ */
+function followDoc(s: Session) {
+  const sync = docSync({
+    call: (channel, request) => s.call(channel as never, request),
+    onEvent: (listen) => s.onSpaceEvent(listen),
+    text: () => s.get().text,
+    replace: (text) => {
+      s.replaceText(text);
+    },
+    doc: () => s.doc(),
+    setDoc: (d) => {
+      s.setDoc(d);
+    },
+    onText: (listen) => s.subscribe(listen),
+    tell: (text) => {
+      window.dispatchEvent(new CustomEvent("anur:notice", { detail: text }));
+    },
+  });
+  let on = false;
+  s.subscribe(() => {
+    const { link } = s.get();
+    const now = link.kind === "on" && link.calls.includes("doc:open");
+    if (now === on) return;
+    on = now;
+    if (now) void sync.connected();
+    else sync.disconnected();
+  });
 }
 
 let session: Session | null = null;
