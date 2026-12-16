@@ -28,6 +28,9 @@
   /* Accent: the selection, links, focus and the one action on screen; the icon's ink */
   --accent: light-dark(#1c1c1a, #ececea);
   --accent-wash: light-dark(#e4e4e1, #2f2f2d);
+  /* The small logo: paper-white dots on a black disc, the same in both themes */
+  --logo-disc: #000000;
+  --logo-dot: #f8f6f1;
   /* Blue only where it means something: a map's choices, a tab group's colour */
   --blue: light-dark(#2a5bd7, #7fa2f5);
   --blue-wash: light-dark(#e8eefc, #1c2a4a);

@@ -78,28 +78,30 @@ final class Connect: NSObject, NSApplicationDelegate {
     start()
   }
 
-  /// Anur's sphere, 40 dots as the app's tab bar draws it, as a template so the menu bar tints it.
+  /// Anur's small logo, as the app's Ask button draws it: 80 paper-white dots on a black disc.
+  /// Not a template, so it stays black on light and dark menu bars.
   /// `turn` spins it about its axis: 0 is the icon's resting angle.
   private static func mark(turn: Double = 0) -> NSImage {
     let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
-      let n = 40, golden = Double.pi * (3 - 5.0.squareRoot()), ry = 0.62 + turn, rx = 0.45
+      let n = 80, golden = Double.pi * (3 - 5.0.squareRoot()), ry = 0.62 + turn, rx = 0.45
       let k = rect.width / 16
+      NSColor.black.setFill()
+      NSBezierPath(ovalIn: rect.insetBy(dx: 0.5 * k, dy: 0.5 * k)).fill()
       var dots: [(x: Double, y: Double, r: Double, o: Double)] = []
       for i in 0..<n {
         let inc = acos(1 - 2 * (Double(i) + 0.5) / Double(n))
         let x = sin(inc) * cos(golden * Double(i)), y = sin(inc) * sin(golden * Double(i)), z = cos(inc)
         let x1 = x * cos(ry) - z * sin(ry), z1 = x * sin(ry) + z * cos(ry)
         let y2 = y * cos(rx) - z1 * sin(rx), d = (y * sin(rx) + z1 * cos(rx) + 1) / 2
-        dots.append((8 + x1 * 7.2, 8 + y2 * 7.2, 0.35 + d * 0.65, 0.45 + d * 0.55))
+        dots.append((8 + x1 * 6.6, 8 - y2 * 6.6, 0.22 + d * 0.41, 0.45 + d * 0.55))
       }
       for dot in dots.sorted(by: { $0.o < $1.o }) {
-        NSColor.black.withAlphaComponent(dot.o).setFill()
+        NSColor(srgbRed: 0.973, green: 0.965, blue: 0.945, alpha: dot.o).setFill()
         NSBezierPath(ovalIn: NSRect(x: (dot.x - dot.r) * k, y: (dot.y - dot.r) * k,
                                     width: 2 * dot.r * k, height: 2 * dot.r * k)).fill()
       }
       return true
     }
-    image.isTemplate = true
     return image
   }
 
@@ -164,10 +166,10 @@ final class Connect: NSObject, NSApplicationDelegate {
         stopSpin()
         item?.button?.alphaValue = 0.5
       } else if spin == nil {
-        // One turn every two seconds, 24 frames a second: cheap at 18 points.
+        // One turn every four seconds, 24 frames a second: cheap at 18 points.
         var turn = 0.0
         spin = Timer.scheduledTimer(withTimeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
-          turn += 2 * Double.pi / 48
+          turn += 2 * Double.pi / 96
           self?.item?.button?.image = Connect.mark(turn: turn)
         }
       }
