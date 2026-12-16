@@ -59,20 +59,39 @@ function openSpace(path: string): Promise<string | null> {
   );
 }
 
-/** The start page's spaces, newest first, each opened with a click. */
-export function SpaceList() {
+/** The start page's spaces, newest first, each opened with a click; `onHover` hears the pointer rest on one. */
+export function SpaceList({
+  onHover,
+}: {
+  onHover?: (space: { path: string; name: string } | null) => void;
+} = {}) {
   const [spaces, forget] = useSpaces(true);
   /** Why the space clicked didn't open, such as being open in another window or tab. */
   const [why, setWhy] = useState<string | null>(null);
   if (spaces.length === 0) return null;
   return (
     <>
-      <ul className="space-list" aria-label="Your spaces">
+      <ul
+        className="space-list"
+        aria-label="Your spaces"
+        onPointerLeave={() => {
+          onHover?.(null);
+        }}
+      >
         {spaces.map((v) => (
           <li key={v.path}>
             <button
               type="button"
               className="space-row"
+              onPointerEnter={() => {
+                onHover?.({ path: v.path, name: v.name });
+              }}
+              onFocus={() => {
+                onHover?.({ path: v.path, name: v.name });
+              }}
+              onBlur={() => {
+                onHover?.(null);
+              }}
               onClick={() => {
                 setWhy(null);
                 void openSpace(v.path).then(setWhy);
