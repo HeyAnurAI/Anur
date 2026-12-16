@@ -6,8 +6,8 @@
  * never a path on one Mac.
  *
  * Copy Anur link copies an https link, as chat apps make only those clickable;
- * its page hands the same query to the app as anur://open. The link button
- * beside ⋯ copies that anur://open itself: it opens Anur with no browser page between.
+ * its page hands the same query to the app as anur://open. The link button beside ⋯
+ * and a file's Copy Anur link both copy it.
  */
 
 /** The page an Anur link points at: it opens the app (packages/web/public/open.html). */

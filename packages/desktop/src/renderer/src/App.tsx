@@ -1129,7 +1129,7 @@ export function App() {
     [folder, selected, openDoc],
   );
   /**
-   * The Anur app link (anur://open) to the section at the cursor, copied: the link
+   * The Anur link (https) to the section at the cursor, copied: the link
    * to give a teammate. Resolves with what to say was copied, the doc and its section.
    */
   const copySectionLink = useCallback(async (): Promise<string | null> => {
@@ -1138,7 +1138,7 @@ export function App() {
     const section = sections && v ? sectionAt(sections, v.state.selection.main.head) : null;
     const isTitle = !section || section === sections?.sections[0];
     const heading = isTitle ? null : (section.path.at(-1) ?? null);
-    const { ok } = await anur.call("link:copy", { path: selected, heading, form: "app" });
+    const { ok } = await anur.call("link:copy", { path: selected, heading });
     if (!ok) return null;
     const name = selected.replace(/\.md$/i, "").split("/").at(-1) ?? selected;
     return `Anur link to ${heading ? `${name} › ${heading}` : name}`;
