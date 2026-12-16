@@ -17,6 +17,10 @@ import { tmpdir } from "node:os";
 import { AgentHub } from "../main/threads/hub.ts";
 import { AnurSocket } from "../main/threads/anur-socket.ts";
 import { keychainLock } from "./keychain-lock.ts";
+import { readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { AWS_CONFIG, createAwsService } from "@anur/services";
+import { LiveEvents } from "../main/live/live-events.ts";
 
 /**
  * The agent host over stdio, for Anur Connect (34.4): the same host and
@@ -102,6 +106,32 @@ void tools.start().catch((e: unknown) => {
   process.stderr.write(`Anur's tools couldn't start: ${String(e)}\n`);
 });
 
+/**
+ * Notices from Anur's backend, live, as the Mac app hears them (live-events.ts), signed with
+ * Connect's own guest identity, kept in its data folder.
+ */
+const identityFile = path.join(userData, "identity.json");
+const aws = createAwsService(AWS_CONFIG, {
+  load: () => {
+    try {
+      const kept = JSON.parse(readFileSync(identityFile, "utf8")) as { identityId?: unknown };
+      return typeof kept.identityId === "string" ? kept.identityId : null;
+    } catch {
+      return null;
+    }
+  },
+  save: (identityId) => {
+    void writeFile(identityFile, JSON.stringify({ identityId })).catch(() => undefined);
+  },
+});
+const live = new LiveEvents({
+  realtimeHost: AWS_CONFIG.eventsRealtimeHost,
+  sign: (body) => aws.signEvents(body),
+  log: (message) => {
+    process.stderr.write(`Anur's live notices: ${message}\n`);
+  },
+});
+
 const spaces = spaceHost({
   dataDir: userData,
   lockDir: process.env.ANUR_LOCK_DIR ?? macAppLocks(),
@@ -112,8 +142,12 @@ const spaces = spaceHost({
     asNode: nodeEnv,
     mcp: { socket: tools, script: path.join(dir, "mcp-server.js") },
   },
-  // Plugins from Anur's feed, their sign-ins locked with this Mac's Keychain.
-  plugins: { lock: keychainLock() },
+  // Plugins from Anur's feed, their sign-ins locked with this Mac's Keychain, and hearing
+  // Anur's backend live, as a tracker hears its issue change in Linear.
+  plugins: {
+    lock: keychainLock(),
+    subscribe: (channel, onNotice) => live.subscribe(channel, onNotice),
+  },
   out: (m) => {
     process.stdout.write(`${JSON.stringify(m)}\n`);
   },

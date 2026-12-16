@@ -113,8 +113,14 @@ export function spaceHost(options: {
   out: (m: FromSpaceHost) => void;
   /** Chats in the page's folder, as the Mac app's; without, a page's chat requests are refused. */
   chats?: SpaceChats;
-  /** Where plugins' secrets are locked: the Keychain in Connect. Without, plugins keep none. */
-  plugins?: { lock: Lock };
+  /**
+   * Where plugins' secrets are locked: the Keychain in Connect. Without, plugins keep none.
+   * `subscribe` hears Anur's backend live, as a tracker hears its issue change (LiveEvents).
+   */
+  plugins?: {
+    lock: Lock;
+    subscribe?: (channel: string, onNotice: (notice: unknown) => void) => () => void;
+  };
   /** Opens a link on this Mac, as the Claude app for Open in Claude; macOS's `open` unless given. */
   openExternal?: (url: string) => Promise<void>;
 }) {
@@ -338,6 +344,7 @@ export function spaceHost(options: {
       });
     },
     secret: (plugin) => (secrets ?? noSecrets).of(plugin),
+    ...(options.plugins?.subscribe ? { subscribe: options.plugins.subscribe } : {}),
     trackersChanged: (f) => {
       void trackers.sync(f, true);
       toPage(f, "tracker:changed", {});
