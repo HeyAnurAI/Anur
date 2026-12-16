@@ -281,7 +281,7 @@ export function chatMenu(t: Recent, a: ChatMenuOf, close: () => void) {
           }}
         >
           {t.private ? <UnlockIcon /> : <LockIcon />}
-          {t.private ? "Make public" : "Make private"}
+          {t.private ? "Share with the folder" : "Make private"}
         </button>
       )}
       <button

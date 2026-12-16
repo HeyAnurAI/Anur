@@ -3354,16 +3354,9 @@ a.md-link:hover {
   color: var(--ink);
 }
 
-.think-lock.on {
+/* Shared: the open lock and its word. Private, the default, is the lock alone. */
+.think-lock:not(.on) {
   padding: 0 9px 0 7px;
-  background: var(--ink);
-  color: var(--sheet);
-}
-
-.think-lock.on:hover:not(:disabled) {
-  background: var(--ink);
-  color: var(--sheet);
-  opacity: 0.88;
 }
 
 .think-lock:disabled {
