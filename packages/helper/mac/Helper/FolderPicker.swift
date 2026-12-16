@@ -3,7 +3,12 @@
 import AppKit
 
 /// Ask the person for a folder; nil when they cancel. ANUR_PICK_FOLDER answers in a test or a check.
+/// A page's message comes in on the socket's queue, and AppKit's panel opens only on the main one.
 func chooseFolder(_ done: @escaping (URL?) -> Void) {
+  guard Thread.isMainThread else {
+    DispatchQueue.main.async { chooseFolder(done) }
+    return
+  }
   if let fixed = ProcessInfo.processInfo.environment["ANUR_PICK_FOLDER"] {
     done(fixed.isEmpty ? nil : URL(fileURLWithPath: fixed))
     return
