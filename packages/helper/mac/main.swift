@@ -49,7 +49,11 @@ private func serve(json: Bool) -> Never {
     source.resume()
     signals.append(source)
   }
-  dispatchMain()
+  // AppKit's own run loop, as the menu-bar app runs, with no icon: the main queue then runs on the
+  // main thread, where the Mac's folder picker opens. dispatchMain() drained it on other threads.
+  NSApplication.shared.setActivationPolicy(.accessory)
+  NSApplication.shared.run()
+  exit(0)
 }
 private var signals: [DispatchSourceSignal] = []
 
