@@ -9,7 +9,7 @@
  * must be loud enough and have words of its own.
  */
 import { localCommand } from "./voice-local.ts";
-import { FILLERS, fillerShown, nextFiller } from "./voice-fillers.ts";
+import { FILLERS, faster, fillerShown, fillerSpeed, nextFiller } from "./voice-fillers.ts";
 import { setVoiceChat } from "./voice-chat.ts";
 import { Heard } from "./voice-heard.ts";
 import { TurnTiming } from "./voice-timing.ts";
@@ -1126,7 +1126,14 @@ export class VoiceSession {
         .catch(() => ({ wav: null }));
       if (!wav || this.ctx !== ctx) continue;
       const bytes = Uint8Array.from(atob(wav), (c) => c.charCodeAt(0));
-      this.fillerSounds[i] = await ctx.decodeAudioData(bytes.buffer).catch(() => null);
+      let sound = await ctx.decodeAudioData(bytes.buffer).catch(() => null);
+      const speed = fillerSpeed(i);
+      if (sound && speed !== 1) {
+        const quick = faster(sound.getChannelData(0), speed, sound.sampleRate);
+        sound = ctx.createBuffer(1, quick.length, sound.sampleRate);
+        sound.getChannelData(0).set(quick);
+      }
+      this.fillerSounds[i] = sound;
     }
   }
 
