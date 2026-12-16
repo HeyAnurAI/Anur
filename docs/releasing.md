@@ -60,6 +60,12 @@ pnpm release:brew 0.1.0
 
 It takes a version the Mac app already has, hashes the DMG in `dist/` or downloads it, and does nothing if the cask already says that version. To check the cask as Homebrew will: `brew tap heyanurai/tap`, `brew trust heyanurai/tap`, then `brew audit --cask --strict --online heyanurai/tap/anur`.
 
+## curl
+
+`curl -fsSL https://apps.heyanur.ai/install.sh | sh` installs Anur on a Mac with Apple silicon and macOS 13 or later. The script reads the newest version from `latest-mac.yml`, downloads that version's DMG (never `mac/Anur.dmg`, which changes under the checksum), checks its SHA-512 against the feed, copies `Anur.app` into `/Applications` (or `ANUR_INSTALL_DIR`) and opens it. It stops if Anur is open, and does nothing but open Anur if that version is already there. Anur then updates itself.
+
+The script's text is `packages/desktop/src/shared/install-script.ts`; never edit the uploaded copy. Since it reads the feed, it needs no new copy per release: `pnpm release` and `release:mac` upload it only when its text changed, and `pnpm release:curl` does that alone, between releases. To try a change without touching `/Applications`: `ANUR_INSTALL_DIR=/tmp/anur-try sh` on the script.
+
 ## Plugins
 
 - `pnpm release` checks Anur's plugins first (`pnpm plugins:check`): a plugin whose code changed without a new `version` in its `manifest.json` stops the release before the long build. After the app is up, it publishes the plugins newer than the live feed (`pnpm plugins:publish`); the rest are left as they are.
@@ -71,4 +77,5 @@ It takes a version the Mac app already has, hashes the DMG in `dist/` or downloa
 - Bucket `anur-releases` in the team's AWS account, private; the CloudFront distribution `DISTRIBUTION` reads it and serves it at `apps.heyanur.ai` (zone `heyanur.ai` in Route 53 in the same account; the certificate, in ACM us-east-1, also covers the old `spaces.hianur.com`). Installs from 0.1.68 on read updates and plugins from `apps.heyanur.ai`; older ones still read `spaces.hianur.com` (a CNAME to an older CloudFront distribution), which must stay until they've updated.
 - `https://apps.heyanur.ai/mac/Anur.dmg`: always the newest; the link to share, beside `windows/AnurSetup.exe`. `apps/Anur.dmg` and `Anur.dmg` at the root are the same file, kept for links sent before.
 - `…/Anur-<version>-arm64.dmg`: that version, kept (`-universal` up to 0.1.76).
+- `…/install.sh`: the curl install script, cached 5 minutes.
 - `…/latest-mac.yml`: the feed Anur checks on launch, every 4 hours, and on Anur → Check for Updates…. A version waiting for its restart is checked against the feed every 30 minutes and again on Restart (up to 2 seconds), and replaced by a newer one, so one restart lands on the newest. Updates are always automatic (no setting since 2026-12-05): they download quietly, the status bar offers Restart to update, and an update not restarted for installs on quit. Anur also restarts by itself when nobody could notice (`quiet-restart.ts`). Plugins update themselves the same way.
