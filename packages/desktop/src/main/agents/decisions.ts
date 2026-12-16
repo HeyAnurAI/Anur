@@ -72,3 +72,16 @@ export function wireEverywhere(
 ): string[] {
   return writeEverywhere(entries, wantedFiles(on, w), knownFiles(w));
 }
+
+/**
+ * The same, into these agents' files alone, taking it out of none: Anur Connect runs
+ * Claude Code only, and which other agents are on is the Mac app's to say.
+ */
+export function wireEverywhereInto(
+  entries: readonly CommittedEntry[],
+  into: readonly AgentId[],
+  w: Where = here(),
+): string[] {
+  const files = wantedFiles(into, w);
+  return writeEverywhere(entries, files, files);
+}

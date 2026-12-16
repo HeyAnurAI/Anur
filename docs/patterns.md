@@ -176,7 +176,7 @@ How the Mac app and the web map count what people do. Events go straight to Post
 ## Opening the map on the web
 
 - One address, no sign-in (Harshit, 2026-12-15): `main.tsx` starts the Mac app's own interface at once, with the Connect screen until Anur Connect answers. There is no map kept in the browser any more.
-- A chat's requests are answered once, in `main/threads/thread-requests.ts`: main serves them for a window's folder, and Connect's host (`agent/space-host.ts`) for a page's. A request added for chats goes there, and on `THREAD_CALLS` in `shared/space-calls.ts` when the web should have it. The hub reaches its agent host through a `HostLink`: Electron's utilityProcess on the Mac (`hub-electron.ts`), the host itself in Connect.
+- A chat's requests are answered once, in `main/threads/thread-requests.ts`: main serves them for a window's folder, and Connect's host (`agent/space-host.ts`) for a page's. Decisions and My tasks are the same, in `decision-requests.ts` and `task-requests.ts`. A request added for chats goes there, and on `THREAD_CALLS` in `shared/space-calls.ts` when the web should have it. The hub reaches its agent host through a `HostLink`: Electron's utilityProcess on the Mac (`hub-electron.ts`), the host itself in Connect.
 - Usage events carry this browser's own id; bug reports go with the identity pool's guest credentials.
 
 ## The map's waitlist

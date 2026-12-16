@@ -12,6 +12,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lockFileFor } from "../main/folder/folder-lock.ts";
+import { CommittedDecisions } from "../main/committed-decisions.ts";
+import { peopleIn } from "../main/folder/people.ts";
 import { markSpace } from "../main/folder/spaces.ts";
 import { spaceHost, type FromSpaceHost, type SpaceHost } from "./space-host.ts";
 import type { AgentHub } from "../main/threads/hub.ts";
@@ -221,6 +223,60 @@ describe("a doc's chats, as the Mac app runs them (thread-requests.ts)", () => {
         })
       ).response,
     ).toMatchObject({ kind: "refused" });
+  });
+});
+
+describe("decisions and My tasks, as the Mac app answers them", () => {
+  it("notes the person as their folder opens, and lists the tasks they own", async () => {
+    await new Promise((r) => setTimeout(r, 50));
+    await choose(trip);
+    await vi.waitFor(async () => {
+      expect((await peopleIn(trip)).length).toBe(1);
+    });
+    const [me] = await peopleIn(trip);
+    writeFileSync(
+      path.join(trip, "Plan.md"),
+      `# Plan\n\n## Book flights 🚧 @${me?.key ?? ""}\n\n## Pack ◌ @someone\n`,
+    );
+    expect((await call("tasks:mine", {})).response).toMatchObject({
+      tasks: [{ doc: "Plan.md", path: ["Plan", "Book flights"], status: "in_progress" }],
+    });
+  });
+
+  it("lists the folder's kept decisions and changes one's words", async () => {
+    await new Promise((r) => setTimeout(r, 50));
+    await choose(trip);
+    // Kept as a chat keeps it, by the store the Mac app writes with.
+    await new CommittedDecisions(trip, "mac-a", () => Promise.resolve("sam")).keep(
+      "Plan.md",
+      "Plan",
+      "fnd-00000001",
+      {
+        kind: "decision",
+        decision: "Fly to Lisbon",
+        quote: "Lisbon, not Porto",
+        instead: "Porto",
+        until: null,
+        who: "Sam",
+      },
+    );
+    const all = (await call("decisions:all", {})).response as {
+      decisions: { id: string; home: string; decision: string; doc?: string }[];
+    };
+    // The folder's own: this Mac's kept for every space are listed too.
+    const ours = all.decisions.filter((d) => d.doc === "Plan.md");
+    expect(ours.map((d) => d.decision)).toEqual(["Fly to Lisbon"]);
+    const [kept] = ours;
+    expect(
+      (await call("decision:edit", { home: kept?.home, id: kept?.id, decision: "Fly to Porto" }))
+        .response,
+    ).toEqual({ ok: true });
+    const now = (await call("decisions:all", {})).response as {
+      decisions: { decision: string; doc?: string }[];
+    };
+    expect(now.decisions.filter((d) => d.doc === "Plan.md").map((d) => d.decision)).toEqual([
+      "Fly to Porto",
+    ]);
   });
 });
 
