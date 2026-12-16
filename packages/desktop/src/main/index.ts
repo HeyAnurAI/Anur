@@ -36,9 +36,8 @@ import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { FORMAT_VERSION, docsBefore, isWorkRule, readAnurLink, teamEntries } from "@anur/core";
+import { FORMAT_VERSION, isWorkRule, readAnurLink, teamEntries } from "@anur/core";
 import { AGENTS, runsThreads, type AgentId } from "../shared/agents.ts";
-import { TEMPLATE_FOLDER, TEMPLATES_MAX } from "../shared/templates.ts";
 import type { SessionOption } from "../agent/protocol.ts";
 import {
   BrowserWindow,
@@ -124,18 +123,14 @@ import {
 } from "@anur/core";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, readImage, saveImage, savePasted } from "./folder/images.ts";
 import { PAGE_POLICY, PAGE_SCHEME, WebPages, isWebPage } from "./folder/web-page.ts";
-import { MapInk } from "./folder/map-ink.ts";
 import { writeIssueMarks } from "./folder/heading-marks.ts";
-import { TableWidths } from "./folder/table-widths.ts";
-import { writeFileAtomic } from "../vault/anur-folder.ts";
-import { searchFolder } from "./folder/search.ts";
 import { copyInto } from "./folder/file-ops.ts";
 import { trashTelling } from "./folder/system-trash.ts";
 import { FILES_TYPE, filePathsPlist, readFilePaths } from "./folder/finder-clipboard.ts";
 import { agentMemoryMb } from "./threads/agent-memory.ts";
 import { docFromText, obsidianVaults, resolveIncoming } from "./folder/incoming.ts";
-import { planLinkUpdates } from "./folder/link-updates.ts";
 import { threadRequests as threadRequestsFor } from "./threads/thread-requests.ts";
+import { folderRequests as folderRequestsFor } from "./folder/folder-requests.ts";
 import {
   committedIn,
   decisionRequests as decisionRequestsFor,
@@ -156,23 +151,11 @@ import { readLinked } from "./trackers/read-linked.ts";
 import { inICloud, onSyncedHome } from "./folder/icloud.ts";
 import { inOrder } from "./folder/in-order.ts";
 import { CommittedDecisions, personIn } from "./committed-decisions.ts";
-import { publicRepoFor } from "./public-repo.ts";
 import { writeShim } from "./pre-commit-shim.ts";
 import { recentRows } from "./folder/recent-menu.ts";
 import { PluginHost, PluginRefused, type CommittedEntry } from "@anur/core";
 import { FIRST_PARTY, pluginById } from "../plugins/index.ts";
-import {
-  devicesStillOpen,
-  namesOf,
-  noteName,
-  noteHere,
-  noteQuit,
-  removeSnapshots,
-  storageOf,
-  unusedAttachments,
-  unusedSnapshots,
-} from "./folder/storage.ts";
-import { SnapshotStore } from "../vault/snapshot-store.ts";
+import { namesOf, noteName, noteHere, noteQuit, unusedAttachments } from "./folder/storage.ts";
 import { loadDeviceId } from "../device/device-id.ts";
 import { RecoveryStore } from "./folder/recovery.ts";
 import { readRecent } from "./folder/recent.ts";
@@ -443,9 +426,6 @@ const pluginStatuses = new Map<string, Map<string, PluginStatusView>>();
 let device: string | null = null;
 /** Section IDs and versions (2.21), one writer per open folder; none for a read-only folder. */
 const versions = new Map<string, HomeVersions>();
-/** The folder a doc's map layout and ink live in: its home's, once located (18.15.4). */
-const homeDir = (folder: string, ids: HomeVersions, doc: string) =>
-  path.join(folder, ids.homeOfDoc(doc));
 /** Section IDs and history, kept in each doc's home beneath the folder (18.15.2). */
 /**
  * Docs copied in from another Anur folder (another window, or Finder) bring
@@ -1724,6 +1704,15 @@ const taskRequests = taskRequestsFor({
   device: () => device,
 });
 
+/** A folder's other requests, served the same way in Anur Connect (folder-requests.ts). */
+const folderRequests = folderRequestsFor({
+  folderOf: (win) => folders.current(win),
+  versionsFor,
+  device: () => device,
+  journal: () => journal,
+  recovery: () => recovery,
+});
+
 /** A doc map's saves and reads, in the order asked. */
 const mapInOrder = inOrder();
 
@@ -1751,35 +1740,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "doc:shown": (req, { webContentsId }) => spaceRequests.handlers["doc:shown"](req, webContentsId),
   "doc:kept": (req, { webContentsId }) => spaceRequests.handlers["doc:kept"](req, webContentsId),
   "doc:save": (req, { webContentsId }) => spaceRequests.handlers["doc:save"](req, webContentsId),
-  "recovery:write": async ({ path: doc, text, saved }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder?.docs.includes(doc)) return { ok: false };
-    await recovery.write(folder.path, doc, { text, saved });
-    return { ok: true };
-  },
-  "recovery:clear": async ({ path: doc }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (folder) await recovery.clear(folder.path, doc);
-    return { ok: Boolean(folder) };
-  },
-  "recovery:read": async ({ path: doc }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    return { entry: folder?.docs.includes(doc) ? await recovery.read(folder.path, doc) : null };
-  },
-  "journal:keep": async (entry, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder?.docs.includes(entry.path)) return { id: "" };
-    return { id: (await journal.keep(folder.path, entry)).id };
-  },
-  "journal:list": async ({ path: doc }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    return { entries: folder ? await journal.list(folder.path, doc) : [] };
-  },
-  "journal:drop": async ({ id }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (folder) await journal.drop(folder.path, id);
-    return { ok: Boolean(folder) };
-  },
+  "recovery:write": (req, { webContentsId }) =>
+    folderRequests["recovery:write"](req, webContentsId),
+  "recovery:clear": (req, { webContentsId }) =>
+    folderRequests["recovery:clear"](req, webContentsId),
+  "recovery:read": (req, { webContentsId }) => folderRequests["recovery:read"](req, webContentsId),
+  "journal:keep": (req, { webContentsId }) => folderRequests["journal:keep"](req, webContentsId),
+  "journal:list": (req, { webContentsId }) => folderRequests["journal:list"](req, webContentsId),
+  "journal:drop": (req, { webContentsId }) => folderRequests["journal:drop"](req, webContentsId),
   "report:open": (_req, { webContentsId }) => {
     const win = windows.get(webContentsId);
     if (win) openReport(win);
@@ -1971,23 +1939,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (win && now) send(win, "folder:changed", now);
     return { kind: "created", path: rel };
   },
-  "drawing:save": async ({ path: rel, scene }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder || folder.mode !== "writable")
-      return { ok: false, reason: "This folder is read-only." };
-    const full = path.resolve(folder.path, rel);
-    if (!full.startsWith(path.resolve(folder.path) + path.sep))
-      return { ok: false, reason: "That drawing is outside this folder." };
-    const text = await readFile(full, "utf8").catch(() => null);
-    if (text === null) return { ok: false, reason: `${rel} is gone.` };
-    await writeFileAtomic(full, withScene(text, rel, scene));
-    return { ok: true, reason: null };
-  },
-  "base:read": async ({ target, from }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { kind: "failed", reason: "No folder is open." };
-    return readEmbeddedBase(folder, target, from);
-  },
+  "drawing:save": (req, { webContentsId }) => folderRequests["drawing:save"](req, webContentsId),
+  "base:read": (req, { webContentsId }) => folderRequests["base:read"](req, webContentsId),
   "agents:list": async () => ({
     agents: await agentRowsKept(appSettings.get().agents, false, noteClaude),
   }),
@@ -2085,41 +2038,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "thread:private": (req, { webContentsId }) =>
     threadRequests["thread:private"](req, webContentsId),
   "thread:delete": (req, { webContentsId }) => threadRequests["thread:delete"](req, webContentsId),
-  "storage:read": async (_, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder || !device || folder.mode !== "writable")
-      return { kinds: [], cleanable: { count: 0, bytes: 0 }, blockedBy: [], attachments: [] };
-    const [kinds, unused, open, attachments] = await Promise.all([
-      storageOf(folder.path),
-      unusedSnapshots(folder.path),
-      devicesStillOpen(folder.path, device),
-      unusedAttachments(folder.path, folder.docs, folder.files),
-    ]);
-    return {
-      kinds,
-      cleanable: { count: unused.length, bytes: unused.reduce((n, s) => n + s.bytes, 0) },
-      blockedBy: open.map((d) => ({ openedAt: d.openedAt || null })),
-      attachments,
-    };
-  },
-  "storage:clean": async (_, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder || !device || folder.mode !== "writable")
-      return { kind: "refused", reason: "Needs a folder Anur can write to." };
-    if ((await devicesStillOpen(folder.path, device)).length > 0)
-      return {
-        kind: "refused",
-        reason:
-          "Another device has this folder open, or didn't quit cleanly. Quit Anur there first.",
-      };
-    const found = await unusedSnapshots(folder.path);
-    const me = device;
-    // Each home keeps its own snapshots, a repo's in the repo's own .anur/.
-    const removed = await removeSnapshots(folder.path, found, (home, h) =>
-      new SnapshotStore(path.join(folder.path, home, ".anur"), me).delete(h as never, "cleanup"),
-    );
-    return { kind: "ok", removed };
-  },
+  "storage:read": (req, { webContentsId }) => folderRequests["storage:read"](req, webContentsId),
+  "storage:clean": (req, { webContentsId }) => folderRequests["storage:clean"](req, webContentsId),
   "attachment:trash": async ({ path: rel }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder || folder.mode !== "writable" || !folder.files.includes(rel)) return { ok: false };
@@ -2473,11 +2393,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
         : [],
     };
   },
-  "thread:note": async ({ thread, path: doc, text, said, did }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    return { thread: t ? await t.note(doc, text, thread, said, did).catch(() => null) : null };
-  },
+  "thread:note": (req, { webContentsId }) => threadRequests["thread:note"](req, webContentsId),
   "actions:done": ({ id, ok, says }) => {
     actionsAsked.get(id)?.({ ok, says });
     actionsAsked.delete(id);
@@ -2533,25 +2449,9 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (win) send(win, "people:changed", {});
     return { ok: true };
   },
-  "folder:search": async ({ query }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { matches: [], truncated: false, skipped: 0 };
-    return searchFolder(folder, query);
-  },
-  "templates:read": async (_request, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { docs: [] };
-    const paths = folder.docs
-      .filter((d) => d.startsWith(TEMPLATE_FOLDER) && d.toLowerCase().endsWith(".md"))
-      .slice(0, TEMPLATES_MAX);
-    const docs = await Promise.all(
-      paths.map(async (p) => {
-        const text = await readFile(path.join(folder.path, p), "utf8").catch(() => null);
-        return text === null ? null : { path: p, text: text.slice(0, 20_000) };
-      }),
-    );
-    return { docs: docs.filter((d) => d !== null) };
-  },
+  "folder:search": (req, { webContentsId }) => folderRequests["folder:search"](req, webContentsId),
+  "templates:read": (req, { webContentsId }) =>
+    folderRequests["templates:read"](req, webContentsId),
   "doc:create": (req, { webContentsId }) =>
     spaceRequests.handlers["doc:create"](req, webContentsId),
   "folder:create": (req, { webContentsId }) =>
@@ -2563,54 +2463,9 @@ const handlers: { [C in Channel]: Handler<C> } = {
     spaceRequests.handlers["file:trash"](req, webContentsId),
   "file:restore": (req, { webContentsId }) =>
     spaceRequests.handlers["file:restore"](req, webContentsId),
-  "links:plan": async ({ moves }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { docs: 0, links: 0 };
-    const changes = await planLinkUpdates(folder, moves);
-    return { docs: changes.length, links: changes.reduce((n, c) => n + c.links, 0) };
-  },
-  "links:update": async ({ moves }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder || folder.mode !== "writable") return { docs: 0, links: 0, skipped: 0 };
-    const changes = await planLinkUpdates(folder, moves);
-    let docs = 0;
-    let links = 0;
-    let skipped = 0;
-    const all = [...folder.docs, ...folder.files];
-    const before = docsBefore(all, moves);
-    for (const c of changes) {
-      // An open doc is written by its page, so typing not yet saved stays and ⌘Z undoes it.
-      const pages = [...spaceRequests.shown].filter(
-        ([win, rel]) => rel === c.rel && folders.current(win)?.path === folder.path,
-      );
-      if (pages.length > 0) {
-        for (const [win] of pages) {
-          const w = windows.get(win);
-          if (w)
-            send(w, "links:rewrite", {
-              path: c.rel,
-              was: c.was,
-              moves: [...moves],
-              before,
-              after: all,
-            });
-        }
-      } else {
-        const full = path.join(folder.path, c.rel);
-        // Changed since it was read: leave it rather than write over someone's edit.
-        if ((await readFile(full, "utf8").catch(() => null)) !== c.text) {
-          skipped++;
-          continue;
-        }
-        await writeFileAtomic(full, c.next);
-        void versionsFor(folder)?.wroteClosed(c.rel, c.next);
-        threadsFor(folder)?.ownWrite(c.rel, c.next);
-      }
-      docs++;
-      links += c.links;
-    }
-    return { docs, links, skipped };
-  },
+  "links:plan": (req, { webContentsId }) => folderRequests["links:plan"](req, webContentsId),
+  "links:update": (req, { webContentsId }) =>
+    spaceRequests.handlers["links:update"](req, webContentsId),
   "tracker:view": async ({ urls }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder) return { trackers: [], links: [] };
@@ -2895,51 +2750,16 @@ const handlers: { [C in Channel]: Handler<C> } = {
     }
     return { ok: (await shell.openPath(file)) === "" };
   },
-  "map:ink": async ({ path: doc, text }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const ids = folder ? versionsFor(folder) : null;
-    if (!folder || !ids || !device || !folder.docs.includes(doc)) return { strokes: [] };
-    const at = await ids.locate(doc, text);
-    if (!at) return { strokes: [] };
-    return { strokes: await new MapInk(homeDir(folder.path, ids, doc), device).read(at.doc) };
-  },
-  "map:ink-change": async ({ path: doc, text, add, erase }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const ids = folder ? versionsFor(folder) : null;
-    if (!folder || folder.mode !== "writable" || !ids || !device || !folder.docs.includes(doc))
-      return { ok: false };
-    const at = await ids.locate(doc, text);
-    if (!at) return { ok: false };
-    await new MapInk(homeDir(folder.path, ids, doc), device).change(at.doc, add, erase);
-    return { ok: true };
-  },
+  "map:ink": (req, { webContentsId }) => spaceRequests.handlers["map:ink"](req, webContentsId),
+  "map:ink-change": (req, { webContentsId }) =>
+    spaceRequests.handlers["map:ink-change"](req, webContentsId),
   "map:read": (req, { webContentsId }) => spaceRequests.handlers["map:read"](req, webContentsId),
   "map:mark": (req, { webContentsId }) => spaceRequests.handlers["map:mark"](req, webContentsId),
   "map:save": (req, { webContentsId }) => spaceRequests.handlers["map:save"](req, webContentsId),
-  "table:widths": async ({ path: doc, text }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const ids = folder ? versionsFor(folder) : null;
-    if (!folder || !ids || !device || !folder.docs.includes(doc)) return { tables: {} };
-    const me = device;
-    return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
-      const at = await ids.locate(doc, text);
-      if (!at) return { tables: {} };
-      return { tables: await new TableWidths(homeDir(folder.path, ids, doc), me).read(at.doc) };
-    });
-  },
-  "table:set-widths": async ({ path: doc, text, tables }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const ids = folder ? versionsFor(folder) : null;
-    if (!folder || !ids || !device || !folder.docs.includes(doc)) return { ok: false };
-    if (folder.mode !== "writable") return { ok: false };
-    const me = device;
-    return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
-      const at = await ids.locate(doc, text);
-      if (!at) return { ok: false };
-      await new TableWidths(homeDir(folder.path, ids, doc), me).write(at.doc, tables);
-      return { ok: true };
-    });
-  },
+  "table:widths": (req, { webContentsId }) =>
+    spaceRequests.handlers["table:widths"](req, webContentsId),
+  "table:set-widths": (req, { webContentsId }) =>
+    spaceRequests.handlers["table:set-widths"](req, webContentsId),
   "agent:status": async ({ connect, agent }) => {
     const id = agent ?? appSettings.get().defaultAgent;
     return connect ? hub.connect(id) : hub.status(id);
@@ -3013,11 +2833,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
     ]);
     return { versions, commits };
   },
-  "history:restored": async ({ path: rel, text, section, from }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (folder) await versionsFor(folder)?.restored(rel, text, section, from);
-    return {};
-  },
+  "history:restored": (req, { webContentsId }) =>
+    folderRequests["history:restored"](req, webContentsId),
   "finding:decide": (req, { webContentsId }) =>
     decisionRequests["finding:decide"](req, webContentsId),
   "findings:list": (req, { webContentsId }) =>
@@ -3331,11 +3148,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
         .map((dir) => ({ dir, copyOf: copyOf.get(dir) ?? null })),
     };
   },
-  "anur:publicRepo": async (_, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder || folder.mode !== "writable") return { folder: null, repo: null };
-    return { folder: folder.path, repo: await publicRepoFor(folder.path) };
-  },
+  "anur:publicRepo": (req, { webContentsId }) =>
+    folderRequests["anur:publicRepo"](req, webContentsId),
   "engineering:offer": (_, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder) return { folder: null, repos: 0, on: false };
