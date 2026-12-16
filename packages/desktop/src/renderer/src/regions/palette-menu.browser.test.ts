@@ -109,7 +109,6 @@ describe("right-click in search", () => {
       "copy-path",
       "copy-full-path",
       "copy-anur-link",
-      "copy-anur-app-link",
     ]);
   });
 
@@ -125,7 +124,6 @@ describe("right-click in search", () => {
       "copy-path",
       "copy-full-path",
       "copy-anur-link",
-      "copy-anur-app-link",
     ]);
   });
 

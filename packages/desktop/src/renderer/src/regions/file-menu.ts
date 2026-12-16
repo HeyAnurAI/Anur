@@ -11,12 +11,7 @@ export function whereItems(kind: "doc" | "file" | "folder", root: string | null)
     { id: "reveal", label: "Reveal in Finder" },
     { id: "copy-path", label: "Copy path" },
     { id: "copy-full-path", label: "Copy full path", enabled: !!root },
-    ...(kind === "folder"
-      ? []
-      : [
-          { id: "copy-anur-link", label: "Copy Anur link" },
-          { id: "copy-anur-app-link", label: "Copy Anur app link" },
-        ]),
+    ...(kind === "folder" ? [] : [{ id: "copy-anur-link", label: "Copy Anur link" }]),
   ];
 }
 
@@ -30,8 +25,6 @@ export function runWhere(id: string | null, path: string, root: string | null): 
   else if (id === "copy-full-path" && root)
     void anur.call("clipboard:write", { text: `${root}/${path}` });
   else if (id === "copy-anur-link") void anur.call("link:copy", { path, heading: null });
-  else if (id === "copy-anur-app-link")
-    void anur.call("link:copy", { path, heading: null, form: "app" });
   else return false;
   return true;
 }
