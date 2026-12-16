@@ -59,18 +59,3 @@ export function sectionAt(tree: SectionTree, pos: number) {
   for (const s of tree.sections) if (s.ownRange.from <= pos) found = s;
   return found;
 }
-
-/**
- * A link to a doc, or a section of it, as Obsidian writes one: by the doc's
- * name, or by its path where another doc shares the name.
- */
-export function wikiLinkTo(
-  docs: readonly string[],
-  docPath: string,
-  heading: string | null,
-): string {
-  const name = (docPath.split("/").pop() ?? docPath).replace(/\.md$/i, "");
-  const same = docs.filter((d) => (d.split("/").pop() ?? d).replace(/\.md$/i, "") === name);
-  const target = same.length > 1 ? docPath.replace(/\.md$/i, "") : name;
-  return heading ? `[[${target}#${heading}]]` : `[[${target}]]`;
-}

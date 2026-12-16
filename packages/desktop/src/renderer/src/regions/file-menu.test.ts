@@ -22,14 +22,13 @@ const ids = (kind: "doc" | "file" | "folder", root: string | null) =>
   whereItems(kind, root).map((e) => ("id" in e ? e.id : "—"));
 
 describe("where a file is, in its menu", () => {
-  it("a doc or file: Finder, its paths and its Anur links", () => {
+  it("a doc or file: Finder, its paths and its Anur link", () => {
     for (const kind of ["doc", "file"] as const)
       expect(ids(kind, "/Users/me/Space")).toEqual([
         "reveal",
         "copy-path",
         "copy-full-path",
         "copy-anur-link",
-        "copy-anur-app-link",
       ]);
   });
 
@@ -50,14 +49,7 @@ describe("doing what it says", () => {
   const path = "gtm/harshit/linkedin/Week 50 Slides.pdf";
 
   it("each item calls what the file list called", () => {
-    for (const id of [
-      "reveal",
-      "open-app",
-      "copy-path",
-      "copy-full-path",
-      "copy-anur-link",
-      "copy-anur-app-link",
-    ])
+    for (const id of ["reveal", "open-app", "copy-path", "copy-full-path", "copy-anur-link"])
       expect(runWhere(id, path, "/Users/me/Space")).toBe(true);
     expect(calls).toEqual([
       ["doc:reveal", { path, how: "finder" }],
@@ -65,7 +57,6 @@ describe("doing what it says", () => {
       ["clipboard:write", { text: path }],
       ["clipboard:write", { text: `/Users/me/Space/${path}` }],
       ["link:copy", { path, heading: null }],
-      ["link:copy", { path, heading: null, form: "app" }],
     ]);
   });
 

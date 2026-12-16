@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crumbs, folderMenu, wikiLinkTo } from "./path-row.ts";
+import { crumbs, folderMenu } from "./path-row.ts";
 
 const DOCS = [
   "Ideas/Agent/Debate.md",
@@ -54,12 +54,5 @@ describe("the path row", () => {
       label: "plan.pdf",
       checked: false,
     });
-  });
-
-  it("writes a link as Obsidian does: by name, or by path when names clash", () => {
-    expect(wikiLinkTo(DOCS, "Ideas/Agent/Debate.md", "Scoreboard")).toBe("[[Debate#Scoreboard]]");
-    expect(wikiLinkTo(DOCS, "Top.md", null)).toBe("[[Top]]");
-    const clash = [...DOCS, "Elsewhere/Debate.md"];
-    expect(wikiLinkTo(clash, "Ideas/Agent/Debate.md", null)).toBe("[[Ideas/Agent/Debate]]");
   });
 });
