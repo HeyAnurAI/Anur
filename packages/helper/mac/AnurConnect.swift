@@ -78,12 +78,14 @@ final class Connect: NSObject, NSApplicationDelegate {
     start()
   }
 
-  /// Anur's small logo, as the app's Ask button draws it: 80 paper-white dots on a black disc.
-  /// Not a template, so it stays black on light and dark menu bars.
+  /// Anur's small logo for the menu bar: a disc with its 80 dots cut out, as a template so
+  /// the menu bar tints it like the system icons (white on dark, black on light). Nearer dots
+  /// cut through; far ones only thin the disc, so the sphere keeps its depth.
   /// `turn` spins it about its axis: 0 is the icon's resting angle.
   private static func mark(turn: Double = 0) -> NSImage {
     let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
       let n = 80, golden = Double.pi * (3 - 5.0.squareRoot()), ry = 0.62 + turn, rx = 0.45
+      guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
       let k = rect.width / 16
       NSColor.black.setFill()
       NSBezierPath(ovalIn: rect.insetBy(dx: 0.5 * k, dy: 0.5 * k)).fill()
@@ -95,13 +97,15 @@ final class Connect: NSObject, NSApplicationDelegate {
         let y2 = y * cos(rx) - z1 * sin(rx), d = (y * sin(rx) + z1 * cos(rx) + 1) / 2
         dots.append((8 + x1 * 6.6, 8 - y2 * 6.6, 0.22 + d * 0.41, 0.45 + d * 0.55))
       }
+      ctx.setBlendMode(.destinationOut)
       for dot in dots.sorted(by: { $0.o < $1.o }) {
-        NSColor(srgbRed: 0.973, green: 0.965, blue: 0.945, alpha: dot.o).setFill()
-        NSBezierPath(ovalIn: NSRect(x: (dot.x - dot.r) * k, y: (dot.y - dot.r) * k,
-                                    width: 2 * dot.r * k, height: 2 * dot.r * k)).fill()
+        ctx.setFillColor(CGColor(gray: 0, alpha: dot.o))
+        ctx.fillEllipse(in: CGRect(x: (dot.x - dot.r) * k, y: (dot.y - dot.r) * k,
+                                   width: 2 * dot.r * k, height: 2 * dot.r * k))
       }
       return true
     }
+    image.isTemplate = true
     return image
   }
 
